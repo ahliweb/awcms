@@ -18,7 +18,12 @@ import path from "node:path";
 
 import { describe, expect, test } from "bun:test";
 
-import { SOCIAL_TOKEN_DEFINER_FUNCTIONS } from "../scripts/security-readiness";
+import {
+  CHANNEL_SUBJECT_BINDER_COLUMN_GRANTS,
+  DEFINER_OWNER_ROLES,
+  definerOwnerRoleMatrices,
+  SOCIAL_TOKEN_DEFINER_FUNCTIONS
+} from "../scripts/security-readiness";
 import { createAccount } from "../src/modules/channel-accounts/application/account-directory";
 import type { CreateAccountInput } from "../src/modules/channel-accounts/domain/channel-accounts-validation";
 
@@ -175,20 +180,94 @@ describe("the migrations keep the subject out of the token role's reach", () => 
     expect(binder).toContain("AND c.grant_state = 'pending'");
   });
 
-  test("the definer is bounded to the six providers of the sql/482 policies", () => {
-    // Inside a definer the caller's RESTRICTIVE policies are silent, so without
-    // this bound the token role could push an unrelated provider's unclaimed
-    // connection into the 24-hour revoking sweep.
-    for (const provider of [
-      "facebook",
-      "instagram",
-      "threads",
-      "tiktok",
-      "youtube",
-      "linkedin"
-    ]) {
-      expect(binder).toContain(`'${provider}'`);
+  test("the definer binds only where the subject IS the account", () => {
+    // ── MUTATION-SENSITIVE. Inside a definer the caller's RESTRICTIVE policies
+    // are silent, so the function needs a provider bound of its own. On review
+    // of PR #2060 that bound is NARROWER than the six of sql/482: a bound
+    // subject is only meaningful where the subject is the account, because
+    // `createAccount` refuses a registration whose external id differs from it.
+    expect(binder).toContain("v_provider <> 'instagram'");
+
+    // The four providers whose token holder is NOT the account must not appear
+    // as a bindable provider. Binding one of them would refuse every
+    // legitimate registration for it, not only the squat (sql/318: one
+    // connection can expose several accounts).
+    const bindable = /IF v_provider <> '([a-z]+)' THEN/.exec(binder);
+
+    expect(bindable?.[1]).toBe("instagram");
+
+    for (const provider of ["facebook", "linkedin", "youtube", "tiktok"]) {
+      expect(bindable?.[1]).not.toBe(provider);
     }
+  });
+
+  test("a provider with no subject to bind is not a refusal", () => {
+    // ── MUTATION-SENSITIVE. Conflating the two answers is how this gate would
+    // fail either open (activating an Instagram grant whose subject was never
+    // bound) or closed (refusing every other provider's activation). The
+    // function must name both, and the caller must refuse only one.
+    expect(binder).toContain("RETURN 'NOT_APPLICABLE'");
+    expect(binder).toContain("RETURN 'NOT_BINDABLE'");
+
+    const caller = readFileSync(
+      path.join(
+        ROOT,
+        "src/modules/channel-accounts/application/connection-directory.ts"
+      ),
+      "utf8"
+    );
+
+    expect(caller).toContain('bound[0]?.outcome === "NOT_BINDABLE"');
+    expect(caller).not.toContain('outcome === "NOT_APPLICABLE"');
+  });
+
+  test("the owner's own privileges are pinned, not just the body", () => {
+    // ── MUTATION-SENSITIVE (review of PR #2060, finding S2). The body runs with
+    // the OWNER's privileges, so the owner's grants are the real boundary: a
+    // later `GRANT UPDATE (grant_state)` to the binder would widen what the
+    // body could be rewritten to do. Reading the grants out of the migration
+    // and comparing them with the matrix means the two cannot drift apart
+    // without this test failing, and no database is needed to prove it.
+    const granted: Record<string, Set<string>> = {};
+
+    for (const statement of binder.matchAll(
+      /GRANT\s+(SELECT|UPDATE|INSERT|DELETE)\s*\(([^)]*)\)\s*ON\s+(\w+)\s+TO\s+awcms_channel_subject_binder/gis
+    )) {
+      const [, privilege, columns, table] = statement;
+
+      expect(table).toBe("awcms_channel_provider_connections");
+
+      granted[privilege!.toUpperCase()] = new Set(
+        columns!.split(",").map((column) => column.trim())
+      );
+    }
+
+    // Any table-level grant (no column list) would be a widening this parse
+    // would miss, so it is refused outright.
+    expect(binder).not.toMatch(
+      /GRANT\s+(?:SELECT|UPDATE|INSERT|DELETE|ALL)\s+ON\s+\w+\s+TO\s+awcms_channel_subject_binder/is
+    );
+
+    expect(Object.keys(granted).sort()).toEqual(["SELECT", "UPDATE"]);
+
+    const pinned =
+      CHANNEL_SUBJECT_BINDER_COLUMN_GRANTS.awcms_channel_provider_connections!;
+
+    expect([...granted.SELECT!].sort()).toEqual([...pinned.SELECT!].sort());
+    expect([...granted.UPDATE!].sort()).toEqual([...pinned.UPDATE!].sort());
+
+    // The one column it may write is the one the issue is about, and the sweep
+    // of sql/478 rests on it being unwritable by the token role itself.
+    expect([...granted.UPDATE!]).toEqual(["external_subject_id"]);
+  });
+
+  test("the binder is declared a definer owner, so the role sweeps cover it", () => {
+    // Without this the NOLOGIN / memberless / no-BYPASSRLS sweep and the
+    // owner-documentation check would both skip the role entirely.
+    expect(DEFINER_OWNER_ROLES).toContain("awcms_channel_subject_binder");
+    expect(definerOwnerRoleMatrices()).toContain(
+      CHANNEL_SUBJECT_BINDER_COLUMN_GRANTS
+    );
   });
 
   test("the definer is least-privilege: pinned search_path, one caller, own owner", () => {

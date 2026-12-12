@@ -743,8 +743,13 @@ export type GrantTokens = {
   expiresAt: Date | null;
   refreshExpiresAt: Date | null;
   grantedScopes: string[];
-  /** The subject the provider named for this grant, or `null` (Issue #2010). */
-  externalSubjectId: string | null;
+  /**
+   * The subject the provider named for this grant (Issue #2010). Non-null on
+   * review of PR #2060: a null here skipped the binding silently, which is the
+   * squat the issue closes. See `channel-token-exchange.ts` for the provider
+   * caveat the next exchanger must read.
+   */
+  externalSubjectId: string;
 };
 
 export type ActivateGrantOutcome =
@@ -808,20 +813,26 @@ export async function activateConnectionGrant(
   // the provider named, BEFORE the activation below moves it out of `pending`.
   // The write goes through the reviewed definer of sql/999 because
   // `awcms_social_token` holds no UPDATE of `external_subject_id` on purpose
-  // (sql/478: the unclaimed sweep rests on that column). `NOT_BINDABLE` means
-  // the row is not a pending connection of one of the six social providers, so
-  // nothing is activated: an unbound grant is exactly the claim-squat this
-  // closes.
-  if (grant.externalSubjectId !== null) {
-    const bound = (await tx`
-      SELECT awcms_channel_connection_bind_subject(
-        ${tenantId}::uuid, ${connectionId}::uuid, ${grant.externalSubjectId}
-      ) AS outcome
-    `) as { outcome: string }[];
+  // (sql/478: the unclaimed sweep rests on that column).
+  //
+  // The subject is NOT nullable (review of PR #2060), so there is no path that
+  // skips this quietly: an unbound grant is exactly the claim-squat this
+  // closes. The two non-binding answers are different things, and conflating
+  // them is how the gate would fail either open or closed:
+  //
+  // - `NOT_BINDABLE`: no pending connection of this tenant with this id. The
+  //   grant must NOT be activated.
+  // - `NOT_APPLICABLE`: the connection is fine, but its provider's subject is
+  //   not its account (sql/999 explains which, and why), so there is nothing to
+  //   bind and the activation carries on exactly as before this issue.
+  const bound = (await tx`
+    SELECT awcms_channel_connection_bind_subject(
+      ${tenantId}::uuid, ${connectionId}::uuid, ${grant.externalSubjectId}
+    ) AS outcome
+  `) as { outcome: string }[];
 
-    if (bound[0]?.outcome === "NOT_BINDABLE") {
-      return { outcome: "refused", code: "GRANT_STATE_INVALID" };
-    }
+  if (bound[0]?.outcome === "NOT_BINDABLE") {
+    return { outcome: "refused", code: "GRANT_STATE_INVALID" };
   }
 
   await eraseHandoffSecrets(tx, store, tenantId, connectionId);

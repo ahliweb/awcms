@@ -30,15 +30,28 @@
 -- connection UNDER the 24-hour sweep, which is what Issue #2010 wants, and not
 -- the power to lift one out of it.
 --
--- ## Why the provider list is repeated here
+-- ## Why the provider is checked here, and why the list is ONE provider
 --
 -- Inside a definer the caller's RESTRICTIVE policies do not apply: the owner
 -- role is not `awcms_social_token`, so the sql/482 policies that bound that
--- role to the six social providers are silent. Without the same bound, the
+-- role to the six social providers are silent. Without a bound of its own, the
 -- token role could name a subject on a connection of ANY provider of its
--- tenant -- a WhatsApp or ESP connection -- and thereby push an unrelated,
--- unclaimed connection into the 24-hour sweep that revokes it. The list below
--- is therefore the same six, written out as sql/482 writes them.
+-- tenant -- a WhatsApp or ESP connection.
+--
+-- The bound here is NARROWER than sql/482's six, on review of PR #2060. A
+-- bound subject is only meaningful where the subject IS the account, because
+-- `account-directory.ts` refuses a registration whose external id differs from
+-- it. For `facebook`, `linkedin`, `youtube` and `tiktok` the token holder is
+-- not the account (sql/318: one connection can expose several accounts), so a
+-- subject bound there would refuse every legitimate registration instead of
+-- only the squat. Those providers reach their accounts through
+-- `outcome: 'subjects'`, which never calls this function at all.
+--
+-- So the list is `instagram`: the only grant-shaped exchanger that exists, and
+-- one whose subject is the professional account itself. A provider joins the
+-- list when its exchanger lands AND its subject is checked to be the account.
+-- A connection of any other provider gets `NOT_APPLICABLE`, which is NOT a
+-- refusal: the caller carries on with the activation.
 --
 -- Binding is restricted to a `pending` grant: the subject is named during the
 -- activation that the exchange job is in the middle of, never afterwards.
@@ -83,6 +96,7 @@ SET search_path = public, pg_temp
 AS $function$
 DECLARE
   v_existing text;
+  v_provider text;
 BEGIN
   IF p_tenant_id IS NULL OR p_connection_id IS NULL
      OR p_tenant_id IS DISTINCT FROM
@@ -99,19 +113,33 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
-  SELECT c.external_subject_id
-    INTO v_existing
+  -- Bound to the providers whose SUBJECT IS THE ACCOUNT, which is the only
+  -- case where binding means anything: `account-directory.ts` compares the
+  -- bound subject with the external id being registered. For `facebook`,
+  -- `linkedin`, `youtube` and `tiktok` the token holder is NOT the account
+  -- (sql/318: one connection can expose several accounts), so a subject bound
+  -- there would refuse every legitimate registration. Instagram's grant names
+  -- the professional account itself, and it is the only grant-shaped exchanger
+  -- that exists; the others reach accounts through `outcome: 'subjects'`, which
+  -- never calls this function. A provider joins this list when its exchanger
+  -- lands AND its subject is checked to be the account — not before.
+  SELECT c.provider, c.external_subject_id
+    INTO v_provider, v_existing
   FROM awcms_channel_provider_connections AS c
   WHERE c.tenant_id = p_tenant_id
     AND c.id = p_connection_id
     AND c.grant_state = 'pending'
-    AND c.provider IN (
-      'facebook', 'instagram', 'threads', 'tiktok', 'youtube', 'linkedin'
-    )
   FOR UPDATE;
 
   IF NOT FOUND THEN
     RETURN 'NOT_BINDABLE';
+  END IF;
+
+  -- Distinct from NOT_BINDABLE on purpose: the connection is fine, this
+  -- provider simply has no subject to bind, so the caller carries on with the
+  -- activation instead of refusing it.
+  IF v_provider <> 'instagram' THEN
+    RETURN 'NOT_APPLICABLE';
   END IF;
 
   IF v_existing IS NOT NULL THEN
@@ -133,7 +161,7 @@ END;
 $function$;
 
 COMMENT ON FUNCTION awcms_channel_connection_bind_subject(uuid, uuid, text) IS
-  'Issue #2010 (security audit M1 of PR #1952). Names the provider-side subject a pending social connection of the transaction tenant holds a token for, so an account can only be registered against the connection that owns it. Writes NULL -> value once and never changes or clears a subject, which is why the unclaimed-connection sweep of sql/478 still does not rest on a column awcms_social_token can write. Returns BOUND, ALREADY_BOUND (same value) or NOT_BINDABLE (no pending social connection). Raises 42501 when the tenant argument is not app.current_tenant_id, 22023 for a subject id the column would refuse, 23514 on an attempt to change a subject already set. Bounded to the same six providers as the sql/482 policies. Owner awcms_channel_subject_binder (column privileges only); EXECUTE for awcms_social_token only.';
+  'Issue #2010 (security audit M1 of PR #1952). Names the provider-side subject a pending social connection of the transaction tenant holds a token for, so an account can only be registered against the connection that owns it. Writes NULL -> value once and never changes or clears a subject, which is why the unclaimed-connection sweep of sql/478 still does not rest on a column awcms_social_token can write. Returns BOUND, ALREADY_BOUND (same value), NOT_APPLICABLE (a pending connection of a provider whose subject is not its account, so nothing to bind and the caller carries on) or NOT_BINDABLE (no pending connection of this tenant with this id). Raises 42501 when the tenant argument is not app.current_tenant_id, 22023 for a subject id the column would refuse, 23514 on an attempt to change a subject already set. Bounded to instagram, narrower than the sql/482 policies: a bound subject only means anything where the subject is the account. Owner awcms_channel_subject_binder (column privileges only); EXECUTE for awcms_social_token only.';
 
 REVOKE ALL ON FUNCTION awcms_channel_connection_bind_subject(uuid, uuid, text)
   FROM PUBLIC;

@@ -178,7 +178,10 @@ paths:
         connection admits only an account of exactly that scope (a tenant-wide
         account never), else the same `422 CONNECTION_NOT_FOUND`. A connection of
         another provider answers the same `CONNECTION_NOT_FOUND` as an unknown
-        one, and a connection id sent for an auth mode that takes none is
+        one; so does a connection whose token belongs to a different external
+        id than the one being registered (Issue #2010), so probing another
+        holder's id tells the caller nothing. A connection id sent for an auth
+        mode that takes none is
         refused by shape BEFORE the connection is looked up, so no answer
         depends on whether the id exists. `Idempotency-Key` required. Requires
         `channel_accounts.accounts.create`.
@@ -228,8 +231,10 @@ paths:
             its kind; the same answer for a held and a free id),
             `CONNECTION_REQUIRED`, `CONNECTION_NOT_FOUND`
             (also, for an `oauth2` account, for a connection of another
-            provider, one outside the caller's authority or whose scope does
-            not contain the account's scope), `CONNECTION_MISMATCH` (only for a
+            provider, one outside the caller's authority, one whose scope does
+            not contain the account's scope, or one whose token belongs to a
+            different external id than the one being registered — Issue #2010,
+            so no answer reveals whether that id is held), `CONNECTION_MISMATCH` (only for a
             connection id on an account that does not use one, answered before
             the connection is looked up),
             `CONNECTION_NOT_ACTIVE` (the connection's

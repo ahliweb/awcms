@@ -1509,7 +1509,8 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     CRM_LEAD_RETAINER_COLUMN_GRANTS,
     WORKFLOW_PURGE_OWNER_COLUMN_GRANTS,
     CRM_LEAD_INTAKER_COLUMN_GRANTS,
-    CRM_LEAD_CONSISTENCY_COLUMN_GRANTS
+    CRM_LEAD_CONSISTENCY_COLUMN_GRANTS,
+    CHANNEL_SUBJECT_BINDER_COLUMN_GRANTS
   ];
 }
 
@@ -9651,10 +9652,36 @@ export const CHANNEL_SUBJECT_BINDER_ROLE = "awcms_channel_subject_binder";
  * column (sql/478, slice S1 audit lesson 5). Instagram's grant-shaped exchange
  * must still name the subject of a connection that already exists, so it goes
  * through this definer instead of a wider grant. The pin is what keeps that
- * narrow: the body may only write NULL -> value, is bounded to the six social
- * providers (the policies of sql/482 are silent inside a definer), and refuses
- * a tenant argument that is not the transaction's.
+ * narrow: the body may only write NULL -> value, is bounded to `instagram`
+ * alone (the policies of sql/482 are silent inside a definer, and a bound
+ * subject only means anything where the subject IS the account — sql/999 says
+ * which providers those are and why), and refuses a tenant argument that is
+ * not the transaction's.
  */
+/**
+ * What the definer's OWNER may touch, pinned (review of PR #2060, finding S2).
+ *
+ * The pin on the function body keeps the body narrow, but the body runs with
+ * the OWNER's privileges, so the owner's grants are the real boundary. Without
+ * this matrix a later `GRANT UPDATE (grant_state)` to the binder would widen
+ * what that body could be rewritten to do, and `security:readiness` would not
+ * notice. These two grants are exactly what sql/999 issues: read the five
+ * columns the function reads, write the one column it writes.
+ */
+export const CHANNEL_SUBJECT_BINDER_COLUMN_GRANTS: typeof WORKER_COLUMN_GRANTS =
+  {
+    awcms_channel_provider_connections: {
+      SELECT: [
+        "external_subject_id",
+        "grant_state",
+        "id",
+        "provider",
+        "tenant_id"
+      ],
+      UPDATE: ["external_subject_id"]
+    }
+  };
+
 export const SOCIAL_TOKEN_DEFINER_FUNCTIONS: readonly PinnedDefinerFunction[] =
   [
     {
@@ -9662,7 +9689,7 @@ export const SOCIAL_TOKEN_DEFINER_FUNCTIONS: readonly PinnedDefinerFunction[] =
       owner: CHANNEL_SUBJECT_BINDER_ROLE,
       executors: [SOCIAL_TOKEN_ROLE],
       volatility: "v",
-      body: "DECLARE v_existing text; BEGIN IF p_tenant_id IS NULL OR p_connection_id IS NULL OR p_tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN RAISE EXCEPTION 'awcms_channel_connection_bind_subject: the tenant is not the transaction tenant' USING ERRCODE = '42501'; END IF; -- The same shape the column CHECK of sql/478 admits, refused here so the -- caller gets this function's own error instead of a constraint violation. IF p_external_subject_id IS NULL OR p_external_subject_id !~ '^[A-Za-z0-9_.:-]{1,128}$' THEN RAISE EXCEPTION 'awcms_channel_connection_bind_subject: the subject id is not one the column admits' USING ERRCODE = '22023'; END IF; SELECT c.external_subject_id INTO v_existing FROM awcms_channel_provider_connections AS c WHERE c.tenant_id = p_tenant_id AND c.id = p_connection_id AND c.grant_state = 'pending' AND c.provider IN ( 'facebook', 'instagram', 'threads', 'tiktok', 'youtube', 'linkedin' ) FOR UPDATE; IF NOT FOUND THEN RETURN 'NOT_BINDABLE'; END IF; IF v_existing IS NOT NULL THEN IF v_existing = p_external_subject_id THEN RETURN 'ALREADY_BOUND'; END IF; RAISE EXCEPTION 'awcms_channel_connection_bind_subject: a connection subject is set once and never changed' USING ERRCODE = '23514'; END IF; UPDATE awcms_channel_provider_connections SET external_subject_id = p_external_subject_id WHERE tenant_id = p_tenant_id AND id = p_connection_id; RETURN 'BOUND'; END;"
+      body: "DECLARE v_existing text; v_provider text; BEGIN IF p_tenant_id IS NULL OR p_connection_id IS NULL OR p_tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN RAISE EXCEPTION 'awcms_channel_connection_bind_subject: the tenant is not the transaction tenant' USING ERRCODE = '42501'; END IF; -- The same shape the column CHECK of sql/478 admits, refused here so the -- caller gets this function's own error instead of a constraint violation. IF p_external_subject_id IS NULL OR p_external_subject_id !~ '^[A-Za-z0-9_.:-]{1,128}$' THEN RAISE EXCEPTION 'awcms_channel_connection_bind_subject: the subject id is not one the column admits' USING ERRCODE = '22023'; END IF; -- Bound to the providers whose SUBJECT IS THE ACCOUNT, which is the only -- case where binding means anything: `account-directory.ts` compares the -- bound subject with the external id being registered. For `facebook`, -- `linkedin`, `youtube` and `tiktok` the token holder is NOT the account -- (sql/318: one connection can expose several accounts), so a subject bound -- there would refuse every legitimate registration. Instagram's grant names -- the professional account itself, and it is the only grant-shaped exchanger -- that exists; the others reach accounts through `outcome: 'subjects'`, which -- never calls this function. A provider joins this list when its exchanger -- lands AND its subject is checked to be the account — not before. SELECT c.provider, c.external_subject_id INTO v_provider, v_existing FROM awcms_channel_provider_connections AS c WHERE c.tenant_id = p_tenant_id AND c.id = p_connection_id AND c.grant_state = 'pending' FOR UPDATE; IF NOT FOUND THEN RETURN 'NOT_BINDABLE'; END IF; -- Distinct from NOT_BINDABLE on purpose: the connection is fine, this -- provider simply has no subject to bind, so the caller carries on with the -- activation instead of refusing it. IF v_provider <> 'instagram' THEN RETURN 'NOT_APPLICABLE'; END IF; IF v_existing IS NOT NULL THEN IF v_existing = p_external_subject_id THEN RETURN 'ALREADY_BOUND'; END IF; RAISE EXCEPTION 'awcms_channel_connection_bind_subject: a connection subject is set once and never changed' USING ERRCODE = '23514'; END IF; UPDATE awcms_channel_provider_connections SET external_subject_id = p_external_subject_id WHERE tenant_id = p_tenant_id AND id = p_connection_id; RETURN 'BOUND'; END;"
     }
   ];
 
@@ -12243,6 +12270,12 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // row holds a contested external-account claim; column SELECT on eight
   // columns of `awcms_channel_accounts`, nothing else, never a write.
   "awcms_channel_claim_locator",
+  // sql/999 (Issue #2010, audit M1 of PR #1952): owns the one definer
+  // `awcms_social_token` may EXECUTE, which names the provider-side subject of
+  // a pending Instagram connection; column SELECT on five columns and UPDATE on
+  // `external_subject_id` alone (CHANNEL_SUBJECT_BINDER_COLUMN_GRANTS),
+  // nothing else.
+  "awcms_channel_subject_binder",
   // sql/750 (Issue #1813, ADR-0183): owns the trigger function that stamps a
   // follow-up row with its lead's pipeline; column SELECT of three columns of
   // `awcms_crm_leads`, nothing else.

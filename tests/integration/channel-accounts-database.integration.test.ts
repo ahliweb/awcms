@@ -290,7 +290,7 @@ async function activeConnection(
         expiresAt: new Date(Date.now() + 3600_000),
         refreshExpiresAt: null,
         grantedScopes: ["pages_show_list", "pages_manage_posts"],
-        externalSubjectId: null
+        externalSubjectId: "subject-this-provider-does-not-bind"
       },
       new Date()
     )
