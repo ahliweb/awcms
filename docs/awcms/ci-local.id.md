@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ci-local.md)
 
-<!-- i18n-source-hash: sha256:176d803eae80eb8d97cb7bc1c262d2b5da55c946601993ceefe4c53a0e55c74c -->
+<!-- i18n-source-hash: sha256:195b67845efb2501bc3dc40dc5077feb9371a1fef09e1b662bb9c112f65658bc -->
 
 # Menjalankan setiap job CI secara lokal (`bun run ci:local`)
 
@@ -72,12 +72,13 @@ pernah dilaporkan `PASS`**:
 | `FAIL`    | Sebuah step gagal; detail menyebut step dan exit code-nya. Output child ada di atas tabel.                       |
 | `SKIPPED` | Job tidak bisa jalan di sini; alasannya ada di tabel (tanpa URL database, tanpa Chromium, tanpa Bun 1.3.0, ...). |
 
-| Exit code | Verdict      | Kapan                                                                           |
-| --------- | ------------ | ------------------------------------------------------------------------------- |
-| `0`       | `PASS`       | Setiap job terpilih lulus (atau hanya skip, dengan `--allow-skip`).             |
-| `1`       | `FAIL`       | Sedikitnya satu job gagal.                                                      |
-| `2`       | `INCOMPLETE` | Tidak ada yang gagal, tetapi sedikitnya satu job dilewati: belum terverifikasi. |
-| `64`      | —            | Kesalahan penggunaan (job atau opsi tidak dikenal).                             |
+| Exit code | Verdict      | Kapan                                                                                                                                                                        |
+| --------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`       | `PASS`       | Setiap job terpilih lulus (atau hanya skip, dengan `--allow-skip`).                                                                                                          |
+| `1`       | `FAIL`       | Sedikitnya satu job gagal.                                                                                                                                                   |
+| `2`       | `INCOMPLETE` | Tidak ada yang gagal, tetapi sedikitnya satu job dilewati: belum terverifikasi.                                                                                              |
+| `3`       | `STALE`      | Tidak ada yang gagal, tetapi HEAD berubah (atau tidak dapat dibaca) selagi job berjalan: bukti tidak lagi menggambarkan commit saat ini. `--allow-skip` tidak melunakkannya. |
+| `64`      | —            | Kesalahan penggunaan (job atau opsi tidak dikenal).                                                                                                                          |
 
 Jadi `bun run ci:local && git push` menolak push setelah sebuah skip, dengan sengaja.
 
