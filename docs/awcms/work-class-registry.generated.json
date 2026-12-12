@@ -807,6 +807,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-leads/intake-rules/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-leads/intake.ts",
       "workClass": "interactive",
       "source": "factory"
@@ -2829,6 +2834,12 @@
       "rationale": "Scheduled retention purge (domain-events:deliveries:purge, Issue #468/ADR-0072) — same tolerant-of-delay profile as the three sibling purges; purgeSettledDeliveries passes workClass: \"maintenance\" explicitly. Its --dry-run path counts outside a tenant transaction and so opens no classified connection of its own."
     },
     {
+      "path": "scripts/domain-event-events-purge.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled retention purge of the outbox (domain-events:events:purge, Issue #1694) — same tolerant-of-delay profile as domain-events:deliveries:purge, which it runs after; purgeSettledDomainEvents and previewSettledDomainEvents pass workClass: \"maintenance\" explicitly."
+    },
+    {
       "path": "scripts/domain-events-dispatch-email.ts",
       "workClass": "background_sync",
       "source": "registry",
@@ -2965,6 +2976,12 @@
       "workClass": "maintenance",
       "source": "registry",
       "rationale": "Scheduled retention purge (social-publishing:retention:purge, ADR-0157, Issue #1145) — same tolerant-of-delay profile as whatsapp:queue:purge; purgeSocialPublishing passes workClass: \"maintenance\" explicitly."
+    },
+    {
+      "path": "scripts/sync-retention-purge.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled retention purge (sync:retention:purge, Issue #1695) — same tolerant-of-delay profile as sync:objects:purge; purgeSyncInbox, purgeSyncConflicts and previewSyncRetention pass workClass: \"maintenance\" explicitly."
     },
     {
       "path": "scripts/telegram-dispatch.ts",

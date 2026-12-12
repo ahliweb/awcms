@@ -11,6 +11,8 @@
  * with a psql prompt.
  */
 
+import { normalizeNameAllowingAt } from "../../_shared/display-name-normalizer";
+
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -91,15 +93,35 @@ export function validateRegisterPartnerInput(
     });
   }
 
-  const displayName =
+  // Issue #1940: the partner's name is shown to operators, so after the
+  // original required/length checks it goes through the shared name rule
+  // (control, bidi and other invisible characters removed; a value with
+  // nothing visible left, or one shaped like an email address, refused; an
+  // `@` elsewhere kept). The refusal never repeats the submitted value.
+  const trimmedName =
     typeof input.displayName === "string" ? input.displayName.trim() : "";
-  if (displayName.length === 0) {
+  let displayName = "";
+  if (trimmedName.length === 0) {
     errors.push({ field: "displayName", message: "displayName is required." });
-  } else if (displayName.length > DISPLAY_NAME_MAX_LENGTH) {
+  } else if (trimmedName.length > DISPLAY_NAME_MAX_LENGTH) {
     errors.push({
       field: "displayName",
       message: `displayName must be at most ${DISPLAY_NAME_MAX_LENGTH} characters.`
     });
+  } else {
+    const normalized = normalizeNameAllowingAt(
+      trimmedName,
+      DISPLAY_NAME_MAX_LENGTH
+    );
+
+    if (normalized === null) {
+      errors.push({
+        field: "displayName",
+        message: `displayName must be a visible name of at most ${DISPLAY_NAME_MAX_LENGTH} characters that is not an email address.`
+      });
+    } else {
+      displayName = normalized;
+    }
   }
 
   if (errors.length > 0) return { valid: false, errors };

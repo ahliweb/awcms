@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](database-pooling.md)
 
-<!-- i18n-source-hash: sha256:9115373e264876e793b638102c2a03220b72169ff04b734a3d58ad05952f9efc -->
+<!-- i18n-source-hash: sha256:3922ee858d5a6280954ebf62c21106f5b354ec48d09bb496cbeee3f8bcc3bffd -->
 
 # Database Connection Pooling and Backpressure
 
@@ -184,8 +184,13 @@ Alur:
    lalu `fn(tx)`).
 4. `finally`: lepas slot work-class.
 5. Sukses → `circuitBreaker.recordSuccess()`; transaction/`fn` melempar
-   exception → `circuitBreaker.recordFailure()` lalu exception dilempar
-   ulang (bukan `fail()` yang mengembalikan Response — response error
+   exception **infrastruktur** → `circuitBreaker.recordFailure()` lalu
+   exception dilempar ulang (Issue #1967: hanya `Bun.SQL.PostgresError`
+   dengan SQLSTATE kelas `08`, `53`, `57P01`-`57P03` atau `58`, atau error
+   koneksi buatan Bun seperti `ERR_POSTGRES_CONNECTION_CLOSED`, yang dihitung;
+   timeout query `57014`, deadlock/serialization `40*`, lock timeout `55P03`,
+   dan exception non-Postgres dari handler dilempar ulang tanpa vonis dan
+   dicatat sebagai `database.non_infrastructure_error_excluded`) (bukan `fail()` yang mengembalikan Response — response error
    ABAC/validasi dari `fn` yang tidak melempar tetap dihitung sebagai
    "sukses" pada level breaker, karena breaker mengukur kegagalan
    transaksi/koneksi database, bukan logika bisnis).

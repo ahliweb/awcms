@@ -7050,6 +7050,12 @@ components:
         displayName:
           type: string
           maxLength: 160
+          description: >-
+            Issue #1940 — control, bidirectional and other invisible characters
+            are removed, at least one visible character must remain, and a
+            value shaped like an email address (also with a Unicode lookalike
+            of `@`) is a `400 VALIDATION_ERROR` with one fixed message that
+            never echoes the value. An `@` elsewhere is accepted.
     ManagedTenant:
       type: object
       description: >-
