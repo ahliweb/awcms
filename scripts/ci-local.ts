@@ -108,6 +108,8 @@ export const EXIT = {
   pass: 0,
   failed: 1,
   incomplete: 2,
+  /** Every job passed, but HEAD moved (or could not be read) while they ran. */
+  stale: 3,
   usage: 64
 } as const;
 
@@ -197,7 +199,7 @@ export type JobResult = {
   detail: string;
 };
 
-export type Verdict = "pass" | "fail" | "incomplete";
+export type Verdict = "pass" | "fail" | "incomplete" | "stale";
 
 export type StepOutcome = { ok: true } | { ok: false; detail: string };
 
@@ -396,7 +398,8 @@ export function usage(): string {
     "                         and `e2e`, which create and drop their own database.",
     "",
     "Exit code: 0 all passed; 1 a job failed; 2 nothing failed but a job was",
-    "skipped (not verified); 64 usage error."
+    "skipped (not verified); 3 stale (HEAD changed while the jobs ran);",
+    "64 usage error."
   ].join("\n");
 }
 
@@ -404,8 +407,32 @@ export function usage(): string {
 // Verdict, exit code, summary
 // ---------------------------------------------------------------------------
 
-export function verdictOf(results: readonly JobResult[]): Verdict {
+/**
+ * Evidence is bound to the commit it was produced for. A run that started at one
+ * HEAD and finished at another (or whose HEAD could not be read at either end)
+ * proves nothing about the commit that will be pushed, so it is stale. Fails
+ * closed: an unreadable SHA counts as stale, never as unchanged.
+ */
+export function isEvidenceStale(
+  before: string | null,
+  after: string | null
+): boolean {
+  if (before === null || after === null) return true;
+  if (before === "" || after === "") return true;
+  return before !== after;
+}
+
+/**
+ * `stale` is a property of the whole run (HEAD moved), not of one job. A failing
+ * job still wins (the run is red either way); otherwise a stale run is never
+ * `pass` and never softened by `--allow-skip`.
+ */
+export function verdictOf(
+  results: readonly JobResult[],
+  run: { stale?: boolean } = {}
+): Verdict {
   if (results.some((result) => result.status === "fail")) return "fail";
+  if (run.stale === true) return "stale";
   if (results.some((result) => result.status === "skipped"))
     return "incomplete";
   return "pass";
@@ -413,11 +440,13 @@ export function verdictOf(results: readonly JobResult[]): Verdict {
 
 export function exitCodeFor(
   results: readonly JobResult[],
-  options: { allowSkip: boolean }
+  options: { allowSkip: boolean; stale?: boolean }
 ): number {
-  switch (verdictOf(results)) {
+  switch (verdictOf(results, options)) {
     case "fail":
       return EXIT.failed;
+    case "stale":
+      return EXIT.stale;
     case "incomplete":
       return options.allowSkip ? EXIT.pass : EXIT.incomplete;
     case "pass":
@@ -441,7 +470,7 @@ const STATUS_LABEL: Record<JobStatus, string> = {
 
 export function formatSummary(
   results: readonly JobResult[],
-  options: { allowSkip: boolean }
+  options: { allowSkip: boolean; stale?: boolean }
 ): string {
   const rows = results.map((result) => ({
     job: result.id,
@@ -469,7 +498,7 @@ export function formatSummary(
     fail: results.filter((result) => result.status === "fail").length,
     skipped: results.filter((result) => result.status === "skipped").length
   };
-  const verdict = verdictOf(results);
+  const verdict = verdictOf(results, options);
   const tally = `${counts.pass} passed, ${counts.fail} failed, ${counts.skipped} skipped`;
 
   const out = [
@@ -484,6 +513,10 @@ export function formatSummary(
     out.push(`Verdict: PASS (${tally}).`);
   } else if (verdict === "fail") {
     out.push(`Verdict: FAIL (${tally}).`);
+  } else if (verdict === "stale") {
+    out.push(
+      `Verdict: STALE (${tally}). HEAD changed (or could not be read) while the jobs ran, so this evidence does not describe the current commit. Re-run.`
+    );
   } else {
     out.push(
       `Verdict: INCOMPLETE (${tally}). Skipped jobs were NOT verified here; GitHub Actions will run them.` +
@@ -1894,6 +1927,12 @@ export function isInterrupted(): boolean {
 // Entry point
 // ---------------------------------------------------------------------------
 
+async function headSha(): Promise<string | null> {
+  const sha = await capture(["git", "rev-parse", "HEAD"]).catch(() => null);
+
+  return sha?.out ? sha.out : null;
+}
+
 async function describeRepository(): Promise<string> {
   const sha = await capture(["git", "rev-parse", "--short", "HEAD"]).catch(
     () => null
@@ -1995,6 +2034,8 @@ export async function main(argv: readonly string[]): Promise<number> {
   );
   await preRunNotes(options, io);
 
+  const shaBefore = await headSha();
+
   const results = await runSelected(
     options.jobs,
     async (id) =>
@@ -2004,8 +2045,12 @@ export async function main(argv: readonly string[]): Promise<number> {
     { failFast: options.failFast }
   );
 
+  const shaAfter = await headSha();
+  const stale = isEvidenceStale(shaBefore, shaAfter);
+  const verdictOptions = { allowSkip: options.allowSkip, stale };
+
   io.log("");
-  io.log(formatSummary(results, options));
+  io.log(formatSummary(results, verdictOptions));
 
   if (interrupted) {
     // The handler is still terminating process trees and dropping databases;
@@ -2014,7 +2059,7 @@ export async function main(argv: readonly string[]): Promise<number> {
     return interrupted.exitCode;
   }
 
-  return exitCodeFor(results, options);
+  return exitCodeFor(results, verdictOptions);
 }
 
 if (import.meta.main) {
