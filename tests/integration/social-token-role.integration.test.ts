@@ -1563,4 +1563,79 @@ AS $function$ BEGIN RETURN NEW; END; $function$;`;
       expect(states[0]!.external_subject_id).toBe("17841400000000009");
     });
   });
+
+  describe("set-once is a property of the column (Issue #2063 item 4, sql/480)", () => {
+    // Every writer in this block is the ADMIN connection: the table owner, the
+    // one writer that sql/479, sql/482, sql/670 and sql/830 all let through,
+    // because each of those guards returns early unless `current_user` is
+    // `awcms_social_token`. If the trigger of sql/480 is what it claims to be,
+    // the owner is refused here too.
+    test("the table owner cannot change or clear a subject that is already set, and can still bind a NULL one", async () => {
+      const bound = await seedLive(TENANT_A, {
+        provider: "instagram",
+        externalSubjectId: "17841400000000021"
+      });
+      const unbound = await seedLive(TENANT_A, { provider: "instagram" });
+
+      // 23514 is check_violation: the same code the definer of sql/999 raises
+      // for the same refusal, so one error means one rule however it is reached.
+      expect(
+        await sqlState(
+          () => getAdminSql()`
+            UPDATE awcms_channel_provider_connections
+            SET external_subject_id = '17841400000000022'
+            WHERE id = ${bound.connectionId}
+          `
+        )
+      ).toBe("23514");
+
+      // The clear is the dangerous one: `external_subject_id IS NOT NULL` is the
+      // sweep's predicate, so NULLing it lifts the row out of the retention
+      // floor. `IS DISTINCT FROM` is what catches it; `<>` would be NULL here.
+      expect(
+        await sqlState(
+          () => getAdminSql()`
+            UPDATE awcms_channel_provider_connections
+            SET external_subject_id = NULL
+            WHERE id = ${bound.connectionId}
+          `
+        )
+      ).toBe("23514");
+
+      // Writing the SAME value is not a change, so it is not refused -- the
+      // trigger guards the transition, not the statement.
+      expect(
+        await sqlState(
+          () => getAdminSql()`
+            UPDATE awcms_channel_provider_connections
+            SET external_subject_id = '17841400000000021'
+            WHERE id = ${bound.connectionId}
+          `
+        )
+      ).toBeNull();
+
+      // NULL -> value stays open: that is the binding sql/999 exists to perform.
+      expect(
+        await sqlState(
+          () => getAdminSql()`
+            UPDATE awcms_channel_provider_connections
+            SET external_subject_id = '17841400000000023'
+            WHERE id = ${unbound.connectionId}
+          `
+        )
+      ).toBeNull();
+
+      const rows = (await getAdminSql()`
+        SELECT id, external_subject_id
+        FROM awcms_channel_provider_connections
+        WHERE id IN (${bound.connectionId}, ${unbound.connectionId})
+        ORDER BY external_subject_id
+      `) as { id: string; external_subject_id: string | null }[];
+
+      expect(rows.map((row) => row.external_subject_id)).toEqual([
+        "17841400000000021",
+        "17841400000000023"
+      ]);
+    });
+  });
 });
