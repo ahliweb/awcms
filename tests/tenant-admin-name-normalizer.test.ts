@@ -193,3 +193,94 @@ describe("absent is a different refusal from present-but-unusable", () => {
     expect(setupErrors(body)).toEqual(["officeName"]);
   });
 });
+
+describe("one refusal per field, never two", () => {
+  // ── MUTATION-SENSITIVE: `setup-validation.ts` runs the normalizer only when
+  // the required-field loop has already accepted the field. Removing either
+  // `typeof === "string"` or `trim().length > 0` makes these report the same
+  // field twice.
+  test("a whitespace-only setup name is reported once", () => {
+    expect(setupErrors(setupBody({ tenantName: "   " }))).toEqual([
+      "tenantName"
+    ]);
+    expect(setupErrors(setupBody({ officeName: "   " }))).toEqual([
+      "officeName"
+    ]);
+  });
+
+  test("a non-string setup name is reported once", () => {
+    expect(setupErrors(setupBody({ tenantName: 42 }))).toEqual(["tenantName"]);
+    expect(setupErrors(setupBody({ officeName: [] }))).toEqual(["officeName"]);
+  });
+});
+
+describe("the 200-character bound holds on every field, not just one", () => {
+  test("settings legalName", () => {
+    expect(settingsErrors({ legalName: "a".repeat(201) })).toEqual([
+      "legalName"
+    ]);
+    expect(settingsErrors({ legalName: "a".repeat(200) })).toEqual([]);
+  });
+
+  test("setup tenantName and officeName", () => {
+    expect(setupErrors(setupBody({ tenantName: "a".repeat(201) }))).toEqual([
+      "tenantName"
+    ]);
+    expect(setupErrors(setupBody({ officeName: "a".repeat(201) }))).toEqual([
+      "officeName"
+    ]);
+    expect(setupErrors(setupBody({ tenantName: "a".repeat(200) }))).toEqual([]);
+  });
+
+  test("the bound counts code points, not UTF-16 units", () => {
+    // 200 emoji are 400 UTF-16 units. Counting units would refuse a name the
+    // rule admits.
+    expect(settingsErrors({ tenantName: "\u{1F600}".repeat(200) })).toEqual([]);
+    expect(settingsErrors({ tenantName: "\u{1F600}".repeat(201) })).toEqual([
+      "tenantName"
+    ]);
+  });
+
+  test("a raw value over MAX_RAW_NAME_LENGTH is refused, not cut", () => {
+    // Cutting would accept this as "a"; the shared rule refuses it instead, so
+    // whatever followed the padding cannot be silently dropped.
+    expect(settingsErrors({ tenantName: "a" + " ".repeat(1024) })).toEqual([
+      "tenantName"
+    ]);
+    expect(settingsErrors({ tenantName: "a" + " ".repeat(1023) })).toEqual([]);
+  });
+});
+
+describe("what the shared rule deliberately keeps", () => {
+  test("the zero-width non-joiner and joiner survive, for Persian and Indic names", () => {
+    const outcome = validateUpdateTenantSettingsInput({
+      tenantName: "نمی‌رود"
+    });
+
+    expect(outcome.valid).toBe(true);
+
+    if (!outcome.valid) return;
+
+    expect(outcome.value.tenantName).toContain("‌");
+  });
+
+  test("a name of only visible punctuation is accepted", () => {
+    // Pinning today's answer, not asserting it is the right policy: the shared
+    // rule requires a visible base character, and `---` has one. Only
+    // `normalizeIdpNameClaim` additionally demands a letter or a digit.
+    expect(settingsErrors({ tenantName: "---" })).toEqual([]);
+  });
+
+  test("U+FEFF is blank to trim(), U+200B is not — and both outcomes are safe", () => {
+    // Neither stores an invisible name: the first clears the field, the second
+    // is refused. The split is deliberate, so it is pinned rather than hidden.
+    const bom = validateUpdateTenantSettingsInput({ legalName: "﻿" });
+
+    expect(bom.valid).toBe(true);
+
+    if (!bom.valid) return;
+
+    expect(bom.value.legalName).toBeNull();
+    expect(settingsErrors({ legalName: ZERO_WIDTH })).toEqual(["legalName"]);
+  });
+});

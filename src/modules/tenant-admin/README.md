@@ -28,7 +28,7 @@ Schema: `sql/002_awcms_tenant_office_schema.sql`, `sql/006_awcms_setup_wizard_sc
 
 The owner decided on 2026-12-12 that an organisation name follows the rule for a person's name rather than taking a cleaning-only variant, so this module holds one rule instead of four behaviours. The trade-off recorded with that decision: a tenant genuinely branded as an address has to choose another name, and there is no override.
 
-`legalName` stays optional — `null` and a blank string both mean "no legal name", and only a value that is present and unusable is refused. An absent setup name is still the `is required` refusal, a different answer from present-but-unusable. The 200-character bound is declared in `openapi/modules/tenant-admin.openapi.yaml` for all three request bodies. As with #1940, rows written before this rule are not migrated: sending an old value again is what surfaces the refusal.
+`legalName` stays optional — `null` and a blank string both mean "no legal name", and only a value that is present and unusable is refused. A blank one is now stored as `NULL`, where the old `trim()` stored `""`. A `legalName` of only U+FEFF counts as blank, because `trim()` removes it, while one of only U+200B is refused; both outcomes are safe, so the split is left as it is and pinned by a test. An absent setup name is still the `is required` refusal, a different answer from present-but-unusable. The 200-character bound is declared in `openapi/modules/tenant-admin.openapi.yaml` for all three request bodies. As with #1940, rows written before this rule are not migrated: sending an old value again is what surfaces the refusal.
 
 ## Tenant settings
 

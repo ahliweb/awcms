@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:f4392aec40c5c195510a53096cde8f2fe4701b33bf977ca607340b592420e16d -->
+<!-- i18n-source-hash: sha256:a9df044c059dcda921ac7d9a4b7845640ee773143898ad870645a9c1453b351f -->
 
 # Tenant Admin
 
@@ -30,7 +30,7 @@ Skema: `sql/002_awcms_tenant_office_schema.sql`, `sql/006_awcms_setup_wizard_sch
 
 Pemilik memutuskan pada 2026-12-12 bahwa nama organisasi mengikuti aturan nama orang alih-alih memakai varian yang hanya membersihkan, sehingga modul ini memegang satu aturan, bukan empat perilaku. Imbalan yang tercatat bersama keputusan itu: tenant yang memang berjenama alamat harus memilih nama lain, dan tidak ada jalan keluar.
 
-`legalName` tetap opsional — `null` dan string kosong sama-sama berarti "tidak ada nama badan hukum", dan hanya nilai yang ada tetapi tidak dapat dipakai yang ditolak. Nama penyiapan yang tidak dikirim tetap mendapat penolakan `is required`, jawaban yang berbeda dari ada-tetapi-tidak-dapat-dipakai. Batas 200 karakter dideklarasikan di `openapi/modules/tenant-admin.openapi.yaml` untuk ketiga request body. Seperti pada #1940, baris yang ditulis sebelum aturan ini tidak dimigrasikan: penolakannya tersingkap saat nilai lama dikirim ulang.
+`legalName` tetap opsional — `null` dan string kosong sama-sama berarti "tidak ada nama badan hukum", dan hanya nilai yang ada tetapi tidak dapat dipakai yang ditolak. Nilai kosong sekarang tersimpan sebagai `NULL`, sedangkan `trim()` yang lama menyimpan `""`. `legalName` yang isinya hanya U+FEFF terhitung kosong karena `trim()` membuangnya, sementara yang hanya U+200B ditolak; kedua hasil itu aman, jadi pembelahannya dibiarkan dan dipaku sebuah uji. Nama penyiapan yang tidak dikirim tetap mendapat penolakan `is required`, jawaban yang berbeda dari ada-tetapi-tidak-dapat-dipakai. Batas 200 karakter dideklarasikan di `openapi/modules/tenant-admin.openapi.yaml` untuk ketiga request body. Seperti pada #1940, baris yang ditulis sebelum aturan ini tidak dimigrasikan: penolakannya tersingkap saat nilai lama dikirim ulang.
 
 ## Tenant settings
 
