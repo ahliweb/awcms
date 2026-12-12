@@ -4,9 +4,9 @@
 
 ## Metadata
 
-- Version: `v1.2.0`
+- Version: `v1.3.0`
 - Last updated: `2026-12-12`
-- Changeset: `Rewritten in English per ADR-0097 (Indonesian mirror added); claims reconciled against ADR-0083, ADR-0173, ADR-0176, ci.yml, keamanan.yml and release.yml.`
+- Changeset: `Records the failure and stale-evidence tests of bun run ci:local (exit code 3, STALE verdict) and the remaining gap: evidence is not yet persisted per SHA.`
 - Type: `reference`
 
 Status: implementation proposal; nothing in this document changes a workflow, host or secret. Tracking issue: https://github.com/ahliweb/awcms/issues/2056.
@@ -26,6 +26,11 @@ Status: implementation proposal; nothing in this document changes a workflow, ho
 - Record, per run: pinned dependencies and tools, exit status, resource profile, exact commit SHA, pipeline digest, test report, and artifact digest where an artifact exists. `NOT_RUN` is never `verified`.
 - Required checks must be `SUCCESS`; human approval follows the repository ruleset; a release lock and a rollback step exist before a release.
 - This documentation change does not modify workflows, hosts or secrets. The index and changelog are updated with it.
+
+## Failure and stale-evidence tests (status 2026-12-12)
+
+- Implemented in `scripts/ci-local.ts`, tested in `tests/ci-local.test.ts`: a failing job makes the whole run fail (exit 1) whatever else passed, `--allow-skip` never hides it, and a run whose `HEAD` SHA changed between start and end (or could not be read at either end) is `STALE` (exit 3) and never `PASS`. The check fails closed.
+- Gap that remains: `ci:local` prints its summary but does not persist an evidence record per SHA; a stale record kept on disk or attached elsewhere is not yet detected. That needs a decision on where evidence lives and is tracked under issue #2056.
 
 ## References
 
@@ -48,6 +53,10 @@ If a downstream uses Ansible, the operator uses a reviewed role and inventory an
 References: [Ansible check mode](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_checkmode.html), [SSDF](https://csrc.nist.gov/pubs/sp/800/218/final), [SLSA](https://slsa.dev/).
 
 ## Changelog
+
+### 2026-12-12 - v1.3.0
+
+- Failure and stale-evidence tests of `ci:local` recorded (exit code 3, `STALE`), with the remaining gap named.
 
 ### 2026-12-12 - v1.2.0
 
