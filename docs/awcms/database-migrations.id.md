@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](database-migrations.md)
 
-<!-- i18n-source-hash: sha256:7cff1112f20d6ff0b55ed03b51ba002ad590d0b5c6ccc434ccfc5ebec1072304 -->
+<!-- i18n-source-hash: sha256:43e44aed72427dae28e402ae6d54769d57efb0a59722f978a8fd8ae916cddf8e -->
 
 # Database Migration Runner
 
