@@ -16,5 +16,8 @@
 export const MINIMUM_PATCHED_VERSIONS: Readonly<Record<string, string>> = {
   // Fixed in 0.13.3; `@astrojs/markdown-satteri` asked for `^0.13.2` and kept a
   // nested 0.13.2 copy until the override (Issue #1998).
-  "@astrojs/internal-helpers": "0.13.3"
+  "@astrojs/internal-helpers": "0.13.3",
+  // Fixed in 8.1.0 (three moderate advisories); `svgo` and `css-select` asked for
+  // `^7.0.0` until the override (Issue #2069).
+  "css-what": "8.1.0"
 };
