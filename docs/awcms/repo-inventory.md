@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 407   |
+| Migrations                          | 408   |
 | `awcms_*` tables                    | 296   |
 | Tables with `FORCE` RLS             | 274   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1230  |
+| Test files                          | 1231  |
 | Route files                         | 742   |
 | ADR                                 | 382   |
 
@@ -465,13 +465,14 @@
 | 398 | `sql/980_awcms_crm_leads_retention_clocks.sql`                         |
 | 399 | `sql/981_awcms_crm_leads_retention_sweep.sql`                          |
 | 400 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
-| 401 | `sql/985_awcms_comments_reports_retention.sql`                         |
-| 402 | `sql/990_awcms_sync_retention.sql`                                     |
-| 403 | `sql/991_awcms_sync_retention_app_no_delete.sql`                       |
-| 404 | `sql/993_awcms_domain_events_retention_floor.sql`                      |
-| 405 | `sql/997_awcms_sync_inbox_app_no_update.sql`                           |
-| 406 | `sql/998_awcms_sync_conflicts_resolve_guard.sql`                       |
-| 407 | `sql/999_awcms_channel_connection_subject_binding.sql`                 |
+| 401 | `sql/983_awcms_domain_event_deliveries_pending_due_idx.sql`            |
+| 402 | `sql/985_awcms_comments_reports_retention.sql`                         |
+| 403 | `sql/990_awcms_sync_retention.sql`                                     |
+| 404 | `sql/991_awcms_sync_retention_app_no_delete.sql`                       |
+| 405 | `sql/993_awcms_domain_events_retention_floor.sql`                      |
+| 406 | `sql/997_awcms_sync_inbox_app_no_update.sql`                           |
+| 407 | `sql/998_awcms_sync_conflicts_resolve_guard.sql`                       |
+| 408 | `sql/999_awcms_channel_connection_subject_binding.sql`                 |
 
 ### Tables & Row-Level Security
 
@@ -780,7 +781,7 @@
 | ------------- | ---------- |
 | `(root)`      | 867        |
 | `e2e`         | 35         |
-| `integration` | 326        |
+| `integration` | 327        |
 | `unit`        | 2          |
 
 ### Routes
