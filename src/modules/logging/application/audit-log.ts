@@ -8,6 +8,7 @@ import {
   type DirectionalCursor,
   type PageDirection
 } from "../../_shared/keyset-search";
+import { CORRELATION_ID_MAX_LENGTH } from "../../../lib/logging/correlation-id";
 import { redactSensitiveAttributes } from "../../_shared/redaction";
 import {
   assertSearchWindow,
@@ -131,7 +132,11 @@ export async function recordAuditEvents(
     severity: input.severity ?? "info",
     message: input.message,
     attributes: redactSensitiveAttributes(input.attributes) ?? null,
-    correlation_id: input.correlationId ?? null
+    // Second layer (Issue #1959): the request gate already validates the
+    // header, but a caller outside the request path must not be able to write
+    // an unbounded value into the audit trail.
+    correlation_id:
+      input.correlationId?.slice(0, CORRELATION_ID_MAX_LENGTH) ?? null
   }));
 
   await tx`
