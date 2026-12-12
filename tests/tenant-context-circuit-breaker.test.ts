@@ -172,11 +172,11 @@ describe("tenant transaction circuit breaker (Issue #599, extended by Issue #601
     );
   });
 
-  test("a non-Postgres error still trips the breaker (existing behavior preserved)", async () => {
+  test("an exception thrown by the handler (non-Postgres error) does not trip the breaker (Issue #1967)", async () => {
     const sql = fakeSql();
     const genericError = new Error("unexpected failure");
 
-    for (let i = 0; i < 5; i++) {
+    for (let i = 0; i < 10; i++) {
       await expect(
         withTenantOrThrow(sql, TENANT_ID, async () => {
           throw genericError;
@@ -185,7 +185,96 @@ describe("tenant transaction circuit breaker (Issue #599, extended by Issue #601
     }
 
     expect(getDatabaseCircuitBreaker().wouldAllowAttempt(new Date())).toBe(
+      true
+    );
+  });
+
+  test.each([
+    ["57014", "statement_timeout / query_canceled"],
+    ["40P01", "deadlock_detected"],
+    ["40001", "serialization_failure"],
+    ["55P03", "lock_not_available"]
+  ])(
+    "five consecutive %s (%s) failures of one tenant do not open the breaker (Issue #1967)",
+    async (sqlstate) => {
+      const sql = fakeSql();
+      const failure = new Bun.SQL.PostgresError("load outcome", {
+        code: "ERR_POSTGRES_SERVER_ERROR",
+        errno: sqlstate
+      });
+
+      for (let i = 0; i < 5; i++) {
+        await expect(
+          withTenantOrThrow(sql, TENANT_ID, async () => {
+            throw failure;
+          })
+        ).rejects.toBe(failure);
+      }
+
+      expect(getDatabaseCircuitBreaker().wouldAllowAttempt(new Date())).toBe(
+        true
+      );
+    }
+  );
+
+  test.each(["08006", "08003", "53300", "57P01", "57P02", "57P03", "58000"])(
+    "five consecutive infrastructure failures (%s) open the breaker (Issue #1967)",
+    async (sqlstate) => {
+      const sql = fakeSql();
+      const failure = new Bun.SQL.PostgresError("infra", {
+        code: "ERR_POSTGRES_SERVER_ERROR",
+        errno: sqlstate
+      });
+
+      for (let i = 0; i < 5; i++) {
+        await expect(
+          withTenantOrThrow(sql, TENANT_ID, async () => {
+            throw failure;
+          })
+        ).rejects.toBe(failure);
+      }
+
+      expect(getDatabaseCircuitBreaker().wouldAllowAttempt(new Date())).toBe(
+        false
+      );
+    }
+  );
+
+  test("Bun-raised connection errors (no SQLSTATE) open the breaker (Issue #1967)", async () => {
+    const sql = fakeSql();
+    const closed = new Bun.SQL.PostgresError("Connection closed", {
+      code: "ERR_POSTGRES_CONNECTION_CLOSED"
+    });
+
+    for (let i = 0; i < 5; i++) {
+      await expect(
+        withTenantOrThrow(sql, TENANT_ID, async () => {
+          throw closed;
+        })
+      ).rejects.toBe(closed);
+    }
+
+    expect(getDatabaseCircuitBreaker().wouldAllowAttempt(new Date())).toBe(
       false
+    );
+  });
+
+  test("a Bun-raised client-side error (no SQLSTATE, not a connection code) does not open the breaker (Issue #1967)", async () => {
+    const sql = fakeSql();
+    const syntax = new Bun.SQL.PostgresError("bad binding", {
+      code: "ERR_POSTGRES_INVALID_QUERY_BINDING"
+    });
+
+    for (let i = 0; i < 5; i++) {
+      await expect(
+        withTenantOrThrow(sql, TENANT_ID, async () => {
+          throw syntax;
+        })
+      ).rejects.toBe(syntax);
+    }
+
+    expect(getDatabaseCircuitBreaker().wouldAllowAttempt(new Date())).toBe(
+      true
     );
   });
 
@@ -250,7 +339,11 @@ describe("graceful saturation and Retry-After (Issue #743)", () => {
 
   test("circuit-open early return is 503 DATABASE_BUSY with Retry-After: 30", async () => {
     const sql = fakeSql();
-    const genericError = new Error("boom");
+    // Only infrastructure failures open the breaker (Issue #1967).
+    const genericError = new Bun.SQL.PostgresError("boom", {
+      code: "ERR_POSTGRES_SERVER_ERROR",
+      errno: "08006"
+    });
 
     for (let i = 0; i < 5; i++) {
       await expect(

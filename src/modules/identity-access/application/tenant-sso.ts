@@ -43,8 +43,9 @@ import {
   computePkceChallengeS256,
   generateOAuthState,
   generateOidcNonce,
+  generateOAuthBrowserBinding,
   generatePkceVerifier,
-  hashOAuthState,
+  hashOAuthStateBound,
   parseOAuthStateParam
 } from "../../../lib/auth/oauth-state-token";
 import { generateSessionToken } from "../../../lib/auth/session-token";
@@ -87,9 +88,16 @@ export async function createSsoOAuthRequest(
     ttlSec: number;
     now: Date;
   }
-): Promise<{ state: string; nonce: string; codeVerifier: string }> {
+): Promise<{
+  state: string;
+  nonce: string;
+  codeVerifier: string;
+  /** For the caller to hand to the starting browser as an HttpOnly cookie; never put it in a URL. */
+  browserBinding: string;
+}> {
   const state = generateOAuthState();
-  const stateHash = hashOAuthState(state);
+  const browserBinding = generateOAuthBrowserBinding();
+  const stateHash = hashOAuthStateBound(state, browserBinding);
   const nonce = generateOidcNonce();
   const codeVerifier = generatePkceVerifier();
   const expiresAt = new Date(input.now.getTime() + input.ttlSec * 1000);
@@ -105,7 +113,7 @@ export async function createSsoOAuthRequest(
     )
   `;
 
-  return { state, nonce, codeVerifier };
+  return { state, nonce, codeVerifier, browserBinding };
 }
 
 export type ConsumeSsoOAuthRequestResult =
@@ -119,15 +127,22 @@ export type ConsumeSsoOAuthRequestResult =
     }
   | { ok: false; reason: OAuthRequestDenyReason };
 
-/** `SELECT ... FOR UPDATE` + compare-and-swap single-use consumption (concurrency-safe: two callbacks racing on the same `state` can never both win). */
+/** `SELECT ... FOR UPDATE` + compare-and-swap single-use consumption (concurrency-safe: two callbacks racing on the same `state` can never both win). Found only with the `state` AND the starting browser's binding. */
 export async function consumeSsoOAuthRequest(
   tx: Bun.SQL,
   tenantId: string,
   providerId: string,
   rawState: string,
+  browserBinding: string | null,
   now: Date
 ): Promise<ConsumeSsoOAuthRequestResult> {
-  const stateHash = hashOAuthState(rawState);
+  // The row is keyed by `state` under the starting browser's binding, so a
+  // callback from any other browser finds nothing (and consumes nothing).
+  if (!browserBinding) {
+    return { ok: false, reason: "not_found" };
+  }
+
+  const stateHash = hashOAuthStateBound(rawState, browserBinding);
 
   const rows = (await tx`
     SELECT id, purpose, identity_id, nonce, code_verifier, redirect_after,
@@ -666,7 +681,8 @@ export async function completeTenantSsoCallback(
   rawStateParam: string,
   code: string | null,
   env: NodeJS.ProcessEnv,
-  now: Date
+  now: Date,
+  browserBinding: string | null
 ): Promise<CompleteSsoOAuthResult> {
   const parsedState = parseOAuthStateParam(rawStateParam);
 
@@ -689,7 +705,7 @@ export async function completeTenantSsoCallback(
   const providerId = provider.id;
 
   const consumeResult = await withTenantOrThrow(sql, tenantId, (tx) =>
-    consumeSsoOAuthRequest(tx, tenantId, providerId, token, now)
+    consumeSsoOAuthRequest(tx, tenantId, providerId, token, browserBinding, now)
   );
 
   if (consumeResult instanceof Response || !consumeResult.ok) {

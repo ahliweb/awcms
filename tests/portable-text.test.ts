@@ -412,6 +412,54 @@ describe("rendering", () => {
     expect(html).toContain("&quot;");
   });
 
+  test("renders text without a link when the href scheme is not allowed", () => {
+    const linkDoc = (href: string) => [
+      {
+        _type: "block",
+        _key: "b0",
+        style: "normal",
+        children: [{ _type: "span", _key: "s0", text: "click", marks: ["k"] }],
+        markDefs: [{ _type: "link", _key: "k", href }]
+      }
+    ];
+
+    for (const href of [
+      "javascript:alert(1)",
+      "JaVaScRiPt:alert(1)",
+      "java\nscript:alert(1)",
+      "data:text/html,<b>x</b>",
+      "vbscript:msgbox(1)",
+      ""
+    ]) {
+      const html = renderPortableTextToHtml(linkDoc(href));
+
+      expect(html).toBe("<p>click</p>");
+    }
+  });
+
+  test("keeps https, http, mailto and relative links", () => {
+    for (const href of [
+      "https://example.test/a",
+      "http://example.test/a",
+      "mailto:a@example.test",
+      "/blog/post",
+      "tel:+620000000"
+    ]) {
+      const html = renderPortableTextToHtml([
+        {
+          _type: "block",
+          _key: "b0",
+          style: "normal",
+          children: [{ _type: "span", _key: "s0", text: "go", marks: ["k"] }],
+          markDefs: [{ _type: "link", _key: "k", href }]
+        }
+      ]);
+
+      expect(html).toContain("<a href=");
+      expect(html).toContain(">go</a>");
+    }
+  });
+
   test("an unknown mark renders as plain text, never as a tag", () => {
     const html = renderPortableTextToHtml([
       {

@@ -223,9 +223,15 @@ describe("#1215 isDeclaredAppUrl: https outside development (fail-closed)", () =
   test("a plain http origin is refused in every environment except development", () => {
     for (const appEnv of [
       "production",
+      "Production",
+      "prod",
       "test",
+      "test;",
       "staging",
       "devel",
+      "Development",
+      "DEVELOPMENT",
+      " Development ",
       "",
       undefined
     ]) {
@@ -236,7 +242,8 @@ describe("#1215 isDeclaredAppUrl: https outside development (fail-closed)", () =
 
   test("development alone may name an http origin, and https is accepted everywhere", () => {
     expect(isDeclaredAppUrl("http://localhost:4321", "development")).toBe(true);
-    expect(isDeclaredAppUrl("http://localhost:4321", " Development ")).toBe(
+    // Trimmed like the connector gate reads APP_ENV, and exact: no lower-casing.
+    expect(isDeclaredAppUrl("http://localhost:4321", " development ")).toBe(
       true
     );
     expect(redirect("http://localhost:4321", "development")).toBe(

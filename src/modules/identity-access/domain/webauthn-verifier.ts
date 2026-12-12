@@ -1,8 +1,12 @@
 /**
- * Passkey (WebAuthn) ceremony verification — the pure core of ADR-0168, slice
- * S1. No database, no network, no clock, no configuration: the caller supplies
+ * Passkey (WebAuthn) ceremony verification — the core of ADR-0168, slice S1.
+ * No database, no network, no clock, no configuration read: the caller supplies
  * what was expected (challenge digest, origins, RP ID, the stored credential)
- * and gets back either the facts to persist or a coarse rejection reason.
+ * and gets back either the facts to persist or a coarse rejection reason. The
+ * one side effect is observability (#1608): `run()` increments
+ * `webauthn_verification_total` once per call and logs an `internal` outcome
+ * through the process-wide logger; both are no-ops until a sink or metrics
+ * adapter is mounted, and neither carries a credential, challenge or origin.
  *
  * The checks are ADR-0168 amendment A6, items 1-10, and every one of them has a
  * test that fails when the check is removed (`tests/webauthn-verifier.test.ts`,
@@ -21,7 +25,16 @@
  * trusted (A6); `fmt` is returned for telemetry only.
  */
 import { createHash, timingSafeEqual } from "node:crypto";
-import { decodeCbor, decodeCborItem, type CborMap } from "./webauthn-cbor";
+import { log } from "../../../lib/logging/logger";
+import { sanitizeErrorForLog } from "../../../lib/logging/error-sanitizer";
+import { recordCounter } from "../../../lib/observability/metrics-port";
+import { isWellFormedRpId } from "./passkey-rp-config";
+import {
+  decodeCbor,
+  decodeCborItem,
+  CborError,
+  type CborMap
+} from "./webauthn-cbor";
 import {
   parseCoseKey,
   supportedCoseAlgorithms,
@@ -41,7 +54,11 @@ export type WebAuthnRejectReason =
   | "algorithm" // unsupported alg, kty/crv mismatch, unusable key
   | "signature"
   | "counter_quarantine" // counter did not advance, BE=0: quarantine (A7)
-  | "counter_synced"; // counter did not advance, BE=1: reject + audit high
+  | "counter_synced" // counter did not advance, BE=1: reject + audit high
+  // An exception that is NOT a consequence of the input: a defect in our own
+  // code or a misconfigured caller. Never "hostile input": it is counted and
+  // logged apart from `malformed` (#1608, ADR-0168 S3 prerequisite).
+  | "internal";
 
 export type WebAuthnResult<T> =
   { ok: true; value: T } | { ok: false; reason: WebAuthnRejectReason };
@@ -72,12 +89,21 @@ export interface RegisteredCredential {
   challengeDigest: Uint8Array;
 }
 
+/**
+ * What an assertion must match. The verifier supports the NON-DISCOVERABLE flow
+ * only: the principal is known before the ceremony, `allowCredentialIds` is the
+ * non-empty list the options carried, and a returned `userHandle` is OPTIONAL
+ * (absent, `null` and `""` mean none). A future discoverable (usernameless)
+ * mode has no `allowCredentials` to anchor on, so it MUST require `userHandle`
+ * and resolve the principal from it; it must not be added by relaxing this
+ * contract, and an empty `allowCredentialIds` never verifies.
+ */
 export interface AssertionExpectation {
   challengeDigest: Uint8Array;
   origins: readonly string[];
   /** The non-empty allowCredentials list the options carried (A6.9). */
   allowCredentialIds: readonly Uint8Array[];
-  /** The principal's WebAuthn user handle; a returned userHandle must equal it. */
+  /** The principal's WebAuthn user handle (1-64 bytes); a returned userHandle must equal it. */
   userHandle: Uint8Array;
 }
 
@@ -127,14 +153,47 @@ function reject(reason: WebAuthnRejectReason): never {
   throw new Reject(reason);
 }
 
-function run<T>(body: () => T): WebAuthnResult<T> {
+/** Which ceremony a verification belongs to; the `operation` label of the metric. */
+export type WebAuthnOperation = "registration" | "assertion";
+
+/**
+ * Runs one verification and turns every outcome into a result. Genuine
+ * input problems are `Reject`, `CoseError` and `CborError`; everything the
+ * input can provoke from the platform (invalid UTF-8, invalid JSON) is
+ * converted to `Reject("malformed")` where it happens (`parseClientDataJSON`),
+ * so what reaches the last branch is NOT input: a programmer bug or a caller
+ * that passed a structurally wrong expectation. That is `internal`, it is
+ * logged with the sanitised error, and it is counted separately.
+ *
+ * Every outcome increments `webauthn_verification_total` once. The reason
+ * class is for operators only and must never reach a response (A9).
+ */
+function run<T>(
+  operation: WebAuthnOperation,
+  body: () => T
+): WebAuthnResult<T> {
+  let result: WebAuthnResult<T>;
   try {
-    return { ok: true, value: body() };
+    result = { ok: true, value: body() };
   } catch (error) {
-    if (error instanceof Reject) return { ok: false, reason: error.reason };
-    if (error instanceof CoseError) return { ok: false, reason: "algorithm" };
-    return { ok: false, reason: "malformed" }; // CborError and anything unforeseen
+    if (error instanceof Reject) result = { ok: false, reason: error.reason };
+    else if (error instanceof CoseError)
+      result = { ok: false, reason: "algorithm" };
+    else if (error instanceof CborError)
+      result = { ok: false, reason: "malformed" };
+    else {
+      result = { ok: false, reason: "internal" };
+      log("error", "webauthn.verifier.internal_error", {
+        operation,
+        error: sanitizeErrorForLog(error)
+      });
+    }
   }
+  recordCounter("webauthn_verification_total", {
+    operation,
+    outcome: result.ok ? "ok" : result.reason
+  });
+  return result;
 }
 
 const sha256 = (data: Uint8Array) =>
@@ -172,9 +231,16 @@ const utf8 = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 export function parseClientDataJSON(raw: Uint8Array): Record<string, unknown> {
   if (raw[0] === 0xef && raw[1] === 0xbb && raw[2] === 0xbf)
     reject("malformed");
-  // Invalid UTF-8 or JSON throws a TypeError/SyntaxError here; run() turns
-  // it into "malformed". Not wrapped, so a test can tell the BOM refusal apart.
-  const parsed: unknown = JSON.parse(utf8.decode(raw));
+  // Invalid UTF-8 (TypeError), invalid JSON (SyntaxError) and a parser that
+  // gives up on hostile nesting (RangeError) are all consequences of the
+  // INPUT, so they are refused here as `malformed` and never reach run()'s
+  // "unforeseen exception" branch (#1608).
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(utf8.decode(raw));
+  } catch {
+    reject("malformed");
+  }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed))
     reject("malformed");
   return parsed as Record<string, unknown>;
@@ -264,13 +330,32 @@ function readCredentialId(input: Record<string, unknown>): Uint8Array {
   return decodeBase64UrlStrict(input.rawId, MAX_CREDENTIAL_ID_BYTES);
 }
 
-function checkExpectation(expected: {
-  challengeDigest: Uint8Array;
-  origins: readonly string[];
-}): void {
+function checkExpectation(
+  expected: {
+    challengeDigest: Uint8Array;
+    origins: readonly string[];
+    userHandle?: Uint8Array;
+  },
+  rpId: string,
+  needsUserHandle: boolean
+): void {
   // A misconfigured caller fails closed instead of matching nothing loosely.
-  if (expected.challengeDigest.length !== 32 || expected.origins.length === 0)
-    reject("malformed");
+  // This is the CALLER's defect (or corrupt server-side data), not the
+  // client's input, so it is an unforeseen exception (`internal`: logged and
+  // counted apart from `malformed`).
+  const misconfigured =
+    !(expected.challengeDigest instanceof Uint8Array) ||
+    expected.challengeDigest.length !== 32 ||
+    !Array.isArray(expected.origins) ||
+    expected.origins.length === 0 ||
+    !expected.origins.every((o) => typeof o === "string" && o !== "") ||
+    !isWellFormedRpId(rpId) ||
+    (needsUserHandle &&
+      (!(expected.userHandle instanceof Uint8Array) ||
+        expected.userHandle.length < 1 ||
+        expected.userHandle.length > MAX_USER_HANDLE_BYTES));
+
+  if (misconfigured) throw new Error("webauthn expectation is misconfigured");
 }
 
 /**
@@ -281,8 +366,8 @@ export function verifyRegistration(
   input: unknown,
   expected: RegistrationExpectation
 ): WebAuthnResult<RegisteredCredential> {
-  return run(() => {
-    checkExpectation(expected);
+  return run("registration", () => {
+    checkExpectation(expected, expected.rpId, false);
     const credential = readObject(input);
     const response = readObject(credential.response);
     const rawId = readCredentialId(credential);
@@ -339,6 +424,23 @@ export function verifyRegistration(
   });
 }
 
+function parseStoredKey(stored: StoredCredential) {
+  let publicKey;
+  try {
+    publicKey = parseCoseKey(stored.publicKeyCose);
+  } catch (error) {
+    throw new Error("the stored credential key is unusable", {
+      cause: error
+    });
+  }
+  if (
+    publicKey.alg !== stored.alg ||
+    !supportedCoseAlgorithms().includes(publicKey.alg)
+  )
+    throw new Error("the stored credential algorithm is unusable");
+  return publicKey;
+}
+
 /**
  * Verifies an authentication (`navigator.credentials.get`) response against
  * the credential the caller looked up by `rawId`. The algorithm always comes
@@ -349,8 +451,8 @@ export function verifyAssertion(
   expected: AssertionExpectation,
   stored: StoredCredential
 ): WebAuthnResult<VerifiedAssertion> {
-  return run(() => {
-    checkExpectation(expected);
+  return run("assertion", () => {
+    checkExpectation(expected, stored.rpId, true);
     const credential = readObject(input);
     const response = readObject(credential.response);
     const rawId = readCredentialId(credential);
@@ -381,19 +483,26 @@ export function verifyAssertion(
       reject("rp_id");
     checkFlags(authData);
     if (authData.be !== stored.backupEligible) reject("flags");
-    if (response.userHandle !== undefined && response.userHandle !== null) {
+    // "No user handle" is absent, null, or the empty string: an authenticator
+    // (or a client library) that has none to return may serialise it as "".
+    // WebAuthn gives the empty value no meaning of its own, so it is treated
+    // as absent; anything else must be strict base64url and equal ours (#1608).
+    if (
+      response.userHandle !== undefined &&
+      response.userHandle !== null &&
+      response.userHandle !== ""
+    ) {
       const handle = decodeBase64UrlStrict(
         response.userHandle,
         MAX_USER_HANDLE_BYTES
       );
       if (!equalBytes(handle, expected.userHandle)) reject("credential");
     }
-    const publicKey = parseCoseKey(stored.publicKeyCose);
-    if (
-      publicKey.alg !== stored.alg ||
-      !supportedCoseAlgorithms().includes(publicKey.alg)
-    )
-      reject("algorithm");
+    // The key and algorithm come from OUR database, not from the client, so a
+    // key that does not parse, an algorithm that disagrees with the one stored
+    // beside it, or one this runtime cannot verify is a server-side defect:
+    // `internal` (logged, counted), never a hostile-input class (#1608).
+    const publicKey = parseStoredKey(stored);
     const signature = decodeBase64UrlStrict(
       response.signature,
       MAX_SIGNATURE_BYTES
