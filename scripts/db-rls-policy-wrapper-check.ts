@@ -81,8 +81,9 @@ export function findUnwrappedPolicies(
     }
 
     const statements =
-      stripSqlComments(file.sql).match(/\b(?:create|alter)\s+policy\b[^;]*;/gi) ??
-      [];
+      stripSqlComments(file.sql).match(
+        /\b(?:create|alter)\s+policy\b[^;]*;/gi
+      ) ?? [];
 
     for (const statement of statements) {
       if (
