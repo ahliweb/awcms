@@ -1537,7 +1537,11 @@ AS $function$ BEGIN RETURN NEW; END; $function$;`;
         sweepUnclaimedConnections(tx, store, TENANT_A, NOW, 5)
       );
 
-      expect(swept).toBeGreaterThan(0);
+      // The sweep answers `{ connectionsRevoked, errors }`, and earlier cases in
+      // this suite can leave sweepable rows behind, so the count is a lower
+      // bound; the proof that THIS connection was swept is the row below.
+      expect(swept.errors).toBe(0);
+      expect(swept.connectionsRevoked).toBeGreaterThan(0);
 
       const states = (await getAdminSql()`
         SELECT id, grant_state, external_subject_id
