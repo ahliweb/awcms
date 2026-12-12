@@ -479,6 +479,37 @@ suite("keyed email recipient hash (Issue #1663, ADR-0179 slice 2b)", () => {
     );
   });
 
+  test("an UNKEYED suppression row still holds a queued message on the DISPATCH path (Issue #2062)", async () => {
+    if (!handlerReady) return;
+
+    // The one above writes the suppression through `suppress()`, so the row is
+    // keyed. This one is the row shape that predates the ring, inserted
+    // directly so no cancel-on-suppress runs and the message is still `queued`
+    // when the dispatcher picks it up -- which is the only way the dispatcher's
+    // own read is what holds it.
+    //
+    // Issue #2062 narrowed that read to the claimed rows' hashes. The
+    // dispatcher computes no hash and compares stored form with stored form,
+    // so the narrowing must carry an unkeyed hash through untouched; if it did
+    // not, every legacy suppression would quietly stop holding here.
+    const legacy = await queueRaw(tenantA, ALICE, hashIdentifierValue(ALICE));
+    const other = await queueRaw(tenantA, BOB, primaryOf(tenantA, BOB));
+
+    await legacySuppression(tenantA, ALICE);
+
+    expect(await statusOf(legacy)).toBe("queued");
+
+    const result = await dispatchEmailQueue(db(), tenantA, {
+      env: DISPATCH_ENV
+    });
+
+    // BOB really goes out, so the run is not vacuous.
+    expect(result.sent).toBe(1);
+    expect(result.suppressed).toBe(1);
+    expect(await statusOf(legacy)).toBe("suppressed");
+    expect(await statusOf(other)).toBe("sent");
+  });
+
   test("with no usable ring nothing is written: the suppression is refused, the enqueue paths throw, the auth port queues nothing", async () => {
     if (!handlerReady) return;
 

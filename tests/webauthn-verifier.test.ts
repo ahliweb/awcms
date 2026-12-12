@@ -316,7 +316,7 @@ describe("[A6.2] type and challenge", () => {
           regExpect({ challengeDigest: new Uint8Array(0) })
         )
       )
-    ).toBe("malformed");
+    ).toBe("internal");
   });
 });
 
@@ -352,7 +352,7 @@ describe("[A6.3] origin, crossOrigin, topOrigin", () => {
     const reg = makeRegistration();
     expect(
       reason(verifyRegistration(reg.response, regExpect({ origins: [] })))
-    ).toBe("malformed");
+    ).toBe("internal");
   });
 
   test("crossOrigin must be absent or false", () => {
@@ -758,7 +758,9 @@ describe("[A6.7] COSE algorithm and key consistency", () => {
     });
     expect(cryptoVerify(null, randomBytes(32), identity, forged)).toBe(true);
     // Through our verifier: a stored credential carrying that key is refused
-    // before any signature is checked, for a random challenge.
+    // before any signature is checked, for a random challenge. The key is OUR
+    // data, so the refusal is `internal` (#1608); the same key arriving at
+    // REGISTRATION is still `algorithm` (see the small-order tests below).
     const credentialId = sha256("cred:h1");
     const challenge = new Uint8Array(randomBytes(32));
     const a = makeAssertion({
@@ -778,7 +780,7 @@ describe("[A6.7] COSE algorithm and key consistency", () => {
         publicKeyCose: cbor(edCose(NON_CANONICAL_H1[0]!))
       })
     );
-    expect(reason(result)).toBe("algorithm");
+    expect(reason(result)).toBe("internal");
   });
 
   test("small-order keys are refused with either sign bit (masked blocklist)", () => {
@@ -869,13 +871,14 @@ describe("[A6.7] COSE algorithm and key consistency", () => {
 
   test("assertion: the algorithm comes from the stored credential, never the response", () => {
     // Stored alg says RS256, stored key is ES256: refused rather than trusting
-    // either one.
+    // either one. Both come from the database, so the disagreement is a
+    // server-side defect (`internal`, #1608), not a hostile-input class.
     const a = makeAssertion();
     expect(
       reason(
         verifyAssertion(a.response, authExpect(), stored(-7, { alg: -257 }))
       )
-    ).toBe("algorithm");
+    ).toBe("internal");
   });
 });
 
@@ -976,10 +979,14 @@ describe("[A6.9] allowCredentials and userHandle", () => {
   });
 
   test("a userHandle that is not strict base64url is refused", () => {
-    const a = makeAssertion({ userHandle: "" });
-    expect(reason(verifyAssertion(a.response, authExpect(), stored()))).toBe(
-      "malformed"
-    );
+    // "" is NOT in this list: it means "no user handle" (#1608, see
+    // tests/webauthn-s3-prerequisites.test.ts).
+    for (const userHandle of ["AA==", "AA ", "A", "+/+/", "é"]) {
+      const a = makeAssertion({ userHandle });
+      expect(reason(verifyAssertion(a.response, authExpect(), stored()))).toBe(
+        "malformed"
+      );
+    }
   });
 });
 
@@ -1140,6 +1147,13 @@ describe("S1 ships dark: nothing outside the pure module reaches it", () => {
   // lands with the first caller (S3). Until then this test is the switch: it
   // turns red the moment anything in `src/` other than the three files of the
   // module imports them, which is when the flag (and G7 review) must exist.
+  //
+  // One importer is now allowed, by name (#1608): the start-up warm-up, which
+  // is gated by `AUTH_PASSKEY_ENABLED` (a no-op unless it is `true`) and
+  // imports only `webauthn-cose.ts` (to run the algorithm probe), never the
+  // verifier. G7 has passed (docs/awcms/passkey-s1-gate-evidence.md). The
+  // endpoints, the first real callers, are still S3.
+  const WARMUP = "src/modules/identity-access/application/passkey-warmup.ts";
   test("no file in src/ imports the webauthn modules except each other", () => {
     const root = join(import.meta.dir, "..");
     const own = new Set(
@@ -1160,6 +1174,7 @@ describe("S1 ships dark: nothing outside the pure module reaches it", () => {
           // `webauthn-cose.ts#probed` as a string key without importing it.
           if (
             !own.has(rel) &&
+            rel !== WARMUP &&
             /(?:\bfrom\s*|\bimport\s*\(\s*|\brequire\s*\(\s*|^\s*import\s+)["'][^"']*webauthn-(?:cbor|cose|verifier)(?:\.[cm]?[jt]s)?["']/m.test(
               readFileSync(path, "utf8")
             )
@@ -1170,5 +1185,23 @@ describe("S1 ships dark: nothing outside the pure module reaches it", () => {
     };
     walk(join(root, "src"));
     expect(importers).toEqual([]);
+  });
+
+  test("the one allowed importer reaches only the algorithm probe, behind the flag", () => {
+    const source = readFileSync(
+      join(
+        import.meta.dir,
+        "..",
+        "src/modules/identity-access/application/passkey-warmup.ts"
+      ),
+      "utf8"
+    );
+    const imports = [...source.matchAll(/from\s+"([^"]+)"/g)].map((m) => m[1]);
+    // The logger is for the ES256-unavailable start-up error; the only WebAuthn
+    // module reached is the algorithm probe, never the verifier.
+    expect(imports.filter((i) => i!.includes("webauthn"))).toEqual([
+      "../domain/webauthn-cose"
+    ]);
+    expect(source).toContain('env.AUTH_PASSKEY_ENABLED !== "true"');
   });
 });
