@@ -301,6 +301,36 @@ async function activeConnection(
   return handed.connectionId;
 }
 
+/**
+ * An active Instagram `grant` connection, optionally already bound to the
+ * provider-side subject its token belongs to.
+ *
+ * Seeded rather than exchanged: `sql/999` binds `instagram` only, and this
+ * module has no Instagram exchanger to drive, so the hand-off in
+ * `activeConnection()` can never leave a bound subject behind.
+ */
+async function seedInstagramConnection(
+  tenantId: string,
+  externalSubjectId: string | null
+): Promise<string> {
+  const put = (purpose: "provider_access_token" | "provider_refresh_token") =>
+    inTenant(tenantId, (tx) =>
+      store.put(tx, { tenantId, purpose, plaintext: CANARY, createdBy: null })
+    );
+  const access = await put("provider_access_token");
+  const refresh = await put("provider_refresh_token");
+  const rows = (await getAdminSql()`
+    INSERT INTO awcms_channel_provider_connections
+      (tenant_id, provider, auth_mode, grant_state, access_secret_id,
+       refresh_secret_id, external_subject_id)
+    VALUES (${tenantId}, 'instagram', 'oauth2', 'active', ${access.secretId},
+            ${refresh.secretId}, ${externalSubjectId})
+    RETURNING id
+  `) as { id: string }[];
+
+  return rows[0]!.id;
+}
+
 async function secretCount(tenantId: string): Promise<number> {
   const rows = (await getAdminSql()`
     SELECT count(*)::int AS n FROM awcms_channel_secrets WHERE tenant_id = ${tenantId}
@@ -597,6 +627,43 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
           connectionId: connection
         })
       ).toEqual({ outcome: "refused", code: "CONNECTION_NOT_FOUND" });
+    });
+
+    test("a bound subject admits only its own account, and a connection naming no subject still admits any (Issue #2010, sql/999)", async () => {
+      // `sql/999` binds `instagram` alone: the only grant-shaped exchanger
+      // whose subject IS the account. The gate therefore cannot be reached
+      // through `activeConnection()` above, whose Facebook hand-off leaves
+      // `external_subject_id` NULL -- hence the seeded row.
+      const SUBJECT = "17841400000000001";
+      const OTHER = "17841400000000002";
+      const instagram = {
+        provider: "instagram",
+        accountKind: "professional_account",
+        authMode: "oauth2" as const
+      };
+      const bound = await seedInstagramConnection(T1, SUBJECT);
+
+      // The squat Issue #2010 closes: another business's professional account,
+      // registered against a connection whose token is not that account's.
+      expect(
+        await page(T1, U1, OTHER, { ...instagram, connectionId: bound })
+      ).toEqual({ outcome: "refused", code: "CONNECTION_MISMATCH" });
+
+      // The account the token really belongs to passes the same gate.
+      expect(
+        await page(T1, U1, SUBJECT, { ...instagram, connectionId: bound })
+      ).toMatchObject({ outcome: "created" });
+
+      // A NULL subject is not a gate: rows written before sql/999, and
+      // providers whose grant names no separate subject, keep their behaviour.
+      const unbound = await seedInstagramConnection(T1, null);
+
+      expect(
+        await page(T1, U1, "17841400000000003", {
+          ...instagram,
+          connectionId: unbound
+        })
+      ).toMatchObject({ outcome: "created" });
     });
   });
 
