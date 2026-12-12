@@ -34,8 +34,18 @@ export type WrapperFinding = {
   statement: string;
 };
 
-/** Remove `-- ...` and block comments; string literals are kept (they hold the setting name). */
-export function stripComments(sql: string): string {
+/**
+ * Remove `-- ...` and block comments; string literals are kept (they hold the
+ * setting name).
+ *
+ * Named for SQL on purpose. The repository keeps exactly ONE `stripComments`,
+ * in `scripts/lib/source-text.ts`, and `tests/source-text-stripping.test.ts`
+ * fails on any second definition of that name. That one is for TypeScript: it
+ * handles `//` and knows nothing of `--`, so importing it here would leave
+ * `-- current_setting(...)` inside a comment looking like real policy code and
+ * the gate would accuse a migration that is correct.
+ */
+export function stripSqlComments(sql: string): string {
   return sql.replace(/\/\*[\s\S]*?\*\//g, " ").replace(/--[^\n]*/g, " ");
 }
 
@@ -71,7 +81,7 @@ export function findUnwrappedPolicies(
     }
 
     const statements =
-      stripComments(file.sql).match(/\b(?:create|alter)\s+policy\b[^;]*;/gi) ??
+      stripSqlComments(file.sql).match(/\b(?:create|alter)\s+policy\b[^;]*;/gi) ??
       [];
 
     for (const statement of statements) {

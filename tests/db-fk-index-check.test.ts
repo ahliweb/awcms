@@ -20,7 +20,7 @@ import {
 import {
   findUnwrappedPolicies,
   policyUsesWrappedSetting,
-  stripComments
+  stripSqlComments
 } from "../scripts/db-rls-policy-wrapper-check";
 
 describe("parsing foreign keys", () => {
@@ -233,7 +233,7 @@ describe("db:rls-policy-wrapper:check (Issue #2003)", () => {
   });
 
   test("helpers", () => {
-    expect(stripComments("a -- b\nc /* d */ e")).not.toContain("b");
+    expect(stripSqlComments("a -- b\nc /* d */ e")).not.toContain("b");
     expect(policyUsesWrappedSetting("USING (x = 1)")).toBe(true);
   });
 });
