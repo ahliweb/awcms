@@ -40,6 +40,7 @@ import {
 } from "./lib/security/security-headers";
 import { resolvePublicFormChallengeCspOrigins } from "./lib/security/public-form-challenge";
 import { isTurnstileRequired } from "./lib/security/turnstile";
+import { resolveCorrelationIdValue } from "./lib/logging/correlation-id";
 import { isVideoEmbedEnabled } from "./lib/security/video-embed";
 import {
   BODY_SIZE_HARD_CEILING_BYTES,
@@ -80,11 +81,7 @@ const API_PREFIX = "/api/";
 const CORRELATION_ID_HEADER = "X-Correlation-ID";
 
 function resolveCorrelationId(request: Request): string {
-  const incoming = request.headers.get(CORRELATION_ID_HEADER);
-
-  return incoming && incoming.trim().length > 0
-    ? incoming
-    : crypto.randomUUID();
+  return resolveCorrelationIdValue(request.headers.get(CORRELATION_ID_HEADER));
 }
 
 function applyResponseHeaders(
