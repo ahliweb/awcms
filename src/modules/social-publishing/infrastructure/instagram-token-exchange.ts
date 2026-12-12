@@ -54,6 +54,7 @@ import type {
   TokenExchangeResult
 } from "../../channel-accounts/domain/channel-token-exchange";
 import type { SocialPublishHttp } from "../domain/social-publish-adapter";
+import { isSocialTokenInstagramEnabled } from "../domain/social-publishing-constants";
 import {
   INSTAGRAM_ACCOUNT_ID,
   INSTAGRAM_AUTH_ORIGIN,
@@ -67,11 +68,10 @@ import {
   type GraphAnswer
 } from "./instagram-graph";
 
-export function isSocialTokenInstagramEnabled(
-  env: NodeJS.ProcessEnv = process.env
-): boolean {
-  return env.SOCIAL_TOKEN_INSTAGRAM_ENABLED === "true";
-}
+// The switch is defined in the domain constants (the web composition root reads
+// it without importing this token-minting file); re-exported for the callers
+// that always imported it from here.
+export { isSocialTokenInstagramEnabled };
 
 /** The scope the connector exists for: without it a grant could not publish. */
 const PUBLISH_SCOPE = "instagram_business_content_publish";

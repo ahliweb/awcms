@@ -198,6 +198,9 @@ async function created(
 
 /** A fake connector: the only provider-specific piece this module needs to START a flow. */
 function registerFakeAdapter(supportsPkce = true) {
+  // A provider registers once per process (audit L3 of PR #1952): a test that
+  // wants another adapter clears the registry first.
+  clearChannelOAuthAdaptersForTests();
   registerChannelOAuthAdapter({
     provider: "facebook",
     supportsPkce,
