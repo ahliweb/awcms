@@ -174,24 +174,27 @@ export async function resolveBoundedAnnouncementTargets(
   // holds. No usable ring throws: nothing is filtered by a hash that cannot be
   // computed, and nothing unkeyed is ever written (ADR-0179 section 4.5).
   const ring = requireEmailRecipientRing();
+  // Each row's forms are computed once and reused for both the suppression
+  // query and the match, so the database is asked only about the addresses in
+  // this bounded batch instead of the tenant's whole suppression list.
+  const hashedRows = rows.map((row) => ({
+    row,
+    hashes: buildEmailRecipientHashes(
+      tenantId,
+      normalizeIdentifierValue("email", row.login_identifier),
+      ring
+    )
+  }));
   const suppressedHashes = await fetchSuppressedRecipientHashes(
     tx,
     tenantId,
-    purpose
+    purpose,
+    hashedRows.flatMap((entry) => entry.hashes.all)
   );
 
-  const recipients = rows
-    .filter((row) => {
-      const normalized = normalizeIdentifierValue(
-        "email",
-        row.login_identifier
-      );
-      return !matchesAnyRecipientForm(
-        suppressedHashes,
-        buildEmailRecipientHashes(tenantId, normalized, ring)
-      );
-    })
-    .map((row) => ({
+  const recipients = hashedRows
+    .filter((entry) => !matchesAnyRecipientForm(suppressedHashes, entry.hashes))
+    .map(({ row }) => ({
       tenantUserId: row.tenant_user_id,
       loginIdentifier: row.login_identifier,
       displayName: row.display_name
