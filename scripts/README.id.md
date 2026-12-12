@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:858e775afaeb8fa7c23b7ff8c67a73caaf901452afbc53bf47e763971962313c -->
+<!-- i18n-source-hash: sha256:7cd325383df7e6f44a82b047e05ffd794537ec9153e499868398302fc3ee93b8 -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-191 target menjalankan berkas di `scripts/`; 78 di antaranya
+192 target menjalankan berkas di `scripts/`; 78 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -211,6 +211,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `subject-data:registry:check`                       | `subject-data-registry-check.ts`                    | ✅   |
 | `sync:objects:dispatch`                             | `object-sync-dispatch.ts`                           | —    |
 | `sync:objects:purge`                                | `object-queue-purge.ts`                             | —    |
+| `sync:retention:purge`                              | `sync-retention-purge.ts`                           | —    |
 | `telegram-engagement:dispatch`                      | `telegram-engagement-dispatch.ts`                   | —    |
 | `telegram:chat:rekey`                               | `telegram-chat-rekey.ts`                            | —    |
 | `telegram:dispatch`                                 | `telegram-dispatch.ts`                              | —    |
@@ -272,6 +273,14 @@ enam komentar di `src/modules/module-management/` yang menyuruh pembacanya
 menjalankan target `modules:sync` — perintah yang tak pernah ada di repo ini
 (mekanisme sesungguhnya `POST /api/v1/modules/sync`) — sementara `bun run check`
 tetap hijau karena gate lamanya hanya membaca lima berkas markdown akar.
+
+`check:docs` juga menolak **penanda konflik git yang ter-commit** di berkas
+Markdown mana pun, di luar blok kode berpagar (Issue #1956). Perbandingannya
+dilakukan setelah spasi dibuang, karena prettier memformat ulang `>>>>>>> theirs`
+yang tertinggal menjadi rantai blockquote `> > > > > > > theirs` — bentuk yang
+lolos `prettier --check` dan bersembunyi dari grep penanda biasa.
+`docs/PROJECT_STATE.id.md` sempat memuat blok seperti itu di `main` selama
+sehari karena hal ini.
 
 | Target acuan                                    | Prasyarat yang belum ada                                           |
 | ----------------------------------------------- | ------------------------------------------------------------------ |

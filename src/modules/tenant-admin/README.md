@@ -18,6 +18,10 @@ Schema: `sql/002_awcms_tenant_office_schema.sql`, `sql/006_awcms_setup_wizard_sc
 - `GET /api/v1/setup/status` — public. `{ locked: false }` or `{ locked: true, tenantId, lockedAt }`.
 - `POST /api/v1/setup/initialize` — public, once only. One transaction: claim the lock (`INSERT ... ON CONFLICT DO NOTHING`), create the tenant, `SET LOCAL app.current_tenant_id`, tenant_settings, office (`head_office`), owner profile+identity+tenant_user, the `owner` role (`is_system=true`) holding every permission existing at that moment, the owner assignment, then lock `setup_state`. Orchestration in `application/platform-bootstrap.ts`.
 
+### Owner name (Issue #1940)
+
+`ownerDisplayName` (setup wizard and `POST /api/v1/tenants`) goes through `normalizeNameAllowingAt` (`_shared/display-name-normalizer.ts`): control, bidirectional and other invisible characters are removed, at least one visible character must remain, at most 200 characters, and a value shaped like an email address is refused with `400 VALIDATION_ERROR` (one fixed message; the value is never echoed). An `@` elsewhere in the name is accepted. Rows written before this rule are not migrated: sending an old value again is what surfaces the refusal.
+
 ## Tenant settings
 
 `GET/PATCH /api/v1/settings` — guard `tenant_admin.tenant_settings.{read,update}`.

@@ -101,6 +101,11 @@ export const BOUNDED_BY_DESIGN: readonly {
       "Issue #1482 / sql/432. At most ONE row per tenant, by primary key, overwritten in place every time the tenant's ABAC policies change and removed with the tenant (ON DELETE CASCADE): the ceiling is the number of tenants, never a function of how many changes happen. It is a cache-invalidation token, not history. An age-based purge would be actively wrong: deleting the row makes the tenant read version 0, which is safe only because the next policy write issues a fresh value — purging it buys nothing and adds a reload."
   },
   {
+    table: "awcms_workflow_purge_tombstones",
+    reason:
+      "ADR-0185 section 7 / Issue #1818 (sql/757, sql/795). One row per workflow instance the retention purge destroyed, written only by the purge definer function and never updated or deleted (a privilege the runtime lacks and a trigger that refuses it for every role): the ceiling is the number of approvals a tenant ever finished and had purged, at most a few per day, never a function of traffic. It holds no free text and no person (a resource binding, a status, a clock, counts and a SHA-256 digest of identifiers). It must NOT be purged by age: the tombstone is the one provable statement left after the destruction (owner decision of 7 December 2026: kept without a time limit)."
+  },
+  {
     table: "awcms_channel_accounts",
     reason:
       "ADR-0148 / Issue #1140. Every row is AUTHORED by an administrator registering an external account the tenant really operates (a page, a number, a bot), never accumulated by traffic: the ceiling is the number of accounts a business connects, and an account is soft-deleted (terminal) when it is retired. Nothing in a request path or a job inserts one."
@@ -375,7 +380,6 @@ export const TABLES_PREDATING_THE_RULE: readonly string[] = [
   "awcms_blog_widgets",
   "awcms_business_scope_assignment_events",
   "awcms_comments_moderation_events",
-  "awcms_comments_reports",
   "awcms_comments_settings",
   "awcms_comments_threads",
   "awcms_data_lifecycle_archive_manifests",
@@ -415,8 +419,6 @@ export const TABLES_PREDATING_THE_RULE: readonly string[] = [
   "awcms_site_search_index_runs",
   "awcms_site_search_settings",
   "awcms_sync_aggregate_versions",
-  "awcms_sync_conflicts",
-  "awcms_sync_inbox",
   "awcms_sync_nodes",
   "awcms_sync_push_batches",
   "awcms_tenant_domains",

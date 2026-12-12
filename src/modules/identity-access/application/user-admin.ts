@@ -81,6 +81,18 @@ export class SystemRoleAssignmentError extends Error {
   }
 }
 
+/**
+ * The assignment would give the caller a role of their own: an actor does not
+ * decide their own access, so another holder of the assignment permission does
+ * it. Raised before any read or write. The caller maps it to 409.
+ */
+export class SelfAssignmentError extends Error {
+  constructor() {
+    super("A role cannot be assigned to yourself.");
+    this.name = "SelfAssignmentError";
+  }
+}
+
 export type SetStatusInput = { status: TenantUserStatus };
 
 export function validateSetStatusInput(
@@ -328,6 +340,8 @@ export type AssignmentRecord = {
 /**
  * Assigns a role to a tenant user.
  *
+ * @throws {SelfAssignmentError} `tenantUserId` is the acting tenant user.
+ *   Checked first, before any query.
  * @throws {AssignmentTargetNotFoundError} the tenant user or role is not a live
  *   record in this tenant. Checked BEFORE the INSERT: `withTenant` COMMITs on a
  *   normal return, so any 4xx-mapped throw must precede the first write, and the
@@ -344,6 +358,10 @@ export async function assignRole(
   roleId: string,
   correlationId?: string
 ): Promise<AssignmentRecord> {
+  if (actorTenantUserId === tenantUserId) {
+    throw new SelfAssignmentError();
+  }
+
   const targets = (await tx`
     SELECT
       EXISTS (

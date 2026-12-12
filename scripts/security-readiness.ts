@@ -66,6 +66,7 @@ import {
   pinChannelAccountsAccessGuards,
   probeChannelAccountsAccessGuards
 } from "./lib/channel-accounts-access-guards";
+import { probeLegalHoldIntegrity } from "./lib/legal-hold-integrity-probe";
 import {
   MEDIA_VISIBILITY_CHECKS,
   pinMediaVisibilityGuards,
@@ -90,6 +91,21 @@ import {
   probeAbacPolicyVersionBump
 } from "./lib/abac-policy-version-readiness";
 import { findPasskeyStoreGuardDrift } from "./lib/passkey-store-readiness";
+import {
+  WORKFLOW_COMPLETED_CLOCK_TRIGGER,
+  WORKFLOW_PURGE_EXEMPTION_TRIGGERS,
+  WORKFLOW_PURGE_FLOOR_POLICIES,
+  WORKFLOW_PURGE_FUNCTIONS,
+  WORKFLOW_PURGE_OWNER_COLUMN_GRANTS,
+  WORKFLOW_RETENTION_FUNCTIONS,
+  WORKFLOW_RETENTION_TRIGGER_SETS,
+  WORKFLOW_TOMBSTONE_TRIGGERS,
+  pinPlainFunction,
+  pinWorkflowPurgeRoles,
+  pinWorkflowRetentionExpand,
+  probeWorkflowPurge,
+  probeWorkflowRetentionExpand
+} from "./lib/workflow-retention-readiness";
 import { findDedicatedRoleMembershipFindings } from "./lib/dedicated-role-membership";
 import { findDedicatedRoleTimeoutFindings } from "./lib/dedicated-role-timeouts";
 import {
@@ -676,6 +692,14 @@ export const GLOBAL_TABLE_FORBIDDEN_PRIVILEGES: Record<string, string[]> = {
   // never deleted, so 91k rows are never one wrong query away.
   awcms_idn_region_datasets: ["INSERT", "DELETE"],
   awcms_idn_admin_regions: ["INSERT", "UPDATE", "DELETE"],
+  // Workflow retention floors (ADR-0185, Issue #1818, sql/756) — the months an
+  // approval is kept after it completed, per governed resource type. Global
+  // because a floor is a policy of the platform, not tenant data, and written
+  // ONLY by migrations: a request path that could write a floor could shorten
+  // the retention of the evidence its own employment or tax obligations rest on.
+  // `awcms_app` holds NO privilege on it at all (sql/756 revokes SELECT too);
+  // the eligibility function reads it as the purge owner role (S2).
+  awcms_workflow_resource_retention: ["INSERT", "UPDATE", "DELETE"],
   // Entitlement catalogue (ADR-0084, sql/109) — the operator's plan catalogue.
   // Global because a plan is not tenant-owned data: `pro` means the same thing
   // to every customer, exactly as `province "Aceh"` does above.
@@ -820,6 +844,14 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // legitimate DELETE and it belongs to `awcms_worker` (`WORKER_ROLE_GRANTS`).
   // `sql/019` granted all four verbs schema-wide, so only the REVOKE achieves it.
   awcms_audit_events: ["SELECT", "INSERT"],
+  // Issue #1918 / `sql/710`. NOT retired -- the legal-hold register every purge
+  // and anonymisation path consults. The application INSERTs a hold and releases
+  // it (an UPDATE) and does nothing else, so DELETE is removed: a hold is
+  // released, never erased, and a role that could erase one could make the data
+  // it freezes purgeable. The triggers of `LEGAL_HOLD_GUARD_TRIGGERS` are the
+  // second layer (they bind every role): no DELETE, born active, UPDATE only
+  // to release.
+  awcms_data_lifecycle_legal_holds: ["SELECT", "INSERT", "UPDATE"],
   // Issue #1346 / `sql/409`. The remaining append-only ledgers, narrowed the same
   // way and for the same reason. Each was audited by call site: the runtime only
   // INSERTs and SELECTs them. The decision-log retention DELETE belongs to
@@ -1055,11 +1087,27 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_workflow_tasks: ["SELECT", "INSERT", "UPDATE"],
   awcms_workflow_task_assignments: ["SELECT", "INSERT", "UPDATE"],
   awcms_workflow_join_arrivals: ["SELECT", "INSERT", "UPDATE"],
+  // Issue #1818 / ADR-0185 / `sql/757`. The tombstone of a purged instance:
+  // `awcms_app` may READ its own tenant's rows (FORCE RLS) and write NONE; the
+  // one writer is the purge definer function (S2), under its own owner role. A
+  // trigger refuses UPDATE and DELETE for every role as the second layer.
+  awcms_workflow_purge_tombstones: ["SELECT"],
   // #978 / `sql/224`. NOT retired — one counter row per (tenant, actor, module,
   // kind) is overwritten in place each window, so the table is bounded by its
   // primary key and never needs a purge. DELETE is revoked so an actor cannot
   // erase the window that is coalescing their reads.
-  awcms_sensitive_read_windows: ["SELECT", "INSERT", "UPDATE"]
+  awcms_sensitive_read_windows: ["SELECT", "INSERT", "UPDATE"],
+  // #1695 / `sql/991` and `sql/997`. NOT retired -- the push endpoint inserts
+  // both and the resolve endpoint updates a conflict. DELETE is revoked on both
+  // (the only legitimate DELETE is the 90-day retention purge, which belongs to
+  // `awcms_worker` (`WORKER_ROLE_GRANTS`) behind the RESTRICTIVE floors of
+  // `sql/990`), and UPDATE is revoked on the inbox (no UPDATE writer exists; the
+  // floor rests on `received_at`). This matrix pins ONLY what is revoked: the
+  // runtime role keeps UPDATE on `awcms_sync_conflicts`, so its status and
+  // `resolved_at` are bound by the guard trigger of `sql/998`
+  // (`SYNC_CONFLICTS_RESOLVE_TRIGGERS`), not by a privilege.
+  awcms_sync_inbox: ["SELECT", "INSERT"],
+  awcms_sync_conflicts: ["SELECT", "INSERT", "UPDATE"]
 };
 
 type RlsRow = {
@@ -1458,7 +1506,10 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     PROFILE_ANONYMIZER_COLUMN_GRANTS,
     EMAIL_SENDERS_VERIFY_COLUMN_GRANTS,
     SESSION_CONTAINMENT_COLUMN_GRANTS,
-    CRM_LEAD_RETAINER_COLUMN_GRANTS
+    CRM_LEAD_RETAINER_COLUMN_GRANTS,
+    WORKFLOW_PURGE_OWNER_COLUMN_GRANTS,
+    CRM_LEAD_INTAKER_COLUMN_GRANTS,
+    CRM_LEAD_CONSISTENCY_COLUMN_GRANTS
   ];
 }
 
@@ -1957,6 +2008,13 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // table-wide SELECT sql/022 gave and re-granted six columns, none of them a
   // credential. See WORKER_COLUMN_GRANTS and WORKER_CREDENTIAL_COLUMN_EXCEPTIONS.
   awcms_sync_nodes: ["SELECT"],
+  // sync_storage -- sync:retention:purge (sql/990, Issue #1695): DELETE only; SELECT
+  // is COLUMN-ONLY (see WORKER_COLUMN_GRANTS): never `payload_json` or
+  // `resolution_note`. No INSERT and no UPDATE, so the clocks the floors rest on
+  // (`received_at`, `resolved_at`, `status`) are not the worker's to move. Each
+  // DELETE is bounded by a RESTRICTIVE floor (SYNC_RETENTION_FLOOR_POLICIES).
+  awcms_sync_inbox: ["DELETE"],
+  awcms_sync_conflicts: ["DELETE"],
   // Issue #180 — identity-access:business-scope:expiry (sql/027): SELECT the
   // expiry backlog + refresh gauges, UPDATE elapsed assignments to expired,
   // INSERT the append-only lifecycle event rows. No DELETE (status transition
@@ -2095,6 +2153,11 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   awcms_comments_abuse_events: ["SELECT", "DELETE"],
   // SELECT is column-only since sql/304: see WORKER_COLUMN_GRANTS.
   awcms_comments_reply_subscriptions: ["DELETE"],
+  // sql/985 (Issue #1933): the abuse-report retention. DELETE only at table
+  // level (bounded per row by a RESTRICTIVE floor); SELECT and UPDATE are
+  // column-only, see WORKER_COLUMN_GRANTS, and the UPDATE values are bounded by
+  // awcms_comments_reports_worker_guard (both pinned below).
+  awcms_comments_reports: ["DELETE"],
   // ADR-0103 — data-lifecycle:archive-purge (sql/139): the retention sweep for
   // `pending` rows nobody ever confirmed. SELECT to find them, DELETE to remove
   // them. No UPDATE: the job never changes a subscriber's STATE, and an
@@ -2423,6 +2486,18 @@ import {
 } from "./lib/email-recipient-hash-readiness";
 import { resolveEmailRecipientRing } from "../src/modules/email/domain/email-recipient-ring-env";
 import { LEAD_REFERRERS } from "../src/modules/crm-leads/domain/lead-retention-referrers";
+import {
+  CRM_LEAD_CONSISTENCY_COLUMN_GRANTS,
+  CRM_LEAD_CONSISTENCY_FUNCTION,
+  CRM_LEAD_INTAKE_RULES_ENABLED_AT_TRIGGER,
+  CRM_LEAD_INTAKER_COLUMN_GRANTS,
+  CRM_LEAD_INTAKER_FLOOR_POLICIES,
+  CRM_LEAD_INTAKER_ROLE,
+  CRM_LEAD_INTAKE_FUNCTION,
+  checkCrmLeadConsistencyRole,
+  checkCrmLeadIntakerPrivileges,
+  probeCrmLeadWebsiteIntake
+} from "./lib/crm-lead-intake-readiness";
 
 export { probeWorkerSecretVisibility };
 
@@ -2784,6 +2859,22 @@ export const WORKER_COLUMN_GRANTS: Record<
   awcms_comments_reply_subscriptions: {
     SELECT: ["id", "tenant_id", "created_at", "confirmed"]
   },
+  // sql/985 (Issue #1933): exactly the columns the report retention sweep's
+  // predicates and floors read (never `detail`, `reason_code`, `comment_id` or
+  // the email hash) and the two it overwrites. `created_at` (the 90-day clock)
+  // and `resolved_at` (the 395-day clock, stamped by a trigger) are NOT writable
+  // by the worker.
+  awcms_comments_reports: {
+    SELECT: [
+      "id",
+      "tenant_id",
+      "status",
+      "created_at",
+      "resolved_at",
+      "reporter_ip_hash"
+    ],
+    UPDATE: ["reporter_ip_hash", "detail"]
+  },
   // Every column except the credential the job never reads.
   awcms_tenant_domains: {
     SELECT: [
@@ -2924,6 +3015,15 @@ export const WORKER_COLUMN_GRANTS: Record<
       "updated_at",
       "pin_attempts"
     ]
+  },
+  // sql/990 (Issue #1695): exactly what the purge's predicate, its ORDER BY and
+  // the RESTRICTIVE floors read; never `payload_json`, `resolution_note`,
+  // `batch_id`, `resolved_by` or any other column. No UPDATE, no INSERT.
+  awcms_sync_inbox: {
+    SELECT: ["id", "tenant_id", "received_at"]
+  },
+  awcms_sync_conflicts: {
+    SELECT: ["id", "tenant_id", "status", "resolved_at"]
   }
 };
 
@@ -3576,6 +3676,45 @@ export const OMES_ENROLLMENT_SCHEME_TRIGGERS: readonly PinnedTrigger[] = [
   }
 ];
 
+/**
+ * sql/710 (Issue #1918): the legal-hold register is a state machine. A hold is
+ * born `active` with the release columns empty and the clock stamped by the
+ * database (INSERT guard), is released (and then final) and never edited, so
+ * `descriptor_key`, `starts_at`, `ends_at` and the rest of the scope cannot be
+ * moved to make the data it freezes purgeable, and `released_at` is the
+ * database clock whatever the writer sent (UPDATE guard), and is never deleted
+ * (DELETE guard). All three bind every role, the owner and a superuser included;
+ * the `awcms_app` DELETE privilege is the matrix. Each is pinned exactly (the
+ * one event, enabled, SECURITY INVOKER, search_path `pg_catalog, pg_temp`, this
+ * body).
+ */
+export const LEGAL_HOLD_GUARD_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_data_lifecycle_legal_holds",
+    trigger: "awcms_data_lifecycle_legal_hold_guard",
+    fn: "awcms_data_lifecycle_legal_hold_guard",
+    events: "update",
+    searchPath: "pg_catalog, pg_temp",
+    body: "DECLARE release_stamp text[] := ARRAY[ 'status', 'released_by', 'released_at', 'release_reason', 'updated_at']; BEGIN IF OLD.status = 'released' THEN RAISE EXCEPTION 'awcms_data_lifecycle: a released legal hold is final and cannot be changed (hold %)', OLD.id USING ERRCODE = '55000'; END IF; IF NEW.status = 'released' THEN IF NEW.released_by IS NULL OR NEW.release_reason IS NULL THEN RAISE EXCEPTION 'awcms_data_lifecycle: releasing a legal hold needs released_by and release_reason (hold %)', OLD.id USING ERRCODE = '55000'; END IF; IF (to_jsonb(NEW) - release_stamp) IS DISTINCT FROM (to_jsonb(OLD) - release_stamp) THEN RAISE EXCEPTION 'awcms_data_lifecycle: releasing a legal hold may change only its release stamp (hold %)', OLD.id USING ERRCODE = '55000'; END IF; NEW.released_at := clock_timestamp(); RETURN NEW; END IF; IF NEW.status <> 'active' OR (to_jsonb(NEW) - 'updated_at'::text) IS DISTINCT FROM (to_jsonb(OLD) - 'updated_at'::text) THEN RAISE EXCEPTION 'awcms_data_lifecycle: an active legal hold keeps its scope and clock; it can only be released (hold %)', OLD.id USING ERRCODE = '55000'; END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_data_lifecycle_legal_holds",
+    trigger: "awcms_data_lifecycle_legal_hold_insert_guard",
+    fn: "awcms_data_lifecycle_legal_hold_insert_guard",
+    events: "insert",
+    searchPath: "pg_catalog, pg_temp",
+    body: "BEGIN IF NEW.status <> 'active' OR NEW.released_by IS NOT NULL OR NEW.released_at IS NOT NULL OR NEW.release_reason IS NOT NULL THEN RAISE EXCEPTION 'awcms_data_lifecycle: a legal hold is created active with no release stamp' USING ERRCODE = '55000'; END IF; NEW.created_at := clock_timestamp(); NEW.updated_at := NEW.created_at; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_data_lifecycle_legal_holds",
+    trigger: "awcms_data_lifecycle_legal_hold_no_delete",
+    fn: "awcms_data_lifecycle_legal_hold_no_delete",
+    events: "delete",
+    searchPath: "pg_catalog, pg_temp",
+    body: "BEGIN RAISE EXCEPTION 'awcms_data_lifecycle: a legal hold is released, never deleted (hold %)', OLD.id USING ERRCODE = '55000'; END;"
+  }
+];
+
 /** sql/610 (Issue #1686): the worker's DELETE of a visitor session, floored at 395 days of inactivity, pinned to its EXACT canonical expression. */
 export const VISITOR_SESSIONS_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] =
   [
@@ -3587,6 +3726,50 @@ export const VISITOR_SESSIONS_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] 
       expression: "(last_seen_at < (now() - '395 days'::interval))"
     }
   ];
+
+/**
+ * sql/990 (Issue #1695): the worker's DELETE of a sync inbox row (90 days after
+ * `received_at`, whatever the status) and of a sync conflict (ONLY a resolved
+ * one, 90 days after `resolved_at`), pinned to their EXACT canonical
+ * expressions. The conflicts pin is the one that keeps an OPEN conflict out of
+ * the worker's reach: a substring pin would let a dropped `status` condition
+ * through.
+ */
+export const SYNC_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] = [
+  {
+    table: "awcms_sync_inbox",
+    policy: "awcms_sync_inbox_worker_retention_floor",
+    role: WORKER_ROLE,
+    command: "d",
+    expression: "(received_at < (now() - '90 days'::interval))"
+  },
+  {
+    table: "awcms_sync_conflicts",
+    policy: "awcms_sync_conflicts_worker_retention_floor",
+    role: WORKER_ROLE,
+    command: "d",
+    expression:
+      "((status = 'resolved'::text) AND (resolved_at < (now() - '90 days'::interval)))"
+  }
+];
+
+/**
+ * sql/998 (Issue #1695, audit M-1 of PR #1951): the BEFORE UPDATE guard that
+ * keeps the runtime role (`awcms_app`, which must keep UPDATE for the resolve
+ * endpoint) from back-dating the clock the 90-day retention of a resolved
+ * conflict rests on: a resolved row is final, and a row becomes resolved only
+ * at the transaction clock. `events: "update"` is EXACT. The body is pinned
+ * exactly so dropping either refusal, or widening the role test, is a finding.
+ */
+export const SYNC_CONFLICTS_RESOLVE_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_sync_conflicts",
+    trigger: "awcms_sync_conflicts_resolve_guard",
+    fn: "awcms_sync_conflicts_resolve_guard",
+    events: "update",
+    body: "BEGIN IF NOT pg_has_role(current_user, 'awcms_app', 'USAGE') OR EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) THEN RETURN NEW; END IF; IF OLD.status = 'resolved' THEN RAISE EXCEPTION 'a resolved sync conflict is final' USING ERRCODE = '23514'; END IF; IF NEW.status = 'resolved' AND NEW.resolved_at IS DISTINCT FROM now() THEN RAISE EXCEPTION 'a sync conflict is resolved at the database clock, now' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  }
+];
 
 /**
  * The four "Kredensial sementara" tables the worker may purge 30 days after
@@ -3873,6 +4056,45 @@ export const VISITOR_SESSIONS_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
     fn: "awcms_visitor_sessions_worker_guard",
     events: "update",
     body: "BEGIN IF current_user <> 'awcms_worker' THEN RETURN NEW; END IF; IF (NEW.ip_address IS DISTINCT FROM OLD.ip_address AND NEW.ip_address IS NOT NULL) OR (NEW.login_identifier_snapshot IS DISTINCT FROM OLD.login_identifier_snapshot AND NEW.login_identifier_snapshot IS NOT NULL) THEN RAISE EXCEPTION 'the visitor-analytics purge may only erase the raw address and login snapshot of a session' USING ERRCODE = '23514'; END IF; IF NEW.visitor_key_hash IS DISTINCT FROM OLD.visitor_key_hash OR NEW.ip_hash IS DISTINCT FROM OLD.ip_hash OR NEW.user_agent_hash IS DISTINCT FROM OLD.user_agent_hash OR NEW.identity_id IS DISTINCT FROM OLD.identity_id OR NEW.city IS DISTINCT FROM OLD.city OR NEW.region IS DISTINCT FROM OLD.region THEN IF OLD.last_seen_at >= now() - interval '90 days' OR NEW.visitor_key_hash !~ '^anonymized:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' OR NEW.ip_hash IS NOT NULL OR NEW.user_agent_hash IS NOT NULL OR NEW.identity_id IS NOT NULL OR NEW.city IS NOT NULL OR NEW.region IS NOT NULL OR NEW.ip_address IS NOT NULL OR NEW.login_identifier_snapshot IS NOT NULL THEN RAISE EXCEPTION 'the visitor-analytics purge anonymises a whole session, idle for 90 days, or nothing' USING ERRCODE = '23514'; END IF; END IF; RETURN NEW; END;"
+  }
+];
+
+/**
+ * sql/985 (Issue #1933): the worker's DELETE of an abuse report, floored at 395
+ * days after it was RESOLVED (`reviewed`/`dismissed`; any other status is never
+ * the worker's to remove), pinned to its EXACT canonical expression.
+ */
+export const COMMENTS_REPORTS_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] =
+  [
+    {
+      table: "awcms_comments_reports",
+      policy: "awcms_comments_reports_worker_retention_floor",
+      role: WORKER_ROLE,
+      command: "d",
+      expression:
+        "((status = ANY (ARRAY['reviewed'::text, 'dismissed'::text])) AND (resolved_at < (now() - '395 days'::interval)))"
+    }
+  ];
+
+/**
+ * sql/985 (Issue #1933): the stamp that is the ONLY writer of
+ * `awcms_comments_reports.resolved_at` (the deletion clock), and the BEFORE UPDATE
+ * guard that bounds the VALUES `awcms_worker` may write (a whole report
+ * anonymised once it was created 90 days ago, any status, or nothing).
+ */
+export const COMMENTS_REPORTS_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_comments_reports",
+    trigger: "awcms_comments_reports_resolved_stamp",
+    fn: "awcms_comments_reports_resolved_stamp",
+    body: "BEGIN IF NEW.status NOT IN ('reviewed', 'dismissed') THEN NEW.resolved_at := NULL; ELSIF TG_OP = 'INSERT' THEN NEW.resolved_at := now(); ELSE NEW.resolved_at := COALESCE(OLD.resolved_at, now()); END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_comments_reports",
+    trigger: "awcms_comments_reports_worker_guard",
+    fn: "awcms_comments_reports_worker_guard",
+    events: "update",
+    body: "BEGIN IF current_user <> 'awcms_worker' THEN RETURN NEW; END IF; IF OLD.created_at >= now() - interval '90 days' OR NEW.detail IS NOT NULL OR NEW.reporter_ip_hash !~ '^anonymized:[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN RAISE EXCEPTION 'the comments retention sweep anonymises a whole report, created 90 days ago, or nothing' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
   }
 ];
 
@@ -4211,6 +4433,23 @@ export const DOMAIN_EVENTS_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
 
 export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   {
+    // sql/985 (Issue #1933): the deletion-clock stamp and the worker's UPDATE
+    // guard. No other trigger may sit beside them.
+    table: "awcms_comments_reports",
+    triggers: [
+      "awcms_comments_reports_resolved_stamp",
+      "awcms_comments_reports_worker_guard"
+    ]
+  },
+  {
+    table: "awcms_data_lifecycle_legal_holds",
+    triggers: [
+      "awcms_data_lifecycle_legal_hold_guard",
+      "awcms_data_lifecycle_legal_hold_insert_guard",
+      "awcms_data_lifecycle_legal_hold_no_delete"
+    ]
+  },
+  {
     table: "awcms_email_test_recipients",
     triggers: [
       "awcms_email_test_recipients_delete_floor",
@@ -4304,6 +4543,11 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
       "awcms_abac_policies_version_bump",
       "awcms_abac_policies_version_bump_truncate"
     ]
+  },
+  {
+    // sql/998 (Issue #1695). Pinned above by SYNC_CONFLICTS_RESOLVE_TRIGGERS.
+    table: "awcms_sync_conflicts",
+    triggers: ["awcms_sync_conflicts_resolve_guard"]
   },
   {
     // sql/993 (Issue #1694): the worker's DELETE floor on the outbox, and the
@@ -7313,7 +7557,13 @@ export async function probeRetainedProfileAnonymization(
       }
 
       await tx.unsafe("RESET ROLE");
-      await tx`DELETE FROM awcms_data_lifecycle_legal_holds WHERE tenant_id = ${tenant}`;
+      // A hold is released, never deleted (sql/710 refuses a DELETE for every role).
+      await tx`
+        UPDATE awcms_data_lifecycle_legal_holds
+        SET status = 'released', released_by = ${staff[0]!.id},
+            released_at = now(), release_reason = 'probe hold released', updated_at = now()
+        WHERE tenant_id = ${tenant} AND status = 'active'
+      `;
       await tx.unsafe(`SET LOCAL ROLE ${WORKER_ROLE}`);
 
       // 4. The positive control, then idempotence.
@@ -7395,6 +7645,213 @@ export async function probeRetainedProfileAnonymization(
     return {
       ran: true,
       finding: `the autonomous profile anonymisation does not behave as sql/940 requires (${unexpected.join("; ")})`
+    };
+  }
+
+  return { ran: true };
+}
+
+/**
+ * sql/985 (Issue #1933): behavioural proof of the report retention floors.
+ * Seeds, inside ONE transaction that is ALWAYS rolled back, a throwaway tenant, a
+ * comment and reports of every age and status, assumes `awcms_worker` and checks
+ * that it may anonymise only a whole report CREATED more than 90 days ago (any
+ * status, `open` included), may not move `created_at`, `resolved_at` or
+ * `status`, and may delete only a report RESOLVED more than 395 days ago (never
+ * an `open` one, however old).
+ *
+ * Skipped (and said so) on a connection that is not a superuser; the exact pins
+ * are then the guard.
+ */
+export async function probeCommentsReportRetentionFloors(
+  db: Bun.SQL
+): Promise<{ ran: boolean; finding?: string }> {
+  const can = (await db`
+    SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
+  `) as { can: boolean }[];
+
+  if (!can[0]?.can)
+    return skipProbe("probeCommentsReportRetentionFloors", { ran: false });
+
+  const unexpected: string[] = [];
+
+  try {
+    await db.begin(async (tx) => {
+      const tenant = crypto.randomUUID();
+      const code = `probe-${tenant.slice(0, 8)}`;
+
+      await tx`
+        INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+        VALUES (${tenant}, ${code}, ${code})
+      `;
+      await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
+
+      const thread = (await tx`
+        INSERT INTO awcms_comments_threads
+          (tenant_id, resource_type, resource_id, locale, url)
+        VALUES (${tenant}, 'probe', ${code}, 'en', '/probe')
+        RETURNING id
+      `) as { id: string }[];
+      const comment = (await tx`
+        INSERT INTO awcms_comments_comments
+          (tenant_id, thread_id, body_text)
+        VALUES (${tenant}, ${thread[0]!.id}, 'probe')
+        RETURNING id
+      `) as { id: string }[];
+
+      // The stamp ignores a back-dated value, so the resolution age is set by
+      // rewriting the stamped column after the INSERT with the stamp trigger
+      // switched off (the probe connection is a superuser and the transaction
+      // is rolled back). `created_at` is a plain column.
+      const report = async (
+        status: "open" | "reviewed",
+        createdDays: number,
+        resolvedDays: number | null
+      ): Promise<string> => {
+        const rows = (await tx`
+          INSERT INTO awcms_comments_reports
+            (tenant_id, comment_id, reporter_ip_hash, reason_code, detail,
+             status, created_at)
+          VALUES
+            (${tenant}, ${comment[0]!.id}, ${`sha256:${crypto.randomUUID()}`},
+             'spam', 'probe detail', ${status},
+             now() - make_interval(days => ${createdDays}))
+          RETURNING id
+        `) as { id: string }[];
+
+        if (resolvedDays !== null) {
+          await tx`ALTER TABLE awcms_comments_reports DISABLE TRIGGER awcms_comments_reports_resolved_stamp`;
+          await tx`
+            UPDATE awcms_comments_reports
+            SET resolved_at = now() - make_interval(days => ${resolvedDays})
+            WHERE id = ${rows[0]!.id}
+          `;
+          await tx`ALTER TABLE awcms_comments_reports ENABLE TRIGGER awcms_comments_reports_resolved_stamp`;
+        }
+
+        return rows[0]!.id;
+      };
+
+      const openOld = await report("open", 500, null);
+      const young = await report("reviewed", 10, 10);
+      const middle = await report("reviewed", 100, 100);
+      const old = await report("reviewed", 400, 400);
+
+      await tx.unsafe(`SET LOCAL ROLE ${WORKER_ROLE}`);
+
+      const attempt = async (
+        label: string,
+        statement: string,
+        id: string,
+        expectChange: boolean
+      ): Promise<void> => {
+        let changed = false;
+
+        try {
+          await tx.savepoint(async (savepoint) => {
+            const rows = (await savepoint.unsafe(statement, [id])) as unknown[];
+
+            changed = rows.length > 0;
+          });
+        } catch {
+          // tx-swallow-ok: savepoint — the guard, the column grant or the
+          // policy refusing the statement rolls back to the savepoint only; the
+          // probe records "not changed".
+          changed = false;
+        }
+
+        if (changed !== expectChange) {
+          unexpected.push(
+            `${label}: ${changed ? "was allowed" : "was refused"}, expected ${expectChange ? "allowed" : "refused"}`
+          );
+        }
+      };
+
+      const anonymize =
+        "UPDATE awcms_comments_reports SET detail = NULL, reporter_ip_hash = 'anonymized:' || gen_random_uuid()::text WHERE id = $1 RETURNING id";
+
+      await attempt("anonymising a 10-day report", anonymize, young, false);
+      await attempt(
+        "emptying only the detail of a 100-day report",
+        "UPDATE awcms_comments_reports SET detail = NULL WHERE id = $1 RETURNING id",
+        middle,
+        false
+      );
+      await attempt(
+        "anonymising a 100-day report with a free-text hash (covert write channel)",
+        anonymize.replace(
+          "'anonymized:' || gen_random_uuid()::text",
+          "'anonymized:exfil-203.0.113.5'"
+        ),
+        middle,
+        false
+      );
+      await attempt(
+        "moving resolved_at",
+        "UPDATE awcms_comments_reports SET resolved_at = now() - interval '999 days' WHERE id = $1 RETURNING id",
+        young,
+        false
+      );
+      await attempt(
+        "moving created_at back",
+        "UPDATE awcms_comments_reports SET created_at = now() - interval '999 days' WHERE id = $1 RETURNING id",
+        young,
+        false
+      );
+      await attempt(
+        "reopening a report",
+        "UPDATE awcms_comments_reports SET status = 'open' WHERE id = $1 RETURNING id",
+        old,
+        false
+      );
+      await attempt(
+        "deleting an open report, however old",
+        "DELETE FROM awcms_comments_reports WHERE id = $1 RETURNING id",
+        openOld,
+        false
+      );
+      await attempt(
+        "deleting a 10-day report",
+        "DELETE FROM awcms_comments_reports WHERE id = $1 RETURNING id",
+        young,
+        false
+      );
+      await attempt(
+        "deleting a 100-day report",
+        "DELETE FROM awcms_comments_reports WHERE id = $1 RETURNING id",
+        middle,
+        false
+      );
+      await attempt("anonymising a 100-day report", anonymize, middle, true);
+      await attempt(
+        "anonymising an open report created 500 days ago",
+        anonymize,
+        openOld,
+        true
+      );
+      await attempt("anonymising a 400-day report", anonymize, old, true);
+      await attempt(
+        "deleting a 400-day report",
+        "DELETE FROM awcms_comments_reports WHERE id = $1 RETURNING id",
+        old,
+        true
+      );
+
+      throw new RollbackProbe();
+    });
+  } catch (error) {
+    if (!(error instanceof RollbackProbe)) {
+      return {
+        ran: true,
+        finding: `the comments report retention probe could not run: ${errorMessage(error)}`
+      };
+    }
+  }
+
+  if (unexpected.length > 0) {
+    return {
+      ran: true,
+      finding: `awcms_worker does not behave as the comments report retention floors require (${unexpected.join("; ")})`
     };
   }
 
@@ -9025,7 +9482,14 @@ export type PinnedDefinerFunction = {
    * `integer` is a count (sql/881 proposer) and `set` is a `RETURNS TABLE`
    * (sql/881 eligibility), which PostgreSQL records as `record` with `proretset`.
    */
-  returns?: "text" | "integer" | "boolean" | "set";
+  returns?: "text" | "integer" | "boolean" | "set" | "trigger";
+  /**
+   * The one `SET search_path` the function carries (default `public, pg_temp`,
+   * every earlier pin). `pg_catalog, public, pg_temp` is the convention of the
+   * trigger functions (sql/296); a SECURITY DEFINER function must keep the
+   * default, which is what the X3 check of the schema-create readiness demands.
+   */
+  searchPath?: string;
 };
 
 export const SOCIAL_SOURCE_CHECK_FUNCTIONS: readonly PinnedDefinerFunction[] = [
@@ -9544,11 +10008,10 @@ export async function pinDefinerFunction(
         : `does not return one ${wantReturns}`
     );
   }
-  if (
-    row.config.length !== 1 ||
-    row.config[0] !== "search_path=public, pg_temp"
-  ) {
-    differences.push(`search_path is not exactly "public, pg_temp"`);
+  const wantPath = pin.searchPath ?? "public, pg_temp";
+
+  if (row.config.length !== 1 || row.config[0] !== `search_path=${wantPath}`) {
+    differences.push(`search_path is not exactly "${wantPath}"`);
   }
   if (row.owner !== pin.owner) differences.push(`owned by ${row.owner}`);
 
@@ -10405,6 +10868,48 @@ export async function checkWorkerSetupRoleGrants(
         findings.push(visitorSessionProbe.finding);
       if (!visitorSessionProbe.ran) {
         skippedProbes.push("visitor session retention floors (sql/610)");
+      }
+
+      // sql/985 (Issue #1933): the report retention floors on
+      // awcms_comments_reports, pinned exactly and then PROBED.
+      for (const pin of COMMENTS_REPORTS_RETENTION_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      // sql/990 (Issue #1695): the worker's DELETE floors on the two sync
+      // tables, pinned to their exact canonical expressions. The behaviour is
+      // proved by tests/integration/sync-retention.integration.test.ts, as the
+      // worker, with a mutation of each predicate.
+      for (const pin of SYNC_RETENTION_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of COMMENTS_REPORTS_RETENTION_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      // sql/998 (audit M-1 of PR #1951): the guard that binds the runtime
+      // role's UPDATE of a conflict's status and clock. Behaviour is proved by
+      // tests/integration/sync-retention.integration.test.ts (both attacks as
+      // `awcms_app`, refused) with a mutation of each refusal.
+      for (const pin of SYNC_CONFLICTS_RESOLVE_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      const commentsReportProbe = await probeCommentsReportRetentionFloors(sql);
+
+      if (commentsReportProbe.finding)
+        findings.push(commentsReportProbe.finding);
+      if (!commentsReportProbe.ran) {
+        skippedProbes.push("comments report retention floors (sql/985)");
       }
 
       // sql/870 (Issue #1819): the worker's DELETE floor, status guard and the
@@ -11711,6 +12216,15 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // SELECT on the lead tables and the windows, column UPDATE of the erasure
   // columns, bounded by eighteen RESTRICTIVE policies, nothing else.
   "awcms_crm_lead_retainer",
+  // sql/720 (Issue #1674, option A): owns the website-form intake function, the
+  // ONLY way the event dispatcher makes a lead; column SELECT on what it reads,
+  // column INSERT of the lead, its first touch and its `created` transition,
+  // bounded by six RESTRICTIVE floors, nothing else.
+  "awcms_crm_lead_intaker",
+  // sql/721 (Issue #1674 audit): owns the deferred "converted iff a live
+  // conversion" guard of a lead so it runs the same check whoever commits;
+  // column SELECT of four lead columns and three conversion columns, nothing else.
+  "awcms_crm_lead_consistency",
   // sql/982 (Issue #1682, pattern of sql/303): the count-only owner for the
   // lead lifecycle descriptor's dry-run snapshot; column SELECT on
   // (tenant_id, stage_entered_at) only.
@@ -11751,6 +12265,11 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // status columns and the health row, nothing else.
   "awcms_social_credential_report",
   "awcms_telegram_bootstrap",
+  // sql/792 (Issue #1818, ADR-0185 S2): owns the workflow purge's two definer
+  // functions and is the ONE role the delete exemptions and RESTRICTIVE floors
+  // name; column SELECT on the tree and its referencers, DELETE on the five
+  // tables of the tree, column INSERT of the tombstone, never an UPDATE.
+  "awcms_workflow_purge_owner",
   // sql/436 (defence in depth): owns the customer Telegram dispatcher's health
   // report; column privileges on the account status columns and the health
   // row, nothing else.
@@ -15015,6 +15534,82 @@ export async function checkRetainedProfileAnonymization(): Promise<SecurityCheck
  * policies, and the whole behaviour is PROBED in a rolled-back transaction with
  * a positive control.
  */
+/**
+ * sql/720 (Issue #1674): the website-form intake writer as a check of its OWN
+ * (its rolled-back probe seeds a tenant and calls the function). The function is
+ * pinned exactly, the six RESTRICTIVE floors to their canonical expressions, the
+ * owner role to its reviewed column privileges, and the whole behaviour is
+ * PROBED with positive controls.
+ */
+export async function checkCrmLeadWebsiteIntake(
+  database?: Bun.SQL
+): Promise<SecurityCheckResult> {
+  const name =
+    "Website-form lead intake: pinned function, floors and owner-role privileges, behaviour probed";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!database && !process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = database ?? getDatabaseClient();
+    const findings: string[] = [];
+    const finding = await pinDefinerFunction(sql, {
+      ...CRM_LEAD_INTAKE_FUNCTION,
+      executors: [WORKER_ROLE]
+    });
+
+    if (finding) findings.push(finding);
+
+    const guard = await pinDefinerFunction(sql, {
+      ...CRM_LEAD_CONSISTENCY_FUNCTION,
+      executors: []
+    });
+
+    if (guard) findings.push(guard);
+
+    const stamp = await pinTriggerFunction(
+      sql,
+      CRM_LEAD_INTAKE_RULES_ENABLED_AT_TRIGGER
+    );
+
+    if (stamp) findings.push(stamp);
+
+    findings.push(...(await checkCrmLeadConsistencyRole(sql)));
+
+    for (const pin of CRM_LEAD_INTAKER_FLOOR_POLICIES) {
+      const policy = await pinPolicyExpression(sql, pin);
+
+      if (policy) findings.push(policy);
+    }
+
+    findings.push(
+      ...(await checkCrmLeadIntakerPrivileges(sql, normalizePolicyExpression))
+    );
+
+    const probe = await probeCrmLeadWebsiteIntake(sql);
+
+    if (probe.finding) findings.push(probe.finding);
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `awcms_crm_lead_website_intake and ${CRM_LEAD_INTAKER_FLOOR_POLICIES.length} floors match their pins, ${CRM_LEAD_INTAKER_ROLE} holds exactly its reviewed privileges, ${WORKER_ROLE} holds EXECUTE only${probe.ran ? ", and the behaviour probe passed (function outcomes, worker and owner-role denials, positive controls)" : "; the behaviour probe was skipped (the connection is not a superuser)"}.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the website intake writer: ${errorMessage(error)}.`
+    };
+  }
+}
+
 export async function checkCrmLeadRetentionSweep(): Promise<SecurityCheckResult> {
   const name =
     "Lead retention sweep: pinned functions, floors and owner-role privileges, behaviour probed";
@@ -15064,6 +15659,90 @@ export async function checkCrmLeadRetentionSweep(): Promise<SecurityCheckResult>
       severity,
       status: "fail",
       evidence: `Could not verify the lead retention sweep: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
+ * sql/755-sql/759 (Issue #1818, ADR-0185 slice S1): the vocabulary of the
+ * workflow retention purge, as a check of its OWN. Nothing is deleted by this
+ * slice, so what is pinned is what a later purge stands on: the completion clock
+ * no writer can set, the floor table no application role can touch, the
+ * append-only tombstone, and the two read-only functions that state when an
+ * instance may go. Pins are exact (bodies, trigger shapes, the EXACT trigger
+ * sets, the floors, the CHECK and the index) and the behaviour is PROBED in a
+ * rolled-back transaction with a positive control.
+ */
+export async function checkWorkflowRetentionExpand(): Promise<SecurityCheckResult> {
+  const name =
+    "Workflow retention: clock, floors, tombstone, eligibility, purge roles and functions pinned, behaviour probed";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings: string[] = [];
+
+    for (const pin of WORKFLOW_RETENTION_FUNCTIONS) {
+      const finding = await pinPlainFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    for (const pin of WORKFLOW_PURGE_FUNCTIONS) {
+      const finding = await pinDefinerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    for (const pin of WORKFLOW_PURGE_FLOOR_POLICIES) {
+      const finding = await pinPolicyExpression(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    findings.push(...(await pinWorkflowPurgeRoles(sql)));
+
+    for (const pin of [
+      WORKFLOW_COMPLETED_CLOCK_TRIGGER,
+      ...WORKFLOW_TOMBSTONE_TRIGGERS,
+      ...WORKFLOW_PURGE_EXEMPTION_TRIGGERS
+    ]) {
+      const finding = await pinTriggerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    for (const pin of WORKFLOW_RETENTION_TRIGGER_SETS) {
+      const finding = await pinTriggerSet(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    findings.push(...(await pinWorkflowRetentionExpand(sql)));
+
+    const probe = await probeWorkflowRetentionExpand(sql);
+    const purgeProbe = await probeWorkflowPurge(sql);
+
+    findings.push(...probe.findings, ...purgeProbe.findings);
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `The two eligibility functions, the two purge functions, the completion clock, tombstone and delete-exemption triggers, the trigger sets, the six RESTRICTIVE floors, the four floors of retention, the tombstone privileges, the clock CHECK and the purge scan index match their pins, awcms_workflow_purge_owner holds exactly its reviewed privileges${probe.ran && purgeProbe.ran ? ", and the rolled-back probes behaved as sql/755-sql/795 require" : " (the behavioural probes need a superuser connection and were skipped)"}.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the workflow retention vocabulary: ${errorMessage(error)}`
     };
   }
 }
@@ -15427,6 +16106,63 @@ export async function checkCrmFollowUpStampGuards(): Promise<SecurityCheckResult
       severity,
       status: "fail",
       evidence: `Could not verify the follow-up pipeline stamp: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
+ * The legal-hold register's integrity (Issue #1918, `sql/710`): the state-machine
+ * trigger equals its reviewed definition and is the table's only trigger, and a
+ * rolled-back probe as `awcms_app` confirms what it refuses (DELETE, a hold
+ * born released, moving the scope or the clock of an active hold, reviving or
+ * rewriting a released hold) and stamps (the release and creation times) and what it allows (the release, the one thing the
+ * application does). The `awcms_app` privilege matrix is `checkRuntimeRoleGrants`
+ * over `RETIRED_TENANT_TABLE_PRIVILEGES`.
+ */
+export async function checkLegalHoldIntegrity(): Promise<SecurityCheckResult> {
+  const name = "Legal holds cannot be deleted or rewritten by the runtime role";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings: string[] = [];
+
+    for (const pin of LEGAL_HOLD_GUARD_TRIGGERS) {
+      const finding = await pinTriggerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    for (const pin of GUARDED_TABLE_TRIGGER_SETS.filter(
+      (set) => set.table === "awcms_data_lifecycle_legal_holds"
+    )) {
+      const finding = await pinTriggerSet(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    const probe = await probeLegalHoldIntegrity(sql);
+
+    if (probe !== null) findings.push(...probe);
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `The three legal-hold triggers (BEFORE INSERT, UPDATE and DELETE; SECURITY INVOKER, search_path pg_catalog, pg_temp) equal their reviewed bodies and are the table's only triggers${probe === null ? "; the rolled-back behavioural probe was NOT run (this connection cannot assume awcms_app), so only the exact pins stood" : ", and a rolled-back probe as awcms_app confirmed they refuse DELETE (for every role), a hold born released, moving the scope or clock of an active hold, and reviving or rewriting a released hold, stamp the release and creation times from the database clock, and allow the release"}.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the legal-hold integrity guard: ${errorMessage(error)}`
     };
   }
 }
@@ -16106,6 +16842,8 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkSessionContainmentFunction(),
     await checkRetainedProfileAnonymization(),
     await checkCrmLeadRetentionSweep(),
+    await checkWorkflowRetentionExpand(),
+    await checkCrmLeadWebsiteIntake(),
     await checkEmailTestRecipientsGrants(),
     await checkEmailTestRecipientsRetention(),
     await checkPayrollCatalogAuditRole(),
@@ -16114,6 +16852,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkMediaVisibilityGuards(),
     await checkChannelAccountsClaimGuards(),
     await checkCrmFollowUpStampGuards(),
+    await checkLegalHoldIntegrity(),
     await checkCrmFollowUpScopeReader(),
     await checkTelegramConsentStateReader(),
     await checkDedicatedRoleProbesRan(),
