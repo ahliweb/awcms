@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c3173ac5375f5ef44af779429f20c04a390d7b4774401d01a59ba5eb32b690c6 -->
+<!-- i18n-source-hash: sha256:f4392aec40c5c195510a53096cde8f2fe4701b33bf977ca607340b592420e16d -->
 
 # Tenant Admin
 
@@ -23,6 +23,14 @@ Skema: `sql/002_awcms_tenant_office_schema.sql`, `sql/006_awcms_setup_wizard_sch
 ### Nama pemilik (Issue #1940)
 
 `ownerDisplayName` (wizard setup dan `POST /api/v1/tenants`) melewati `normalizeNameAllowingAt` (`_shared/display-name-normalizer.ts`): karakter kontrol, bidi, dan tak terlihat lain dibuang, minimal satu karakter terlihat harus tersisa, paling banyak 200 karakter, dan nilai berbentuk alamat email ditolak dengan `400 VALIDATION_ERROR` (satu pesan tetap; nilainya tidak pernah digemakan). Tanda `@` di tempat lain dalam nama diterima. Baris yang ditulis sebelum aturan ini tidak dimigrasi: mengirim ulang nilai lama itulah yang memunculkan penolakan.
+
+### Nama organisasi (Issue #2016)
+
+`tenantName` dan `officeName` (wizard penyiapan dan `POST /api/v1/tenants`, yang memakai satu validator yang sama) serta `tenantName` dan `legalName` (`PATCH /api/v1/settings`) mengikuti aturan yang SAMA, lewat `normalizeNameAllowingAt` yang sama: karakter kontrol, bidi, dan karakter tak terlihat lain dibuang, harus tersisa setidaknya satu karakter yang terlihat, paling panjang 200 karakter, dan nilai yang SELURUHNYA berbentuk alamat surel ditolak. Tanda `@` di dalam nama biasa — jenama seperti `Warung @ Pojok` — tetap diterima. Sebelum ini keempatnya hanya memakai `trim()`, yang tidak membuang U+200B, sehingga nama yang isinya hanya karakter tak terlihat lolos sebagai "tidak kosong" dan dua nama yang tampak sama di layar dapat tersimpan berbeda.
+
+Pemilik memutuskan pada 2026-12-12 bahwa nama organisasi mengikuti aturan nama orang alih-alih memakai varian yang hanya membersihkan, sehingga modul ini memegang satu aturan, bukan empat perilaku. Imbalan yang tercatat bersama keputusan itu: tenant yang memang berjenama alamat harus memilih nama lain, dan tidak ada jalan keluar.
+
+`legalName` tetap opsional — `null` dan string kosong sama-sama berarti "tidak ada nama badan hukum", dan hanya nilai yang ada tetapi tidak dapat dipakai yang ditolak. Nama penyiapan yang tidak dikirim tetap mendapat penolakan `is required`, jawaban yang berbeda dari ada-tetapi-tidak-dapat-dipakai. Batas 200 karakter dideklarasikan di `openapi/modules/tenant-admin.openapi.yaml` untuk ketiga request body. Seperti pada #1940, baris yang ditulis sebelum aturan ini tidak dimigrasikan: penolakannya tersingkap saat nilai lama dikirim ulang.
 
 ## Tenant settings
 

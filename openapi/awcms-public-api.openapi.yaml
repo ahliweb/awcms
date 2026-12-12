@@ -33270,8 +33270,10 @@ paths:
               properties:
                 tenantName:
                   type: string
+                  maxLength: 200
                 legalName:
                   type: string
+                  maxLength: 200
                   nullable: true
                 defaultLocale:
                   type: string
@@ -33336,10 +33338,12 @@ paths:
                   type: string
                 tenantName:
                   type: string
+                  maxLength: 200
                 officeCode:
                   type: string
                 officeName:
                   type: string
+                  maxLength: 200
                 ownerLoginIdentifier:
                   type: string
                 ownerPassword:
@@ -37835,10 +37839,12 @@ paths:
                   type: string
                 tenantName:
                   type: string
+                  maxLength: 200
                 officeCode:
                   type: string
                 officeName:
                   type: string
+                  maxLength: 200
                 ownerLoginIdentifier:
                   type: string
                 ownerPassword:
