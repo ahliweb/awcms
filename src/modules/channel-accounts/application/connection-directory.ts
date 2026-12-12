@@ -855,6 +855,19 @@ export async function activateConnectionGrant(
       ) AS outcome
     `) as { outcome: string }[];
 
+    // Practically unreachable, and KEPT (Issue #2063 item 3): the `pending`
+    // check above already refused, so reaching this means the row changed
+    // between that read and this call -- or that someone made the definer
+    // stricter than this caller knows. Both are reasons to refuse rather than
+    // to activate, and deleting the branch would turn an unexpected answer
+    // into a silent success. It costs one comparison.
+    //
+    // A refusal here leaves the hand-off secrets in place and the connection
+    // `pending`, for the unclaimed sweep. The definer's RAISE paths (22023,
+    // 23514) roll the whole transaction back instead, so they write no audit
+    // row at all; Instagram cannot reach them, because its exchanger's own
+    // subject regex is a subset of the column CHECK, but a provider admitted
+    // later is not covered by that argument.
     if (bound[0]?.outcome === "NOT_BINDABLE") {
       return { outcome: "refused", code: "GRANT_STATE_INVALID" };
     }
