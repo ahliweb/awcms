@@ -17,6 +17,7 @@ import {
   assignRoleToGroup,
   AssignmentTargetNotFoundError,
   DuplicateAssignmentError,
+  SelfAssignmentError,
   SystemRoleAssignmentError,
   unassignRole,
   unassignRoleFromGroup,
@@ -46,7 +47,9 @@ const ASSIGN_GUARD = {
  * exists to hold.
  *
  * A repeat assign is a 409 (checked before the write, and 23505 translated for
- * the concurrent case), caught INSIDE `withTenant`. High-risk: audited.
+ * the concurrent case), caught INSIDE `withTenant`. Assigning a role to
+ * yourself is a 409 `SELF_ASSIGN_DENIED`, refused before any read or write.
+ * High-risk: audited.
  */
 export const POST: APIRoute = async ({ request, cookies, locals }) => {
   const { tenantId, token } = resolveAuthInputs(request, cookies);
@@ -116,6 +119,9 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
       // tx-swallow-ok: both errors are raised on a healthy transaction.
       if (error instanceof AssignmentTargetNotFoundError) {
         return fail(404, "RESOURCE_NOT_FOUND", error.message);
+      }
+      if (error instanceof SelfAssignmentError) {
+        return fail(409, "SELF_ASSIGN_DENIED", error.message);
       }
       if (error instanceof SystemRoleAssignmentError) {
         return fail(409, "ROLE_SYSTEM_PROTECTED", error.message);
