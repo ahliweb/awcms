@@ -9690,6 +9690,29 @@ export const SOCIAL_TOKEN_DEFINER_FUNCTIONS: readonly PinnedDefinerFunction[] =
     }
   ];
 
+/**
+ * sql/480 (Issue #2063 item 4; review of PR #2060, finding S3): set-once as a
+ * property of the COLUMN.
+ *
+ * The four guards of sql/479, sql/482, sql/670 and sql/830 act for
+ * `awcms_social_token` alone, and the definer of sql/999 only binds through its
+ * own body. This trigger refuses any change to a non-NULL `external_subject_id`
+ * whoever the writer is, which is what the unclaimed-connection sweep and the
+ * retention floor on top of it actually rest on. Pinned here because a dropped
+ * trigger is silent: nothing else would notice that the column stopped being
+ * set-once.
+ */
+export const CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS: readonly PinnedTrigger[] =
+  [
+    {
+      table: "awcms_channel_provider_connections",
+      trigger: "awcms_channel_provider_connections_subject_set_once",
+      fn: "awcms_channel_connection_subject_set_once",
+      events: "update",
+      body: "BEGIN IF OLD.external_subject_id IS NOT NULL AND NEW.external_subject_id IS DISTINCT FROM OLD.external_subject_id THEN RAISE EXCEPTION 'awcms_channel_provider_connections.external_subject_id is set once and never changed' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+    }
+  ];
+
 export const SOCIAL_TOKEN_ROLE_GRANTS: Record<string, string[]> = {
   awcms_channel_secrets: ["DELETE"]
 };
@@ -9939,7 +9962,12 @@ export const SOCIAL_TOKEN_CONNECTION_UPDATE_TRIGGERS: Readonly<
   awcms_channel_provider_connections_identity_guard:
     "awcms_channel_provider_connections_identity_guard",
   awcms_channel_provider_connections_social_token_guard:
-    "awcms_channel_provider_connections_social_token_guard"
+    "awcms_channel_provider_connections_social_token_guard",
+  // sql/480 (Issue #2063 item 4): set-once for every writer, not only for the
+  // token role. The set is closed both ways, so this entry is what keeps a
+  // DROPPED set-once trigger a finding as well.
+  awcms_channel_provider_connections_subject_set_once:
+    "awcms_channel_connection_subject_set_once"
 };
 
 /**
@@ -11497,6 +11525,17 @@ export async function checkWorkerSetupRoleGrants(
       findings.push(...tokenProbe.findings);
 
       if (!tokenProbe.ran) skippedProbes.push("social token role (sql/479)");
+    }
+
+    // Issue #2063 item 4 (sql/480): set-once on a connection subject. OUTSIDE the
+    // `awcms_social_token` block on purpose -- the definer of sql/999 may only
+    // ever write NULL -> value, and this trigger is what holds the column for
+    // every other writer, so a deployment that never opted into the split token
+    // role must still be told when it is missing or rewritten.
+    for (const pin of CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS) {
+      const finding = await pinTriggerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
     }
 
     // Issue #1613: the trigger SET of every guarded table is exact, and every

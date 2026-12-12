@@ -20,7 +20,9 @@ import { describe, expect, test } from "bun:test";
 import { SUBJECT_IS_ACCOUNT_PROVIDERS } from "../src/modules/channel-accounts/application/connection-directory";
 
 import {
+  CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS,
   CHANNEL_SUBJECT_BINDER_COLUMN_GRANTS,
+  SOCIAL_TOKEN_CONNECTION_UPDATE_TRIGGERS,
   DEFINER_OWNER_ROLES,
   definerOwnerRoleMatrices,
   SOCIAL_TOKEN_DEFINER_FUNCTIONS
@@ -352,5 +354,109 @@ describe("the readiness pin is the migration's own body", () => {
 
     expect(guard).not.toBeNull();
     expect([...SUBJECT_IS_ACCOUNT_PROVIDERS]).toEqual([guard![1]!]);
+  });
+});
+
+/**
+ * sql/480 (Issue #2063 item 4): the four guards of sql/479, sql/482, sql/670
+ * and sql/830 act for `awcms_social_token` alone, so set-once was a property of
+ * one ROLE. These read the migration itself, because the refusal it adds is
+ * only as good as its shape: a trigger that lost `BEFORE`, or a function that
+ * became a definer, would still exist and still be pinned.
+ */
+describe("set-once is a property of the column, not of one role (sql/480)", () => {
+  const SET_ONCE_FILE = "480_awcms_channel_connection_subject_set_once.sql";
+  const migration = () =>
+    readFileSync(
+      path.join(import.meta.dir, "..", "sql", SET_ONCE_FILE),
+      "utf8"
+    );
+  const pin = () =>
+    CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS.find(
+      (entry) =>
+        entry.trigger === "awcms_channel_provider_connections_subject_set_once"
+    );
+
+  test("the pinned trigger body matches sql/480 exactly", () => {
+    const between = /AS \$function\$\n([\s\S]*?)\n\$function\$;/.exec(
+      migration()
+    );
+
+    expect(between).not.toBeNull();
+    expect(pin()).toBeDefined();
+    expect(pin()!.body).toBe(between![1]!.replace(/\s+/g, " ").trim());
+  });
+
+  // MUTATION-SENSITIVE: drop `BEFORE`, widen the event, or move the trigger to
+  // another table, and this goes red.
+  test("the trigger fires BEFORE UPDATE OF the subject column on the connections table", () => {
+    expect(migration()).toContain(
+      "CREATE TRIGGER awcms_channel_provider_connections_subject_set_once\n  BEFORE UPDATE OF external_subject_id ON awcms_channel_provider_connections\n  FOR EACH ROW\n  EXECUTE FUNCTION awcms_channel_connection_subject_set_once();"
+    );
+    // `events: "update"` is EXACT in `pinTriggerFunction`: the named event and
+    // no other, so an INSERT or DELETE bit added later is a finding.
+    expect(pin()!.events).toBe("update");
+    expect(pin()!.table).toBe("awcms_channel_provider_connections");
+    expect(pin()!.fn).toBe("awcms_channel_connection_subject_set_once");
+  });
+
+  test("the function stays SECURITY INVOKER with the pinned search_path", () => {
+    const text = migration();
+
+    // A definer here would run as its owner. This function only ever refuses,
+    // so it needs no privileges of its own -- and the pin requires INVOKER
+    // (`definerOwner` unset), so the two must agree.
+    expect(text).not.toContain("SECURITY DEFINER");
+    expect(text).toContain("SET search_path = public, pg_temp");
+    expect(pin()!.definerOwner).toBeUndefined();
+    expect(pin()!.searchPath).toBeUndefined();
+  });
+
+  // MUTATION-SENSITIVE: change `IS DISTINCT FROM` to `<>` and this goes red --
+  // `<>` is NULL for a clear, so value -> NULL would stop being refused and a
+  // row could be lifted out of the sweep's predicate.
+  test("clearing a subject is refused, binding a NULL one is not", () => {
+    const body = pin()!.body;
+
+    expect(body).toContain("OLD.external_subject_id IS NOT NULL");
+    expect(body).toContain(
+      "NEW.external_subject_id IS DISTINCT FROM OLD.external_subject_id"
+    );
+    expect(body).toContain("ERRCODE = '23514'");
+  });
+});
+
+/**
+ * `security:readiness` closes the BEFORE UPDATE trigger set of the connections
+ * in BOTH directions (audit L1 of PR #1609): a trigger the map does not name is
+ * a finding, and a named one that is missing is a finding too. That check needs
+ * a database, so adding a trigger to `sql/` and forgetting the map is a failure
+ * that only CI could report -- which is exactly how sql/480 first went red.
+ *
+ * This derives the set from `sql/` instead, so the next one is caught here.
+ */
+describe("every BEFORE UPDATE trigger on the connections is in the reviewed set", () => {
+  test("the map names exactly the triggers the migrations create", () => {
+    const sqlDir = path.join(import.meta.dir, "..", "sql");
+    const created = new Set<string>();
+
+    for (const name of readdirSync(sqlDir)) {
+      if (!name.endsWith(".sql")) continue;
+
+      const text = readFileSync(path.join(sqlDir, name), "utf8");
+      const pattern =
+        /CREATE TRIGGER\s+(\w+)\s+BEFORE\s+UPDATE(?:\s+OF\s+[\w\s,]+?)?\s+ON\s+awcms_channel_provider_connections\b/g;
+
+      for (const match of text.matchAll(pattern)) created.add(match[1]!);
+    }
+
+    // A guard that exists only in `sql/` is unreviewed; one that exists only in
+    // the map makes readiness demand a trigger no migration writes.
+    expect([...created].sort()).toEqual(
+      Object.keys(SOCIAL_TOKEN_CONNECTION_UPDATE_TRIGGERS).sort()
+    );
+    expect(
+      created.has("awcms_channel_provider_connections_subject_set_once")
+    ).toBe(true);
   });
 });
