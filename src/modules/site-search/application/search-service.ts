@@ -14,6 +14,11 @@
 import { localizePublicLink } from "../../../lib/i18n/public-locale-path";
 import { buildPrefixTsQuery } from "../domain/search-query";
 import {
+  buildSearchFacetCacheKey,
+  getCachedSearchFacets,
+  storeSearchFacets
+} from "./search-facet-cache";
+import {
   renderSafeSnippet,
   SNIPPET_HEADLINE_OPTIONS
 } from "../domain/search-snippet";
@@ -128,7 +133,6 @@ type SearchRow = {
   locale: string;
   id_text: string;
   rank: number;
-  snippet: string;
 };
 
 /**
@@ -159,20 +163,17 @@ export async function searchSiteContent(
     return { items: [], nextCursor: null };
   }
 
+  // Step 1: rank and page WITHOUT the snippet. `ts_headline` re-parses the
+  // whole `body_text` of a row, so it must not run for every match: only the
+  // rows of the returned page need one (step 2), not the whole matching set.
   const rows = (await tx`
     SELECT ranked.resource_type, ranked.resource_id, ranked.url, ranked.title,
-           ranked.locale, ranked.id_text, ranked.rank, ranked.snippet
+           ranked.locale, ranked.id_text, ranked.rank
     FROM (
       SELECT d.resource_type, d.resource_id, d.url, d.title, d.locale,
              d.id::text AS id_text,
              ts_rank(d.search_vector, to_tsquery('simple', ${tsQueryText}))
-               * d.weight AS rank,
-             ts_headline(
-               'simple',
-               coalesce(nullif(d.body_text, ''), d.summary, d.title),
-               to_tsquery('simple', ${tsQueryText}),
-               ${SNIPPET_HEADLINE_OPTIONS}
-             ) AS snippet
+               * d.weight AS rank
       FROM awcms_site_search_documents d
       WHERE d.tenant_id = ${tenantId}
         AND d.locale = ${options.locale}
@@ -194,13 +195,39 @@ export async function searchSiteContent(
   const pageRows = hasMore ? rows.slice(0, limit) : rows;
   const last = pageRows[pageRows.length - 1];
 
+  // Step 2: the snippet, for the page rows only (at most `limit`, never the
+  // extra row that only proves `hasMore`). Same tenant predicate and the same
+  // tsquery as step 1, so a row gets the headline it always got. A row removed
+  // between the two steps simply has no snippet.
+  const snippets = new Map<string, string>();
+
+  if (pageRows.length > 0) {
+    const snippetRows = (await tx`
+      SELECT d.id::text AS id_text,
+             ts_headline(
+               'simple',
+               coalesce(nullif(d.body_text, ''), d.summary, d.title),
+               to_tsquery('simple', ${tsQueryText}),
+               ${SNIPPET_HEADLINE_OPTIONS}
+             ) AS snippet
+      FROM awcms_site_search_documents d
+      WHERE d.tenant_id = ${tenantId}
+        AND d.id = ANY(${tx.array(
+          pageRows.map((row) => row.id_text),
+          "text"
+        )}::text[]::uuid[])
+    `) as { id_text: string; snippet: string }[];
+
+    for (const row of snippetRows) snippets.set(row.id_text, row.snippet);
+  }
+
   return {
     items: pageRows.map((row) => ({
       resourceType: row.resource_type,
       resourceId: row.resource_id,
       url: localizePublicLink(row.url, options.locale),
       title: row.title,
-      snippet: renderSafeSnippet(row.snippet ?? ""),
+      snippet: renderSafeSnippet(snippets.get(row.id_text) ?? ""),
       locale: row.locale,
       rank: row.rank
     })),
@@ -352,6 +379,15 @@ export async function countSearchFacets(
     return { resourceTypes: [], terms: {} };
   }
 
+  // Short-lived per-process reuse (Issue #1980); see `search-facet-cache.ts`
+  // for why the key is tenant-first and what invalidates it.
+  const cacheKey = buildSearchFacetCacheKey(tenantId, options, tsQueryText);
+  const cached = getCachedSearchFacets(cacheKey);
+
+  if (cached) {
+    return cached;
+  }
+
   const rows = (await tx`
     SELECT d.resource_type AS value, count(*)::int AS count
     FROM awcms_site_search_documents d
@@ -419,13 +455,17 @@ export async function countSearchFacets(
     );
   }
 
-  return {
+  const facets: SearchFacets = {
     resourceTypes: rows.map((row) => ({
       value: row.value,
       count: Number(row.count)
     })),
     terms
   };
+
+  storeSearchFacets(cacheKey, facets);
+
+  return facets;
 }
 
 export type SuggestionItem = {

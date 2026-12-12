@@ -56,14 +56,13 @@ import {
  * keys can progress independently"): `selectHeadOfLineDeliveries` picks,
  * PER order_key, only the single oldest (`event_sequence` — the strictly
  * monotonic outbox insertion counter, migration 009) pending delivery for a
- * given consumer — computed via `DISTINCT ON (order_key) ... ORDER BY
- * order_key, event_sequence`, BEFORE filtering by `next_attempt_at`
- * (backoff). This ordering matters: if the head-of-line row is still
- * backing off, it is excluded from THIS pass's results, and — because
- * DISTINCT ON already collapsed each order_key to only its head — no LATER
- * event for that SAME order_key can be selected either, correctly stalling
- * that one order_key without blocking any other (unrelated) order_key's
- * progress.
+ * given consumer: a pending delivery with no earlier pending delivery of the
+ * same order key (a NOT EXISTS, Issue #1971), BEFORE the `next_attempt_at`
+ * (backoff) filter is applied to it. This ordering matters: if the
+ * head-of-line row is still backing off, it is excluded from THIS pass's
+ * results, and — because only the head of a key can qualify — no LATER event
+ * for that SAME order_key can be selected either, correctly stalling that one
+ * order_key without blocking any other (unrelated) order_key's progress.
  */
 
 export type ProcessDeliveryOutcome =
@@ -74,21 +73,58 @@ type HeadOfLineCandidate = {
   attemptCount: number;
 };
 
-async function isConsumerPaused(
+type ConsumerPassState = {
+  isPaused: boolean;
+  hasDue: boolean;
+};
+
+/**
+ * ONE transaction per tenant per pass (Issue #1968) answers, for every consumer
+ * of the partition, whether it is paused and whether it has a DUE pending
+ * delivery. The probe reads the first pending delivery in
+ * `(next_attempt_at NULLS FIRST)` order from the partial index
+ * `awcms_domain_event_deliveries_pending_due_idx` (sql/983): that row is the
+ * earliest due time of the consumer, so a due delivery exists exactly when it is
+ * NULL (due now) or not after `now`. An idle tenant therefore costs one
+ * transaction per pass instead of two per consumer; only a consumer that has a
+ * due delivery goes on to `selectHeadOfLineDeliveries`.
+ */
+async function readConsumerPassStates(
   sql: Bun.SQL,
   tenantId: string,
-  consumerName: string
-): Promise<boolean> {
+  consumerNames: readonly string[],
+  now: Date
+): Promise<Map<string, ConsumerPassState>> {
+  if (consumerNames.length === 0) {
+    return new Map();
+  }
+
   return withTenantOrThrow(
     sql,
     tenantId,
     async (tx) => {
       const rows = (await tx`
-        SELECT is_paused FROM awcms_domain_event_consumer_state
-        WHERE tenant_id = ${tenantId} AND consumer_name = ${consumerName}
-      `) as { is_paused: boolean }[];
+        SELECT c.name AS consumer_name,
+               COALESCE(s.is_paused, false) AS is_paused,
+               COALESCE(h.present AND (h.next_attempt_at IS NULL OR h.next_attempt_at <= ${now}), false) AS has_due
+        FROM unnest(${tx.array([...consumerNames], "text")}::text[]) AS c(name)
+        LEFT JOIN awcms_domain_event_consumer_state s
+          ON s.tenant_id = ${tenantId} AND s.consumer_name = c.name
+        LEFT JOIN LATERAL (
+          SELECT true AS present, d.next_attempt_at
+          FROM awcms_domain_event_deliveries d
+          WHERE d.tenant_id = ${tenantId} AND d.consumer_name = c.name AND d.status = 'pending'
+          ORDER BY d.next_attempt_at NULLS FIRST
+          LIMIT 1
+        ) h ON true
+      `) as { consumer_name: string; is_paused: boolean; has_due: boolean }[];
 
-      return rows[0]?.is_paused ?? false;
+      return new Map(
+        rows.map((row) => [
+          row.consumer_name,
+          { isPaused: row.is_paused, hasDue: row.has_due }
+        ])
+      );
     },
     { workClass: "background_sync" }
   );
@@ -105,16 +141,26 @@ async function selectHeadOfLineDeliveries(
     sql,
     tenantId,
     async (tx) => {
+      // Head of line = the pending delivery of an order key with no EARLIER
+      // pending delivery for the same key (event_sequence, then id as the tie
+      // break so exactly one row per key qualifies). Written as NOT EXISTS over
+      // `awcms_domain_event_deliveries_dispatch_idx` and ordered by the due time
+      // (`awcms_domain_event_deliveries_pending_due_idx`, sql/983), so the scan
+      // stops after `limit` rows however large the backlog is (Issue #1971).
       const rows = (await tx`
-        WITH head AS (
-          SELECT DISTINCT ON (order_key) id, next_attempt_at, attempt_count
-          FROM awcms_domain_event_deliveries
-          WHERE tenant_id = ${tenantId} AND consumer_name = ${consumerName} AND status = 'pending'
-          ORDER BY order_key, event_sequence ASC
-        )
-        SELECT id, attempt_count FROM head
-        WHERE next_attempt_at IS NULL OR next_attempt_at <= ${now}
-        ORDER BY next_attempt_at NULLS FIRST, id
+        SELECT d.id, d.attempt_count
+        FROM awcms_domain_event_deliveries d
+        WHERE d.tenant_id = ${tenantId} AND d.consumer_name = ${consumerName} AND d.status = 'pending'
+          AND (d.next_attempt_at IS NULL OR d.next_attempt_at <= ${now})
+          AND NOT EXISTS (
+            SELECT 1
+            FROM awcms_domain_event_deliveries p
+            WHERE p.tenant_id = d.tenant_id AND p.consumer_name = d.consumer_name
+              AND p.status = 'pending' AND p.order_key = d.order_key
+              AND p.event_sequence <= d.event_sequence
+              AND (p.event_sequence, p.id) < (d.event_sequence, d.id)
+          )
+        ORDER BY d.next_attempt_at NULLS FIRST, d.id
         LIMIT ${limit}
       `) as { id: string; attempt_count: string | number }[];
 
@@ -383,14 +429,33 @@ export async function dispatchDomainEventsForTenant(
     skipped: 0
   };
 
-  for (const consumer of listDomainEventConsumersForPartition(
+  const consumers = listDomainEventConsumersForPartition(
     options.partition ?? "ring_free"
-  )) {
-    if (await isConsumerPaused(sql, tenantId, consumer.name)) {
+  );
+  const passStates = await readConsumerPassStates(
+    sql,
+    tenantId,
+    consumers.map((consumer) => consumer.name),
+    now
+  );
+
+  for (const consumer of consumers) {
+    if (passStates.get(consumer.name)?.isPaused ?? false) {
       continue;
     }
 
     result.consumersProcessed += 1;
+
+    // The probe ran before any handler of this pass. Once a handler has run
+    // (`claimed > 0`) it may have appended events with deliveries for a LATER
+    // consumer, which the pre-pass probe cannot know about, so such a consumer
+    // is always selected (the pre-#1968 behaviour).
+    if (
+      result.claimed === 0 &&
+      !(passStates.get(consumer.name)?.hasDue ?? false)
+    ) {
+      continue;
+    }
 
     const candidates = await selectHeadOfLineDeliveries(
       sql,
