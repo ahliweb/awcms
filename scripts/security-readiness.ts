@@ -492,13 +492,10 @@ export function checkEnvNotTracked(
 // ---------------------------------------------------------------------------
 
 /**
- * Deliberately does NOT grep `src/lib/auth/password.ts` for the literal
- * `"argon2id"` — that string does not appear there. `hashPassword` calls
- * `Bun.password.hash(password)` with no explicit algorithm, relying on Bun's
- * documented `argon2id` default. A literal grep would report a false "fail"
- * against secure, working code. This calls the real function and inspects
- * the hash it actually produces — a stronger signal, and immune to Bun
- * changing its default (which grepping would also miss).
+ * Calls the real `hashPassword` and inspects the hash it actually produces
+ * rather than grepping `src/lib/auth/password.ts` for a literal: the produced
+ * hash is a stronger signal, and it also catches an options object that no
+ * longer reaches `Bun.password.hash`.
  */
 export async function checkPasswordHashingModern(): Promise<SecurityCheckResult> {
   const name = "Password hashing is modern (argon2id)";
@@ -513,7 +510,7 @@ export async function checkPasswordHashingModern(): Promise<SecurityCheckResult>
         severity,
         status: "pass",
         evidence:
-          "hashPassword() produced a $argon2id$ hash (Bun.password.hash's documented default algorithm)."
+          "hashPassword() produced a $argon2id$ hash (PASSWORD_HASH_OPTIONS in src/lib/auth/password.ts)."
       };
     }
 

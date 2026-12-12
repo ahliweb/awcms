@@ -9,10 +9,14 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  compareVersions,
   evaluateAudit,
+  findBelowMinimum,
   parseAuditOutput,
+  readLockedPackages,
   type AuditReport
 } from "../scripts/dependency-audit-check";
+import { MINIMUM_PATCHED_VERSIONS } from "../scripts/dependency-minimum-patched";
 import {
   EXCEPTIONS,
   type AuditException
@@ -168,5 +172,61 @@ describe("the shipped exception list", () => {
       expect(entry.owner.length).toBeGreaterThan(0);
       expect(entry.reviewDate).toMatch(/^\d{4}-\d{2}-\d{2}$/);
     }
+  });
+});
+
+const LOCK = (nested: string) => `{
+  "packages": {
+    "@astrojs/internal-helpers": ["@astrojs/internal-helpers@0.13.3", "", { "dependencies": {} }, "sha512-a"],
+
+    "@astrojs/markdown-satteri": ["@astrojs/markdown-satteri@0.4.10", "", { "dependencies": { "@astrojs/internal-helpers": "^0.13.2" } }, "sha512-b"],
+${nested}
+    "zwitch": ["zwitch@2.0.4", "", {}, "sha512-c"],
+  }
+}`;
+
+describe("minimum patched versions (#1998)", () => {
+  const NESTED_OLD = `    "@astrojs/markdown-satteri/@astrojs/internal-helpers": ["@astrojs/internal-helpers@0.13.2", "", {}, "sha512-d"],`;
+
+  test("reads scoped, nested and plain entries from the lockfile", () => {
+    expect(readLockedPackages(LOCK(NESTED_OLD))).toEqual([
+      { name: "@astrojs/internal-helpers", version: "0.13.3" },
+      { name: "@astrojs/markdown-satteri", version: "0.4.10" },
+      { name: "@astrojs/internal-helpers", version: "0.13.2" },
+      { name: "zwitch", version: "2.0.4" }
+    ]);
+  });
+
+  test("a nested copy below the minimum fails even when the top copy is patched", () => {
+    const findings = findBelowMinimum(LOCK(NESTED_OLD));
+
+    expect(findings).toHaveLength(1);
+    expect(findings[0]).toContain("@astrojs/internal-helpers@0.13.2");
+  });
+
+  test("a lockfile with only patched copies passes", () => {
+    expect(findBelowMinimum(LOCK(""))).toEqual([]);
+  });
+
+  test("a package absent from the lockfile is fine", () => {
+    expect(findBelowMinimum(LOCK(""), { "not-installed": "9.9.9" })).toEqual(
+      []
+    );
+  });
+
+  test("compares numerically, not lexically, and ranks a pre-release below its release", () => {
+    expect(compareVersions("0.13.10", "0.13.3")).toBe(1);
+    expect(compareVersions("0.14.0", "0.13.9")).toBe(1);
+    expect(compareVersions("0.13.3", "0.13.3")).toBe(0);
+    expect(compareVersions("0.13.3-beta.1", "0.13.3")).toBe(-1);
+  });
+
+  test("the committed lockfile has no copy below the shipped minimums", async () => {
+    const lock = await Bun.file(new URL("../bun.lock", import.meta.url)).text();
+
+    expect(Object.keys(MINIMUM_PATCHED_VERSIONS)).toContain(
+      "@astrojs/internal-helpers"
+    );
+    expect(findBelowMinimum(lock)).toEqual([]);
   });
 });
