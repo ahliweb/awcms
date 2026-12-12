@@ -743,6 +743,8 @@ export type GrantTokens = {
   expiresAt: Date | null;
   refreshExpiresAt: Date | null;
   grantedScopes: string[];
+  /** The subject the provider named for this grant, or `null` (Issue #2010). */
+  externalSubjectId: string | null;
 };
 
 export type ActivateGrantOutcome =
@@ -800,6 +802,26 @@ export async function activateConnectionGrant(
   if (!current) return { outcome: "not_found" };
   if (current.grantState !== "pending") {
     return { outcome: "refused", code: "GRANT_STATE_INVALID" };
+  }
+
+  // Issue #2010 (audit M1 of PR #1952): the connection is bound to the subject
+  // the provider named, BEFORE the activation below moves it out of `pending`.
+  // The write goes through the reviewed definer of sql/999 because
+  // `awcms_social_token` holds no UPDATE of `external_subject_id` on purpose
+  // (sql/478: the unclaimed sweep rests on that column). `NOT_BINDABLE` means
+  // the row is not a pending connection of one of the six social providers, so
+  // nothing is activated: an unbound grant is exactly the claim-squat this
+  // closes.
+  if (grant.externalSubjectId !== null) {
+    const bound = (await tx`
+      SELECT awcms_channel_connection_bind_subject(
+        ${tenantId}::uuid, ${connectionId}::uuid, ${grant.externalSubjectId}
+      ) AS outcome
+    `) as { outcome: string }[];
+
+    if (bound[0]?.outcome === "NOT_BINDABLE") {
+      return { outcome: "refused", code: "GRANT_STATE_INVALID" };
+    }
   }
 
   await eraseHandoffSecrets(tx, store, tenantId, connectionId);

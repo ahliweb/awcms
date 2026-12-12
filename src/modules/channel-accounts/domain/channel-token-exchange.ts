@@ -51,6 +51,14 @@ export type TokenExchangeResult =
       expiresAt: Date | null;
       refreshExpiresAt: Date | null;
       grantedScopes: string[];
+      /**
+       * The provider-side subject this grant belongs to, when the provider
+       * says who it is (Issue #2010). `null` only when it genuinely names no
+       * separate subject: the value binds the connection, and an account may
+       * then be registered against no other, so an exchanger that drops a
+       * subject it was told silently reopens the claim-squat M1 of PR #1952.
+       */
+      externalSubjectId: string | null;
     }
   | { outcome: "failed"; code: string; unknown: boolean };
 

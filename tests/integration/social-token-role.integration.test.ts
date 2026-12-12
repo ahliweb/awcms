@@ -375,7 +375,8 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
           refreshToken: "refresh-token",
           expiresAt: new Date(Date.now() + 60 * 24 * 3600 * 1000),
           refreshExpiresAt: null,
-          grantedScopes: ["pages_manage_posts"]
+          grantedScopes: ["pages_manage_posts"],
+          externalSubjectId: null
         },
         new Date()
       )
@@ -813,7 +814,8 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
                 refreshToken: null,
                 expiresAt: null,
                 refreshExpiresAt: null,
-                grantedScopes: ["pages_manage_posts", "ads_management"]
+                grantedScopes: ["pages_manage_posts", "ads_management"],
+                externalSubjectId: null
               },
               new Date()
             )

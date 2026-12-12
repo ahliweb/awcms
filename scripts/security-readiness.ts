@@ -9638,6 +9638,34 @@ export const SOCIAL_DISPATCH_TRIGGERS: readonly PinnedTrigger[] = [
  */
 export const SOCIAL_TOKEN_ROLE = "awcms_social_token";
 
+/** sql/999 (Issue #2010): the owner of the one definer the token role reaches. */
+export const CHANNEL_SUBJECT_BINDER_ROLE = "awcms_channel_subject_binder";
+
+/**
+ * The ONE SECURITY DEFINER function `awcms_social_token` may EXECUTE (Issue
+ * #2010, security audit M1 of PR #1952), pinned exactly. Everything else
+ * reachable through a definer is still a finding on its own.
+ *
+ * Why it exists: `external_subject_id` is deliberately absent from the role's
+ * UPDATE grant (sql/479), because the unclaimed-connection sweep rests on that
+ * column (sql/478, slice S1 audit lesson 5). Instagram's grant-shaped exchange
+ * must still name the subject of a connection that already exists, so it goes
+ * through this definer instead of a wider grant. The pin is what keeps that
+ * narrow: the body may only write NULL -> value, is bounded to the six social
+ * providers (the policies of sql/482 are silent inside a definer), and refuses
+ * a tenant argument that is not the transaction's.
+ */
+export const SOCIAL_TOKEN_DEFINER_FUNCTIONS: readonly PinnedDefinerFunction[] =
+  [
+    {
+      signature: "awcms_channel_connection_bind_subject(uuid,uuid,text)",
+      owner: CHANNEL_SUBJECT_BINDER_ROLE,
+      executors: [SOCIAL_TOKEN_ROLE],
+      volatility: "v",
+      body: "DECLARE v_existing text; BEGIN IF p_tenant_id IS NULL OR p_connection_id IS NULL OR p_tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN RAISE EXCEPTION 'awcms_channel_connection_bind_subject: the tenant is not the transaction tenant' USING ERRCODE = '42501'; END IF; -- The same shape the column CHECK of sql/478 admits, refused here so the -- caller gets this function's own error instead of a constraint violation. IF p_external_subject_id IS NULL OR p_external_subject_id !~ '^[A-Za-z0-9_.:-]{1,128}$' THEN RAISE EXCEPTION 'awcms_channel_connection_bind_subject: the subject id is not one the column admits' USING ERRCODE = '22023'; END IF; SELECT c.external_subject_id INTO v_existing FROM awcms_channel_provider_connections AS c WHERE c.tenant_id = p_tenant_id AND c.id = p_connection_id AND c.grant_state = 'pending' AND c.provider IN ( 'facebook', 'instagram', 'threads', 'tiktok', 'youtube', 'linkedin' ) FOR UPDATE; IF NOT FOUND THEN RETURN 'NOT_BINDABLE'; END IF; IF v_existing IS NOT NULL THEN IF v_existing = p_external_subject_id THEN RETURN 'ALREADY_BOUND'; END IF; RAISE EXCEPTION 'awcms_channel_connection_bind_subject: a connection subject is set once and never changed' USING ERRCODE = '23514'; END IF; UPDATE awcms_channel_provider_connections SET external_subject_id = p_external_subject_id WHERE tenant_id = p_tenant_id AND id = p_connection_id; RETURN 'BOUND'; END;"
+    }
+  ];
+
 export const SOCIAL_TOKEN_ROLE_GRANTS: Record<string, string[]> = {
   awcms_channel_secrets: ["DELETE"]
 };
@@ -11419,9 +11447,24 @@ export async function checkWorkerSetupRoleGrants(
         ORDER BY 1
       `) as { signature: string; owner: string }[];
 
+      for (const pin of SOCIAL_TOKEN_DEFINER_FUNCTIONS) {
+        const finding = await pinDefinerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      // Issue #2010: the role reaches exactly ONE definer, and only because its
+      // body, owner, volatility, `search_path` and executors are pinned above.
+      // Anything else is still a finding.
+      const reviewedTokenDefiners = new Set(
+        SOCIAL_TOKEN_DEFINER_FUNCTIONS.map((pin) => pin.signature)
+      );
+
       for (const row of tokenDefiners) {
+        if (reviewedTokenDefiners.has(row.signature)) continue;
+
         findings.push(
-          `SECURITY DEFINER function ${row.signature} (owner ${row.owner}) is executable by ${SOCIAL_TOKEN_ROLE}; the token role reaches nothing through a definer`
+          `SECURITY DEFINER function ${row.signature} (owner ${row.owner}) is executable by ${SOCIAL_TOKEN_ROLE}; the token role reaches nothing but its reviewed definer`
         );
       }
 

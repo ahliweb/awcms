@@ -289,7 +289,8 @@ async function activeConnection(
         refreshToken: `${CANARY}-refresh`,
         expiresAt: new Date(Date.now() + 3600_000),
         refreshExpiresAt: null,
-        grantedScopes: ["pages_show_list", "pages_manage_posts"]
+        grantedScopes: ["pages_show_list", "pages_manage_posts"],
+        externalSubjectId: null
       },
       new Date()
     )

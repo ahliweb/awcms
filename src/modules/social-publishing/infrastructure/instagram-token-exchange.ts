@@ -285,7 +285,11 @@ export function createInstagramTokenExchanger(
         refreshToken: null,
         expiresAt: new Date(clock().getTime() + expiresIn * 1000),
         refreshExpiresAt: null,
-        grantedScopes
+        grantedScopes,
+        // Issue #2010: `/me` already told us whose token this is, and the
+        // connection is bound to it so an operator cannot register another
+        // business's account against this grant.
+        externalSubjectId: userId
       };
     }
   };
