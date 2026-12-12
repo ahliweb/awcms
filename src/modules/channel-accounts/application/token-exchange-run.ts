@@ -214,7 +214,10 @@ async function finalise(
         refreshExpiresAt: result.refreshExpiresAt,
         grantedScopes: result.grantedScopes.filter((scope) =>
           requested.has(scope)
-        )
+        ),
+        // Issue #2010: carried through, not dropped; `activateConnectionGrant`
+        // binds the connection to it.
+        externalSubjectId: result.externalSubjectId
       },
       now
     );

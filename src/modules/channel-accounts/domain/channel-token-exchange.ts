@@ -51,6 +51,28 @@ export type TokenExchangeResult =
       expiresAt: Date | null;
       refreshExpiresAt: Date | null;
       grantedScopes: string[];
+      /**
+       * The provider-side subject this grant belongs to (Issue #2010). The
+       * value binds the connection, and an account may then be registered
+       * against no other, so an exchanger that drops a subject it was told
+       * silently reopens the claim-squat M1 of PR #1952.
+       *
+       * NOT NULLABLE, on review of PR #2060: `string | null` left the gate
+       * fail-open, and "a future exchanger forgets" is as true of a nullable
+       * field as of an absent one. A provider that genuinely names no separate
+       * subject does not return `outcome: "grant"` — Facebook, whose token
+       * holder is not the account, returns `outcome: "subjects"` instead.
+       *
+       * READ THIS BEFORE WRITING THE NEXT EXCHANGER. `sql/999` admits six
+       * providers, and for `linkedin`, `youtube` and `tiktok` the token holder
+       * is NOT the account it publishes to (`sql/318`: one connection can
+       * expose several accounts). Naming the token holder here would make the
+       * `createAccount` gate in `account-directory.ts` refuse every legitimate
+       * registration for them. Those three need a per-provider
+       * "the subject IS the account" flag first; that is tracked separately and
+       * is deliberately NOT solved by this type.
+       */
+      externalSubjectId: string;
     }
   | { outcome: "failed"; code: string; unknown: boolean };
 

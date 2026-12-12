@@ -9905,7 +9905,7 @@ Tenant-scoped, moderation-first commenting over PUBLISHED, PUBLIC commentable re
 - **operationId**: `listPublicComments`
 - **Security**: none (public endpoint)
 
-PUBLIC and anonymous. The tenant is resolved from the request host. Only `approved`, non-deleted comments are returned, and never any moderation metadata (reason codes, actor ids, email/ip hashes). An unresolved host, a disabled module, an unpublished resource, and a resource with no comments all return the SAME empty payload — the endpoint is not an existence oracle for unpublished content.
+PUBLIC and anonymous. The tenant is resolved from the request host. Only `approved`, non-deleted comments are returned, and never any moderation metadata (reason codes, actor ids, email/ip hashes). An unresolved host, a disabled module, an unpublished resource, and a resource with no comments all return the SAME empty payload — the endpoint is not an existence oracle for unpublished content. A `resourceId` or `cursorId` that is not a UUID, or a `cursor` that is not a full-precision timestamp of a real calendar date, is refused with `400` `VALIDATION_ERROR` before any database work.
 
 **Parameters**
 
@@ -9922,6 +9922,7 @@ PUBLIC and anonymous. The tenant is resolved from the request host. Only `approv
 | Status | Description                      | Schema                                 |
 | ------ | -------------------------------- | -------------------------------------- |
 | 200    | Approved comments, newest first. | object                                 |
+| 400    | Validation error.                | [`ApiError`](#standard-error-envelope) |
 | 429    | Per-IP rate limit exceeded.      | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/comments` — Submit a comment against a published commentable resource.
@@ -9932,6 +9933,7 @@ PUBLIC and anonymous. The tenant is resolved from the request host. Only `approv
 PUBLIC and anonymous, host-resolved, `Idempotency-Key` required. Anti-abuse gated (honeypot field, submit-timing floor, blocked terms, duplicate fingerprint, per-IP rate limit).
 RESPONSES ARE DELIBERATELY UNIFORM. An unresolved resource, a disabled module, an anti-abuse block, and an accepted-but-held-for-moderation comment ALL return `{"status":"received"}`. Only a comment that is immediately publicly visible returns its id and status. A caller therefore cannot use this endpoint to enumerate blocked terms, probe the timing floor, or discover unpublished resources.
 CHALLENGE (Issue #1353): off by default. While a human-presence challenge provider is switched on, a request without a valid challenge field is refused with `400` `TURNSTILE_REQUIRED` (nothing sent) or `TURNSTILE_INVALID` (failed verification), after the per-IP limiter and before any database work.
+A `resourceId` or `parentId` that is not a UUID is refused with `400` `VALIDATION_ERROR` before any database work.
 
 **Parameters**
 
@@ -15875,7 +15877,7 @@ An `assigned` account (the default) is listed only to its assignees and to holde
 - **operationId**: `createChannelAccount`
 - **Security**: bearerAuth + tenantHeader
 
-`(provider, accountKind, authMode)` must be a combination the provider matrix admits, and `externalId` must have the shape of its kind (`422 EXTERNAL_ID_INVALID`, the same answer whether or not any tenant holds the id: a Telegram bot is a positive integer, a channel `-100...` or `@name`, a Mailketing ESP login is never an address, a sender is its lowercase address; ids of providers with no verified format are left open). An external account is claimed, per `(provider, accountKind, externalId)`, by ONE tenant (ADR-0170): for a provider and kind no connector can verify, from registration; for one whose id a connector proves (a Telegram bot, a Mailketing sender), only once it is verified, so a `pending` registration of the latter holds nothing against other tenants (it is accepted, with no oracle) and the first to verify wins. A duplicate that IS refused is `409 ACCOUNT_ALREADY_REGISTERED` whether this tenant or another holds it (one answer, so the conflict is not an oracle); a tenant that registers the same id twice is always refused. The account starts `pending` and becomes `connected` only when a connector verifies it; a verification that loses to another tenant leaves it `pending` with health `failing` and reason `ACCOUNT_ALREADY_REGISTERED`. The dispute path is `POST /api/v1/channel-accounts/claims/release` (platform). No credential is accepted here. A `businessScope` is a request, not a fact: the caller must hold that scope (`403 ACCESS_DENIED` otherwise), and a caller confined to business scopes may not omit it (an account without one is tenant-wide). Binding to a `connectionId` lends the account that connection's token, so it needs authority over the CONNECTION (its business scope; a tenant-wide connection: its creator or an unconfined caller) and `owner` authority over accounts already bound to it, which holding the connection's scope does NOT replace (only the tenant administrator, the holder of `assignments.assign`, skips that check); otherwise `422 CONNECTION_NOT_FOUND`. A connection with no account yet is bound only by its creator or by whoever holds break-glass over it (the same authority as revoking it). The account's `businessScope` must also be CONTAINED in the connection's scope, with no administrator exception: a tenant-wide connection admits any account scope, a scoped connection admits only an account of exactly that scope (a tenant-wide account never), else the same `422 CONNECTION_NOT_FOUND`. A connection of another provider answers the same `CONNECTION_NOT_FOUND` as an unknown one, and a connection id sent for an auth mode that takes none is refused by shape BEFORE the connection is looked up, so no answer depends on whether the id exists. `Idempotency-Key` required. Requires `channel_accounts.accounts.create`.
+`(provider, accountKind, authMode)` must be a combination the provider matrix admits, and `externalId` must have the shape of its kind (`422 EXTERNAL_ID_INVALID`, the same answer whether or not any tenant holds the id: a Telegram bot is a positive integer, a channel `-100...` or `@name`, a Mailketing ESP login is never an address, a sender is its lowercase address; ids of providers with no verified format are left open). An external account is claimed, per `(provider, accountKind, externalId)`, by ONE tenant (ADR-0170): for a provider and kind no connector can verify, from registration; for one whose id a connector proves (a Telegram bot, a Mailketing sender), only once it is verified, so a `pending` registration of the latter holds nothing against other tenants (it is accepted, with no oracle) and the first to verify wins. A duplicate that IS refused is `409 ACCOUNT_ALREADY_REGISTERED` whether this tenant or another holds it (one answer, so the conflict is not an oracle); a tenant that registers the same id twice is always refused. The account starts `pending` and becomes `connected` only when a connector verifies it; a verification that loses to another tenant leaves it `pending` with health `failing` and reason `ACCOUNT_ALREADY_REGISTERED`. The dispute path is `POST /api/v1/channel-accounts/claims/release` (platform). No credential is accepted here. A `businessScope` is a request, not a fact: the caller must hold that scope (`403 ACCESS_DENIED` otherwise), and a caller confined to business scopes may not omit it (an account without one is tenant-wide). Binding to a `connectionId` lends the account that connection's token, so it needs authority over the CONNECTION (its business scope; a tenant-wide connection: its creator or an unconfined caller) and `owner` authority over accounts already bound to it, which holding the connection's scope does NOT replace (only the tenant administrator, the holder of `assignments.assign`, skips that check); otherwise `422 CONNECTION_NOT_FOUND`. A connection with no account yet is bound only by its creator or by whoever holds break-glass over it (the same authority as revoking it). The account's `businessScope` must also be CONTAINED in the connection's scope, with no administrator exception: a tenant-wide connection admits any account scope, a scoped connection admits only an account of exactly that scope (a tenant-wide account never), else the same `422 CONNECTION_NOT_FOUND`. A connection of another provider answers the same `CONNECTION_NOT_FOUND` as an unknown one; so does a connection whose token belongs to a different external id than the one being registered (Issue #2010), so probing another holder's id tells the caller nothing. A connection id sent for an auth mode that takes none is refused by shape BEFORE the connection is looked up, so no answer depends on whether the id exists. `Idempotency-Key` required. Requires `channel_accounts.accounts.create`.
 
 **Parameters**
 
@@ -15903,7 +15905,7 @@ An `assigned` account (the default) is listed only to its assignees and to holde
   - Description: `ACCOUNT_ALREADY_REGISTERED` (this tenant or another holds the external account) or `IDEMPOTENCY_CONFLICT`.
   - Schema: [`ApiError`](#standard-error-envelope)
 - **422**
-  - Description: The combination is not admitted: `PROVIDER_UNKNOWN`, `PROVIDER_NOT_REGISTRABLE`, `ACCOUNT_KIND_INVALID`, `AUTH_MODE_INVALID`, `EXTERNAL_ID_INVALID` (the id lacks the shape of its kind; the same answer for a held and a free id), `CONNECTION_REQUIRED`, `CONNECTION_NOT_FOUND` (also, for an `oauth2` account, for a connection of another provider, one outside the caller's authority or whose scope does not contain the account's scope), `CONNECTION_MISMATCH` (only for a connection id on an account that does not use one, answered before the connection is looked up), `CONNECTION_NOT_ACTIVE` (the connection's grant is not `active`), `PARENT_REQUIRED`, `PARENT_INVALID`, `PARENT_NOT_PUBLISH_AUTHORIZED` (a Telegram channel's parent bot carries no publish authorisation: see `PUT /accounts/{id}/publish-authorization`) or `SCOPE_UNRESOLVED` (the named business scope does not exist in this tenant).
+  - Description: The combination is not admitted: `PROVIDER_UNKNOWN`, `PROVIDER_NOT_REGISTRABLE`, `ACCOUNT_KIND_INVALID`, `AUTH_MODE_INVALID`, `EXTERNAL_ID_INVALID` (the id lacks the shape of its kind; the same answer for a held and a free id), `CONNECTION_REQUIRED`, `CONNECTION_NOT_FOUND` (also, for an `oauth2` account, for a connection of another provider, one outside the caller's authority, one whose scope does not contain the account's scope, or one whose token belongs to a different external id than the one being registered — Issue #2010, so no answer reveals whether that id is held), `CONNECTION_MISMATCH` (only for a connection id on an account that does not use one, answered before the connection is looked up), `CONNECTION_NOT_ACTIVE` (the connection's grant is not `active`), `PARENT_REQUIRED`, `PARENT_INVALID`, `PARENT_NOT_PUBLISH_AUTHORIZED` (a Telegram channel's parent bot carries no publish authorisation: see `PUT /accounts/{id}/publish-authorization`) or `SCOPE_UNRESOLVED` (the named business scope does not exist in this tenant).
   - Schema: [`ApiError`](#standard-error-envelope)
 - **503**
   - Description: `CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment.
@@ -16398,21 +16400,21 @@ It does NOT exchange the code: that is provider I/O and must not run inside this
 
 Creates a single-use `state` (256 random bits, stored only as a SHA-256, bound to this tenant and this person, valid 10 minutes) and, where the provider offers PKCE, an S256 challenge whose verifier is held server-side as ciphertext. The redirect URI is this deployment's own fixed callback and is NOT an input. Returns the provider's authorisation URL.
 
-`422 PROVIDER_ADAPTER_UNAVAILABLE` for a provider whose connector is not installed: this module does not guess a provider's authorisation endpoint. The same code when the deployment has no declared `APP_URL` (the callback origin comes from it alone, never a built-in default; Issue #1215 L7). `429 TOO_MANY_PENDING` caps unconsumed states per person. Not idempotency-keyed: each call deliberately mints a fresh state. Requires `channel_accounts.accounts.create`.
+`422 PROVIDER_ADAPTER_UNAVAILABLE` for a provider whose connector is not installed: this module does not guess a provider's authorisation endpoint. The same code when the deployment has no declared `APP_URL` (the callback origin comes from it alone, never a built-in default; Issue #1215 L7). Instagram (API with Instagram Login, Issue #1147) is installed only while its connector switch is on and the deployment is explicitly non-production (ADR-0174 Q10); until Meta app review it is `PROVIDER_ADAPTER_UNAVAILABLE` on every production deployment. `422 SCOPES_NOT_PERMITTED` when the scopes fall outside what the connector may request or omit one it requires (Instagram: exactly `instagram_business_basic` and `instagram_business_content_publish`); nothing is written. Instagram offers no PKCE, so no verifier is created. `429 TOO_MANY_PENDING` caps unconsumed states per person. Not idempotency-keyed: each call deliberately mints a fresh state. Requires `channel_accounts.accounts.create`.
 
 **Request body** (required): object
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                                                    | Schema                                 |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The authorisation URL to send the browser to.                                                                                                                                                                                                  | object                                 |
-| 400    | Validation error.                                                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 422    | `PROVIDER_UNKNOWN`, `PROVIDER_NOT_REGISTRABLE`, `AUTH_MODE_INVALID`, `PROVIDER_ADAPTER_UNAVAILABLE` or `SCOPE_UNRESOLVED`. A `businessScope` the caller does not hold (or an omitted one, for a scope-confined caller) is `403 ACCESS_DENIED`. | [`ApiError`](#standard-error-envelope) |
-| 429    | `TOO_MANY_PENDING`.                                                                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 503    | `CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`.                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                            | Schema                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The authorisation URL to send the browser to.                                                                                                                                                                                                                          | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 422    | `PROVIDER_UNKNOWN`, `PROVIDER_NOT_REGISTRABLE`, `AUTH_MODE_INVALID`, `PROVIDER_ADAPTER_UNAVAILABLE`, `SCOPES_NOT_PERMITTED` or `SCOPE_UNRESOLVED`. A `businessScope` the caller does not hold (or an omitted one, for a scope-confined caller) is `403 ACCESS_DENIED`. | [`ApiError`](#standard-error-envelope) |
+| 429    | `TOO_MANY_PENDING`.                                                                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 503    | `CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`.                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/channel-accounts/providers` — The provider capability matrix v1, as the code enforces it.
 
@@ -17886,6 +17888,57 @@ Issue #1685. The ONE `crm_leads` write a machine credential may reach; every oth
 | 429    | The credential's request budget is spent (`RATE_LIMITED`).                                                           | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/crm-leads/intake-rules` — The tenant's website-form intake rules
+
+- **operationId**: `listCrmIntakeRules`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1674 (O8). One rule per website source (at most 200, so no cursor): the pipeline its submissions become leads in, the submission kinds (`lead`, `contact`), the legal basis the controller states and whether the rule is ON. Configuration like the pipeline catalogue: it holds no lead, so it is not narrowed by business scope. Requires `crm_leads.leads.read`.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The rules.                                                                  | object                                 |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `PUT /api/v1/crm-leads/intake-rules` — Create or change the intake rule of one website source
+
+- **operationId**: `upsertCrmIntakeRule`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1674 (O8). A rule says that submissions of ONE website source (`sourceRef`: the `website_engagement` source id) become leads in `pipelineId`, for the `kinds` named (`lead`, `contact`; never `interaction`), under the `legalBasis` the controller states. A new rule is OFF unless the body says `enabled: true`, and an enabled rule must state a legal basis other than `not_stated` (`400`; the database CHECKs it as well). With no enabled rule a submission creates no lead; the lead itself is made by the event consumer through one database function that reads this rule (the pipeline and the legal basis come from it, never from the event). Changing an existing rule needs its `expectedVersion` (`409 VERSION_CONFLICT`); a new one must not carry one. A rule is switched off, never deleted. High-risk: requires `crm_leads.pipelines.configure`, `Idempotency-Key`, audited at warning; a signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential) and a caller confined by business scope is `403 ACCESS_DENIED` (configuration is tenant-wide). An unknown pipeline is `422 PIPELINE_NOT_FOUND`, an archived one `409 PIPELINE_ARCHIVED`.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+
+**Request body** (required): [`CrmUpsertIntakeRuleRequest`](#schema-crmupsertintakerulerequest)
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The changed rule.                                                           | object                                 |
+| 201    | The new rule.                                                               | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 409    | `VERSION_CONFLICT`, `PIPELINE_ARCHIVED`, `IDEMPOTENCY_CONFLICT`.            | [`ApiError`](#standard-error-envelope) |
+| 422    | `PIPELINE_NOT_FOUND`.                                                       | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
 ### `GET /api/v1/crm-leads/leads` — The tenant's leads, newest first
 
 - **operationId**: `listCrmLeads`
@@ -18505,6 +18558,7 @@ An EXACT keyed-hash match inside this tenant. A POST so the value never sits in 
 | 400    | Validation error.                                                                                     | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session.                                                                           | [`ApiError`](#standard-error-envelope) |
 | 403    | Access denied by RBAC/ABAC.                                                                           | [`ApiError`](#standard-error-envelope) |
+| 429    | The caller's lookup budget is spent (`RATE_LIMITED`, 60 per minute per authenticated principal).      | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/crm-leads/leads/merge` — Merge two leads after human review
@@ -21619,6 +21673,32 @@ Enum values: `owner_assigned`, `contact_point_present`, `reason_required`.
 }
 ```
 
+### Schema: CrmUpsertIntakeRuleRequest
+
+| Field             | Type                                                                   | Required | Nullable | Description                                                                                            |
+| ----------------- | ---------------------------------------------------------------------- | -------- | -------- | ------------------------------------------------------------------------------------------------------ |
+| `sourceKind`      | enum(`website_form`)                                                   | yes      | no       |                                                                                                        |
+| `sourceRef`       | string (uuid)                                                          | yes      | no       |                                                                                                        |
+| `pipelineId`      | string (uuid)                                                          | yes      | no       |                                                                                                        |
+| `kinds`           | array of enum(`lead`, `contact`)                                       | yes      | no       |                                                                                                        |
+| `legalBasis`      | enum(`consent`, `contract_steps`, `legitimate_interest`, `not_stated`) | yes      | no       |                                                                                                        |
+| `enabled`         | boolean                                                                | no       | no       | A rule is OFF unless this is `true`; an enabled rule must state a legal basis other than `not_stated`. |
+| `expectedVersion` | integer                                                                | no       | no       | Required to change an existing rule, refused for a new one.                                            |
+
+**Example**
+
+```json
+{
+  "sourceKind": "website_form",
+  "sourceRef": "00000000-0000-0000-0000-000000000000",
+  "pipelineId": "00000000-0000-0000-0000-000000000000",
+  "kinds": ["lead"],
+  "legalBasis": "consent",
+  "enabled": false,
+  "expectedVersion": 1
+}
+```
+
 ### Schema: DataLifecycleCreateLegalHoldRequest
 
 | Field                | Type               | Required | Nullable | Description                                                                                                                                                      |
@@ -23967,11 +24047,21 @@ Enum values: `web_push`, `fcm`.
 
 ### Schema: RegisterPartnerRequest
 
-| Field             | Type          | Required | Nullable | Description                                                                                                                                                                                                                                                                               |
-| ----------------- | ------------- | -------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `partnerTenantId` | string (uuid) | yes      | no       | An EXISTING tenant on this deployment, and not the platform tenant itself. The platform learns this id out of band — there is no picker and there is not meant to be.                                                                                                                     |
-| `partnerCode`     | string        | yes      | no       | Lower-case letters, digits and hyphens; starts and ends with a letter or digit. Globally unique. The format is enforced in the application rather than by a CHECK because the uniqueness index is global: a stray capital produces a second row that reads like the first one to a human. |
-| `displayName`     | string        | yes      | no       |                                                                                                                                                                                                                                                                                           |
+- **`partnerTenantId`**
+  - Type: string (uuid)
+  - Required: yes
+  - Nullable: no
+  - Description: An EXISTING tenant on this deployment, and not the platform tenant itself. The platform learns this id out of band — there is no picker and there is not meant to be.
+- **`partnerCode`**
+  - Type: string
+  - Required: yes
+  - Nullable: no
+  - Description: Lower-case letters, digits and hyphens; starts and ends with a letter or digit. Globally unique. The format is enforced in the application rather than by a CHECK because the uniqueness index is global: a stray capital produces a second row that reads like the first one to a human.
+- **`displayName`**
+  - Type: string
+  - Required: yes
+  - Nullable: no
+  - Description: Issue #1940 — control, bidirectional and other invisible characters are removed, at least one visible character must remain, and a value shaped like an email address (also with a Unicode lookalike of `@`) is a `400 VALIDATION_ERROR` with one fixed message that never echoes the value. An `@` elsewhere is accepted.
 
 **Example**
 

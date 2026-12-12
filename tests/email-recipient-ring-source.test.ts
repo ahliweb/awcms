@@ -178,6 +178,18 @@ describe("the jobs that enqueue install the source and hold the ring; the job th
     const index = code("src/modules/email/application/suppression-index.ts");
 
     expect(/email-recipient/.test(index)).toBe(false);
+    // Issue #2062: the index now shares the query-shape invariant with the
+    // ring's callers, through a module whose path says no `email-recipient` on
+    // purpose. That is only safe while THAT file can never reach the ring
+    // either, so it may import nothing at all -- not the ring, not a module
+    // that grows an import of it later. Checked here rather than trusted,
+    // because this is the one allowance the rule above now has.
+    const param = code("src/modules/email/domain/hash-list-param.ts");
+
+    expect(/^\s*import\s/m.test(param)).toBe(false);
+    expect(/require\(/.test(param)).toBe(false);
+    expect(/process\.env/.test(param)).toBe(false);
+    expect(index).toContain('from "../domain/hash-list-param"');
     expect(
       /from "\.\/suppression-index"/.test(
         code("src/modules/email/application/email-dispatch.ts")
