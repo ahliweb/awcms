@@ -179,8 +179,10 @@ export function matchesAnyRecipientForm(
  * comma-joined text (22P02) and cannot carry NULL, so the list is one text
  * value; a hash is `keyId:hex` or 64 hex and can never contain a comma.
  */
-export function emailRecipientHashListParam(
-  hashes: Pick<EmailRecipientHashes, "all">
-): string {
+export function emailRecipientHashListParam(hashes: {
+  // `readonly` so a caller holding a read-only candidate list can reuse this
+  // instead of re-joining; the function only reads.
+  all: readonly string[];
+}): string {
   return hashes.all.join(",");
 }
