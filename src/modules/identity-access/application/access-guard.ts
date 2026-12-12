@@ -1,6 +1,7 @@
 import type { AstroCookies } from "astro";
 
 import { fail } from "../../_shared/api-response";
+import { normalizeTenantId } from "../../../lib/database/tenant-context";
 import {
   SESSION_COOKIE_NAME,
   TENANT_COOKIE_NAME
@@ -107,10 +108,11 @@ export function resolveAuthInputs(
     };
   }
 
-  const tenantId =
+  const tenantId = normalizeTenantId(
     request.headers.get("x-awcms-tenant-id") ??
-    cookies.get(TENANT_COOKIE_NAME)?.value ??
-    null;
+      cookies.get(TENANT_COOKIE_NAME)?.value ??
+      null
+  );
 
   return { tenantId, token };
 }

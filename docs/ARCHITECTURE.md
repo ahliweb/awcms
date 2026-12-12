@@ -40,6 +40,15 @@ Bun PoC gate (ADR-0146 §5) is recorded. **State of the code today: no Lynx code
 or config exists in this repo**, and `tests/product-surface-policy.test.ts` fails if one
 appears (`scripts/lib/product-surface-policy.ts` holds the surface table and classifier).
 
+> **Why these rules and not others:** the published basis of each enforced rule
+> — information hiding, fail-safe defaults, RBAC/ABAC, Clark-Wilson separation of
+> duty, the transactional outbox, CAP/PACELC, zero trust, tail latency — is
+> mapped in
+> [`awcms/architecture-scientific-basis.md`](awcms/architecture-scientific-basis.md),
+> together with an explicit list of the places where this repository departs
+> from the work it cites. That document is a reference: it binds nothing, and an
+> ADR always wins over it.
+
 ## Stack
 
 - Runtime: Bun (Bun-only). Astro/Vite binaries are run through `bun --bun`.

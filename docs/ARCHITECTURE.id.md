@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ARCHITECTURE.md)
 
-<!-- i18n-source-hash: sha256:292e92bf144274244ec3c07a3c187beea997dd9969c1eedc2072da60b60db939 -->
+<!-- i18n-source-hash: sha256:a4c6c06a89c89887957bc949d2e7b8cfd0bdd2326c307a792897fd21ec5f5196 -->
 
 # Arsitektur AWCMS
 
@@ -21,7 +21,7 @@ Sebagai template yang di-ship, base menyediakan **modul fondasi reusable + kontr
 modul domain ERP (finance, inventory, procurement, manufacturing, hr-payroll, dst.)
 **ditambahkan langsung di `src/modules/` template ini** saat dipakai, bukan di repo
 ekstensi/turunan terpisah (jalur aplikasi-turunan DIHAPUS — lihat §Komposisi modul di
-bawah). Repo ini punya **40 modul terdaftar**, migration `sql/001-sql/983`, RLS
+bawah). Repo ini punya **40 modul terdaftar**, migration `sql/001-sql/982`, RLS
 `FORCE` di seluruh tabel tenant-scoped, pemisahan role database, dan admin UI read+write
 (Issue #166, #171). Dokumen ini menjelaskan apa yang **ada di kode saat ini**. Untuk detail
 per modul, lihat `README.md` masing-masing di `src/modules/<module>/`.
@@ -42,6 +42,15 @@ Android/iOS/HarmonyOS/Web dan Bun (ADR-0146 §5) tercatat. **Keadaan kode saat i
 kode, dependensi, atau konfigurasi Lynx di repo ini**, dan `tests/product-surface-policy.test.ts`
 gagal bila ada yang muncul (`scripts/lib/product-surface-policy.ts` memuat tabel permukaan dan
 pengklasifikasi).
+
+> **Mengapa aturan-aturan ini dan bukan yang lain:** dasar terbit setiap aturan
+> yang ditegakkan — penyembunyian informasi, bawaan gagal-aman, RBAC/ABAC,
+> pemisahan tugas Clark-Wilson, outbox transaksional, CAP/PACELC, zero trust,
+> latensi ekor — dipetakan di
+> [`awcms/architecture-scientific-basis.id.md`](awcms/architecture-scientific-basis.id.md),
+> beserta daftar eksplisit tempat-tempat di mana repo ini menyimpang dari karya
+> yang disitirnya. Dokumen itu bersifat referensi: tidak mengikat apa pun, dan
+> ADR selalu menang atasnya.
 
 ## Stack
 

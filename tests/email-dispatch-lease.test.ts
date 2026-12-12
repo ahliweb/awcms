@@ -70,7 +70,15 @@ function messageRow(overrides: Partial<MessageRow> = {}): MessageRow {
 
 function createFakeSql(
   claimedRows: MessageRow[],
-  options: { templateExists?: boolean } = {}
+  options: {
+    templateExists?: boolean;
+    /** Issue #2062: the rows the suppression read finds for the claimed hashes. */
+    suppressions?: {
+      recipient_hash: string;
+      reason: string;
+      source: string;
+    }[];
+  } = {}
 ): {
   sql: Bun.SQL;
   queries: CapturedQuery[];
@@ -90,7 +98,7 @@ function createFakeSql(
     }
 
     if (text.includes("awcms_email_suppression_list")) {
-      return Promise.resolve([]);
+      return Promise.resolve(options.suppressions ?? []);
     }
 
     if (text.includes("FROM awcms_email_templates")) {
@@ -275,6 +283,90 @@ describe("email dispatcher template lookup (Issue #153, second N+1)", () => {
         query.text.includes("FROM awcms_email_templates")
       )
     ).toHaveLength(1);
+  });
+});
+
+describe("email dispatcher suppression read (Issue #2062, third N+1)", () => {
+  function suppressionQueries(queries: CapturedQuery[]): CapturedQuery[] {
+    return queries.filter((query) =>
+      query.text.includes("awcms_email_suppression_list")
+    );
+  }
+
+  // MUTATION-SENSITIVE: remove the batch preload and this becomes 3 queries;
+  // remove the `= ANY(string_to_array(` predicate and the list assertion goes
+  // red while the count stays 1.
+  test("one suppression query per pass for the whole batch, carrying the claimed hashes", async () => {
+    const sent: string[] = [];
+    const { sql, queries } = createFakeSql([
+      messageRow({ id: "a", to_address_hash: "hash-a" }),
+      messageRow({ id: "b", to_address_hash: "hash-b" }),
+      messageRow({ id: "c", to_address_hash: "hash-c" })
+    ]);
+
+    await dispatchEmailQueue(sql, TENANT_ID, {
+      now: NOW,
+      env: ENV,
+      resolveProvider: () => okProvider(sent)
+    });
+
+    expect(sent).toHaveLength(3);
+
+    const reads = suppressionQueries(queries);
+
+    expect(reads).toHaveLength(1);
+    expect(reads[0]!.text).toContain("recipient_hash = ANY(string_to_array(");
+    // The tenant, then the comma-joined hashes of the rows actually claimed --
+    // never a read of the tenant's whole list.
+    expect(reads[0]!.values).toEqual([TENANT_ID, "hash-a,hash-b,hash-c"]);
+  });
+
+  test("three messages to the same address ask about that hash once", async () => {
+    const sent: string[] = [];
+    const { sql, queries } = createFakeSql([
+      messageRow({ id: "a", to_address_hash: "hash-same" }),
+      messageRow({ id: "b", to_address_hash: "hash-same" }),
+      messageRow({ id: "c", to_address_hash: "hash-same" })
+    ]);
+
+    await dispatchEmailQueue(sql, TENANT_ID, {
+      now: NOW,
+      env: ENV,
+      resolveProvider: () => okProvider(sent)
+    });
+
+    const reads = suppressionQueries(queries);
+
+    expect(reads).toHaveLength(1);
+    expect(reads[0]!.values).toEqual([TENANT_ID, "hash-same"]);
+  });
+
+  test("a suppression found for a claimed hash still holds that message", async () => {
+    // The narrowing must not change WHICH message is held: this is the
+    // backstop behind enqueue (ADR-0179 section 4.4), and an unsubscribe is a
+    // marketing suppression, so it holds a marketing message.
+    const sent: string[] = [];
+    const { sql } = createFakeSql(
+      [messageRow({ id: "a", to_address_hash: "hash-blocked" })],
+      {
+        suppressions: [
+          {
+            recipient_hash: "hash-blocked",
+            reason: "unsubscribed",
+            source: "operator"
+          }
+        ]
+      }
+    );
+
+    const result = await dispatchEmailQueue(sql, TENANT_ID, {
+      now: NOW,
+      env: ENV,
+      resolveProvider: () => okProvider(sent)
+    });
+
+    expect(sent).toHaveLength(0);
+    expect(result.suppressed).toBe(1);
   });
 });
 
@@ -641,5 +733,85 @@ describe("email dispatcher — follow-up hardening (Issue #1159)", () => {
     } finally {
       console.log = original;
     }
+  });
+});
+
+describe("email dispatcher lease re-claim counts as an attempt (Issue #1985)", () => {
+  const CAPPED_ENV = {
+    ...ENV,
+    EMAIL_SEND_MAX_RETRIES: "3"
+  } as unknown as NodeJS.ProcessEnv;
+
+  test("the claim increments retry_count only when the row was `sending` (lease expired)", async () => {
+    const { sql, queries } = createFakeSql([]);
+
+    await dispatchEmailQueue(sql, TENANT_ID, {
+      now: NOW,
+      env: ENV,
+      resolveProvider: () => okProvider([])
+    });
+
+    expect(claimQueryOf(queries).text).toContain(
+      "retry_count = t.retry_count + CASE WHEN t.status = 'sending' THEN 1 ELSE 0 END"
+    );
+  });
+
+  test("a re-claimed row whose counter reached the cap FAILS with LEASE_EXPIRED_RETRY_CAP and is never sent", async () => {
+    const sent: string[] = [];
+    const { sql, queries } = createFakeSql([
+      messageRow({ reclaimed: true, retry_count: 3 })
+    ]);
+
+    const result = await dispatchEmailQueue(sql, TENANT_ID, {
+      now: NOW,
+      env: CAPPED_ENV,
+      resolveProvider: () => okProvider(sent)
+    });
+
+    expect(sent).toHaveLength(0);
+    expect(result).toMatchObject({ claimed: 1, failed: 1, sent: 0 });
+    expect(updateOf(queries, "failed").values).toContainEqual(
+      expect.stringContaining("LEASE_EXPIRED_RETRY_CAP")
+    );
+
+    const ledger = queries.find((q) =>
+      q.text.includes("INSERT INTO awcms_email_delivery_attempts")
+    );
+
+    // The attempt number follows the (already incremented) counter, so it is
+    // distinct from every earlier attempt of the same message.
+    expect(ledger!.values).toContain(4);
+  });
+
+  test("a re-claimed row below the cap is still sent (and counted uncertain)", async () => {
+    const sent: string[] = [];
+    const { sql } = createFakeSql([
+      messageRow({ reclaimed: true, retry_count: 2 })
+    ]);
+
+    const result = await dispatchEmailQueue(sql, TENANT_ID, {
+      now: NOW,
+      env: CAPPED_ENV,
+      resolveProvider: () => okProvider(sent)
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(result).toMatchObject({ sent: 1, failed: 0, uncertain: 1 });
+  });
+
+  test("a legitimate row (lease not expired, claimed once) at the same counter is unaffected", async () => {
+    const sent: string[] = [];
+    const { sql } = createFakeSql([
+      messageRow({ reclaimed: false, retry_count: 3 })
+    ]);
+
+    const result = await dispatchEmailQueue(sql, TENANT_ID, {
+      now: NOW,
+      env: CAPPED_ENV,
+      resolveProvider: () => okProvider(sent)
+    });
+
+    expect(sent).toHaveLength(1);
+    expect(result).toMatchObject({ sent: 1, failed: 0 });
   });
 });

@@ -224,6 +224,86 @@ is an overwrite). A per-provider circuit breaker
 (`OBJECT_SYNC_UPLOAD_TIMEOUT_MS`, default 10000). No new OpenAPI/AsyncAPI
 contract — the dispatcher is purely internal.
 
+## Retention (enforced; Issue #1695, epic #1397)
+
+Owner decisions of 6 and 10 December 2026, class "Antrean/arsip". Both tables
+have a `delegated` `dataLifecycle` descriptor (`sync_storage.sync_inbox`,
+`sync_storage.sync_conflicts`) and have left the legacy retention ledger
+(`TABLES_PREDATING_THE_RULE`). The purge is
+`bun run sync:retention:purge` (`scripts/sync-retention-purge.ts`, functions in
+`application/sync-retention-purge.ts`), daily at 03:47.
+
+| Table                  | Rows are deleted                                                                               | Held columns                      |
+| ---------------------- | ---------------------------------------------------------------------------------------------- | --------------------------------- |
+| `awcms_sync_inbox`     | 90 days after `received_at`, whatever the status (processed or not)                            | `payload_json`                    |
+| `awcms_sync_conflicts` | 90 days after `resolved_at`, and only when `status = 'resolved'`; an open one is never deleted | `payload_json`, `resolution_note` |
+
+- **Delegated, not generic.** The generic executor deletes by age with no
+  status predicate, so pointed at the conflicts table it would delete OPEN
+  conflicts. The purge function names `status = 'resolved'`.
+- **"Held" columns.** `payload_json` and `resolution_note` have an unknown PII
+  status. The row policy above still applies to them; "held" only means that
+  no PII-free claim is made and that no per-column anonymisation exists. The row
+  is deleted whole.
+- **Two layers.** The 90 days are written in the purge's own predicate and again
+  as a RESTRICTIVE `FOR DELETE TO awcms_worker` policy per table (`sql/990`), so
+  a wrong predicate removes less, never more. `awcms_worker` holds `SELECT` on
+  four columns per table (never `payload_json` or `resolution_note`) and
+  `DELETE`; it holds no `INSERT` or `UPDATE`, which is what the floors rest on.
+  `awcms_app` holds no `DELETE` on either table (`sql/991`).
+  `security:readiness` pins the grants and the two policies.
+- **The runtime role cannot back-date the clocks** (security audit M-1 of
+  PR #1951). Revoking `DELETE` from `awcms_app` alone did not close that: it
+  still held `UPDATE`, so it could set `received_at` or `resolved_at` into the
+  past, or mark an open conflict `resolved` with an old stamp, and the next
+  worker pass would delete the row. Two further controls close it.
+  `sql/997` revokes `UPDATE` on `awcms_sync_inbox` (nothing in `src/` or
+  `scripts/` updates it; push only inserts). `awcms_app` keeps `UPDATE` on
+  `awcms_sync_conflicts` because the resolve endpoint needs it, so `sql/998`
+  adds a `BEFORE UPDATE` guard for the runtime role and its members
+  (superusers and the owner are outside it): a row whose stored status is
+  already `resolved` is not updated again, and a row becomes `resolved` only
+  with `resolved_at = now()`. The resolve endpoint therefore writes the database
+  clock, not the application's. `INSERT` is not guarded: a row the caller
+  creates itself is its own. `security:readiness` pins the body of the guard,
+  the trigger set of the table and the app privilege matrix.
+- **Role requirement.** The job REQUIRES `WORKER_DATABASE_URL` and the
+  `awcms_worker` role (`sql/990`) and refuses to start otherwise, with a
+  message that names roles only. `getWorkerDatabaseClient()` falls back to
+  `DATABASE_URL` (`awcms_app`) when `WORKER_DATABASE_URL` is unset, and after
+  `sql/991` that role has no `DELETE`, so every pass would fail
+  `permission denied`; if the fallback URL were the table owner or a superuser,
+  the RESTRICTIVE floor would not apply at all. The start-up check is the
+  `assertConnectedAsDedicatedRole` of the other dedicated-role jobs: session
+  and current user are `awcms_worker`, neither superuser nor `BYPASSRLS`, a
+  member of no other role.
+- **`resolution_note` also lives in the audit trail** (audit M-2). The resolve
+  endpoint copies the note into the audit event attributes
+  (`{ resolution, note }`) in the same transaction, and `note` is not a
+  redaction key, so that copy of operator-written text outlives the conflict row
+  for the whole audit retention. Deleting the conflict does not delete it. The
+  endpoint is unchanged in this change; the copy is recorded here, in the
+  descriptor rationale and in the PII ledger inventory.
+- **Every tenant.** The job visits every tenant whatever its `status`
+  (`active`, `inactive`, `suspended`): the owner's class policy has no
+  tenant-status exception, so an inactive or suspended tenant's expired rows
+  are purged too. A legal hold on the tenant or on a `sync_storage` descriptor
+  skips that table for that tenant, asked through the shared guard
+  (`LegalHoldGuardPort`, `isDescriptorHeld`), exactly as the other sweeps do.
+  The window between that check and the DELETE is the shared guard's known
+  limitation (Issue #1938), not closed here.
+- **Failure isolation.** A tenant whose pass throws does not stop the tenants
+  after it, and the inbox pass does not stop the conflicts pass; the run ends
+  `partial` with a non-zero exit code. A tenant that hits the pass cap with rows
+  still due is named and also makes the run `partial`.
+- **First run.** Both clocks are facts already in the past, so the first run
+  deletes the whole expired backlog at once and irreversibly. The job is
+  registered `review-before-first-run`, its crontab line is generated commented
+  out, and `--dry-run` counts per tenant with the same predicates and the same
+  legal-hold question.
+- **Ages use the database clock** (`now()` in the statement), the clock the
+  floors compare with.
+
 ## Not yet available
 
 - **Server → node replication** — issue #477 / ADR-0077. The second outbox is

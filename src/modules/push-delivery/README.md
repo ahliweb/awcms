@@ -20,7 +20,7 @@ What makes this worth writing down rather than merely knowing: **no gate will ca
 
 Three phases, copied from `email/application/email-dispatch.ts`:
 
-1. **CLAIM** — one short transaction flips due `queued`/`retry_wait` rows to `sending` (`FOR UPDATE SKIP LOCKED`), reusing `next_attempt_at` as the claim deadline. No new lease column. The lease is **read back**, not merely written: a `sending` row whose lease has expired is re-claimed by the next pass, and that is what stops a worker that died mid-pass from leaving a row in permanent limbo.
+1. **CLAIM** — one short transaction flips due `queued`/`retry_wait` rows to `sending` (`FOR UPDATE SKIP LOCKED`), reusing `next_attempt_at` as the claim deadline. No new lease column. The lease is **read back**, not merely written: a `sending` row whose lease has expired is re-claimed by the next pass, and that is what stops a worker that died mid-pass from leaving a row in permanent limbo. Such a re-claim counts as a failed attempt (Issue #1985): the claim increments `retry_count`, and a re-claimed row at `PUSH_SEND_MAX_RETRIES` is failed with `LEASE_EXPIRED_RETRY_CAP` without being sent.
 2. **SEND** — calls `PushProvider` **outside** any transaction.
 3. **FINALIZE** — one short transaction per row: `sent`, or `retry_wait` with backoff, or terminal `failed`. Every attempt is recorded.
 

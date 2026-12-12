@@ -18,13 +18,18 @@ export async function resolveActiveSession(
   now: Date,
   options: { countsAsActivity?: boolean } = {}
 ): Promise<ActiveSession | null> {
+  // `sessionCredentialCurrent` is read as a column, not applied as a filter, so
+  // ONE statement tells the three cases apart: no row at all (an unknown
+  // credential: nothing more to do), a row that is no longer current (idle, or
+  // behind the principal's credential epoch: `revokeIfIdle` may stamp it), and a
+  // current row. An unknown credential therefore costs a single read.
   const rows = await tx`
     SELECT s.id, s.tenant_id, s.identity_id, s.expires_at, s.revoked_at,
            s.last_seen_at < now() - interval '1 second' * ${SESSION_ACTIVITY_STAMP_INTERVAL_SEC}::int
-             AS activity_stamp_due
+             AS activity_stamp_due,
+           ${sessionCredentialCurrent(tx)} AS credential_current
     FROM awcms_sessions s
     WHERE s.tenant_id = ${tenantId} AND s.token_hash = ${tokenHash}
-      AND ${sessionCredentialCurrent(tx)}
   `;
   const session = rows[0] as
     | {
@@ -34,10 +39,12 @@ export async function resolveActiveSession(
         expires_at: Date;
         revoked_at: Date | null;
         activity_stamp_due: boolean;
+        credential_current: boolean;
       }
     | undefined;
 
-  if (!session) {
+  if (!session) return null;
+  if (!session.credential_current) {
     await revokeIfIdle(tx, tenantId, tokenHash);
     return null;
   }
@@ -64,7 +71,8 @@ export async function resolveActiveSession(
  * The idle bound is evaluated against the live configuration, so without this
  * an operator who later LOOSENS `AUTH_SESSION_IDLE_TIMEOUT_*` would bring back
  * every session that had already been refused as idle. Run only when the
- * lookup found nothing; stamps only a still-unrevoked row that is idle by the
+ * lookup found a row that is no longer current (never for an unknown
+ * credential); stamps only a still-unrevoked row that is idle by the
  * policy in force now. `SKIP LOCKED` so it never queues behind another request
  * holding the row; one short statement inside the request transaction (a
  * separate transaction would need a second connection per refusal).

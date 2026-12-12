@@ -1,0 +1,38 @@
+-- sync_storage -- `awcms_app` loses UPDATE on `awcms_sync_inbox` (Issue #1695,
+-- security audit M-1 of PR #1951; companion of `sql/990`, `sql/991`, `sql/998`).
+--
+-- ## What was open
+--
+-- The 90-day retention of the inbox rests on `received_at`, and the worker's
+-- RESTRICTIVE floor (`sql/990`) trusts it. `sql/019` granted `awcms_app` UPDATE
+-- on every table, and `sql/991` removed only DELETE. So the runtime role could
+-- still run `UPDATE awcms_sync_inbox SET received_at = now() - interval '100
+-- days'` on a young row (shown on PostgreSQL 18.7 by the audit), and the next
+-- nightly worker pass would delete it: the floor saw the back-dated clock.
+--
+-- ## Why a REVOKE and not a trigger
+--
+-- Per-table write-path audit (call sites, not definitions): the inbox has
+-- exactly one runtime writer, `POST /api/v1/sync/push`, and it INSERTs (twice,
+-- both without `ON CONFLICT DO UPDATE`). No code in `src/` or `scripts/`
+-- UPDATEs the table; the purge DELETEs it as `awcms_worker`. An inbox row is an
+-- immutable record of what a node sent, so removing the privilege costs nothing
+-- and closes the path completely, with no function to keep reviewed.
+--
+-- ## What this does NOT close, stated so it is not read as more
+--
+--   * INSERT stays: a request-path process can still INSERT a NEW row with an
+--     old `received_at`. That row is its own, not someone else's, and the
+--     inbox is by design a log of what a node pushed; it adds a row to be
+--     deleted, it cannot make an existing row deletable.
+--   * `awcms_sync_conflicts` keeps UPDATE (the resolve endpoint needs it); the
+--     trigger of `sql/998` is what binds its status and clock.
+--   * A role that is the table owner or a superuser is outside every REVOKE;
+--     `security:readiness` reports a runtime URL that is not `awcms_app`.
+--
+-- A REVOKE only removes a privilege granted BY THE SAME GRANTOR (sql/304), and
+-- `sql/019` granted it as the migration owner, which is who runs this file.
+--
+-- No explicit BEGIN/COMMIT: the migration runner wraps each file.
+
+REVOKE UPDATE ON awcms_sync_inbox FROM awcms_app;

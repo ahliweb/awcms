@@ -1,7 +1,10 @@
 import type { APIRoute } from "astro";
 import { fail, ok } from "../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../lib/database/client";
-import { withTenant } from "../../../../lib/database/tenant-context";
+import {
+  withTenant,
+  normalizeTenantId
+} from "../../../../lib/database/tenant-context";
 import {
   bodyTooLargeResponse,
   readTextBody
@@ -12,7 +15,7 @@ import {
 } from "../../../../modules/sync-storage/application/sync-auth";
 
 export const GET: APIRoute = async ({ request }) => {
-  const tenantId = request.headers.get("x-awcms-tenant-id");
+  const tenantId = normalizeTenantId(request.headers.get("x-awcms-tenant-id"));
   const nodeCode = request.headers.get("x-awcms-node-id");
 
   if (!tenantId) {
