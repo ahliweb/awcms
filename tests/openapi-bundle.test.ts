@@ -465,6 +465,16 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
       // existing one.
       "/api/v1/settings":
         "#2016 tenantName/legalName maxLength 200 + shared-rule description (new keys; newly enforced bound)",
+      // #2016 extends the same shared name rule to the two other writers of
+      // `office_name`: a `maxLength: 200` and a description on `officeName` of
+      // the create and update bodies (new keys only). As with `/settings` and
+      // `/setup/initialize`, the bound is NEWLY enforced by this change rather
+      // than documenting one the handlers already applied, so the behaviour is
+      // stricter and recorded in the changeset; shape-wise it is additive.
+      "/api/v1/offices":
+        "#2016 officeName maxLength 200 + shared-rule description on POST (new keys; newly enforced bound)",
+      "/api/v1/offices/{id}":
+        "#2016 officeName maxLength 200 + shared-rule description on PATCH (new keys; newly enforced bound)",
       // Turnstile #186 adds an OPTIONAL `turnstileToken` to the request body.
       "/api/v1/auth/login":
         "#186 optional turnstileToken (backward-compatible)",

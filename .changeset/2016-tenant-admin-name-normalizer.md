@@ -12,4 +12,6 @@ hardening(tenant-admin): the tenant's own names go through the one shared name n
 
 One split is deliberate and now pinned by a test: a `legalName` of only U+200B is refused, while one of only U+FEFF is treated as "no legal name" and stored as `NULL`. `String.prototype.trim()` removes U+FEFF but not U+200B. Both outcomes are safe — neither stores an invisible name — so the rule was left alone rather than bent to make the two paths identical.
 
-**Existing rows are not migrated**, as in #1940: a stored value that the new rule would refuse stays as it is, and the refusal surfaces only when that value is submitted again. The 200-character bound is now declared in the module's OpenAPI for all three request bodies.
+**Existing rows are not migrated**, as in #1940: a stored value that the new rule would refuse stays as it is, and the refusal surfaces only when that value is submitted again. The 200-character bound is now declared in the module's OpenAPI for all five request bodies.
+
+**Offices too.** `POST /api/v1/offices` and `PATCH /api/v1/offices/{id}` write the same `office_name` column as the setup wizard, and still used a bare `trim()`, so one later request could store the invisible-only or address-shaped name the wizard refuses. Both now use the same rule: an office name that is invisible-only, address-shaped, or longer than 200 characters is refused there too. This is stricter, user-visible behaviour. An absent or blank `officeName` on create stays `officeName is required.`, and on update `officeName` stays optional.

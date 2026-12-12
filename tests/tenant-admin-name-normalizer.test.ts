@@ -13,6 +13,10 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import {
+  validateCreateOfficeInput,
+  validateUpdateOfficeInput
+} from "../src/modules/tenant-admin/domain/office-validation";
 import { validateSetupInitializeInput } from "../src/modules/tenant-admin/domain/setup-validation";
 import { validateUpdateTenantSettingsInput } from "../src/modules/tenant-admin/domain/settings-validation";
 
@@ -282,5 +286,162 @@ describe("what the shared rule deliberately keeps", () => {
 
     expect(bom.value.legalName).toBeNull();
     expect(settingsErrors({ legalName: ZERO_WIDTH })).toEqual(["legalName"]);
+  });
+});
+
+// Issue #2016, owner decision of 2026-12-12: the office create and update
+// writers hit the same `office_name` column as the setup wizard, so they hold
+// the same rule — otherwise one later request undoes what the wizard refuses.
+function createOfficeBody(overrides: Record<string, unknown> = {}) {
+  return { officeCode: "hq", officeName: "Kantor Pusat", ...overrides };
+}
+
+function createOfficeErrors(body: Record<string, unknown>) {
+  const outcome = validateCreateOfficeInput(body);
+
+  return outcome.valid ? [] : outcome.errors.map((entry) => entry.field);
+}
+
+function updateOfficeErrors(body: Record<string, unknown>) {
+  const outcome = validateUpdateOfficeInput(body);
+
+  return outcome.valid ? [] : outcome.errors.map((entry) => entry.field);
+}
+
+describe("the office create and update writers hold the same rule", () => {
+  // ── MUTATION-SENSITIVE: putting `officeName` in either validator back on a
+  // bare `trim()` turns the matching case red, because `trim()` does not
+  // remove U+200B and an address-shaped value is not refused.
+  test("create refuses an invisible-only and an address-shaped name", () => {
+    expect(
+      createOfficeErrors(createOfficeBody({ officeName: ZERO_WIDTH }))
+    ).toEqual(["officeName"]);
+    expect(
+      createOfficeErrors(createOfficeBody({ officeName: "sales@acme.test" }))
+    ).toEqual(["officeName"]);
+  });
+
+  test("update refuses an invisible-only and an address-shaped name", () => {
+    expect(updateOfficeErrors({ officeName: ZERO_WIDTH })).toEqual([
+      "officeName"
+    ]);
+    expect(updateOfficeErrors({ officeName: "sales@acme.test" })).toEqual([
+      "officeName"
+    ]);
+  });
+
+  // ── MUTATION-SENSITIVE: the stored value is the cleaned one, not the input.
+  test("the clean form is what is stored", () => {
+    const created = validateCreateOfficeInput(
+      createOfficeBody({ officeName: `  Kantor${ZERO_WIDTH} Pusat  ` })
+    );
+    const updated = validateUpdateOfficeInput({
+      officeName: `  Kantor${ZERO_WIDTH} Cabang  `
+    });
+
+    expect(created.valid).toBe(true);
+    expect(updated.valid).toBe(true);
+
+    if (!created.valid || !updated.valid) return;
+
+    expect(created.value.officeName).toBe("Kantor Pusat");
+    expect(updated.value.officeName).toBe("Kantor Cabang");
+  });
+
+  test("an @ inside an ordinary name is kept", () => {
+    const outcome = validateUpdateOfficeInput({ officeName: "Gudang @ Timur" });
+
+    expect(outcome.valid).toBe(true);
+
+    if (!outcome.valid) return;
+
+    expect(outcome.value.officeName).toBe("Gudang @ Timur");
+  });
+
+  // ── MUTATION-SENSITIVE: the 200-character bound is new on these two paths.
+  test("201 characters are refused, 200 accepted, on both", () => {
+    expect(
+      createOfficeErrors(createOfficeBody({ officeName: "a".repeat(201) }))
+    ).toEqual(["officeName"]);
+    expect(
+      createOfficeErrors(createOfficeBody({ officeName: "a".repeat(200) }))
+    ).toEqual([]);
+    expect(updateOfficeErrors({ officeName: "a".repeat(201) })).toEqual([
+      "officeName"
+    ]);
+    expect(updateOfficeErrors({ officeName: "a".repeat(200) })).toEqual([]);
+  });
+
+  test("no refusal message repeats the submitted name", () => {
+    const secret = "sales@acme.test";
+    const created = validateCreateOfficeInput(
+      createOfficeBody({ officeName: secret })
+    );
+    const updated = validateUpdateOfficeInput({ officeName: secret });
+
+    expect(created.valid).toBe(false);
+    expect(updated.valid).toBe(false);
+
+    if (created.valid || updated.valid) return;
+
+    for (const entry of [...created.errors, ...updated.errors]) {
+      expect(entry.message).not.toContain(secret);
+    }
+  });
+});
+
+describe("an office name is reported once, and absent differs from unusable", () => {
+  test("create: absent, blank and non-string each yield a single error", () => {
+    const absent = createOfficeBody();
+
+    delete (absent as Record<string, unknown>).officeName;
+
+    expect(createOfficeErrors(absent)).toEqual(["officeName"]);
+    expect(createOfficeErrors(createOfficeBody({ officeName: "   " }))).toEqual(
+      ["officeName"]
+    );
+    expect(createOfficeErrors(createOfficeBody({ officeName: 42 }))).toEqual([
+      "officeName"
+    ]);
+  });
+
+  test("create: the absent message is the required one, unusable is another", () => {
+    const blank = validateCreateOfficeInput(
+      createOfficeBody({ officeName: "   " })
+    );
+    const unusable = validateCreateOfficeInput(
+      createOfficeBody({ officeName: ZERO_WIDTH })
+    );
+
+    expect(blank.valid).toBe(false);
+    expect(unusable.valid).toBe(false);
+
+    if (blank.valid || unusable.valid) return;
+
+    expect(blank.errors).toHaveLength(1);
+    expect(unusable.errors).toHaveLength(1);
+    expect(blank.errors[0]!.message).toBe("officeName is required.");
+    expect(unusable.errors[0]!.message).not.toBe("officeName is required.");
+  });
+
+  test("update: blank and non-string each yield a single error", () => {
+    expect(updateOfficeErrors({ officeName: "   " })).toEqual(["officeName"]);
+    expect(updateOfficeErrors({ officeName: 42 })).toEqual(["officeName"]);
+  });
+});
+
+describe("officeName stays optional on update", () => {
+  test("a body without it is still valid when another field is sent", () => {
+    const outcome = validateUpdateOfficeInput({ status: "inactive" });
+
+    expect(outcome.valid).toBe(true);
+
+    if (!outcome.valid) return;
+
+    expect(outcome.value.officeName).toBeUndefined();
+  });
+
+  test("an empty body is still refused as a whole, not as officeName", () => {
+    expect(updateOfficeErrors({})).toEqual(["body"]);
   });
 });

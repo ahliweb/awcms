@@ -72,6 +72,9 @@ paths:
                   type: string
                 officeName:
                   type: string
+                  maxLength: 200
+                  description: >-
+                    Measured in characters after control, bidirectional and other invisible characters are removed, so a value may be longer than this before cleaning. A raw value over 1024 characters is refused outright rather than cut. A value that is entirely shaped like an email address is refused; an `@` inside an ordinary name is kept.
                 officeType:
                   type: string
                   enum:
@@ -165,6 +168,9 @@ paths:
               properties:
                 officeName:
                   type: string
+                  maxLength: 200
+                  description: >-
+                    Measured in characters after control, bidirectional and other invisible characters are removed, so a value may be longer than this before cleaning. A raw value over 1024 characters is refused outright rather than cut. A value that is entirely shaped like an email address is refused; an `@` inside an ordinary name is kept.
                 officeType:
                   type: string
                   enum:

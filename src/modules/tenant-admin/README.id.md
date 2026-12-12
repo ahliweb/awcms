@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:a9df044c059dcda921ac7d9a4b7845640ee773143898ad870645a9c1453b351f -->
+<!-- i18n-source-hash: sha256:750dc02d94b584e8deffbf4613d84aabbf7a3940ed4d96a714f23cc0f86078a6 -->
 
 # Tenant Admin
 
@@ -30,7 +30,9 @@ Skema: `sql/002_awcms_tenant_office_schema.sql`, `sql/006_awcms_setup_wizard_sch
 
 Pemilik memutuskan pada 2026-12-12 bahwa nama organisasi mengikuti aturan nama orang alih-alih memakai varian yang hanya membersihkan, sehingga modul ini memegang satu aturan, bukan empat perilaku. Imbalan yang tercatat bersama keputusan itu: tenant yang memang berjenama alamat harus memilih nama lain, dan tidak ada jalan keluar.
 
-`legalName` tetap opsional — `null` dan string kosong sama-sama berarti "tidak ada nama badan hukum", dan hanya nilai yang ada tetapi tidak dapat dipakai yang ditolak. Nilai kosong sekarang tersimpan sebagai `NULL`, sedangkan `trim()` yang lama menyimpan `""`. `legalName` yang isinya hanya U+FEFF terhitung kosong karena `trim()` membuangnya, sementara yang hanya U+200B ditolak; kedua hasil itu aman, jadi pembelahannya dibiarkan dan dipaku sebuah uji. Nama penyiapan yang tidak dikirim tetap mendapat penolakan `is required`, jawaban yang berbeda dari ada-tetapi-tidak-dapat-dipakai. Batas 200 karakter dideklarasikan di `openapi/modules/tenant-admin.openapi.yaml` untuk ketiga request body. Seperti pada #1940, baris yang ditulis sebelum aturan ini tidak dimigrasikan: penolakannya tersingkap saat nilai lama dikirim ulang.
+`legalName` tetap opsional — `null` dan string kosong sama-sama berarti "tidak ada nama badan hukum", dan hanya nilai yang ada tetapi tidak dapat dipakai yang ditolak. Nilai kosong sekarang tersimpan sebagai `NULL`, sedangkan `trim()` yang lama menyimpan `""`. `legalName` yang isinya hanya U+FEFF terhitung kosong karena `trim()` membuangnya, sementara yang hanya U+200B ditolak; kedua hasil itu aman, jadi pembelahannya dibiarkan dan dipaku sebuah uji. Nama penyiapan yang tidak dikirim tetap mendapat penolakan `is required`, jawaban yang berbeda dari ada-tetapi-tidak-dapat-dipakai. Batas 200 karakter dideklarasikan di `openapi/modules/tenant-admin.openapi.yaml` untuk kelima request body (pembaruan pengaturan, penyiapan, pembuatan tenant, pembuatan kantor, pembaruan kantor). Seperti pada #1940, baris yang ditulis sebelum aturan ini tidak dimigrasikan: penolakannya tersingkap saat nilai lama dikirim ulang.
+
+Aturan yang sama juga berlaku untuk dua penulis lain kolom `office_name`, yaitu `POST /api/v1/offices` dan `PATCH /api/v1/offices/{id}`, sehingga penolakan wizard penyiapan tidak dapat dilewati satu permintaan berikutnya: nama kantor yang hanya berisi karakter tak terlihat atau berbentuk alamat kini ditolak di sana juga (perilaku lebih ketat yang terlihat pengguna), paling panjang 200 karakter, dan penolakan tidak pernah mengulang nilainya. Pada pembuatan, `officeName` yang tidak dikirim atau kosong tetap mendapat penolakan `officeName is required.` dan normalizer baru berjalan setelahnya, sehingga satu field hanya menghasilkan satu galat; pada pembaruan `officeName` tetap opsional dan hanya divalidasi bila dikirim. `officeCode`, `officeType`, `parentOfficeId`, dan `status` tidak berubah.
 
 ## Tenant settings
 
