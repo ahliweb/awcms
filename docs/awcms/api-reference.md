@@ -23994,11 +23994,21 @@ Enum values: `web_push`, `fcm`.
 
 ### Schema: RegisterPartnerRequest
 
-| Field             | Type          | Required | Nullable | Description                                                                                                                                                                                                                                                                               |
-| ----------------- | ------------- | -------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `partnerTenantId` | string (uuid) | yes      | no       | An EXISTING tenant on this deployment, and not the platform tenant itself. The platform learns this id out of band — there is no picker and there is not meant to be.                                                                                                                     |
-| `partnerCode`     | string        | yes      | no       | Lower-case letters, digits and hyphens; starts and ends with a letter or digit. Globally unique. The format is enforced in the application rather than by a CHECK because the uniqueness index is global: a stray capital produces a second row that reads like the first one to a human. |
-| `displayName`     | string        | yes      | no       |                                                                                                                                                                                                                                                                                           |
+- **`partnerTenantId`**
+  - Type: string (uuid)
+  - Required: yes
+  - Nullable: no
+  - Description: An EXISTING tenant on this deployment, and not the platform tenant itself. The platform learns this id out of band — there is no picker and there is not meant to be.
+- **`partnerCode`**
+  - Type: string
+  - Required: yes
+  - Nullable: no
+  - Description: Lower-case letters, digits and hyphens; starts and ends with a letter or digit. Globally unique. The format is enforced in the application rather than by a CHECK because the uniqueness index is global: a stray capital produces a second row that reads like the first one to a human.
+- **`displayName`**
+  - Type: string
+  - Required: yes
+  - Nullable: no
+  - Description: Issue #1940 — control, bidirectional and other invisible characters are removed, at least one visible character must remain, and a value shaped like an email address (also with a Unicode lookalike of `@`) is a `400 VALIDATION_ERROR` with one fixed message that never echoes the value. An `@` elsewhere is accepted.
 
 **Example**
 

@@ -30597,6 +30597,8 @@ paths:
                 legalName:
                   type: string
                   nullable: true
+                  maxLength: 200
+                  description: "Issue #1940 — control, bidirectional and other invisible characters are removed, at least one visible character must remain, and a value shaped like an email address (also with a Unicode lookalike of `@`) is rejected with `400 VALIDATION_ERROR` (one fixed message, the value is never echoed). An `@` elsewhere, such as in a brand name, is accepted. A blank string is stored as null. The stored value is the normalised form; rows written before this rule are not migrated."
                 riskLevel:
                   type: string
                   enum:
@@ -30682,6 +30684,8 @@ paths:
                 legalName:
                   type: string
                   nullable: true
+                  maxLength: 200
+                  description: "Issue #1940 — control, bidirectional and other invisible characters are removed, at least one visible character must remain, and a value shaped like an email address (also with a Unicode lookalike of `@`) is rejected with `400 VALIDATION_ERROR` (one fixed message, the value is never echoed). An `@` elsewhere, such as in a brand name, is accepted. A blank string is stored as null. The stored value is the normalised form; rows written before this rule are not migrated."
                 riskLevel:
                   type: string
                   enum:
@@ -33343,6 +33347,8 @@ paths:
                   minLength: 8
                 ownerDisplayName:
                   type: string
+                  maxLength: 200
+                  description: "Issue #1940 — control, bidirectional and other invisible characters are removed, at least one visible character must remain, and a value shaped like an email address (also with a Unicode lookalike of `@`) is rejected with `400 VALIDATION_ERROR` (one fixed message, the value is never echoed). An `@` elsewhere is accepted."
                 turnstileToken:
                   type: string
                   description: "Cloudflare Turnstile response token (Issue #186). Required only on a full-online deployment where Turnstile is enabled; absent and ignored on every LAN/offline deployment. Verified server-side before the tenant/owner bootstrap."
@@ -37840,6 +37846,8 @@ paths:
                   minLength: 8
                 ownerDisplayName:
                   type: string
+                  maxLength: 200
+                  description: "Issue #1940 — control, bidirectional and other invisible characters are removed, at least one visible character must remain, and a value shaped like an email address (also with a Unicode lookalike of `@`) is rejected with `400 VALIDATION_ERROR` (one fixed message, the value is never echoed). An `@` elsewhere is accepted."
       responses:
         "200":
           description: The provisioned tenant.
@@ -53541,6 +53549,7 @@ components:
         displayName:
           type: string
           maxLength: 160
+          description: "Issue #1940 — control, bidirectional and other invisible characters are removed, at least one visible character must remain, and a value shaped like an email address (also with a Unicode lookalike of `@`) is a `400 VALIDATION_ERROR` with one fixed message that never echoes the value. An `@` elsewhere is accepted."
     RegistrationRequest:
       type: object
       description: A pending self-registration request. The login identifier is masked — the raw address is never returned in a list.
