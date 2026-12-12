@@ -271,6 +271,13 @@ run the `modules:sync` target — a command that never existed in this repo
 (the real mechanism is `POST /api/v1/modules/sync`) — while `bun run check`
 stayed green because its old gate only read five root markdown files.
 
+`check:docs` also refuses a **committed git conflict marker** in any Markdown
+file, outside fenced code blocks (Issue #1956). It compares each line with its
+whitespace removed, because prettier reformats a leftover `>>>>>>> theirs` into
+the blockquote chain `> > > > > > > theirs` — which then passes
+`prettier --check` and hides from a plain marker grep. `docs/PROJECT_STATE.id.md`
+carried such a block on `main` for a day because of that.
+
 | Reference target                                | Missing prerequisite                                                 |
 | ----------------------------------------------- | -------------------------------------------------------------------- |
 | `config:docs:check`                             | Three-way reconciliation `.env.example` ↔ doc 18 ↔ `validate-env.ts` |

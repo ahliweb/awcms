@@ -92,6 +92,11 @@ import { POST as attestDeviceRoute } from "../../src/pages/api/v1/channel-accoun
 import { POST as releaseClaimRoute } from "../../src/pages/api/v1/channel-accounts/claims/release";
 import { POST as createWebhookSubscriptionRoute } from "../../src/pages/api/v1/channel-accounts/accounts/[id]/webhook-subscription";
 import { POST as revokeRiskAcknowledgementRoute } from "../../src/pages/api/v1/channel-accounts/risk-acknowledgements/[id]/revoke";
+import { createInstagramOAuthAdapter } from "../../src/modules/social-publishing/infrastructure/instagram-oauth";
+import {
+  clearChannelOAuthAdaptersForTests,
+  registerChannelOAuthAdapter
+} from "../../src/modules/channel-accounts/application/oauth-adapter-registry";
 import { POST as startOAuth } from "../../src/pages/api/v1/channel-accounts/connections/oauth/start";
 import { GET as oauthCallback } from "../../src/pages/api/v1/channel-accounts/connections/oauth/callback";
 
@@ -1432,6 +1437,319 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
 
       expect(response.status).toBe(200);
       expect(response.body.data).toEqual({ items: [], nextCursor: null });
+    });
+  });
+  describe("Instagram Login authorisation through the real connector (Issue #1147)", () => {
+    const APP_ID = "1234567890";
+    const APP_URL = "https://cms.example.test";
+    const CALLBACK = `${APP_URL}/api/v1/channel-accounts/connections/oauth/callback`;
+    const SCOPES = [
+      "instagram_business_basic",
+      "instagram_business_content_publish"
+    ];
+    const IG_CODE = `CANARY-igcode-${randomBytes(8).toString("hex")}`;
+    const savedApp: Record<string, string | undefined> = {};
+
+    beforeEach(() => {
+      for (const name of ["APP_URL", "APP_ENV"])
+        savedApp[name] = process.env[name];
+
+      process.env.APP_URL = APP_URL;
+      process.env.APP_ENV = "test";
+      clearChannelOAuthAdaptersForTests();
+      registerChannelOAuthAdapter(createInstagramOAuthAdapter(APP_ID));
+    });
+
+    afterEach(() => {
+      clearChannelOAuthAdaptersForTests();
+
+      for (const [name, value] of Object.entries(savedApp)) {
+        if (value === undefined) delete process.env[name];
+        else process.env[name] = value;
+      }
+    });
+
+    const start = (
+      body: unknown = { provider: "instagram", scopes: SCOPES },
+      token?: string | null
+    ) =>
+      call<{ authorizationUrl: string; expiresAt: string }>(startOAuth, {
+        method: "POST",
+        path: `${BASE}/connections/oauth/start`,
+        token,
+        body
+      });
+
+    const stateOf = (authorizationUrl: string) =>
+      new URL(authorizationUrl).searchParams.get("state")!;
+
+    const finish = (query: string, token?: string | null) =>
+      call<{ connectionId: string; grantState: string }>(oauthCallback, {
+        path: `${BASE}/connections/oauth/callback`,
+        query,
+        token
+      });
+
+    const counts = async () =>
+      (
+        (await admin()`
+          SELECT (SELECT count(*)::int FROM awcms_channel_oauth_states) AS states,
+                 (SELECT count(*)::int FROM awcms_channel_secrets) AS secrets,
+                 (SELECT count(*)::int FROM awcms_channel_provider_connections) AS connections
+        `) as { states: number; secrets: number; connections: number }[]
+      )[0]!;
+
+    test("start answers Instagram's authorisation window with this deployment's exact callback, the two publishing scopes, our state and no PKCE", async () => {
+      if (!handlerReady) return;
+
+      const response = await start();
+
+      expect(response.status).toBe(200);
+      expect(Object.keys(response.body.data!).sort()).toEqual([
+        "authorizationUrl",
+        "expiresAt"
+      ]);
+
+      const url = new URL(response.body.data!.authorizationUrl);
+
+      expect(`${url.origin}${url.pathname}`).toBe(
+        "https://www.instagram.com/oauth/authorize"
+      );
+      expect(Object.fromEntries(url.searchParams)).toEqual({
+        client_id: APP_ID,
+        redirect_uri: CALLBACK,
+        response_type: "code",
+        scope: SCOPES.join(","),
+        state: expect.stringMatching(
+          new RegExp(`^${env.tenantId}\\.[A-Za-z0-9_-]{43}$`)
+        )
+      });
+      expect(url.searchParams.has("code_challenge")).toBe(false);
+
+      // Only a hash of the state is stored, and no PKCE verifier exists.
+      const rows = (await admin()`
+        SELECT state_hash, pkce_secret_id, requested_scopes,
+               round(extract(epoch FROM expires_at - created_at))::int AS ttl_seconds
+        FROM awcms_channel_oauth_states
+      `) as {
+        state_hash: string;
+        pkce_secret_id: string | null;
+        requested_scopes: string[];
+        ttl_seconds: number;
+      }[];
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0]!.pkce_secret_id).toBeNull();
+      expect(rows[0]!.requested_scopes).toEqual(SCOPES);
+      expect(rows[0]!.ttl_seconds).toBe(600);
+      expect((await counts()).secrets).toBe(0);
+
+      const raw = stateOf(response.body.data!.authorizationUrl).split(".")[1]!;
+
+      expect(await everythingPersisted()).not.toContain(raw);
+
+      const audit = (await admin()`
+        SELECT severity, attributes FROM awcms_audit_events
+        WHERE action = 'channel_accounts.oauth.start'
+      `) as { severity: string; attributes: Record<string, unknown> }[];
+
+      expect(audit).toHaveLength(1);
+      expect(audit[0]!.attributes).toEqual({
+        provider: "instagram",
+        scopeCount: 2
+      });
+    });
+
+    test("a scope outside the publishing pair, or a missing one, is refused and writes nothing", async () => {
+      if (!handlerReady) return;
+
+      for (const scopes of [
+        ["instagram_business_basic"],
+        ["instagram_business_content_publish"],
+        [],
+        [...SCOPES, "instagram_business_manage_messages"],
+        [...SCOPES, "instagram_business_manage_comments"],
+        ["pages_show_list", ...SCOPES]
+      ]) {
+        const response = await start({ provider: "instagram", scopes });
+
+        expect(response.status, scopes.join(",")).toBe(422);
+        expect(response.body.error?.code).toBe("SCOPES_NOT_PERMITTED");
+      }
+
+      expect(await counts()).toEqual({ states: 0, secrets: 0, connections: 0 });
+    });
+
+    test("without the connector, or without a declared APP_URL, start stays PROVIDER_ADAPTER_UNAVAILABLE", async () => {
+      if (!handlerReady) return;
+
+      clearChannelOAuthAdaptersForTests();
+
+      const noAdapter = await start();
+
+      expect(noAdapter.status).toBe(422);
+      expect(noAdapter.body.error?.code).toBe("PROVIDER_ADAPTER_UNAVAILABLE");
+
+      registerChannelOAuthAdapter(createInstagramOAuthAdapter(APP_ID));
+      delete process.env.APP_URL;
+
+      const noOrigin = await start();
+
+      expect(noOrigin.status).toBe(422);
+      expect(noOrigin.body.error?.code).toBe("PROVIDER_ADAPTER_UNAVAILABLE");
+      expect(await counts()).toEqual({ states: 0, secrets: 0, connections: 0 });
+    });
+
+    test("start is default-deny: no session is 401, no role or a read-only role is 403, and nothing is written", async () => {
+      if (!handlerReady) return;
+
+      const noRole = await seedUser(env.tenantId, "ig-norole", []);
+      const reader = await seedUser(env.tenantId, "ig-reader", [
+        "channel_accounts.accounts.read"
+      ]);
+
+      expect((await start(undefined, null)).status).toBe(401);
+      expect((await start(undefined, noRole.token)).status).toBe(403);
+      expect((await start(undefined, reader.token)).status).toBe(403);
+      expect(await counts()).toEqual({ states: 0, secrets: 0, connections: 0 });
+    });
+
+    test("the callback hands off a pending connection holding the code only as ciphertext, and echoes neither the code nor the state", async () => {
+      if (!handlerReady) return;
+
+      const state = stateOf((await start()).body.data!.authorizationUrl);
+      const response = await finish(
+        `state=${encodeURIComponent(state)}&code=${IG_CODE}`
+      );
+
+      expect(response.status).toBe(200);
+      expect(response.body.data).toMatchObject({
+        grantState: "pending",
+        awaitingExchange: true
+      });
+      expect(JSON.stringify(response.body)).not.toContain(IG_CODE);
+      expect(JSON.stringify(response.body)).not.toContain(state.split(".")[1]!);
+
+      const rows = (await admin()`
+        SELECT provider, auth_mode, grant_state, pending_code_secret_id,
+               access_secret_id
+        FROM awcms_channel_provider_connections
+      `) as {
+        provider: string;
+        grant_state: string;
+        pending_code_secret_id: string | null;
+        access_secret_id: string | null;
+      }[];
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        provider: "instagram",
+        grant_state: "pending",
+        access_secret_id: null
+      });
+      expect(rows[0]!.pending_code_secret_id).not.toBeNull();
+
+      // The code is in no row in plaintext: the secret store holds ciphertext.
+      const persisted = await everythingPersisted();
+
+      expect(persisted).not.toContain(IG_CODE);
+      expect(persisted).not.toContain(state.split(".")[1]!);
+    });
+
+    test("a replayed state is STATE_INVALID and leaves a warning trace without the state or the code", async () => {
+      if (!handlerReady) return;
+
+      const state = stateOf((await start()).body.data!.authorizationUrl);
+      const query = `state=${encodeURIComponent(state)}&code=${IG_CODE}`;
+
+      expect((await finish(query)).status).toBe(200);
+
+      const replay = await finish(query);
+
+      expect(replay.status).toBe(400);
+      expect(replay.body.error?.code).toBe("STATE_INVALID");
+      expect((await counts()).connections).toBe(1);
+
+      const audit = (await admin()`
+        SELECT severity, attributes, message FROM awcms_audit_events
+        WHERE action = 'channel_accounts.oauth.callback_refused'
+      `) as { severity: string; attributes: unknown }[];
+
+      expect(audit).toHaveLength(1);
+      expect(audit[0]!.severity).toBe("warning");
+      expect(JSON.stringify(audit)).not.toContain(IG_CODE);
+      expect(JSON.stringify(audit)).not.toContain(state.split(".")[1]!);
+    });
+
+    test("another person of the same tenant cannot complete my authorisation, and I still can", async () => {
+      if (!handlerReady) return;
+
+      const other = await seedUser(env.tenantId, "ig-other", [
+        "channel_accounts.accounts.create"
+      ]);
+      const state = stateOf((await start()).body.data!.authorizationUrl);
+      const query = `state=${encodeURIComponent(state)}&code=${IG_CODE}`;
+      const hijack = await finish(query, other.token);
+
+      expect(hijack.status).toBe(400);
+      expect(hijack.body.error?.code).toBe("STATE_INVALID");
+      expect((await counts()).connections).toBe(0);
+
+      expect((await finish(query)).status).toBe(200);
+    });
+
+    test("a state that names another tenant, a forged token and an expired state are all the same STATE_INVALID", async () => {
+      if (!handlerReady) return;
+
+      const state = stateOf((await start()).body.data!.authorizationUrl);
+      const [, token] = state.split(".");
+      const foreign = `${crypto.randomUUID()}.${token}`;
+      const forged = `${env.tenantId}.${"A".repeat(43)}`;
+
+      for (const candidate of [foreign, forged]) {
+        const response = await finish(
+          `state=${encodeURIComponent(candidate)}&code=${IG_CODE}`
+        );
+
+        expect(response.status).toBe(400);
+        expect(response.body.error?.code).toBe("STATE_INVALID");
+      }
+
+      // Expired: ten minutes and a second later by the database clock.
+      await admin()`
+        UPDATE awcms_channel_oauth_states
+        SET expires_at = now() - interval '1 second'
+      `;
+
+      const expired = await finish(
+        `state=${encodeURIComponent(state)}&code=${IG_CODE}`
+      );
+
+      expect(expired.status).toBe(400);
+      expect(expired.body.error?.code).toBe("STATE_INVALID");
+      expect((await counts()).connections).toBe(0);
+    });
+
+    test("a denial by the person is AUTHORIZATION_DENIED, consumes the state, creates nothing and does not echo Instagram's text", async () => {
+      if (!handlerReady) return;
+
+      const state = stateOf((await start()).body.data!.authorizationUrl);
+      const denied = await finish(
+        `state=${encodeURIComponent(state)}&error=access_denied&error_reason=user_denied&error_description=${encodeURIComponent("The user denied your request")}`
+      );
+
+      expect(denied.status).toBe(403);
+      expect(denied.body.error?.code).toBe("AUTHORIZATION_DENIED");
+      expect(JSON.stringify(denied.body)).not.toContain("user denied");
+      expect(await counts()).toEqual({ states: 1, secrets: 0, connections: 0 });
+
+      // The state is spent: a late code under it is refused.
+      const late = await finish(
+        `state=${encodeURIComponent(state)}&code=${IG_CODE}`
+      );
+
+      expect(late.status).toBe(400);
+      expect(late.body.error?.code).toBe("STATE_INVALID");
     });
   });
   describe("business scope and connection authority (ADR-0148 review M1, M2, M3)", () => {

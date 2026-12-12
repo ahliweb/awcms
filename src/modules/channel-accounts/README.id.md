@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:f7617405790bb076792b5838b7071eb3a327a705a8e345b57901ed638fac0a30 -->
+<!-- i18n-source-hash: sha256:8e1efd741f25d002166b3cc3fa35a91f64af75156644e26e99e992bee2831d45 -->
 
 # `channel_accounts`
 
@@ -20,7 +20,7 @@ Status: `active` dan **mati secara bawaan** (`CHANNEL_ACCOUNTS_ENABLED`; layar l
 
 **Kesehatan dan kapabilitas di daftar (#1154).** Tiap baris menampilkan kesehatan terakhir yang dilaporkan konektor (beserta waktunya, dan kedaluwarsa token bila diketahui) serta berapa banyak kapabilitas yang dapat ditawarkan penyedianya yang boleh dipakai akun itu saat ini ("2 dari 4 dapat dipakai"). Keduanya dibaca untuk semua akun termuat dalam jumlah pernyataan yang tetap, bukan satu per baris (`application/account-summary.ts`: kesehatan, baris kapabilitas, dan status grant koneksi yang berbeda), dan vonisnya dibangun oleh fungsi murni yang sama dengan yang dipakai halaman detail dan `GET .../capabilities` (`buildCapabilityViews`), sehingga daftar tidak dapat berkata "dapat dipakai" di mana detail berkata "ditolak". Akun yang belum dilaporkan konektor mana pun berkata "Belum dilaporkan", tidak pernah "Sehat". Tidak ada endpoint atau path OpenAPI yang berubah: model baca ini milik layar sendiri.
 
-**Belum ada di layar (sisa #1154):** wizard hubungkan OAuth. Belum ada konektor penyedia, sehingga `POST connections/oauth/start` menjawab `PROVIDER_ADAPTER_UNAVAILABLE` dan tombol Hubungkan menyesatkan; ia menunggu konektor (role token dan job refresh #1473 sudah mendarat). Pemegang `credentials.manage` yang belum mendaftarkan MFA, atau yang ditolak kebijakan, melihat bagian "Ganti kredensial" beserta alasan formulirnya ditahan (`credentialFormWithheld`), bukan halaman kosong.
+**Belum ada di layar (sisa #1154):** wizard hubungkan OAuth. Konektor Instagram (Issue #1147) dapat memulai alur di deployment non-produksi dengan saklarnya menyala, tetapi layar tetap tanpa tombol Hubungkan: wizard (pemilihan akun setelah grant, bukti kemampuan yang dibutuhkannya) adalah irisan tersendiri, dan setiap penyedia lain masih dijawab `PROVIDER_ADAPTER_UNAVAILABLE` oleh `POST connections/oauth/start` (role token dan job refresh #1473 sudah mendarat). Pemegang `credentials.manage` yang belum mendaftarkan MFA, atau yang ditolak kebijakan, melihat bagian "Ganti kredensial" beserta alasan formulirnya ditahan (`credentialFormWithheld`), bukan halaman kosong.
 
 ## Invarian (ADR-0148 bagian 2) dan di mana masing-masing ditegakkan
 
@@ -68,7 +68,7 @@ Tiga lapis, semuanya default-deny: izin tingkat tenant; gerbang **assignment** (
 
 ## OAuth
 
-`POST oauth/start` membuat `state` sekali pakai (256 bit acak, hanya disimpan sebagai SHA-256, terikat ke tenant **dan** orang, 10 menit) dan, bila adapter menawarkan PKCE, tantangan S256 dengan verifier yang disimpan sebagai ciphertext. Redirect URI adalah callback tetap deployment dan **tidak pernah menjadi input**. Dibutuhkan `ChannelOAuthAdapter` terdaftar (`application/oauth-adapter-registry.ts`, satu fungsi murni yang menyusun URL otorisasi); issue ini tidak mendaftarkan satu pun, sehingga jawabannya `422 PROVIDER_ADAPTER_UNAVAILABLE`.
+`POST oauth/start` membuat `state` sekali pakai (256 bit acak, hanya disimpan sebagai SHA-256, terikat ke tenant **dan** orang, 10 menit) dan, bila adapter menawarkan PKCE, tantangan S256 dengan verifier yang disimpan sebagai ciphertext. Redirect URI adalah callback tetap deployment dan **tidak pernah menjadi input**. Dibutuhkan `ChannelOAuthAdapter` terdaftar (`application/oauth-adapter-registry.ts`, satu fungsi murni yang menyusun URL otorisasi); modul ini tidak mendaftarkan satu pun: composition root konektor yang melakukannya (entri web `src/middleware.ts` memasang adapter Instagram, Issue #1147, hanya selama saklarnya menyala dan deployment secara eksplisit non-produksi, ADR-0174 Q10), dan penyedia tanpa adapter dijawab `422 PROVIDER_ADAPTER_UNAVAILABLE`. Adapter juga boleh mendeklarasikan `permittedScopes` dan `requiredScopes`: permintaan start di luar kebijakan itu dijawab `422 SCOPES_NOT_PERMITTED` sebelum apa pun ditulis, karena scope yang disebut klien adalah permintaan, bukan pemberian (Instagram: tepat `instagram_business_basic` dan `instagram_business_content_publish`). `state`, redirect URI, hand-off, dan job pertukaran tidak berubah dan netral-penyedia; kode ditukar oleh job token, tidak pernah di callback. Satu penyedia mendaftarkan satu adapter per proses (pendaftaran kedua melempar).
 
 `GET oauth/callback` diotorisasi seperti panggilan lain (membawa sesi). Ia memverifikasi `state` (ada, belum kedaluwarsa, belum dipakai, tenant ini, orang ini, redirect URI ini; **setiap** kegagalan adalah `400 STATE_INVALID`), mengonsumsinya dengan compare-and-swap, dan meninggalkan **hand-off tahan lama**: koneksi `pending` yang menyimpan kode otorisasi sebagai ciphertext. Kode tidak ditukar di sini karena itu I/O penyedia yang tidak boleh berjalan di dalam transaksi permintaan (ADR-0148 I10). Job konektor menyelesaikan grant dengan `activateConnectionGrant` (atau `failConnectionGrant`).
 

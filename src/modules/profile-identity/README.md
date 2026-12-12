@@ -43,6 +43,16 @@ Tests: `tests/identifier-protection.test.ts` (pure) and `tests/integration/ident
 
 The admin screen `admin/profiles.astro` now has a create-profile form gated on the permission `profile_identity.profile_management.create` that POSTs to `POST /api/v1/profiles` (cookie auth, CSP-safe external script).
 
+## Name rules (Issues #1922, #1940)
+
+Profile names are written through the shared normaliser (`_shared/display-name-normalizer.ts`), in `domain/party-validation.ts`:
+
+- `displayName` uses the display-name rule: control, bidirectional and other invisible characters removed, a letter or digit required, any `@` refused.
+- `legalName` (create and update) uses `normalizeNameAllowingAt`: the same removal, at least one visible character, at most 200 characters, and only a value **shaped like an email address** is refused (an organisation name such as `Kopi @ Corner` is accepted). A blank string still means "no legal name" (null).
+- Every refusal is `400 VALIDATION_ERROR` with one fixed message; the submitted value is never echoed. Rows written before the rule are not migrated.
+
+Tests: `tests/display-name-writers.test.ts`, `tests/name-writers-1940.test.ts`.
+
 ## Profiles for accounts created by other modules
 
 `awcms_identities.profile_id` `NOT NULL` references `awcms_profiles`, so

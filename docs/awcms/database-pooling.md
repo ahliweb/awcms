@@ -183,8 +183,13 @@ The flow:
    `fn(tx)`).
 4. `finally`: release the work-class slot.
 5. Success → `circuitBreaker.recordSuccess()`; the transaction/`fn` throwing
-   an exception → `circuitBreaker.recordFailure()` and then the exception is
-   rethrown (not `fail()` which returns a Response — an ABAC/validation error
+   an **infrastructure** exception → `circuitBreaker.recordFailure()` and then
+   the exception is rethrown (Issue #1967: only a `Bun.SQL.PostgresError` with
+   SQLSTATE class `08`, `53`, `57P01`-`57P03` or `58`, or a Bun-raised
+   connection error such as `ERR_POSTGRES_CONNECTION_CLOSED`, counts; query
+   timeout `57014`, `40*` deadlock/serialization, `55P03` lock timeout and any
+   non-Postgres exception thrown by the handler are rethrown without a verdict
+   and logged as `database.non_infrastructure_error_excluded`) (not `fail()` which returns a Response — an ABAC/validation error
    response from an `fn` that does not throw still counts as a "success" at
    the breaker level, because the breaker measures database
    transaction/connection failures, not business logic).
