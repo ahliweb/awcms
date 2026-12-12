@@ -110,9 +110,11 @@ export async function fetchSuppressedRecipientHashes(
 ): Promise<Set<string>> {
   if (candidates.length === 0) return new Set();
 
-  // A Bun.SQL array binding arrives as comma-joined text (22P02), so the list
-  // travels as one text parameter, the same shape the rest of this file uses.
-  const listParam = candidates.join(",");
+  // One text parameter, not an array binding: `emailRecipientHashListParam`
+  // owns that shape and the invariant it rests on (a hash is `keyId:hex` or 64
+  // hex, so it can never carry a comma). Reused rather than re-joined here, so
+  // the invariant keeps one home.
+  const listParam = emailRecipientHashListParam({ all: candidates });
   const rows = (await tx`
     SELECT recipient_hash, reason, source
     FROM awcms_email_suppression_list
