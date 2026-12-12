@@ -138,6 +138,15 @@ orchestration and the adapter are unit-tested with fakes
 Playwright spec `tests/e2e/media-upload-compression.e2e.ts`, which needs a
 server with `NEWS_MEDIA_R2_ENABLED=true` and skips otherwise.
 
+## Lifetime of an upload URL
+
+The presigned upload URL is signed for one object key and one content type, and it stays valid until its TTL runs out. It is not single-use: the holder can send the object again during that window, including after the finalize step has verified the object. Finalize checks the bytes once, at the time it runs.
+
+- `NEWS_MEDIA_R2_PRESIGNED_UPLOAD_TTL_SECONDS` (default 300) sets the window, under the ceiling `NEWS_MEDIA_R2_MAX_PRESIGNED_UPLOAD_TTL_SECONDS` (default and maximum 3600).
+- Keep the TTL low. 300 seconds fits one interactive upload; raise it only for a client that really needs more, and keep it well under the ceiling.
+- The window is bounded by the TTL and by the permission to open an upload session; object keys are prefixed with the tenant, so it does not cross tenants.
+- A later job will re-check recently verified objects against the checksum recorded at verification. That job is not part of this section.
+
 ## Layout
 
 ```
