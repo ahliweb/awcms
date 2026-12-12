@@ -142,6 +142,8 @@ describe("fetchModuleJobs", () => {
         "bun run social-publishing:token-refresh",
         "bun run sync:objects:dispatch",
         "bun run sync:objects:purge",
+        // Issue #1695: retention of the two PII sync tables.
+        "bun run sync:retention:purge",
         "bun run telegram:chat:rekey",
         "bun run telegram:dispatch",
         "bun run telegram:queue:purge",

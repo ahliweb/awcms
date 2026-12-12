@@ -1096,7 +1096,18 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // kind) is overwritten in place each window, so the table is bounded by its
   // primary key and never needs a purge. DELETE is revoked so an actor cannot
   // erase the window that is coalescing their reads.
-  awcms_sensitive_read_windows: ["SELECT", "INSERT", "UPDATE"]
+  awcms_sensitive_read_windows: ["SELECT", "INSERT", "UPDATE"],
+  // #1695 / `sql/991` and `sql/997`. NOT retired -- the push endpoint inserts
+  // both and the resolve endpoint updates a conflict. DELETE is revoked on both
+  // (the only legitimate DELETE is the 90-day retention purge, which belongs to
+  // `awcms_worker` (`WORKER_ROLE_GRANTS`) behind the RESTRICTIVE floors of
+  // `sql/990`), and UPDATE is revoked on the inbox (no UPDATE writer exists; the
+  // floor rests on `received_at`). This matrix pins ONLY what is revoked: the
+  // runtime role keeps UPDATE on `awcms_sync_conflicts`, so its status and
+  // `resolved_at` are bound by the guard trigger of `sql/998`
+  // (`SYNC_CONFLICTS_RESOLVE_TRIGGERS`), not by a privilege.
+  awcms_sync_inbox: ["SELECT", "INSERT"],
+  awcms_sync_conflicts: ["SELECT", "INSERT", "UPDATE"]
 };
 
 type RlsRow = {
@@ -1991,6 +2002,13 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // table-wide SELECT sql/022 gave and re-granted six columns, none of them a
   // credential. See WORKER_COLUMN_GRANTS and WORKER_CREDENTIAL_COLUMN_EXCEPTIONS.
   awcms_sync_nodes: ["SELECT"],
+  // sync_storage -- sync:retention:purge (sql/990, Issue #1695): DELETE only; SELECT
+  // is COLUMN-ONLY (see WORKER_COLUMN_GRANTS): never `payload_json` or
+  // `resolution_note`. No INSERT and no UPDATE, so the clocks the floors rest on
+  // (`received_at`, `resolved_at`, `status`) are not the worker's to move. Each
+  // DELETE is bounded by a RESTRICTIVE floor (SYNC_RETENTION_FLOOR_POLICIES).
+  awcms_sync_inbox: ["DELETE"],
+  awcms_sync_conflicts: ["DELETE"],
   // Issue #180 — identity-access:business-scope:expiry (sql/027): SELECT the
   // expiry backlog + refresh gauges, UPDATE elapsed assignments to expired,
   // INSERT the append-only lifecycle event rows. No DELETE (status transition
@@ -2991,6 +3009,15 @@ export const WORKER_COLUMN_GRANTS: Record<
       "updated_at",
       "pin_attempts"
     ]
+  },
+  // sql/990 (Issue #1695): exactly what the purge's predicate, its ORDER BY and
+  // the RESTRICTIVE floors read; never `payload_json`, `resolution_note`,
+  // `batch_id`, `resolved_by` or any other column. No UPDATE, no INSERT.
+  awcms_sync_inbox: {
+    SELECT: ["id", "tenant_id", "received_at"]
+  },
+  awcms_sync_conflicts: {
+    SELECT: ["id", "tenant_id", "status", "resolved_at"]
   }
 };
 
@@ -3693,6 +3720,50 @@ export const VISITOR_SESSIONS_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] 
       expression: "(last_seen_at < (now() - '395 days'::interval))"
     }
   ];
+
+/**
+ * sql/990 (Issue #1695): the worker's DELETE of a sync inbox row (90 days after
+ * `received_at`, whatever the status) and of a sync conflict (ONLY a resolved
+ * one, 90 days after `resolved_at`), pinned to their EXACT canonical
+ * expressions. The conflicts pin is the one that keeps an OPEN conflict out of
+ * the worker's reach: a substring pin would let a dropped `status` condition
+ * through.
+ */
+export const SYNC_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] = [
+  {
+    table: "awcms_sync_inbox",
+    policy: "awcms_sync_inbox_worker_retention_floor",
+    role: WORKER_ROLE,
+    command: "d",
+    expression: "(received_at < (now() - '90 days'::interval))"
+  },
+  {
+    table: "awcms_sync_conflicts",
+    policy: "awcms_sync_conflicts_worker_retention_floor",
+    role: WORKER_ROLE,
+    command: "d",
+    expression:
+      "((status = 'resolved'::text) AND (resolved_at < (now() - '90 days'::interval)))"
+  }
+];
+
+/**
+ * sql/998 (Issue #1695, audit M-1 of PR #1951): the BEFORE UPDATE guard that
+ * keeps the runtime role (`awcms_app`, which must keep UPDATE for the resolve
+ * endpoint) from back-dating the clock the 90-day retention of a resolved
+ * conflict rests on: a resolved row is final, and a row becomes resolved only
+ * at the transaction clock. `events: "update"` is EXACT. The body is pinned
+ * exactly so dropping either refusal, or widening the role test, is a finding.
+ */
+export const SYNC_CONFLICTS_RESOLVE_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_sync_conflicts",
+    trigger: "awcms_sync_conflicts_resolve_guard",
+    fn: "awcms_sync_conflicts_resolve_guard",
+    events: "update",
+    body: "BEGIN IF NOT pg_has_role(current_user, 'awcms_app', 'USAGE') OR EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) THEN RETURN NEW; END IF; IF OLD.status = 'resolved' THEN RAISE EXCEPTION 'a resolved sync conflict is final' USING ERRCODE = '23514'; END IF; IF NEW.status = 'resolved' AND NEW.resolved_at IS DISTINCT FROM now() THEN RAISE EXCEPTION 'a sync conflict is resolved at the database clock, now' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  }
+];
 
 /**
  * The four "Kredensial sementara" tables the worker may purge 30 days after
@@ -4436,6 +4507,11 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
       "awcms_abac_policies_version_bump",
       "awcms_abac_policies_version_bump_truncate"
     ]
+  },
+  {
+    // sql/998 (Issue #1695). Pinned above by SYNC_CONFLICTS_RESOLVE_TRIGGERS.
+    table: "awcms_sync_conflicts",
+    triggers: ["awcms_sync_conflicts_resolve_guard"]
   }
 ];
 
@@ -10760,7 +10836,27 @@ export async function checkWorkerSetupRoleGrants(
         if (finding) findings.push(finding);
       }
 
+      // sql/990 (Issue #1695): the worker's DELETE floors on the two sync
+      // tables, pinned to their exact canonical expressions. The behaviour is
+      // proved by tests/integration/sync-retention.integration.test.ts, as the
+      // worker, with a mutation of each predicate.
+      for (const pin of SYNC_RETENTION_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
       for (const pin of COMMENTS_REPORTS_RETENTION_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      // sql/998 (audit M-1 of PR #1951): the guard that binds the runtime
+      // role's UPDATE of a conflict's status and clock. Behaviour is proved by
+      // tests/integration/sync-retention.integration.test.ts (both attacks as
+      // `awcms_app`, refused) with a mutation of each refusal.
+      for (const pin of SYNC_CONFLICTS_RESOLVE_TRIGGERS) {
         const finding = await pinTriggerFunction(sql, pin);
 
         if (finding) findings.push(finding);

@@ -2972,6 +2972,12 @@
       "rationale": "Scheduled retention purge (social-publishing:retention:purge, ADR-0157, Issue #1145) — same tolerant-of-delay profile as whatsapp:queue:purge; purgeSocialPublishing passes workClass: \"maintenance\" explicitly."
     },
     {
+      "path": "scripts/sync-retention-purge.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled retention purge (sync:retention:purge, Issue #1695) — same tolerant-of-delay profile as sync:objects:purge; purgeSyncInbox, purgeSyncConflicts and previewSyncRetention pass workClass: \"maintenance\" explicitly."
+    },
+    {
       "path": "scripts/telegram-dispatch.ts",
       "workClass": "background_sync",
       "source": "registry",
