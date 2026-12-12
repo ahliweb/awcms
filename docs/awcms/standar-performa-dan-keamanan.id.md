@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](standar-performa-dan-keamanan.md)
 
-<!-- i18n-source-hash: sha256:30572374a2dfcfb4f53d65aee6efd4555786f0c44487f8c19cf784007f3c32e4 -->
+<!-- i18n-source-hash: sha256:9330aebb180df615a4e849ded11255e589f86942223e5f166d505bba0a6105bc -->
 
 # awcms — Standar Performa dan Keamanan
 
@@ -138,6 +138,7 @@ _Kolom:_ # — Kategori — Keadaan — Bukti (diverifikasi, bukan diasumsikan)
   - Kategori: Vulnerable Components
   - Keadaan: **Terpenuhi**
   - Bukti (diverifikasi, bukan diasumsikan): `bun run deps:audit:check` DI RANTAI `check` sejak 8 Agustus 2026 — memblokir advisory `high`/`critical`, daftar pengecualian **kosong** — dipatok oleh `tests/dependency-audit-check.test.ts` sehingga entri baru tak bisa menyelinap (entri terakhir, `http-cache-semantics` GHSA-ch52-4w7c-c8xp, diterima 3 Oktober 2026 selagi belum ada rilis tambalan, dihapus saat `astro@7.4.0` membawa `http-cache-semantics@4.3.0` yang sudah ditambal) — gagal-tertutup saat registry tak terjangkau. Sebelumnya baris ini berbunyi "`bun audit` bersih per 4 Agustus 2026" sementara **tidak ada satu perintah pun yang menjalankannya**, dan pada 8 Agustus `bun audit` keluar dengan **3 high** (`nanoid` GHSA-2v37-7h3g-55p8, `js-yaml` GHSA-5p4m-2wfm-xmqj ×2) — ditutup lewat `overrides` `nanoid ^3.3.17`, `js-yaml ^4.3.1`, `read-yaml-file ^2.1.0`. `overrides` postcss `^8.5.23` (GHSA-fxqj-rqcc-2cmp); Dependabot; `bun install --frozen-lockfile` di CI dan image; CodeQL sebagai required check
+  - Versi minimum yang sudah ditambal (#1998): `bun audit` tidak dapat melihat advisory yang hanya ada di tingkat repositori, sehingga `deps:audit:check` juga gagal bila `bun.lock` me-resolve SALINAN MANA PUN (termasuk yang bersarang) dari paket yang terdaftar di `scripts/dependency-minimum-patched.ts` di bawah versi minimum yang sudah ditambal. Entri pertama adalah `@astrojs/internal-helpers` (`0.13.3`), ditutup dengan rentang `overrides` `>=0.13.3`. Daftar dipelihara manual.
 - **A07**
   - Kategori: Identification & Auth Failures
   - Keadaan: **Terpenuhi**
