@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:7cd325383df7e6f44a82b047e05ffd794537ec9153e499868398302fc3ee93b8 -->
+<!-- i18n-source-hash: sha256:d13cc8aa2189dc2edac45977c555d522253e8620fc9da33ad840f6c8c99daabf -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-192 target menjalankan berkas di `scripts/`; 78 di antaranya
+193 target menjalankan berkas di `scripts/`; 78 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -107,6 +107,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `db:jsonb-binding:check`                            | `jsonb-binding-check.ts`                            | ✅   |
 | `db:migrate`                                        | `db-migrate.ts`                                     | —    |
 | `db:pool:health`                                    | `db-pool-health.ts`                                 | —    |
+| `db:rls-policy-wrapper:check`                       | `db-rls-policy-wrapper-check.ts`                    | —    |
 | `db:tenant-context:check`                           | `tenant-context-usage-check.ts`                     | ✅   |
 | `db:transaction-swallow:check`                      | `transaction-swallow-check.ts`                      | ✅   |
 | `db:work-class:check`                               | `work-class-registry-check.ts`                      | ✅   |
