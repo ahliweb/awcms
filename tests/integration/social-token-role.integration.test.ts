@@ -236,6 +236,27 @@ async function policyStatement(file: string, name: string): Promise<string> {
   return text.slice(from, to + "\n  );".length);
 }
 
+/**
+ * The `CREATE OR REPLACE FUNCTION` block of the subject binder, read from
+ * `sql/999` so a drift test can put the real body back verbatim rather than a
+ * retyped copy (Issue #2063 item 1, mirroring `policyStatement` above).
+ */
+async function binderStatement(): Promise<string> {
+  const text = await Bun.file(
+    "sql/999_awcms_channel_connection_subject_binding.sql"
+  ).text();
+  const from = text.indexOf(
+    "CREATE OR REPLACE FUNCTION awcms_channel_connection_bind_subject("
+  );
+  const end = text.indexOf("$function$;", from);
+
+  if (from < 0 || end < 0) {
+    throw new Error("no CREATE FUNCTION block in sql/999");
+  }
+
+  return text.slice(from, end + "$function$;".length);
+}
+
 /** Run `mutate`, read readiness and the probe, restore, read readiness again. */
 async function readinessAround(
   mutate: string,
@@ -1402,5 +1423,140 @@ AS $function$ BEGIN RETURN NEW; END; $function$;`;
 
       expect(await subjectOf(handoff.connectionId)).toBeNull();
     });
+  });
+});
+
+/**
+ * The readiness gate's own negative paths (Issue #2063 item 1).
+ *
+ * The pins of Issue #2010 say what the one definer the token role may execute
+ * must look like, and the sweep says nothing else may be reachable. Both were
+ * asserted only in the direction that passes: the gate is GREEN on the real
+ * schema. A gate that cannot go red proves nothing, so each clause is broken in
+ * turn against the real database and put back in `readinessAround`'s `finally`.
+ */
+describe("ADR-0174 S1: the subject-binding gate can go RED (Issue #2063)", () => {
+  const SIGNATURE = "awcms_channel_connection_bind_subject(uuid, uuid, text)";
+
+  test("a SECOND definer the token role may execute is a finding", async () => {
+    // The whole point of the admission: ONE reviewed definer, not "definers
+    // are fine now". A plain `SELECT` is enough -- what is wrong is that the
+    // role can reach it at all.
+    const outcome = await readinessAround(
+      `CREATE FUNCTION awcms_probe_second_definer() RETURNS text
+         LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp
+         AS 'SELECT ''x''::text';
+       GRANT EXECUTE ON FUNCTION awcms_probe_second_definer() TO awcms_social_token;`,
+      `DROP FUNCTION IF EXISTS awcms_probe_second_definer();`
+    );
+
+    expect(outcome.broken.status).toBe("fail");
+    expect(outcome.broken.evidence).toContain("awcms_probe_second_definer");
+    expect(outcome.restored).toBe("pass");
+  });
+
+  test("a WIDENED executor list on the reviewed definer is a finding", async () => {
+    // The pin names who may execute it. Handing the application role the same
+    // EXECUTE would let a request path write the column the unclaimed sweep
+    // rests on, which is the whole reason the write is behind a definer.
+    const outcome = await readinessAround(
+      `GRANT EXECUTE ON FUNCTION ${SIGNATURE} TO awcms_app;`,
+      `REVOKE EXECUTE ON FUNCTION ${SIGNATURE} FROM awcms_app;`
+    );
+
+    expect(outcome.broken.status).toBe("fail");
+    expect(outcome.broken.evidence).toContain(
+      "awcms_channel_connection_bind_subject"
+    );
+    expect(outcome.restored).toBe("pass");
+  });
+
+  test("a DRIFTED owner on the reviewed definer is a finding", async () => {
+    // The body runs with the owner's privileges, so the owner IS the boundary.
+    // Another definer owner is used as the wrong owner: it exists, it is
+    // NOLOGIN, and it holds grants of its own -- exactly the shape of mistake
+    // that would go unnoticed without this pin.
+    const outcome = await readinessAround(
+      `ALTER FUNCTION ${SIGNATURE} OWNER TO awcms_channel_claim_locator;`,
+      `ALTER FUNCTION ${SIGNATURE} OWNER TO awcms_channel_subject_binder;`
+    );
+
+    expect(outcome.broken.status).toBe("fail");
+    expect(outcome.broken.evidence).toContain(
+      "awcms_channel_connection_bind_subject"
+    );
+    expect(outcome.restored).toBe("pass");
+  });
+
+  test("a DRIFTED body on the reviewed definer is a finding", async () => {
+    // The body is replaced by one that binds nothing and answers BOUND to
+    // everything -- the drift the pin exists to catch. It is put back from
+    // `sql/999` itself, so the restore cannot be a retyped approximation.
+    const original = await binderStatement();
+
+    expect(original).toContain("v_provider");
+
+    const outcome = await readinessAround(
+      `CREATE OR REPLACE FUNCTION awcms_channel_connection_bind_subject(
+         p_tenant_id uuid, p_connection_id uuid, p_external_subject_id text
+       ) RETURNS text LANGUAGE sql VOLATILE SECURITY DEFINER
+         SET search_path = public, pg_temp
+         AS 'SELECT ''BOUND''::text';`,
+      original
+    );
+
+    expect(outcome.broken.status).toBe("fail");
+    expect(outcome.broken.evidence).toContain(
+      "awcms_channel_connection_bind_subject"
+    );
+    expect(outcome.restored).toBe("pass");
+  });
+});
+
+/**
+ * The unclaimed sweep against a BOUND connection (Issue #2063 item 2).
+ *
+ * PR #2060 argued that binding a subject changes nothing for the sweep,
+ * because the sweep rests on "no account rows point at this connection" and
+ * not on the subject. That argument is correct in the code and was asserted
+ * nowhere: every sweep case used a connection with a NULL subject or a
+ * provider the binder does not touch. So the one case the argument is ABOUT
+ * had no test.
+ */
+describe("ADR-0174 S1: a bound Instagram connection still sweeps (Issue #2063)", () => {
+  test("a bound subject does not shield an unclaimed connection from the sweep", async () => {
+    const old = new Date(NOW.getTime() - 48 * 60 * 60 * 1000);
+
+    // Bound exactly as a real activation leaves it, and claimed by nobody.
+    const bound = await seedLive(TENANT_A, {
+      provider: "instagram",
+      externalSubjectId: "17841400000000009",
+      createdAt: old
+    });
+
+    const swept = await asApp(TENANT_A, (tx) =>
+      sweepUnclaimedConnections(tx, store, TENANT_A, NOW, 5)
+    );
+
+    expect(swept).toBeGreaterThan(0);
+
+    const states = (await getAdminSql()`
+      SELECT id, grant_state, external_subject_id
+      FROM awcms_channel_provider_connections
+      WHERE id = ${bound.connectionId}
+    `) as {
+      id: string;
+      grant_state: string;
+      external_subject_id: string | null;
+    }[];
+
+    expect(states[0]!.grant_state).toBe("revoked");
+    expect(await secretExists(bound.accessId)).toBe(false);
+
+    // The subject is NOT cleared by the sweep: the definer writes NULL -> value
+    // only, and nothing else writes that column, so the revoked row keeps the
+    // subject it was bound to. Asserted so a future sweep that "tidies" it has
+    // to argue with a test.
+    expect(states[0]!.external_subject_id).toBe("17841400000000009");
   });
 });
