@@ -1311,29 +1311,40 @@ AS $function$ BEGIN RETURN NEW; END; $function$;`;
 
     test("a tenant argument that is not the transaction's is a cross-tenant write, refused", async () => {
       const mine = await seedHandoff(TENANT_A, "instagram");
-      const theirs = await seedHandoff(TENANT_B, "instagram");
 
-      // The definer's own 42501, raised before any row is read: a definer that
-      // trusted its argument would write across the tenant boundary, because
-      // the owner is not the role the policies bound.
+      // The definer's own 42501, raised before any row is read. Proven on the
+      // transaction's OWN connection so that only the ARGUMENT differs: a
+      // definer that trusted it would write across the tenant boundary,
+      // because the owner is not the role the policies bound. (`seedHandoff`
+      // cannot seed another tenant: `initiated_by` is half of a composite
+      // foreign key with `tenant_id` (sql/318, GHSA-r7cx-c4jh-cvvw) and the
+      // actor of this file belongs to TENANT_A alone.)
       expect(
         await sqlState(() =>
           asRole(TENANT_A, (tx) =>
-            bind(tx, TENANT_B, theirs.connectionId, "17841400000000004")
+            bind(tx, TENANT_B, mine.connectionId, "17841400000000004")
           )
         )
       ).toBe("42501");
 
-      expect(await subjectOf(theirs.connectionId)).toBeNull();
+      expect(await subjectOf(mine.connectionId)).toBeNull();
+    });
 
-      // Naming the transaction's own tenant but another tenant's connection id
-      // finds nothing, because the lookup is keyed on both.
+    test("another tenant's pending connection is invisible, so it is NOT_BINDABLE", async () => {
+      // Named with the transaction's own tenant, so the argument check passes
+      // and the LOOKUP is what has to refuse: it is keyed on both tenant and
+      // id, and the owner is NOBYPASSRLS, so the row is not there to be found.
+      const theirs = await seedLive(TENANT_B, {
+        provider: "instagram",
+        grantState: "pending"
+      });
+
       const outcome = await asRole(TENANT_A, (tx) =>
         bind(tx, TENANT_A, theirs.connectionId, "17841400000000004")
       );
 
       expect(outcome[0]!.outcome).toBe("NOT_BINDABLE");
-      expect(await subjectOf(mine.connectionId)).toBeNull();
+      expect(await subjectOf(theirs.connectionId)).toBeNull();
     });
 
     test("a subject id the column would refuse is refused by the function first", async () => {
