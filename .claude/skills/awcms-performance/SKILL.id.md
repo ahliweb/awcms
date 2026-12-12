@@ -5,7 +5,7 @@ description: Audit dan tingkatkan performa aplikasi & database AWCMS. Gunakan sa
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:50ff01537220531747ea197b350beb0a6b8a629fabcc18a1a5527849fd43f233 -->
+<!-- i18n-source-hash: sha256:1549f2be76c2ab478a00e3a1b44fd93a8a89be1b927087479fd71d02f76aa283 -->
 
 > **PERINGATAN — sebagian perintah di halaman ini BELUM ADA, dan §Performance
 > suite di bawah MEMBANTAH peringatan ini.**

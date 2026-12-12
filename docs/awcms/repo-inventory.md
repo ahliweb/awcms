@@ -779,7 +779,7 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 867        |
+| `(root)`      | 868        |
 | `e2e`         | 35         |
 | `integration` | 327        |
 | `unit`        | 2          |

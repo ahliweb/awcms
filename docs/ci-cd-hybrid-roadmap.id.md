@@ -1,14 +1,14 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ci-cd-hybrid-roadmap.md)
 
-<!-- i18n-source-hash: sha256:620476039779806ae81e585e887afd98c4e468d9123fc46c1d1ca95f551f2050 -->
+<!-- i18n-source-hash: sha256:5fe49bb231b62636ce45d42a4a4f6a70e4a53706224ec1d16026e19f2c8513ed -->
 
 # CI portabel dan keamanan rantai pasok AWCMS
 
 ## Metadata
 
-- Version: `v1.2.0`
+- Version: `v1.3.0`
 - Last updated: `2026-12-12`
-- Changeset: `Ditulis ulang dalam bahasa Inggris sesuai ADR-0097 (cermin Indonesia ditambahkan); klaim direkonsiliasi terhadap ADR-0083, ADR-0173, ADR-0176, ci.yml, keamanan.yml, dan release.yml.`
+- Changeset: `Mencatat uji kegagalan dan bukti basi bun run ci:local (exit code 3, verdict STALE) dan celah tersisa: bukti belum disimpan per SHA.`
 - Type: `reference`
 
 Status: usulan implementasi; tidak ada isi dokumen ini yang mengubah workflow, host, atau rahasia. Issue pelacak: https://github.com/ahliweb/awcms/issues/2056.
@@ -28,6 +28,11 @@ Status: usulan implementasi; tidak ada isi dokumen ini yang mengubah workflow, h
 - Catat per run: dependensi dan alat yang dipin, status keluar, profil sumber daya, SHA commit persis, digest pipeline, laporan uji, dan digest artefak bila ada artefak. `NOT_RUN` tidak pernah `verified`.
 - Check wajib harus `SUCCESS`; persetujuan manusia mengikuti ruleset repositori; kunci rilis dan langkah rollback ada sebelum rilis.
 - Perubahan dokumentasi ini tidak mengubah workflow, host, atau rahasia. Indeks dan changelog diperbarui bersamanya.
+
+## Uji kegagalan dan bukti basi (status 2026-12-12)
+
+- Diimplementasikan di `scripts/ci-local.ts`, diuji di `tests/ci-local.test.ts`: job yang gagal membuat seluruh run gagal (exit 1) apa pun yang lulus, `--allow-skip` tidak pernah menyembunyikannya, dan run yang SHA `HEAD`-nya berubah antara awal dan akhir (atau tidak dapat dibaca di salah satu ujung) berstatus `STALE` (exit 3) dan tidak pernah `PASS`. Pemeriksaan gagal tertutup.
+- Celah tersisa: `ci:local` mencetak ringkasan tetapi tidak menyimpan catatan bukti per SHA; catatan basi yang tersimpan di disk atau dilampirkan di tempat lain belum terdeteksi. Itu perlu keputusan tentang lokasi bukti dan dilacak di issue #2056.
 
 ## Referensi
 
@@ -50,6 +55,10 @@ Bila sebuah turunan memakai Ansible, operator memakai role dan inventory yang su
 Referensi: [Ansible check mode](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_checkmode.html), [SSDF](https://csrc.nist.gov/pubs/sp/800/218/final), [SLSA](https://slsa.dev/).
 
 ## Changelog
+
+### 2026-12-12 - v1.3.0
+
+- Uji kegagalan dan bukti basi `ci:local` dicatat (exit code 3, `STALE`), celah tersisa disebut.
 
 ### 2026-12-12 - v1.2.0
 
