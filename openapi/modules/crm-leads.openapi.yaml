@@ -540,6 +540,191 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/CrmCreateLeadRequest"
+  /api/v1/crm-leads/intake-rules:
+    get:
+      operationId: listCrmIntakeRules
+      tags:
+        - CRM Leads
+      summary: The tenant's website-form intake rules
+      description:
+        "Issue #1674 (O8). One rule per website source (at most 200, so no cursor): the
+        pipeline its submissions become leads in, the submission kinds (`lead`, `contact`),
+        the legal basis the controller states and whether the rule is ON. Configuration
+        like the pipeline catalogue: it holds no lead, so it is not narrowed by business scope.
+        Requires `crm_leads.leads.read`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The rules.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    type: object
+                    required:
+                      - items
+                    properties:
+                      items:
+                        type: array
+                        items:
+                          $ref: "#/components/schemas/CrmIntakeRule"
+                  meta:
+                    type: object
+              example:
+                success: true
+                data:
+                  items:
+                    - id: 3f6c2a0e-8d1b-4a57-9c3e-5b7d2e9a1f40
+                      sourceKind: website_form
+                      sourceRef: 7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5a6b
+                      pipelineId: 9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                      kinds:
+                        - lead
+                      legalBasis: legitimate_interest
+                      enabled: false
+                      version: 1
+                      createdAt: "2026-12-09T03:00:00.000Z"
+                      updatedAt: "2026-12-09T03:00:00.000Z"
+                meta: {}
+    put:
+      operationId: upsertCrmIntakeRule
+      tags:
+        - CRM Leads
+      summary: Create or change the intake rule of one website source
+      description:
+        "Issue #1674 (O8). A rule says that submissions of ONE website source (`sourceRef`:
+        the `website_engagement` source id) become leads in `pipelineId`, for the `kinds`
+        named (`lead`, `contact`; never `interaction`), under the `legalBasis` the controller
+        states. A new rule is OFF unless the body says `enabled: true`, and an enabled rule must
+        state a legal basis other than `not_stated` (`400`; the database CHECKs it as well). With
+        no enabled rule a submission creates no lead; the lead itself is made by the event consumer
+        through one database function that reads this rule (the pipeline and the legal basis come from
+        it, never from the event). Changing an existing rule needs its `expectedVersion` (`409
+        VERSION_CONFLICT`); a new one must not carry one. A rule is switched off, never deleted.
+        High-risk: requires `crm_leads.pipelines.configure`, `Idempotency-Key`, audited at warning;
+        a signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential) and a
+        caller confined by business scope is `403 ACCESS_DENIED` (configuration is tenant-wide).
+        An unknown pipeline is `422 PIPELINE_NOT_FOUND`, an archived one `409 PIPELINE_ARCHIVED`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The changed rule.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmIntakeRule"
+                  meta:
+                    type: object
+              example:
+                success: true
+                data:
+                  id: 3f6c2a0e-8d1b-4a57-9c3e-5b7d2e9a1f40
+                  sourceKind: website_form
+                  sourceRef: 7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5a6b
+                  pipelineId: 9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                  kinds:
+                    - lead
+                  legalBasis: legitimate_interest
+                  enabled: true
+                  version: 2
+                  createdAt: "2026-12-09T03:00:00.000Z"
+                  updatedAt: "2026-12-09T04:00:00.000Z"
+                meta: {}
+        "201":
+          description: The new rule.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmIntakeRule"
+                  meta:
+                    type: object
+              example:
+                success: true
+                data:
+                  id: 3f6c2a0e-8d1b-4a57-9c3e-5b7d2e9a1f40
+                  sourceKind: website_form
+                  sourceRef: 7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5a6b
+                  pipelineId: 9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+                  kinds:
+                    - lead
+                  legalBasis: legitimate_interest
+                  enabled: false
+                  version: 1
+                  createdAt: "2026-12-09T03:00:00.000Z"
+                  updatedAt: "2026-12-09T03:00:00.000Z"
+                meta: {}
+        "409":
+          description: "`VERSION_CONFLICT`, `PIPELINE_ARCHIVED`, `IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "422":
+          description: "`PIPELINE_NOT_FOUND`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CrmUpsertIntakeRuleRequest"
   /api/v1/crm-leads/intake:
     post:
       operationId: intakeCrmLeadByMachineCredential
@@ -704,6 +889,17 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          description:
+            The caller's lookup budget is spent (`RATE_LIMITED`, 60 per minute per
+            authenticated principal).
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "503":
           description:
             "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)
@@ -3919,6 +4115,104 @@ components:
         occurredAt:
           type: string
           format: date-time
+    CrmIntakeRule:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - sourceKind
+        - sourceRef
+        - pipelineId
+        - kinds
+        - legalBasis
+        - enabled
+        - version
+        - createdAt
+        - updatedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        sourceKind:
+          type: string
+          enum:
+            - website_form
+        sourceRef:
+          type: string
+          format: uuid
+          description: The `website_engagement` source id (an opaque reference, not a foreign key).
+        pipelineId:
+          type: string
+          format: uuid
+        kinds:
+          type: array
+          items:
+            type: string
+            enum:
+              - lead
+              - contact
+        legalBasis:
+          type: string
+          enum:
+            - consent
+            - contract_steps
+            - legitimate_interest
+            - not_stated
+        enabled:
+          type: boolean
+        version:
+          type: integer
+          minimum: 1
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+    CrmUpsertIntakeRuleRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - sourceKind
+        - sourceRef
+        - pipelineId
+        - kinds
+        - legalBasis
+      properties:
+        sourceKind:
+          type: string
+          enum:
+            - website_form
+        sourceRef:
+          type: string
+          format: uuid
+        pipelineId:
+          type: string
+          format: uuid
+        kinds:
+          type: array
+          minItems: 1
+          maxItems: 2
+          items:
+            type: string
+            enum:
+              - lead
+              - contact
+        legalBasis:
+          type: string
+          enum:
+            - consent
+            - contract_steps
+            - legitimate_interest
+            - not_stated
+        enabled:
+          type: boolean
+          default: false
+          description: A rule is OFF unless this is `true`; an enabled rule must state a legal basis other than `not_stated`.
+        expectedVersion:
+          type: integer
+          minimum: 1
+          description: Required to change an existing rule, refused for a new one.
     CrmMachineSourceInput:
       type: object
       additionalProperties: false

@@ -48,7 +48,11 @@
  * The failure mode is also the mild one: `429` with `Retry-After`, not a
  * lockout. Nothing here writes to the database or locks an account.
  */
-import { checkSharedRateLimit, type RateLimitResult } from "./rate-limit";
+import {
+  checkSharedRateLimit,
+  rateLimitKeyForIp,
+  type RateLimitResult
+} from "./rate-limit";
 
 export const DEFAULT_SOURCE_RATE_LIMIT_MAX = 60;
 export const DEFAULT_SOURCE_RATE_LIMIT_WINDOW_SEC = 60;
@@ -104,8 +108,11 @@ export type AuthRateLimitInput = {
 export async function checkAuthRateLimit(
   input: AuthRateLimitInput
 ): Promise<RateLimitResult> {
+  // One bucket per IPv4 address or per IPv6 /64: the full IPv6 address is not a
+  // source identity, because one subscriber holds a whole /64 of them.
+  const sourceKey = rateLimitKeyForIp(input.clientIp);
   const source = await checkSharedRateLimit(
-    `${SOURCE_BUCKET_PREFIX}:${input.clientIp}`,
+    `${SOURCE_BUCKET_PREFIX}:${sourceKey}`,
     {
       maxAttempts: parseCeiling(
         process.env.AUTH_SOURCE_RATE_LIMIT_MAX,
@@ -124,7 +131,7 @@ export async function checkAuthRateLimit(
   }
 
   return checkSharedRateLimit(
-    `${input.clientIp}:${input.tenantId}:${input.scope}`,
+    `${sourceKey}:${input.tenantId}:${input.scope}`,
     input.config
   );
 }

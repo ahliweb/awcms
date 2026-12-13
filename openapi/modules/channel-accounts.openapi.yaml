@@ -178,7 +178,10 @@ paths:
         connection admits only an account of exactly that scope (a tenant-wide
         account never), else the same `422 CONNECTION_NOT_FOUND`. A connection of
         another provider answers the same `CONNECTION_NOT_FOUND` as an unknown
-        one, and a connection id sent for an auth mode that takes none is
+        one; so does a connection whose token belongs to a different external
+        id than the one being registered (Issue #2010), so probing another
+        holder's id tells the caller nothing. A connection id sent for an auth
+        mode that takes none is
         refused by shape BEFORE the connection is looked up, so no answer
         depends on whether the id exists. `Idempotency-Key` required. Requires
         `channel_accounts.accounts.create`.
@@ -228,8 +231,10 @@ paths:
             its kind; the same answer for a held and a free id),
             `CONNECTION_REQUIRED`, `CONNECTION_NOT_FOUND`
             (also, for an `oauth2` account, for a connection of another
-            provider, one outside the caller's authority or whose scope does
-            not contain the account's scope), `CONNECTION_MISMATCH` (only for a
+            provider, one outside the caller's authority, one whose scope does
+            not contain the account's scope, or one whose token belongs to a
+            different external id than the one being registered — Issue #2010,
+            so no answer reveals whether that id is held), `CONNECTION_MISMATCH` (only for a
             connection id on an account that does not use one, answered before
             the connection is looked up),
             `CONNECTION_NOT_ACTIVE` (the connection's
@@ -1978,6 +1983,14 @@ paths:
         installed: this module does not guess a provider's authorisation endpoint.
         The same code when the deployment has no declared `APP_URL` (the callback
         origin comes from it alone, never a built-in default; Issue #1215 L7).
+        Instagram (API with Instagram Login, Issue #1147) is installed only while
+        its connector switch is on and the deployment is explicitly
+        non-production (ADR-0174 Q10); until Meta app review it is
+        `PROVIDER_ADAPTER_UNAVAILABLE` on every production deployment.
+        `422 SCOPES_NOT_PERMITTED` when the scopes fall outside what the
+        connector may request or omit one it requires (Instagram: exactly
+        `instagram_business_basic` and `instagram_business_content_publish`);
+        nothing is written. Instagram offers no PKCE, so no verifier is created.
         `429 TOO_MANY_PENDING` caps unconsumed states per person. Not
         idempotency-keyed: each call deliberately mints a fresh state. Requires
         `channel_accounts.accounts.create`.
@@ -2033,7 +2046,8 @@ paths:
         "422":
           description: >-
             `PROVIDER_UNKNOWN`, `PROVIDER_NOT_REGISTRABLE`, `AUTH_MODE_INVALID`,
-            `PROVIDER_ADAPTER_UNAVAILABLE` or `SCOPE_UNRESOLVED`. A
+            `PROVIDER_ADAPTER_UNAVAILABLE`, `SCOPES_NOT_PERMITTED` or
+            `SCOPE_UNRESOLVED`. A
             `businessScope` the caller does not hold (or an omitted one, for a
             scope-confined caller) is `403 ACCESS_DENIED`.
           content:

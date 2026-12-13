@@ -365,11 +365,16 @@ export async function createAccount(
     // `FOR SHARE`: a revocation (which locks the row `FOR UPDATE`) cannot
     // commit between this check and the insert below.
     const connection = (await tx`
-      SELECT provider, auth_mode, grant_state
+      SELECT provider, auth_mode, grant_state, external_subject_id
       FROM awcms_channel_provider_connections
       WHERE tenant_id = ${tenantId} AND id = ${input.connectionId}
       FOR SHARE
-    `) as { provider: string; auth_mode: string; grant_state: string }[];
+    `) as {
+      provider: string;
+      auth_mode: string;
+      grant_state: string;
+      external_subject_id: string | null;
+    }[];
 
     if (connection.length === 0) {
       return { outcome: "refused", code: "CONNECTION_NOT_FOUND" };
@@ -387,6 +392,30 @@ export async function createAccount(
     // resurrect a connection somebody revoked (ADR-0148 review M4).
     if (connection[0]!.grant_state !== "active") {
       return { outcome: "refused", code: "CONNECTION_NOT_ACTIVE" };
+    }
+
+    // Issue #2010 (audit M1 of PR #1952): an account is registered ONLY
+    // against the connection whose token actually belongs to it. Instagram
+    // claims by registration (`claimBasisFor: "registration"`, unverified and
+    // global across tenants), so without this an operator holding one active
+    // connection of their own could register another business's external id;
+    // that business would then meet ACCOUNT_ALREADY_REGISTERED for its own
+    // account, a squat that is not easily undone once used.
+    //
+    // The refusal reuses the generic CONNECTION_MISMATCH: it says the pair does
+    // not belong together and never whose the connection really is.
+    //
+    // A connection naming NO subject is not a gate. The column is NULL for a
+    // provider whose grant names no separate subject and for every row written
+    // before sql/999, and those paths keep their behaviour. The comparison is
+    // exact because `normalizeExternalId` is the identity for all six
+    // providers sql/999 admits (it lowercases Telegram handles only); admitting
+    // a normalising provider there means revisiting this line.
+    if (
+      connection[0]!.external_subject_id !== null &&
+      connection[0]!.external_subject_id !== externalId
+    ) {
+      return { outcome: "refused", code: "CONNECTION_MISMATCH" };
     }
   }
 

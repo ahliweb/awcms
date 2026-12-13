@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](push-notifications-test-matrix.md)
 
-<!-- i18n-source-hash: sha256:9d5f201096fbc554809b318ba3e8ddd29830db9fc0954543958a0fb7f6500600 -->
+<!-- i18n-source-hash: sha256:48b58da498d6f4d9593779495b02025e080e1bbff451796eee044ada5ae33ccd -->
 
 # Notifikasi Push — Matriks Uji Operator dan Runbook
 
@@ -37,7 +37,7 @@ percobaan menulis satu baris `awcms_push_delivery_attempts`.
 | ---------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | TTL Web Push     | 4 jam (`DEFAULT_TTL_SECONDS` di `web-push-provider.ts`). Setelahnya layanan push membuang pesan yang belum terkirim.                                     |
 | Kadensi worker   | `push:dispatch` tiap menit di `deploy/cron/awcms.crontab`, tiap 2 menit di `ops/awcms-jobs.crontab` (satu tenant sekali jalan, dijaga `flock`).          |
-| Lease klaim      | 2 menit (`PUSH_DISPATCH_LEASE_MINUTES`); baris `sending` yang lewat lease-nya diklaim ulang.                                                             |
+| Lease klaim      | 2 menit (`PUSH_DISPATCH_LEASE_MINUTES`); baris `sending` yang lewat lease-nya diklaim ulang (dihitung sebagai percobaan; gagal pada batas retry).        |
 | Retry            | `PUSH_SEND_MAX_RETRIES` (bawaan 3); backoff `2^n` menit dibatasi 15; dapat diulang = 429, 5xx, galat/timeout transport.                                  |
 | Timeout provider | `PUSH_SEND_TIMEOUT_MS`, bawaan 10.000 ms.                                                                                                                |
 | Langganan mati   | 404/410 -> langganan `disabled`, pesan antre dibatalkan; tanpa retry.                                                                                    |

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:92094256a2921bbfea4c6de03f7bd0e79af655494b0cee4147bcde69896cb920 -->
+<!-- i18n-source-hash: sha256:c1f4386bc0d821d54eaf934b4187b9eba2e0f1703aab1799341f582a9fad9214 -->
 
 # `procurement`
 
@@ -46,6 +46,8 @@ persetujuan, laporan, dan rekonsiliasi. Menyunting draf di tempat
 (`documents.update`) tidak ada di layar: batalkan lalu masukkan ulang.
 
 **Ambang persetujuan:** berbasis biaya; hanya mencakup `receive` dan `supplier_return` (keduanya wajib `unitCost` per baris). `requisition` dan `transfer` tidak dibatasi biaya (gerbang berbasis mode/kuantitas adalah tindak lanjut tercatat).
+
+**Batas presisi yang diterima pada fakta workflow (#1994).** Keputusan bahwa dokumen butuh persetujuan bersifat eksak: basis data menjumlahkan `line_total` dalam `numeric(30,6)` dan kode membandingkannya dengan ambang sebagai `numeric` di SQL (`procurement-document-directory.ts`, `${total}::numeric >= ${threshold}::numeric`). Hanya **fakta** `totalCost` yang diberikan ke workflow persetujuan berupa `Number(total)`, float64, karena mesin kondisi workflow hanya mengevaluasi `gt`, `gte`, `lt`, dan `lte` bila fakta dan literal graf sama-sama number (fakta string membuat setiap perbandingan berurutan bernilai `false`). Float64 membawa sekitar 15 sampai 16 digit signifikan, sehingga total di sekitar 10^15 kehilangan mikro-satuannya (`Number("1000000000000000.000001") === 1e15`), sedangkan total di sekitar 9x10^9 masih menyimpan keenam desimal. Ini **risiko yang diterima tanpa perubahan perilaku**: hanya dapat memengaruhi perutean antar tingkat di dalam workflow persetujuan untuk total di atas sekitar 10^9 yang juga berpecahan; tidak pernah menentukan apakah persetujuan diperlukan. Pengecualian terhadap "uang tidak lewat float" karena itu hanya fakta ini. Memperbaikinya berarti resolver kondisi desimal terdaftar dan `totalCost` string (definisi workflow, `facts_schema`, uji, Changeset); lakukan bila ada tenant yang merutekan pada nominal sebesar itu. `tests/procurement-validation.test.ts` memaku bentuknya (gerbang `numeric` SQL, satu-satunya pemakaian `Number(total)`) sehingga perubahan menjadi titik tinjauan yang disengaja.
 
 ## Pengenal saat disimpan (ADR-0182, Issue #1704, rilis N dari 4)
 

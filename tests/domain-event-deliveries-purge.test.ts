@@ -128,10 +128,13 @@ describe("the descriptor, the ledger, and the scope statement", () => {
 
   test("the deliveries table is described, and it is delegated", () => {
     // `awcms_idempotency_keys` is the module's second descriptor (Issue #1034,
-    // generic engine); this file is about the delegated one.
+    // generic engine) and `awcms_domain_events` the third (Issue #1694,
+    // `tests/domain-event-events-purge.test.ts`); this file is about the
+    // delegated deliveries one.
     expect(descriptors.map((d) => d.tableName)).toEqual([
       "awcms_domain_event_deliveries",
-      "awcms_idempotency_keys"
+      "awcms_idempotency_keys",
+      "awcms_domain_events"
     ]);
     expect(descriptors[0]!.executionMode).toBe("delegated");
     expect(descriptors[0]!.cursorColumn).toBe("updated_at");
@@ -146,14 +149,15 @@ describe("the descriptor, the ledger, and the scope statement", () => {
     );
   });
 
-  test("`awcms_domain_events` stays on it, deliberately", () => {
-    // The parent holds the payloads and is the larger half of the disk problem.
-    // Deleting deliveries does not shrink it, and how long an event PAYLOAD is
-    // worth keeping is a different question from how long a delivery RECEIPT
-    // is. Asserted so the scope statement cannot quietly become an omission.
-    expect(TABLES_PREDATING_THE_RULE).toContain("awcms_domain_events");
+  test("`awcms_domain_events` left the ledger with its own descriptor (#1694)", () => {
+    // It was out of scope here on purpose: deleting deliveries does not shrink
+    // the parent, and how long a PAYLOAD is worth keeping is a different
+    // question from how long a delivery RECEIPT is. The owner answered it on
+    // 10 December 2026; the descriptor and purge live in
+    // `event-retention-purge.ts`.
+    expect(TABLES_PREDATING_THE_RULE).not.toContain("awcms_domain_events");
     expect(descriptors.some((d) => d.tableName === "awcms_domain_events")).toBe(
-      false
+      true
     );
   });
 

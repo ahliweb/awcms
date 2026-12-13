@@ -4,7 +4,8 @@ import { fail, ok } from "../../../../modules/_shared/api-response";
 import { getSetupDatabaseClient } from "../../../../lib/database/client";
 import {
   checkSharedRateLimit,
-  resolveClientIp
+  resolveClientIp,
+  rateLimitKeyForIp
 } from "../../../../lib/security/rate-limit";
 import { parsePositiveIntSetting } from "../../../../lib/security/env-thresholds";
 import {
@@ -52,17 +53,20 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   // bootstrap) — mirrors login.ts. Keyed by source so a caller can't drive
   // unbounded siteverify round-trips or bootstrap attempts.
   const clientIp = resolveClientIp(request, clientAddress);
-  const rateLimit = await checkSharedRateLimit(`setup:${clientIp}`, {
-    maxAttempts:
-      Number.isFinite(SETUP_RATE_LIMIT_MAX) && SETUP_RATE_LIMIT_MAX > 0
-        ? SETUP_RATE_LIMIT_MAX
-        : 10,
-    windowMs:
-      (Number.isFinite(SETUP_RATE_LIMIT_WINDOW_SEC) &&
-      SETUP_RATE_LIMIT_WINDOW_SEC > 0
-        ? SETUP_RATE_LIMIT_WINDOW_SEC
-        : 60) * 1000
-  });
+  const rateLimit = await checkSharedRateLimit(
+    `setup:${rateLimitKeyForIp(clientIp)}`,
+    {
+      maxAttempts:
+        Number.isFinite(SETUP_RATE_LIMIT_MAX) && SETUP_RATE_LIMIT_MAX > 0
+          ? SETUP_RATE_LIMIT_MAX
+          : 10,
+      windowMs:
+        (Number.isFinite(SETUP_RATE_LIMIT_WINDOW_SEC) &&
+        SETUP_RATE_LIMIT_WINDOW_SEC > 0
+          ? SETUP_RATE_LIMIT_WINDOW_SEC
+          : 60) * 1000
+    }
+  );
 
   if (!rateLimit.allowed) {
     return fail(

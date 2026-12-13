@@ -1,0 +1,5 @@
+---
+"awcms": patch
+---
+
+perf(domain_event_runtime): the outbox dispatcher's per-pass cost no longer grows with the pending backlog or the number of idle tenants (Closes #1971, Closes #1968). `selectHeadOfLineDeliveries` selects the due head of each order key with a `NOT EXISTS` over the existing dispatch index instead of collapsing every pending row with `DISTINCT ON`, and orders by the due time through a new partial index `awcms_domain_event_deliveries_pending_due_idx` (`sql/983`), so it stops after `limit` rows. Which deliveries are returned is unchanged: per `order_key` only the oldest pending delivery, held back while it backs off. A pass now reads, in one transaction per tenant, whether each consumer is paused and has a due delivery, and an idle tenant no longer runs a pause check and a selection per consumer (15 transactions for the 7 ring-free consumers become 1). A consumer that gains a delivery from a handler earlier in the same pass is still served in that pass. No API, configuration or contract change.

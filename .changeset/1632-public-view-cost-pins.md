@@ -1,0 +1,5 @@
+---
+"awcms": patch
+---
+
+test(public): a public blog page view is pinned to ONE gated transaction, and the bare-URL redirect is pinned as kept (Issue #1632, follow-up to #1706). No runtime behaviour changes. New `tests/integration/public-view-single-transaction.integration.test.ts` drives the five real view routes (index, post, category, tag, page) against the least-privilege runtime role under FORCE RLS: exactly one `begin` per view, the response headers are exactly `content-type` (the cache policy stays the middleware's), the canonical and the hreflang set are the locale-prefixed URLs, the same slug under two tenant codes returns each tenant's own row, an unknown and a suspended tenant are one generic 404, and no pooled connection keeps a tenant bound. New `tests/public-view-bare-url-redirect.test.ts` pins the kept ADR-0098 behaviour of a bare URL: a `307`, `private, no-store`, to the prefixed spelling, with the tenant lookup skipped when a valid locale cookie is present. `docs/awcms/database-capacity-runbook.md` (en/id) records what #1632 changed, what it left by owner decision, and the indicative before/after.

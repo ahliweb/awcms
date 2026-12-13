@@ -12,6 +12,10 @@ import {
   decodeDirectionalCursor,
   parseSearchTerm
 } from "../../../../modules/_shared/keyset-search";
+import {
+  parseSearchTimeRange,
+  searchTimeRangeMessage
+} from "../../../../modules/_shared/search-window";
 import { listAuditEventsPage } from "../../../../modules/logging/application/audit-log";
 
 const SEVERITIES = ["info", "warning", "critical"] as const;
@@ -67,6 +71,22 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
       );
     }
 
+    // Issue #1966 — a text search reads every row of its time range, so it must
+    // state where the range starts (`from`); `to` is optional. Without `q` both
+    // are plain optional filters.
+    const range = parseSearchTimeRange(
+      url.searchParams.get("from"),
+      url.searchParams.get("to"),
+      search.term !== null
+    );
+    if (!range.ok) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        searchTimeRangeMessage(range.reason)
+      );
+    }
+
     const severityParam = url.searchParams.get("severity");
     const severity = SEVERITIES.find((value) => value === severityParam);
     if (severityParam !== null && severity === undefined) {
@@ -88,6 +108,8 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
       resourceType: url.searchParams.get("resourceType") ?? undefined,
       severity,
       q: search.term,
+      createdFrom: range.range.from,
+      createdTo: range.range.to,
       cursor,
       limit
     });

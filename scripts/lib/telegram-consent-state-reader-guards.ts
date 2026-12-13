@@ -19,7 +19,10 @@
  *     probes): no row is not opted out; opted in is not; opted out is; ANY purpose
  *     opted out is; the LATEST row of a purpose decides (an opt-in after an
  *     opt-out lifts it, an opt-out after an opt-in holds it); another account, a
- *     malformed reference and a mismatching session tenant answer false.
+ *     malformed reference and a mismatching session tenant answer false (the
+ *     last one against a second tenant that really holds an opted-out contact,
+ *     and again with RLS disabled inside the rolled-back transaction, so the
+ *     body's own GUC guard is proven independently of row level security).
  *
  * Returns the findings (empty when clean).
  */
@@ -285,9 +288,43 @@ export async function probeConsentStateBehaviour(
         false
       );
       expect("a malformed contact reference", await state("not-a-uuid"), false);
+
+      // A SECOND tenant that really HAS an opted-out contact (audit of #1904,
+      // LOW-1): asking for it while the session is tenant one must answer false.
+      // Row level security would hide those rows on its own, which would let the
+      // guard in the function body be deleted with this probe still green, so the
+      // second question is asked again with RLS switched off on the two tables
+      // (DDL, rolled back with the transaction): then ONLY the guard of the body
+      // stands between the argument and tenant two's ledger.
+      const tenantTwo = id();
+      const accountTwo = id();
+      const contactTwo = id();
+
+      await tx`INSERT INTO awcms_tenants (id, tenant_code, tenant_name) VALUES (${tenantTwo}, ${`probe-${tenantTwo.slice(0, 8)}`}, 'consent state probe two')`;
+      await tx`
+        INSERT INTO awcms_telegram_engagement_contacts
+          (id, tenant_id, account_id, contact_hash, chat_ciphertext, masked_label)
+        VALUES (${contactTwo}, ${tenantTwo}, ${accountTwo},
+                ${`k1:${"f".repeat(64)}`}, 'v2:k1:AAAA:BBBB:CCCC', 'tg-5678')
+      `;
+      await tx`
+        INSERT INTO awcms_telegram_engagement_consents
+          (tenant_id, contact_id, purpose, action, method, notice_version, occurred_at)
+        VALUES (${tenantTwo}, ${contactTwo}, 'support', 'opt_out', 'stop_command', null, now())
+      `;
+
       expect(
-        "a tenant argument that differs from the session context",
-        await state(optedOut, account, id()),
+        "a tenant argument that differs from the session context (RLS on)",
+        await state(contactTwo, accountTwo, tenantTwo),
+        false
+      );
+
+      await tx`ALTER TABLE awcms_telegram_engagement_consents DISABLE ROW LEVEL SECURITY`;
+      await tx`ALTER TABLE awcms_telegram_engagement_contacts DISABLE ROW LEVEL SECURITY`;
+
+      expect(
+        "an opted-out contact of ANOTHER tenant asked under this session's context, with RLS off (the body's own guard)",
+        await state(contactTwo, accountTwo, tenantTwo),
         false
       );
 

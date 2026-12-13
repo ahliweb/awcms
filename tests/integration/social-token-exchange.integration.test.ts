@@ -922,7 +922,8 @@ suite("ADR-0174 S2: the token-exchange job as awcms_social_token", () => {
         refreshToken: "R-user-0000000000000000",
         expiresAt: null,
         refreshExpiresAt: null,
-        grantedScopes: ["pages_manage_posts"]
+        grantedScopes: ["pages_manage_posts"],
+        externalSubjectId: "subject-this-provider-does-not-bind"
       }));
       const subjectShaped = scripted("youtube", () => ({
         outcome: "subjects",
