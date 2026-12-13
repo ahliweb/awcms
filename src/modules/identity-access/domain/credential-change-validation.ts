@@ -11,9 +11,10 @@
  * password handling.
  */
 import {
-  MIN_PASSWORD_LENGTH,
-  type ValidationError
-} from "./password-reset-validation";
+  checkPasswordBounds,
+  passwordFieldError
+} from "../../../lib/auth/password-policy";
+import type { ValidationError } from "./password-reset-validation";
 
 export type CredentialChangeInput = {
   currentPassword: string;
@@ -39,17 +40,13 @@ export function validateCredentialChangeInput(
     });
   }
 
-  // The floor is the same one the reset path enforces, imported rather than
-  // restated: two constants that must agree are two constants that eventually
-  // will not.
-  if (
-    typeof record.newPassword !== "string" ||
-    record.newPassword.length < MIN_PASSWORD_LENGTH
-  ) {
-    errors.push({
-      field: "newPassword",
-      message: `newPassword must be at least ${MIN_PASSWORD_LENGTH} characters.`
-    });
+  // Issue #1961: only the context-free part of the shared password policy runs
+  // here. The minimum length depends on whether the account has MFA, which is
+  // read inside the transaction, so `changeOwnPassword` applies the rest through
+  // `validateNewPassword` before anything is hashed.
+  const violation = checkPasswordBounds(record.newPassword);
+  if (violation !== null) {
+    errors.push(passwordFieldError("newPassword", violation));
   }
 
   // Refused as a VALIDATION error rather than answered as a no-op success.
