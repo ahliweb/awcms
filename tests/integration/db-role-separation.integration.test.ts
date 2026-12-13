@@ -604,15 +604,20 @@ suite(
         const holder = new Bun.SQL(appRoleUrlForDatabase(database), { max: 1 });
 
         try {
-          await holder.unsafe("BEGIN");
-          await holder`SELECT 1`;
+          // `reserve()`, as the dispatch-role test does: on a pool, a query
+          // after the server killed the backend can quietly open a NEW
+          // connection and succeed, so the kill would read as "not ended".
+          const reserved = await holder.reserve();
+
+          await reserved.unsafe("BEGIN");
+          await reserved`SELECT 1`;
           // ... and now the session just sits inside the transaction.
           await Bun.sleep(2_500);
 
           let ended = false;
 
           try {
-            await holder`SELECT 1`;
+            await reserved`SELECT 1`;
           } catch {
             ended = true;
           }
@@ -623,43 +628,38 @@ suite(
           await scoped("RESET idle_in_transaction_session_timeout");
         }
 
-        // The override is gone, so readiness sees the reviewed role-wide values
-        // again. Asserted here rather than trusted: a leaked override would
-        // silently weaken every later test in this database.
-        const after = await checkPrimaryRoleTransactionTimeouts();
+        // The override is gone: read it back from THIS database, which is the
+        // one it was set on. Readiness cannot answer for it (it connects to the
+        // handler database), and a leaked override would silently weaken every
+        // later test here.
+        const left = (await getAdminSql()`
+          SELECT count(*)::int AS n
+          FROM pg_db_role_setting s
+          WHERE s.setrole = to_regrole(${APP_ROLE_NAME})
+            AND s.setdatabase = (SELECT oid FROM pg_database
+                                 WHERE datname = current_database())
+        `) as { n: number }[];
 
-        expect(after.status, after.evidence).toBe("pass");
+        expect(left[0]!.n).toBe(0);
       });
 
-      test("readiness fails on a per-database override and passes once it is gone", async () => {
-        const database = (
-          (await getAdminSql()`SELECT current_database() AS name`) as {
-            name: string;
-          }[]
-        )[0]!.name;
+      /**
+       * Readiness runs through `getDatabaseClient()` -- the DATABASE_URL
+       * HANDLER database -- while this suite's admin, owner and app
+       * connections are the ephemeral WORLD-1 database (see the harness
+       * header). So this asserts only what is reachable: the check passes on
+       * the migrated handler database.
+       *
+       * The per-database-override branch is NOT tested here on purpose. An
+       * override set on the WORLD-1 database is invisible to the readiness
+       * connection, so a test for it here would have asserted against the
+       * wrong database and proved nothing. `tests/dedicated-role-timeouts.test.ts`
+       * covers that branch against the pure evaluator.
+       */
+      test("readiness passes on the migrated handler database", async () => {
+        const result = await checkPrimaryRoleTransactionTimeouts();
 
-        expect((await checkPrimaryRoleTransactionTimeouts()).status).toBe(
-          "pass"
-        );
-
-        await getAdminSql().unsafe(
-          `ALTER ROLE ${APP_ROLE_NAME} IN DATABASE "${database}" SET transaction_timeout = 0`
-        );
-
-        try {
-          const broken = await checkPrimaryRoleTransactionTimeouts();
-
-          expect(broken.status).toBe("fail");
-          expect(broken.evidence).toContain("per-database transaction_timeout");
-        } finally {
-          await getAdminSql().unsafe(
-            `ALTER ROLE ${APP_ROLE_NAME} IN DATABASE "${database}" RESET transaction_timeout`
-          );
-        }
-
-        expect((await checkPrimaryRoleTransactionTimeouts()).status).toBe(
-          "pass"
-        );
+        expect(result.status, result.evidence).toBe("pass");
       });
 
       test("the worker role, where provisioned, carries its wider bounds", async () => {
