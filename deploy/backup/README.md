@@ -26,6 +26,16 @@ DATABASE_URL=<owner-role-url> ./restore-postgres.sh /var/backups/awcms/awcms_<db
 Unchanged from before ADR-0123: a plain `--format=custom` dump plus a
 `.sha256` sidecar.
 
+**This profile is refused where the plaintext would escape** (Issue #1999).
+`backup-postgres.sh` will not write an unencrypted dump when `APP_ENV` is
+`production`, or when `OFFSITE_SSH_TARGET` is set on the host — the second
+because that is how the host says it copies the artifact away, and rsync over
+SSH protects it in flight and not at rest on the far end. `offsite-copy.sh`
+likewise refuses any `*.dump` argument. Both accept
+`BACKUP_ALLOW_PLAINTEXT=1`, and nothing else: `true`, `yes` and `0` still
+refuse. Set it in the unit file or the cron line, where a reviewer can see the
+decision; the refusal exists because a silent default never shows one.
+
 ## Quick start — encrypted, authenticated, off-site
 
 1. Generate the key material once, on a workstation you trust, not on the
@@ -62,7 +72,8 @@ Unchanged from before ADR-0123: a plain `--format=custom` dump plus a
 
    Setting only one of `BACKUP_AGE_RECIPIENTS_FILE`/`BACKUP_HMAC_KEY_FILE`
    fails closed with a clear error instead of silently writing a plaintext
-   dump.
+   dump. Setting NEITHER is refused too wherever the plaintext would escape —
+   see the no-encryption quick start above.
 
 3. Copy off-site:
 
@@ -143,7 +154,9 @@ Unchanged from before ADR-0123: a plain `--format=custom` dump plus a
 
 Both directions require their two env vars together:
 
-- Backup: `BACKUP_AGE_RECIPIENTS_FILE` + `BACKUP_HMAC_KEY_FILE`, or neither.
+- Backup: `BACKUP_AGE_RECIPIENTS_FILE` + `BACKUP_HMAC_KEY_FILE`, or neither —
+  and "neither" only where the dump stays on a host that is not production
+  (Issue #1999), unless `BACKUP_ALLOW_PLAINTEXT=1` says otherwise.
 - Restore: `RESTORE_AGE_IDENTITY_FILE` + `BACKUP_HMAC_KEY_FILE`, or neither
   (only reachable when restoring a `.dump.age` file at all — a plain
   `.dump` never needs them).
