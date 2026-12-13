@@ -5,6 +5,7 @@ import {
 } from "../../_shared/rendering/gallery-block-renderer";
 import { renderVideoNewsBlockHtml } from "../../_shared/rendering/video-news-block-renderer";
 import {
+  isAllowedPortableTextHref,
   PORTABLE_TEXT_DECORATORS,
   type PortableTextAnnotation,
   type PortableTextBlock,
@@ -96,7 +97,16 @@ function renderSpan(
     }
   }
 
-  if (link && link._type === "link" && typeof link.href === "string") {
+  if (
+    link &&
+    link._type === "link" &&
+    typeof link.href === "string" &&
+    isAllowedPortableTextHref(link.href)
+  ) {
+    // A href whose scheme is not allowed (`javascript:`, `data:`, `vbscript:`,
+    // a body written before the write-time validator was tightened, or a row
+    // edited directly in the database) falls through and renders as plain text.
+    //
     // `rel="noopener noreferrer"` unconditionally: the renderer cannot tell an
     // internal link from an external one without knowing the site's own
     // origin, and the attribute is harmless on an internal link while its

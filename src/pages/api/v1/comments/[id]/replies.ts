@@ -13,6 +13,7 @@ import {
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
 import { fail, ok } from "../../../../../modules/_shared/api-response";
+import { isKeysetCursorId } from "../../../../../modules/_shared/keyset-pagination";
 import { resolveOptionalRegisteredAuthor } from "../../../../../modules/comments/application/author-resolution";
 import { getRegisteredCommentableResources } from "../../../../../modules/comments/presentation/commentable-resources";
 import { resolvePublishedCommentableResource } from "../../../../../modules/comments/application/commentable-resource-engine";
@@ -41,6 +42,10 @@ export const POST: APIRoute = async ({
   const parentId = params.id;
   if (!parentId)
     return fail(400, "VALIDATION_ERROR", "Comment id is required.");
+  // The id is bound to a uuid column; refuse a malformed one before any
+  // database work instead of letting PostgreSQL's 22P02 become a 500.
+  if (!isKeysetCursorId(parentId))
+    return fail(400, "VALIDATION_ERROR", "Invalid comment id.");
 
   const clientIp = resolveClientIp(request, clientAddress);
   const rate = await checkSharedRateLimit(`comments:reply:${clientIp}`, {

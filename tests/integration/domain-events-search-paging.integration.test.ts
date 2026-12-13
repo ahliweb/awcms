@@ -39,6 +39,7 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import { countQueries } from "./query-budget";
+import { SearchWindowRequiredError } from "../../src/modules/_shared/search-window";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { encodeKeysetCursor } from "../../src/modules/_shared/keyset-pagination";
 import {
@@ -109,9 +110,15 @@ async function seedDelivery(input: {
   `;
 }
 
+/** Issue #1966: a search needs a lower time bound; the seeded rows are all later than this. */
+const SEARCH_FROM = new Date("2000-01-01T00:00:00Z");
+
 function eventsPage(options: ListDomainEventsOptions) {
   return withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
-    listDomainEventsPage(tx, TENANT, options)
+    listDomainEventsPage(tx, TENANT, {
+      ...(options.q ? { recordedFrom: SEARCH_FROM } : {}),
+      ...options
+    })
   );
 }
 
@@ -335,13 +342,80 @@ suite("domain events search and keyset paging (Issue #1727)", () => {
         countQueries(tx, (counting) =>
           listDomainEventsPage(counting as unknown as Bun.SQL, TENANT, {
             limit: 5000,
-            q: "thing"
+            q: "thing",
+            recordedFrom: SEARCH_FROM
           })
         )
     );
 
     expect(result.items).toHaveLength(200);
     expect(result.nextCursor).not.toBeNull();
+    // The page itself is one statement; a SEARCH adds two around it that bound its
+    // statement time and put the previous value back (Issue #1966). Neither grows
+    // with the rows, which is what this budget guards.
+    expect(queries).toBe(3);
+  });
+
+  describe("the time window of a search (Issue #1966)", () => {
+    test("a search without a lower time bound is refused before any query", async () => {
+      await seedEvent({});
+
+      await expect(
+        withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+          listDomainEventsPage(tx, TENANT, { q: "thing" })
+        )
+      ).rejects.toBeInstanceOf(SearchWindowRequiredError);
+    });
+
+    test("only events recorded inside [recordedFrom, recordedTo] are searched, and the window also filters a list without q", async () => {
+      await seedEvent({
+        aggregateType: "needle-old",
+        recordedAt: "2026-06-01 00:00:00+00"
+      });
+      await seedEvent({
+        aggregateType: "needle-middle",
+        recordedAt: "2026-07-01 00:00:00+00"
+      });
+      await seedEvent({
+        aggregateType: "needle-new",
+        recordedAt: "2026-08-01 00:00:00+00"
+      });
+
+      const types = async (options: ListDomainEventsOptions) =>
+        (await eventsPage({ limit: 50, ...options })).items
+          .map((item) => item.aggregateType)
+          .sort();
+
+      expect(
+        await types({
+          q: "needle",
+          recordedFrom: new Date("2026-06-15T00:00:00Z")
+        })
+      ).toEqual(["needle-middle", "needle-new"]);
+      expect(
+        await types({
+          q: "needle",
+          recordedFrom: new Date("2026-06-15T00:00:00Z"),
+          recordedTo: new Date("2026-07-15T00:00:00Z")
+        })
+      ).toEqual(["needle-middle"]);
+      expect(
+        await types({ recordedTo: new Date("2026-06-15T00:00:00Z") })
+      ).toEqual(["needle-old"]);
+    });
+  });
+
+  test("a list without a search is one statement", async () => {
+    for (let i = 0; i < 10; i += 1) await seedEvent({});
+
+    const { queries } = await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+      countQueries(tx, (counting) =>
+        listDomainEventsPage(counting as unknown as Bun.SQL, TENANT, {
+          limit: 5
+        })
+      )
+    );
+
     expect(queries).toBe(1);
   });
 

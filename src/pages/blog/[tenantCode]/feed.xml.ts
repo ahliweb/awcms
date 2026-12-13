@@ -17,7 +17,7 @@ import { log } from "../../../lib/logging/logger";
 import { listPublicBlogPostsForFeed } from "../../../modules/blog-content/application/public-blog-directory";
 import { fetchBlogSettings } from "../../../modules/blog-content/application/blog-settings-directory";
 import { isLegacyTenantRouteEnabled } from "../../../modules/blog-content/application/public-route-settings";
-import { resolveNewsArticlePreviewImage } from "../../../modules/blog-content/application/news-article-seo-metadata";
+import { resolveNewsArticlePreviewImages } from "../../../modules/blog-content/application/news-article-seo-metadata";
 import { mediaLibraryPortAdapter } from "../../../modules/media-library/application/media-library-port-adapter";
 import { resolveMetaDescription } from "../../../modules/blog-content/domain/seo-rendering";
 import { publishEdgeCacheTenant } from "../../../lib/edge-cache/publish-tenant";
@@ -79,19 +79,20 @@ export const GET: APIRoute = async ({ locals, params, request, url }) => {
       const feedLocale = coerceLocale(tenant.defaultLocale) ?? DEFAULT_LOCALE;
       const channelLink = `${resolveRequestOrigin(url, request)}${withPublicLocalePrefix(`/blog/${tenantCode}`, feedLocale)}`;
 
-      // Issue #649 — see `/news/feed.xml.ts`'s identical comment: resolved
-      // sequentially, one query at a time on the shared transaction.
+      // Issue #1981 — one bulk media resolution for the whole feed (it was one
+      // query per post, up to FEED_ITEM_LIMIT, held inside this transaction).
+      const previewImages = await resolveNewsArticlePreviewImages(
+        tx,
+        tenant.tenantId,
+        mediaLibraryPortAdapter,
+        settings,
+        posts
+      );
       const itemParts: string[] = [];
-      for (const post of posts) {
+      for (const [index, post] of posts.entries()) {
         const link = `${channelLink}/${post.slug}`;
         const description = resolveMetaDescription(post);
-        const previewImage = await resolveNewsArticlePreviewImage(
-          tx,
-          tenant.tenantId,
-          mediaLibraryPortAdapter,
-          settings,
-          post
-        );
+        const previewImage = previewImages[index] ?? null;
         const enclosure = previewImage
           ? `<enclosure url="${escapeXmlText(previewImage.url)}" length="${previewImage.sizeBytes ?? 0}" type="${escapeXmlText(previewImage.mimeType)}" />`
           : "";

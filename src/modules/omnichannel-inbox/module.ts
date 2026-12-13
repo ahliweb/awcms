@@ -281,7 +281,11 @@ export const omnichannelInboxModule = defineModule({
   jobs: [
     {
       command: "bun run omnichannel-inbox:sla",
-      schedule: { mode: "cron", expression: "*/5 * * * *", backlog: "bounded" },
+      schedule: {
+        mode: "cron",
+        expression: "1-59/5 * * * *",
+        backlog: "bounded"
+      },
       purpose:
         "For every active tenant with the inbox on: apply the Telegram consent changes and website withdrawals of the last 48 hours that the projection has not applied yet, unassign assignees who are no longer eligible (deactivated, permission lost, confinement no longer covering the conversation), stamp SLA breaches once, notify each affected assignee and, once per tenant per UTC day, tell the people who may assign how many unassigned conversations are breached (counts only, within the scopes each covers) through the e-mail outbox. Database-only: no provider call.",
       recommendedSchedule: "Every five minutes via cron/systemd timer.",
