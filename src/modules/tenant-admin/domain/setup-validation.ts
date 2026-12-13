@@ -1,3 +1,7 @@
+import {
+  passwordFieldError,
+  validateNewPassword
+} from "../../../lib/auth/password-policy";
 import { normalizeNameAllowingAt } from "../../_shared/display-name-normalizer";
 
 export type SetupInitializeInput = {
@@ -16,7 +20,6 @@ export type SetupInitializeValidationResult =
   | { valid: true; value: SetupInitializeInput }
   | { valid: false; errors: ValidationError[] };
 
-const MIN_PASSWORD_LENGTH = 8;
 /** Same ceiling as `awcms_profiles.display_name` writers (profile-identity). */
 const MAX_OWNER_DISPLAY_NAME_LENGTH = 200;
 /**
@@ -52,15 +55,31 @@ export function validateSetupInitializeInput(
     }
   }
 
+  // Issue #1961: the shared password policy. The owner has no MFA factor yet
+  // (the account is being created), so the stricter minimum applies; the
+  // identifier comes from the same request. A missing or blank password was
+  // already reported by the required-field loop above.
   if (
     typeof record.ownerPassword === "string" &&
-    record.ownerPassword.length > 0 &&
-    record.ownerPassword.length < MIN_PASSWORD_LENGTH
+    record.ownerPassword.length > 0
   ) {
-    errors.push({
-      field: "ownerPassword",
-      message: `ownerPassword must be at least ${MIN_PASSWORD_LENGTH} characters.`
+    const verdict = validateNewPassword(record.ownerPassword, {
+      mfaEnrolled: false,
+      loginIdentifier:
+        typeof record.ownerLoginIdentifier === "string"
+          ? record.ownerLoginIdentifier
+          : null
     });
+
+    if (!verdict.valid) {
+      errors.push(
+        passwordFieldError(
+          "ownerPassword",
+          verdict.violation,
+          verdict.minLength
+        )
+      );
+    }
   }
 
   // Issue #2016: present-but-unusable is a DIFFERENT refusal from absent, so
