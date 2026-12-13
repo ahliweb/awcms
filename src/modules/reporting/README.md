@@ -248,7 +248,7 @@ tenant's data under `REPORTING_EXPORT_ROOT_PATH`. The table now has a
 `delegated` `dataLifecycle` descriptor (`reporting.export_runs`) and has left
 the legacy retention ledger. The purge is `bun run reporting:exports:purge`
 (`scripts/reporting-exports-purge.ts`, functions in
-`application/export-retention-purge.ts`), daily at 03:17.
+`application/export-retention-purge.ts`), daily at 03:16.
 
 | What                                           | Rule                                                                                  |
 | ---------------------------------------------- | ------------------------------------------------------------------------------------- |

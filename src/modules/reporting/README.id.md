@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:e6ae065fdd8fe768934bbb30113332e1670f94d15fbfe59d4f1aea6824722b72 -->
+<!-- i18n-source-hash: sha256:66d01a30737324bb381e52bfe0dafa86504b394ae059810cd80cd3194cb48d61 -->
 
 # Management Reporting
 
@@ -249,7 +249,7 @@ kedaluwarsa tetap memuat data tenant di `REPORTING_EXPORT_ROOT_PATH`. Tabel ini
 kini punya descriptor `dataLifecycle` `delegated` (`reporting.export_runs`) dan
 sudah keluar dari ledger retensi warisan. Purge-nya adalah
 `bun run reporting:exports:purge` (`scripts/reporting-exports-purge.ts`, fungsi
-di `application/export-retention-purge.ts`), harian pukul 03:17.
+di `application/export-retention-purge.ts`), harian pukul 03:16.
 
 | Apa                                                     | Aturan                                                                                                          |
 | ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |

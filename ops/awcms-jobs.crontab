@@ -256,7 +256,7 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 # (file first, then row; Issue #1969). Visits EVERY tenant, whatever its
 # status. A legal hold on the tenant or on reporting.export_runs skips the
 # tenant. Failed runs (NULL expires_at) are not touched.
-17 3 * * * /usr/bin/flock -n $AWCMS_LOCK/reporting-exports-purge.lock $AWCMS_RUN_JOB reporting:exports:purge >> $AWCMS_JOB_LOG/reporting-exports-purge.log 2>&1
+16 3 * * * /usr/bin/flock -n $AWCMS_LOCK/reporting-exports-purge.lock $AWCMS_RUN_JOB reporting:exports:purge >> $AWCMS_JOB_LOG/reporting-exports-purge.log 2>&1
 
 # reporting — Incrementally update every `cursor_table`-strategy projection
 # for every active tenant (bounded cursor re-scan of each projection's
