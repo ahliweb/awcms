@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:4846ec9049371c1863d4d2a9244d78236b47e9da660b965606c670f2a7347914 -->
+<!-- i18n-source-hash: sha256:6659d93de78c9d0ea6a9c97e7f38d2d3a17888b553c403d9d14ca81e1147a11f -->
 
 # `omes_control`
 
