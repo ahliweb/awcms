@@ -75,6 +75,13 @@
 #                             public recipient lines (`age1...`). Safe to keep
 #                             on the backup-producing host — it cannot decrypt
 #                             anything. Requires BACKUP_HMAC_KEY_FILE too.
+#   APP_ENV                   optional. When it is `production`, a plaintext
+#                             dump is REFUSED unless BACKUP_ALLOW_PLAINTEXT=1
+#                             (Issue #1999).
+#   BACKUP_ALLOW_PLAINTEXT    optional. `1` accepts an unencrypted dump where
+#                             this script would otherwise refuse one. Nothing
+#                             else is a yes: any other value, including `true`
+#                             and `yes`, still refuses.
 #   BACKUP_HMAC_KEY_FILE      optional. Path to a raw HMAC-SHA256 key file
 #                             (32+ random bytes recommended, e.g.
 #                             `openssl rand -out key 32`). Requires
@@ -131,6 +138,49 @@ require_paired_encryption_config() {
   if [ -n "$hmac_key" ] && [ ! -f "$hmac_key" ]; then
     die "BACKUP_HMAC_KEY_FILE points to a file that does not exist: $hmac_key"
   fi
+}
+
+# Issue #1999: the paired check above keeps a HALF-configured encryption from
+# falling back to plaintext, but it says nothing about a host that configured
+# NEITHER variable. On the offline/LAN profile that is the documented default
+# and it stays allowed. Two situations are different:
+#
+#   * `APP_ENV=production` — the dump is the whole database, every S2/S3 row of
+#     it, in one file under BACKUP_DIR.
+#   * `OFFSITE_SSH_TARGET` is set — offsite-copy.sh is configured on this host,
+#     so the artifact is meant to LEAVE it. rsync over SSH protects it in
+#     flight and not at rest on the far end.
+#
+# Either one refuses a plaintext dump. `BACKUP_ALLOW_PLAINTEXT=1` accepts it
+# anyway, because an operator who has weighed it is allowed to say so out loud
+# — and saying it out loud is exactly the point: the variable appears in the
+# unit file or the cron line where a reviewer can see it, which a silent
+# default never does.
+require_encryption_where_plaintext_would_escape() {
+  local recipients="${BACKUP_AGE_RECIPIENTS_FILE-}"
+  local hmac_key="${BACKUP_HMAC_KEY_FILE-}"
+
+  # Encrypted mode: nothing to decide. (The pairing is already enforced, so
+  # one set and the other empty never reaches here.)
+  if [ -n "$recipients" ] && [ -n "$hmac_key" ]; then
+    return 0
+  fi
+
+  local reason=""
+  if [ "${APP_ENV-}" = "production" ]; then
+    reason="APP_ENV=production"
+  elif [ -n "${OFFSITE_SSH_TARGET-}" ]; then
+    reason="OFFSITE_SSH_TARGET is set, so this host is configured to copy the artifact away"
+  else
+    return 0
+  fi
+
+  if [ "${BACKUP_ALLOW_PLAINTEXT-}" = "1" ]; then
+    info "WARNING: writing an UNENCRYPTED dump even though ${reason}. BACKUP_ALLOW_PLAINTEXT=1 says that is deliberate. The file is the entire database, readable by anyone who can read it."
+    return 0
+  fi
+
+  die "refusing to write an unencrypted backup: ${reason}, and BACKUP_AGE_RECIPIENTS_FILE and BACKUP_HMAC_KEY_FILE are not both set (ADR-0123). Set both to encrypt the dump and authenticate its manifest, or set BACKUP_ALLOW_PLAINTEXT=1 to accept an unencrypted copy of the whole database on purpose."
 }
 
 # Percent-decoding, because libpq wants the decoded value and a URL-encoded
@@ -228,6 +278,7 @@ export_libpq_env_from_url() {
 
 main() {
   require_paired_encryption_config
+  require_encryption_where_plaintext_would_escape
   require_command pg_dump
   require_command pg_restore
   require_command sha256sum
