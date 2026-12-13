@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](production-preflight-runbook.md)
 
-<!-- i18n-source-hash: sha256:c3994df7e49f146fd601c0001e7a4c40ef7b69e1a5bf2e2dabc774b5f27c4429 -->
+<!-- i18n-source-hash: sha256:3cbd8137de88f0ef9a479064dedb61475256ca7e123439d7138dcff27069dc4a -->
 
 # Preflight Produksi — Runbook Gladi, Apply, dan Rollback
 
@@ -145,13 +145,26 @@ backup di suatu tempat.
 > secret-management) tidak berubah dan tetap berjalan persis seperti
 > sebelumnya.
 
-Backup **tanpa** enkripsi (tidak berubah — default profil offline/LAN):
+Backup **tanpa** enkripsi (default profil offline/LAN) — perhatikan bahwa ini
+**ditolak di host produksi** (Issue #1999), dan baris
+`BACKUP_ALLOW_PLAINTEXT=1` di bawah adalah pengakuan atas hal itu:
 
 ```bash
+APP_ENV=production \
+BACKUP_ALLOW_PLAINTEXT=1 \
 DATABASE_URL=<production-url> \
 BACKUP_DIR=/var/backups/awcms \
 ./deploy/backup/backup-postgres.sh
 ```
+
+Tanpa variabel itu skrip keluar non-zero dan tidak menulis apa pun: dump
+produksi adalah seluruh baris S2/S3 basis data dalam satu berkas yang bisa
+dibaca, dan `offsite-copy.sh` menolak membawa `*.dump` keluar host dengan
+alasan yang sama. `APP_ENV=production` adalah satu pemicu; pemicu lainnya
+adalah `OFFSITE_SSH_TARGET` yang terisi, yaitu cara sebuah host menyatakan ia
+mengirim artefaknya ke tempat lain. Hanya nilai persis `1` yang diterima —
+`true` dan `yes` tetap ditolak — sehingga keputusannya harus ditulis sengaja,
+di unit file atau baris cron tempat seorang peninjau melihatnya.
 
 Backup **dengan** enkripsi-at-rest dan manifest terautentikasi
 (direkomendasikan untuk host mana pun dengan cerita secret-management):
@@ -166,7 +179,7 @@ BACKUP_HMAC_KEY_FILE=/etc/awcms-backup/hmac.key \
 
 `BACKUP_AGE_RECIPIENTS_FILE` dan `BACKUP_HMAC_KEY_FILE` wajib bersama —
 men-set hanya salah satunya gagal tertutup alih-alih diam-diam jatuh ke
-plaintext. Hasilnya `<name>.dump.age` plus pasangan
+plaintext, dan di host produksi tidak men-set keduanya pun ditolak. Hasilnya `<name>.dump.age` plus pasangan
 `<name>.dump.age.manifest.json`/`.manifest.json.hmac`; dump plaintext
 dihapus setelah artefak terenkripsi diverifikasi ada di disk.
 
@@ -203,7 +216,11 @@ OFFSITE_SSH_KEY_FILE=/etc/awcms-backup/offsite-ssh-key \
 
 Ia mencoba ulang dengan backoff, timeout per percobaan, dan tidak pernah
 menghapus salinan lokal apa pun hasil transfernya — itu tetap keputusan
-manusia terpisah dan eksplisit.
+manusia terpisah dan eksplisit. Ia juga menolak, sebelum transfer pertama,
+argumen apa pun yang berakhiran `.dump`: itu salinan tak-terenkripsi seluruh
+basis data, dan dalam mode terenkripsi `backup-postgres.sh` sudah
+menghapusnya, jadi `.dump` yang sampai ke skrip ini berarti profil plaintext
+sedang dipakai.
 
 ## Tahap 3 — Preflight produksi (read-only)
 
