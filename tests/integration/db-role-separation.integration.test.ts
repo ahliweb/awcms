@@ -552,22 +552,34 @@ suite(
      * cluster role, and it is reset in `finally`.
      */
     describe("the app and worker roles bound their own transactions (sql/190)", () => {
+      /** `'120s'` as stored by `ALTER ROLE`, in the milliseconds `pg_settings` reports. */
+      const milliseconds = (value: string) =>
+        Number(value.replace(/s$/, "")) * 1000;
+
       test("a session that logs in as the role carries the reviewed values", async () => {
         if (!appRoleActivated) return;
 
+        // Read from `pg_settings`, not `current_setting`: PostgreSQL CANONICALISES
+        // a timeout when it reports it as text, so the session answers "2min"
+        // for the `'120s'` the migration wrote. Comparing the raw strings
+        // would be comparing spellings, not values.
         const rows = (await getAppRoleSql()`
-          SELECT current_setting('idle_in_transaction_session_timeout') AS idle,
-                 current_setting('transaction_timeout') AS txn
-        `) as { idle: string; txn: string }[];
+          SELECT (SELECT setting::bigint FROM pg_settings
+                  WHERE name = 'idle_in_transaction_session_timeout') AS idle_ms,
+                 (SELECT setting::bigint FROM pg_settings
+                  WHERE name = 'transaction_timeout') AS txn_ms
+        `) as { idle_ms: number | string; txn_ms: number | string }[];
 
         // `statement_timeout` is deliberately NOT asserted here: the pooled
         // client sets its own as a startup parameter, which wins over the
         // role-wide floor. The floor itself is pinned by readiness below.
-        expect(rows[0]!.idle).toBe(
-          APP_ROLE_SESSION_TIMEOUTS.idle_in_transaction_session_timeout!
+        expect(Number(rows[0]!.idle_ms)).toBe(
+          milliseconds(
+            APP_ROLE_SESSION_TIMEOUTS.idle_in_transaction_session_timeout!
+          )
         );
-        expect(rows[0]!.txn).toBe(
-          APP_ROLE_SESSION_TIMEOUTS.transaction_timeout!
+        expect(Number(rows[0]!.txn_ms)).toBe(
+          milliseconds(APP_ROLE_SESSION_TIMEOUTS.transaction_timeout!)
         );
       });
 
@@ -579,8 +591,11 @@ suite(
             name: string;
           }[]
         )[0]!.name;
+        // `getAdminSql()`, not `getOwnerSql()`: altering a role needs CREATEROLE
+        // and the ADMIN option on it, and the harness owner is a demoted
+        // non-superuser ("permission denied to alter role").
         const scoped = (statement: string) =>
-          getOwnerSql().unsafe(
+          getAdminSql().unsafe(
             `ALTER ROLE ${APP_ROLE_NAME} IN DATABASE "${database}" ${statement}`
           );
 
@@ -627,7 +642,7 @@ suite(
           "pass"
         );
 
-        await getOwnerSql().unsafe(
+        await getAdminSql().unsafe(
           `ALTER ROLE ${APP_ROLE_NAME} IN DATABASE "${database}" SET transaction_timeout = 0`
         );
 
@@ -637,7 +652,7 @@ suite(
           expect(broken.status).toBe("fail");
           expect(broken.evidence).toContain("per-database transaction_timeout");
         } finally {
-          await getOwnerSql().unsafe(
+          await getAdminSql().unsafe(
             `ALTER ROLE ${APP_ROLE_NAME} IN DATABASE "${database}" RESET transaction_timeout`
           );
         }
