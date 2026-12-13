@@ -44,6 +44,7 @@ import {
   reconcileTenantSearchIndex,
   reindexSearchResource
 } from "../../src/modules/site-search/application/search-index-engine";
+import { resetSearchFacetCacheForTests } from "../../src/modules/site-search/application/search-facet-cache";
 import { countSearchFacets } from "../../src/modules/site-search/application/search-service";
 import {
   decodeSearchCursor,
@@ -182,6 +183,9 @@ suite("site_search module (integration, ADR-0040)", () => {
   beforeEach(async () => {
     await resetDatabase();
     await seedTenants();
+    // The facet cache is per process and the tenants are fixed ids: a reset
+    // that bypasses the engine (raw SQL) must not leak counts across tests.
+    resetSearchFacetCacheForTests();
   });
 
   test("the base registry contributes exactly the two blog_content sources", () => {

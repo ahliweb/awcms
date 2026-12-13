@@ -8,7 +8,12 @@ import {
   type DirectionalCursor,
   type PageDirection
 } from "../../_shared/keyset-search";
+import { CORRELATION_ID_MAX_LENGTH } from "../../../lib/logging/correlation-id";
 import { redactSensitiveAttributes } from "../../_shared/redaction";
+import {
+  assertSearchWindow,
+  withSearchStatementTimeout
+} from "../../_shared/search-window";
 
 export type AuditEventInput = {
   tenantId: string;
@@ -127,7 +132,11 @@ export async function recordAuditEvents(
     severity: input.severity ?? "info",
     message: input.message,
     attributes: redactSensitiveAttributes(input.attributes) ?? null,
-    correlation_id: input.correlationId ?? null
+    // Second layer (Issue #1959): the request gate already validates the
+    // header, but a caller outside the request path must not be able to write
+    // an unbounded value into the audit trail.
+    correlation_id:
+      input.correlationId?.slice(0, CORRELATION_ID_MAX_LENGTH) ?? null
   }));
 
   await tx`
@@ -178,6 +187,15 @@ export type ListAuditEventsOptions = {
    * Wildcards in the text are escaped; see `_shared/keyset-search.ts`.
    */
   q?: string | null;
+  /**
+   * Issue #1966 — inclusive lower and upper bound on `created_at`. A search (`q`)
+   * REQUIRES `createdFrom` (`SearchWindowRequiredError` otherwise): the text match
+   * cannot use an index, so it reads every row of the window and the window is the
+   * only bound on that reading (`_shared/search-window.ts`). Without `q` both are
+   * plain optional filters.
+   */
+  createdFrom?: Date | null;
+  createdTo?: Date | null;
   limit?: number;
   /** Issue #1727 — keyset position and direction of travel. */
   cursor?: DirectionalCursor | null;
@@ -254,8 +272,13 @@ export async function listAuditEventsPage(
     : null;
   const cursorId = options.cursor ? options.cursor.cursor.id : null;
   const going = direction === "before";
+  const createdFrom = options.createdFrom ?? null;
+  const createdTo = options.createdTo ?? null;
 
-  const fetched = (await tx`
+  assertSearchWindow(pattern !== null, createdFrom);
+
+  const runPage = async () =>
+    (await tx`
     SELECT id, actor_tenant_user_id, module_key, action, resource_type, resource_id,
       severity, message, attributes, correlation_id, created_at,
       ${tx.unsafe(keysetCursorCreatedAtSql())} AS created_at_cursor
@@ -264,6 +287,8 @@ export async function listAuditEventsPage(
       AND (${resourceType}::text IS NULL OR resource_type = ${resourceType})
       AND (${moduleKey}::text IS NULL OR module_key = ${moduleKey})
       AND (${severity}::text IS NULL OR severity = ${severity})
+      AND (${createdFrom}::timestamptz IS NULL OR created_at >= ${createdFrom}::timestamptz)
+      AND (${createdTo}::timestamptz IS NULL OR created_at <= ${createdTo}::timestamptz)
       AND (
         ${pattern}::text IS NULL
         OR action ILIKE ${pattern} ESCAPE '\\'
@@ -279,6 +304,12 @@ export async function listAuditEventsPage(
     ORDER BY created_at ${tx.unsafe(going ? "ASC" : "DESC")}, id ${tx.unsafe(going ? "ASC" : "DESC")}
     LIMIT ${limit + 1}
   `) as AuditRow[];
+
+  // A search is bounded by its window AND by a short statement budget (Issue #1966).
+  const fetched =
+    pattern === null
+      ? await runPage()
+      : await withSearchStatementTimeout(tx, runPage);
 
   const hasMore = fetched.length > limit;
   const kept = hasMore ? fetched.slice(0, limit) : fetched;

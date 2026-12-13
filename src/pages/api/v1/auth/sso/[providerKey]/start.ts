@@ -2,7 +2,10 @@ import type { APIRoute } from "astro";
 
 import { fail } from "../../../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
+import {
+  withTenant,
+  normalizeTenantId
+} from "../../../../../../lib/database/tenant-context";
 import { TENANT_COOKIE_NAME } from "../../../../../../lib/auth/ssr-session";
 import { resolveClientIp } from "../../../../../../lib/security/rate-limit";
 import { checkAuthRateLimit } from "../../../../../../lib/security/auth-rate-limit";
@@ -11,6 +14,7 @@ import {
   resolveSsoOAuthRequestTtlSec
 } from "../../../../../../lib/auth/sso-config";
 import { sanitizeReturnTo } from "../../../../../../lib/auth/oauth-state-token";
+import { setSsoBrowserBindingCookie } from "../../../../../../lib/auth/sso-browser-binding";
 import {
   buildSsoAuthorizationUrl,
   createSsoOAuthRequest
@@ -34,6 +38,10 @@ const RATE_LIMIT_WINDOW_SEC = Number(
  * shared-breaker DoS from unknown-tenant probing). Returns a generic
  * `404 SSO_PROVIDER_NOT_FOUND` once the feature is confirmed enabled but the
  * key doesn't resolve to an enabled provider — no distinct enumeration signal.
+ *
+ * The request is bound to the browser that starts it: a random value is set as
+ * an HttpOnly cookie scoped to this provider's callback and only a callback
+ * that presents it can find the request (`hashOAuthStateBound`).
  *
  * A single per-source+tenant rate limit only (never a shared/aggregate one
  * keyed by providerKey alone — that would be a privilege-free DoS locking out
@@ -62,11 +70,12 @@ export const GET: APIRoute = async ({
     return fail(400, "VALIDATION_ERROR", "providerKey is required.");
   }
 
-  const tenantId =
+  const tenantId = normalizeTenantId(
     request.headers.get("x-awcms-tenant-id") ??
-    cookies.get(TENANT_COOKIE_NAME)?.value ??
-    url.searchParams.get("tenantId") ??
-    null;
+      cookies.get(TENANT_COOKIE_NAME)?.value ??
+      url.searchParams.get("tenantId") ??
+      null
+  );
 
   if (!tenantId) {
     return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
@@ -113,17 +122,25 @@ export const GET: APIRoute = async ({
       return { outcome: "not_found" as const };
     }
 
-    const { state, nonce, codeVerifier } = await createSsoOAuthRequest(tx, {
-      tenantId,
-      providerId: provider.id,
-      purpose: "login",
-      identityId: null,
-      redirectAfter,
-      ttlSec: resolveSsoOAuthRequestTtlSec(),
-      now
-    });
+    const { state, nonce, codeVerifier, browserBinding } =
+      await createSsoOAuthRequest(tx, {
+        tenantId,
+        providerId: provider.id,
+        purpose: "login",
+        identityId: null,
+        redirectAfter,
+        ttlSec: resolveSsoOAuthRequestTtlSec(),
+        now
+      });
 
-    return { outcome: "ready" as const, provider, state, nonce, codeVerifier };
+    return {
+      outcome: "ready" as const,
+      provider,
+      state,
+      nonce,
+      codeVerifier,
+      browserBinding
+    };
   });
 
   if (result instanceof Response) {
@@ -157,6 +174,13 @@ export const GET: APIRoute = async ({
       "The SSO provider could not be reached. Try again later."
     );
   }
+
+  setSsoBrowserBindingCookie(
+    cookies,
+    providerKey,
+    result.browserBinding,
+    resolveSsoOAuthRequestTtlSec()
+  );
 
   return new Response(null, {
     status: 302,

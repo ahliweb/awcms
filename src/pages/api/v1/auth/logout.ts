@@ -2,7 +2,10 @@ import type { APIRoute } from "astro";
 
 import { fail, ok } from "../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../lib/database/client";
-import { withTenant } from "../../../../lib/database/tenant-context";
+import {
+  withTenant,
+  normalizeTenantId
+} from "../../../../lib/database/tenant-context";
 import { hashSessionToken } from "../../../../lib/auth/session-token";
 import {
   SESSION_COOKIE_NAME,
@@ -14,10 +17,11 @@ import {
 } from "../../../../modules/identity-access/application/session-lookup";
 
 export const POST: APIRoute = async ({ request, cookies }) => {
-  const tenantId =
+  const tenantId = normalizeTenantId(
     request.headers.get("x-awcms-tenant-id") ??
-    cookies.get(TENANT_COOKIE_NAME)?.value ??
-    null;
+      cookies.get(TENANT_COOKIE_NAME)?.value ??
+      null
+  );
 
   if (!tenantId) {
     return fail(400, "TENANT_REQUIRED", "Tenant header is required.");

@@ -183,8 +183,13 @@ The flow:
    `fn(tx)`).
 4. `finally`: release the work-class slot.
 5. Success → `circuitBreaker.recordSuccess()`; the transaction/`fn` throwing
-   an exception → `circuitBreaker.recordFailure()` and then the exception is
-   rethrown (not `fail()` which returns a Response — an ABAC/validation error
+   an **infrastructure** exception → `circuitBreaker.recordFailure()` and then
+   the exception is rethrown (Issue #1967: only a `Bun.SQL.PostgresError` with
+   SQLSTATE class `08`, `53`, `57P01`-`57P03` or `58`, or a Bun-raised
+   connection error such as `ERR_POSTGRES_CONNECTION_CLOSED`, counts; query
+   timeout `57014`, `40*` deadlock/serialization, `55P03` lock timeout and any
+   non-Postgres exception thrown by the handler are rethrown without a verdict
+   and logged as `database.non_infrastructure_error_excluded`) (not `fail()` which returns a Response — an ABAC/validation error
    response from an `fn` that does not throw still counts as a "success" at
    the breaker level, because the breaker measures database
    transaction/connection failures, not business logic).
@@ -350,6 +355,37 @@ A pinned-image Compose example (PgBouncer only, no PostgreSQL) is at
 The application joins its network and `DATABASE_URL` (and
 `WORKER_DATABASE_URL` / `SETUP_DATABASE_URL` when used) points at PgBouncer.
 
+### Transaction bounds of the primary roles (`sql/190`)
+
+`statement_timeout` ends one STATEMENT. It says nothing about a transaction that
+ran a fast statement and then sat there — waiting on external I/O inside the
+transaction, or abandoned after the client went away — holding a pool slot, the
+row locks it took and its work-class slot.
+
+Since `sql/190` (Issue #1975) both primary roles carry their own bounds, applied
+by the server when a session LOGS IN as the role:
+
+_Columns:_ Role — `idle_in_transaction_session_timeout` — `transaction_timeout` — `statement_timeout` (floor)
+
+- **`awcms_app`:** 30 s — 120 s — 60 s
+- **`awcms_worker`:** 30 s — 600 s — 300 s
+
+These are backstops against a transaction that will never finish, deliberately
+far above any legitimate one: a backstop that trips on healthy work is a new
+outage, not a fix. Latency stays controlled per statement by
+`DATABASE_STATEMENT_TIMEOUT_MS` (15 s), which the client sends as a startup
+parameter and which therefore wins over the role-wide floor above.
+
+`transaction_timeout` needs PostgreSQL 17 or newer. The three dedicated job
+roles carry tighter bounds of their own (`sql/428`, `sql/437`, `sql/479`:
+15 s idle, 30 s per transaction), because every transaction they open is a short
+claim or finalise step.
+
+`bun run security:readiness` pins all six values and reports a per-database
+override of any of them, which would take precedence over the reviewed
+role-wide value. The check is a `warning`, so a database that has not yet
+applied `sql/190` does not block a release.
+
 ### What `DATABASE_PGBOUNCER=true` changes, and why it is RLS-safe
 
 Verified on 12 November 2026 against PgBouncer 1.25 in `pool_mode =
@@ -361,7 +397,7 @@ _Columns:_ Concern — Behaviour
 
 - **Prepared statements:** `prepare: false` is set automatically. Bun then sends unnamed statements, which PgBouncer can route per transaction; parameterized queries (`` sql`... ${value}` ``) work. Named prepared statements are not used, so PgBouncer's `max_prepared_statements` stays `0`.
 - **`SET LOCAL app.current_tenant_id` (the RLS tenant GUC):** Safe. `withTenant` runs `sql.begin(...)`, so `BEGIN`, the `SET LOCAL`, every query and `COMMIT` stay on ONE backend connection (PgBouncer pins a server for the whole transaction) and `SET LOCAL` reverts at `COMMIT`/`ROLLBACK`. 200 interleaved transactions for two tenants on 5 backend connections saw 0 foreign rows and 0 foreign GUC values; outside a transaction the GUC is the role's fail-closed default and no rows are visible.
-- **`statement_timeout`:** **Changed.** Without PgBouncer it is a connection startup parameter. PgBouncer rejects it (`unsupported startup parameter: statement_timeout`) and the pool never opens, so under `DATABASE_PGBOUNCER=true` it is not sent at connect time and `withTenant` runs `SET LOCAL statement_timeout` in each transaction instead (value of `DATABASE_STATEMENT_TIMEOUT_MS`, default 15 s). A query run outside `withTenant` has no timeout from the app; set a role default: `ALTER ROLE awcms_app SET statement_timeout = '15s'`. Do not use `ignore_startup_parameters = statement_timeout`: it silently drops the timeout.
+- **`statement_timeout`:** **Changed.** Without PgBouncer it is a connection startup parameter. PgBouncer rejects it (`unsupported startup parameter: statement_timeout`) and the pool never opens, so under `DATABASE_PGBOUNCER=true` it is not sent at connect time and `withTenant` runs `SET LOCAL statement_timeout` in each transaction instead (value of `DATABASE_STATEMENT_TIMEOUT_MS`, default 15 s). A query run outside `withTenant` has no timeout from the app; since `sql/190` the role default is shipped (60 s for `awcms_app`, 300 s for `awcms_worker`) as a FLOOR for sessions that set none of their own, not as the per-statement budget — raise or lower it per deployment with `ALTER ROLE awcms_app SET statement_timeout = ...` if 60 s is wrong for yours. Do not use `ignore_startup_parameters = statement_timeout`: it silently drops the timeout.
 - **Session state:** Not available in transaction mode. Application code must not use a plain `SET`, session-level advisory locks, `LISTEN`/`NOTIFY` subscriptions or `WITH HOLD` cursors on this profile. `withTenant` and the job runner's transaction-scoped locks are compatible.
 - **Direct deployments (`DATABASE_PGBOUNCER` unset/`false`):** Unchanged: prepared statements on, `statement_timeout` sent at connect time, no extra statement per transaction.
 

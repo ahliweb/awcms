@@ -9,6 +9,8 @@ import type { MiddlewareHandler } from "astro";
 import { installExtensionPointSource } from "./modules/_shared/extension-point-source";
 import { installEmailRecipientRingFromEnv } from "./modules/email/domain/email-recipient-ring-env";
 import { listModules } from "./modules";
+import { warmPasskeyCapabilities } from "./modules/identity-access/application/passkey-warmup";
+import { installSocialChannelOAuthAdaptersFromEnv } from "./modules/social-publishing/infrastructure/social-oauth-adapters";
 import { refuseUnauthenticatedApiBody } from "./lib/auth/api-body-authentication";
 import { resolveSsrContext } from "./lib/auth/ssr-session";
 import { getDatabaseClient } from "./lib/database/client";
@@ -38,6 +40,7 @@ import {
 } from "./lib/security/security-headers";
 import { resolvePublicFormChallengeCspOrigins } from "./lib/security/public-form-challenge";
 import { isTurnstileRequired } from "./lib/security/turnstile";
+import { resolveCorrelationIdValue } from "./lib/logging/correlation-id";
 import { isVideoEmbedEnabled } from "./lib/security/video-embed";
 import {
   BODY_SIZE_HARD_CEILING_BYTES,
@@ -58,16 +61,27 @@ installExtensionPointSource(listModules);
 // under EMAIL_RECIPIENT_HASH_KEYS, which only a composition root reads.
 installEmailRecipientRingFromEnv();
 
+// Passkey verifier warm-up (ADR-0168 S3 prerequisite, Issue #1608): the
+// algorithm probe generates key pairs synchronously (~40-70 ms), so it runs
+// here, once per process, and never lazily inside a ceremony request. A no-op
+// unless AUTH_PASSKEY_ENABLED=true.
+warmPasskeyCapabilities();
+
+// Web composition root of the provider authorisation adapters (Issue #1147):
+// `channel_accounts` starts a flow only for a provider whose connector is
+// installed here, and a connector is installed only while its own switch is on
+// and the deployment is explicitly non-production (ADR-0174 Q10). A refusal is
+// logged and the process still boots, with the connector unavailable.
+for (const reason of installSocialChannelOAuthAdaptersFromEnv()) {
+  log("warning", "channel_accounts.oauth_adapter.refused", { reason });
+}
+
 const PROTECTED_PREFIX = "/admin";
 const API_PREFIX = "/api/";
 const CORRELATION_ID_HEADER = "X-Correlation-ID";
 
 function resolveCorrelationId(request: Request): string {
-  const incoming = request.headers.get(CORRELATION_ID_HEADER);
-
-  return incoming && incoming.trim().length > 0
-    ? incoming
-    : crypto.randomUUID();
+  return resolveCorrelationIdValue(request.headers.get(CORRELATION_ID_HEADER));
 }
 
 function applyResponseHeaders(

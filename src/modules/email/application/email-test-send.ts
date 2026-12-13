@@ -227,7 +227,12 @@ export async function enqueueEmailTestSend(
   // other enqueue, ADR-0179 section 4.3), and a blocked test is recorded as
   // `suppressed` rather than queued: the answer the dispatcher would have given.
   const suppressed = matchesAnyRecipientForm(
-    await fetchSuppressedRecipientHashes(tx, tenantId, "transactional"),
+    await fetchSuppressedRecipientHashes(
+      tx,
+      tenantId,
+      "transactional",
+      recipient.hashes.all
+    ),
     recipient.hashes
   );
   const rows = (await tx`

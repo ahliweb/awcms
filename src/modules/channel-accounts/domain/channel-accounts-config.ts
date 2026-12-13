@@ -86,7 +86,10 @@ export function isDeclaredAppUrl(
 
   try {
     const url = new URL(value);
-    const httpAllowed = appEnv?.trim().toLowerCase() === "development";
+    // Exact, after trimming: the same reading as the connector gate
+    // (`isExplicitlyNonProduction`), so `Development` is not development here
+    // and production there (Issue #1147, audit L2).
+    const httpAllowed = appEnv?.trim() === "development";
 
     return (
       (url.protocol === "https:" ||

@@ -53,6 +53,7 @@
 import { safeErrorDetail } from "../src/lib/logging/error-sanitizer";
 
 import { EXCEPTIONS, type AuditException } from "./dependency-audit-exceptions";
+import { MINIMUM_PATCHED_VERSIONS } from "./dependency-minimum-patched";
 
 /** One advisory as `bun audit --json` emits it. */
 export type Advisory = {
@@ -166,6 +167,70 @@ export function evaluateAudit(
   };
 }
 
+/** One resolved package copy found in `bun.lock`. */
+export type LockedPackage = { name: string; version: string };
+
+/**
+ * Every `name@version` entry of a `bun.lock` `packages` table, nested copies
+ * included (`"a/b": ["b@1.0.0", ...]`). Text-based on purpose: the lockfile is
+ * JSONC with trailing commas, and only the first array element is needed.
+ */
+export function readLockedPackages(lockText: string): LockedPackage[] {
+  const found: LockedPackage[] = [];
+  const entry = /^\s*"[^"]+":\s*\["((?:@[^/"@]+\/)?[^@"/]+)@([^"]+)"/gm;
+  let match: RegExpExecArray | null;
+
+  while ((match = entry.exec(lockText)) !== null) {
+    found.push({ name: match[1]!, version: match[2]! });
+  }
+
+  return found;
+}
+
+/** Numeric `major.minor.patch` comparison; a pre-release sorts below its release. */
+export function compareVersions(left: string, right: string): number {
+  const parse = (value: string) => {
+    const [core = "", pre] = value.split("-", 2);
+    const parts = core.split(".").map((part) => Number.parseInt(part, 10) || 0);
+
+    return { parts: [parts[0] ?? 0, parts[1] ?? 0, parts[2] ?? 0], pre };
+  };
+  const a = parse(left);
+  const b = parse(right);
+
+  for (let index = 0; index < 3; index += 1) {
+    if (a.parts[index]! !== b.parts[index]!) {
+      return a.parts[index]! < b.parts[index]! ? -1 : 1;
+    }
+  }
+
+  if (a.pre === b.pre) {
+    return 0;
+  }
+
+  return a.pre === undefined ? 1 : b.pre === undefined ? -1 : 0;
+}
+
+/** Copies in the lockfile that sit below the minimum patched version of their package. */
+export function findBelowMinimum(
+  lockText: string,
+  minimums: Readonly<Record<string, string>> = MINIMUM_PATCHED_VERSIONS
+): string[] {
+  return readLockedPackages(lockText)
+    .filter(
+      (copy) =>
+        minimums[copy.name] !== undefined &&
+        compareVersions(copy.version, minimums[copy.name]!) < 0
+    )
+    .map(
+      (copy) =>
+        `${copy.name}@${copy.version} di bun.lock berada di bawah versi minimum yang sudah ditambal (${minimums[copy.name]}). ` +
+        "Tutup dengan `overrides` di package.json (`>=" +
+        minimums[copy.name] +
+        "`), lalu `bun install`."
+    );
+}
+
 /** Parses `bun audit --json` stdout. Throws on anything that is not a report. */
 export function parseAuditOutput(stdout: string): AuditReport {
   const trimmed = stdout.trim();
@@ -238,6 +303,12 @@ async function main(): Promise<void> {
   }
 
   const evaluation = evaluateAudit(report);
+  const belowMinimum = findBelowMinimum(
+    await Bun.file(new URL("../bun.lock", import.meta.url)).text()
+  );
+
+  evaluation.violations.push(...belowMinimum);
+  evaluation.ok = evaluation.ok && belowMinimum.length === 0;
 
   for (const finding of evaluation.informational) {
     console.log(
@@ -262,7 +333,8 @@ async function main(): Promise<void> {
   console.log(
     `deps:audit:check OK — tidak ada advisory high/critical yang tidak tertangani` +
       (total > 0 ? ` (${total} advisory non-pemblokir di atas)` : "") +
-      `; ${EXCEPTIONS.length} pengecualian terdaftar.`
+      `; ${EXCEPTIONS.length} pengecualian terdaftar; ` +
+      `${Object.keys(MINIMUM_PATCHED_VERSIONS).length} paket diperiksa terhadap versi minimum yang ditambal.`
   );
 }
 

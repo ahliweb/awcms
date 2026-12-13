@@ -109,10 +109,10 @@ describe("the dry run counts what the delete would remove", () => {
 describe("the descriptor and the ledger agree", () => {
   const descriptors = syncStorageModule.dataLifecycle ?? [];
 
-  test("exactly one table is described, and it is delegated", () => {
-    expect(descriptors.map((d) => d.tableName)).toEqual([
-      "awcms_object_sync_queue"
-    ]);
+  test("the queue is described, and it is delegated", () => {
+    // The first descriptor is the queue. The two PII sync tables (Issue #1695)
+    // are appended after it and are covered by tests/sync-retention.test.ts.
+    expect(descriptors[0]!.tableName).toBe("awcms_object_sync_queue");
     expect(descriptors[0]!.executionMode).toBe("delegated");
     expect(descriptors[0]!.existingAdopter?.jobCommand).toBe(
       "bun run sync:objects:purge"

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](observability-metrics.md)
 
-<!-- i18n-source-hash: sha256:7ac81f6f4f0f47badbf018436c385ef7cd6a20f60bbb8a39f0a1800f470d3c9a -->
+<!-- i18n-source-hash: sha256:4557ce31908a87cd31b20d3eaad0e5a877a0b1a523d1d4b6865e48b41b72e8bb -->
 
 # Observability: Metrics, SLOs, Job Health, and Provider Telemetry
 
@@ -77,6 +77,10 @@ Empat seri menggambarkan job pertukaran dan refresh dari ingress token sosial (`
 - **Gauge adalah snapshot per run, bukan total armada.** Job refresh membaca grant hidup (`active` atau `expired`) tiap tenant yang dikunjunginya, menjumlahkannya dalam proses, dan mengisi SETIAP penyedia dan bucket, nol disertakan, sehingga bucket yang mengosong terbaca 0 alih-alih menyimpan nilai terakhirnya. `within_7d` adalah peringatan terlihat dari ADR-0174 (token berumur panjang yang masih belum diperbarui dengan sisa seminggu berarti refresh gagal atau tidak berjalan) dan `within_14d` adalah jendela refresh; keduanya nilai berumur panjang dari ADR, dan konektor penyedia berumur pendek menyatakan nilainya sendiri.
 - **Tanpa adapter, maka baris log.** Job berumur pendek (cron) dan tidak ada adapter terdaftar secara bawaan (lihat verifikasi di "Proses per node"), sehingga job refresh juga mencetak `social-publishing:token-refresh health — expiry <penyedia>=<bucket>:<n> ...` (hanya sel tak kosong, `expiry none` bila tak ada yang hidup) di samping baris hitungannya. Probe yang gagal membuat snapshot TIDAK DIKETAHUI, bukan nol: gauge tidak diisi pada run itu, `channel_token_expiry_probe_failures_total` (tanpa label, bahkan tanpa tenant mana) menghitung tenant yang tidak diprobe, baris berbunyi `expiry unknown (N tenants not probed)` dan job keluar non-nol; penyegaran tidak terpengaruh.
 - **Di mana dicatat.** `src/modules/channel-accounts/application/token-metrics.ts`, dari `token-refresh-run.ts` dan `token-exchange-run.ts` setelah transaksi yang memutus ter-commit (pass yang di-rollback tidak meninggalkan hitungan). Status operator di `/admin/channel-accounts` adalah pembacaan per-grant yang terpisah (README `channel_accounts`, "Status operator dan metrik hasil").
+
+## Hasil verifikasi passkey (prasyarat S3 ADR-0168, Issue #1608)
+
+`webauthn_verification_total{operation,outcome}` (counter) dinaikkan sekali per pemanggilan `verifyRegistration` atau `verifyAssertion`. `operation` adalah `registration` atau `assertion`; `outcome` adalah `ok` atau satu kelas alasan `WebAuthnRejectReason` (`malformed`, `client_data`, `challenge`, `origin`, `rp_id`, `flags`, `credential`, `algorithm`, `signature`, `counter_quarantine`, `counter_synced`, `internal`): paling banyak 26 seri per proses (dikali paling banyak N nilai `workerId` pada node multi-proses: `recordCounter` menyuntikkan label itu, lihat "Proses per node"), tidak pernah id kredensial, challenge, origin, principal, atau tenant. `internal` berarti pengecualian yang bukan akibat input (cacat pemrogram atau pemanggil yang salah konfigurasi); ia juga dicatat sekali sebagai `webauthn.verifier.internal_error` dengan error tersanitasi. Beri alarm pada setiap `internal` bukan-nol; lonjakan `malformed` adalah input bermusuhan atau rusak. Kelas alasan hanya untuk internal dan tidak pernah sampai ke respons HTTP (ADR-0168 A9). Verifier belum dipanggil endpoint mana pun sebelum S3, jadi seri itu kosong sampai saat itu.
 
 ## Membaca p95 dari histogram HTTP
 

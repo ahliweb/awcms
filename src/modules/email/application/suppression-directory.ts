@@ -51,7 +51,6 @@ import {
   type SuppressionFacts,
   type SuppressionSource
 } from "../domain/suppression-policy";
-import { fetchSuppressionIndex } from "./suppression-index";
 
 export type SuppressionEntry = {
   id: string;
@@ -85,22 +84,62 @@ function toView(row: SuppressionRow): SuppressionEntry {
 
 /**
  * The recipient hashes that may NOT receive mail of `purpose` (Issue #1161,
- * ADR-0151 section 4), used at enqueue by `announcement-directory.ts` and
- * `direct-address-notification.ts`. The purpose is required on purpose: a
- * security message must not be held back by a marketing opt-out or by an
- * unauthenticated provider report, and a caller that does not say which mail
- * it is sending cannot get that right.
+ * ADR-0151 section 4), used at enqueue by `announcement-directory.ts`,
+ * `direct-address-notification.ts` and `email-test-send.ts`. The purpose is
+ * required on purpose: a security message must not be held back by a marketing
+ * opt-out or by an unauthenticated provider report, and a caller that does not
+ * say which mail it is sending cannot get that right.
+ *
+ * `candidates` are the hash forms the caller is actually sending to (every ring
+ * key and the pre-#1663 unkeyed value of each address, ADR-0179 section 4.3),
+ * and they are filtered IN THE DATABASE. The answer only ever concerns those
+ * addresses, so reading the tenant's whole suppression list to test two or
+ * three hashes made one transactional mail cost O(suppressions): a tenant whose
+ * bounces and unsubscribes have accumulated paid for every one of them on every
+ * invitation and security notice. The dispatcher's read carried the same cost
+ * and was narrowed the same way by Issue #2062: a pass amortized it over the
+ * <=25 rows it claims and often over one, so calling that amortized was too
+ * generous. `fetchSuppressionIndex` now filters on the claimed rows' own
+ * `to_address_hash`.
+ *
+ * An empty `candidates` means there is nothing to ask about, so no row can
+ * match and the query is skipped.
  */
 export async function fetchSuppressedRecipientHashes(
   tx: Bun.SQL,
   tenantId: string,
-  purpose: EmailPurposeForSuppression
+  purpose: EmailPurposeForSuppression,
+  candidates: readonly string[]
 ): Promise<Set<string>> {
-  const index = await fetchSuppressionIndex(tx, tenantId);
+  if (candidates.length === 0) return new Set();
+
+  // One text parameter, not an array binding: `emailRecipientHashListParam`
+  // owns that shape and the invariant it rests on (a hash is `keyId:hex` or 64
+  // hex, so it can never carry a comma). Reused rather than re-joined here, so
+  // the invariant keeps one home.
+  const listParam = emailRecipientHashListParam({ all: candidates });
+  const rows = (await tx`
+    SELECT recipient_hash, reason, source
+    FROM awcms_email_suppression_list
+    WHERE tenant_id = ${tenantId}
+      AND recipient_hash = ANY(string_to_array(${listParam}, ','))
+  `) as {
+    recipient_hash: string;
+    reason: SuppressionReason;
+    source: SuppressionSource;
+  }[];
+
   const blocked = new Set<string>();
 
-  for (const [hash, facts] of index) {
-    if (suppressionBlocksPurpose(facts, purpose)) blocked.add(hash);
+  for (const row of rows) {
+    const facts: SuppressionFacts = {
+      reason: row.reason,
+      source: row.source
+    };
+
+    if (suppressionBlocksPurpose(facts, purpose)) {
+      blocked.add(row.recipient_hash);
+    }
   }
 
   return blocked;

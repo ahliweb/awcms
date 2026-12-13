@@ -14,6 +14,7 @@ import {
   buildSsoAuthorizationUrl,
   createSsoOAuthRequest
 } from "../../../../../../modules/identity-access/application/tenant-sso";
+import { setSsoBrowserBindingCookie } from "../../../../../../lib/auth/sso-browser-binding";
 import { fetchAuthProviderRowByKey } from "../../../../../../modules/identity-access/application/auth-provider-directory";
 import { recordAuditEvent } from "../../../../../../modules/logging/application/audit-log";
 
@@ -75,15 +76,17 @@ export const POST: APIRoute = async ({ request, cookies, params, locals }) => {
       );
     }
 
-    const { state, nonce, codeVerifier } = await createSsoOAuthRequest(tx, {
-      tenantId,
-      providerId: provider.id,
-      purpose: "link",
-      identityId,
-      redirectAfter: null,
-      ttlSec: resolveSsoOAuthRequestTtlSec(),
-      now
-    });
+    const ttlSec = resolveSsoOAuthRequestTtlSec();
+    const { state, nonce, codeVerifier, browserBinding } =
+      await createSsoOAuthRequest(tx, {
+        tenantId,
+        providerId: provider.id,
+        purpose: "link",
+        identityId,
+        redirectAfter: null,
+        ttlSec,
+        now
+      });
 
     const authorizationResult = await buildSsoAuthorizationUrl(
       provider,
@@ -112,6 +115,10 @@ export const POST: APIRoute = async ({ request, cookies, params, locals }) => {
       attributes: { providerKey },
       correlationId: locals.correlationId
     });
+
+    // The link completes only in the browser that started it (same binding
+    // cookie as `start`), which is the one holding the stepped-up session.
+    setSsoBrowserBindingCookie(cookies, providerKey, browserBinding, ttlSec);
 
     return ok({ authorizationUrl: authorizationResult.authorizationUrl });
   });

@@ -251,6 +251,12 @@ export async function moderateComment(
   // moderation only passes approve/reject, and the author self-delete path
   // (`requestCommentDeletion`) writes its row directly without coming through
   // here. Before §B no code path could reach this branch with `delete` at all.
+  //
+  // The resolution CLOCK of the report retention (Issue #1933, sql/985) is
+  // `resolved_at`. It is deliberately NOT written here: the database stamps it
+  // (the resolved-stamp trigger of sql/985) the moment `status` leaves `open`,
+  // for this statement and for any other writer, and ignores a value a statement
+  // supplies, so the age every retention floor rests on cannot be back-dated.
   if (
     action === "reject" ||
     action === "spam" ||
