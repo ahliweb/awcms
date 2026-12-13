@@ -6,7 +6,6 @@
  * use under concurrency, session revocation, tenant isolation — is in
  * `tests/integration/password-reset.integration.test.ts`.
  */
-import { readFile } from "node:fs/promises";
 
 import { describe, expect, test } from "bun:test";
 
@@ -27,8 +26,8 @@ import {
   evaluatePasswordResetToken,
   isMailableLoginIdentifier
 } from "../src/modules/identity-access/domain/password-reset-policy";
+import { MAX_PASSWORD_LENGTH } from "../src/lib/auth/password-requirements";
 import {
-  MIN_PASSWORD_LENGTH,
   validateCompleteResetInput,
   validateForgotIdentifierInput
 } from "../src/modules/identity-access/domain/password-reset-validation";
@@ -111,39 +110,25 @@ describe("request validation", () => {
     }
   });
 
-  test("reset requires a token and a long-enough password", () => {
-    const short = "x".repeat(MIN_PASSWORD_LENGTH - 1);
-    const long = "x".repeat(MIN_PASSWORD_LENGTH);
+  test("reset requires a token and a password that is present and not too long to hash", () => {
+    const ok = "a-reasonable-passphrase";
 
-    expect(
-      validateCompleteResetInput({ token: "t", newPassword: long })
-    ).toEqual({ valid: true, value: { token: "t", newPassword: long } });
+    expect(validateCompleteResetInput({ token: "t", newPassword: ok })).toEqual(
+      { valid: true, value: { token: "t", newPassword: ok } }
+    );
 
-    const tooShort = validateCompleteResetInput({
+    // The minimum depends on whether the account has MFA, which is unknown
+    // until the token is redeemed: `completePasswordReset` applies it. Only the
+    // context-free bounds are decided here (issue #1961).
+    const tooLong = validateCompleteResetInput({
       token: "t",
-      newPassword: short
+      newPassword: "x".repeat(MAX_PASSWORD_LENGTH + 1)
     });
-    expect(tooShort.valid).toBe(false);
+    expect(tooLong.valid).toBe(false);
 
     const both = validateCompleteResetInput({});
     expect(both.valid).toBe(false);
     expect(both.valid === false && both.errors).toHaveLength(2);
-  });
-
-  test("the minimum length matches tenant_admin's setup bootstrap", async () => {
-    // The two constants cannot be shared — `identity_access` DEPENDS ON
-    // `tenant_admin`, so exporting one from here and importing it there would
-    // invert the module DAG. This is what keeps them from drifting instead. Read
-    // as text, deliberately: the tenant_admin constant is module-private, and
-    // exporting it just to test it would create the very edge this avoids.
-    const source = await readFile(
-      "src/modules/tenant-admin/domain/setup-validation.ts",
-      "utf8"
-    );
-    const match = source.match(/const MIN_PASSWORD_LENGTH = (\d+);/);
-
-    expect(match).not.toBeNull();
-    expect(Number(match![1])).toBe(MIN_PASSWORD_LENGTH);
   });
 });
 

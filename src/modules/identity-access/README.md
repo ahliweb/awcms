@@ -249,6 +249,57 @@ Ported from awcms-mini (Issue #590/#591), adapted + hardened. The feature switch
 
 Full detail (auth flow, provider setup, break-glass SOP, privacy mapping, threat model): [`docs/awcms/oidc-sso.md`](../../../docs/awcms/oidc-sso.md) and [ADR-0028](../../../docs/adr/0028-oidc-sso-tenant-aware-account-linking-break-glass.md).
 
+## Password policy (Issue #1961, A-SEC-09)
+
+One shared validator, `validateNewPassword` in `src/lib/auth/password-policy.ts`,
+owns the rules for every path that creates or replaces a password. No route
+restates a number. The numbers live in `src/lib/auth/password-requirements.ts`
+(`MIN_PASSWORD_LENGTH`, the only definition under `src`, and
+`MAX_PASSWORD_LENGTH`), which a browser script may import without bundling the
+blocklist.
+
+- **Length** (owner decision of 2026-12-12, after NIST SP 800-63B-4): at least
+  **12** characters for an account **without** MFA, at least **8** for an account
+  **with** an active MFA factor, at most **128** for everyone. Length is counted
+  in Unicode code points. The maximum is checked first and without iterating the
+  input, and `hashPassword` itself refuses an input over the maximum, so argon2id
+  never sees an oversized password.
+- **Which minimum applies** is decided by the account's MFA state, which the
+  caller states explicitly (`mfaEnrolled` is a required field, never defaulted).
+  A path that cannot show an enrolled factor uses 12: first tenant setup and
+  platform tenant creation (`validateSetupInitializeInput`), and invitation
+  acceptance (the account does not exist yet; the principal-global MFA factor of
+  someone who already has an account elsewhere is deliberately not consulted).
+  Password reset and own-password change read `getMfaStatus` for the identified
+  account.
+- **Refused as well**: a password equal to the account's login identifier
+  (case-insensitive, trimmed) and a common password. The common-password check is
+  a locally bundled list (`src/lib/auth/password-blocklist.ts`, a `Set` built once
+  at load, O(1) lookup, **no network call**) plus structural rules: one repeated
+  character, consecutive runs (`12345678`, `abcdefgh`), a short block repeated
+  (`abcabcabc`), keyboard rows, and a listed base followed only by digits or
+  punctuation (`dragon2024!`). The list is a hand-written starter set, not a
+  published top-N list; replacing it is a data-only change.
+- **Where each path applies it**: setup and tenant creation inside the pure
+  `validateSetupInitializeInput`; reset in `completePasswordReset`, after the
+  token names the account and before anything is hashed or written, so a refused
+  password does not spend the link; own-password change in `changeOwnPassword`,
+  after the current password is proven (the refusal text states the minimum, so
+  running it earlier would let a session holder who lacks the password learn
+  whether MFA is on); invitation acceptance in `acceptInvitation`, which is the
+  first place that knows the invited login identifier. The route validators
+  (`validateCompleteResetInput`, `validateCredentialChangeInput`, the accept
+  route) only run the context-free `checkPasswordBounds` (present, at most 128).
+- **One error shape**: every refusal is `400 VALIDATION_ERROR` with a `details`
+  entry `{ field, message }` for the password field, one wording per reason on
+  every path, never echoing the value. A reset or invitation whose token is live
+  and whose password is refused answers `VALIDATION_ERROR` instead of the generic
+  invalid-link error, so that distinction is visible to whoever holds a live
+  token; the public pages read nothing from the body and show one fixed sentence
+  that is true for both.
+- **Registration** has no password (the account is created with an unusable one
+  and a reset link is sent), so it is covered through the reset path.
+
 ## Password reset via email (Wave 2 auth delta)
 
 Adapted from awcms-micro Issue #496. Two public endpoints + two pages:
