@@ -242,6 +242,9 @@ paths:
         the parent supplied by the path and depth derived from it and capped.
         The parent's resource is re-confirmed as still published before the reply
         is accepted. Returns the same neutral acknowledgement shape as submit.
+
+        A path `id` that is not a UUID is refused with `400` `VALIDATION_ERROR`
+        before any database work.
       security: []
       x-awcms-session-free: "A reader replies. Answers uniformly so it cannot be probed."
       parameters:
@@ -292,6 +295,9 @@ paths:
         PUBLIC. De-duplicated per (comment, reporter ip hash, reason) by a
         database unique index, so repeated reports from one source do not
         inflate the queue's report count.
+
+        A path `id` that is not a UUID is refused with `400` `VALIDATION_ERROR`
+        before any database work.
       security: []
       x-awcms-session-free: "A reader reports a comment. Uniform answer, same reason."
       parameters:
