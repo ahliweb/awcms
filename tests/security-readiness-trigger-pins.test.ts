@@ -22,17 +22,13 @@ import {
   EMAIL_PROVIDER_EVENT_TRIGGERS,
   EMAIL_TEST_RECIPIENT_TRIGGERS,
   EMAIL_WORKER_GUARD_TRIGGERS,
-  CRM_FOLLOW_UP_RETENTION_TRIGGERS,
-  DEACTIVATION_CLOCK_TRIGGERS,
+  DOMAIN_EVENTS_RETENTION_TRIGGERS,
+  EVERY_PINNED_TRIGGER_FAMILY,
   GUARDED_TABLE_TRIGGER_SETS,
-  MEDIA_REGISTRY_RETENTION_TRIGGERS,
-  OMES_ENROLLMENT_SCHEME_TRIGGERS,
+  LEGAL_HOLD_GUARD_TRIGGERS,
   SOCIAL_DISPATCH_TRIGGERS,
   SOCIAL_TERMINAL_STAMP_TRIGGERS,
-  SOCIAL_TOKEN_INSERT_TRIGGERS,
   SOCIAL_TOKEN_TRIGGERS,
-  TELEGRAM_DISPATCH_TRIGGERS,
-  VISITOR_SESSIONS_RETENTION_TRIGGERS,
   WHATSAPP_META_AUDIT_TRIGGERS,
   checkWorkerSetupRoleGrants,
   pinTriggerFunction,
@@ -51,21 +47,20 @@ const FAMILIES: Record<string, readonly PinnedTrigger[]> = {
   "email worker guard": EMAIL_WORKER_GUARD_TRIGGERS,
   "whatsapp meta audit": WHATSAPP_META_AUDIT_TRIGGERS,
   "social terminal stamp": SOCIAL_TERMINAL_STAMP_TRIGGERS,
-  "social dispatch": SOCIAL_DISPATCH_TRIGGERS
+  "social dispatch": SOCIAL_DISPATCH_TRIGGERS,
+  "legal hold guard": LEGAL_HOLD_GUARD_TRIGGERS,
+  "domain events retention": DOMAIN_EVENTS_RETENTION_TRIGGERS
 };
 
-/** Every family `checkWorkerSetupRoleGrants` feeds to `pinTriggerFunction`. */
-const EVERY_FAMILY: Record<string, readonly PinnedTrigger[]> = {
-  ...FAMILIES,
-  "crm follow-up retention": CRM_FOLLOW_UP_RETENTION_TRIGGERS,
-  "omes enrollment scheme": OMES_ENROLLMENT_SCHEME_TRIGGERS,
-  "visitor sessions retention": VISITOR_SESSIONS_RETENTION_TRIGGERS,
-  "media registry retention": MEDIA_REGISTRY_RETENTION_TRIGGERS,
-  "deactivation clock": DEACTIVATION_CLOCK_TRIGGERS,
-  "social token": SOCIAL_TOKEN_TRIGGERS,
-  "social token insert": SOCIAL_TOKEN_INSERT_TRIGGERS,
-  "telegram dispatch": TELEGRAM_DISPATCH_TRIGGERS
-};
+/**
+ * Every family the readiness script declares (Issue #1937). This used to be a
+ * hand-written list, and a family added without being added here was never
+ * exercised by any test below; `EVERY_PINNED_TRIGGER_FAMILY` is checked against
+ * the source's own exports in
+ * `tests/security-readiness-trigger-pin-shapes.test.ts`.
+ */
+const EVERY_FAMILY: Record<string, readonly PinnedTrigger[]> =
+  EVERY_PINNED_TRIGGER_FAMILY;
 
 describeOrSkip("security:readiness trigger pins (Issue #1613)", () => {
   /** Run `work` in a transaction and always roll it back. */
@@ -347,5 +342,128 @@ describeOrSkip(
         );
       });
     });
+
+    // Issue #1937. `tgtype` carries ROW/BEFORE/INSERT/DELETE/UPDATE and nothing
+    // else, so a guard recreated with a column list or a WHEN condition keeps
+    // every bit the shape check examines while no longer running for the write
+    // it exists to refuse. Both are recreated here and then restored, so the
+    // test proves the finding AND that the pin is green on the real shape.
+
+    /** The event clause `sql/` declares for a pin, as PostgreSQL spells it. */
+    function eventClause(pin: PinnedTrigger, columns?: string): string {
+      const of = columns === undefined ? "" : ` OF ${columns}`;
+
+      switch (pin.events) {
+        case "delete":
+          return "BEFORE DELETE";
+        case "insert":
+          return "BEFORE INSERT";
+        case "update":
+          return `BEFORE UPDATE${of}`;
+        default:
+          return `BEFORE INSERT OR UPDATE${of}`;
+      }
+    }
+
+    async function recreate(
+      tx: Bun.SQL,
+      pin: PinnedTrigger,
+      clause: string,
+      when = ""
+    ): Promise<void> {
+      await tx.unsafe(`DROP TRIGGER ${pin.trigger} ON ${pin.table}`);
+      await tx.unsafe(
+        `CREATE TRIGGER ${pin.trigger} ${clause} ON ${pin.table}
+         FOR EACH ROW ${when} EXECUTE FUNCTION ${pin.fn}()`
+      );
+    }
+
+    for (const [family, pins] of Object.entries(EVERY_FAMILY)) {
+      const updating = pins.filter(
+        (pin) => pin.events === undefined || pin.events === "update"
+      );
+
+      if (updating.length > 0)
+        test(`${family}: a column list the guard does not name is a finding, the declared shape restores green`, async () => {
+          await rolledBack(async (tx) => {
+            for (const pin of updating) {
+              // A real column of the table that the pin does NOT name, so the
+              // narrowing moves the guard off the write it exists to refuse.
+              const [other] = (await tx`
+                SELECT a.attname::text AS name
+                FROM pg_attribute a
+                WHERE a.attrelid = to_regclass(${pin.table})
+                  AND a.attnum > 0 AND NOT a.attisdropped
+                  AND NOT (a.attname = ANY(${[...(pin.columns ?? [])]}::text[]))
+                ORDER BY a.attnum
+                LIMIT 1
+              `) as { name: string }[];
+
+              expect(other, pin.trigger).toBeDefined();
+
+              await recreate(tx, pin, eventClause(pin, other!.name));
+              expect(await pinTriggerFunction(tx, pin), pin.trigger).toContain(
+                `fires on UPDATE OF ${other!.name}`
+              );
+
+              await recreate(
+                tx,
+                pin,
+                eventClause(
+                  pin,
+                  pin.columns === undefined ? undefined : pin.columns.join(", ")
+                )
+              );
+              expect(await pinTriggerFunction(tx, pin), pin.trigger).toBeNull();
+            }
+          });
+        });
+
+      test(`${family}: an argument the body never reads is a finding, dropping it restores green`, async () => {
+        await rolledBack(async (tx) => {
+          for (const pin of pins) {
+            const declared = eventClause(
+              pin,
+              pin.columns === undefined || pin.events === "insert"
+                ? undefined
+                : pin.columns.join(", ")
+            );
+
+            await tx.unsafe(`DROP TRIGGER ${pin.trigger} ON ${pin.table}`);
+            await tx.unsafe(
+              `CREATE TRIGGER ${pin.trigger} ${declared} ON ${pin.table}
+               FOR EACH ROW EXECUTE FUNCTION ${pin.fn}('awcms_t1937')`
+            );
+            expect(await pinTriggerFunction(tx, pin), pin.trigger).toContain(
+              "argument(s)"
+            );
+
+            await recreate(tx, pin, declared);
+            expect(await pinTriggerFunction(tx, pin), pin.trigger).toBeNull();
+          }
+        });
+      });
+
+      test(`${family}: WHEN (false) is a finding, dropping the condition restores green`, async () => {
+        await rolledBack(async (tx) => {
+          for (const pin of pins) {
+            const declared = eventClause(
+              pin,
+              pin.columns === undefined || pin.events === "insert"
+                ? undefined
+                : pin.columns.join(", ")
+            );
+
+            await recreate(tx, pin, declared, "WHEN (false)");
+            expect(await pinTriggerFunction(tx, pin), pin.trigger).toContain(
+              "carries a WHEN condition"
+            );
+
+            await recreate(tx, pin, declared);
+            expect(await pinTriggerFunction(tx, pin), pin.trigger).toBeNull();
+          }
+        });
+      });
+    }
   }
 );

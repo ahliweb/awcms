@@ -95,10 +95,13 @@ export const POST: APIRoute = async ({ request, cookies, params }) => {
         );
       }
 
+      // `resolved_at` is the DATABASE clock (`now()`), not the application's:
+      // sql/998 refuses any other value from the runtime role, because the
+      // 90-day retention of a resolved conflict (sql/990) is counted from it.
       await tx`
       UPDATE awcms_sync_conflicts
       SET status = 'resolved', resolution = ${resolution}, resolution_note = ${note ?? null},
-          resolved_by = ${auth.context.tenantUserId}, resolved_at = ${now}
+          resolved_by = ${auth.context.tenantUserId}, resolved_at = now()
       WHERE id = ${conflictId}
     `;
 

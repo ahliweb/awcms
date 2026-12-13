@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](database-pooling.md)
 
-<!-- i18n-source-hash: sha256:9115373e264876e793b638102c2a03220b72169ff04b734a3d58ad05952f9efc -->
+<!-- i18n-source-hash: sha256:d2c1770a41c212e4ac7ce617e22e2acc88e0a497376c7861fd6979669ad8ca22 -->
 
 # Database Connection Pooling and Backpressure
 
@@ -184,8 +184,13 @@ Alur:
    lalu `fn(tx)`).
 4. `finally`: lepas slot work-class.
 5. Sukses → `circuitBreaker.recordSuccess()`; transaction/`fn` melempar
-   exception → `circuitBreaker.recordFailure()` lalu exception dilempar
-   ulang (bukan `fail()` yang mengembalikan Response — response error
+   exception **infrastruktur** → `circuitBreaker.recordFailure()` lalu
+   exception dilempar ulang (Issue #1967: hanya `Bun.SQL.PostgresError`
+   dengan SQLSTATE kelas `08`, `53`, `57P01`-`57P03` atau `58`, atau error
+   koneksi buatan Bun seperti `ERR_POSTGRES_CONNECTION_CLOSED`, yang dihitung;
+   timeout query `57014`, deadlock/serialization `40*`, lock timeout `55P03`,
+   dan exception non-Postgres dari handler dilempar ulang tanpa vonis dan
+   dicatat sebagai `database.non_infrastructure_error_excluded`) (bukan `fail()` yang mengembalikan Response — response error
    ABAC/validasi dari `fn` yang tidak melempar tetap dihitung sebagai
    "sukses" pada level breaker, karena breaker mengukur kegagalan
    transaksi/koneksi database, bukan logika bisnis).
@@ -352,6 +357,38 @@ Aplikasi bergabung ke jaringannya dan `DATABASE_URL` (serta
 `WORKER_DATABASE_URL` / `SETUP_DATABASE_URL` bila dipakai) menunjuk ke
 PgBouncer.
 
+### Batas transaksi role utama (`sql/190`)
+
+`statement_timeout` mengakhiri satu STATEMENT. Ia tidak mengatakan apa pun
+tentang transaksi yang sudah menjalankan statement cepat lalu diam — menunggu
+I/O eksternal di dalam transaksi, atau ditinggalkan setelah klien putus —
+sambil menahan slot pool, kunci baris yang sudah diambilnya, dan slot
+work-class-nya.
+
+Sejak `sql/190` (Issue #1975) kedua role utama punya batasnya sendiri, diterapkan
+server saat sebuah sesi LOGIN sebagai role itu:
+
+_Kolom:_ Role — `idle_in_transaction_session_timeout` — `transaction_timeout` — `statement_timeout` (lantai)
+
+- **`awcms_app`:** 30 detik — 120 detik — 60 detik
+- **`awcms_worker`:** 30 detik — 600 detik — 300 detik
+
+Ini jaring pengaman terhadap transaksi yang tidak akan pernah selesai, sengaja
+jauh di atas transaksi wajar mana pun: jaring pengaman yang memutus pekerjaan
+sehat adalah gangguan baru, bukan perbaikan. Latensi tetap dikendalikan
+per-statement oleh `DATABASE_STATEMENT_TIMEOUT_MS` (15 detik), yang dikirim klien
+sebagai parameter startup dan karena itu menang atas lantai role di atas.
+
+`transaction_timeout` memerlukan PostgreSQL 17 atau lebih baru. Ketiga role job
+khusus punya batas yang lebih ketat (`sql/428`, `sql/437`, `sql/479`: idle 15
+detik, 30 detik per transaksi), karena setiap transaksi yang mereka buka adalah
+klaim atau langkah penutup yang singkat.
+
+`bun run security:readiness` memin keenam nilai itu dan melaporkan override
+per-database atas salah satunya, yang akan menang atas nilai role-wide yang
+sudah ditinjau. Check-nya bertingkat `warning`, jadi database yang belum
+menerapkan `sql/190` tidak memblokir rilis.
+
 ### Apa yang diubah `DATABASE_PGBOUNCER=true`, dan kenapa aman bagi RLS
 
 Diverifikasi pada 12 November 2026 terhadap PgBouncer 1.25 dengan `pool_mode =
@@ -362,7 +399,7 @@ _Kolom:_ Perihal — Perilaku
 
 - **Prepared statement:** `prepare: false` diset otomatis. Bun lalu mengirim statement tak bernama yang bisa dirutekan PgBouncer per transaction; query berparameter (`` sql`... ${value}` ``) berjalan. Prepared statement bernama tidak dipakai, jadi `max_prepared_statements` PgBouncer tetap `0`.
 - **`SET LOCAL app.current_tenant_id` (GUC tenant untuk RLS):** Aman. `withTenant` menjalankan `sql.begin(...)`, sehingga `BEGIN`, `SET LOCAL`, semua query dan `COMMIT` tetap di SATU koneksi backend (PgBouncer menahan satu server selama transaction) dan `SET LOCAL` kembali saat `COMMIT`/`ROLLBACK`. 200 transaction berselang-seling untuk dua tenant di 5 koneksi backend melihat 0 baris asing dan 0 nilai GUC asing; di luar transaction GUC adalah default fail-closed role dan tidak ada baris yang terlihat.
-- **`statement_timeout`:** **Berubah.** Tanpa PgBouncer ia adalah parameter startup koneksi. PgBouncer menolaknya (`unsupported startup parameter: statement_timeout`) dan pool tidak pernah terbuka, sehingga di bawah `DATABASE_PGBOUNCER=true` ia tidak dikirim saat connect dan `withTenant` menjalankan `SET LOCAL statement_timeout` di setiap transaction (nilai `DATABASE_STATEMENT_TIMEOUT_MS`, default 15 detik). Query di luar `withTenant` tidak punya timeout dari app; set default role: `ALTER ROLE awcms_app SET statement_timeout = '15s'`. Jangan memakai `ignore_startup_parameters = statement_timeout`: timeout-nya hilang diam-diam.
+- **`statement_timeout`:** **Berubah.** Tanpa PgBouncer ia adalah parameter startup koneksi. PgBouncer menolaknya (`unsupported startup parameter: statement_timeout`) dan pool tidak pernah terbuka, sehingga di bawah `DATABASE_PGBOUNCER=true` ia tidak dikirim saat connect dan `withTenant` menjalankan `SET LOCAL statement_timeout` di setiap transaction (nilai `DATABASE_STATEMENT_TIMEOUT_MS`, default 15 detik). Query di luar `withTenant` tidak punya timeout dari app; sejak `sql/190` default role sudah dikirimkan (60 detik untuk `awcms_app`, 300 detik untuk `awcms_worker`) sebagai LANTAI bagi sesi yang tidak menyetel sendiri, bukan sebagai anggaran per-statement — naikkan atau turunkan per deployment dengan `ALTER ROLE awcms_app SET statement_timeout = ...` bila 60 detik tidak pas. Jangan memakai `ignore_startup_parameters = statement_timeout`: timeout-nya hilang diam-diam.
 - **State sesi:** Tidak tersedia di transaction mode. Kode aplikasi tidak boleh memakai `SET` biasa, advisory lock tingkat sesi, langganan `LISTEN`/`NOTIFY`, atau cursor `WITH HOLD` pada profil ini. `withTenant` dan lock job runner yang berscope transaction kompatibel.
 - **Deployment langsung (`DATABASE_PGBOUNCER` kosong/`false`):** Tidak berubah: prepared statement aktif, `statement_timeout` dikirim saat connect, tanpa statement tambahan per transaction.
 

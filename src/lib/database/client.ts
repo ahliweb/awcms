@@ -7,6 +7,24 @@ const sharedClients = new Map<ClientKind, Bun.SQL>();
 const DEFAULT_POOL_MAX = 20;
 const DEFAULT_STATEMENT_TIMEOUT_MS = 15000;
 
+/**
+ * Pool ceiling of a SCHEDULED JOB process (Issue #1733). Every cron line starts
+ * its own process with its own pool, and the jobs inherit the web container's
+ * `DATABASE_POOL_MAX` (default 20), so ~24 jobs starting in the same minute could
+ * claim 480 connections against `max_connections = 100`. `ops/run-job.sh` sets
+ * this variable (only for the job container, never for the web server), and
+ * `resolvePoolMaxForKind` then returns `min(configured, this)`.
+ *
+ * The floor is 2, not 1: the job runner reserves one connection to hold its
+ * advisory lock (`src/lib/jobs/advisory-lock.ts`), and a pool of 1 would leave
+ * the handler's own first query waiting forever. A value below the floor, or a
+ * malformed one, is ignored (falls back to the uncapped behaviour) rather than
+ * deadlocking a job; `scripts/jobs-crontab.ts` reports the budget.
+ */
+export const JOB_POOL_MAX_ENV_VAR = "AWCMS_JOB_POOL_MAX";
+export const MIN_JOB_POOL_MAX = 2;
+export const DEFAULT_JOB_POOL_MAX = 3;
+
 /** Per-kind override env var name — `null` for `"app"`, which keeps using the original, unprefixed `DATABASE_POOL_MAX` for backward compatibility (Issue #683 named the app role's connection string `DATABASE_URL`, not `APP_DATABASE_URL`, for the same reason). */
 const POOL_MAX_OVERRIDE_ENV_VAR: Record<ClientKind, string | null> = {
   app: null,
@@ -42,6 +60,7 @@ export function resolvePoolMaxForKind(
     overrideVar ? env[overrideVar] : undefined,
     env.DATABASE_POOL_MAX
   ];
+  let resolved = DEFAULT_POOL_MAX;
 
   for (const candidate of candidates) {
     if (candidate === undefined) {
@@ -51,11 +70,27 @@ export function resolvePoolMaxForKind(
     const parsed = Number(candidate);
 
     if (Number.isFinite(parsed) && Number.isInteger(parsed) && parsed > 0) {
-      return parsed;
+      resolved = parsed;
+      break;
     }
   }
 
-  return DEFAULT_POOL_MAX;
+  const jobCap = parseJobPoolCap(env[JOB_POOL_MAX_ENV_VAR]);
+
+  return jobCap === undefined ? resolved : Math.min(resolved, jobCap);
+}
+
+/** The job pool ceiling, or `undefined` when unset, malformed or below `MIN_JOB_POOL_MAX`. */
+export function parseJobPoolCap(raw: string | undefined): number | undefined {
+  if (raw === undefined || raw.trim() === "") {
+    return undefined;
+  }
+
+  const parsed = Number(raw);
+
+  return Number.isInteger(parsed) && parsed >= MIN_JOB_POOL_MAX
+    ? parsed
+    : undefined;
 }
 
 /**

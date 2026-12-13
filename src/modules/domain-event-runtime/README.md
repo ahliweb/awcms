@@ -162,6 +162,59 @@ The same migration also introduces the generic `awcms_idempotency_keys`
 store, since this module's replay endpoint is the first high-risk mutation in
 this repo to require the standard `Idempotency-Key` wrapper.
 
+### Retention of `awcms_domain_events` and its deliveries (Issues #468, #1694)
+
+The outbox is append-only for the request role (`sql/409`); the retention job is
+the one narrow exception. Two jobs, in this order, both daily and off-peak:
+
+1. `bun run domain-events:deliveries:purge` (03:25) deletes settled
+   (`delivered`/`skipped`) delivery rows 120 days after they settled, never a
+   `dead_letter` one and never one a replay names. The window cannot be set below
+   90 days (`DELIVERY_MIN_RETENTION_DAYS`).
+2. `bun run domain-events:events:purge` (03:50, descriptor
+   `domain_event_runtime.events`, delegated) deletes an event when **no delivery
+   row names it** and it was **recorded more than 120 days ago**.
+
+Owner decision of 10 December 2026. An event is _settled_ when every delivery is
+`delivered` or `skipped`, none is `dead_letter` or pending, and no replay names
+one. It is deleted 90 days after its last delivery settled and only after its own
+deliveries were deleted, so in practice about 120 days after it settled. The
+rule needs no status list: pending, dead-lettered and replayed deliveries are
+never purged, so their event always has a delivery row and stays. The "90 days
+after settling" clause is guaranteed by the delivery purge's 90-day minimum; the
+120-day floor on `recorded_at` covers an event that never had a delivery row.
+Fan-out is not deferred (`appendDomainEvent` writes the event and its deliveries
+in one transaction), so an event with no delivery row is final, never "not yet
+fanned out".
+
+- **Database floor (`sql/993`).** `awcms_worker` alone has DELETE, bounded per
+  row by a RESTRICTIVE policy and a `BEFORE DELETE` trigger (both: age over 120
+  days and no delivery row). `awcms_app` still cannot UPDATE, DELETE or TRUNCATE.
+  `security:readiness` pins the grant, policy and trigger. The worker cannot go
+  outside the floor even with raw SQL.
+- **Tenants.** The job covers EVERY tenant that has rows, suspended or inactive
+  included (no `status = 'active'` filter; the delivery purge no longer filters
+  either), and skips a tenant under a legal hold on `domain_event_runtime.events`.
+  A failing tenant is counted, the others still run, and the exit code is
+  non-zero. `--dry-run` counts and writes nothing.
+- **Payload.** `payload` is held: its personal-data content is unknown, so no
+  PII-free claim is made and there is no per-column anonymisation. The row
+  policy applies to the whole row.
+- **Replication (ADR-0077).** `SYNC_REPLICABLE_EVENT_TYPES` is empty today. When
+  it is not, an event of a listed type is kept while any active sync node of the
+  tenant has not pulled it yet (`last_pull_sequence < event_sequence`); a node
+  that stops pulling pins them until an operator marks it `inactive`. There is
+  deliberately **no cap** on how long a stalled node can pin events while the
+  list is empty (nothing is pinned today). **A cap must be decided before any
+  event type is added to `SYNC_REPLICABLE_EVENT_TYPES`**; a node re-activated
+  after its events were purged needs a full resync.
+- **What reads the outbox after the window.** Reporting's event-activity rebuild
+  and the omnichannel conversation rebuild (window 365 days) read this table
+  directly: a rebuild only sees events that still exist (about 120 days), so
+  neither can recreate older history. Nothing keeps a cursor into it.
+- **A new foreign key into `awcms_domain_events`** must be added to the purge's
+  `NOT EXISTS` list; an integration test reads the catalogue and fails otherwise.
+
 ### Retention of `awcms_idempotency_keys` (Issue #1034)
 
 Rows are a replay cache, not a record, and since ADR-0145 each carries a

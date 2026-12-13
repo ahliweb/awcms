@@ -21,6 +21,29 @@ export const DEDICATED_ROLE_SESSION_TIMEOUTS: Readonly<Record<string, string>> =
     transaction_timeout: "30s"
   };
 
+/**
+ * The two PRIMARY runtime roles (Issue #1975). `statement_timeout` here is a
+ * floor for a session that sets none of its own; the client's startup parameter
+ * (`DATABASE_STATEMENT_TIMEOUT_MS`, 15s) still wins for the app itself.
+ *
+ * The transaction bounds are deliberately far above any legitimate transaction:
+ * they exist to end one that will never finish, and a backstop that trips on
+ * healthy work is a new outage rather than a fix. Changing one is a migration
+ * AND an edit here.
+ */
+export const APP_ROLE_SESSION_TIMEOUTS: Readonly<Record<string, string>> = {
+  idle_in_transaction_session_timeout: "30s",
+  transaction_timeout: "120s",
+  statement_timeout: "60s"
+};
+
+/** Wider than the app's: batch jobs legitimately run long single statements. */
+export const WORKER_ROLE_SESSION_TIMEOUTS: Readonly<Record<string, string>> = {
+  idle_in_transaction_session_timeout: "30s",
+  transaction_timeout: "600s",
+  statement_timeout: "300s"
+};
+
 type SettingRow = { scope: "role" | "database"; config: string[] | null };
 
 /** Findings (empty when the settings hold) for `role`. A missing role yields none: its own check reports that. */

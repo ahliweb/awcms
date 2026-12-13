@@ -11,7 +11,8 @@ import { resolveTenantContext } from "../../../../../modules/identity-access/app
 import { log } from "../../../../../lib/logging/logger";
 import {
   checkSharedRateLimit,
-  resolveClientIp
+  resolveClientIp,
+  rateLimitKeyForIp
 } from "../../../../../lib/security/rate-limit";
 
 /**
@@ -59,7 +60,7 @@ export const POST = defineSelfServiceTenantRoute({
   // minting handoff codes in a loop.
   beforeTransaction: async ({ request, clientAddress }) => {
     const rate = await checkSharedRateLimit(
-      `handoff-issue:${resolveClientIp(request, clientAddress)}`,
+      `handoff-issue:${rateLimitKeyForIp(resolveClientIp(request, clientAddress))}`,
       { maxAttempts: 30, windowMs: 60_000 }
     );
 

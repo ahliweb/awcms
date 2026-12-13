@@ -4,6 +4,7 @@
  * `tests/integration/procurement-*.integration.test.ts`.
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 
 import { prepareIdentifier } from "../src/modules/procurement/domain/procurement-identifier";
 import {
@@ -366,5 +367,29 @@ describe("sensitive identifier pipeline", () => {
     expect(prepareIdentifier("payment_ref", "12345678").maskedValue).toBe(
       "****5678"
     );
+  });
+});
+
+describe("approval workflow fact precision boundary (#1994, accepted risk)", () => {
+  const source = readFileSync(
+    new URL(
+      "../src/modules/procurement/application/procurement-document-directory.ts",
+      import.meta.url
+    ),
+    "utf8"
+  );
+
+  test("the approval-required decision compares exact numerics in SQL", () => {
+    expect(source).toContain("${total}::numeric >= ${threshold}::numeric");
+  });
+
+  test("the only float conversion of a total is the workflow totalCost fact", () => {
+    expect(source.match(/Number\(total\)/g)).toHaveLength(1);
+    expect(source).toContain("totalCost: Number(total)");
+  });
+
+  test("float64 keeps six decimals near 9e9 and loses them near 1e15", () => {
+    expect(Number("9007199254.740993")).not.toBe(Number("9007199254.740992"));
+    expect(Number("1000000000000000.000001")).toBe(1e15);
   });
 });

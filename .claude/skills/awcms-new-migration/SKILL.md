@@ -97,6 +97,20 @@ TRANSACTION;` — `scripts/db-migrate.ts` manages the migration transaction
     above. Procedure + the five modes: skill `awcms-data-lifecycle`
     §Data subject rights.
 
+15. **New policies wrap the session setting** (Issue #2003). In a migration numbered
+    `983` or higher write `USING (tenant_id = (SELECT current_setting('app.current_tenant_id')::uuid))`
+    (and the same in `WITH CHECK`), not a bare `current_setting(...)`: the bare
+    form is evaluated per row on a large sequential scan (about 450 ms against
+    about 115 ms per 2,000,000 rows) and is equal only when an index on
+    `(tenant_id, ...)` serves the query. Performance only, not security; **do not**
+    rewrite existing policies (no mass `ALTER POLICY`). `bun run
+db:rls-policy-wrapper:check` warns about a new policy that does not follow it.
+    `security:readiness` pins the deparsed tenant-isolation expression
+    (`CANONICAL_TENANT_ISOLATION_EXPRESSIONS` in
+    `scripts/lib/schema-create-and-tenant-policy-readiness.ts`), so the first
+    table that uses the wrapper adds its `pg_get_expr` spelling there in the same
+    PR, read from a throwaway database.
+
 ## Template
 
 ```sql
@@ -132,7 +146,7 @@ CREATE INDEX IF NOT EXISTS awcms_<name>_active_idx
 ALTER TABLE awcms_<name> ENABLE ROW LEVEL SECURITY;
 ALTER TABLE awcms_<name> FORCE ROW LEVEL SECURITY;
 CREATE POLICY awcms_<name>_tenant_isolation ON awcms_<name>
-  USING (tenant_id = current_setting('app.current_tenant_id')::uuid);
+  USING (tenant_id = (SELECT current_setting('app.current_tenant_id')::uuid));
 ```
 
 ### `ENABLE` without `FORCE` = RLS dead, not RLS weak

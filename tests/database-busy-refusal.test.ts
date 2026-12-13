@@ -52,7 +52,11 @@ function fakeSql(): Bun.SQL {
 
 /** Drives the breaker to open without touching a database. */
 async function openTheBreaker(sql: Bun.SQL): Promise<void> {
-  const boom = new Error("boom");
+  // Only infrastructure errors count towards opening the breaker.
+  const boom = new Bun.SQL.PostgresError("connection failure", {
+    code: "08006",
+    errno: "08006"
+  });
 
   for (let i = 0; i < 5; i += 1) {
     await withTenantOrThrow(sql, TENANT_ID, async () => {

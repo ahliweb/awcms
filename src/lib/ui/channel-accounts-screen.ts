@@ -74,8 +74,10 @@ export function capabilityRowDisplay(
  * Why a provider is listed without a Connect button.
  *
  * A "Connect" control is a promise that a connector will verify the account.
- * Today the OAuth start is refused (`PROVIDER_ADAPTER_UNAVAILABLE`) for every
- * provider with no registered adapter, and no connector verifies a token,
+ * The OAuth start is refused (`PROVIDER_ADAPTER_UNAVAILABLE`) for every
+ * provider with no registered adapter (Instagram registers one on a
+ * non-production deployment with its switches on, Issue #1147, and still has no
+ * Connect button until the wizard slice), and no connector verifies a token,
  * device or bot account either, so no provider gets a Connect button from this
  * screen. What differs is the explanation.
  */
