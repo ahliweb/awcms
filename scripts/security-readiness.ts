@@ -3465,6 +3465,21 @@ export type PinnedTrigger = {
    * by `pinDefinerFunction`, whose shape is the stricter one.
    */
   definerOwner?: string;
+  /**
+   * Issue #1937: the EXACT column list the trigger fires on, in `attnum` order,
+   * as `BEFORE ... UPDATE OF a, b` declares it. Unset (the default) means the
+   * trigger carries NO column list and therefore fires on every column: a
+   * guard recreated as `UPDATE OF <some other column>` keeps its `tgtype`
+   * bits, passes the shape check, and simply never runs for the write it
+   * exists to refuse. A pin that names columns is accepting that narrowing as
+   * reviewed, and the narrowing is then pinned too.
+   *
+   * No pin declares a `WHEN` condition, and none may: `pinTriggerFunction`
+   * requires `tgqual IS NULL` unconditionally, because `WHEN (false)` is the
+   * cheapest way to keep a guard that never fires. A guard that genuinely
+   * needs one has to add the support here, in its own reviewed change.
+   */
+  columns?: readonly string[];
 };
 
 /**
@@ -4334,7 +4349,23 @@ export async function pinTriggerFunction(
            p.prosecdef AS definer,
            COALESCE(p.proconfig, ARRAY[]::text[]) AS config,
            pg_get_userbyid(p.proowner) AS owner,
-           p.prosrc AS body
+           p.prosrc AS body,
+           t.tgqual IS NULL AS unconditional,
+           t.tgnargs::int AS arguments,
+           -- Issue #1937: tgattr is an int2vector of attnums, empty when the
+           -- trigger names no column list. It has no cast to int2[], so it is
+           -- read through its space-separated text form.
+           (
+             SELECT COALESCE(array_agg(a.attname ORDER BY k.ord), ARRAY[]::text[])
+             FROM unnest(
+                    CASE
+                      WHEN btrim(t.tgattr::text) = '' THEN ARRAY[]::int2[]
+                      ELSE string_to_array(btrim(t.tgattr::text), ' ')::int2[]
+                    END
+                  ) WITH ORDINALITY AS k(attnum, ord)
+             JOIN pg_attribute a
+               ON a.attrelid = t.tgrelid AND a.attnum = k.attnum
+           ) AS columns
     FROM pg_trigger t
     JOIN pg_proc p ON p.oid = t.tgfoid
     WHERE t.tgrelid = to_regclass(${pin.table}) AND t.tgname = ${pin.trigger}
@@ -4347,6 +4378,9 @@ export async function pinTriggerFunction(
     config: string[];
     owner: string;
     body: string;
+    unconditional: boolean;
+    arguments: number;
+    columns: string[];
   }[];
   const row = rows[0];
   const label = `${pin.table} trigger ${pin.trigger}`;
@@ -4360,6 +4394,31 @@ export async function pinTriggerFunction(
     normalizePolicyExpression(row.body) !== normalizePolicyExpression(pin.body)
   ) {
     return `${label} is disabled, reshaped or no longer runs its reviewed body (a retention floor's stamp could be forged or its floor bypassed)`;
+  }
+
+  // Issue #1937: the two narrowings the `tgtype` bits cannot see. Both keep a
+  // guard that looks present in `\dS` and in `pg_trigger` but stops running for
+  // the write it exists to refuse.
+  const wantColumns = pin.columns ?? [];
+  const asColumnList = (columns: readonly string[]): string =>
+    columns.length === 0 ? "every column" : `UPDATE OF ${columns.join(", ")}`;
+
+  if (
+    row.columns.length !== wantColumns.length ||
+    row.columns.some((name, index) => name !== wantColumns[index])
+  ) {
+    return `${label} fires on ${asColumnList(row.columns)}, not ${asColumnList(wantColumns)} (a write to a column the trigger does not name never reaches the guard)`;
+  }
+
+  if (!row.unconditional) {
+    return `${label} carries a WHEN condition, so the guard is skipped for every row that condition excludes; no pin declares one`;
+  }
+
+  // A trigger function's signature is always `()`: arguments travel in
+  // `TG_ARGV`, so adding one changes what the pinned body does without
+  // changing the body. No pinned guard reads `TG_ARGV`.
+  if (row.arguments !== 0) {
+    return `${label} now passes ${row.arguments} argument(s) to ${pin.fn}, which reads TG_ARGV nowhere in its pinned body`;
   }
 
   // Issue #1768: the function's own attributes. An INVOKER function runs as the
@@ -4556,6 +4615,97 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
     // table's ONLY trigger.
     table: "awcms_domain_events",
     triggers: ["awcms_domain_events_delete_floor"]
+  },
+
+  // Issue #1937. Every remaining table that carries a trigger this file pins.
+  // A pinned guard proves its own trigger; until its table is listed here, a
+  // SECOND trigger can be ordered after it (BEFORE triggers fire by name) and
+  // rewrite `NEW` once the guard has passed, with no finding anywhere. These
+  // ten tables were pinned trigger by trigger but never as a set.
+  {
+    // sql/369 (insert/update guards), sql/466 (terminal stamp + DELETE floor),
+    // sql/750 (pipeline stamp, the one SECURITY DEFINER among them),
+    // sql/970 (sequence guard).
+    table: "awcms_crm_follow_up_tasks",
+    triggers: [
+      "awcms_crm_follow_up_tasks_delete_floor",
+      "awcms_crm_follow_up_tasks_insert_guard",
+      "awcms_crm_follow_up_tasks_pipeline_stamp",
+      "awcms_crm_follow_up_tasks_sequence_guard",
+      "awcms_crm_follow_up_tasks_terminal_stamp",
+      "awcms_crm_follow_up_tasks_update_guard"
+    ]
+  },
+  {
+    // sql/369 (update guard), sql/466 (terminal stamp + DELETE floor).
+    table: "awcms_crm_follow_up_notifications",
+    triggers: [
+      "awcms_crm_follow_up_notifications_delete_floor",
+      "awcms_crm_follow_up_notifications_terminal_stamp",
+      "awcms_crm_follow_up_notifications_update_guard"
+    ]
+  },
+  {
+    // sql/466: the action log is append-only and carries its own DELETE floor.
+    table: "awcms_crm_follow_up_task_actions",
+    triggers: [
+      "awcms_crm_follow_up_task_actions_delete_floor",
+      "awcms_crm_follow_up_task_actions_immutable"
+    ]
+  },
+  {
+    // sql/500 (Issue #1631): the signature scheme of a recorded enrollment is
+    // immutable, and this is the table's only trigger.
+    table: "awcms_omes_enrollments",
+    triggers: ["awcms_omes_enrollments_scheme_immutable"]
+  },
+  {
+    // sql/880: the deactivation clock the retention floors rest on.
+    table: "awcms_tenant_users",
+    triggers: ["awcms_tenant_users_deactivation_clock"]
+  },
+  {
+    // sql/610: the worker's UPDATE guard on the analytics session rows.
+    table: "awcms_visitor_sessions",
+    triggers: ["awcms_visitor_sessions_worker_guard"]
+  },
+  {
+    // sql/870 (worker guard), sql/892 (visibility is set once).
+    table: "awcms_news_media_objects",
+    triggers: [
+      "awcms_news_media_objects_visibility_set_once",
+      "awcms_news_media_objects_worker_guard"
+    ]
+  },
+  {
+    // sql/320 (identity guard), sql/479 and sql/482 (the split-role guards),
+    // sql/480 (set-once on the subject column). The narrower closed map
+    // SOCIAL_TOKEN_CONNECTION_UPDATE_TRIGGERS covers the BEFORE UPDATE
+    // triggers alone; this set covers every event.
+    table: "awcms_channel_provider_connections",
+    triggers: [
+      "awcms_channel_provider_connections_identity_guard",
+      "awcms_channel_provider_connections_social_token_guard",
+      "awcms_channel_provider_connections_social_token_insert_guard",
+      "awcms_channel_provider_connections_subject_set_once"
+    ]
+  },
+  {
+    // sql/320 (ciphertext immutability), sql/482 (a secret the split role
+    // deletes must be unreferenced).
+    table: "awcms_channel_secrets",
+    triggers: [
+      "awcms_channel_secrets_immutability_guard",
+      "awcms_channel_secrets_social_token_referenced"
+    ]
+  },
+  {
+    // sql/352 (contact guard), sql/436 (dispatch version stamp).
+    table: "awcms_telegram_engagement_contacts",
+    triggers: [
+      "awcms_telegram_engagement_contacts_dispatch_version",
+      "awcms_telegram_engagement_contacts_guard"
+    ]
   }
 ];
 
@@ -9713,6 +9863,10 @@ export const CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS: readonly PinnedTrigge
       trigger: "awcms_channel_provider_connections_subject_set_once",
       fn: "awcms_channel_connection_subject_set_once",
       events: "update",
+      // sql/480 declares `BEFORE UPDATE OF external_subject_id`, so the
+      // narrowing is reviewed and pinned (Issue #1937). It is the only pin
+      // that carries a column list: widening or moving it is a finding.
+      columns: ["external_subject_id"],
       body: "BEGIN IF OLD.external_subject_id IS NOT NULL AND NEW.external_subject_id IS DISTINCT FROM OLD.external_subject_id THEN RAISE EXCEPTION 'awcms_channel_provider_connections.external_subject_id is set once and never changed' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
     }
   ];
@@ -15333,6 +15487,41 @@ export const TELEGRAM_DISPATCH_TRIGGERS: readonly PinnedTrigger[] = [
     body: "BEGIN IF current_user = 'awcms_telegram_engagement_dispatch' THEN NEW.version := OLD.version + 1; END IF; RETURN NEW; END;"
   }
 ];
+
+/**
+ * Issue #1937: every `PinnedTrigger` family this file declares, in one place.
+ *
+ * The families are defined next to the roles and migrations they belong to,
+ * which is right, but it meant the suites that exercise the pins carried their
+ * own hand-written list — and a family added without being added to that list
+ * was simply never exercised. `tests/security-readiness-trigger-pin-shapes.test.ts`
+ * compares this record with the `readonly PinnedTrigger[]` exports the source
+ * declares, so a family missing from it is a failing test rather than a quiet
+ * gap.
+ */
+export const EVERY_PINNED_TRIGGER_FAMILY: Readonly<
+  Record<string, readonly PinnedTrigger[]>
+> = {
+  CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS,
+  COMMENTS_REPORTS_RETENTION_TRIGGERS,
+  CRM_FOLLOW_UP_RETENTION_TRIGGERS,
+  DEACTIVATION_CLOCK_TRIGGERS,
+  DOMAIN_EVENTS_RETENTION_TRIGGERS,
+  EMAIL_PROVIDER_EVENT_TRIGGERS,
+  EMAIL_TEST_RECIPIENT_TRIGGERS,
+  EMAIL_WORKER_GUARD_TRIGGERS,
+  LEGAL_HOLD_GUARD_TRIGGERS,
+  MEDIA_REGISTRY_RETENTION_TRIGGERS,
+  OMES_ENROLLMENT_SCHEME_TRIGGERS,
+  SOCIAL_DISPATCH_TRIGGERS,
+  SOCIAL_TERMINAL_STAMP_TRIGGERS,
+  SOCIAL_TOKEN_INSERT_TRIGGERS,
+  SOCIAL_TOKEN_TRIGGERS,
+  SYNC_CONFLICTS_RESOLVE_TRIGGERS,
+  TELEGRAM_DISPATCH_TRIGGERS,
+  VISITOR_SESSIONS_RETENTION_TRIGGERS,
+  WHATSAPP_META_AUDIT_TRIGGERS
+};
 
 /**
  * The customer Telegram dispatcher's role holds no table-level privilege, the
