@@ -1468,7 +1468,7 @@ Always returns the same 200 body regardless of whether the identifier matched an
 - **operationId**: `postAuthPasswordReset`
 - **Security**: none (public endpoint)
 
-On success the password is replaced, the lockout counters are cleared, the token is burned, and every session belonging to that identity is revoked. Every rejection — unknown token, expired, already used, the identity deactivated since issue, or password login disabled for it — returns the same `PASSWORD_RESET_INVALID` error, so the endpoint cannot be used to fingerprint the state of a token.
+On success the password is replaced, the lockout counters are cleared, the token is burned, and every session belonging to that identity is revoked. Every rejection — unknown token, expired, already used, the identity deactivated since issue, or password login disabled for it — returns the same `PASSWORD_RESET_INVALID` error, so the endpoint cannot be used to fingerprint the state of a token. A live token whose new password breaks the password policy (Issue #1961) answers `400 VALIDATION_ERROR` instead and is NOT spent, so the same link can be retried; that answer is only reachable by someone who holds a live token.
 
 **Parameters**
 

@@ -43,7 +43,7 @@ import "../styles/tokens.css";
 import "../styles/motion.css";
 import "../styles/auth.css";
 import { openUrlParams } from "../lib/security/secure-url-params";
-import { MIN_PASSWORD_LENGTH } from "../modules/identity-access/domain/password-reset-validation";
+import { MIN_PASSWORD_LENGTH } from "../lib/auth/password-requirements";
 import AuthBrandPanel from "../components/AuthBrandPanel.astro";
 import { resolveProductIdentity } from "../lib/product-identity";
 import PublicFormChallengeWidget from "../components/PublicFormChallengeWidget.astro";
@@ -168,7 +168,7 @@ const identity = resolveProductIdentity(process.env);
                       type="password"
                       required
                       autocomplete="new-password"
-                      minlength={MIN_PASSWORD_LENGTH}
+                      minlength={MIN_PASSWORD_LENGTH.withoutMfa}
                     />
                     <button
                       type="button"
@@ -181,7 +181,7 @@ const identity = resolveProductIdentity(process.env);
                     </button>
                   </div>
                   <p class="auth-hint">
-                    At least {MIN_PASSWORD_LENGTH} characters.
+                    At least {MIN_PASSWORD_LENGTH.withoutMfa} characters.
                   </p>
                 </div>
 
@@ -242,7 +242,7 @@ const identity = resolveProductIdentity(process.env);
       // external file (an import-free script would be inlined, and inline
       // scripts are blocked by this app's CSP). See admin-form-client.ts.
       import { lockElement, onSubmit } from "../lib/ui/admin-form-client";
-      import { MIN_PASSWORD_LENGTH } from "../modules/identity-access/domain/password-reset-validation";
+      import { MIN_PASSWORD_LENGTH } from "../lib/auth/password-requirements";
       import {
         focusChallengeOnRefusal,
         readChallengeFields
@@ -269,7 +269,11 @@ const identity = resolveProductIdentity(process.env);
         "invitation-tenant"
       ) as HTMLInputElement | null;
 
-      const GENERIC_INVALID = "This invitation link is invalid or has expired.";
+      // The server answers an unusable link and an unusable password with the
+      // same kind of refusal, and this page reads nothing from the body, so one
+      // fixed sentence has to be true for both.
+      const GENERIC_REFUSED =
+        "This invitation link may be invalid or expired, or the password was not accepted. Choose a longer password that is not commonly used.";
 
       passwordToggle?.addEventListener("click", () => {
         if (!passwordInput) return;
@@ -342,10 +346,10 @@ const identity = resolveProductIdentity(process.env);
         // Client-side guards are UX only — the server re-validates the length,
         // the token, and every role the invitation carries, and is the only
         // authority on any of them.
-        if (password.length < MIN_PASSWORD_LENGTH) {
+        if (password.length < MIN_PASSWORD_LENGTH.withoutMfa) {
           reveal(
             errorBox,
-            `Password must be at least ${MIN_PASSWORD_LENGTH} characters.`
+            `Password must be at least ${MIN_PASSWORD_LENGTH.withoutMfa} characters.`
           );
           return;
         }
@@ -386,7 +390,7 @@ const identity = resolveProductIdentity(process.env);
               errorBox,
               response.status === 429
                 ? "Too many attempts. Please wait a few minutes and try again."
-                : GENERIC_INVALID
+                : GENERIC_REFUSED
             );
             unlock();
             return;
