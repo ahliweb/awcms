@@ -1,3 +1,5 @@
+import { checkPasswordBounds, MAX_PASSWORD_LENGTH } from "./password-policy";
+
 /**
  * The argon2id cost parameters, written out instead of inherited from Bun's
  * defaults so a Bun upgrade can never change what a new credential costs.
@@ -18,6 +20,15 @@ export const PASSWORD_HASH_OPTIONS = {
 } as const;
 
 export function hashPassword(password: string): Promise<string> {
+  // Backstop for the policy in `password-policy.ts`, which refuses an oversized
+  // password at the edge: a path that forgot to call it must still not hand
+  // argon2id an unbounded input.
+  if (checkPasswordBounds(password) === "too_long") {
+    throw new RangeError(
+      `A password longer than ${MAX_PASSWORD_LENGTH} characters is never hashed.`
+    );
+  }
+
   return Bun.password.hash(password, PASSWORD_HASH_OPTIONS);
 }
 
