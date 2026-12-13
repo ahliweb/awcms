@@ -5,7 +5,7 @@ description: Buat migration SQL PostgreSQL AWCMS yang benar. Gunakan setiap kali
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:68244a69cb0c5dda2bb25439cf90167d717ab93ed1a2404e2fdd303d235bf91c -->
+<!-- i18n-source-hash: sha256:d6e12aa6861d872449b9405cdd761d7049a261159bfe6a672ec5edea991d1c4a -->
 
 # AWCMS — New SQL Migration
 
@@ -99,6 +99,20 @@ TRANSACTION;` — `scripts/db-migrate.ts` mengelola transaksi migration
     di atas. Prosedur + lima mode: skill `awcms-data-lifecycle`
     §Hak subjek data.
 
+15. **Policy baru membungkus setelan sesi** (Issue #2003). Pada migrasi bernomor
+    `983` atau lebih tulis `USING (tenant_id = (SELECT current_setting('app.current_tenant_id')::uuid))`
+    (dan sama pada `WITH CHECK`), bukan `current_setting(...)` telanjang: bentuk
+    telanjang dievaluasi per baris pada sequential scan besar (sekitar 450 ms
+    berbanding sekitar 115 ms per 2.000.000 baris) dan setara hanya bila indeks
+    `(tenant_id, ...)` melayani query. Hanya performa, bukan keamanan; **jangan**
+    menulis ulang policy yang ada (tanpa `ALTER POLICY` massal). `bun run
+db:rls-policy-wrapper:check` memberi peringatan untuk policy baru yang tidak
+    mengikutinya. `security:readiness` mengunci ekspresi isolasi tenant hasil
+    deparse (`CANONICAL_TENANT_ISOLATION_EXPRESSIONS` di
+    `scripts/lib/schema-create-and-tenant-policy-readiness.ts`), jadi tabel
+    pertama yang memakai pembungkus menambahkan ejaan `pg_get_expr`-nya di sana
+    dalam PR yang sama, dibaca dari basis data sementara.
+
 ## Template
 
 ```sql
@@ -134,7 +148,7 @@ CREATE INDEX IF NOT EXISTS awcms_<name>_active_idx
 ALTER TABLE awcms_<name> ENABLE ROW LEVEL SECURITY;
 ALTER TABLE awcms_<name> FORCE ROW LEVEL SECURITY;
 CREATE POLICY awcms_<name>_tenant_isolation ON awcms_<name>
-  USING (tenant_id = current_setting('app.current_tenant_id')::uuid);
+  USING (tenant_id = (SELECT current_setting('app.current_tenant_id')::uuid));
 ```
 
 ### `ENABLE` tanpa `FORCE` = RLS mati, bukan RLS lemah

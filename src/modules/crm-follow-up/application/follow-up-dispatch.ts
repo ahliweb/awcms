@@ -116,10 +116,37 @@ async function fetchDefinition(
   return rows[0] ? definitionFromRow(rows[0]) : null;
 }
 
-async function escalateDueTasks(
+/**
+ * Rule definitions read during ONE pass of ONE tenant, keyed by revision id
+ * (Issue #1991). A revision row is immutable, so the first read stays correct
+ * for the rest of the pass; a `null` (missing revision) is cached too. It is
+ * created by `runFollowUpDispatchPass` and dropped with it: never module-level
+ * (a later pass must see rules published since), and never shared across
+ * tenants (each pass runs for exactly one tenant).
+ */
+export type PassDefinitionCache = Map<string, RuleDefinition | null>;
+
+async function cachedDefinition(
   tx: Sql,
   tenantId: string,
-  now: Date
+  cache: PassDefinitionCache,
+  revisionId: string
+): Promise<RuleDefinition | null> {
+  if (cache.has(revisionId)) return cache.get(revisionId) ?? null;
+
+  const definition = await fetchDefinition(tx, tenantId, revisionId);
+
+  cache.set(revisionId, definition);
+
+  return definition;
+}
+
+/** Exported for tests; production callers go through `runFollowUpDispatchPass`. */
+export async function escalateDueTasks(
+  tx: Sql,
+  tenantId: string,
+  now: Date,
+  cache: PassDefinitionCache
 ): Promise<number> {
   const candidates = (await tx`
     SELECT id, lead_id FROM awcms_crm_follow_up_tasks
@@ -155,9 +182,10 @@ async function escalateDueTasks(
       VALUES (${tenantId}, ${task.id}, 'escalated', 'open', 'escalated', 'overdue')
     `;
 
-    const definition = await fetchDefinition(
+    const definition = await cachedDefinition(
       tx,
       tenantId,
+      cache,
       task.rule_revision_id
     );
     const recipient = definition?.escalation?.recipientTenantUserId ?? null;
@@ -275,12 +303,14 @@ export async function recipientCoverage(
     : "scope_lost";
 }
 
-async function dispatchDueNotices(
+/** Exported for tests; production callers go through `runFollowUpDispatchPass`. */
+export async function dispatchDueNotices(
   tx: Bun.TransactionSQL,
   tenantId: string,
   port: WorkflowNotificationPort,
   now: Date,
-  pass: DispatchPass
+  pass: DispatchPass,
+  cache: PassDefinitionCache
 ): Promise<void> {
   const settings = await fetchSettings(tx, tenantId);
   const candidates = (await tx`
@@ -377,9 +407,10 @@ async function dispatchDueNotices(
       }
     }
 
-    const definition = await fetchDefinition(
+    const definition = await cachedDefinition(
       tx,
       tenantId,
+      cache,
       task.rule_revision_id
     );
 
@@ -522,8 +553,12 @@ export async function runFollowUpDispatchPass(
   pass.stopped = swept.stopped;
   pass.stopFailed = swept.failed;
 
-  pass.escalated = await escalateDueTasks(tx, tenantId, now);
-  await dispatchDueNotices(tx, tenantId, port, now, pass);
+  // One cache per pass: each rule revision is read once, shared by the
+  // escalation and the dispatch below (Issue #1991).
+  const definitions: PassDefinitionCache = new Map();
+
+  pass.escalated = await escalateDueTasks(tx, tenantId, now, definitions);
+  await dispatchDueNotices(tx, tenantId, port, now, pass, definitions);
   // Deferred notices are not "work done": counting them would make the batch
   // loop spin on a notice that waits for working hours.
   pass.count =

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:44ea13c45345f5a423f1be1d32948c969dde26344811eb55a84d2e1f20276e5c -->
+<!-- i18n-source-hash: sha256:1d816743d5a81ab2ec4e1dec002a1fe698e7c42ae9724f2be587d84158d75fe7 -->
 
 # Deploy Coolify
 
@@ -231,6 +231,30 @@ Di Coolify, jalankan migrasi sebagai langkah terpisah **sebelum** deploy pertama
 - **CI job terpisah** sebelum trigger deploy Coolify, bila pipeline CI/CD registry sudah disiapkan operator (di luar scope dokumen ini).
 
 Setiap aplikasi/database pada topologi multi-app punya migrasi one-shot sendiri — jangan menjalankan migrasi satu aplikasi terhadap database aplikasi lain.
+
+### Drift skema: versi app yang berjalan harus cocok dengan migrasi yang diterapkan (Issue #1733)
+
+App meng-query tabel yang dibuat migrasinya. Pada 2026-12-06 produksi menjawab
+`relation does not exist` sekitar 177 kali per jam untuk `awcms_tax_snapshots`
+(`sql/172`), `awcms_procurement_document_events` (`sql/174`) dan
+`awcms_inventory_low_stock_signals` (`sql/169`): image lebih baru daripada
+skemanya, karena migrasi berjalan sebagai langkah terpisah (di atas) dan tak ada
+yang memaksanya.
+
+Prosedur, setiap rilis, sebelum deploy dinyatakan selesai:
+
+1. Jalankan `bun run db:migrate` dengan role migrasi dari checkout **commit yang
+   sama dengan image** (setelah backup di bagian berikut). Ia hanya menerapkan
+   yang kurang dan idempoten.
+2. Konfirmasi: `GET /api/v1/modules/<moduleKey>/health` (terautentikasi) harus
+   menampilkan `migrations_applied` `pass`. Bila gagal, detailnya kini menyebut
+   lima file tertunda pertama dan sisanya.
+3. Setelah instalasi pertama, atau setelah menemukan drift, terapkan SEMUA file
+   tertunda berurutan; jangan memilih tiga tabel saja, karena file berikutnya
+   mengandaikan yang sebelumnya.
+
+Jangan mengubah migrasi yang sudah diterapkan untuk "memperbaiki" drift: file
+terapan immutable dan runner memeriksa checksum-nya.
 
 ## Health check — dua endpoint, dua pertanyaan
 

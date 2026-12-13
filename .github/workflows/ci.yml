@@ -46,6 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
+          persist-credentials: false
           # `bun run check` memuat `version:check`, yang memverifikasi seluruh
           # namespace tag mematuhi model `vX.Y.Z`. Checkout default itu shallow
           # dan TIDAK mengambil satu tag pun, sehingga aturan itu akan melihat
@@ -132,6 +133,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -318,6 +321,8 @@ jobs:
           --health-retries 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Setup Bun
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -539,6 +544,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: Setup Bun (minimum-supported floor)
         uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
@@ -565,6 +572,24 @@ jobs:
       - name: Family conformance on minimum Bun
         run: bun run family:conformance:check
 
+      # Item 8 of Issue #1608, owner decision: the passkey/WebAuthn unit tests
+      # run on the DECLARED FLOOR too, not only on the pinned Bun. They are the
+      # one module whose correctness depends on what the runtime's crypto
+      # actually supports (ES256, EdDSA, RS256 and the CBOR shapes), so a floor
+      # that cannot verify a passkey is a floor we do not really support.
+      # AWCMS_BUN_FLOOR=1 skips exactly the two tests that assert Bun is the
+      # PINNED version, which by construction cannot hold here; everything else
+      # must pass unchanged. These are pure unit tests: no database, no network.
+      #
+      # The file list lives in the `test:webauthn` script, not here: a root test
+      # file named in a workflow must be DB-gated
+      # (tests/db-gated-suite-ci-parity.test.ts), and these five are the
+      # opposite of DB-gated. The script globs, so it cannot go stale either.
+      - name: Passkey and WebAuthn tests on minimum Bun
+        env:
+          AWCMS_BUN_FLOOR: "1"
+        run: bun run test:webauthn
+
   hygiene:
     name: Repo hygiene (Bun-only + no secrets)
     runs-on: ubuntu-latest
@@ -572,6 +597,8 @@ jobs:
       contents: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
 
       - name: No Node.js tooling in package scripts (Bun-only)
         run: |

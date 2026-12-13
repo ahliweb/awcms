@@ -300,7 +300,13 @@ const keys: KeyCase[] = [
     col: "workflow_instance_id",
     constraint: "awcms_omes_egress_approvals_instance_tenant_fk",
     parentTable: "awcms_workflow_instances",
-    onDelete: "ON DELETE SET NULL (workflow_instance_id)",
+    // sql/541 made this key SET NULL (col); sql/796 (Issue #1818, ADR-0185
+    // slice S2) replaced it with NO ACTION, which `pg_get_constraintdef` prints
+    // as no ON DELETE clause at all. The purge deletes workflow instances now,
+    // and a key that nulled "which approval decided this" would make that
+    // silent; NO ACTION refuses instead. The test pins the action that is true
+    // after the LAST migration, not the one sql/541 wrote.
+    onDelete: "",
     pick: (f) => f.instance,
     insert: async (own, parent) => {
       await getAdminSql()`
@@ -320,7 +326,13 @@ const keys: KeyCase[] = [
     col: "workflow_instance_id",
     constraint: "awcms_omes_operation_requests_instance_tenant_fk",
     parentTable: "awcms_workflow_instances",
-    onDelete: "ON DELETE SET NULL (workflow_instance_id)",
+    // sql/541 made this key SET NULL (col); sql/796 (Issue #1818, ADR-0185
+    // slice S2) replaced it with NO ACTION, which `pg_get_constraintdef` prints
+    // as no ON DELETE clause at all. The purge deletes workflow instances now,
+    // and a key that nulled "which approval decided this" would make that
+    // silent; NO ACTION refuses instead. The test pins the action that is true
+    // after the LAST migration, not the one sql/541 wrote.
+    onDelete: "",
     pick: (f) => f.instance,
     insert: async (own, parent) => {
       await getAdminSql()`

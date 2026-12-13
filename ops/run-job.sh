@@ -403,6 +403,8 @@ docker inspect --type container --format '{{range .Config.Env}}{{println .}}{{en
       ($1 in want) {
         if (ENVIRON["DEDICATED"] == "1" && ($1 == "DATABASE_URL" || $1 == "WORKER_DATABASE_URL" || $1 == "SETUP_DATABASE_URL")) next
         if (ENVIRON["NOWORKER"] == "1" && $1 == "WORKER_DATABASE_URL") next
+        # Issue #1733: the pool cap is decided by this runner (below), never by the web container.
+        if ($1 == "AWCMS_JOB_POOL_MAX") next
         kept[++n] = $0
         if ($1 == "DATABASE_URL") db = n
         if ($1 == "WORKER_DATABASE_URL") {
@@ -537,6 +539,23 @@ if [ "$COPIED" -eq 0 ]; then
   log "  Every job would run with no DATABASE_URL and most would still exit 0." >&2
   exit 1
 fi
+
+# Pool ceiling of THIS job process (Issue #1733). The web container's
+# DATABASE_POOL_MAX (default 20) is copied above, and every cron line starts its
+# own process with its own pool: ~24 jobs in one minute could claim 480
+# connections against max_connections = 100 (observed: ~350 `too many clients`
+# at :00/:10/:30). The code takes min(DATABASE_POOL_MAX, AWCMS_JOB_POOL_MAX), so
+# the web server, which never sees this variable, keeps its own setting.
+# Override on the HOST with `AWCMS_JOB_POOL_MAX=<n>` in the cron environment; the
+# floor is 2 (one connection holds the job's advisory lock, one runs the work).
+JOB_POOL_MAX="${AWCMS_JOB_POOL_MAX:-3}"
+case "$JOB_POOL_MAX" in
+  "" | *[!0-9]* | 0 | 1)
+    log "AWCMS_JOB_POOL_MAX=$JOB_POOL_MAX is not an integer >= 2; using 3" >&2
+    JOB_POOL_MAX=3
+    ;;
+esac
+printf 'AWCMS_JOB_POOL_MAX=%s\n' "$JOB_POOL_MAX" >> "$ENVFILE"
 
 # The volume the finding was really about. Without `-v`, `docker run --rm` gave
 # `data-lifecycle:archive-purge` and `reporting:exports:dispatch` a filesystem

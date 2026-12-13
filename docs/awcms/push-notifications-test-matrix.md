@@ -35,7 +35,7 @@ subscription. Every try writes one `awcms_push_delivery_attempts` row.
 | ------------------ | ------------------------------------------------------------------------------------------------------------------------------------------------- |
 | Web Push TTL       | 4 hours (`DEFAULT_TTL_SECONDS` in `web-push-provider.ts`). After that the push service drops an undelivered message.                              |
 | Worker cadence     | `push:dispatch` every minute in `deploy/cron/awcms.crontab`, every 2 minutes in `ops/awcms-jobs.crontab` (one tenant at a time, `flock`-guarded). |
-| Claim lease        | 2 minutes (`PUSH_DISPATCH_LEASE_MINUTES`); a `sending` row past its lease is re-claimed.                                                          |
+| Claim lease        | 2 minutes (`PUSH_DISPATCH_LEASE_MINUTES`); a `sending` row past its lease is re-claimed (counts as an attempt; failed at the retry cap).          |
 | Retry              | `PUSH_SEND_MAX_RETRIES` (default 3); backoff `2^n` minutes capped at 15; retryable = 429, 5xx, transport error/timeout.                           |
 | Provider timeout   | `PUSH_SEND_TIMEOUT_MS`, default 10,000 ms.                                                                                                        |
 | Dead subscriptions | 404/410 -> subscription `disabled`, queued messages cancelled; no retry.                                                                          |

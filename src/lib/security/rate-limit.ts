@@ -317,6 +317,94 @@ export function resolveClientIp(
 }
 
 /**
+ * The bucket identity of a client address for per-source limiters.
+ *
+ * An IPv6 subscriber is routinely handed a whole /64, so a limiter keyed on the
+ * full address gives one host 2^64 buckets. IPv6 is therefore keyed on its /64
+ * prefix, written in a fixed form (`2001:0db8:0000:0000::/64`) so that every
+ * spelling of the same prefix lands in one bucket. IPv4 is keyed on the address
+ * itself, and an IPv4-mapped IPv6 address (`::ffff:a.b.c.d` or its hex form) on
+ * the IPv4 it carries. Anything that does not parse as an address, such as
+ * `unknown`, is returned lower-cased and otherwise unchanged.
+ *
+ * Use it only where the value becomes a limiter key. Audit rows and hashes keep
+ * the full address from `resolveClientIp`. Pure; never throws.
+ */
+export function rateLimitKeyForIp(address: string): string {
+  const raw = address
+    .trim()
+    .toLowerCase()
+    .replace(/^\[|\]$/g, "");
+
+  if (!raw.includes(":")) return raw;
+
+  // A zone id is not part of the address.
+  const bare = raw.split("%")[0]!;
+  const groups = parseIpv6Groups(bare);
+
+  if (!groups) return raw;
+
+  const isMapped =
+    groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff;
+
+  if (isMapped) {
+    const high = groups[6]!;
+    const low = groups[7]!;
+
+    return `${high >> 8}.${high & 0xff}.${low >> 8}.${low & 0xff}`;
+  }
+
+  return `${groups
+    .slice(0, 4)
+    .map((group) => group.toString(16).padStart(4, "0"))
+    .join(":")}::/64`;
+}
+
+/** Eight 16-bit groups of an IPv6 literal, or null when it is malformed. */
+function parseIpv6Groups(address: string): number[] | null {
+  let text = address;
+  let tailV4: number[] = [];
+
+  // A trailing dotted quad (`::ffff:1.2.3.4`) stands for the last two groups.
+  const dotted = /^(.*:)(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(text);
+
+  if (dotted) {
+    const octets = dotted.slice(2).map((part) => Number.parseInt(part, 10));
+
+    if (octets.some((octet) => octet > 255)) return null;
+
+    tailV4 = [(octets[0]! << 8) | octets[1]!, (octets[2]! << 8) | octets[3]!];
+    text = `${dotted[1]!}0:0`;
+  }
+
+  const halves = text.split("::");
+
+  if (halves.length > 2) return null;
+
+  const head = halves[0] ? halves[0].split(":") : [];
+  const tail = halves.length === 2 && halves[1] ? halves[1].split(":") : [];
+  const missing = 8 - head.length - tail.length;
+
+  if (halves.length === 1 ? head.length !== 8 : missing < 1) return null;
+
+  const parts =
+    halves.length === 1
+      ? head
+      : [...head, ...Array.from({ length: missing }, () => "0"), ...tail];
+
+  if (parts.some((part) => !/^[0-9a-f]{1,4}$/.test(part))) return null;
+
+  const groups = parts.map((part) => Number.parseInt(part, 16));
+
+  if (tailV4.length === 2) {
+    groups[6] = tailV4[0]!;
+    groups[7] = tailV4[1]!;
+  }
+
+  return groups;
+}
+
+/**
  * Independent counters the deployment declares: replicas
  * (`APP_INSTANCE_COUNT`, default 1) x processes per replica
  * (`APP_PROCESS_COUNT`, default 1; ADR-0172, #1503). A malformed or sub-1 value

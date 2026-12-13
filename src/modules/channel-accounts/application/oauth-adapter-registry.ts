@@ -10,16 +10,32 @@
  * transaction in the connector's own job (ADR-0148 I10), against the durable
  * hand-off the callback leaves (`pending_code_secret_id`).
  *
- * No adapter is registered by this issue. Starting a flow for a provider with
- * none is refused (`PROVIDER_ADAPTER_UNAVAILABLE`), which is the fail-closed
+ * This module registers no adapter itself. A connector's COMPOSITION ROOT does
+ * (the web entry `src/middleware.ts` installs the ones whose deployment switch
+ * is on, Issue #1147 for Instagram). Starting a flow for a provider with none
+ * is refused (`PROVIDER_ADAPTER_UNAVAILABLE`), which is the fail-closed
  * default: "the provider supports OAuth" is not a claim this module can make on
  * a connector's behalf.
+ *
+ * ## Scope policy (Issue #1147)
+ *
+ * The scopes of a start request come from the client, and a client's wish is
+ * not a grant. A connector that serves a narrower product than the provider
+ * offers declares it: `permittedScopes` is the CLOSED set the connector may ask
+ * for (any other scope is refused before anything is written), and
+ * `requiredScopes` the ones without which the grant would be useless (refused
+ * early, instead of ending as a failed exchange an hour later). Both optional:
+ * an adapter that declares neither leaves the scopes to the provider, as before.
  */
 export interface ChannelOAuthAdapter {
   /** The matrix provider key this adapter serves. */
   readonly provider: string;
   /** Whether the provider's authorisation endpoint offers PKCE. When `false` no verifier is created or stored. */
   readonly supportsPkce: boolean;
+  /** The closed set of scopes this connector may request. Absent: no restriction here. */
+  readonly permittedScopes?: readonly string[];
+  /** Scopes every start request must include. Absent: none is required. */
+  readonly requiredScopes?: readonly string[];
   /**
    * The provider's authorisation URL. PURE: no I/O, no secret. `redirectUri` is
    * this deployment's own fixed callback; the adapter must not substitute it.
@@ -32,11 +48,45 @@ export interface ChannelOAuthAdapter {
   }): string;
 }
 
+/**
+ * Whether `scopes` meet the adapter's declared policy: nothing outside
+ * `permittedScopes`, everything in `requiredScopes`. PURE, and the same answer
+ * for the same inputs on every process.
+ */
+export function channelOAuthScopesAcceptable(
+  adapter: ChannelOAuthAdapter,
+  scopes: readonly string[]
+): boolean {
+  const permitted = adapter.permittedScopes;
+
+  if (permitted && scopes.some((scope) => !permitted.includes(scope))) {
+    return false;
+  }
+
+  return (adapter.requiredScopes ?? []).every((scope) =>
+    scopes.includes(scope)
+  );
+}
+
 const adapters = new Map<string, ChannelOAuthAdapter>();
 
+/**
+ * One adapter per provider, for the life of the process. A second registration
+ * for a provider that already has one THROWS instead of replacing it (audit L3
+ * of PR #1952): a late or repeated registration must not be able to swap the
+ * Instagram adapter for one that declares no scope policy. Tests that need a
+ * different adapter clear the registry first
+ * ({@link clearChannelOAuthAdaptersForTests}).
+ */
 export function registerChannelOAuthAdapter(
   adapter: ChannelOAuthAdapter
 ): void {
+  if (adapters.has(adapter.provider)) {
+    throw new Error(
+      `A channel OAuth adapter is already registered for provider "${adapter.provider}".`
+    );
+  }
+
   adapters.set(adapter.provider, adapter);
 }
 

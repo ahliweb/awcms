@@ -10,7 +10,8 @@ import {
 } from "../../../../../lib/security/request-body-limit";
 import {
   checkSharedRateLimit,
-  resolveClientIp
+  resolveClientIp,
+  rateLimitKeyForIp
 } from "../../../../../lib/security/rate-limit";
 import {
   hashClientIp,
@@ -89,7 +90,7 @@ export const POST = defineSelfServiceTenantRoute<CredentialChangeInput>({
 
     const clientIp = resolveClientIp(request, clientAddress);
     const rateLimit = await checkSharedRateLimit(
-      `auth-password-change:${clientIp}`,
+      `auth-password-change:${rateLimitKeyForIp(clientIp)}`,
       RATE_LIMIT
     );
 

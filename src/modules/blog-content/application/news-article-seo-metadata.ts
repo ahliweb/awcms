@@ -13,7 +13,10 @@
  * `content-quality-checklist-gate.ts` and `news-media-reference-gate.ts`
  * already established for this epic.
  */
-import type { MediaLibraryPort } from "../../_shared/ports/media-library-port";
+import type {
+  MediaLibraryPort,
+  ResolvedMediaReferenceDTO
+} from "../../_shared/ports/media-library-port";
 import type { PublicBlogPostDetail } from "./public-blog-directory";
 import { fetchPublicPostTaxonomyTerms } from "./public-blog-directory";
 import type { BlogSettingsView } from "./blog-settings-directory";
@@ -204,13 +207,99 @@ export type ResolvedNewsArticlePreviewImage = {
  * social preview image (same priority chain, same R2-verification
  * primitive), without also fetching taxonomy terms or building JSON-LD —
  * neither is needed for an RSS `<enclosure>`/sitemap `<image:image>` entry.
- * Called once per feed/sitemap item (bounded by `FEED_ITEM_LIMIT`, currently
- * 50) — each call is its own small bulk resolution (featured + SEO image +
- * gallery + tenant fallback ids for ONE post), not a single combined query
- * across the whole feed, matching this epic's existing per-post resolution
- * granularity (`content-quality-checklist-gate.ts`'s scheduled-publish loop
- * does the same "resolve per item" thing for a bounded batch).
+ *
+ * Resolves the media of ALL `posts` with ONE `MediaLibraryPort.
+ * resolveMediaReferences` call (Issue #1981): the candidate ids of every post
+ * (featured, SEO image, gallery, tenant fallback) are united, resolved once,
+ * and the winner is then picked per post from that shared result. Before, a
+ * feed of `FEED_ITEM_LIMIT` (50) posts made 50 sequential media queries inside
+ * one transaction. The result is aligned with `posts` (same index), and each
+ * entry is exactly what the single-post form returns for that post.
  */
+export async function resolveNewsArticlePreviewImages(
+  tx: Bun.SQL,
+  tenantId: string,
+  mediaPort: MediaLibraryPort,
+  blogSettings: BlogSettingsView,
+  posts: readonly PublicBlogPostDetail[]
+): Promise<(ResolvedNewsArticlePreviewImage | null)[]> {
+  if (posts.length === 0) {
+    return [];
+  }
+
+  const perPost = posts.map((post) => {
+    const { galleryImageMediaObjectIds: galleryMediaObjectIds } =
+      collectBlogBodyMediaObjectIds(post);
+    const candidateIds = new Set<string>();
+
+    if (post.featuredMediaId) {
+      candidateIds.add(post.featuredMediaId);
+    }
+    if (post.seoImageMediaId) {
+      candidateIds.add(post.seoImageMediaId);
+    }
+    for (const id of galleryMediaObjectIds) {
+      candidateIds.add(id);
+    }
+    if (blogSettings.socialPreviewFallbackImageMediaId) {
+      candidateIds.add(blogSettings.socialPreviewFallbackImageMediaId);
+    }
+
+    return { post, galleryMediaObjectIds, candidateIds };
+  });
+
+  const allCandidateIds = new Set<string>();
+  for (const { candidateIds } of perPost) {
+    for (const id of candidateIds) {
+      allCandidateIds.add(id);
+    }
+  }
+
+  const resolvedMedia =
+    allCandidateIds.size === 0
+      ? new Map<string, ResolvedMediaReferenceDTO>()
+      : await mediaPort.resolveMediaReferences(tx, tenantId, [
+          ...allCandidateIds
+        ]);
+  const resolvedIds = new Set(resolvedMedia.keys());
+
+  return perPost.map(({ post, galleryMediaObjectIds }) => {
+    const chosenId = resolveSocialPreviewImageSourceId(
+      {
+        explicitSocialImageMediaId: post.seoImageMediaId,
+        featuredMediaId: post.featuredMediaId,
+        // Gallery images only, never video_news thumbnails — same deliberate
+        // scope decision as `buildNewsArticleSeoMetadata` above, see its
+        // comment for the full reasoning.
+        contentImageMediaIds:
+          blogSettings.socialPreviewContentImageFallbackEnabled
+            ? galleryMediaObjectIds
+            : [],
+        tenantFallbackImageMediaId:
+          blogSettings.socialPreviewFallbackImageMediaId
+      },
+      resolvedIds
+    );
+
+    const media = chosenId ? (resolvedMedia.get(chosenId) ?? null) : null;
+    const url = media ? resolveOgImageUrl(media.publicUrl) : null;
+
+    if (!media || !url) {
+      return null;
+    }
+
+    return {
+      url,
+      mimeType: media.mimeType,
+      width: media.width,
+      height: media.height,
+      sizeBytes: media.sizeBytes,
+      altText: media.altText
+    };
+  });
+}
+
+/** Single-post form of {@link resolveNewsArticlePreviewImages}. */
 export async function resolveNewsArticlePreviewImage(
   tx: Bun.SQL,
   tenantId: string,
@@ -218,56 +307,13 @@ export async function resolveNewsArticlePreviewImage(
   blogSettings: BlogSettingsView,
   post: PublicBlogPostDetail
 ): Promise<ResolvedNewsArticlePreviewImage | null> {
-  const { galleryImageMediaObjectIds: galleryMediaObjectIds } =
-    collectBlogBodyMediaObjectIds(post);
-
-  const candidateIds = new Set<string>();
-  if (post.featuredMediaId) {
-    candidateIds.add(post.featuredMediaId);
-  }
-  if (post.seoImageMediaId) {
-    candidateIds.add(post.seoImageMediaId);
-  }
-  for (const id of galleryMediaObjectIds) {
-    candidateIds.add(id);
-  }
-  if (blogSettings.socialPreviewFallbackImageMediaId) {
-    candidateIds.add(blogSettings.socialPreviewFallbackImageMediaId);
-  }
-
-  const resolvedMedia = await mediaPort.resolveMediaReferences(tx, tenantId, [
-    ...candidateIds
-  ]);
-
-  const chosenId = resolveSocialPreviewImageSourceId(
-    {
-      explicitSocialImageMediaId: post.seoImageMediaId,
-      featuredMediaId: post.featuredMediaId,
-      // Gallery images only, never video_news thumbnails — same deliberate
-      // scope decision as `buildNewsArticleSeoMetadata` above, see its
-      // comment for the full reasoning.
-      contentImageMediaIds:
-        blogSettings.socialPreviewContentImageFallbackEnabled
-          ? galleryMediaObjectIds
-          : [],
-      tenantFallbackImageMediaId: blogSettings.socialPreviewFallbackImageMediaId
-    },
-    new Set(resolvedMedia.keys())
+  const [image] = await resolveNewsArticlePreviewImages(
+    tx,
+    tenantId,
+    mediaPort,
+    blogSettings,
+    [post]
   );
 
-  const media = chosenId ? (resolvedMedia.get(chosenId) ?? null) : null;
-  const url = media ? resolveOgImageUrl(media.publicUrl) : null;
-
-  if (!media || !url) {
-    return null;
-  }
-
-  return {
-    url,
-    mimeType: media.mimeType,
-    width: media.width,
-    height: media.height,
-    sizeBytes: media.sizeBytes,
-    altText: media.altText
-  };
+  return image ?? null;
 }

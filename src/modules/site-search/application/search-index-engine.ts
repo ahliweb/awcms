@@ -32,6 +32,7 @@ import type { SearchSourceDescriptor } from "../../_shared/module-contract";
 import { safeErrorDetail } from "../../../lib/logging/error-sanitizer";
 import { log } from "../../../lib/logging/logger";
 import { recordCounter } from "../../../lib/observability/metrics-port";
+import { invalidateSearchFacetCache } from "./search-facet-cache";
 import {
   buildExtractionQuery,
   buildSourceCountQuery,
@@ -135,6 +136,7 @@ async function upsertDocument(
   `) as { inserted: boolean }[];
 
   if (rows.length === 0) return "unchanged";
+  invalidateSearchFacetCache(tenantId);
   return rows[0]!.inserted ? "inserted" : "updated";
 }
 
@@ -178,6 +180,7 @@ export async function removeSearchResource(
       AND resource_id = ${resourceId}
     RETURNING id
   `) as { id: string }[];
+  if (rows.length > 0) invalidateSearchFacetCache(tenantId);
   return rows.length;
 }
 
@@ -289,6 +292,7 @@ export async function reconcileSource(
     removal.values
   )) as { id: string }[];
   const removed = removedRows.length;
+  if (removed > 0) invalidateSearchFacetCache(tenantId);
 
   const sourceCount = await countSource(tx, tenantId, descriptor);
 
@@ -529,6 +533,7 @@ export async function rebuildTenantSearchIndex(
     DELETE FROM awcms_site_search_documents
     WHERE tenant_id = ${tenantId} AND source_key = ANY(${tx.array(sourceKeys, "text")})
   `;
+  invalidateSearchFacetCache(tenantId);
   return runReconcile(
     tx,
     tenantId,

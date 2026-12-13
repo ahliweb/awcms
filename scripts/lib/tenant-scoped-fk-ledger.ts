@@ -38,6 +38,9 @@
  *   awcms_omes_ai_egress_approvals.requested_by_tenant_user_id and
  *   .workflow_instance_id, awcms_omes_operation_requests.workflow_instance_id,
  *   awcms_visit_events.identity_id, awcms_visitor_sessions.identity_id.
+ *   The two OMES `workflow_instance_id` keys left `ON DELETE SET NULL (col)` for
+ *   NO ACTION in sql/796 (Issue #1818, ADR-0185): the workflow purge deletes
+ *   instances, and a key that silently nulled the reference would hide it.
  * - Phase 2 (sql/780-782, 15 keys): every single-column key of the comments
  *   module (6) and of the blog_content module (9).
  * - Phase 3 (sql/700-702, 10 keys): sync_storage (4, every `node_id` ->
@@ -55,17 +58,23 @@
  *   sql/103) and may hold rows naming another tenant's role or subject, which
  *   the backfill leaves behind (ADR-0078), so a composite key's VALIDATE would
  *   fail on a populated database until a reviewed cleanup is decided.
+ * - Phase 5 (sql/706-708, 4 keys): the whole domain-events group, inside the
+ *   one domain_event_runtime module: awcms_domain_event_deliveries.event_id and
+ *   .replay_of_delivery_id, awcms_domain_event_replays.original_delivery_id and
+ *   .replay_delivery_id. All four are NO ACTION (so are their twins); the
+ *   parents `awcms_domain_events` and `awcms_domain_event_deliveries` gain
+ *   `UNIQUE (tenant_id, id)` in sql/706.
  * - Already twinned before #1640 (1 key, an older entry the ledger never
  *   dropped): awcms_workflow_task_assignments.workflow_task_id, twin
  *   `awcms_workflow_assignments_task_tenant_fkey (workflow_task_id, tenant_id)`.
  *
  * `tests/integration/tenant-scoped-composite-fk-phase1.integration.test.ts`,
- * `...-phase2.integration.test.ts`, `...-phase3.integration.test.ts` and
- * `...-phase4.integration.test.ts` pin the twins; what remains below (25) is the
- * identity phase (identities, sessions, mfa_*, oidc_*, password reset,
- * registration requests, tenant_users, passkey challenges, external identities,
- * `awcms_identities.profile_id`), the workflow group, the domain-events group
- * and the two retired `awcms_access_assignments` keys.
+ * `...-phase2.integration.test.ts`, `...-phase3.integration.test.ts`,
+ * `...-phase4.integration.test.ts` and `...-phase5.integration.test.ts` pin the
+ * twins; what remains below (21) is the identity phase (identities, sessions,
+ * mfa_*, oidc_*, password reset, registration requests, tenant_users, passkey
+ * challenges, external identities, `awcms_identities.profile_id`), the workflow
+ * group and the two retired `awcms_access_assignments` keys.
  */
 export type TenantScopedForeignKeyClassification =
   "app-lookup" | "cross-tenant-by-design";
@@ -94,22 +103,6 @@ export const TENANT_SCOPED_FOREIGN_KEY_LEDGER: readonly TenantScopedForeignKeyEn
       key: "awcms_delegated_access_grants.partner_tenant_id -> awcms_partners(partner_tenant_id)",
       classification: "cross-tenant-by-design",
       note: "The partner tenant is a different tenant than the row owner by definition of the delegation; the reference is the point of the table."
-    },
-    {
-      key: "awcms_domain_event_deliveries.event_id -> awcms_domain_events(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_domain_event_deliveries.replay_of_delivery_id -> awcms_domain_event_deliveries(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_domain_event_replays.original_delivery_id -> awcms_domain_event_deliveries(id)",
-      classification: "app-lookup"
-    },
-    {
-      key: "awcms_domain_event_replays.replay_delivery_id -> awcms_domain_event_deliveries(id)",
-      classification: "app-lookup"
     },
     {
       key: "awcms_external_identities.identity_id -> awcms_identities(id)",

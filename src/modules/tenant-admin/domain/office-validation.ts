@@ -1,3 +1,5 @@
+import { normalizeNameAllowingAt } from "../../_shared/display-name-normalizer";
+
 export type ValidationError = { field: string; message: string };
 
 type ValidationResult<T> =
@@ -22,6 +24,14 @@ export type CreateOfficeInput = {
   parentOfficeId: string | null;
 };
 
+/**
+ * Issue #2016: the office's own name follows the same shared rule as the
+ * setup wizard's `officeName` (this is the SAME `office_name` column, so two
+ * rules would let one request undo what the wizard refuses).
+ */
+const MAX_OFFICE_NAME_LENGTH = 200;
+const OFFICE_NAME_MESSAGE = `officeName must be a visible name of at most ${MAX_OFFICE_NAME_LENGTH} characters that is not an email address.`;
+
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -38,11 +48,27 @@ export function validateCreateOfficeInput(
     errors.push({ field: "officeCode", message: "officeCode is required." });
   }
 
+  // Absent / blank is one refusal; present-but-unusable is a different one,
+  // and the normalizer runs only after the first check has passed, so a field
+  // never yields two errors.
+  let officeName = "";
+
   if (
     typeof record.officeName !== "string" ||
     record.officeName.trim().length === 0
   ) {
     errors.push({ field: "officeName", message: "officeName is required." });
+  } else {
+    const normalized = normalizeNameAllowingAt(
+      record.officeName,
+      MAX_OFFICE_NAME_LENGTH
+    );
+
+    if (normalized === null) {
+      errors.push({ field: "officeName", message: OFFICE_NAME_MESSAGE });
+    } else {
+      officeName = normalized;
+    }
   }
 
   let officeType: OfficeType = "branch";
@@ -85,7 +111,7 @@ export function validateCreateOfficeInput(
     valid: true,
     value: {
       officeCode: (record.officeCode as string).trim(),
-      officeName: (record.officeName as string).trim(),
+      officeName,
       officeType,
       parentOfficeId
     }
@@ -115,7 +141,16 @@ export function validateUpdateOfficeInput(
         message: "officeName must be a non-empty string."
       });
     } else {
-      value.officeName = record.officeName.trim();
+      const normalized = normalizeNameAllowingAt(
+        record.officeName,
+        MAX_OFFICE_NAME_LENGTH
+      );
+
+      if (normalized === null) {
+        errors.push({ field: "officeName", message: OFFICE_NAME_MESSAGE });
+      } else {
+        value.officeName = normalized;
+      }
     }
   }
 

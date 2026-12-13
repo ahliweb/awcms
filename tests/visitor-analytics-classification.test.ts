@@ -99,6 +99,33 @@ describe("path sanitization (leak-prevention boundary)", () => {
     expect(out).not.toContain("code=abc");
   });
 
+  test("keeps only allow-listed query params (allow-list, not deny-list)", () => {
+    expect(
+      sanitizePath("/blog?page=2&q=nama+orang&otp=123&key=k&sig=s&sealed=zzz")
+    ).toBe("/blog?page=2");
+    expect(
+      sanitizePath("/x?UTM_Source=news&utm_medium=mail&lang=id&ref=abc")
+    ).toBe("/x?UTM_Source=news&utm_medium=mail&lang=id");
+    expect(sanitizePath("/search?q=secret")).toBe("/search");
+    expect(sanitizePath(`/x?page=${"9".repeat(101)}`)).toBe("/x");
+  });
+
+  test("authentication pages are not trackable, with or without a locale prefix", () => {
+    for (const path of [
+      "/login",
+      "/register",
+      "/forgot-password",
+      "/reset-password",
+      "/accept-invitation",
+      "/id/login",
+      "/pt-BR/reset-password"
+    ]) {
+      expect(isTrackablePath(path)).toBe(false);
+    }
+    expect(isTrackablePath("/blog/login")).toBe(true);
+    expect(isTrackablePath("/id/blog")).toBe(true);
+  });
+
   test("fails SAFE: an unparseable path degrades to its path portion, never echoes the raw query", () => {
     const out = sanitizePath("/x?token=abc%ZZ%");
     expect(out).not.toContain("token=abc");
