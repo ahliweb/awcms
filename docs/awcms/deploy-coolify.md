@@ -417,6 +417,44 @@ SOCIAL_TOKEN_DATABASE_URL=postgres://awcms_social_token:<secret>@<host>:5432/awc
 
 No provider client secret is listed yet: no connector registers a refresher, and the secret a future connector needs is added to this entry of `JOB_SECRET_FILE` in that connector's change, so the refresh job holds nothing it does not use. The two jobs are separate files on purpose: a leak of one file is not a leak of the other job's optional secrets. Until a connector registers a refresher the job is a no-op, but the runner still refuses it without the file, like any listed job.
 
+### Hard time limit, skip trace and last-success age of scheduled jobs (Issue #2002)
+
+Every crontab line wraps `run-job.sh` in `flock -n`. Before this change a job that
+hung held its lock forever, every later tick was skipped, and nothing said so.
+
+- **Time limit.** `run-job.sh` runs the job container under
+  `timeout --signal=TERM --kill-after=30s` and gives it a name
+  (`awcms-job-<job>-<epoch>-<pid>`). The default limit is **twice the job's
+  shortest cron interval, never below 300 seconds**: the generated crontab line
+  passes the interval as `AWCMS_JOB_INTERVAL_SECONDS` (the interval lives in the
+  descriptor's `schedule`, which `run-job.sh` cannot see). Set
+  `AWCMS_JOB_MAX_SECONDS` to fix the limit outright, `AWCMS_JOB_MIN_MAX_SECONDS`
+  to move the 300 s floor, or `AWCMS_JOB_DEFAULT_MAX_SECONDS` (default 21600) for
+  a run by hand, which has no interval. On a timeout the runner exits `124` (or
+  `137` after the KILL), logs `TIMEOUT: ...` and runs `docker rm -f` on its OWN
+  container name, because `timeout` only kills the docker client. A hung job
+  therefore ends, its `flock` is released, and the next tick runs.
+- **Skip trace.** The line uses `flock -n -E 111`. `flock -n` alone exits 1 both
+  when the lock is held and when the job itself exits 1, so a failure would be
+  mislabelled a skip; `111` is returned only for a held lock. A trailing `||`
+  appends `<timestamp> run-job: SKIPPED <job>: the previous run still holds the
+lock` to the job's own log. Any other non-zero status keeps its code.
+- **Last success.** After a run that exits 0, `run-job.sh` writes
+  `$AWCMS_JOB_STATE/<job>.last-success` (`<epoch> <interval>`, default
+  directory `state/` beside the script; the crontab sets
+  `/opt/awcms-jobs/state`). A failed or timed-out run does not touch it. The
+  directory is on the host, not under the `$AWCMS_JOBS_DATA_DIR` mount.
+  `ops/synthetic-check.sh` reads it (same `AWCMS_JOB_STATE`) and fails a job
+  whose last success is older than three of its own intervals; a job run by hand
+  (interval `0`) reports its age and never alarms. A job that has never
+  succeeded has no stamp and is invisible to this probe.
+
+**Operator action.** Install the regenerated crontab and the new `run-job.sh`
+and `synthetic-check.sh` together (the runner refuses on drift from the jobs
+image). `timeout` and `flock` are from util-linux/coreutils and already present.
+A job that legitimately runs longer than its limit needs `AWCMS_JOB_MAX_SECONDS`
+on its own crontab line.
+
 ### The jobs image carries the runner and both env files; the runner refuses on drift (Issue #1131, L5)
 
 `ops/run-job.sh`, `ops/awcms-jobs.env-global` and `ops/awcms-jobs.env-scoped` are copied to the host by hand, while the jobs image (`ghcr.io/ahliweb/awcms-jobs`, `:latest` unless pinned) arrives on its own schedule. A newer image can read a scoped secret in a job that an older host `awcms-jobs.env-scoped` does not grant; the job then runs without it and the push and Telegram resolvers answer a non-retryable "misconfigured" provider. So:
