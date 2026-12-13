@@ -1,6 +1,7 @@
 import type { AstroCookies } from "astro";
 
 import { fail } from "../../_shared/api-response";
+import { normalizeTenantId } from "../../../lib/database/tenant-context";
 import {
   SESSION_COOKIE_NAME,
   TENANT_COOKIE_NAME
@@ -107,10 +108,11 @@ export function resolveAuthInputs(
     };
   }
 
-  const tenantId =
+  const tenantId = normalizeTenantId(
     request.headers.get("x-awcms-tenant-id") ??
-    cookies.get(TENANT_COOKIE_NAME)?.value ??
-    null;
+      cookies.get(TENANT_COOKIE_NAME)?.value ??
+      null
+  );
 
   return { tenantId, token };
 }
@@ -998,7 +1000,14 @@ export async function authorizeInTransaction(
     // Machine-ness travels WITH the authorised context (ADR-0141 / audit F-1),
     // so `evaluateFieldAccessInTransaction` cannot be handed a credential's
     // context and treat it as a session by omission.
-    context: machine ? { ...context, viaMachineCredential: true } : context,
+    context: machine
+      ? {
+          ...context,
+          viaMachineCredential: true,
+          // WHICH credential acted (Issue #1685): for a caller that audits it.
+          machineCredentialId: machine.id
+        }
+      : context,
     grantedPermissionKeys,
     abacPolicyVersion: principal?.abacPolicyVersion
   };

@@ -236,6 +236,27 @@ async function policyStatement(file: string, name: string): Promise<string> {
   return text.slice(from, to + "\n  );".length);
 }
 
+/**
+ * The `CREATE OR REPLACE FUNCTION` block of the subject binder, read from
+ * `sql/999` so a drift test can put the real body back verbatim rather than a
+ * retyped copy (Issue #2063 item 1, mirroring `policyStatement` above).
+ */
+async function binderStatement(): Promise<string> {
+  const text = await Bun.file(
+    "sql/999_awcms_channel_connection_subject_binding.sql"
+  ).text();
+  const from = text.indexOf(
+    "CREATE OR REPLACE FUNCTION awcms_channel_connection_bind_subject("
+  );
+  const end = text.indexOf("$function$;", from);
+
+  if (from < 0 || end < 0) {
+    throw new Error("no CREATE FUNCTION block in sql/999");
+  }
+
+  return text.slice(from, end + "$function$;".length);
+}
+
 /** Run `mutate`, read readiness and the probe, restore, read readiness again. */
 async function readinessAround(
   mutate: string,
@@ -375,7 +396,8 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
           refreshToken: "refresh-token",
           expiresAt: new Date(Date.now() + 60 * 24 * 3600 * 1000),
           refreshExpiresAt: null,
-          grantedScopes: ["pages_manage_posts"]
+          grantedScopes: ["pages_manage_posts"],
+          externalSubjectId: "subject-this-provider-does-not-bind"
         },
         new Date()
       )
@@ -813,7 +835,8 @@ suite("ADR-0174 S1: the social token role against PostgreSQL", () => {
                 refreshToken: null,
                 expiresAt: null,
                 refreshExpiresAt: null,
-                grantedScopes: ["pages_manage_posts", "ads_management"]
+                grantedScopes: ["pages_manage_posts", "ads_management"],
+                externalSubjectId: "subject-this-provider-does-not-bind"
               },
               new Date()
             )
@@ -1219,6 +1242,400 @@ AS $function$ BEGIN RETURN NEW; END; $function$;`;
         expect(stateOf(kept.connectionId)).toBe("active");
         expect(await secretExists(kept.accessId)).toBe(true);
       }
+    });
+  });
+
+  // Issue #2010, raised by the review of PR #2060 (finding T1): the unit tests
+  // grep the migration's text, which proves what it SAYS. These prove what it
+  // DOES, on a real login as `awcms_social_token` — the only way the definer's
+  // boundary is actually established, because inside a SECURITY DEFINER the
+  // caller's RESTRICTIVE policies are silent.
+  describe("the subject-binding definer's boundary (sql/999)", () => {
+    const bind = (
+      tx: Bun.TransactionSQL,
+      tenantArg: string,
+      connectionId: string,
+      subject: string
+    ) =>
+      tx`
+        SELECT awcms_channel_connection_bind_subject(
+          ${tenantArg}::uuid, ${connectionId}::uuid, ${subject}
+        ) AS outcome
+      ` as Promise<{ outcome: string }[]>;
+
+    const subjectOf = async (connectionId: string): Promise<string | null> => {
+      const rows = (await getAdminSql()`
+        SELECT external_subject_id FROM awcms_channel_provider_connections
+        WHERE id = ${connectionId}::uuid
+      `) as { external_subject_id: string | null }[];
+
+      return rows[0]!.external_subject_id;
+    };
+
+    test("an Instagram pending connection binds once, and only once", async () => {
+      const handoff = await seedHandoff(TENANT_A, "instagram");
+
+      const first = await asRole(TENANT_A, (tx) =>
+        bind(tx, TENANT_A, handoff.connectionId, "17841400000000001")
+      );
+
+      expect(first[0]!.outcome).toBe("BOUND");
+      expect(await subjectOf(handoff.connectionId)).toBe("17841400000000001");
+
+      // The same value again is idempotent, not an error: the job may retry.
+      const again = await asRole(TENANT_A, (tx) =>
+        bind(tx, TENANT_A, handoff.connectionId, "17841400000000001")
+      );
+
+      expect(again[0]!.outcome).toBe("ALREADY_BOUND");
+
+      // A DIFFERENT value is the squat this closes, and it is refused by the
+      // CHECK-shaped error, never by silently overwriting.
+      expect(
+        await sqlState(() =>
+          asRole(TENANT_A, (tx) =>
+            bind(tx, TENANT_A, handoff.connectionId, "17841400000000002")
+          )
+        )
+      ).toBe("23514");
+
+      expect(await subjectOf(handoff.connectionId)).toBe("17841400000000001");
+    });
+
+    test("a provider whose subject is not its account is NOT_APPLICABLE, not a refusal", async () => {
+      const handoff = await seedHandoff(TENANT_A, "youtube");
+
+      const outcome = await asRole(TENANT_A, (tx) =>
+        bind(tx, TENANT_A, handoff.connectionId, "UC-channel-0001")
+      );
+
+      // Distinct from NOT_BINDABLE: the connection is fine, there is simply
+      // nothing to bind, so `activateConnectionGrant` carries on. Binding here
+      // would refuse every legitimate registration for the provider.
+      expect(outcome[0]!.outcome).toBe("NOT_APPLICABLE");
+      expect(await subjectOf(handoff.connectionId)).toBeNull();
+    });
+
+    test("a connection that is not pending is NOT_BINDABLE", async () => {
+      const live = await seedLive(TENANT_A, {
+        provider: "instagram",
+        grantState: "active"
+      });
+
+      const outcome = await asRole(TENANT_A, (tx) =>
+        bind(tx, TENANT_A, live.connectionId, "17841400000000003")
+      );
+
+      expect(outcome[0]!.outcome).toBe("NOT_BINDABLE");
+      expect(await subjectOf(live.connectionId)).toBeNull();
+    });
+
+    test("a tenant argument that is not the transaction's is a cross-tenant write, refused", async () => {
+      const mine = await seedHandoff(TENANT_A, "instagram");
+
+      // The definer's own 42501, raised before any row is read. Proven on the
+      // transaction's OWN connection so that only the ARGUMENT differs: a
+      // definer that trusted it would write across the tenant boundary,
+      // because the owner is not the role the policies bound. (`seedHandoff`
+      // cannot seed another tenant: `initiated_by` is half of a composite
+      // foreign key with `tenant_id` (sql/318, GHSA-r7cx-c4jh-cvvw) and the
+      // actor of this file belongs to TENANT_A alone.)
+      expect(
+        await sqlState(() =>
+          asRole(TENANT_A, (tx) =>
+            bind(tx, TENANT_B, mine.connectionId, "17841400000000004")
+          )
+        )
+      ).toBe("42501");
+
+      expect(await subjectOf(mine.connectionId)).toBeNull();
+    });
+
+    test("another tenant's pending connection is invisible, so it is NOT_BINDABLE", async () => {
+      // Named with the transaction's own tenant, so the argument check passes
+      // and the LOOKUP is what has to refuse: it is keyed on both tenant and
+      // id, and the owner is NOBYPASSRLS, so the row is not there to be found.
+      const theirs = await seedLive(TENANT_B, {
+        provider: "instagram",
+        grantState: "pending"
+      });
+
+      const outcome = await asRole(TENANT_A, (tx) =>
+        bind(tx, TENANT_A, theirs.connectionId, "17841400000000004")
+      );
+
+      expect(outcome[0]!.outcome).toBe("NOT_BINDABLE");
+      expect(await subjectOf(theirs.connectionId)).toBeNull();
+    });
+
+    test("a subject id the column would refuse is refused by the function first", async () => {
+      const handoff = await seedHandoff(TENANT_A, "instagram");
+
+      for (const bad of ["", "has space", "x".repeat(129), "semi;colon"]) {
+        expect(
+          await sqlState(() =>
+            asRole(TENANT_A, (tx) =>
+              bind(tx, TENANT_A, handoff.connectionId, bad)
+            )
+          )
+        ).toBe("22023");
+      }
+
+      expect(await subjectOf(handoff.connectionId)).toBeNull();
+    });
+
+    test("the definer is the ONLY way the token role reaches that column", async () => {
+      const handoff = await seedHandoff(TENANT_A, "instagram");
+
+      // The whole reason the definer exists: `external_subject_id` is outside
+      // the role's UPDATE grant, because the unclaimed sweep of sql/478 rests
+      // on it (a retention floor never depends on a column the bounded role
+      // can write).
+      expect(
+        await sqlState(() =>
+          asRole(
+            TENANT_A,
+            (tx) => tx`
+              UPDATE awcms_channel_provider_connections
+              SET external_subject_id = '17841400000000005'
+              WHERE id = ${handoff.connectionId}::uuid
+            `
+          )
+        )
+      ).not.toBeNull();
+
+      expect(await subjectOf(handoff.connectionId)).toBeNull();
+    });
+
+    test("the application runtime role may not execute the definer at all", async () => {
+      const handoff = await seedHandoff(TENANT_A, "instagram");
+
+      // EXECUTE is granted to `awcms_social_token` alone, and revoked from
+      // PUBLIC, so the request-path role cannot bind a subject even though it
+      // can read the connection.
+      expect(
+        await sqlState(() =>
+          withTenantOrThrow(getRuntimeSql(), TENANT_A, (tx) =>
+            bind(tx, TENANT_A, handoff.connectionId, "17841400000000006")
+          )
+        )
+      ).not.toBeNull();
+
+      expect(await subjectOf(handoff.connectionId)).toBeNull();
+    });
+  });
+
+  /**
+   * The readiness gate's own negative paths (Issue #2063 item 1).
+   *
+   * The pins of Issue #2010 say what the one definer the token role may execute
+   * must look like, and the sweep says nothing else may be reachable. Both were
+   * asserted only in the direction that passes: the gate is GREEN on the real
+   * schema. A gate that cannot go red proves nothing, so each clause is broken in
+   * turn against the real database and put back in `readinessAround`'s `finally`.
+   */
+  describe("ADR-0174 S1: the subject-binding gate can go RED (Issue #2063)", () => {
+    const SIGNATURE = "awcms_channel_connection_bind_subject(uuid, uuid, text)";
+
+    test("a SECOND definer the token role may execute is a finding", async () => {
+      // The whole point of the admission: ONE reviewed definer, not "definers
+      // are fine now". A plain `SELECT` is enough -- what is wrong is that the
+      // role can reach it at all.
+      const outcome = await readinessAround(
+        `CREATE FUNCTION awcms_probe_second_definer() RETURNS text
+           LANGUAGE sql SECURITY DEFINER SET search_path = public, pg_temp
+           AS 'SELECT ''x''::text';
+         GRANT EXECUTE ON FUNCTION awcms_probe_second_definer() TO awcms_social_token;`,
+        `DROP FUNCTION IF EXISTS awcms_probe_second_definer();`
+      );
+
+      expect(outcome.broken.status).toBe("fail");
+      expect(outcome.broken.evidence).toContain("awcms_probe_second_definer");
+      expect(outcome.restored).toBe("pass");
+    });
+
+    test("a WIDENED executor list on the reviewed definer is a finding", async () => {
+      // The pin names who may execute it. Handing the application role the same
+      // EXECUTE would let a request path write the column the unclaimed sweep
+      // rests on, which is the whole reason the write is behind a definer.
+      const outcome = await readinessAround(
+        `GRANT EXECUTE ON FUNCTION ${SIGNATURE} TO awcms_app;`,
+        `REVOKE EXECUTE ON FUNCTION ${SIGNATURE} FROM awcms_app;`
+      );
+
+      expect(outcome.broken.status).toBe("fail");
+      expect(outcome.broken.evidence).toContain(
+        "awcms_channel_connection_bind_subject"
+      );
+      expect(outcome.restored).toBe("pass");
+    });
+
+    test("a DRIFTED owner on the reviewed definer is a finding", async () => {
+      // The body runs with the owner's privileges, so the owner IS the boundary.
+      // Another definer owner is used as the wrong owner: it exists, it is
+      // NOLOGIN, and it holds grants of its own -- exactly the shape of mistake
+      // that would go unnoticed without this pin.
+      const outcome = await readinessAround(
+        `ALTER FUNCTION ${SIGNATURE} OWNER TO awcms_channel_claim_locator;`,
+        `ALTER FUNCTION ${SIGNATURE} OWNER TO awcms_channel_subject_binder;`
+      );
+
+      expect(outcome.broken.status).toBe("fail");
+      expect(outcome.broken.evidence).toContain(
+        "awcms_channel_connection_bind_subject"
+      );
+      expect(outcome.restored).toBe("pass");
+    });
+
+    test("a DRIFTED body on the reviewed definer is a finding", async () => {
+      // The body is replaced by one that binds nothing and answers BOUND to
+      // everything -- the drift the pin exists to catch. It is put back from
+      // `sql/999` itself, so the restore cannot be a retyped approximation.
+      const original = await binderStatement();
+
+      expect(original).toContain("v_provider");
+
+      const outcome = await readinessAround(
+        `CREATE OR REPLACE FUNCTION awcms_channel_connection_bind_subject(
+           p_tenant_id uuid, p_connection_id uuid, p_external_subject_id text
+         ) RETURNS text LANGUAGE sql VOLATILE SECURITY DEFINER
+           SET search_path = public, pg_temp
+           AS 'SELECT ''BOUND''::text';`,
+        original
+      );
+
+      expect(outcome.broken.status).toBe("fail");
+      expect(outcome.broken.evidence).toContain(
+        "awcms_channel_connection_bind_subject"
+      );
+      expect(outcome.restored).toBe("pass");
+    });
+  });
+
+  /**
+   * The unclaimed sweep against a BOUND connection (Issue #2063 item 2).
+   *
+   * PR #2060 argued that binding a subject changes nothing for the sweep,
+   * because the sweep rests on "no account rows point at this connection" and
+   * not on the subject. That argument is correct in the code and was asserted
+   * nowhere: every sweep case used a connection with a NULL subject or a
+   * provider the binder does not touch. So the one case the argument is ABOUT
+   * had no test.
+   */
+  describe("ADR-0174 S1: a bound Instagram connection still sweeps (Issue #2063)", () => {
+    test("a bound subject does not shield an unclaimed connection from the sweep", async () => {
+      const old = new Date(NOW.getTime() - 48 * 60 * 60 * 1000);
+
+      // Bound exactly as a real activation leaves it, and claimed by nobody.
+      const bound = await seedLive(TENANT_A, {
+        provider: "instagram",
+        externalSubjectId: "17841400000000009",
+        createdAt: old
+      });
+
+      const swept = await asApp(TENANT_A, (tx) =>
+        sweepUnclaimedConnections(tx, store, TENANT_A, NOW, 5)
+      );
+
+      // The sweep answers `{ connectionsRevoked, errors }`, and earlier cases in
+      // this suite can leave sweepable rows behind, so the count is a lower
+      // bound; the proof that THIS connection was swept is the row below.
+      expect(swept.errors).toBe(0);
+      expect(swept.connectionsRevoked).toBeGreaterThan(0);
+
+      const states = (await getAdminSql()`
+        SELECT id, grant_state, external_subject_id
+        FROM awcms_channel_provider_connections
+        WHERE id = ${bound.connectionId}
+      `) as {
+        id: string;
+        grant_state: string;
+        external_subject_id: string | null;
+      }[];
+
+      expect(states[0]!.grant_state).toBe("revoked");
+      expect(await secretExists(bound.accessId)).toBe(false);
+
+      // The subject is NOT cleared by the sweep: the definer writes NULL -> value
+      // only, and nothing else writes that column, so the revoked row keeps the
+      // subject it was bound to. Asserted so a future sweep that "tidies" it has
+      // to argue with a test.
+      expect(states[0]!.external_subject_id).toBe("17841400000000009");
+    });
+  });
+
+  describe("set-once is a property of the column (Issue #2063 item 4, sql/480)", () => {
+    // Every writer in this block is the ADMIN connection: the table owner, the
+    // one writer that sql/479, sql/482, sql/670 and sql/830 all let through,
+    // because each of those guards returns early unless `current_user` is
+    // `awcms_social_token`. If the trigger of sql/480 is what it claims to be,
+    // the owner is refused here too.
+    test("the table owner cannot change or clear a subject that is already set, and can still bind a NULL one", async () => {
+      const bound = await seedLive(TENANT_A, {
+        provider: "instagram",
+        externalSubjectId: "17841400000000021"
+      });
+      const unbound = await seedLive(TENANT_A, { provider: "instagram" });
+
+      // 23514 is check_violation: the same code the definer of sql/999 raises
+      // for the same refusal, so one error means one rule however it is reached.
+      expect(
+        await sqlState(
+          () => getAdminSql()`
+            UPDATE awcms_channel_provider_connections
+            SET external_subject_id = '17841400000000022'
+            WHERE id = ${bound.connectionId}
+          `
+        )
+      ).toBe("23514");
+
+      // The clear is the dangerous one: `external_subject_id IS NOT NULL` is the
+      // sweep's predicate, so NULLing it lifts the row out of the retention
+      // floor. `IS DISTINCT FROM` is what catches it; `<>` would be NULL here.
+      expect(
+        await sqlState(
+          () => getAdminSql()`
+            UPDATE awcms_channel_provider_connections
+            SET external_subject_id = NULL
+            WHERE id = ${bound.connectionId}
+          `
+        )
+      ).toBe("23514");
+
+      // Writing the SAME value is not a change, so it is not refused -- the
+      // trigger guards the transition, not the statement.
+      expect(
+        await sqlState(
+          () => getAdminSql()`
+            UPDATE awcms_channel_provider_connections
+            SET external_subject_id = '17841400000000021'
+            WHERE id = ${bound.connectionId}
+          `
+        )
+      ).toBeNull();
+
+      // NULL -> value stays open: that is the binding sql/999 exists to perform.
+      expect(
+        await sqlState(
+          () => getAdminSql()`
+            UPDATE awcms_channel_provider_connections
+            SET external_subject_id = '17841400000000023'
+            WHERE id = ${unbound.connectionId}
+          `
+        )
+      ).toBeNull();
+
+      const rows = (await getAdminSql()`
+        SELECT id, external_subject_id
+        FROM awcms_channel_provider_connections
+        WHERE id IN (${bound.connectionId}, ${unbound.connectionId})
+        ORDER BY external_subject_id
+      `) as { id: string; external_subject_id: string | null }[];
+
+      expect(rows.map((row) => row.external_subject_id)).toEqual([
+        "17841400000000021",
+        "17841400000000023"
+      ]);
     });
   });
 });

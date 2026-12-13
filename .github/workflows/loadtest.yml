@@ -1,0 +1,271 @@
+# Load test, INDICATIVE (Issues #1283, #1508, #1632; ADR-0161, ADR-0172) -- MANUAL ONLY.
+#
+# Owner decision of 2026-12-09 on #1283/#1508/#1632: run the distributed load
+# harness as a manual `workflow_dispatch` on a GitHub-hosted runner and label
+# every result "indicative". It runs the harness that already exists
+# (`loadtest:env:up`, `loadtest:run`, `loadtest:merge`, `loadtest:compare`) and
+# writes no new load logic.
+#
+# What it is NOT: a gate, a production-equivalent measurement, or an ADR-0161
+# NFR baseline. App, PostgreSQL (tmpfs, fsync=off) and every k6 generator share
+# one small shared-tenancy VM, with no CDN, so the numbers only show relative
+# movement (before/after, N=1 versus N=2 processes) on the same runner type.
+# Real baselines wait for the environment of #1281.
+#
+# Safety: the environment is the ephemeral per-run one (a throw-away app plus
+# PostgreSQL created by this job, synthetic data, random per-run secrets, both
+# ports on 127.0.0.1) and it is destroyed in an `always()` step. The workflow
+# reads no repository secret and sends load only to that loopback target. It is
+# deliberately NOT triggered by push, pull_request or schedule.
+name: Load test (manual, indicative)
+
+on:
+  workflow_dispatch:
+    inputs:
+      scenario:
+        description: "k6 scenario"
+        required: false
+        default: "public-page"
+        type: choice
+        options:
+          - public-page
+          - admin-read
+          - api-write
+      profile:
+        description: "k6 profile (smoke only checks wiring and is never accepted)"
+        required: false
+        default: "baseline"
+        type: choice
+        options:
+          - smoke
+          - baseline
+          - spike
+      target_rps:
+        description: "Aggregate target requests per second (1-5000)"
+        required: false
+        default: "300"
+        type: string
+      hold:
+        description: "Hold time of the baseline profile, e.g. 60s or 3m"
+        required: false
+        default: "2m"
+        type: string
+      generators:
+        description: "k6 generators on this runner (1-4)"
+        required: false
+        default: "3"
+        type: string
+      posts:
+        description: "Synthetic published posts to seed (1-500)"
+        required: false
+        default: "50"
+        type: string
+      edge_cache:
+        description: "EDGE_CACHE_MODE of the app (off = uncached origin worst case)"
+        required: false
+        default: "off"
+        type: choice
+        options:
+          - "off"
+          - auto
+          - "on"
+      process_count:
+        description: "APP_PROCESS_COUNT inside the app container (1-4, ADR-0172, Issue #1508)"
+        required: false
+        default: "1"
+        type: string
+      app_cpus:
+        description: "CPU pin of the app container, 0 = none (e.g. 2 for the N=1 versus N=2 comparison)"
+        required: false
+        default: "0"
+        type: string
+      cpu_basis:
+        description: "Saturation CPU basis: process = k6 processes only (use on a runner), host = whole host"
+        required: false
+        default: "process"
+        type: choice
+        options:
+          - process
+          - host
+      baseline_ref:
+        description: "Optional git ref (branch, tag or SHA) to measure FIRST as 'before', then compare with this run (Issue #1632). Empty = single run."
+        required: false
+        default: ""
+        type: string
+
+# One load run at a time: two on the same runner pool say nothing about either.
+concurrency:
+  group: loadtest
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  loadtest:
+    name: Ephemeral environment, k6 generators, merge and compare (indicative)
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    env:
+      # Every dispatch input reaches the shell through the environment, never
+      # interpolated into the script text: an input is user-controlled.
+      IN_SCENARIO: ${{ inputs.scenario }}
+      IN_PROFILE: ${{ inputs.profile }}
+      IN_TARGET_RPS: ${{ inputs.target_rps }}
+      IN_HOLD: ${{ inputs.hold }}
+      IN_GENERATORS: ${{ inputs.generators }}
+      IN_POSTS: ${{ inputs.posts }}
+      IN_EDGE_CACHE: ${{ inputs.edge_cache }}
+      IN_PROCESS_COUNT: ${{ inputs.process_count }}
+      IN_APP_CPUS: ${{ inputs.app_cpus }}
+      IN_CPU_BASIS: ${{ inputs.cpu_basis }}
+      IN_BASELINE_REF: ${{ inputs.baseline_ref }}
+    steps:
+      - name: Validate the dispatch inputs
+        run: |
+          set -eu
+          fail() { echo "::error::$1" >&2; exit 2; }
+          case "$IN_SCENARIO" in public-page|admin-read|api-write) ;; *) fail "bad scenario" ;; esac
+          case "$IN_PROFILE" in smoke|baseline|spike) ;; *) fail "bad profile" ;; esac
+          case "$IN_EDGE_CACHE" in off|auto|on) ;; *) fail "bad edge_cache" ;; esac
+          case "$IN_CPU_BASIS" in process|host) ;; *) fail "bad cpu_basis" ;; esac
+          printf '%s' "$IN_TARGET_RPS" | grep -Eq '^[1-9][0-9]{0,3}$' || fail "target_rps must be 1-5000"
+          [ "$IN_TARGET_RPS" -le 5000 ] || fail "target_rps must be 1-5000"
+          printf '%s' "$IN_HOLD" | grep -Eq '^[1-9][0-9]{0,3}[sm]$' || fail "hold must look like 60s or 3m"
+          printf '%s' "$IN_GENERATORS" | grep -Eq '^[1-4]$' || fail "generators must be 1-4"
+          printf '%s' "$IN_POSTS" | grep -Eq '^[1-9][0-9]{0,2}$' || fail "posts must be 1-500"
+          [ "$IN_POSTS" -le 500 ] || fail "posts must be 1-500"
+          printf '%s' "$IN_PROCESS_COUNT" | grep -Eq '^[1-4]$' || fail "process_count must be 1-4"
+          printf '%s' "$IN_APP_CPUS" | grep -Eq '^(0|[1-9](\.[0-9]{1,2})?)$' || fail "app_cpus must be 0 or a number like 2 or 1.5"
+          if [ -n "$IN_BASELINE_REF" ]; then
+            printf '%s' "$IN_BASELINE_REF" | grep -Eq '^[A-Za-z0-9._/-]{1,200}$' || fail "baseline_ref has unexpected characters"
+            case "$IN_BASELINE_REF" in -*|*..*) fail "baseline_ref is not a plain ref" ;; esac
+          fi
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Check out the baseline ref (before)
+        if: ${{ inputs.baseline_ref != '' }}
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.baseline_ref }}
+          path: before
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2.2.0
+        with:
+          bun-version: "1.4.5"
+
+      - name: Cache Bun install cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.bun/install/cache
+          key: bun-${{ runner.os }}-${{ hashFiles('bun.lock') }}
+          restore-keys: |
+            bun-${{ runner.os }}-
+
+      - name: Install dependencies
+        run: bun install --frozen-lockfile
+
+      - name: Install dependencies of the baseline checkout
+        if: ${{ inputs.baseline_ref != '' }}
+        working-directory: before
+        run: bun install --frozen-lockfile
+
+      - name: Run the ephemeral load test
+        run: |
+          set -u
+          results="$PWD/loadtest-results"
+          mkdir -p "$results"
+          suffix="${GITHUB_RUN_ID}"
+          after_id="lt${suffix}b"
+          before_id="lt${suffix}a"
+          echo "AFTER_ID=${after_id}" >> "$GITHUB_ENV"
+          echo "BEFORE_ID=${before_id}" >> "$GITHUB_ENV"
+
+          # One measured pass: build the environment from <dir> (the code under
+          # test), drive it with THIS checkout's k6 runner, merge. A merge exit
+          # of 1 means "not accepted" and is a result, not a crash of the job.
+          measure() {
+            dir="$1"; id="$2"
+            ( cd "$dir" && bun run loadtest:env:up -- --run-id "$id" \
+                --posts "$IN_POSTS" --edge-cache "$IN_EDGE_CACHE" \
+                --process-count "$IN_PROCESS_COUNT" --app-cpus "$IN_APP_CPUS" ) || return 1
+            envfile="${XDG_RUNTIME_DIR:-$HOME/.cache}/awcms-loadtest-${id}/loadtest.env"
+            set -a; . "$envfile"; set +a
+            bun run loadtest:run -- --run-id "$id" --base-url "$LOADTEST_BASE_URL" \
+              --tenant-code "$LOADTEST_TENANT_CODE" --scenario "$IN_SCENARIO" \
+              --profile "$IN_PROFILE" --target-rps "$IN_TARGET_RPS" \
+              --hold "$IN_HOLD" --generators "$IN_GENERATORS" \
+              --post-count "$IN_POSTS" --out-dir "$results" --k6-docker
+            run_code=$?
+            [ "$run_code" -eq 0 ] || echo "::warning::loadtest:run for ${id} exited ${run_code}"
+            bun run loadtest:merge -- --run-id "$id" --generators "$IN_GENERATORS" \
+              --dir "$results" --cpu-basis "$IN_CPU_BASIS" | tee "$results/${id}.report.txt"
+            unset LOADTEST_TARGET_APPROVED LOADTEST_LOGIN_PASSWORD
+            return 0
+          }
+
+          status=0
+          if [ -n "$IN_BASELINE_REF" ]; then
+            measure before "$before_id" || status=1
+            ( cd before && bun run loadtest:env:down -- --run-id "$before_id" ) || true
+          fi
+          measure . "$after_id" || status=1
+          bun run loadtest:env:down -- --run-id "$after_id" || true
+
+          if [ -n "$IN_BASELINE_REF" ]; then
+            bun run loadtest:compare -- --before "$before_id" --after "$after_id" \
+              --dir "$results" | tee "$results/compare.report.txt" || true
+          fi
+          exit "$status"
+
+      - name: Summarise, labelled indicative
+        if: always()
+        run: |
+          set -u
+          {
+            echo "## Load test: indicative (GitHub-hosted runner, not production-equivalent)"
+            echo
+            echo "Everything below shares one small shared-tenancy VM (app, PostgreSQL on tmpfs, k6 generators), with no CDN."
+            echo "Use it for relative movement on the same runner type only. It is NOT an ADR-0161 baseline and NOT evidence"
+            echo "for the production capacity numbers; those wait for the environment of #1281."
+            echo
+            echo "- scenario: \`${IN_SCENARIO}\`, profile: \`${IN_PROFILE}\`, target rps: ${IN_TARGET_RPS}, hold: ${IN_HOLD}"
+            echo "- generators: ${IN_GENERATORS}, posts: ${IN_POSTS}, edge cache: \`${IN_EDGE_CACHE}\`"
+            echo "- APP_PROCESS_COUNT: ${IN_PROCESS_COUNT}, app CPU pin: ${IN_APP_CPUS} (0 = none), CPU basis: \`${IN_CPU_BASIS}\`"
+            echo "- commit under test: \`${GITHUB_SHA}\`, baseline ref: \`${IN_BASELINE_REF:-none}\`"
+            for f in loadtest-results/*.report.txt; do
+              [ -f "$f" ] || continue
+              echo
+              echo "### $(basename "$f" .report.txt)"
+              echo '```'
+              cat "$f"
+              echo '```'
+            done
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Destroy any leftover ephemeral environment
+        if: always()
+        run: |
+          set -u
+          if [ -n "${BEFORE_ID:-}" ] && [ -d before ]; then
+            ( cd before && bun run loadtest:env:down -- --run-id "$BEFORE_ID" ) || true
+          fi
+          if [ -n "${AFTER_ID:-}" ]; then
+            bun run loadtest:env:down -- --run-id "$AFTER_ID" || true
+          fi
+
+      - name: Upload the results
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: loadtest-indicative-${{ github.run_id }}
+          path: loadtest-results/
+          retention-days: 30
+          if-no-files-found: ignore

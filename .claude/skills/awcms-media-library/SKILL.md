@@ -110,7 +110,12 @@ description: The media_library module EXISTS in this repo (ADR-0036 INVERSION, m
     per bucket with its own client; with no private storage it SKIPS private rows and
     counts them (`privateRowsSkipped`); a key another bucket's row names is never an
     orphan. The purge tombstone is bucket-agnostic and protects private bytes 30 days.
-- Not built: `/admin/media` badge/download (S4).
+- S4 (built): `/admin/media` shows a visibility column, no URL/bucket for any row,
+  a Download action on a live verified private row (only with `media.download` AND
+  a ready private bucket; the endpoint still decides), no `Idempotency-Key` on it,
+  and an upload visibility choice (default public, permanent). The link is used
+  once in a throwaway anchor and never printed, stored or logged
+  (`src/lib/ui/media-download-client.ts`).
 
 ## Rules when changing things
 

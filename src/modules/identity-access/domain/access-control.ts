@@ -59,6 +59,8 @@ export type TenantContext = {
    * only and can never carry a machine bearer.
    */
   viaMachineCredential?: boolean;
+  /** Set together with `viaMachineCredential`: the credential that authenticated the request (an id, never the token). */
+  machineCredentialId?: string;
   correlationId?: string;
 };
 

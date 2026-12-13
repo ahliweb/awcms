@@ -2489,9 +2489,6 @@ msgstr ""
 msgid "Only for an address you have already proven belongs to this person. It mints an account with no evidence its holder controls the address."
 msgstr ""
 
-msgid "Only verified and attached objects resolve"
-msgstr ""
-
 msgid "On this page"
 msgstr ""
 
@@ -9048,6 +9045,12 @@ msgstr ""
 msgid "Next"
 msgstr ""
 
+msgid "Search covers the last {days} days."
+msgstr ""
+
+msgid "Event search covers the last {days} days."
+msgstr ""
+
 msgid "Search: {value}"
 msgstr ""
 
@@ -10634,7 +10637,7 @@ msgid "New password"
 msgstr ""
 
 msgctxt "recovery"
-msgid "At least {count} characters."
+msgid "At least {count} characters, or {mfaCount} if two-factor authentication is on for your account."
 msgstr ""
 
 msgctxt "recovery"
@@ -10650,7 +10653,7 @@ msgid "Sign in with your new password"
 msgstr ""
 
 msgctxt "recovery"
-msgid "Password must be at least {count} characters."
+msgid "This link may be invalid or expired, or the password was not accepted. Choose a longer password that is not commonly used, or request a new link."
 msgstr ""
 
 msgctxt "recovery"
@@ -13595,4 +13598,44 @@ msgid "Name, or the full login identifier"
 msgstr ""
 
 msgid "The full login identifier"
+msgstr ""
+
+#. /admin/media — private objects (ADR-0186 slice S4)
+msgid "Preparing…"
+msgstr ""
+
+msgid "The download has started. The link is short-lived and is not kept on this page."
+msgstr ""
+
+msgid "You do not have permission to download private media (media_library.media.download)."
+msgstr ""
+
+msgid "This object is not available for download. It may have been deleted, or it is not verified yet."
+msgstr ""
+
+msgid "This object is public and has its own address, so there is nothing to download through a private link."
+msgstr ""
+
+msgid "Too many download links were requested. Try again in a minute."
+msgstr ""
+
+msgid "Private media is not available on this deployment. This needs an administrator."
+msgstr ""
+
+msgid "Could not create the download link. Please try again."
+msgstr ""
+
+msgid "Private media is not available on this deployment, so nothing was uploaded. This needs an administrator, not a retry."
+msgstr ""
+
+msgid "A public image is served from a permanent address. A private file has no address: it can be downloaded only by people who hold media.download, and it cannot be used in published content. The choice cannot be changed after the upload."
+msgstr ""
+
+msgid "A private object has no address. Its file is reachable only through a short-lived download link, minted when you press Download, and only by people who hold media.download."
+msgstr ""
+
+msgid "Download {label}"
+msgstr ""
+
+msgid "Only public objects that are verified or attached resolve"
 msgstr ""

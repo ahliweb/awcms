@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](program-model-keanggotaan-2026-08-09.md)
 
-<!-- i18n-source-hash: sha256:0efc15528119bb92064c5ed9e650a888fc90ef24621a704fdf11192e4a68fe86 -->
+<!-- i18n-source-hash: sha256:4bf2dc09bb930a0c1f58ba0afb3279bf3ac2a9bf65251ad712db14f3e758654d -->
 
 # Program model keanggotaan — menyelaraskan user/role/RBAC/ABAC dengan model Cloudflare
 
@@ -140,17 +140,44 @@ akan memerah dan wajib diperbaiki di PR yang sama.
 
 Tidak ada yang melebar; semuanya mengetatkan. Tiap PR bernilai sendiri.
 
-| PR  | Issue       | Isi                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                          | [R]                                                                                        |
-| --- | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
-| 0.0 | #423 (epic) | Dokumen ini + entri PROJECT_STATE §4 + 9 issue GitHub. Docs-only, bebas changeset                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                            | `check:docs`                                                                               |
-| 0.1 | #424        | `api:tenant-route:check` `ROUTES_ROOT` mencakup `src/pages/admin`; seed 31 layar ke `NOT_YET_MIGRATED`. **Satu baris** — sejak itu layar admin baru tidak bisa membuka transaksinya sendiri                                                                                                                                                                                                                                                                                                                                                                                                  | —                                                                                          |
-| 0.2 | #425        | `tests/access-chokepoint.test.ts` dibuat **rename-proof**: ganti dua `not.toMatch` berbasis literal nama variabel dengan asersi struktural — tepat **satu** `return { allowed: true }` di badan `authorizeInTransaction`, indeksnya > indeks `evaluateAccess(`. Tambah `deciding.length > 0` di `main()` gerbang                                                                                                                                                                                                                                                                             | —                                                                                          |
-| 0.3 | #426        | Gerbang baru `access:decision-log:coverage:check` — setiap `return` terminal di `access-guard.ts` didahului `recordDecisionLog(` di cabang leksikal yang sama. Hijau hari ini, melindungi seluruh gelombang berikutnya                                                                                                                                                                                                                                                                                                                                                                       | —                                                                                          |
-| 0.4 | #427        | ADR retensi `awcms_abac_decision_logs` + penyelesaian sengketa otoritas proyeksi `reporting`. Migrasi: index `(tenant_id, created_at)` menaik + `GRANT DELETE … TO awcms_worker` (`sql/022` baru memberi SELECT, jadi job purge hari ini **tidak bisa** menghapus). Deskriptor `dataLifecycle` `identity_access.abac_decision_logs`, `retentionClass: audit_security`, default 90 hari, legal-hold `overrides_retention`. Gerbang baru `data-lifecycle:high-volume-coverage:check`                                                                                                           | `data-lifecycle:registry:check`, `repo:inventory:check`                                    |
-| 0.5 | #428        | Pindahkan `resolveClientIp` dari `visitor-analytics/domain/client-ip.ts` ke `src/lib/security/` — pemindahan murni, badan byte-identik, 9 call site berubah baris import saja. Impor lintas-modul dari `identity_access` dilarang [ADR-0011](../adr/0011-capability-ports-for-cross-module-collaboration.md)                                                                                                                                                                                                                                                                                 | `modules:*:check`                                                                          |
-| 0.6 | #429        | ADR: `suspended` menjadi status **layanan**, bukan status login. `resolveTenantContext` ikut mengembalikan status tenant (ia sudah membaca baris tenant-user — satu kolom tambahan, bukan query baru); cabang deny baru `403 TENANT_SUSPENDED`, `matchedPolicy: "tenant_suspended"`, **sebelum** permission dicari. Allow-list aksi yang tetap hidup saat suspend ditulis sebagai konstanta ber-komentar "melebarkan ini butuh ADR" — meniru `MACHINE_CREDENTIAL_ALLOWED_ACTIONS`. Endpoint suspend/restore ber-`scope: 'platform'` ([ADR-0053](../adr/0053-platform-scoped-permissions.md)) | `access:permissions:enforcement:check`, `admin:screen-coverage:check`, `db:fk-index:check` |
-| 0.7 | #430        | `bun run identity:principals:preflight` — skrip **read-only**, nol migrasi: sensus tabrakan `lower(btrim(login_identifier))` **di dalam** satu tenant (legal hari ini, mustahil setelah principal), identifier non-email, identitas tanpa alamat yang bisa dikirimi surat. Prasyarat Gelombang 7, dijalankan berbulan-bulan sebelumnya                                                                                                                                                                                                                                                       | `scripts:inventory:check`                                                                  |
-| 0.8 | #431        | ADR: role menyatakan scope-nya (**menutup R8**). Migrasi: `awcms_roles.attachable_scope_types text[] DEFAULT '{tenant}'` + `permission_scope text DEFAULT 'tenant' CHECK IN ('tenant','platform')`. `listPermissionCatalog` mendapat predikat `scope`; `grantPermissionToRole` memeriksa ulang di server — picker adalah UI, cek adalah kontrolnya                                                                                                                                                                                                                                           | `tests/platform-scoped-permissions.test.ts`, `api:*:check`                                 |
+_Kolom:_ PR — Issue — Isi — [R]
+
+- **0.0**
+  - Issue: #423 (epic)
+  - Isi: Dokumen ini + entri PROJECT_STATE §4 + 9 issue GitHub. Docs-only, bebas changeset
+  - [R]: `check:docs`
+- **0.1**
+  - Issue: #424
+  - Isi: `api:tenant-route:check` `ROUTES_ROOT` mencakup `src/pages/admin`; seed 31 layar ke `NOT_YET_MIGRATED`. **Satu baris** — sejak itu layar admin baru tidak bisa membuka transaksinya sendiri
+  - [R]: —
+- **0.2**
+  - Issue: #425
+  - Isi: `tests/access-chokepoint.test.ts` dibuat **rename-proof**: ganti dua `not.toMatch` berbasis literal nama variabel dengan asersi struktural — tepat **satu** `return { allowed: true }` di badan `authorizeInTransaction`, indeksnya > indeks `evaluateAccess(`. Tambah `deciding.length > 0` di `main()` gerbang
+  - [R]: —
+- **0.3**
+  - Issue: #426
+  - Isi: Gerbang baru `access:decision-log:coverage:check` — setiap `return` terminal di `access-guard.ts` didahului `recordDecisionLog(` di cabang leksikal yang sama. Hijau hari ini, melindungi seluruh gelombang berikutnya
+  - [R]: —
+- **0.4**
+  - Issue: #427
+  - Isi: ADR retensi `awcms_abac_decision_logs` + penyelesaian sengketa otoritas proyeksi `reporting`. Migrasi: index `(tenant_id, created_at)` menaik + `GRANT DELETE … TO awcms_worker` (`sql/022` baru memberi SELECT, jadi job purge hari ini **tidak bisa** menghapus). Deskriptor `dataLifecycle` `identity_access.abac_decision_logs`, `retentionClass: audit_security`, default 90 hari, legal-hold `overrides_retention`. Gerbang baru `data-lifecycle:high-volume-coverage:check`
+  - [R]: `data-lifecycle:registry:check`, `repo:inventory:check`
+- **0.5**
+  - Issue: #428
+  - Isi: Pindahkan `resolveClientIp` dari `visitor-analytics/domain/client-ip.ts` ke `src/lib/security/` — pemindahan murni, badan byte-identik, 9 call site berubah baris import saja. Impor lintas-modul dari `identity_access` dilarang [ADR-0011](../adr/0011-capability-ports-for-cross-module-collaboration.md)
+  - [R]: `modules:*:check`
+- **0.6**
+  - Issue: #429
+  - Isi: ADR: `suspended` menjadi status **layanan**, bukan status login. `resolveTenantContext` ikut mengembalikan status tenant (ia sudah membaca baris tenant-user — satu kolom tambahan, bukan query baru); cabang deny baru `403 TENANT_SUSPENDED`, `matchedPolicy: "tenant_suspended"`, **sebelum** permission dicari. Allow-list aksi yang tetap hidup saat suspend ditulis sebagai konstanta ber-komentar "melebarkan ini butuh ADR" — meniru `MACHINE_CREDENTIAL_ALLOWED_ACTIONS`. Endpoint suspend/restore ber-`scope: 'platform'` ([ADR-0053](../adr/0053-platform-scoped-permissions.md))
+  - [R]: `access:permissions:enforcement:check`, `admin:screen-coverage:check`, `db:fk-index:check`
+- **0.7**
+  - Issue: #430
+  - Isi: `bun run identity:principals:preflight` — skrip **read-only**, nol migrasi: sensus tabrakan `lower(btrim(login_identifier))` **di dalam** satu tenant (legal hari ini, mustahil setelah principal), identifier non-email, identitas tanpa alamat yang bisa dikirimi surat. Prasyarat Gelombang 7, dijalankan berbulan-bulan sebelumnya
+  - [R]: `scripts:inventory:check`
+- **0.8**
+  - Issue: #431
+  - Isi: ADR: role menyatakan scope-nya (**menutup R8**). Migrasi: `awcms_roles.attachable_scope_types text[] DEFAULT '{tenant}'` + `permission_scope text DEFAULT 'tenant' CHECK IN ('tenant','platform')`. `listPermissionCatalog` mendapat predikat `scope`; `grantPermissionToRole` memeriksa ulang di server — picker adalah UI, cek adalah kontrolnya
+  - [R]: `tests/platform-scoped-permissions.test.ts`, `api:*:check`
 
 ### Gelombang 1 — R3: layar admin lewat chokepoint — **SELESAI (#450)**
 

@@ -20,6 +20,7 @@
  * `isMailableLoginIdentifier` — the same predicate the password-reset request
  * path uses — so the two cannot drift into disagreeing about what an address is.
  */
+import { normalizeOwnDisplayName } from "../../_shared/display-name-normalizer";
 import { isMailableLoginIdentifier } from "./password-reset-policy";
 
 export type ValidationError = {
@@ -49,12 +50,21 @@ export function validateRegistrationInput(
   const errors: ValidationError[] = [];
   const record = (body ?? {}) as Record<string, unknown>;
 
+  // Issue #1922: the PUBLIC, anonymous writer of a name that later becomes
+  // `awcms_profiles.display_name`. The shared rule (no invisible or
+  // bidirectional characters, a letter or digit, no `@`), then this form's
+  // tighter ceiling. The refusal never echoes the value.
+  const displayName = normalizeOwnDisplayName(record.displayName);
+
   if (!isNonEmptyString(record.displayName)) {
     errors.push({ field: "displayName", message: "displayName is required." });
-  } else if (record.displayName.trim().length > MAX_DISPLAY_NAME_LENGTH) {
+  } else if (
+    displayName === null ||
+    [...displayName].length > MAX_DISPLAY_NAME_LENGTH
+  ) {
     errors.push({
       field: "displayName",
-      message: `displayName must be at most ${MAX_DISPLAY_NAME_LENGTH} characters.`
+      message: `displayName must be a visible name of at most ${MAX_DISPLAY_NAME_LENGTH} characters that is not an email address.`
     });
   }
 
@@ -83,7 +93,7 @@ export function validateRegistrationInput(
     valid: true,
     value: {
       loginIdentifier: (record.loginIdentifier as string).trim(),
-      displayName: (record.displayName as string).trim()
+      displayName: displayName as string
     }
   };
 }

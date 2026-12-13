@@ -39,6 +39,34 @@ Follow `docs/awcms/12_generator_prompt.md` (Security Review Prompt) and `docs/aw
 | AI          | read-only, safe aggregate views, no raw PII                                  |
 | Master data | soft delete hidden by default, restore conflict check, purge retention/legal |
 
+## Checkable rules (from the 2026-12-11 review)
+
+Source: [`docs/research/security-performance-review-2026-12-11.md`](../../../docs/research/security-performance-review-2026-12-11.md). Each rule names a command; a hit is a finding to review, not an automatic failure. IDs refer to the tracked public issues in that report.
+
+**Links and outbound calls**
+
+- [ ] Any URL placed in an email or notification is built from a declared, trusted base (`resolveDeclaredBaseUrl` in `src/lib/http/site-origin.ts` or the tenant's verified primary domain), never from request headers. Review: `rg -n "resolveDeclaredBaseUrl" src`.
+- [ ] Every outbound HTTP call goes through `ssrfSafeFetch` (`src/lib/auth/ssrf-guard.ts`) with a response size cap and an abort signal. Review: `rg -n '\bfetch\(' src/modules scripts --glob '!*.test.ts' | rg -v 'ssrfSafeFetch|fetch\("/api'` (D-SEC-01).
+- [ ] A lease-based dispatcher increments its attempt counter when it re-claims an expired lease; otherwise a poison message loops forever. Review each `status = 'sending'` re-claim clause (D-PERF-01).
+
+**Input shape and error handling**
+
+- [ ] Public routes validate ids, cursors and tenant identifiers (UUID or date shape) before they reach SQL or `withTenant`, so malformed input answers 400, not 500 (A-SEC-06, C-SEC-03). Contract test: send a non-UUID tenant header and a non-UUID path id and expect 400.
+- [ ] Client-supplied correlation ids are accepted only when they match a strict pattern and a bounded length, otherwise regenerated (A-SEC-07).
+- [ ] Any column that stores an error message goes through one sanitiser that masks PII as well as secrets (B-SEC-03). Review: `rg -n "error instanceof Error \? error.message" src`.
+- [ ] HTML renderers that take a URL from stored data validate the scheme at render time, not only at write time (C-SEC-02). Analytics keeps an allow-list of query parameters, not a denylist (C-SEC-04).
+
+**Credentials**
+
+- [ ] One shared password validator owns the policy (length, maximum, common-password list); `MIN_PASSWORD_LENGTH` has a single definition and the rule is not re-implemented per route (A-SEC-09). Review: `rg -n "MIN_PASSWORD_LENGTH" src`.
+- [ ] Recovery codes carry at least 80 bits and are stored with a keyed hash (A-SEC-08).
+
+**Rate limits and money**
+
+- [ ] Authenticated mutation and expensive endpoints, and exact-contact lookup endpoints, apply `checkSharedRateLimit` keyed by principal (E-SEC-01, E-SEC-02). Review: `rg -L checkSharedRateLimit src/pages/api/v1` and compare with the list of reporting or machine-credential routes; record any exception with a date.
+- [ ] Money values never pass through `Number()` or floating point, including when copied into workflow facts or JSON (E-SEC-03). Review: `rg -n "Number\((total|amount|cost|price)" src/modules`.
+- [ ] A rate limiter that fails open (Redis down) is documented per route as a deliberate choice, with the compensating control named (D-SEC-03).
+
 ## Output
 
 Verdict (Approve / Request changes / Comment) + a list of findings: critical, security, functional, data/migration, contract, testing gap, docs gap, suggested patch. A critical finding **blocks** go-live.

@@ -29,6 +29,8 @@ import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize
 import { PATCH as patchSettings } from "../../src/pages/api/v1/crm-leads/settings";
 import { POST as createPipeline } from "../../src/pages/api/v1/crm-leads/pipelines/index";
 import { POST as createLead } from "../../src/pages/api/v1/crm-leads/leads/index";
+import { POST as intakeRoute } from "../../src/pages/api/v1/crm-leads/intake";
+import { issueMachineCredential } from "../../src/modules/identity-access/application/machine-credential-directory";
 
 export const PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
 export const BASE = "/api/v1/crm-leads";
@@ -285,6 +287,61 @@ export function createCrmFixture(label: string) {
     return res.body.data;
   }
 
+  let machineToken: string | undefined;
+
+  /**
+   * A lead made through the MACHINE intake (Issue #1685): `api` is the one source
+   * kind a person cannot name. A service account (tenant-wide `leads.create`) and
+   * a write credential are made once per fixture. Returns the id (the intake
+   * answers nothing else).
+   */
+  async function machineLead(
+    ownerTenantUserId: string,
+    tenantId: string,
+    pipelineId: string,
+    externalEventId: string
+  ): Promise<{ id: string }> {
+    if (!machineToken) {
+      const svc = await seedCaller(tenantId, ownerTenantUserId, "svc-machine", {
+        tenantWideKeys: ["crm_leads.leads.create"]
+      });
+      const issued = await withTenantOrThrow(
+        getHandlerDatabaseClient(),
+        tenantId,
+        (tx) =>
+          issueMachineCredential(
+            tx,
+            tenantId,
+            ownerTenantUserId,
+            {
+              name: "fixture machine intake",
+              tenantUserId: svc.tenantUserId,
+              allowedPermissionKeys: ["crm_leads.leads.create"],
+              allowedWriteActions: ["create"],
+              allowedIpCidrs: ["127.0.0.1/32"],
+              expiresAt: new Date(Date.now() + 24 * 60 * 60 * 1000)
+            },
+            new Date()
+          )
+      );
+
+      if (issued.outcome !== "issued") throw new Error(issued.outcome);
+
+      machineToken = issued.token;
+    }
+
+    const res = await call(intakeRoute, {
+      method: "POST",
+      path: `${BASE}/intake`,
+      body: { pipelineId, source: { externalEventId } },
+      token: machineToken
+    });
+
+    expect([200, 201], JSON.stringify(res.body)).toContain(res.status);
+
+    return { id: res.body.data.id };
+  }
+
   /** What a caller can compare across refusals: status, body and every non-volatile header. */
   function shape(res: { status: number; body: unknown; response: Response }) {
     const headers: [string, string][] = [];
@@ -404,6 +461,7 @@ export function createCrmFixture(label: string) {
     seedCaller,
     pipeline,
     lead,
+    machineLead,
     shape,
     buildBase,
     admin,

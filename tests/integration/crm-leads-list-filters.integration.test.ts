@@ -72,10 +72,18 @@ const intake = (
   kind: "manual" | "import" | "api" = "manual",
   externalEventId?: string
 ) =>
-  fx.lead(world.owner.token, pipeline, `Lead ${(nameCounter += 1)}`, null, {
-    kind,
-    ...(externalEventId ? { externalEventId } : {})
-  });
+  kind === "api"
+    ? // `api` is a MACHINE intake only (Issue #1685): a person cannot name it.
+      fx.machineLead(
+        world.owner.tenantUserId,
+        world.tenantId,
+        pipeline,
+        externalEventId!
+      )
+    : fx.lead(world.owner.token, pipeline, `Lead ${(nameCounter += 1)}`, null, {
+        kind,
+        ...(externalEventId ? { externalEventId } : {})
+      });
 const assign = async (lead: { id: string; version: number }, owner: Caller) => {
   const res = await call(assignLead, {
     method: "POST",
@@ -149,7 +157,7 @@ suite("crm_leads list filters and stage counts (Issue #1673)", () => {
       method: "POST",
       path: `${BASE}/leads/${lead.a1.id}/touches`,
       params: { id: lead.a1.id },
-      body: { source: { kind: "api", externalEventId: "evt-a1-later" } },
+      body: { source: { kind: "import", externalEventId: "evt-a1-later" } },
       token: world.owner.token
     });
 

@@ -1,4 +1,5 @@
 import type { APIRoute } from "astro";
+import { normalizeTenantId } from "../../../../../../lib/database/tenant-context";
 
 import { getDatabaseClient } from "../../../../../../lib/database/client";
 import {
@@ -16,11 +17,14 @@ import {
   PUBLIC_FORM_NAMES
 } from "../../../../../../lib/security/public-form-challenge";
 import { resolveInvitationRateLimit } from "../../../../../../lib/auth/invitation-config";
+import {
+  checkPasswordBounds,
+  passwordFieldError
+} from "../../../../../../lib/auth/password-policy";
 import { fail, ok } from "../../../../../../modules/_shared/api-response";
 import { acceptInvitation } from "../../../../../../modules/identity-access/application/invitation-acceptance";
 import { withPublicAuthTenant } from "../../../../../../modules/identity-access/application/public-auth-tenant";
 import { validateAcceptInvitationInput } from "../../../../../../modules/identity-access/domain/invitation-policy";
-import { MIN_PASSWORD_LENGTH } from "../../../../../../modules/identity-access/domain/password-reset-validation";
 import { recordAuditEvent } from "../../../../../../modules/logging/application/audit-log";
 
 /**
@@ -52,7 +56,7 @@ const GENERIC_INVALID_MESSAGE =
   "This invitation link is invalid or has expired.";
 
 export const POST: APIRoute = async ({ request, params, clientAddress }) => {
-  const tenantId = request.headers.get("x-awcms-tenant-id");
+  const tenantId = normalizeTenantId(request.headers.get("x-awcms-tenant-id"));
   if (!tenantId) {
     return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
   }
@@ -84,14 +88,15 @@ export const POST: APIRoute = async ({ request, params, clientAddress }) => {
   if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
   const rawBody = bodyRead.value;
 
-  const validation = validateAcceptInvitationInput(rawBody, (password) =>
-    password.length < MIN_PASSWORD_LENGTH
-      ? {
-          field: "password",
-          message: `password must be at least ${MIN_PASSWORD_LENGTH} characters.`
-        }
-      : null
-  );
+  // Only the context-free part of the password policy runs here (not too long
+  // to hash). The rest needs the invitation's login identifier, which is not
+  // known until the token is read, so `acceptInvitation` applies it.
+  const validation = validateAcceptInvitationInput(rawBody, (password) => {
+    const violation = checkPasswordBounds(password);
+    return violation === null
+      ? null
+      : passwordFieldError("password", violation);
+  });
   if (!validation.valid) {
     return fail(
       400,
@@ -133,6 +138,18 @@ export const POST: APIRoute = async ({ request, params, clientAddress }) => {
         ipHash: hashClientIp(clientIp),
         userAgent: summarizeUserAgent(request)
       };
+
+      if (result.outcome === "password_rejected") {
+        // Nothing was written and the invitation is still live. The same 400
+        // VALIDATION_ERROR every other path answers a refused password with.
+        return fail(
+          400,
+          "VALIDATION_ERROR",
+          "Invitation acceptance input is invalid.",
+          {},
+          [passwordFieldError("password", result.violation, result.minLength)]
+        );
+      }
 
       if (result.outcome !== "accepted") {
         await recordAuditEvent(tx, {

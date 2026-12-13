@@ -283,13 +283,48 @@ function mdEscape(text: string): string {
   return text.replace(/\\/g, "\\\\").replace(/\|/g, "\\|");
 }
 
+/**
+ * Longest cell a table may carry before it is rendered as a list instead
+ * (Issue #1711). Prettier pads every row of a column to its widest cell, so one
+ * long description turns the whole column into thousands of padding characters,
+ * which is costly for an agent that reads the file and buries the real content.
+ */
+const MAX_TABLE_CELL_LENGTH = 300;
+
 function table(headers: string[], rows: string[][]): string {
+  const escaped = rows.map((row) => row.map(mdEscape));
+  const longest = Math.max(
+    0,
+    ...headers.map((h) => h.length),
+    ...escaped.flatMap((row) => row.map((c) => c.length))
+  );
+  if (longest > MAX_TABLE_CELL_LENGTH) {
+    // List form: `- **label:** value` for two columns, a labelled item with one
+    // sub-item per remaining column otherwise. Empty cells are omitted.
+    return escaped
+      .flatMap((row) => {
+        const first = row.findIndex((c) => c !== "");
+        if (first < 0) return [];
+        if (headers.length === 2) {
+          const [a = "", b = ""] = row;
+          if (a === "") return [`- ${b}`];
+          return b === "" ? [`- **${a}**`] : [`- **${a}:** ${b}`];
+        }
+        return [
+          `- **${row[first]}**`,
+          ...row.flatMap((c, i) =>
+            i === first || c === "" ? [] : [`  - ${headers[i]}: ${c}`]
+          )
+        ];
+      })
+      .join("\n");
+  }
   const lines = [
     `| ${headers.join(" | ")} |`,
     `| ${headers.map(() => "---").join(" | ")} |`
   ];
-  for (const row of rows) {
-    lines.push(`| ${row.map(mdEscape).join(" | ")} |`);
+  for (const row of escaped) {
+    lines.push(`| ${row.join(" | ")} |`);
   }
   return lines.join("\n");
 }

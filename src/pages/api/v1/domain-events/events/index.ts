@@ -12,6 +12,10 @@ import {
   decodeSequenceCursor,
   parseSearchTerm
 } from "../../../../../modules/_shared/keyset-search";
+import {
+  parseSearchTimeRange,
+  searchTimeRangeMessage
+} from "../../../../../modules/_shared/search-window";
 import { listDomainEventsPage } from "../../../../../modules/domain-event-runtime/application/domain-event-directory";
 
 const READ_GUARD = {
@@ -20,7 +24,7 @@ const READ_GUARD = {
   action: "read" as const
 };
 
-/** `GET /api/v1/domain-events/events?eventType=&aggregateType=&aggregateId=&q=&cursor=&limit=` — keyset page by `event_sequence` (max 200), redacted payload projections only. `q` never searches the payload. */
+/** `GET /api/v1/domain-events/events?eventType=&aggregateType=&aggregateId=&q=&from=&to=&cursor=&limit=` — keyset page by `event_sequence` (max 200), redacted payload projections only. `q` never searches the payload, and a `q` requires `from` (a lower bound on `recorded_at`, Issue #1966). */
 export const GET: APIRoute = async ({ request, cookies, url }) => {
   const { tenantId, token } = resolveAuthInputs(request, cookies);
 
@@ -64,6 +68,22 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
       );
     }
 
+    // Issue #1966 — a text search reads every row of its time range, so it must
+    // state where the range starts (`from`); `to` is optional. Without `q` both
+    // are plain optional filters.
+    const range = parseSearchTimeRange(
+      url.searchParams.get("from"),
+      url.searchParams.get("to"),
+      search.term !== null
+    );
+    if (!range.ok) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        searchTimeRangeMessage(range.reason)
+      );
+    }
+
     const limitParam = url.searchParams.get("limit");
     const limit = limitParam === null ? undefined : Number(limitParam);
     if (
@@ -89,6 +109,8 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
       aggregateType: url.searchParams.get("aggregateType") ?? undefined,
       aggregateId: url.searchParams.get("aggregateId") ?? undefined,
       q: search.term,
+      recordedFrom: range.range.from,
+      recordedTo: range.range.to,
       cursor,
       limit
     });

@@ -5,7 +5,7 @@ description: Jalankan security review modul AWCMS terhadap checklist keamanan. G
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:d709506b3aef2f242efe737f107f6fc3088b6d66bb2a8a03df2a79d9f3c58c5a -->
+<!-- i18n-source-hash: sha256:6fc613ad6cf4f9f5480286b5c35afa0c6a6c66e53491861b89692f0e0d0e5c10 -->
 
 # AWCMS — Security Review Modul
 
@@ -40,6 +40,34 @@ Ikuti `docs/awcms/12_generator_prompt.md` (Prompt Security Review) dan `docs/awc
 | Sync        | HMAC, anti-replay, node inactive ditolak                                     |
 | AI          | read-only, safe aggregate views, no raw PII                                  |
 | Master data | soft delete hidden by default, restore conflict check, purge retention/legal |
+
+## Aturan yang dapat diperiksa (dari tinjauan 2026-12-11)
+
+Sumber: [`docs/research/security-performance-review-2026-12-11.md`](../../../docs/research/security-performance-review-2026-12-11.md). Setiap aturan menyebut perintah; hasil yang muncul adalah temuan untuk ditinjau, bukan kegagalan otomatis. ID merujuk isu publik yang terlacak di laporan itu.
+
+**Tautan dan panggilan keluar**
+
+- [ ] URL apa pun di email atau notifikasi dibangun dari basis yang dideklarasikan dan tepercaya (`resolveDeclaredBaseUrl` di `src/lib/http/site-origin.ts` atau domain primer terverifikasi tenant), tidak pernah dari header request. Tinjau: `rg -n "resolveDeclaredBaseUrl" src`.
+- [ ] Setiap panggilan HTTP keluar lewat `ssrfSafeFetch` (`src/lib/auth/ssrf-guard.ts`) dengan batas ukuran respons dan sinyal abort. Tinjau: `rg -n '\bfetch\(' src/modules scripts --glob '!*.test.ts' | rg -v 'ssrfSafeFetch|fetch\("/api'` (D-SEC-01).
+- [ ] Dispatcher berbasis lease menaikkan penghitung percobaan saat me-re-claim lease kedaluwarsa; bila tidak, pesan beracun berulang tanpa akhir. Tinjau setiap klausa re-claim `status = 'sending'` (D-PERF-01).
+
+**Bentuk input dan penanganan error**
+
+- [ ] Rute publik memvalidasi id, kursor, dan pengenal tenant (bentuk UUID atau tanggal) sebelum masuk SQL atau `withTenant`, sehingga input cacat dijawab 400, bukan 500 (A-SEC-06, C-SEC-03). Uji kontrak: kirim header tenant bukan UUID dan id path bukan UUID, harapkan 400.
+- [ ] Correlation id dari klien hanya diterima bila cocok pola ketat dan panjang terbatas, selain itu dibuat ulang (A-SEC-07).
+- [ ] Kolom apa pun yang menyimpan pesan error melewati satu sanitiser yang menyamarkan PII selain rahasia (B-SEC-03). Tinjau: `rg -n "error instanceof Error \? error.message" src`.
+- [ ] Renderer HTML yang menerima URL dari data tersimpan memvalidasi skema saat render, tidak hanya saat tulis (C-SEC-02). Analitik memakai allow-list parameter query, bukan denylist (C-SEC-04).
+
+**Kredensial**
+
+- [ ] Satu validator kata sandi bersama memegang kebijakan (panjang, maksimum, daftar sandi umum); `MIN_PASSWORD_LENGTH` hanya punya satu definisi dan aturan tidak diimplementasikan ulang per rute (A-SEC-09). Tinjau: `rg -n "MIN_PASSWORD_LENGTH" src`.
+- [ ] Recovery code minimal 80 bit dan disimpan dengan hash berkunci (A-SEC-08).
+
+**Batas laju dan uang**
+
+- [ ] Endpoint mutasi dan mahal terautentikasi, serta endpoint pencarian kontak persis, menerapkan `checkSharedRateLimit` berkunci principal (E-SEC-01, E-SEC-02). Tinjau: `rg -L checkSharedRateLimit src/pages/api/v1` dan bandingkan dengan daftar rute reporting atau kredensial mesin; catat setiap pengecualian bertanggal.
+- [ ] Nilai uang tidak pernah melewati `Number()` atau floating point, termasuk saat disalin ke fakta workflow atau JSON (E-SEC-03). Tinjau: `rg -n "Number\((total|amount|cost|price)" src/modules`.
+- [ ] Pembatas laju yang gagal-terbuka (Redis mati) didokumentasikan per rute sebagai pilihan sengaja, dengan kontrol kompensasi disebut (D-SEC-03).
 
 ## Output
 

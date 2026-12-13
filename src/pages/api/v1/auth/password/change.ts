@@ -4,13 +4,15 @@ import {
 } from "../../../../../modules/_shared/api-response";
 import { defineSelfServiceTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { isMachineCredentialToken } from "../../../../../lib/auth/machine-credential-token";
+import { passwordFieldError } from "../../../../../lib/auth/password-policy";
 import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
 import {
   checkSharedRateLimit,
-  resolveClientIp
+  resolveClientIp,
+  rateLimitKeyForIp
 } from "../../../../../lib/security/rate-limit";
 import {
   hashClientIp,
@@ -89,7 +91,7 @@ export const POST = defineSelfServiceTenantRoute<CredentialChangeInput>({
 
     const clientIp = resolveClientIp(request, clientAddress);
     const rateLimit = await checkSharedRateLimit(
-      `auth-password-change:${clientIp}`,
+      `auth-password-change:${rateLimitKeyForIp(clientIp)}`,
       RATE_LIMIT
     );
 
@@ -157,6 +159,17 @@ export const POST = defineSelfServiceTenantRoute<CredentialChangeInput>({
         "This action requires recent multi-factor verification. Complete a step-up and retry.",
         {},
         undefined,
+        NO_STORE_HEADERS
+      );
+    }
+
+    if (result.outcome === "password_rejected") {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "newPassword does not meet the password policy.",
+        {},
+        [passwordFieldError("newPassword", result.violation, result.minLength)],
         NO_STORE_HEADERS
       );
     }

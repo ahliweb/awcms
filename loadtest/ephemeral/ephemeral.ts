@@ -4,6 +4,7 @@
  * destroyed after the run).
  *
  *   bun run loadtest:env:up   [-- --run-id <id>] [--posts 20] [--edge-cache off|auto|on]
+ *                             [--process-count 1] [--app-cpus 0]
  *   bun run loadtest:env:down -- --run-id <id>
  *
  * `up` prints the target URL and writes a 0600 env file with the run's
@@ -209,6 +210,16 @@ async function up(): Promise<void> {
     throw new Error("--run-id must be a-z, 0-9, hyphen, 4-40 chars");
   }
   const posts = Number(arg("posts") ?? "20");
+  // Issue #1508 (ADR-0172): processes per app container and an optional CPU
+  // pin, both plain positive numbers so nothing odd reaches the compose file.
+  const processCount = arg("process-count") ?? "1";
+  const appCpus = arg("app-cpus") ?? "0";
+  if (!/^[1-9][0-9]?$/.test(processCount)) {
+    throw new Error("--process-count must be a whole number from 1 to 99");
+  }
+  if (!/^(0|[1-9][0-9]?(\.[0-9]{1,2})?)$/.test(appCpus)) {
+    throw new Error("--app-cpus must be 0 (no pin) or a number like 2 or 1.5");
+  }
   const dbPort = await freePort();
   const appPort = await freePort();
   const adminPassword = secret();
@@ -227,7 +238,9 @@ async function up(): Promise<void> {
       LT_DB_SETUP_PASSWORD: setupDbPassword,
       LT_APP_SECRET: secret(),
       LT_IDEMPOTENCY_SECRET: secret() + secret(),
-      LT_EDGE_CACHE_MODE: arg("edge-cache") ?? "off"
+      LT_EDGE_CACHE_MODE: arg("edge-cache") ?? "off",
+      LT_APP_PROCESS_COUNT: processCount,
+      LT_APP_CPUS: appCpus
     }
   };
   const baseUrl = `http://127.0.0.1:${appPort}`;

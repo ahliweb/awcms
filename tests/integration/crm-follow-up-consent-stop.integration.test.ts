@@ -61,6 +61,7 @@ import {
 } from "../../src/modules/crm-follow-up/application/follow-up-dispatch";
 import { simulateRevision } from "../../src/modules/crm-follow-up/application/simulation";
 import { createCrmFollowUpDispatchComposition } from "../../scripts/lib/crm-follow-up-dispatch-composition";
+import { countPendingConsentStops } from "../../src/modules/crm-follow-up/application/consent-withdrawal-sweep";
 import { handleLeadSignal } from "../../src/modules/crm-follow-up/application/lead-event-consumer";
 import { createRule } from "../../src/modules/crm-follow-up/application/rule-directory";
 import { CONSENT_SWEEP_BATCH } from "../../src/modules/crm-follow-up/domain/crm-follow-up-constants";
@@ -907,6 +908,38 @@ suite(
 
         expect((await passAsWorker(TENANT_A)).stopped).toBe(0);
         expect(await stopsOf(TENANT_A, lead)).toHaveLength(0);
+      });
+
+      test("(#1931 LOW-2) beside a genuine opt-out, an event of another producer and one naming another channel account are left untouched: exactly one stop, sourced from the genuine event", async () => {
+        const { lead, contact } = await liveLead();
+
+        // Order matters: the foreign events come FIRST, so a sweep that lost the
+        // producer or the account clause would pick one of them up before the
+        // genuine one. The ledger holds the opt-out (written by `consent`).
+        const foreignProducer = await consent(TENANT_A, contact, {
+          producer: "crm_leads"
+        });
+        const otherAccount = await consent(TENANT_A, contact, {
+          payload: { channelAccountId: OTHER_ACCOUNT }
+        });
+        const genuine = await consent(TENANT_A, contact);
+
+        expect(
+          await withTenantOrThrow(worker(), TENANT_A, (tx) =>
+            countPendingConsentStops(tx, TENANT_A, deps.leadPort)
+          )
+        ).toBe(1);
+
+        const pass = await passAsWorker(TENANT_A);
+        const sources = (await getAdminSql()`
+          SELECT source_event_id::text AS id FROM awcms_crm_follow_up_stop_signals
+          WHERE tenant_id = ${TENANT_A} AND lead_id = ${lead}
+        `) as { id: string }[];
+
+        expect(pass.stopped).toBe(1);
+        expect(sources.map((row) => row.id)).toEqual([genuine.id]);
+        expect(sources.map((row) => row.id)).not.toContain(foreignProducer.id);
+        expect(sources.map((row) => row.id)).not.toContain(otherAccount.id);
       });
 
       test("(audit of #1904, LOW-B) the stop predicate counts a consent stop from an inbound event ONLY while the contact is opted out; a reply stop always counts", async () => {

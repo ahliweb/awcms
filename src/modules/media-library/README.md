@@ -138,6 +138,15 @@ orchestration and the adapter are unit-tested with fakes
 Playwright spec `tests/e2e/media-upload-compression.e2e.ts`, which needs a
 server with `NEWS_MEDIA_R2_ENABLED=true` and skips otherwise.
 
+## Lifetime of an upload URL
+
+The presigned upload URL is signed for one object key and one content type, and it stays valid until its TTL runs out. It is not single-use: the holder can send the object again during that window, including after the finalize step has verified the object. Finalize checks the bytes once, at the time it runs.
+
+- `NEWS_MEDIA_R2_PRESIGNED_UPLOAD_TTL_SECONDS` (default 300) sets the window, under the ceiling `NEWS_MEDIA_R2_MAX_PRESIGNED_UPLOAD_TTL_SECONDS` (default and maximum 3600).
+- Keep the TTL low. 300 seconds fits one interactive upload; raise it only for a client that really needs more, and keep it well under the ceiling.
+- The window is bounded by the TTL and by the permission to open an upload session; object keys are prefixed with the tenant, so it does not cross tenants.
+- A later job will re-check recently verified objects against the checksum recorded at verification. That job is not part of this section.
+
 ## Layout
 
 ```
@@ -381,6 +390,37 @@ becoming gaps:
   Rendering them shows a policy-violating image one more time, to the person
   removing it.
 
+### Private objects on this screen (ADR-0186 slice S4)
+
+- **A visibility column** (`Public` / `Private`) on every row, as text beside the
+  pill colour, with a stacked-table label for the narrow layout. The class of an
+  existing row is shown even where this deployment cannot serve private media.
+- **Nothing to copy.** A private row has no `publicUrl`, and the page prints no
+  URL and no bucket name for ANY row, so there is no copy-URL control to hide.
+  The "Not publicly referenceable" counter uses
+  `isNewsMediaObjectSafeForPublicReference`, so a private object counts there.
+- **A Download action** on a live, `verified`, private row. It is rendered only
+  when the caller holds `media_library.media.download` (decided by the chokepoint,
+  `can(...)`, like every other flag on the screen) AND the deployment has a ready
+  private bucket (`evaluatePrivateMediaReadiness`). It is a hint, not a gate: the
+  mint endpoint decides, and a refusal (403, 404, 409, 429, 503) is worded as one
+  from a fixed, server-translated sentence per category. The browser half
+  (`src/lib/ui/media-download-client.ts`) mints the link, follows it only if it is
+  `https:` (never plain `http:`), uses it once in a throwaway anchor (clicked and removed in the same
+  tick; the signature fixes `Content-Disposition: attachment`) and never writes it
+  to the page, storage, a message or the console. The call carries **no
+  `Idempotency-Key`** (it changes no resource state; a replay mints a new link, as
+  the endpoint's OpenAPI operation states). A caller whose only action is
+  Download still gets the Actions column.
+- **An upload visibility choice** next to the file input, only where private media
+  is ready. It defaults to Public, states that the choice cannot be changed, and a
+  503 `MEDIA_PRIVATE_UNAVAILABLE` from the server is worded (translated) as "not a
+  retry". Anything but the exact value `private` is sent as `public`.
+- **i18n.** Every new string is in `locales/en.po` and `id.po`; client messages
+  reach the script as `data-msg-*` attributes (a client script cannot translate).
+- **Not built here:** a visibility filter on the list, and a per-row "copy link"
+  for public objects (the page has never had one).
+
 ## Not ported to this base (deferred, additive)
 
 Responsive `srcset` render (micro step 5b) and the PDF media type (step 5c).
@@ -610,7 +650,7 @@ one that only fixed a typo in a credit line, would require
 disabled for a caller who lacks `adjudicate_rights`, so nobody is invited to
 change a decision the endpoint would refuse.
 
-## Private objects ([ADR-0186](../../../docs/adr/0186-private-media-objects-are-a-visibility-class-of-the-registry-served-only-by-a-bounded-presigned-get-under-a-separate-download-permission.md), Issue #1745) — slices S1, S2 and S3
+## Private objects ([ADR-0186](../../../docs/adr/0186-private-media-objects-are-a-visibility-class-of-the-registry-served-only-by-a-bounded-presigned-get-under-a-separate-download-permission.md), Issue #1745) — slices S1, S2, S3 and S4
 
 The registry has two classes of object, chosen when the row is created and
 **never changed** (the `sql/892` trigger refuses any change of `visibility`, for
@@ -631,7 +671,8 @@ What S1 ships, and what it does not:
   object never reaches it). `security:readiness` pins the column, the three
   CHECKs and the trigger exactly, and probes them in a rolled-back transaction.
 - **Then:** upload sessions with `visibility`, reconcile and purge across two
-  buckets (S3, below); the `/admin/media` badge and download action (S4).
+  buckets (S3, below); the `/admin/media` badge and download action (S4, in
+  the `/admin/media` section above).
 
 ### Slice S2 — the download link
 

@@ -65,7 +65,12 @@ describe("the public registration endpoint", () => {
     // Whitelist by construction: the returned object literal is the only thing
     // the service sees, and it names its keys explicitly.
     expect(source).toContain("loginIdentifier: (record.loginIdentifier");
-    expect(source).toContain("displayName: (record.displayName");
+    // #1922: the name is read off the body ONCE, through the shared
+    // normaliser, and the returned key is that normalised value.
+    expect(source).toContain(
+      "const displayName = normalizeOwnDisplayName(record.displayName)"
+    );
+    expect(source).toContain("displayName: displayName as string");
 
     // Asserted as "never READ off the untrusted body", not as "the string does
     // not appear": the file's doc comment names the fields it refuses, and its

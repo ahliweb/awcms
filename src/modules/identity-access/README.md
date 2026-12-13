@@ -89,6 +89,8 @@ action:
   `assignRole`/`unassignRole`) — assign/unassign role↔user. Gate **`assign`**.
   Assign is idempotent on the unique index `(tenant_id, tenant_user_id, role_id)`
   (23505→409); a missing target → 404 before the write (anti existence-oracle).
+  Assigning a role to the acting tenant user is refused first, before any
+  query: 409 `SELF_ASSIGN_DENIED`.
 
 The admin client uses the `sendJson(method, url, body?)` helper
 (`src/lib/ui/admin-form-client.ts`) for PATCH/DELETE — an external script
@@ -239,12 +241,64 @@ Ported from awcms-mini (Issue #590/#591), adapted + hardened. The feature switch
 - **Explicit account linking + step-up** — `POST /sso/{providerKey}/link` & `unlink` require a valid session **and** `requireStepUp` (#184). The identity is taken server-side from the stepped-up session. No auto-linking just because the email matches.
 - **Auto-link & JIT default OFF** — auto-link requires the tenant master switch + a verified email + the provider domain (and the policy domain when set). JIT creates a new identity at **minimum privilege** (no roles).
 - **JIT names the profile from the IdP, never from the email (Issue #1901).** `jitProvisionIdentity` used to write the login email as `display_name`, the column directory screens render and search (`/admin/profiles` ILIKE), while the identifier is masked everywhere else. It now takes the verified token's `name` (else `given_name` + `family_name`) after `domain/sso-display-name.ts` normalises it (control characters become a space; every format character such as bidirectional overrides, soft hyphen and language tags, the combining grapheme joiner and the Hangul fillers are dropped, only ZWNJ and ZWJ kept; whitespace collapsed; at most 200 characters; at least one letter or digit must remain), and a claim containing `@` is refused outright, checked on an NFKC-folded copy so the fullwidth and small commercial-at lookalikes count too (the stored value stays NFC); with no usable claim the profile is named the constant placeholder `SSO user`. Profiles written before the fix are repaired by `bun run identity-access:sso-jit-display-name:backfill` (dry-run by default, `--commit` to write, `--tenant <code>` to stage; runs as `awcms_app` under RLS). It rewrites only a live (not soft-deleted) profile whose name still equals its login identifier (case-folded, trimmed), that was never edited (`updated_at = created_at`), whose account has an SSO link made within 10 minutes of the account's creation, and whose account has NO trace of another creation path: no invitation (any status) and no self-registration request for the same identifier, and no request that names the identity it created. Only `active` tenants are visited unless `--include-suspended` is passed. A tenant that fails is reported with the error class and its SQLSTATE, never a message. Residual: invitation and registration rows are aged out by the data-lifecycle purge, so for an account whose trace is already gone the 10-minute window is the only guard. One audit row per rewrite (`sso_jit_profile.display_name_neutralised`) carries no value, and the job is idempotent. The write itself lives in `profile_identity` (`neutraliseLoginIdentifierDisplayNames`, which re-asserts the name and untouched guards inside the `UPDATE`). **Open decision:** the placeholder is one shared constant, not per-user, so any suffix would have to be derived from the address or the IdP subject; and the original IdP name cannot be recovered for old rows (it exists only in a live token), so the user renames themselves from their profile.
-- **Delegated access and the self-service rename follow the same rule (Issue #1908).** `redeemDelegatedAccess` used to pass `displayName: principal.emailNormalized` to `materializeMembership`, so a partner who redeemed a code was listed, and searchable, in the customer's directory under their address. It now stores the shared placeholder `SSO_PLACEHOLDER_DISPLAY_NAME` (`SSO user`): the global principal row carries no name, and copying the partner-tenant profile's name across the tenant boundary would be a cross-tenant disclosure no ADR has decided. The backfill job gained a second source, chosen with `--source sso-jit | delegated | all` (default `all`): a delegated profile is selected by `awcms_tenant_users.principal_kind = 'delegated'` instead of an SSO link, with every other safeguard of the SSO source unchanged (live person profile, name equals the login identifier, never edited, no invitation or registration trace) and the value-free audit action `delegated_profile.display_name_neutralised`; the grant row is not required because the lifecycle purge ages it out. `PATCH /api/v1/auth/profile` now runs the name through `normalizeOwnDisplayName` (the SSO normaliser: control and invisible characters removed, at least one letter or digit, no `@` or lookalike, at most 200 characters) and answers `400 VALIDATION_ERROR` with one fixed message, never echoing the value, so a person can no longer type their address back into the column. **Open decisions:** the placeholder reads `SSO user` for a delegated partner too (one shared constant by decision; a dedicated label is a one-line change); the administrative `PATCH /api/v1/profiles/{id}` and the invitation display name are not yet held to the same normaliser.
+- **One display-name normaliser for the writers listed here (Issue #1922).** The pure rule moved to `src/modules/_shared/display-name-normalizer.ts` (so `profile_identity`, which must not import this module, can use it; `domain/sso-display-name.ts` re-exports the old names). Covered: JIT SSO and delegated access (#1901/#1908), the self-service rename, the administrative `PATCH`/`POST /api/v1/profiles` (`displayName` only), the invitation `displayName` (create, and the invitee's correction on accept) and the PUBLIC self-registration `displayName` (`POST /api/v1/auth/register`); the 120 ceiling of the last two still applies on top. The rule: invisible and bidirectional characters removed (including U+2800 and the Hangul fillers; ZWJ/ZWNJ kept), a letter or digit required, `@` and its lookalikes refused, a raw value over 1024 UTF-16 units REFUSED rather than cut (for an IdP claim that means the placeholder), and `400 VALIDATION_ERROR` with a fixed message that never echoes the value. **Extended by Issue #1940** to `legalName` (`party-validation.ts`), the tenant bootstrap `ownerDisplayName` and the partner registry `displayName` (`domain/partner-registration.ts`, 160 ceiling), through `normalizeNameAllowingAt`: same removal of control, bidi and invisible characters, but only an address-shaped value is refused and an `@` elsewhere (a brand name) is accepted. **Deliberate limits:** an organisation profile name is a display name too, so `Cafe@Work` is refused; rows already stored with an `@` are not migrated, and a `PATCH` that re-sends such an old name gets `400` until it is changed. The PUBLIC byline (`validatePublicBylineName`, ADR-0109) is the one deliberate variant, by owner decision: every control character (the whole `Cc` category: C0, DEL and C1) is refused, bidirectional and other invisible characters are DROPPED, and the result must still contain a visible base character (a value of only joiners, variation selectors, combining marks, U+2800 or fillers is refused, not read as "no byline"; joiners and variation selectors are kept inside a real name because scripts, emoji and CJK variation sequences need them); a value shaped like an email address (a letter, digit or `._%+-` immediately before the `@`, then a dotted domain, checked after NFKC and counting U+3002/U+FF61 as the dot) is refused, while handles (`@budi`, `@budi.id`, `Budi (@budi.bsky.social)`) stay allowed and disguised spellings (`nama (at) domain`) are intentionally not caught. `null` or an empty string still means "no byline"; the 120 ceiling is unchanged.
+- **Delegated access and the self-service rename follow the same rule (Issue #1908).** `redeemDelegatedAccess` used to pass `displayName: principal.emailNormalized` to `materializeMembership`, so a partner who redeemed a code was listed, and searchable, in the customer's directory under their address. It now stores the shared placeholder `SSO_PLACEHOLDER_DISPLAY_NAME` (`SSO user`): the global principal row carries no name, and copying the partner-tenant profile's name across the tenant boundary would be a cross-tenant disclosure no ADR has decided. The backfill job gained a second source, chosen with `--source sso-jit | delegated | all` (default `all`): a delegated profile is selected by `awcms_tenant_users.principal_kind = 'delegated'` instead of an SSO link, with every other safeguard of the SSO source unchanged (live person profile, name equals the login identifier, never edited, no invitation or registration trace) and the value-free audit action `delegated_profile.display_name_neutralised`; the grant row is not required because the lifecycle purge ages it out. `PATCH /api/v1/auth/profile` now runs the name through `normalizeOwnDisplayName` (the SSO normaliser: control and invisible characters removed, at least one letter or digit, no `@` or lookalike, at most 200 characters) and answers `400 VALIDATION_ERROR` with one fixed message, never echoing the value, so a person can no longer type their address back into the column. **Open decisions:** the placeholder reads `SSO user` for a delegated partner too (one shared constant by decision; a dedicated label is a one-line change).
 - **Break-glass** — enforced when the policy is SAVED (`saveTenantAuthPolicy`): `sso_required`/`password_login_disabled` requires ≥1 active break-glass owner, else `409 BREAK_GLASS_REQUIRED`. At login time `isPasswordLoginDisabledForIdentity` (gated by `isSsoEnabled`, run **before** the MFA branch) rejects non-break-glass password login. An IdP outage does not block break-glass.
 - **Break-glass, the second half (drift after save).** The guarantee above is a guarantee **at save time**, and eligibility is not a property of the policy — it is a property of `awcms_identities`/`awcms_tenant_users`. Deactivating that identity through `PATCH /api/v1/users/{id}` (or revoking its membership) makes the stored policy wrong **without the policy ever being touched**, through an ordinary user administration action that looks unrelated to SSO. `scripts/security-readiness.ts` `checkSsoBreakGlassReady` (critical) closes that: it RE-derives eligibility for every active tenant using the **same** `fetchEligibleBreakGlassIdentityIds` + `evaluateBreakGlassRequirement` (not a copy of the rules), one `withTenant` per tenant because the policy table is FORCE RLS, with no cap. Proven by mutation: replacing the eligible count with `breakGlassIdentityIds.length` turns 4 integration tests red. See [`docs/awcms/oidc-sso.md`](../../../docs/awcms/oidc-sso.md) §4.
 - **Admin & audit** — provider CRUD (`sso_providers.{read,create,update,delete}`) & policy (`sso_policy.{read,update}`), soft delete, high-severity audit (link/unlink/provider/policy/JIT/login outcome) without raw tokens/claims/secrets.
 
 Full detail (auth flow, provider setup, break-glass SOP, privacy mapping, threat model): [`docs/awcms/oidc-sso.md`](../../../docs/awcms/oidc-sso.md) and [ADR-0028](../../../docs/adr/0028-oidc-sso-tenant-aware-account-linking-break-glass.md).
+
+## Password policy (Issue #1961, A-SEC-09)
+
+One shared validator, `validateNewPassword` in `src/lib/auth/password-policy.ts`,
+owns the rules for every path that creates or replaces a password. No route
+restates a number. The numbers live in `src/lib/auth/password-requirements.ts`
+(`MIN_PASSWORD_LENGTH`, the only definition under `src`, and
+`MAX_PASSWORD_LENGTH`), which a browser script may import without bundling the
+blocklist.
+
+- **Length** (owner decision of 2026-12-12, after NIST SP 800-63B-4): at least
+  **12** characters for an account **without** MFA, at least **8** for an account
+  **with** an active MFA factor, at most **128** for everyone. Length is counted
+  in Unicode code points. The maximum is checked first and without iterating the
+  input, and `hashPassword` itself refuses an input over the maximum, so argon2id
+  never sees an oversized password.
+- **Which minimum applies** is decided by the account's MFA state, which the
+  caller states explicitly (`mfaEnrolled` is a required field, never defaulted).
+  A path that cannot show an enrolled factor uses 12: first tenant setup and
+  platform tenant creation (`validateSetupInitializeInput`), and invitation
+  acceptance (the account does not exist yet; the principal-global MFA factor of
+  someone who already has an account elsewhere is deliberately not consulted).
+  Password reset and own-password change read `getMfaStatus` for the identified
+  account.
+- **Refused as well**: a password equal to the account's login identifier
+  (case-insensitive, trimmed) and a common password. The common-password check is
+  a locally bundled list (`src/lib/auth/password-blocklist.ts`, a `Set` built once
+  at load, O(1) lookup, **no network call**) plus structural rules: one repeated
+  character, consecutive runs (`12345678`, `abcdefgh`), a short block repeated
+  (`abcabcabc`), keyboard rows, and a listed base followed only by digits or
+  punctuation (`dragon2024!`). The list is a hand-written starter set, not a
+  published top-N list; replacing it is a data-only change.
+- **Where each path applies it**: setup and tenant creation inside the pure
+  `validateSetupInitializeInput`; reset in `completePasswordReset`, after the
+  token names the account and before anything is hashed or written, so a refused
+  password does not spend the link; own-password change in `changeOwnPassword`,
+  after the current password is proven (the refusal text states the minimum, so
+  running it earlier would let a session holder who lacks the password learn
+  whether MFA is on); invitation acceptance in `acceptInvitation`, which is the
+  first place that knows the invited login identifier. The route validators
+  (`validateCompleteResetInput`, `validateCredentialChangeInput`, the accept
+  route) only run the context-free `checkPasswordBounds` (present, at most 128).
+- **One error shape**: every refusal is `400 VALIDATION_ERROR` with a `details`
+  entry `{ field, message }` for the password field, one wording per reason on
+  every path, never echoing the value. A reset or invitation whose token is live
+  and whose password is refused answers `VALIDATION_ERROR` instead of the generic
+  invalid-link error, so that distinction is visible to whoever holds a live
+  token; the public pages read nothing from the body and show one fixed sentence
+  that is true for both.
+- **Registration** has no password (the account is created with an unusable one
+  and a reset link is sent), so it is covered through the reset path.
 
 ## Password reset via email (Wave 2 auth delta)
 

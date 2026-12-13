@@ -3,7 +3,8 @@ import { defineSelfServiceTenantRoute } from "../../../../modules/_shared/tenant
 import { isMachineCredentialToken } from "../../../../lib/auth/machine-credential-token";
 import {
   checkSharedRateLimit,
-  resolveClientIp
+  resolveClientIp,
+  rateLimitKeyForIp
 } from "../../../../lib/security/rate-limit";
 import { introspectSession } from "../../../../modules/identity-access/application/session-introspection";
 
@@ -68,7 +69,7 @@ export const GET = defineSelfServiceTenantRoute({
 
     const clientIp = resolveClientIp(request, clientAddress);
     const rateLimit = await checkSharedRateLimit(
-      `session-introspect:${clientIp}`,
+      `session-introspect:${rateLimitKeyForIp(clientIp)}`,
       RATE_LIMIT
     );
 

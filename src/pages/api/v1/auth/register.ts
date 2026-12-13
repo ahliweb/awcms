@@ -1,4 +1,5 @@
 import type { APIRoute } from "astro";
+import { normalizeTenantId } from "../../../../lib/database/tenant-context";
 
 import { getDatabaseClient } from "../../../../lib/database/client";
 import { isSelfRegistrationEnabled } from "../../../../lib/auth/self-registration-config";
@@ -60,7 +61,7 @@ export const POST: APIRoute = async ({ request, clientAddress, locals }) => {
     return fail(404, "NOT_FOUND", "Not found.");
   }
 
-  const tenantId = request.headers.get("x-awcms-tenant-id");
+  const tenantId = normalizeTenantId(request.headers.get("x-awcms-tenant-id"));
 
   if (!tenantId) {
     return fail(400, "TENANT_REQUIRED", "Tenant header is required.");

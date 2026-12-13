@@ -1,0 +1,7 @@
+---
+"awcms": patch
+---
+
+fix(crm-leads): `occurredAt` is bounded below by `EARLIEST_BUSINESS_DATE` in every validator that reads one (Issue #1954). `Reader.instant` already documented that without `options.earliest` an instant of year 0 or a negative year parses fine in JavaScript and PostgreSQL then refuses it as out of range — a `500` on a caller-supplied value — but only `validateRecordMilestone` passed the bound. The four remaining call sites now pass it, which covers six exported validators: `validateCreateLead`, `validateMachineIntake` (the machine-credential intake path, Issue #1685), `validateAddTouch` (all three through the shared `readSource`), `validateMoveLead`, `validateConversion` and `validateReverseConversion`. A value before `1900-01-01` is now a `400 VALIDATION_ERROR` reading `occurredAt cannot be before 1900-01-01.`, the same message the milestone reader already produced, and the error never echoes the submitted value. Arbitrary backdating of `occurredAt` below that floor is refused with it.
+
+Behaviour is unchanged for every instant on or after `1900-01-01`, and unchanged for callers that omit `occurredAt`; per the helper's own contract only the call sites that pass `earliest` change. `tests/crm-leads-occurred-at-lower-bound.test.ts` pins all six validators plus the already-bounded milestone reader against year 0 and a negative year, and asserts a sane instant is still accepted; the test fails on 12 assertions without the fix.

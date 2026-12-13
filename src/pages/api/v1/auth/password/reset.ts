@@ -1,4 +1,5 @@
 import type { APIRoute } from "astro";
+import { normalizeTenantId } from "../../../../../lib/database/tenant-context";
 
 import { getDatabaseClient } from "../../../../../lib/database/client";
 import {
@@ -15,6 +16,7 @@ import {
   enforcePublicFormCaptcha,
   PUBLIC_FORM_NAMES
 } from "../../../../../lib/security/public-form-challenge";
+import { passwordFieldError } from "../../../../../lib/auth/password-policy";
 import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { completePasswordReset } from "../../../../../modules/identity-access/application/password-reset";
 import { withPublicAuthTenant } from "../../../../../modules/identity-access/application/public-auth-tenant";
@@ -49,7 +51,7 @@ const GENERIC_INVALID_TOKEN_MESSAGE =
  * Not routed through `defineTenantRoute`: there is no session to authorize.
  */
 export const POST: APIRoute = async ({ request, clientAddress, locals }) => {
-  const tenantId = request.headers.get("x-awcms-tenant-id");
+  const tenantId = normalizeTenantId(request.headers.get("x-awcms-tenant-id"));
 
   if (!tenantId) {
     return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
@@ -132,6 +134,26 @@ export const POST: APIRoute = async ({ request, clientAddress, locals }) => {
         validation.value.newPassword,
         now
       );
+
+      if (result.outcome === "password_rejected") {
+        // Nothing was written and the link is still live. The refusal is the
+        // same 400 VALIDATION_ERROR every other path answers a refused
+        // password with; the audit trail records nothing, as it does not for
+        // any other validation failure.
+        return fail(
+          400,
+          "VALIDATION_ERROR",
+          "newPassword does not meet the password policy.",
+          {},
+          [
+            passwordFieldError(
+              "newPassword",
+              result.violation,
+              result.minLength
+            )
+          ]
+        );
+      }
 
       if (result.outcome === "invalid") {
         await recordAuditEvent(tx, {

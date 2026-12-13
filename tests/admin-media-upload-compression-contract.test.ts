@@ -114,8 +114,15 @@ describe("accessibility", () => {
 });
 
 describe("translated messages", () => {
+  // Scoped to the compressor's own object: the page carries other `data-msg-*`
+  // sets (the private-media download messages, ADR-0186), each with its own
+  // test, and this one holds the compressor's set equal to what the client reads.
+  const compressorBlock = PAGE.slice(
+    PAGE.indexOf("const uploadMessageAttributes = {"),
+    PAGE.indexOf("};", PAGE.indexOf("const uploadMessageAttributes = {"))
+  );
   const rendered = [
-    ...PAGE.matchAll(/"data-msg-([a-z-]+)":\s*t\(\s*"([^"]*)"\s*\)/g)
+    ...compressorBlock.matchAll(/"data-msg-([a-z-]+)":\s*t\(\s*"([^"]*)"\s*\)/g)
   ].map(([, name, text]) => ({
     key: (name as string).replace(/-([a-z])/g, (_, c: string) =>
       c.toUpperCase()
@@ -139,6 +146,7 @@ describe("translated messages", () => {
 
   test("the form spreads them as data attributes the client reads off `dataset`", () => {
     expect(uploaderMarkup()).toContain("{...uploadMessageAttributes}");
+    expect(uploaderMarkup()).toContain("{...uploadPrivateMessageAttributes}");
     expect(UPLOAD_CLIENT).toContain("msgCompressing");
   });
 });

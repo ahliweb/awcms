@@ -1,3 +1,8 @@
+import {
+  normalizeNameAllowingAt,
+  normalizeOwnDisplayName
+} from "../../_shared/display-name-normalizer";
+
 export type ValidationError = { field: string; message: string };
 
 export type ValidationResult<T> =
@@ -24,6 +29,34 @@ export type PartySettableStatus = (typeof PARTY_SETTABLE_STATUSES)[number];
 const MAX_DISPLAY_NAME_LENGTH = 200;
 const MAX_LEGAL_NAME_LENGTH = 200;
 
+const INVALID_LEGAL_NAME = Symbol("invalid-legal-name");
+
+const LEGAL_NAME_MESSAGE = `legalName must be a visible name of at most ${MAX_LEGAL_NAME_LENGTH} characters that is not an email address.`;
+
+/**
+ * Issue #1940: `legalName` goes through the shared name rule (control, bidi and
+ * other invisible characters removed; an address-shaped value refused; an `@`
+ * inside an ordinary name, such as a brand, is kept). The earlier checks stay:
+ * a non-string or a value whose trimmed length is over the bound is refused
+ * before any cleaning, and a blank string is still "no legal name" (null). The
+ * refusal never repeats the submitted value.
+ */
+function parseLegalName(
+  raw: unknown
+): string | null | typeof INVALID_LEGAL_NAME {
+  if (typeof raw !== "string" || raw.trim().length > MAX_LEGAL_NAME_LENGTH) {
+    return INVALID_LEGAL_NAME;
+  }
+
+  if (raw.trim().length === 0) {
+    return null;
+  }
+
+  return (
+    normalizeNameAllowingAt(raw, MAX_LEGAL_NAME_LENGTH) ?? INVALID_LEGAL_NAME
+  );
+}
+
 export type CreatePartyInput = {
   profileType: PartyType;
   displayName: string;
@@ -47,31 +80,30 @@ export function validateCreatePartyInput(
     });
   }
 
-  if (
-    typeof record.displayName !== "string" ||
-    record.displayName.trim().length === 0
-  ) {
-    errors.push({ field: "displayName", message: "displayName is required." });
-  } else if (record.displayName.trim().length > MAX_DISPLAY_NAME_LENGTH) {
+  // Issue #1922: the one shared display-name rule (no control, bidi or other
+  // invisible characters, a visible letter or digit, no `@`, at most
+  // MAX_DISPLAY_NAME_LENGTH code points). The refusal never echoes the value.
+  const createDisplayName =
+    typeof record.displayName === "string"
+      ? normalizeOwnDisplayName(record.displayName)
+      : null;
+
+  if (createDisplayName === null) {
     errors.push({
       field: "displayName",
-      message: `displayName must be at most ${MAX_DISPLAY_NAME_LENGTH} characters.`
+      message: `displayName is required: a visible name of at most ${MAX_DISPLAY_NAME_LENGTH} characters that is not an email address.`
     });
   }
 
   let legalName: string | null = null;
 
   if (record.legalName !== undefined && record.legalName !== null) {
-    if (
-      typeof record.legalName !== "string" ||
-      record.legalName.trim().length > MAX_LEGAL_NAME_LENGTH
-    ) {
-      errors.push({
-        field: "legalName",
-        message: `legalName must be a string of at most ${MAX_LEGAL_NAME_LENGTH} characters.`
-      });
+    const parsed = parseLegalName(record.legalName);
+
+    if (parsed === INVALID_LEGAL_NAME) {
+      errors.push({ field: "legalName", message: LEGAL_NAME_MESSAGE });
     } else {
-      legalName = record.legalName.trim() || null;
+      legalName = parsed;
     }
   }
 
@@ -99,7 +131,7 @@ export function validateCreatePartyInput(
     valid: true,
     value: {
       profileType: record.profileType as PartyType,
-      displayName: (record.displayName as string).trim(),
+      displayName: createDisplayName as string,
       legalName,
       riskLevel
     }
@@ -122,33 +154,35 @@ export function validateUpdatePartyInput(
   const value: UpdatePartyInput = {};
 
   if (record.displayName !== undefined) {
-    if (
-      typeof record.displayName !== "string" ||
-      record.displayName.trim().length === 0 ||
-      record.displayName.trim().length > MAX_DISPLAY_NAME_LENGTH
-    ) {
+    const normalized =
+      typeof record.displayName === "string"
+        ? normalizeOwnDisplayName(record.displayName)
+        : null;
+
+    if (normalized === null) {
       errors.push({
         field: "displayName",
-        message: `displayName must be a non-empty string of at most ${MAX_DISPLAY_NAME_LENGTH} characters.`
+        message: `displayName must be a visible name of at most ${MAX_DISPLAY_NAME_LENGTH} characters that is not an email address.`
       });
     } else {
-      value.displayName = record.displayName.trim();
+      value.displayName = normalized;
     }
   }
 
   if (record.legalName !== undefined) {
     if (record.legalName === null) {
       value.legalName = null;
-    } else if (
-      typeof record.legalName !== "string" ||
-      record.legalName.trim().length > MAX_LEGAL_NAME_LENGTH
-    ) {
-      errors.push({
-        field: "legalName",
-        message: `legalName must be a string of at most ${MAX_LEGAL_NAME_LENGTH} characters, or null.`
-      });
     } else {
-      value.legalName = record.legalName.trim() || null;
+      const parsed = parseLegalName(record.legalName);
+
+      if (parsed === INVALID_LEGAL_NAME) {
+        errors.push({
+          field: "legalName",
+          message: LEGAL_NAME_MESSAGE
+        });
+      } else {
+        value.legalName = parsed;
+      }
     }
   }
 

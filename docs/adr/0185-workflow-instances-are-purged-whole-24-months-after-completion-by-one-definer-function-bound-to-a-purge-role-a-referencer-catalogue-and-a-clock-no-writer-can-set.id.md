@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0185-workflow-instances-are-purged-whole-24-months-after-completion-by-one-definer-function-bound-to-a-purge-role-a-referencer-catalogue-and-a-clock-no-writer-can-set.md)
 
-<!-- i18n-source-hash: sha256:ee7ce9dc491d0a86b2d98e70d261fbe82b50dc80bb3e6312d6b5897a62d2d15d -->
+<!-- i18n-source-hash: sha256:e6ce24d0420d603d9a430546f1a15258c35f1440e2661fd5a767d0baf97e1ea1 -->
 
 # ADR-0185 — Instance workflow dipurge utuh, 24 bulan setelah selesai, oleh satu fungsi definer yang terikat ke role purge, katalog pereferensi, dan jam yang tidak dapat ditulis penulis mana pun
 
@@ -51,7 +51,7 @@ Pelonggarannya adalah **jalur hapus tersempit yang dapat dinyatakan**, dan jalur
 
 - **`awcms_workflow_purge_owner`**: role `NOLOGIN` yang **memiliki** fungsi definer dan memegang `DELETE` pada enam tabel runtime plus `SELECT` tingkat kolom yang dibutuhkan fungsi (id, tenant id, status, jam selesai, dan kolom pereferensi bagian 5). Tanpa `BYPASSRLS`, tanpa `INSERT`/`UPDATE`, tanpa keanggotaan di role lain. Ia tunduk pada `FORCE ROW LEVEL SECURITY` seperti semua orang.
 - **`awcms_workflow_purge`**: role `LOGIN` job baru `workflow:purge`, sebuah **job role khusus** di `scripts/jobs-env-allowlist.ts` (pola `telegram-engagement:dispatch` dan `awcms_social_dispatch`: tidak mewarisi `DATABASE_URL` atau `WORKER_DATABASE_URL`, memeriksa `current_user` saat mulai). Ia memegang `EXECUTE` pada tepat dua fungsi dan **tidak ada hak tabel sama sekali**.
-- **`awcms_workflow_purge_instance(p_tenant_id uuid, p_instance_id uuid)`**: `SECURITY DEFINER`, pemilik `awcms_workflow_purge_owner`, `SET search_path = pg_catalog, public, pg_temp`, `REVOKE ALL ... FROM PUBLIC`, `EXECUTE` hanya ke `awcms_workflow_purge`. Ia gagal tertutup kecuali `p_tenant_id` sama dengan `current_setting('app.current_tenant_id')` (pemilik berada di bawah FORCE RLS, jadi konteks tenant memang menentukan apa yang terlihat). Ia mengunci instance `FOR UPDATE`, mengevaluasi ulang kelayakan (bagian 4) pada jam database **di dalam panggilan**, menghapus pohon dalam urutan dependensi, menulis tombstone (bagian 7), dan mengembalikan hitungan. Id kandidat dari job hanyalah **petunjuk**; fungsi tidak pernah memercayainya.
+- **`awcms_workflow_purge_instance(p_tenant_id uuid, p_instance_id uuid)`**: `SECURITY DEFINER`, pemilik `awcms_workflow_purge_owner`, `SET search_path = public, pg_temp`, `REVOKE ALL ... FROM PUBLIC`, `EXECUTE` hanya ke `awcms_workflow_purge`. Ia gagal tertutup kecuali `p_tenant_id` sama dengan `current_setting('app.current_tenant_id')` (pemilik berada di bawah FORCE RLS, jadi konteks tenant memang menentukan apa yang terlihat). Ia mengunci instance `FOR UPDATE`, mengevaluasi ulang kelayakan (bagian 4) pada jam database **di dalam panggilan**, menghapus pohon dalam urutan dependensi, menulis tombstone (bagian 7), dan mengembalikan hitungan. Id kandidat dari job hanyalah **petunjuk**; fungsi tidak pernah memercayainya.
 - **`awcms_workflow_purge_candidates(p_tenant_id uuid, p_limit int)`**: bentuk sama, hanya mengembalikan id, sehingga role login tidak pernah memerlukan `SELECT` pada tabel workflow.
 
 **Pengecualian trigger** (menggantikan penolakan tanpa syarat lewat `CREATE OR REPLACE FUNCTION`; `sql/252` dan `sql/301` sudah terapan dan tidak diedit):
@@ -248,3 +248,14 @@ Pemilik menjawab ketujuh pertanyaan pada 2026-12-07 (sekitar 16.45 WIB, dialog p
 7. **Mengaktifkan job di produksi:** pemilik mengaktifkannya per lingkungan setelah membaca laporan dry-run; run commit pertama dibatasi pada satu tenant.
 
 Implementasi mengikuti irisan bagian 12, masing-masing PR sendiri; perubahan ADR ini sendiri tanpa kode dan tanpa migrasi.
+
+## Catatan implementasi (irisan S2, Issue #1818)
+
+Dicatat setelah audit independen S2; keputusan di atas tidak berubah.
+
+- **Instance tidak dikunci `FOR UPDATE`.** Bagian 2 menyebut fungsi purge mengunci instance `FOR UPDATE`; itu butuh hak UPDATE dan pemilik purge tidak boleh memilikinya. Fungsi mengambil advisory lock transaksi per instance (purger bersamaan berantre) dan tidak memegang kunci baris.
+- **Apa yang menutup balapan dengan perujuk terlambat.** "Pemeriksaan terakhir" sebelum DELETE instance hanya mempersempit jendela dan tidak menutup apa pun. Baris perujuk yang di-commit sesi lain setelah pemeriksaan itu dihentikan dua lapis, masing-masing dibuktikan sendiri oleh tes dua koneksi: (1) guard BEFORE DELETE instance (`sql/793`) menyala setelah DELETE menunggu kunci baris yang diambil pemeriksaan foreign key INSERT perujuk, lalu mengevaluasi ulang kelayakan dengan snapshot baru (READ COMMITTED), sehingga menolak (SQLSTATE 55000); (2) sejak `sql/796` dan `sql/797` keempat kunci OMES ke instance adalah NO ACTION tervalidasi seperti HR, sehingga foreign key menolak (23503) alih-alih meng-NULL-kan kolom. Sebelum `sql/796` hanya lapis 1 yang berdiri dan mutasinya membuat purge berhasil serta meng-NULL-kan kolom OMES diam-diam. `security:readiness` mem-pin setiap kunci ke instance sebagai NO ACTION tervalidasi. Konsekuensi bagian 5 tetap: baris OMES tak pernah kehilangan instance-nya diam-diam.
+- **Poison pill.** Kolom tombstone dibatasi (`resource_type` 1 sampai 100, `resource_id` 1 sampai 200 karakter) sedangkan kolom instance tidak. `awcms_workflow_purge_candidates` tak pernah mengusulkan instance yang tak dapat di-tombstone, sehingga tak dapat melaparkan antrean; purge langsung atasnya melempar dan tidak menghapus apa pun.
+- **`search_path` definer** adalah `public, pg_temp`, pin tepat yang diminta `security:readiness` (X3, `schema-create-and-tenant-policy-readiness`) untuk setiap fungsi `SECURITY DEFINER`; `pg_catalog` tetap dicari lebih dulu secara implisit. Fungsi trigger dan fungsi SECURITY INVOKER tahap ini tetap `pg_catalog, public, pg_temp`.
+- **Untuk job S3.** Satu transaksi per instance, READ COMMITTED (bawaan). Perlakukan SQLSTATE 55000 (guard menolak: instance tak lagi layak) dan 40001 (purge me-rollback dirinya) sebagai "lewati dan coba lagi pada run berikutnya", bukan kegagalan; 23503 juga. Satu instance gagal tak pernah menghentikan yang lain atau tenant lain.
+- **Prasyarat S5**, dibuat sebagai isu terpisah: legal hold tak boleh dapat dihapus atau ditulis ulang `awcms_app` (#1918), dan dokumen pengadaan draft tak boleh menancapkan instance workflow sembarang (#1919).

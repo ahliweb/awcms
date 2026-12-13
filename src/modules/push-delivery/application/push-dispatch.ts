@@ -78,6 +78,8 @@ type ClaimedRow = {
   target_path: string | null;
   data: Record<string, string> | null;
   retry_count: string | number;
+  /** The row was `sending` with an expired lease when claimed (Issue #1985). */
+  reclaimed: boolean;
 };
 
 export type DispatchPushQueueOptions = {
@@ -126,7 +128,7 @@ async function claimEligibleMessages(
       // (Issue #1007). The CTE computes the locked, limited id set once.
       const rows = await tx`
         WITH due AS MATERIALIZED (
-          SELECT id FROM awcms_push_messages
+          SELECT id, (status = 'sending') AS reclaimed FROM awcms_push_messages
           WHERE tenant_id = ${tenantId}
             AND (
               (status IN ('queued', 'retry_wait')
@@ -141,11 +143,16 @@ async function claimEligibleMessages(
         )
         UPDATE awcms_push_messages AS t
         SET status = 'sending', next_attempt_at = ${leaseExpiry},
+            -- Issue #1985: re-claiming an EXPIRED sending row is a failed
+            -- attempt; count it so a poison pill reaches the retry cap.
+            retry_count = t.retry_count
+              + CASE WHEN t.status = 'sending' THEN 1 ELSE 0 END,
             updated_at = now()
         FROM due
         WHERE t.id = due.id
         RETURNING t.id, t.correlation_id, t.category, t.subscription_id,
-                  t.recipient_tenant_user_id, t.title, t.body, t.target_path, t.data, t.retry_count
+                  t.recipient_tenant_user_id, t.title, t.body, t.target_path, t.data, t.retry_count,
+                  due.reclaimed
       `;
 
       return rows as unknown as ClaimedRow[];
@@ -156,9 +163,11 @@ async function claimEligibleMessages(
 
 /**
  * `ON CONFLICT DO NOTHING` is required by the expired-lease re-claim above: a
- * crash after this insert but before FINALIZE leaves `retry_count` untouched,
- * so the re-claiming pass computes the same `attempt_no`. An unhandled 23505
- * would abort the whole pass and take the other claimed messages with it.
+ * crash after this insert but before FINALIZE used to leave `retry_count`
+ * untouched, so the re-claiming pass computed the same `attempt_no`; since
+ * Issue #1985 the claim counts the re-claim and `attempt_no` moves on, and the
+ * guard stays as defence. An unhandled 23505 would abort the whole pass and
+ * take the other claimed messages with it.
  */
 async function recordDeliveryAttempt(
   sql: Bun.SQL,
@@ -237,6 +246,30 @@ async function deferMessage(
     (tx) => tx`
       UPDATE awcms_push_messages
       SET status = 'retry_wait', next_attempt_at = ${until},
+          updated_at = now()
+      WHERE tenant_id = ${tenantId} AND id = ${messageId}
+        AND status = 'sending'
+    `,
+    { workClass: "background_sync" }
+  );
+}
+
+/** Reason stored when a re-claimed (lease-expired) row has used up its retries (Issue #1985). */
+export const PUSH_LEASE_EXPIRED_RETRY_CAP_CODE = "LEASE_EXPIRED_RETRY_CAP";
+
+/** Issue #1985 — fails a re-claimed row at the retry cap without sending it; the claim already counted the re-claim, so `retry_count` is not incremented again. */
+async function failLeaseExpiredRetryCap(
+  sql: Bun.SQL,
+  tenantId: string,
+  messageId: string
+): Promise<void> {
+  await withTenantOrThrow(
+    sql,
+    tenantId,
+    (tx) => tx`
+      UPDATE awcms_push_messages
+      SET status = 'failed', next_attempt_at = null,
+          last_error = ${`${PUSH_LEASE_EXPIRED_RETRY_CAP_CODE}: the message was claimed again after its lease expired and reached the retry limit; it was not sent.`},
           updated_at = now()
       WHERE tenant_id = ${tenantId} AND id = ${messageId}
         AND status = 'sending'
@@ -361,6 +394,32 @@ export async function dispatchPushQueue(
     const retryCount = Number(entry.retry_count);
     const attemptNo = retryCount + 1;
     const messageCorrelationId = entry.correlation_id ?? correlationId;
+
+    // Issue #1985: a lease-expired re-claim already counted itself in the
+    // claim; at the cap the row fails without a send.
+    if (entry.reclaimed && retryCount >= maxRetries) {
+      await recordDeliveryAttempt(
+        sql,
+        tenantId,
+        entry.id,
+        attemptNo,
+        "failure",
+        providerName,
+        null,
+        PUSH_LEASE_EXPIRED_RETRY_CAP_CODE
+      );
+      await failLeaseExpiredRetryCap(sql, tenantId, entry.id);
+      log("error", "push.dispatch.failed", {
+        correlationId: messageCorrelationId,
+        tenantId,
+        moduleKey: MODULE_KEY,
+        category: entry.category,
+        retryCount,
+        error: PUSH_LEASE_EXPIRED_RETRY_CAP_CODE
+      });
+      result.failed += 1;
+      continue;
+    }
 
     let target: PushTarget | null;
 
