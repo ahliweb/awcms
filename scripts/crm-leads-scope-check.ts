@@ -131,6 +131,8 @@ export const SCOPE_EXEMPTIONS: Readonly<Record<string, string>> = {
     "creates a pipeline (`pipelines.configure`), which holds no lead yet. It refuses a scope the hierarchy port cannot resolve.",
   "pipelines/[id]/index.ts#GET":
     "one pipeline's catalogue: configuration, no lead.",
+  "intake-rules/index.ts#GET":
+    "the tenant's website-form intake rules (source, pipeline, kinds, legal basis, switch): configuration read by anyone who may read leads; it carries no lead (Issue #1674, like the pipeline catalogue, ADR-0181 section 8). Its WRITE is not exempt: it calls `refuseUnlessTenantWide`.",
   "extension-fields/index.ts#GET":
     "the tenant's typed-extension declarations (key, label, type, bounds): configuration read by anyone who may read leads; it carries no lead and no scope (Issue #1679, like the pipeline catalogue, ADR-0181 section 8). Its WRITES are not exempt: they call `refuseUnlessTenantWide` (audit M3).",
   "milestone-types/index.ts#GET":

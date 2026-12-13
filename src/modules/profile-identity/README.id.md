@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:95b92d831a556e658418d7e88c291b024a92fe838898e38ae00e46febc033f40 -->
+<!-- i18n-source-hash: sha256:b19d9832c327a43e9fea0e2116c3ea2ca5fe7b5a2535a920c09485767897730c -->
 
 # Profile Identity
 
@@ -44,6 +44,16 @@ Tes: `tests/identifier-protection.test.ts` (murni) dan `tests/integration/identi
 - `GET /api/v1/profiles/{id}/links` — baca entity link (kosong sampai modul lain menulis lewat kode).
 
 Layar admin `admin/profiles.astro` kini punya form create profile ter-gate permission `profile_identity.profile_management.create` yang mem-POST ke `POST /api/v1/profiles` (cookie auth, script eksternal aman-CSP).
+
+## Aturan nama (Issue #1922, #1940)
+
+Nama profil ditulis lewat normalizer bersama (`_shared/display-name-normalizer.ts`), di `domain/party-validation.ts`:
+
+- `displayName` memakai aturan nama tampilan: karakter kontrol, bidi, dan tak terlihat lain dibuang, huruf atau angka wajib ada, setiap `@` ditolak.
+- `legalName` (buat dan ubah) memakai `normalizeNameAllowingAt`: pembuangan yang sama, minimal satu karakter terlihat, paling banyak 200 karakter, dan hanya nilai **berbentuk alamat email** yang ditolak (nama organisasi seperti `Kopi @ Corner` diterima). String kosong tetap berarti "tanpa nama hukum" (null).
+- Setiap penolakan adalah `400 VALIDATION_ERROR` dengan satu pesan tetap; nilai yang dikirim tidak pernah digemakan. Baris yang ditulis sebelum aturan ini tidak dimigrasi.
+
+Tes: `tests/display-name-writers.test.ts`, `tests/name-writers-1940.test.ts`.
 
 ## Profil untuk akun yang dibuat modul lain
 

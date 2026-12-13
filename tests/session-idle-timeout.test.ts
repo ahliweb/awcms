@@ -145,7 +145,8 @@ describe("the activity stamp slides at most once per interval", () => {
     identity_id: "identity-1",
     expires_at: new Date(NOW.getTime() + 3_600_000),
     revoked_at: null,
-    activity_stamp_due: due
+    activity_stamp_due: due,
+    credential_current: true
   });
 
   test("a due session is stamped, without queueing behind a held row", async () => {
@@ -201,7 +202,8 @@ describe("automatic requests are checked but do not count as activity", () => {
     identity_id: "identity-1",
     expires_at: new Date(NOW.getTime() + 3_600_000),
     revoked_at: null,
-    activity_stamp_due: true
+    activity_stamp_due: true,
+    credential_current: true
   };
 
   test("countsAsActivity: false resolves the session without stamping it", async () => {
@@ -258,18 +260,39 @@ describe("automatic requests are checked but do not count as activity", () => {
 });
 
 describe("an idle refusal is stamped revoked", () => {
-  test("a miss runs one bounded, SKIP LOCKED revocation of an idle row", async () => {
-    const { tx, calls } = recordingTx([[], []]);
+  const NOW = new Date("2026-12-01T10:00:00.000Z");
+  const notCurrent = {
+    id: "session-1",
+    tenant_id: "tenant-1",
+    identity_id: "identity-1",
+    expires_at: new Date(NOW.getTime() + 3_600_000),
+    revoked_at: null,
+    activity_stamp_due: false,
+    credential_current: false
+  };
 
-    expect(
-      await resolveActiveSession(tx, "tenant-1", "hash", new Date())
-    ).toBeNull();
+  test("a row that is no longer current runs one bounded, SKIP LOCKED revocation of an idle row", async () => {
+    const { tx, calls } = recordingTx([[notCurrent], []]);
+
+    expect(await resolveActiveSession(tx, "tenant-1", "hash", NOW)).toBeNull();
 
     const sql = statements(calls).map((c) => c.sql.replace(/\s+/g, " "));
     expect(sql).toHaveLength(2);
+    expect(sql[0]).toContain("AS credential_current");
     expect(sql[1]).toContain("UPDATE awcms_sessions SET revoked_at = now()");
     expect(sql[1]).toContain("revoked_at IS NULL");
     expect(sql[1]).toContain("last_seen_at <= now() - interval '1 second' *");
     expect(sql[1]).toContain("FOR UPDATE SKIP LOCKED");
+  });
+
+  test("an unknown credential costs one read and no write", async () => {
+    const { tx, calls } = recordingTx([[]]);
+
+    expect(await resolveActiveSession(tx, "tenant-1", "hash", NOW)).toBeNull();
+
+    const sql = statements(calls).map((c) => c.sql.replace(/\s+/g, " "));
+    expect(sql).toHaveLength(1);
+    expect(sql[0]).toContain("FROM awcms_sessions s");
+    expect(sql[0]).not.toContain("UPDATE");
   });
 });

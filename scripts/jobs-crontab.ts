@@ -40,6 +40,13 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { listModules } from "../src/modules";
 import type { ModuleJobSchedule } from "../src/modules/_shared/module-contract";
+import {
+  budgetProblems,
+  DEFAULT_JOB_POOL_MAX,
+  JOB_CONNECTION_BUDGET,
+  worstCaseConnections,
+  worstSlot
+} from "./lib/jobs-connection-budget";
 
 const ROOT = path.resolve(import.meta.dirname, "..");
 const OUTPUT = "ops/awcms-jobs.crontab";
@@ -116,6 +123,17 @@ export function validateSchedules(jobs: ScheduledJob[]): string[] {
       );
     }
   }
+
+  // Issue #1733: the crontab must not start so many jobs in one minute that
+  // their pools (capped by run-job.sh) can exceed the connection budget.
+  const active = jobs.flatMap((job) =>
+    job.schedule.mode === "cron" &&
+    job.schedule.backlog === "bounded" &&
+    isValidCronExpression(job.schedule.expression)
+      ? [{ target: job.target, expression: job.schedule.expression }]
+      : []
+  );
+  problems.push(...budgetProblems(active));
 
   return problems;
 }
@@ -283,8 +301,15 @@ if (import.meta.main) {
     const active = cron.filter(
       (j) => j.schedule.mode === "cron" && j.schedule.backlog === "bounded"
     );
+    const worst = worstSlot(
+      active.flatMap((j) =>
+        j.schedule.mode === "cron"
+          ? [{ target: j.target, expression: j.schedule.expression }]
+          : []
+      )
+    );
     console.log(
-      `jobs:crontab:check OK — ${jobs.length} job(s): ${active.length} active, ${cron.length - active.length} awaiting a first-run review, ${jobs.length - cron.length} operator-run.`
+      `jobs:crontab:check OK — ${jobs.length} job(s): ${active.length} active, ${cron.length - active.length} awaiting a first-run review, ${jobs.length - cron.length} operator-run. Worst minute ${worst.slot} UTC: ${worst.jobs.length} jobs x pool ${DEFAULT_JOB_POOL_MAX} = ${worstCaseConnections(worst.jobs.length)} of ${JOB_CONNECTION_BUDGET} budgeted connections.`
     );
   } else {
     writeFileSync(outputPath, rendered);

@@ -9017,6 +9017,12 @@ msgstr "Sebelumnya"
 msgid "Next"
 msgstr "Berikutnya"
 
+msgid "Search covers the last {days} days."
+msgstr "Pencarian mencakup {days} hari terakhir."
+
+msgid "Event search covers the last {days} days."
+msgstr "Pencarian event mencakup {days} hari terakhir."
+
 msgid "Search: {value}"
 msgstr "Cari: {value}"
 

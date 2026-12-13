@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:2e3a68f5b743ee40bee60cb838ef3fc397663ff223f738fc8f87162e0869ec33 -->
+<!-- i18n-source-hash: sha256:0cf897dbb08b0ebba79c3b2076690a37c4c88e0ff49187a7ab5190578079784e -->
 
 # comments
 
@@ -81,21 +81,21 @@ memungkinkan mesinnya digerakkan dari registry fixture di dalam pengujian.
 
 ## Tata letak
 
-| Path                                         | Apa yang tinggal di sana                                                |
-| -------------------------------------------- | ----------------------------------------------------------------------- |
-| `domain/comment-sanitization.ts`             | Perender escape-lalu-autolink. Tulang punggung keamanan.                |
-| `domain/comment-policy.ts`                   | Terima/tolak plus status awal, dari mode kebijakan dan jenis penulis.   |
-| `domain/comment-status.ts`                   | Mesin status moderasi dan transisi sahnya.                              |
-| `domain/comment-thread.ts`                   | Pembangun pohon berkedalaman terbatas, batas keras 4.                   |
-| `domain/comment-settings.ts`                 | Bentuk, nilai bawaan, validasi. Batasnya mencerminkan CHECK di sql/066. |
-| `domain/anti-abuse.ts`                       | Honeypot, batas bawah waktu, istilah terblokir, sidik jari duplikat.    |
-| `domain/timing-token.ts`                     | Token waktu-render bertanda-tangan HMAC.                                |
-| `domain/subscriber-crypto.ts`                | AES-256-GCM untuk penerima notifikasi.                                  |
-| `domain/commentable-resource-registry.ts`    | Menggabungkan + memvalidasi deskriptor yang dikontribusikan.            |
-| `application/commentable-resource-engine.ts` | Kueri publikasi terparameter; resolusi URL.                             |
-| `application/comment-service.ts`             | Submit, list, sunting, laporkan, permintaan-hapus.                      |
-| `application/comment-moderation.ts`          | Antrean dan transisi milik moderator.                                   |
-| `application/comment-retention.ts`           | Sapuan anonimisasi dan pembersihan langganan yang belum dikonfirmasi.   |
+| Path                                         | Apa yang tinggal di sana                                                                                                                                        |
+| -------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `domain/comment-sanitization.ts`             | Perender escape-lalu-autolink. Tulang punggung keamanan.                                                                                                        |
+| `domain/comment-policy.ts`                   | Terima/tolak plus status awal, dari mode kebijakan dan jenis penulis.                                                                                           |
+| `domain/comment-status.ts`                   | Mesin status moderasi dan transisi sahnya.                                                                                                                      |
+| `domain/comment-thread.ts`                   | Pembangun pohon berkedalaman terbatas, batas keras 4.                                                                                                           |
+| `domain/comment-settings.ts`                 | Bentuk, nilai bawaan, validasi. Batasnya mencerminkan CHECK di sql/066.                                                                                         |
+| `domain/anti-abuse.ts`                       | Honeypot, batas bawah waktu, istilah terblokir, sidik jari duplikat.                                                                                            |
+| `domain/timing-token.ts`                     | Token waktu-render bertanda-tangan HMAC.                                                                                                                        |
+| `domain/subscriber-crypto.ts`                | AES-256-GCM untuk penerima notifikasi.                                                                                                                          |
+| `domain/commentable-resource-registry.ts`    | Menggabungkan + memvalidasi deskriptor yang dikontribusikan.                                                                                                    |
+| `application/commentable-resource-engine.ts` | Kueri publikasi terparameter; resolusi URL.                                                                                                                     |
+| `application/comment-service.ts`             | Submit, list, sunting, laporkan, permintaan-hapus.                                                                                                              |
+| `application/comment-moderation.ts`          | Antrean dan transisi milik moderator.                                                                                                                           |
+| `application/comment-retention.ts`           | Sapuan anonimisasi, pembersihan langganan yang belum dikonfirmasi, dan retensi laporan penyalahgunaan (anonimkan 90 hari, hapus 395 hari setelah diselesaikan). |
 
 ## Operasi
 
@@ -109,6 +109,65 @@ memungkinkan mesinnya digerakkan dari registry fixture di dalam pengujian.
   menambahkan event moderasi `anonymize`, dan menghapus langganan balasan yang
   belum dikonfirmasi. Melewati tenant mana pun yang berada di bawah legal hold
   aktif pada `comments.comments`.
+
+## Retensi laporan penyalahgunaan (ditegakkan, Isu #1933)
+
+`awcms_comments_reports` mengikuti kelas **telemetri** (keputusan pemilik
+2026-12-09 dan 2026-12-10, Isu #1690 dan #1933, epik #1397). Kedua tahap
+dihitung dari hari yang berbeda:
+
+- **90 hari setelah laporan dibuat**, dalam **status apa pun** (laporan `open`
+  termasuk), hash alamat pelapor diganti `anonymized:<uuid>` dan teks bebas
+  `detail` dikosongkan (`NULL`). Alasan, status, dan komentar yang dilaporkan
+  tetap sebagai bukti moderasi;
+- **395 hari (13 bulan) setelah laporan diselesaikan** (`status` `reviewed` atau
+  `dismissed`) barisnya dihapus. Laporan yang masih `open` **tidak pernah
+  dihapus**, berapa pun umurnya.
+
+`bun run comments:retention` menjalankan kedua lintasan (hapus dulu, agar laporan
+yang sudah waktunya hilang tidak ditulis ulang), per tenant, dalam batch
+terbatas, melewati tenant yang berada di bawah legal hold aktif pada
+`comments.reports` (atau seluruh tenant). Kedua jendela adalah angka pemilik,
+bukan pengaturan (`domain/report-retention-windows.ts`).
+
+- **Jam-jamnya.** Anonimisasi dihitung dari `created_at`, yang tidak bisa
+  ditulis worker. Penghapusan dihitung dari `resolved_at` (`sql/985`): basis data
+  mencapnya saat `status` menjadi `reviewed` atau `dismissed` dan mengabaikan
+  nilai yang diberikan pernyataan, sehingga tidak ada penulis yang bisa
+  memundurkannya; membuka ulang menghapusnya, dan sebuah CHECK menjaga cap itu
+  ada jika dan hanya jika laporan sudah selesai. Laporan yang sudah diselesaikan
+  sebelum migrasi memulai jam penghapusannya pada migrasi (waktu keputusan
+  aslinya tidak pernah dicatat), jadi dihapus lebih lambat dari aturan, tidak
+  pernah lebih awal.
+- **Menjalankan pertama setelah deploy.** Run `comments:retention` pertama
+  setelah migrasi menganonimkan setiap laporan yang dibuat lebih dari 90 hari
+  lalu, apa pun statusnya. Sesudahnya alamat yang sama dapat melaporkan komentar
+  dan alasan yang sama lagi: penahanan duplikat per alamat hanya berlaku dalam 90
+  hari.
+- **Lintasan laporan yang gagal** pada satu tenant dicatat, membuat run keluar
+  dengan kode non-nol, dan tidak menghentikan lintasan komentar maupun tenant
+  lain.
+- **Penggantinya bukan `NULL` atau konstanta.** `reporter_ip_hash` adalah `NOT
+NULL` dan bagian dari indeks unik dedup, sehingga tiap baris teranonimkan
+  mendapat `anonymized:<uuid>` sendiri (satu arah, dan tak mungkin disangka
+  hash `sha256:` asli). Baris teranonimkan tak lagi mewakili pelapor, jadi tidak
+  pernah menahan laporan baru; laporan yang masih dalam jendela tetap menahan
+  duplikat dari alamat yang sama.
+- **Basis data mengikat role yang menjalankannya.** `awcms_worker` membaca lima
+  kolom, hanya menulis `reporter_ip_hash` dan `detail` (dan hanya dalam satu
+  pernyataan yang menganonimkan satu laporan utuh yang dibuat 90 hari lalu,
+  dengan bentuk `anonymized:<uuid>` yang persis), dan hanya boleh menghapus
+  laporan yang sudah selesai 395 hari (kebijakan RESTRICTIVE pada daftar positif
+  `reviewed`, `dismissed`).
+  `security:readiness` mem-pin kebijakan dan kedua trigger secara persis dan
+  memprobenya pada baris yang dimundurkan umurnya. Legal hold sendiri diperiksa
+  aplikasi, bukan basis data.
+- **Deskriptor** `comments.reports` bersifat `delegated` ke job ini, dan tabel
+  keluar dari ledger warisan (`TABLES_PREDATING_THE_RULE`) dalam perubahan yang
+  sama.
+
+`reporter_email_hash` selalu `NULL` (rute laporan mengirim `null`) dan
+dijadwalkan dihapus oleh ADR-0179.
 
 ## Konfigurasi
 

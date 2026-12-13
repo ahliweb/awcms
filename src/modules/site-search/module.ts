@@ -223,7 +223,7 @@ export const siteSearchModule = defineModule({
       command: "bun run site-search:reconcile",
       schedule: {
         mode: "cron",
-        expression: "*/15 * * * *",
+        expression: "6-59/15 * * * *",
         backlog: "bounded"
       },
       purpose:

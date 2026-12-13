@@ -278,7 +278,13 @@ async function claimEligibleEntries(
           FOR UPDATE SKIP LOCKED
         )
         UPDATE awcms_email_messages AS t
-        SET status = 'sending', next_attempt_at = ${leaseExpiry}
+        SET status = 'sending', next_attempt_at = ${leaseExpiry},
+            -- Issue #1985: re-claiming an EXPIRED sending row is a failed
+            -- attempt (the worker died before FINALIZE). Count it, so a
+            -- poison pill reaches the retry cap instead of looping (the same
+            -- rule as the WhatsApp and Telegram dispatchers).
+            retry_count = t.retry_count
+              + CASE WHEN t.status = 'sending' THEN 1 ELSE 0 END
         FROM due
         WHERE t.id = due.id
         RETURNING t.id, t.correlation_id, t.category, t.template_key,
@@ -388,7 +394,13 @@ async function claimSenderLane(
           FOR UPDATE SKIP LOCKED
         )
         UPDATE awcms_email_messages AS t
-        SET status = 'sending', next_attempt_at = ${leaseExpiry}
+        SET status = 'sending', next_attempt_at = ${leaseExpiry},
+            -- Issue #1985: re-claiming an EXPIRED sending row is a failed
+            -- attempt (the worker died before FINALIZE). Count it, so a
+            -- poison pill reaches the retry cap instead of looping (the same
+            -- rule as the WhatsApp and Telegram dispatchers).
+            retry_count = t.retry_count
+              + CASE WHEN t.status = 'sending' THEN 1 ELSE 0 END
         FROM due
         WHERE t.id = due.id
         RETURNING t.id, t.correlation_id, t.category, t.template_key,
@@ -471,8 +483,9 @@ async function fetchTenantDefaultLocale(
  * `ON CONFLICT DO NOTHING` on `awcms_email_delivery_attempts_unique_attempt`
  * (`UNIQUE (message_id, attempt_no)`, `sql/014`) — required by the expired-
  * lease re-claim above (Issue #143). A crash *after* this insert but
- * *before* FINALIZE leaves `retry_count` untouched, so the re-claiming pass
- * computes the same `attempt_no` and would hit the unique constraint; an
+ * *before* FINALIZE used to leave `retry_count` untouched, so the re-claiming
+ * pass computed the same `attempt_no`; since Issue #1985 the claim counts the
+ * re-claim, so `attempt_no` moves on, and the guard stays as defence. An
  * unhandled `23505` would abort the whole dispatch pass and take the other
  * claimed messages down with it. The ledger keeps the first record for that
  * attempt number, which is the truthful one: it is the attempt that actually
@@ -588,6 +601,35 @@ async function finalizeDeferred(
       UPDATE awcms_email_messages
       SET status = 'queued', next_attempt_at = ${holdUntil},
           last_error = ${`Deferred (no attempt made): ${reason}`}
+      WHERE tenant_id = ${tenantId} AND id = ${id} AND status = 'sending'
+    `,
+    { workClass: "background_sync" }
+  );
+}
+
+/** Reason stored when a re-claimed (lease-expired) row has used up its retries (Issue #1985). */
+export const EMAIL_LEASE_EXPIRED_RETRY_CAP_CODE = "LEASE_EXPIRED_RETRY_CAP";
+
+/**
+ * Issue #1985 — a row re-claimed from an expired lease whose counter (already
+ * incremented by the claim) has reached the cap is FAILED without being sent:
+ * its previous workers died before finalizing, so it may be a poison pill, and
+ * sending it again could duplicate an OTP or reset mail. `retry_count` is not
+ * incremented again (the claim did). A ledger row is written for the attempt
+ * this pass would have been; `ON CONFLICT DO NOTHING` keeps it idempotent.
+ */
+async function failLeaseExpiredRetryCap(
+  sql: Bun.SQL,
+  tenantId: string,
+  id: string
+): Promise<void> {
+  await withTenantOrThrow(
+    sql,
+    tenantId,
+    (tx) => tx`
+      UPDATE awcms_email_messages
+      SET status = 'failed', next_attempt_at = null,
+          last_error = ${`${EMAIL_LEASE_EXPIRED_RETRY_CAP_CODE}: the message was claimed again after its lease expired and reached the retry limit; it was not sent.`}
       WHERE tenant_id = ${tenantId} AND id = ${id} AND status = 'sending'
     `,
     { workClass: "background_sync" }
@@ -746,19 +788,60 @@ export async function dispatchEmailQueue(
   let loadTemplate:
     ((templateKey: string) => Promise<EmailTemplateSource | null>) | null =
     null;
-  let suppressionIndex: Map<string, SuppressionFacts> | null = null;
+  /**
+   * Issue #2062: the suppressions this pass has learned, and the hashes it has
+   * already ASKED about. The two are separate because "asked and not found" is
+   * the common answer and must not be asked twice -- a hash absent from the
+   * facts map is not suppressed, so without the asked-set every unsuppressed
+   * row would re-query.
+   */
+  const suppressionFacts = new Map<string, SuppressionFacts>();
+  const suppressionAsked = new Set<string>();
+
+  /**
+   * Narrows the read to the hashes of the rows actually claimed, instead of
+   * every suppression the tenant holds (Issue #2062; the whole-list read made
+   * one late message cost O(suppressions)).
+   *
+   * Calling it with a lane's whole batch is the OPTIMIZATION -- one query per
+   * lane rather than one per row. It is deliberately NOT how correctness is
+   * reached: `sendClaimedEntry` asks for its own row's hash too, which is a
+   * no-op once the batch loaded it. A lane that forgets to preload therefore
+   * sends one query per row; it can never read a row as unsuppressed because
+   * nobody loaded it.
+   */
+  async function loadSuppressions(hashes: readonly string[]): Promise<void> {
+    const unknown = [
+      ...new Set(hashes.filter((hash) => !suppressionAsked.has(hash)))
+    ];
+
+    if (unknown.length === 0) {
+      return;
+    }
+
+    const found = await withTenantOrThrow(
+      sql,
+      tenantId,
+      (tx) => fetchSuppressionIndex(tx, tenantId, unknown),
+      { workClass: "background_sync" }
+    );
+
+    // Marked asked BEFORE the facts are stored, and for every hash asked for,
+    // not only the ones that came back: the absent ones are the answer.
+    for (const hash of unknown) {
+      suppressionAsked.add(hash);
+    }
+
+    for (const [hash, facts] of found) {
+      suppressionFacts.set(hash, facts);
+    }
+  }
 
   /** Loaded once per pass, on first need, for every lane alike. */
   async function prepareRendering(): Promise<void> {
     if (renderLocale === null) {
       renderLocale = await fetchTenantDefaultLocale(sql, tenantId);
       loadTemplate = createTemplateLoader(sql, tenantId);
-      suppressionIndex = await withTenantOrThrow(
-        sql,
-        tenantId,
-        (tx) => fetchSuppressionIndex(tx, tenantId),
-        { workClass: "background_sync" }
-      );
     }
   }
 
@@ -777,14 +860,44 @@ export async function dispatchEmailQueue(
     entry: ClaimedRow,
     context: SendContext
   ): Promise<void> {
+    const claimedRetryCount = Number(entry.retry_count);
+
+    // Issue #1985: a lease-expired re-claim already counted itself in the
+    // claim; at the cap the row fails without a send.
+    if (entry.reclaimed && claimedRetryCount >= maxRetries) {
+      await recordDeliveryAttempt(
+        sql,
+        tenantId,
+        entry.id,
+        claimedRetryCount + 1,
+        "failure",
+        context.providerName,
+        EMAIL_LEASE_EXPIRED_RETRY_CAP_CODE,
+        EMAIL_LEASE_EXPIRED_RETRY_CAP_CODE
+      );
+      await failLeaseExpiredRetryCap(sql, tenantId, entry.id);
+      log("error", "email.dispatch.failed", {
+        correlationId: entry.correlation_id ?? correlationId,
+        tenantId,
+        moduleKey: MODULE_KEY,
+        category: entry.category,
+        retryCount: claimedRetryCount,
+        error: EMAIL_LEASE_EXPIRED_RETRY_CAP_CODE,
+        ...senderLogField(entry)
+      });
+      result.failed += 1;
+      return;
+    }
+
     await prepareRendering();
+    await loadSuppressions([entry.to_address_hash]);
 
     // Issue #1161: the suppression applies only to the purposes it covers
     // (ADR-0151 section 4); a marketing opt-out or a provider report never
     // holds back security mail.
     if (
       suppressionBlocksPurpose(
-        suppressionIndex!.get(entry.to_address_hash),
+        suppressionFacts.get(entry.to_address_hash),
         entry.purpose ?? purposeForEmailCategory(entry.category)
       )
     ) {
@@ -1105,6 +1218,9 @@ export async function dispatchEmailQueue(
         providerName: env.EMAIL_PROVIDER ?? "unknown"
       };
 
+      // One query for the whole batch instead of one per row (Issue #2062).
+      await loadSuppressions(claimed.map((entry) => entry.to_address_hash));
+
       for (const entry of claimed) {
         await sendClaimedEntry(entry, deploymentContext);
       }
@@ -1354,6 +1470,9 @@ export async function dispatchEmailQueue(
           breakerKey: input.breakerKey
         }))
     )({ apiToken: credential.credential, breakerKey, env });
+
+    // One query for this lane's batch instead of one per row (Issue #2062).
+    await loadSuppressions(claimed.rows.map((entry) => entry.to_address_hash));
 
     for (const entry of claimed.rows) {
       // The row is sent FROM ITS OWN SNAPSHOT, and only while the account still

@@ -5,6 +5,7 @@
 import { describe, expect, test } from "bun:test";
 import {
   MERMAID_TYPES,
+  checkConflictMarkers,
   checkMermaid,
   slugify,
   headingSlugs,
@@ -25,6 +26,75 @@ import {
 
 /** @param {string} s */
 const lines = (s) => s.split("\n");
+
+describe("checkConflictMarkers", () => {
+  // Dibangun dari potongan supaya berkas tes INI sendiri tidak memuat penanda
+  // konflik di awal baris — gerbangnya memeriksa berkas Markdown, tetapi
+  // penanda literal di sumber mana pun adalah kebingungan yang tidak perlu.
+  const lt = "<".repeat(7);
+  const bar = "|".repeat(7);
+  const gt = ">".repeat(7);
+
+  test("menandai penanda diff3 mentah: ours, base, theirs", () => {
+    const problems = checkConflictMarkers(
+      "docs/x.md",
+      lines(
+        `# Judul\n\n${lt} ours\nkiri\n${bar} base\nasal\n=======\nkanan\n${gt} theirs\n`
+      )
+    );
+    expect(problems.map((p) => p.line)).toEqual([3, 5, 9]);
+    expect(problems[0]?.message).toContain("penanda konflik git");
+  });
+
+  test("menandai bentuk blockquote yang dihasilkan prettier", () => {
+    // Bentuk INILAH yang lolos ke `main` lewat PR #1903 (Issue #1956).
+    const mangled = "> ".repeat(6) + "> theirs";
+    const problems = checkConflictMarkers(
+      "docs/x.md",
+      lines(`teks\n${mangled}\n`)
+    );
+    expect(problems.map((p) => p.line)).toEqual([2]);
+  });
+
+  test("menandai penanda yang menjorok", () => {
+    const problems = checkConflictMarkers(
+      "docs/x.md",
+      lines(`- butir\n    ${lt} ours\n`)
+    );
+    expect(problems.map((p) => p.line)).toEqual([2]);
+  });
+
+  test("dokumen bersih tidak memberi temuan", () => {
+    const problems = checkConflictMarkers(
+      "docs/x.md",
+      lines(
+        "# Judul\n\n> kutipan\n\n> > kutipan bersarang\n\nJudul setext\n=======\n"
+      )
+    );
+    expect(problems).toEqual([]);
+  });
+
+  test("membiarkan dokumen MEMBAHAS penanda di dalam blok kode berpagar", () => {
+    const fenced = ["```", `${lt} ours`, `${gt} theirs`, "```"].join("\n");
+    expect(checkConflictMarkers("docs/x.md", lines(fenced))).toEqual([]);
+    const tilde = ["~~~text", `${bar} base`, "~~~"].join("\n");
+    expect(checkConflictMarkers("docs/x.md", lines(tilde))).toEqual([]);
+  });
+
+  test("pagar yang lebih panjang hanya ditutup oleh pagar yang sama panjang", () => {
+    const nested = [
+      "````md",
+      "```",
+      `${lt} ours`,
+      "```",
+      "````",
+      `${gt} theirs`
+    ].join("\n");
+    expect(
+      checkConflictMarkers("docs/x.md", lines(nested)).map((p) => p.line)
+    ).toEqual([6]);
+  });
+});
 
 describe("checkMermaid", () => {
   test("blok valid (flowchart) tidak menghasilkan temuan", () => {

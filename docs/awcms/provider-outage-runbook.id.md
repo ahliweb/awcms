@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](provider-outage-runbook.md)
 
-<!-- i18n-source-hash: sha256:67a9f1c9f27316c086fd627bd2200dd90a7b54dfd63da9693b6b58cd1ff1f0bf -->
+<!-- i18n-source-hash: sha256:b1f1845ee34a01252a74f8a393d1045ed352341edc895390c572e5953d80e23b -->
 
 # Runbook gangguan provider, umur antrean, dan hasil yang tidak pasti
 
@@ -133,6 +133,8 @@ Replay adalah aksi manusia yang diaudit, hanya untuk hasil `not_sent` yang tidak
 | Email, push  | `POST .../messages/{id}/cancel`                     | `email.message.cancel`, `push_delivery.messages.cancel` | menghentikan, bukan replay; tidak ada rute antre ulang                                                              |
 
 Jangan pernah me-replay dengan menyunting baris lewat SQL: transisi status, audit, dan trigger database adalah kontrolnya.
+
+**Me-replay dead letter yang sudah lama (Issue #1694).** Delivery yang dead-letter menahan event-nya sendiri selama delivery itu ada, karena purge event hanya menghapus event yang tidak dinamai delivery mana pun. Consumer yang membaca event _lain_ yang disebut di payload tetap bisa mendapati event itu sudah hilang: event dihapus setelah berumur lebih dari 120 hari dan tidak dinamai delivery mana pun. `crm_follow_up.contact_signals` membaca event envelope masuk yang disebut `sourceEventId`; me-replay dead letter-nya lebih dari sekitar 120 hari setelah event itu tercatat membuat consumer menolaknya sebagai `malformed`, hanya dicatat sebagai peringatan, dan replay itu tidak berpengaruh pada tindak lanjut. Replay dead letter semacam itu di dalam jendela, atau selesaikan tindak lanjutnya secara manual.
 
 ## 8. Rollback, insiden, eskalasi
 

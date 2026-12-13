@@ -12,7 +12,8 @@ import {
 import { log } from "../../../../../lib/logging/logger";
 import {
   checkSharedRateLimit,
-  resolveClientIp
+  resolveClientIp,
+  rateLimitKeyForIp
 } from "../../../../../lib/security/rate-limit";
 
 /**
@@ -56,7 +57,7 @@ export const POST = defineClientCredentialTenantRoute({
   // than high-entropy-forever.
   beforeTransaction: async ({ request, clientAddress }) => {
     const rate = await checkSharedRateLimit(
-      `handoff-redeem:${resolveClientIp(request, clientAddress)}`,
+      `handoff-redeem:${rateLimitKeyForIp(resolveClientIp(request, clientAddress))}`,
       { maxAttempts: 20, windowMs: 60_000 }
     );
 

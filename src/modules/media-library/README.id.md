@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:760c347bd9f05eee2e8851bb65200dfb92a3d5649236bfae28ea0cb316198e9a -->
+<!-- i18n-source-hash: sha256:87a852d3e2b4f46466e028ac1b7a6b8c395e5173bc02d9e05fda218a359628a6 -->
 
 # media_library
 
@@ -140,6 +140,15 @@ diuji unit dengan fake (`tests/media-image-compression*.test.ts`); perilaku di
 peramban sungguhan adalah spec Playwright
 `tests/e2e/media-upload-compression.e2e.ts`, yang membutuhkan server dengan
 `NEWS_MEDIA_R2_ENABLED=true` dan dilewati bila tidak ada.
+
+## Masa berlaku URL unggah
+
+URL unggah yang ditandatangani berlaku untuk satu kunci objek dan satu tipe konten, dan tetap sah sampai TTL-nya habis. URL itu tidak sekali pakai: pemegangnya dapat mengirim objek lagi selama jendela itu, termasuk setelah langkah finalize memverifikasi objek. Finalize memeriksa byte satu kali, pada saat ia berjalan.
+
+- `NEWS_MEDIA_R2_PRESIGNED_UPLOAD_TTL_SECONDS` (bawaan 300) menentukan jendelanya, di bawah batas atas `NEWS_MEDIA_R2_MAX_PRESIGNED_UPLOAD_TTL_SECONDS` (bawaan dan maksimum 3600).
+- Biarkan TTL rendah. 300 detik cukup untuk satu unggahan interaktif; naikkan hanya untuk klien yang benar-benar butuh lebih lama, dan tetap jauh di bawah batas atas.
+- Jendela dibatasi oleh TTL dan oleh izin membuka sesi unggah; kunci objek berawalan tenant, sehingga tidak melintasi tenant.
+- Sebuah job lanjutan akan memeriksa ulang objek yang baru diverifikasi terhadap checksum yang tercatat saat verifikasi. Job itu bukan bagian dari bagian ini.
 
 ## Layout
 
