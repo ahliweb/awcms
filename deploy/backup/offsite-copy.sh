@@ -7,6 +7,21 @@
 # readable on the primary host; this script is what makes a primary-host
 # disaster (disk failure, host compromise, accidental `rm -rf`) survivable.
 #
+# ## What it refuses to copy
+#
+# A path ending in `.dump` is an UNENCRYPTED custom-format dump: the whole
+# database in one file. rsync over SSH protects it in flight, and not at all
+# once it lands. In encrypted mode backup-postgres.sh deletes the plaintext as
+# soon as the `.age` artifact verifies readable, so a `.dump` reaching this
+# script means the plaintext profile is in use — and this is the leg that
+# takes it off the host. It is refused unless BACKUP_ALLOW_PLAINTEXT=1 says
+# the operator meant it.
+#
+# The refusal is by NAME, before any transfer starts, and it refuses the whole
+# invocation rather than skipping one argument: a backup copied without the
+# artifact it belongs to is worse than one not copied at all, and a partial
+# success here would be read as success by cron.
+#
 # ## What this deliberately does NOT do
 #
 # It never deletes anything on the primary host. A partially-succeeded
@@ -37,6 +52,10 @@
 #   OFFSITE_TIMEOUT_SECONDS      optional, default 300. Per-attempt wall-clock
 #                          timeout via `timeout`, so a stalled network never
 #                          hangs a cron job forever.
+#   BACKUP_ALLOW_PLAINTEXT  optional. `1` allows an unencrypted `.dump` to be
+#                          copied off this host (Issue #1999). Nothing else is
+#                          a yes. The same variable name backup-postgres.sh
+#                          reads, so one deliberate decision covers both legs.
 #
 # Usage:
 #   offsite-copy.sh <file> [<file> ...]
@@ -76,7 +95,34 @@ Usage: offsite-copy.sh <file> [<file> ...]
 Copies each file to OFFSITE_SSH_TARGET (user@host:/path) over rsync/ssh, with
 retries and a per-attempt timeout. Never deletes anything locally, regardless
 of outcome. Exits non-zero and names every file that ultimately failed.
+
+Refuses an unencrypted `*.dump` unless BACKUP_ALLOW_PLAINTEXT=1.
 USAGE
+}
+
+# Issue #1999. Checked before `require_command`, so the refusal does not depend
+# on rsync being installed, and before the first attempt, so nothing has left
+# the host by the time it fires.
+refuse_plaintext_dumps() {
+  local plaintext=()
+  local file
+
+  for file in "$@"; do
+    case "$file" in
+      *.dump) plaintext+=("$(basename "$file")") ;;
+    esac
+  done
+
+  if [ "${#plaintext[@]}" -eq 0 ]; then
+    return 0
+  fi
+
+  if [ "${BACKUP_ALLOW_PLAINTEXT-}" = "1" ]; then
+    info "WARNING: copying UNENCRYPTED dump(s) off this host: ${plaintext[*]}. BACKUP_ALLOW_PLAINTEXT=1 says that is deliberate."
+    return 0
+  fi
+
+  die "refusing to copy unencrypted dump(s) off this host: ${plaintext[*]}. A '.dump' is the whole database in plaintext; rsync over SSH protects it in flight and not at rest on the far end. Back up with BACKUP_AGE_RECIPIENTS_FILE and BACKUP_HMAC_KEY_FILE set and copy the '.age' artifact with its manifest instead (ADR-0123), or set BACKUP_ALLOW_PLAINTEXT=1 to accept this on purpose."
 }
 
 copy_one_with_retry() {
@@ -125,6 +171,8 @@ main() {
       exit 0
       ;;
   esac
+
+  refuse_plaintext_dumps "$@"
 
   require_command rsync
   require_command ssh
