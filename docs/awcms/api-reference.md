@@ -10004,6 +10004,7 @@ PUBLIC, author-bound. Within the edit window this soft-deletes the comment immed
 - **Security**: none (public endpoint)
 
 PUBLIC. Same policy and anti-abuse gates as a top-level submission, with the parent supplied by the path and depth derived from it and capped. The parent's resource is re-confirmed as still published before the reply is accepted. Returns the same neutral acknowledgement shape as submit.
+A path `id` that is not a UUID is refused with `400` `VALIDATION_ERROR` before any database work.
 
 **Parameters**
 
@@ -10027,6 +10028,7 @@ PUBLIC. Same policy and anti-abuse gates as a top-level submission, with the par
 - **Security**: none (public endpoint)
 
 PUBLIC. De-duplicated per (comment, reporter ip hash, reason) by a database unique index, so repeated reports from one source do not inflate the queue's report count.
+A path `id` that is not a UUID is refused with `400` `VALIDATION_ERROR` before any database work.
 
 **Parameters**
 
