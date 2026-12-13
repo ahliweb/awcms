@@ -154,6 +154,15 @@ export const RULES: readonly Rule[] = [
     type: "string",
     secret: true
   },
+  // Issue #1960: key ring (`keyId:base64` pairs, first writes, all verify) that
+  // peppers the stored hash of MFA recovery codes. Required with AUTH_MFA_ENABLED
+  // (validate-env); must not share a key with the TOTP encryption key.
+  {
+    name: "AUTH_MFA_RECOVERY_PEPPER_KEYS",
+    required: false,
+    type: "string",
+    secret: true
+  },
   { name: "AUTH_MFA_TOTP_ISSUER", required: false, type: "string" },
   { name: "AUTH_MFA_TOTP_PERIOD_SEC", required: false, type: "int", min: 1 },
   {

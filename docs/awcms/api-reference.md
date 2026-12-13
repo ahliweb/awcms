@@ -1281,11 +1281,12 @@ Turnstile-gated with its own action, so a token solved on any other form cannot 
 
 **Responses**
 
-| Status | Description                    | Schema                                 |
-| ------ | ------------------------------ | -------------------------------------- |
-| 200    | New recovery codes shown once. | object                                 |
-| 401    | Missing or invalid session.    | [`ApiError`](#standard-error-envelope) |
-| 409    | No active MFA.                 | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                      | Schema                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | New recovery codes shown once.                                                                                                                                   | object                                 |
+| 401    | Missing or invalid session.                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 409    | No active MFA.                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 500    | The recovery-code pepper ring (AUTH_MFA_RECOVERY_PEPPER_KEYS) is missing or invalid (misconfigured); nothing changed and the existing recovery codes still work. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/auth/mfa/status` — Current identity's MFA enrollment state.
 
