@@ -34,6 +34,10 @@
 import { setPrincipalCredentialForIdentity } from "./principal-store";
 import { hashPassword } from "../../../lib/auth/password";
 import {
+  validateNewPassword,
+  type PasswordViolation
+} from "../../../lib/auth/password-policy";
+import {
   generateResetToken,
   hashResetToken
 } from "../../../lib/auth/reset-token";
@@ -44,6 +48,7 @@ import {
   isMailableLoginIdentifier,
   type PasswordResetDenyReason
 } from "../domain/password-reset-policy";
+import { getMfaStatus } from "./mfa";
 import { revokeAllSessionsForIdentity } from "./session-revocation";
 import { isPasswordLoginDisabledForIdentity } from "./tenant-auth-policy";
 
@@ -174,7 +179,17 @@ export async function requestPasswordReset(
 
 export type CompletePasswordResetResult =
   | { outcome: "success"; identityId: string }
-  | { outcome: "invalid"; reason: PasswordResetDenyReason };
+  | { outcome: "invalid"; reason: PasswordResetDenyReason }
+  /**
+   * The link is live but the new password breaks the password policy. Nothing
+   * was written and the token is NOT spent, so the person can try again with the
+   * same link.
+   */
+  | {
+      outcome: "password_rejected";
+      violation: PasswordViolation;
+      minLength: number;
+    };
 
 export async function completePasswordReset(
   tx: Bun.SQL,
@@ -214,9 +229,9 @@ export async function completePasswordReset(
   }
 
   const identityRows = (await tx`
-    SELECT id, status FROM awcms_identities
+    SELECT id, status, login_identifier FROM awcms_identities
     WHERE tenant_id = ${tenantId} AND id = ${tokenRow!.identity_id}
-  `) as { id: string; status: string }[];
+  `) as { id: string; status: string; login_identifier: string }[];
   const identity = identityRows[0];
 
   // Deactivated between issue and redemption: reported as `not_found`, the same
@@ -232,6 +247,26 @@ export async function completePasswordReset(
   // used to get in.
   if (await isPasswordLoginDisabledForIdentity(tx, tenantId, identity.id)) {
     return { outcome: "invalid", reason: "not_found" };
+  }
+
+  // Issue #1961: the shared password policy, applied only now because its
+  // minimum length depends on whether THIS account has MFA, which is unknown
+  // until the token has named the account. It runs after every refusal above
+  // (an unknown, spent, deactivated or SSO-only link answers exactly as before)
+  // and before the hash, so a refused password costs no argon2id work and spends
+  // nothing: the token stays usable for another try.
+  const mfa = await getMfaStatus(tx, tenantId, identity.id);
+  const policy = validateNewPassword(newPassword, {
+    mfaEnrolled: mfa.enabled,
+    loginIdentifier: identity.login_identifier
+  });
+
+  if (!policy.valid) {
+    return {
+      outcome: "password_rejected",
+      violation: policy.violation,
+      minLength: policy.minLength
+    };
   }
 
   const passwordHash = await hashPassword(newPassword);
