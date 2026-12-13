@@ -72,7 +72,7 @@ export function resolveReauthFailureBudget(): number {
 
 export type CurrentPasswordResult =
   /** The password matches the credential the person signs in with. */
-  | { outcome: "ok"; principalId: string | null }
+  | { outcome: "ok"; principalId: string | null; loginIdentifier: string }
   /** It does not; the session's failure budget was charged and is not yet spent. */
   | { outcome: "invalid"; principalId: string | null }
   /** It does not, and that spent the session's budget: the session is revoked. */
@@ -142,7 +142,11 @@ export async function verifyCurrentPassword(
       `;
     }
 
-    return { outcome: "ok", principalId: principal?.id ?? null };
+    return {
+      outcome: "ok",
+      principalId: principal?.id ?? null,
+      loginIdentifier: identity.login_identifier
+    };
   }
 
   const principalId = principal?.id ?? null;
