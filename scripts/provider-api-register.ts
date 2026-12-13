@@ -249,6 +249,7 @@ export const PROVIDER_REGISTER: readonly ProviderEntry[] = [
     files: [
       "src/modules/push-delivery/domain/fcm-credentials.ts",
       "src/modules/push-delivery/domain/push-endpoint.ts",
+      "src/modules/push-delivery/domain/web-push-service-hosts.ts",
       "src/modules/push-delivery/domain/web-push-error-mapping.ts"
     ],
     recordedOn: "2026-11-14",
