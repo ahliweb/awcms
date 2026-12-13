@@ -74,6 +74,20 @@ export function isSocialPublishingInstagramEnabled(
 }
 
 /**
+ * The Instagram token jobs' switch (Issue #1147): the exchange of an
+ * authorisation code and the refresh of the token, and with them the web
+ * process's authorisation start (`social-oauth-adapters.ts`). Off unless
+ * exactly `"true"`. It lives HERE, in the domain constants, and not beside the
+ * exchanger: the web composition root must be able to read the switch without
+ * its import closure reaching the token-minting code (audit M2 of PR #1952).
+ */
+export function isSocialTokenInstagramEnabled(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return env.SOCIAL_TOKEN_INSTAGRAM_ENABLED === "true";
+}
+
+/**
  * The Telegram channel connector's switch (Issue #1157, ADR-0152 E3 and TG9).
  * Off unless exactly `"true"`, and meaningless without
  * {@link isSocialPublishingEnabled}. While it is off: the registry has no

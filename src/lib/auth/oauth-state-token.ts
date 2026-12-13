@@ -20,7 +20,7 @@
  * this exact shape as a false positive — the same accepted class as
  * `session-token.ts`'s `hashSessionToken`.)
  */
-import { createHash, randomBytes } from "node:crypto";
+import { createHash, createHmac, randomBytes } from "node:crypto";
 
 export function generateOAuthState(): string {
   return randomBytes(32).toString("base64url");
@@ -28,6 +28,30 @@ export function generateOAuthState(): string {
 
 export function hashOAuthState(state: string): string {
   return `sha256:${createHash("sha256").update(state).digest("hex")}`;
+}
+
+/**
+ * A random value held only by the browser that started an SSO flow (in an
+ * HttpOnly cookie) and never placed in a URL. 256-bit CSPRNG, like `state`.
+ */
+export function generateOAuthBrowserBinding(): string {
+  return randomBytes(32).toString("base64url");
+}
+
+/**
+ * The at-rest key of an SSO request row: a keyed hash of `state` under the
+ * browser binding. The row is therefore only found by a callback that presents
+ * BOTH the `state` from the redirect URL and the binding cookie of the browser
+ * that began the flow (RFC 6749 §10.12: bind the state to the user agent). A
+ * callback URL opened in any other browser resolves to no row, so it neither
+ * completes nor consumes the request. The `hmac-sha256:` prefix keeps these keys
+ * disjoint from the plain `sha256:` keys of {@link hashOAuthState}.
+ */
+export function hashOAuthStateBound(
+  state: string,
+  browserBinding: string
+): string {
+  return `hmac-sha256:${createHmac("sha256", browserBinding).update(state).digest("hex")}`;
 }
 
 /** The OIDC `nonce` — plaintext at rest (not a bearer credential; see file header). */

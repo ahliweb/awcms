@@ -91,137 +91,218 @@ function manifestWithDivergence() {
   return manifest;
 }
 
+// The tests in the next two blocks run the conformance checks against the real
+// toolchain and took 5-8 s on a loaded CI host, past bun:test's 5 s default,
+// so they get an explicit budget instead of failing on load alone (#2072).
+const CONFORMANCE_CHECK_TIMEOUT_MS = 30_000;
+
 describe("family conformance — committed manifest is valid and matches source", () => {
-  test("the real manifest passes schema validation", () => {
-    expect(validateFamilyManifestShape(loadManifest(), NOW)).toEqual([]);
-  });
+  test(
+    "the real manifest passes schema validation",
+    () => {
+      expect(validateFamilyManifestShape(loadManifest(), NOW)).toEqual([]);
+    },
+    CONFORMANCE_CHECK_TIMEOUT_MS
+  );
 
-  test("every contract/stack check passes against the real toolchain", () => {
-    const manifest = loadValidManifest();
-    const checks = collectFamilyConformanceChecks(manifest, gatherActuals(NOW));
-    expect(failedChecks(checks)).toEqual([]);
-    expect(checks.length).toBeGreaterThan(20);
-  });
+  test(
+    "every contract/stack check passes against the real toolchain",
+    () => {
+      const manifest = loadValidManifest();
+      const checks = collectFamilyConformanceChecks(
+        manifest,
+        gatherActuals(NOW)
+      );
+      expect(failedChecks(checks)).toEqual([]);
+      expect(checks.length).toBeGreaterThan(20);
+    },
+    CONFORMANCE_CHECK_TIMEOUT_MS
+  );
 
-  test("manifest pins the real MODULE_CONTRACT_VERSION and capability versions", () => {
-    const manifest = loadValidManifest();
-    expect(manifest.contracts.moduleDescriptorContractVersion).toBe(
-      MODULE_CONTRACT_VERSION
-    );
-    expect(manifest.contracts.capabilityContractVersions).toEqual({
-      ...CAPABILITY_CONTRACT_VERSIONS
-    });
-    expect(manifest.familyContractVersion).toBe(FAMILY_CONTRACT_VERSION);
-    expect(manifest.manifestSchemaVersion).toBe(MANIFEST_SCHEMA_VERSION);
-  });
+  test(
+    "manifest pins the real MODULE_CONTRACT_VERSION and capability versions",
+    () => {
+      const manifest = loadValidManifest();
+      expect(manifest.contracts.moduleDescriptorContractVersion).toBe(
+        MODULE_CONTRACT_VERSION
+      );
+      expect(manifest.contracts.capabilityContractVersions).toEqual({
+        ...CAPABILITY_CONTRACT_VERSIONS
+      });
+      expect(manifest.familyContractVersion).toBe(FAMILY_CONTRACT_VERSION);
+      expect(manifest.manifestSchemaVersion).toBe(MANIFEST_SCHEMA_VERSION);
+    },
+    CONFORMANCE_CHECK_TIMEOUT_MS
+  );
 });
 
 describe("family conformance — schema mutations turn the gate RED", () => {
-  test("envelope contract-version drift fails a check", () => {
-    const manifest = structuredClone(loadValidManifest());
-    manifest.contracts.apiResponseEnvelopeVersion = "9.9.9";
-    const checks = collectFamilyConformanceChecks(manifest, gatherActuals(NOW));
-    expect(failedChecks(checks).length).toBeGreaterThan(0);
-  });
+  test(
+    "envelope contract-version drift fails a check",
+    () => {
+      const manifest = structuredClone(loadValidManifest());
+      manifest.contracts.apiResponseEnvelopeVersion = "9.9.9";
+      const checks = collectFamilyConformanceChecks(
+        manifest,
+        gatherActuals(NOW)
+      );
+      expect(failedChecks(checks).length).toBeGreaterThan(0);
+    },
+    CONFORMANCE_CHECK_TIMEOUT_MS
+  );
 
-  test("module descriptor version drift fails a check", () => {
-    const manifest = structuredClone(loadValidManifest());
-    manifest.contracts.moduleDescriptorContractVersion = "0.0.1";
-    const checks = collectFamilyConformanceChecks(manifest, gatherActuals(NOW));
-    expect(
-      failedChecks(checks).some((c) => c.name.includes("module descriptor"))
-    ).toBe(true);
-  });
+  test(
+    "module descriptor version drift fails a check",
+    () => {
+      const manifest = structuredClone(loadValidManifest());
+      manifest.contracts.moduleDescriptorContractVersion = "0.0.1";
+      const checks = collectFamilyConformanceChecks(
+        manifest,
+        gatherActuals(NOW)
+      );
+      expect(
+        failedChecks(checks).some((c) => c.name.includes("module descriptor"))
+      ).toBe(true);
+    },
+    CONFORMANCE_CHECK_TIMEOUT_MS
+  );
 
-  test("stack version drift (Astro) fails a check", () => {
-    const manifest = structuredClone(loadValidManifest());
-    manifest.stack.astro.declared = "^6.0.0";
-    const checks = collectFamilyConformanceChecks(manifest, gatherActuals(NOW));
-    expect(failedChecks(checks).some((c) => c.name.includes("Astro"))).toBe(
-      true
-    );
-  });
+  test(
+    "stack version drift (Astro) fails a check",
+    () => {
+      const manifest = structuredClone(loadValidManifest());
+      manifest.stack.astro.declared = "^6.0.0";
+      const checks = collectFamilyConformanceChecks(
+        manifest,
+        gatherActuals(NOW)
+      );
+      expect(failedChecks(checks).some((c) => c.name.includes("Astro"))).toBe(
+        true
+      );
+    },
+    CONFORMANCE_CHECK_TIMEOUT_MS
+  );
 
-  test("removing the minimum-supported CI cell fails a check (F1 AC)", () => {
-    const manifest = loadValidManifest();
-    // Simulate ci.yml losing its Bun-1.3.0 minimum-supported job: only the
-    // current pin remains in CI. The gate must flag that CI no longer runs the
-    // declared floor.
-    const actuals = {
-      ...gatherActuals(NOW),
-      stack: { ...gatherActuals(NOW).stack, bunCiVersions: ["1.3.14"] }
-    };
-    const checks = collectFamilyConformanceChecks(manifest, actuals);
-    expect(
-      failedChecks(checks).some((c) =>
-        c.name.includes("CI runs exactly {current, minimum-supported}")
-      )
-    ).toBe(true);
-  });
+  test(
+    "removing the minimum-supported CI cell fails a check (F1 AC)",
+    () => {
+      const manifest = loadValidManifest();
+      // Simulate ci.yml losing its Bun-1.3.0 minimum-supported job: only the
+      // current pin remains in CI. The gate must flag that CI no longer runs the
+      // declared floor.
+      const actuals = {
+        ...gatherActuals(NOW),
+        stack: { ...gatherActuals(NOW).stack, bunCiVersions: ["1.3.14"] }
+      };
+      const checks = collectFamilyConformanceChecks(manifest, actuals);
+      expect(
+        failedChecks(checks).some((c) =>
+          c.name.includes("CI runs exactly {current, minimum-supported}")
+        )
+      ).toBe(true);
+    },
+    CONFORMANCE_CHECK_TIMEOUT_MS
+  );
 
-  test("a ciMinimum that isn't the engines floor fails a check", () => {
-    const manifest = structuredClone(loadValidManifest());
-    manifest.stack.bun.ciMinimum.declared = "1.3.7"; // not the >=1.3.0 floor
-    const checks = collectFamilyConformanceChecks(manifest, gatherActuals(NOW));
-    expect(
-      failedChecks(checks).some((c) =>
-        c.name.includes("ciMinimum equals engines floor")
-      )
-    ).toBe(true);
-  });
+  test(
+    "a ciMinimum that isn't the engines floor fails a check",
+    () => {
+      const manifest = structuredClone(loadValidManifest());
+      manifest.stack.bun.ciMinimum.declared = "1.3.7"; // not the >=1.3.0 floor
+      const checks = collectFamilyConformanceChecks(
+        manifest,
+        gatherActuals(NOW)
+      );
+      expect(
+        failedChecks(checks).some((c) =>
+          c.name.includes("ciMinimum equals engines floor")
+        )
+      ).toBe(true);
+    },
+    CONFORMANCE_CHECK_TIMEOUT_MS
+  );
 
-  test("a capability version drift fails a check", () => {
-    const manifest = structuredClone(loadValidManifest());
-    manifest.contracts.capabilityContractVersions.party_directory = "2.0.0";
-    const checks = collectFamilyConformanceChecks(manifest, gatherActuals(NOW));
-    expect(
-      failedChecks(checks).some((c) => c.name.includes("party_directory"))
-    ).toBe(true);
-  });
+  test(
+    "a capability version drift fails a check",
+    () => {
+      const manifest = structuredClone(loadValidManifest());
+      manifest.contracts.capabilityContractVersions.party_directory = "2.0.0";
+      const checks = collectFamilyConformanceChecks(
+        manifest,
+        gatherActuals(NOW)
+      );
+      expect(
+        failedChecks(checks).some((c) => c.name.includes("party_directory"))
+      ).toBe(true);
+    },
+    CONFORMANCE_CHECK_TIMEOUT_MS
+  );
 
-  test("a missing ADR for a divergence fails a check", () => {
-    const manifest = manifestWithDivergence();
-    const actuals = { ...gatherActuals(NOW), adrExists: () => false };
-    const checks = collectFamilyConformanceChecks(manifest, actuals);
-    expect(
-      failedChecks(checks).some((c) => c.name.includes("ADR present"))
-    ).toBe(true);
-  });
+  test(
+    "a missing ADR for a divergence fails a check",
+    () => {
+      const manifest = manifestWithDivergence();
+      const actuals = { ...gatherActuals(NOW), adrExists: () => false };
+      const checks = collectFamilyConformanceChecks(manifest, actuals);
+      expect(
+        failedChecks(checks).some((c) => c.name.includes("ADR present"))
+      ).toBe(true);
+    },
+    CONFORMANCE_CHECK_TIMEOUT_MS
+  );
 
-  test("JSON-schema required-keys drift fails a check", () => {
-    const manifest = loadValidManifest();
-    const actuals = {
-      ...gatherActuals(NOW),
-      schemaRequiredKeys: ["family", "stack"] // missing keys
-    };
-    const checks = collectFamilyConformanceChecks(manifest, actuals);
-    expect(
-      failedChecks(checks).some((c) => c.name.includes("required-keys parity"))
-    ).toBe(true);
-  });
+  test(
+    "JSON-schema required-keys drift fails a check",
+    () => {
+      const manifest = loadValidManifest();
+      const actuals = {
+        ...gatherActuals(NOW),
+        schemaRequiredKeys: ["family", "stack"] // missing keys
+      };
+      const checks = collectFamilyConformanceChecks(manifest, actuals);
+      expect(
+        failedChecks(checks).some((c) =>
+          c.name.includes("required-keys parity")
+        )
+      ).toBe(true);
+    },
+    CONFORMANCE_CHECK_TIMEOUT_MS
+  );
 
-  test("a duplicate divergence id is a schema problem", () => {
-    const manifest = manifestWithDivergence();
-    const dup = structuredClone(manifest.intentionalDivergences[0]!);
-    manifest.intentionalDivergences.push(dup);
-    const problems = validateFamilyManifestShape(manifest, NOW);
-    expect(problems.some((p) => p.includes("duplicated"))).toBe(true);
-  });
+  test(
+    "a duplicate divergence id is a schema problem",
+    () => {
+      const manifest = manifestWithDivergence();
+      const dup = structuredClone(manifest.intentionalDivergences[0]!);
+      manifest.intentionalDivergences.push(dup);
+      const problems = validateFamilyManifestShape(manifest, NOW);
+      expect(problems.some((p) => p.includes("duplicated"))).toBe(true);
+    },
+    CONFORMANCE_CHECK_TIMEOUT_MS
+  );
 
-  test("a divergence with a past review date is a schema problem (expiry)", () => {
-    const manifest = manifestWithDivergence();
-    manifest.intentionalDivergences[0]!.reviewDate = "2020-01-01";
-    const problems = validateFamilyManifestShape(manifest, NOW);
-    expect(problems.some((p) => p.includes("in the past"))).toBe(true);
-  });
+  test(
+    "a divergence with a past review date is a schema problem (expiry)",
+    () => {
+      const manifest = manifestWithDivergence();
+      manifest.intentionalDivergences[0]!.reviewDate = "2020-01-01";
+      const problems = validateFamilyManifestShape(manifest, NOW);
+      expect(problems.some((p) => p.includes("in the past"))).toBe(true);
+    },
+    CONFORMANCE_CHECK_TIMEOUT_MS
+  );
 
-  test("a divergence missing reason/owner is a schema problem", () => {
-    const manifest = manifestWithDivergence();
-    // @ts-expect-error deliberately break the contract for the mutation test
-    delete manifest.intentionalDivergences[0]!.owner;
-    const problems = validateFamilyManifestShape(manifest, NOW);
-    expect(problems.some((p) => p.includes("owner"))).toBe(true);
-  });
+  test(
+    "a divergence missing reason/owner is a schema problem",
+    () => {
+      const manifest = manifestWithDivergence();
+      // @ts-expect-error deliberately break the contract for the mutation test
+      delete manifest.intentionalDivergences[0]!.owner;
+      const problems = validateFamilyManifestShape(manifest, NOW);
+      expect(problems.some((p) => p.includes("owner"))).toBe(true);
+    },
+    CONFORMANCE_CHECK_TIMEOUT_MS
+  );
 });
 
 describe("family conformance — API response envelope semantic contract", () => {

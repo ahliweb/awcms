@@ -19,7 +19,7 @@ As a shipped template, the base provides **reusable foundation modules + neutral
 ERP domain modules (finance, inventory, procurement, manufacturing, hr-payroll, etc.)
 are **added directly in this template's `src/modules/`** when it is used, not in a separate
 extension/derived repo (the derived-application pathway was REMOVED — see §Module composition
-below). This repo has **40 registered modules**, migrations `sql/001-sql/982`, RLS
+below). This repo has **40 registered modules**, migrations `sql/001-sql/983`, RLS
 `FORCE` on every tenant-scoped table, database role separation, and a read+write admin UI
 (Issue #166, #171). This document describes what is **in the code today**. For per-module
 detail, see each `README.md` under `src/modules/<module>/`.
@@ -39,6 +39,15 @@ proof of concept passes, and no persona app ships before the Android/iOS/Harmony
 Bun PoC gate (ADR-0146 §5) is recorded. **State of the code today: no Lynx code, dependency
 or config exists in this repo**, and `tests/product-surface-policy.test.ts` fails if one
 appears (`scripts/lib/product-surface-policy.ts` holds the surface table and classifier).
+
+> **Why these rules and not others:** the published basis of each enforced rule
+> — information hiding, fail-safe defaults, RBAC/ABAC, Clark-Wilson separation of
+> duty, the transactional outbox, CAP/PACELC, zero trust, tail latency — is
+> mapped in
+> [`awcms/architecture-scientific-basis.md`](awcms/architecture-scientific-basis.md),
+> together with an explicit list of the places where this repository departs
+> from the work it cites. That document is a reference: it binds nothing, and an
+> ADR always wins over it.
 
 ## Stack
 

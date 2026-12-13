@@ -7,6 +7,7 @@ import {
   readDatabaseBusyRetryAfter
 } from "../lib/html/error-responses";
 import { log } from "../lib/logging/logger";
+import { guardPublicSearchPage } from "../lib/security/public-search-guard";
 import { withSiteSearchTenant } from "../modules/site-search/application/public-search-tenant-resolution";
 import {
   decodeSearchCursor,
@@ -33,7 +34,13 @@ import {
  * An unresolved host, a disabled module, or a tenant that turned search off all
  * return the SAME generic 404 — never leak which.
  */
-export const GET: APIRoute = async ({ request, url }) => {
+export const GET: APIRoute = async ({ request, url, clientAddress }) => {
+  // Per-source ceiling first: this page is `no-store`, so every request runs a
+  // full-text query unless it is refused here.
+  const refused = await guardPublicSearchPage(request, clientAddress);
+
+  if (refused) return refused;
+
   try {
     const sql = getDatabaseClient();
     const rawQuery = url.searchParams.get("q");

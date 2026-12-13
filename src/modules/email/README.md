@@ -39,8 +39,12 @@ permanent limbo: every finalize is guarded by `status = 'sending'` and
 `cancelEmailMessage` refuses `sending`. The accepted trade-off is one possible
 duplicate send when the crash lands between "provider accepted" and FINALIZE;
 the attempts ledger is idempotent per `(message_id, attempt_no)`, so a
-re-claim can never abort the pass. Templates are looked up once per distinct
-`template_key` per pass, not once per message.
+re-claim can never abort the pass. A re-claim of an expired lease also counts
+as a failed attempt (Issue #1985): the claim increments `retry_count`, and a
+re-claimed row whose counter has reached `EMAIL_SEND_MAX_RETRIES` is failed
+with `LEASE_EXPIRED_RETRY_CAP` without being sent, so a message that keeps
+killing its worker cannot crash-loop the dispatcher. Templates are looked up
+once per distinct `template_key` per pass, not once per message.
 
 ### Adapters
 
@@ -325,7 +329,10 @@ pin the unkeyed shape.
   code in the import closure of every script that loads the module registry, so a
   file that merely NAMED the variable would have made seventy-odd jobs look like
   holders (and handed them the ring). `email:dispatch` installs no source and
-  imports `application/suppression-index.ts`, which imports nothing from the ring.
+  imports `application/suppression-index.ts`, which imports nothing from the ring
+  (since Issue #2062 it imports one key-free module, `domain/hash-list-param.ts`,
+  for the shape a hash list takes in a query; that file imports nothing at all,
+  and the ring test checks it).
   A job that enqueues without installing one fails closed with a log line, never
   with an unkeyed hash; `tests/email-recipient-ring-source.test.ts` holds both
   directions to the code, and also that `src/middleware.ts` CALLS the install (the

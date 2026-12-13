@@ -70,47 +70,104 @@ async function previewTenant(
   return rows[0]?.total ?? 0;
 }
 
-async function main() {
-  const dryRun = process.argv.includes("--dry-run");
-  const sql = getWorkerDatabaseClient();
-  const correlationId = crypto.randomUUID();
-  const now = new Date();
+export type DeliveryPurgeRunTotals = {
+  tenants: number;
+  rows: number;
+  failedTenants: number;
+};
 
-  try {
-    const tenants = (await sql`
-      SELECT id FROM awcms_tenants WHERE status = 'active'
-    `) as TenantRow[];
+/**
+ * One scheduled run over every tenant, in a fixed order. A tenant whose pass
+ * throws is counted and the others still run (Issue #1694): this job is the
+ * precondition of `domain-events:events:purge`, so a tenant that always fails
+ * must not stop the tenants after it, differently each day, and leave their
+ * events and payloads in place. The caller turns `failedTenants > 0` into a
+ * non-zero exit. `purge` and `preview` are injectable for the unit test only.
+ */
+export async function purgeDeliveriesForAllTenants(
+  sql: Bun.SQL,
+  correlationId: string,
+  options: {
+    dryRun?: boolean;
+    now?: Date;
+    purge?: (sql: Bun.SQL, tenantId: string) => Promise<{ purgedRows: number }>;
+    preview?: (sql: Bun.SQL, tenantId: string, now: Date) => Promise<number>;
+  } = {}
+): Promise<DeliveryPurgeRunTotals> {
+  const now = options.now ?? new Date();
+  const purge =
+    options.purge ??
+    ((client: Bun.SQL, tenantId: string) =>
+      purgeSettledDeliveries(client, tenantId, legalHoldGuardPortAdapter, {
+        correlationId
+      }));
+  const preview = options.preview ?? previewTenant;
+  // EVERY tenant, not only active ones (Issue #1694): the event purge
+  // (`domain-events:events:purge`) can delete an event only once its
+  // deliveries are gone, so a delivery sweep that skipped suspended tenants
+  // would pin their events, and their payloads, forever. Ordered, so a failing
+  // tenant is the same one every day.
+  const tenants = (await sql`
+    SELECT id FROM awcms_tenants ORDER BY id
+  `) as TenantRow[];
+  const totals: DeliveryPurgeRunTotals = {
+    tenants: tenants.length,
+    rows: 0,
+    failedTenants: 0
+  };
 
-    let total = 0;
-
-    for (const tenant of tenants) {
-      if (dryRun) {
+  for (const tenant of tenants) {
+    try {
+      if (options.dryRun) {
         // No `withTenantOrThrow`, and therefore no RLS session variable: this
         // runs as `awcms_worker`, which the policies bind, and the query above
         // carries its own `tenant_id = ?`. Counting is the one operation where
         // that is enough — it writes nothing.
-        total += await previewTenant(sql, tenant.id, now);
+        totals.rows += await preview(sql, tenant.id, now);
         continue;
       }
 
       for (let pass = 0; pass < MAX_PASSES_PER_TENANT; pass += 1) {
-        const result = await purgeSettledDeliveries(
-          sql,
-          tenant.id,
-          legalHoldGuardPortAdapter,
-          { correlationId }
-        );
+        const result = await purge(sql, tenant.id);
 
-        total += result.purgedRows;
+        totals.rows += result.purgedRows;
 
         if (result.purgedRows === 0) break;
       }
+    } catch (error) {
+      // tx-swallow-ok: `sql` here is the pooled client, not a transaction:
+      // each tenant pass opens and finishes its own transaction inside the
+      // purge (withTenantOrThrow), so a failed tenant has already rolled back
+      // and the next tenant starts clean.
+      totals.failedTenants += 1;
+      logScriptFailure(
+        "domain-events:deliveries:purge tenant pass FAILED",
+        error
+      );
     }
+  }
+
+  return totals;
+}
+
+async function main() {
+  const dryRun = process.argv.includes("--dry-run");
+  const sql = getWorkerDatabaseClient();
+  const correlationId = crypto.randomUUID();
+
+  try {
+    const totals = await purgeDeliveriesForAllTenants(sql, correlationId, {
+      dryRun
+    });
 
     console.log(
       `domain-events:deliveries:purge ${dryRun ? "DRY RUN" : "complete"} — ` +
-        `correlationId=${correlationId} tenants=${tenants.length} rows=${total}`
+        `correlationId=${correlationId} tenants=${totals.tenants} ` +
+        `rows=${totals.rows} failedTenants=${totals.failedTenants}`
     );
+
+    // A tenant that failed is a failed run: the scheduler must see it.
+    if (totals.failedTenants > 0) process.exitCode = 1;
   } catch (error) {
     // tx-swallow-ok: The handle here is a pooled client, not a transaction
     // (each statement autocommits), so a caught failure leaves nothing

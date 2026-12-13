@@ -111,7 +111,7 @@ export const workflowApprovalModule = defineModule({
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:
-        "Approvals and rejections this person made, the reason they gave, and any administrative override they used. Both columns are named because acting FOR somebody is a different fact from acting AS them, and a descriptor naming only the decider would lose every delegated decision."
+        "Approvals and rejections this person made, the reason they gave, and any administrative override they used. Both columns are named because acting FOR somebody is a different fact from acting AS them, and a descriptor naming only the decider would lose every delegated decision. Retention basis (Issue #1818, ADR-0185): a decision lives and dies with its whole instance, never alone, and the instance is purge-eligible 24 months after it completed (longer for a governed resource type, see awcms_workflow_resource_retention; never while an HR correction, procurement document or OMES request still points at it; held by a legal hold). The purge machinery ships in slices and no job runs yet, so today nothing is deleted."
     },
     {
       key: "workflow.workflow_task_assignments",
@@ -137,7 +137,7 @@ export const workflowApprovalModule = defineModule({
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:
-        "What this person was asked to decide, and what was taken off them and given to somebody else. A reassignment away from a person is a fact about them that no other table records."
+        "What this person was asked to decide, and what was taken off them and given to somebody else. A reassignment away from a person is a fact about them that no other table records. Retention basis (Issue #1818, ADR-0185): a seat goes with its whole instance, 24 months after the instance completed (see the decisions descriptor); the purge call arrives in a later slice and no job runs it yet."
     },
     {
       key: "workflow.workflow_delegations",
@@ -168,7 +168,7 @@ export const workflowApprovalModule = defineModule({
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:
-        "Standing authority this person handed to somebody else, or received. Four columns because a delegation names two people and its lifecycle names two more, and each is the subject of a different request."
+        "Standing authority this person handed to somebody else, or received. Four columns because a delegation names two people and its lifecycle names two more, and each is the subject of a different request. Retention basis (Issue #1818, ADR-0185 section 8, a later slice): eligible 24 months after it was revoked or ended, never while open-ended and active, and held while a surviving on-behalf decision of its window still rests on it; no purge of delegations exists yet."
     },
     {
       key: "workflow.workflow_instances",
@@ -189,7 +189,7 @@ export const workflowApprovalModule = defineModule({
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:
-        "Approvals this person started or withdrew, with the reason they gave for cancelling. `facts` is the business payload under review, which is about the RESOURCE rather than the requester.",
+        "Approvals this person started or withdrew, with the reason they gave for cancelling. `facts` is the business payload under review, which is about the RESOURCE rather than the requester. Retention basis (Issue #1818, ADR-0185): the unit of purge is a whole finished instance (approved, rejected or cancelled), 24 months after the database stamped `completed_at` (sql/755; `updated_at` for an instance that finished earlier), or after the floor of its resource type if longer (hr_attendance_correction and procurement_document 120 months); an instance an HR correction, a procurement document or an OMES request still references is never purged, and `facts` is kept whole until the instance goes. The purge machinery ships in slices and no job runs yet, so today nothing is deleted.",
       redactedColumns: ["facts"]
     },
     {
@@ -217,7 +217,7 @@ export const workflowApprovalModule = defineModule({
       exportable: false,
       erasure: "retain_under_obligation",
       rationale:
-        "A task is a node in a running approval — quorum rule, due date, status — and names nobody. The people are in the assignments and decisions that hang off it, which answer for themselves; the task must survive them or those rows lose the thing they decided."
+        "A task is a node in a running approval — quorum rule, due date, status — and names nobody. The people are in the assignments and decisions that hang off it, which answer for themselves; the task must survive them or those rows lose the thing they decided. Retention basis (Issue #1818, ADR-0185): a task follows its instance and goes only with the whole instance, never alone (the purge call arrives in a later slice and no job runs it yet)."
     },
     {
       key: "workflow.workflow_join_arrivals",
@@ -228,7 +228,7 @@ export const workflowApprovalModule = defineModule({
       exportable: false,
       erasure: "retain_under_obligation",
       rationale:
-        "Bookkeeping for parallel approval branches reaching a join node. Pure graph state with no person in it and no column a subject could be matched on."
+        "Bookkeeping for parallel approval branches reaching a join node. Pure graph state with no person in it and no column a subject could be matched on. Retention basis (Issue #1818, ADR-0185): a join arrival follows its instance and goes only with the whole instance, never alone (the purge call arrives in a later slice and no job runs it yet)."
     }
   ],
   events: {
@@ -249,7 +249,7 @@ export const workflowApprovalModule = defineModule({
       command: "bun run workflow:escalations:dispatch",
       schedule: {
         mode: "cron",
-        expression: "*/5 * * * *",
+        expression: "2-59/5 * * * *",
         backlog: "bounded"
       },
       purpose:

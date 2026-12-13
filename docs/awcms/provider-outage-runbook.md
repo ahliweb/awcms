@@ -132,6 +132,8 @@ Replay is a human, audited action, only for outcomes classified `not_sent` that 
 
 Never replay by editing rows with SQL: the status transitions, audit, and database triggers are the controls.
 
+**Replaying an old dead letter (Issue #1694).** A dead-lettered delivery keeps its own event for as long as the delivery exists, because the event purge deletes an event only when no delivery names it. A consumer that reads a _different_ event named in the payload can still find that one gone: events are deleted once they are more than 120 days old and no delivery names them. `crm_follow_up.contact_signals` reads the inbound envelope event named by `sourceEventId`; replaying its dead letter more than about 120 days after that event was recorded makes the consumer refuse it as `malformed`, logged as a warning only, and the replay has no effect on the follow-up. Replay such dead letters inside the window, or resolve the follow-up by hand.
+
 ## 8. Rollback, incident, escalation
 
 - **Rollback.** If a deploy caused the signal, roll back the image first; the queues are durable and the dispatchers resume from the rows. Do not purge a queue to "clear" the alert.
