@@ -104,38 +104,72 @@ export function omesWorkerContractDigest(
 }
 
 /**
- * What was actually compared against a tagged OMES release, and what was not.
- * Every field is a fact that was recomputed from a git checkout of the public
- * `ahliweb/omes` repository, not typed from a claim:
+ * What the vendored worker contract was actually compared against, and what it
+ * was not. Every field is recomputed from a git checkout of the public
+ * `ahliweb/omes` repository, not typed from a claim.
  *
- * - tag `v0.6.0` (annotated tag object `82f0a15`) peels to commit
- *   `c7c3cf9d89090071a1690d209b7b86ad8ce03d49`;
- * - the producer digest formula over the nine worker contract files at that
- *   tag, at the vendored source commit
- *   {@link DECLARED_CONTRACT.sourceCommit} and over this repository's
- *   vendored copy are all the same value (`workerContractDigest`);
- * - therefore the vendored wire SCHEMAS equal the v0.6.0 schemas byte for
- *   byte. That is `schema-identical`. It is NOT `runtime-verified`: the
- *   v0.6.0 worker does not sign its requests with this repository's
- *   canonical envelope (see the omes-control README "Open decisions"), no
- *   release publishes a compatibility manifest, and nothing has been run
- *   against a real worker. `verifiedBuilds` stays empty on purpose.
+ * **No release carries this contract.** The vendored copy comes from producer
+ * `main` at {@link DECLARED_WORKER_EVIDENCE.sourceCommit}, which widened
+ * `health_resources` and with it three of the nine worker contract files
+ * (`operation-request`, `worker-poll.response`, `worker-result.request`). The
+ * digest therefore differs from tag `v0.6.0`, and no later tag exists to
+ * compare against.
  *
- * The preflight recomputes `workerContractDigest` from the vendored PIN, so a
- * contract re-sync that changes any of the nine files turns it red until this
- * block is re-derived and reviewed.
+ * Until 13 December 2026 this block claimed `v0.6.0` with digest
+ * `sha256:8188160e...`, kept in {@link SUPERSEDED_V060_WORKER_DIGEST} as the
+ * last release-anchored value. That claim went false the moment the widened
+ * contract was vendored, and the preflight said so — it recomputes
+ * `workerContractDigest` from the vendored PIN, which is exactly why it turned
+ * red rather than letting a stale release claim stand.
+ *
+ * **Owner decision of 13 December 2026:** point the evidence at the untagged
+ * producer commit and withdraw the tag claim, rather than hold the widened
+ * contract back or keep a `v0.6.0` label beside schemas that are ahead of it.
+ * `releaseTag` is `null` and stays `null` until a producer release contains
+ * these bytes.
+ *
+ * What is still true: the vendored wire SCHEMAS equal the producer's schemas at
+ * that commit byte for byte (`schema-identical`). What is NOT true, and was
+ * never claimed: anything `runtime-verified`. The worker does not sign its
+ * requests with this repository's canonical envelope (see the omes-control
+ * README "Open decisions"), no release publishes a compatibility manifest that
+ * covers these bytes, and nothing has been run against a real worker.
+ * `verifiedBuilds` stays empty on purpose.
  */
 export const DECLARED_WORKER_EVIDENCE = {
   sourceRepo: "ahliweb/omes",
-  releaseTag: "v0.6.0",
-  releaseCommit: "c7c3cf9d89090071a1690d209b7b86ad8ce03d49",
+  /**
+   * `null` on purpose: no producer release contains the vendored contract.
+   * A reader that wants a release anchor will not find one here, which is the
+   * point — see {@link SUPERSEDED_V060_WORKER_DIGEST} for the last one.
+   */
+  releaseTag: null,
+  /** Producer `main` commit the contract was vendored from; NOT a release commit. */
+  sourceCommit: "89e02e859ebec261e3605af2ba3cd09508fe0691",
   workerContractDigest:
-    "sha256:8188160e69074d87eb658dc64a69004b0e23a8a80e97033996e5c1668ce3d3f9",
-  status: "schema-identical, runtime-unverified",
+    "sha256:4056ca5407b377f7cf6d852496ab06f7de348aa9119d622f2b29929fc1df375a",
+  status: "schema-identical to an untagged producer commit, runtime-unverified",
   verifiedBuilds: [] as readonly string[],
-  /** Worker v0.6.0 signs nothing this consumer can verify; do not read the schema match as enrollability. */
-  requestSigning: "unsigned-by-worker"
+  /** The worker signs nothing this consumer can verify; do not read the schema match as enrollability. */
+  requestSigning: "unsigned-by-worker",
+  /**
+   * No producer compatibility manifest covers these bytes. The vendored
+   * producer fixture describes `v0.6.0` and therefore does NOT match
+   * `workerContractDigest`; the cross-check test asserts that mismatch
+   * deliberately instead of reading the fixture as proof.
+   */
+  producerManifest: "none-covers-this-contract"
 } as const;
+
+/**
+ * The last release-anchored worker contract digest: tag `v0.6.0` (annotated tag
+ * object `82f0a15`, peeling to commit `c7c3cf9d...`). Kept because the vendored
+ * producer compatibility fixture still describes that release, so a test that
+ * compares the two needs a name for what the fixture is, rather than treating
+ * the difference as drift.
+ */
+export const SUPERSEDED_V060_WORKER_DIGEST =
+  "sha256:8188160e69074d87eb658dc64a69004b0e23a8a80e97033996e5c1668ce3d3f9";
 
 /** Half-open semver range `[minInclusive, maxExclusive)` over stable releases. */
 export const DECLARED_WORKER_RANGE = {
@@ -146,11 +180,12 @@ export const DECLARED_WORKER_RANGE = {
    * runtime compatibility: see {@link DECLARED_WORKER_EVIDENCE}.status. Set to
    * `null` again if the evidence block is ever withdrawn.
    */
-  evidence:
-    (`${DECLARED_WORKER_EVIDENCE.sourceRepo} ${DECLARED_WORKER_EVIDENCE.releaseTag} ` +
-      `(${DECLARED_WORKER_EVIDENCE.releaseCommit.slice(0, 8)}): worker contract digest ` +
-      `${DECLARED_WORKER_EVIDENCE.workerContractDigest} equals the vendored copy; ` +
-      `${DECLARED_WORKER_EVIDENCE.status}`) as string | null
+  evidence: (`${DECLARED_WORKER_EVIDENCE.sourceRepo} ` +
+    `${DECLARED_WORKER_EVIDENCE.releaseTag ?? "no release"} ` +
+    `(untagged commit ${DECLARED_WORKER_EVIDENCE.sourceCommit.slice(0, 8)}): ` +
+    `worker contract digest ${DECLARED_WORKER_EVIDENCE.workerContractDigest} ` +
+    `equals the vendored copy; ${DECLARED_WORKER_EVIDENCE.status}`) as
+    string | null
 };
 
 /** Capabilities this consumer will act on: the safe-operation allowlist. */

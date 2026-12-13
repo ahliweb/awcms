@@ -28,6 +28,7 @@ import {
   DECLARED_CONTRACT,
   DECLARED_PRODUCER_COMPAT,
   DECLARED_WORKER_EVIDENCE,
+  SUPERSEDED_V060_WORKER_DIGEST,
   DECLARED_WORKER_RANGE,
   OMES_WORKER_CONTRACT_FILES,
   omesWorkerContractDigest,
@@ -107,20 +108,29 @@ describe("pinned contract identity", () => {
 });
 
 describe("worker version range (fail closed)", () => {
-  test("the declared range records tagged-release evidence, honestly labelled unverified at runtime", () => {
+  // Owner decision of 13 December 2026: the vendored contract comes from an
+  // UNTAGGED producer commit, and the evidence says so rather than keeping a
+  // `v0.6.0` label beside schemas that are ahead of that tag.
+  test("the declared range records no release at all, and names the untagged commit instead", () => {
+    expect(DECLARED_WORKER_EVIDENCE.releaseTag).toBeNull();
+    expect(DECLARED_WORKER_RANGE.evidence).toContain("no release");
     expect(DECLARED_WORKER_RANGE.evidence).toContain(
-      DECLARED_WORKER_EVIDENCE.releaseTag
+      DECLARED_WORKER_EVIDENCE.sourceCommit.slice(0, 8)
     );
     expect(DECLARED_WORKER_RANGE.evidence).toContain("runtime-unverified");
     expect(DECLARED_WORKER_EVIDENCE.status).toBe(
-      "schema-identical, runtime-unverified"
+      "schema-identical to an untagged producer commit, runtime-unverified"
     );
-    // No release publishes a manifest, so no build may be claimed verified.
+    // No release publishes a manifest covering these bytes, so no build may be
+    // claimed verified and no manifest may be read as proof.
     expect(DECLARED_WORKER_EVIDENCE.verifiedBuilds).toEqual([]);
     expect(DECLARED_WORKER_EVIDENCE.requestSigning).toBe("unsigned-by-worker");
+    expect(DECLARED_WORKER_EVIDENCE.producerManifest).toBe(
+      "none-covers-this-contract"
+    );
   });
 
-  test("the recorded v0.6.0 worker digest is recomputed from the vendored PIN with the producer's formula", () => {
+  test("the recorded worker digest is recomputed from the vendored PIN with the producer's formula", () => {
     expect(omesWorkerContractDigest(pin.files)).toBe(
       DECLARED_WORKER_EVIDENCE.workerContractDigest
     );
@@ -153,13 +163,30 @@ describe("worker version range (fail closed)", () => {
       integrity: { signature_status: string };
       awcms_omes_control: { verified_builds: unknown[] };
     };
+    // The fixture describes v0.6.0, and the vendored contract is AHEAD of it:
+    // the widened `health_resources` operation changed three of the nine files.
+    // The mismatch is asserted deliberately — reading this fixture as proof of
+    // the vendored contract is exactly the mistake the evidence block refuses.
     expect(manifest.control_contract.digest).toBe(
+      SUPERSEDED_V060_WORKER_DIGEST
+    );
+    expect(manifest.control_contract.digest).not.toBe(
       DECLARED_WORKER_EVIDENCE.workerContractDigest
     );
-    for (const f of manifest.control_contract.files) {
-      const name = path.basename(f.path);
-      expect(pin.files[name]).toBe(f.sha256);
-    }
+
+    const disagreeing = manifest.control_contract.files
+      .filter((f) => pin.files[path.basename(f.path)] !== f.sha256)
+      .map((f) => path.basename(f.path))
+      .sort();
+
+    expect(disagreeing).toEqual([
+      "operation-request.schema.json",
+      "worker-poll.response.schema.json",
+      "worker-result.request.schema.json"
+    ]);
+    // The other six are still byte-identical, so this is a widening and not a
+    // different contract wearing the same version.
+    expect(manifest.control_contract.files.length - disagreeing.length).toBe(6);
     // The fixture is itself unsigned with no verified build: the gate must never read it as proof.
     expect(manifest.integrity.signature_status).toBe("unsigned");
     expect(manifest.awcms_omes_control.verified_builds).toEqual([]);
@@ -371,7 +398,9 @@ describe("deploy preflight (scripts/omes-contract-preflight.ts)", () => {
       });
       expect(ok.failures).toEqual([]);
       expect(ok.notes.join(" ")).toContain("build unverified");
-      expect(ok.notes.join(" ")).toContain(DECLARED_WORKER_EVIDENCE.releaseTag);
+      expect(ok.notes.join(" ")).toContain(
+        DECLARED_WORKER_EVIDENCE.sourceCommit.slice(0, 8)
+      );
       const bad = runOmesContractPreflight(root, {
         openApiText,
         workerDescriptor: { ...GOOD_WORKER, contract_version: "v2" }
@@ -406,15 +435,16 @@ describe("deploy preflight (scripts/omes-contract-preflight.ts)", () => {
     }
   });
 
-  test("a worker elsewhere in the range does not inherit the v0.6.0 evidence line", () => {
-    const at = evaluateWorkerCompatibility({
-      ...GOOD_WORKER,
-      omes_version: DECLARED_WORKER_EVIDENCE.releaseTag.replace(/^v/, "")
-    });
-    expect(at).toEqual({
-      status: "compatible",
-      evidence: DECLARED_WORKER_RANGE.evidence
-    });
+  test("no worker inherits a release evidence line, because no release is recorded", () => {
+    // Before the 13 December 2026 decision a worker whose version equalled the
+    // recorded tag DID inherit the evidence line. With `releaseTag: null` there
+    // is no version that can, and the range alone accepts the worker.
+    for (const omes_version of ["0.6.0", "0.6.1", "0.6.9"]) {
+      expect(
+        evaluateWorkerCompatibility({ ...GOOD_WORKER, omes_version }),
+        omes_version
+      ).toEqual({ status: "compatible", evidence: null });
+    }
     const later = evaluateWorkerCompatibility({
       ...GOOD_WORKER,
       omes_version: "0.6.3"
