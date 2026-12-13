@@ -239,6 +239,56 @@ report (own permission, minimum cohort size, own ADR) is in
 `@`, TAB or CR get a leading single quote through the shared
 `src/lib/security/csv-formula.ts`.
 
+### Export retention (Issue #1969)
+
+`expires_at` used to do one thing, refuse a download. Nothing deleted the
+artifact file or the `awcms_reporting_export_runs` row, so disk and table grew
+linearly with (tenants x schedules x frequency) and an expired file kept the
+tenant's data under `REPORTING_EXPORT_ROOT_PATH`. The table now has a
+`delegated` `dataLifecycle` descriptor (`reporting.export_runs`) and has left
+the legacy retention ledger. The purge is `bun run reporting:exports:purge`
+(`scripts/reporting-exports-purge.ts`, functions in
+`application/export-retention-purge.ts`), daily at 03:17.
+
+| What                                           | Rule                                                                                  |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------- |
+| A run with `expires_at` more than 1 day past   | its artifact file is deleted, then its row                                            |
+| A run that has not expired, or is in the grace | untouched (the download route still serves it until `expires_at`)                     |
+| A failed run (`expires_at` is NULL)            | never selected: it has no artifact. Bounding failed runs is a separate, open question |
+| A tenant under a legal hold                    | skipped, files and rows, whatever its status                                          |
+
+- **File first, then row.** The row holds the only pointer to the file. Deleting
+  the row first and dying before the file would orphan an artifact nobody can
+  find; file first leaves a row pointing at a missing file, which the next pass
+  finishes (a missing file counts as removed). The file is deleted outside any
+  transaction, so a pass is: read the due rows, delete the files, then delete the
+  rows whose file is gone, with the predicate and the legal hold asserted again.
+- **A file that cannot be removed keeps its row**, is logged by error class only,
+  and makes the run `partial` (non-zero exit). The path must resolve strictly
+  under `<REPORTING_EXPORT_ROOT_PATH>/<tenantId>/`, deletion is never recursive,
+  and empty directories are left alone. Run the job on the host that holds the
+  files, with the same root path and working directory as
+  `reporting:exports:dispatch`.
+- **One day of grace, not configurable.** `awcms_app` computes `expires_at` from
+  its own clock and the download route compares with it; the purge compares with
+  the database clock, so the day absorbs the skew. The window is the descriptor's
+  `retentionMinDays` = `retentionMaxDays` = 1, the job's constant and the
+  database floor; changing it is a migration.
+- **Two layers.** The rule is in the purge's own predicate and again as a
+  RESTRICTIVE `FOR DELETE TO awcms_worker` policy (`sql/191`), so a wrong
+  predicate removes less, never more. `awcms_worker` already held `SELECT` and
+  `INSERT` (it writes the runs); `sql/191` adds `DELETE` only, and
+  `security:readiness` pins the grant and the policy expression.
+- **Not covered.** `awcms_app` still holds `UPDATE` on the table (the subject-data
+  erasure path severs `requested_by`) and could move `expires_at` backwards, which
+  would make that tenant's own rows due earlier; closing it would need a guard
+  trigger like `sql/998` and is not done here. The artifact files are not in a
+  database backup, so a restored database revives rows whose file is gone; the
+  next purge deletes them again.
+- **First run.** Artifacts past their expiry already answer `410`, so nobody can
+  fetch what the first run deletes; run `bun run reporting:exports:purge --dry-run`
+  to see the number of due runs per tenant first.
+
 ### API
 
 `GET /api/v1/reports/projections[/{key}]`,

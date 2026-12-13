@@ -1920,7 +1920,10 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   awcms_reporting_projection_state: ["INSERT", "UPDATE", "SELECT"],
   awcms_reporting_rebuild_runs: ["SELECT", "UPDATE"],
   awcms_reporting_scheduled_exports: ["SELECT"],
-  awcms_reporting_export_runs: ["SELECT", "INSERT"],
+  // sql/191 (Issue #1969): DELETE for reporting:exports:purge, bounded per row by
+  // a RESTRICTIVE floor (REPORTING_EXPORT_RETENTION_FLOOR_POLICIES). Still no
+  // UPDATE: `expires_at`, the clock the floor rests on, is not the worker's to move.
+  awcms_reporting_export_runs: ["SELECT", "INSERT", "DELETE"],
   // ADR-0072 — DELETE added by sql/091 so the generic data_lifecycle purge,
   // which runs as `awcms_worker`, can actually delete. Without it the purge ran,
   // reported success, and removed nothing.
@@ -3769,6 +3772,22 @@ export const SYNC_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] = [
       "((status = 'resolved'::text) AND (resolved_at < (now() - '90 days'::interval)))"
   }
 ];
+
+/**
+ * sql/191 (Issue #1969): the worker's DELETE of an export run, one day after
+ * `expires_at`, pinned to its EXACT canonical expression. A NULL `expires_at`
+ * (a failed run) is never true here, which is what keeps it out of reach.
+ */
+export const REPORTING_EXPORT_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] =
+  [
+    {
+      table: "awcms_reporting_export_runs",
+      policy: "awcms_reporting_export_runs_worker_retention_floor",
+      role: WORKER_ROLE,
+      command: "d",
+      expression: "(expires_at < (now() - '1 day'::interval))"
+    }
+  ];
 
 /**
  * sql/998 (Issue #1695, audit M-1 of PR #1951): the BEFORE UPDATE guard that
@@ -11121,6 +11140,16 @@ export async function checkWorkerSetupRoleGrants(
       // proved by tests/integration/sync-retention.integration.test.ts, as the
       // worker, with a mutation of each predicate.
       for (const pin of SYNC_RETENTION_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      // sql/191 (Issue #1969): the worker's DELETE floor on export runs. The
+      // behaviour is proved by
+      // tests/integration/reporting-export-retention.integration.test.ts, as the
+      // worker, with a mutation of the predicate.
+      for (const pin of REPORTING_EXPORT_RETENTION_FLOOR_POLICIES) {
         const finding = await pinPolicyExpression(sql, pin);
 
         if (finding) findings.push(finding);
