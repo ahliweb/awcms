@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:565569e4ef60a6d35df3c8c851100f169d032472a603fc6d39ff000ca3172da9 -->
+<!-- i18n-source-hash: sha256:f85f556b2adcb58316c5b401de57f501d3758896d1ece83a12d8f72f62ceb85c -->
 
 # Email
 
@@ -44,8 +44,12 @@ baris semacam itu jadi limbo permanen: setiap finalisasi digerbangi
 diterima adalah satu kemungkinan pengiriman ganda ketika crash mendarat di
 antara "provider menerima" dan FINALISASI; ledger percobaan bersifat idempoten
 per `(message_id, attempt_no)`, jadi klaim ulang tidak pernah bisa menggugurkan
-pass. Template dicari sekali per `template_key` berbeda per pass, bukan sekali
-per pesan.
+pass. Klaim ulang lease kedaluwarsa juga dihitung sebagai percobaan gagal
+(Issue #1985): klaim menaikkan `retry_count`, dan baris yang diklaim ulang
+dengan penghitung sudah mencapai `EMAIL_SEND_MAX_RETRIES` digagalkan dengan
+`LEASE_EXPIRED_RETRY_CAP` tanpa dikirim, sehingga pesan yang terus mematikan
+worker tidak membuat dispatcher crash-loop. Template dicari sekali per
+`template_key` berbeda per pass, bukan sekali per pesan.
 
 ### Adapter
 
@@ -57,13 +61,8 @@ per pesan.
   dikirim ke provider). Satu kiriman = satu penerima — karena itu satu baris
   `awcms_email_messages` per penerima. Kegagalan HTTP/jaringan/timeout/5xx
   bersifat `retryable: true`; penolakan bisnis `status:"failed"` bersifat
-  `retryable: false`. Circuit breaker per provider
-  (`getProviderCircuitBreaker("email-mailketing")`). Egress lewat
-  `ssrfSafeFetch` (Issue #1987) dengan `maxRedirects: 0` (badan form membawa
-  token), batas respons 64 KiB, dan timeout total yang membatalkan koneksi;
-  `EMAIL_MAILKETING_API_BASE_URL` privat atau loopback ditolak.
-  `tests/outbound-fetch-gate.test.ts` gagal bila ada `fetch(` telanjang baru di
-  `src/modules/**` dan `scripts/**`.
+  `retryable: false`. Timeout + circuit breaker per provider
+  (`getProviderCircuitBreaker("email-mailketing")`).
 - `infrastructure/mailketing-v2-provider.ts` — adapter Mailketing REST API
   **v2** **opsional** (Issue #1159, ADR-0151 §1), dipilih hanya oleh
   `EMAIL_MAILKETING_API_VERSION=v2`. `POST /api/v2/send` berformat JSON; token
@@ -939,7 +938,10 @@ ADDRESS_UNAVAILABLE` dan operator menambahkan alamat itu manual (`POST
   setiap skrip yang memuat registri modul, sehingga berkas yang sekadar MENYEBUT
   variabel itu akan membuat tujuh puluhan job tampak sebagai pemegang (dan
   memberi mereka cincin). `email:dispatch` tidak memasang sumber dan mengimpor
-  `application/suppression-index.ts`, yang tidak mengimpor apa pun dari cincin. Job
+  `application/suppression-index.ts`, yang tidak mengimpor apa pun dari cincin
+  (sejak Issue #2062 ia mengimpor satu modul bebas-kunci, `domain/hash-list-param.ts`,
+  untuk bentuk yang diambil daftar hash dalam kueri; berkas itu tidak mengimpor
+  apa pun, dan uji cincin memeriksanya). Job
   yang mengantrekan tanpa memasang sumber gagal tertutup dengan baris log, tidak
   pernah dengan hash tak berkunci; `tests/email-recipient-ring-source.test.ts`
   menahan kedua arah ke kode, dan juga bahwa `src/middleware.ts` MEMANGGIL pemasangan

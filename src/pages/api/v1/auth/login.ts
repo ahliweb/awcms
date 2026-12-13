@@ -12,7 +12,8 @@ import { recordAuditEvent } from "../../../../modules/logging/application/audit-
 import { getDatabaseClient } from "../../../../lib/database/client";
 import {
   withTenant,
-  withTenantOrThrow
+  withTenantOrThrow,
+  normalizeTenantId
 } from "../../../../lib/database/tenant-context";
 import {
   generateSessionToken,
@@ -450,7 +451,15 @@ export const POST: APIRoute = async ({
   clientAddress,
   locals
 }) => {
-  const tenantId = request.headers.get("x-awcms-tenant-id");
+  const tenantHeader = request.headers.get("x-awcms-tenant-id");
+  const tenantId = normalizeTenantId(tenantHeader);
+
+  // A header that is present but not a UUID is a malformed request, not the
+  // tenantless flow below: refuse it before any database work, without echoing
+  // the value.
+  if (tenantHeader && !tenantId) {
+    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
+  }
 
   // ADR-0088 — no tenant header is no longer a malformed request. Since the
   // credential became global (ADR-0085/0086) a password can be verified without

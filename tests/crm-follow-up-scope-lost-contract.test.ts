@@ -54,7 +54,7 @@ describe("the re-check among the dispatcher's re-checks", () => {
   test("it comes after the recipient re-checks and before working hours and the hourly cap, and settles suppressed with the reason the function names", () => {
     const inactive = body.indexOf('"recipient_inactive"');
     const scope = body.indexOf("recipientCoverage(");
-    const definition = body.indexOf("fetchDefinition(");
+    const definition = body.indexOf("cachedDefinition(");
     const cap = body.indexOf("recentlyEnqueuedFor(");
 
     expect(inactive).toBeGreaterThan(0);

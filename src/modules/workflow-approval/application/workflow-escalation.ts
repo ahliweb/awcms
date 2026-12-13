@@ -75,7 +75,23 @@ export async function escalateDueTasksForTenant(
           // Defensive — `due_at` is only ever set from a node with an
           // `escalation` config (`workflow-graph-engine.ts`'s
           // `createApprovalTask`); reaching this means the definition
-          // changed shape unexpectedly. Skip safely rather than throw.
+          // changed shape unexpectedly (a definition edited after the task
+          // was created). Skip safely rather than throw.
+          //
+          // Issue #1972: and stop selecting it. Left as it was, the row keeps
+          // the oldest `due_at`, so it stays at the head of
+          // `ORDER BY due_at ASC LIMIT batchLimit` every pass, and
+          // `batchLimit` such rows would starve every task that really has
+          // an escalation. Clearing `due_at` takes it out of the due set;
+          // nothing else reads it for a task whose node has no escalation.
+          // Guarded on the `due_at` this pass read, so a concurrent writer
+          // that already moved it is left alone.
+          await tx`
+            UPDATE awcms_workflow_tasks
+            SET due_at = NULL
+            WHERE tenant_id = ${tenantId} AND id = ${row.id}
+              AND status = 'pending' AND due_at <= ${now}
+          `;
           continue;
         }
 

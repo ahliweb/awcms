@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:9d77541e43d24f40be5925ceae7e3b6eb2638ef8a276f94312a009c81079bad8 -->
+<!-- i18n-source-hash: sha256:a336f5881ec22765540f278771441f6109362c12c09ebd924dfb365af738060b -->
 
 # Domain Event Runtime
 
@@ -172,6 +172,62 @@ Migrasi yang sama juga memperkenalkan penyimpanan generik
 `awcms_idempotency_keys`, karena endpoint replay modul ini adalah mutasi
 berisiko-tinggi pertama di repo ini yang membutuhkan pembungkus
 `Idempotency-Key` standar.
+
+### Retensi `awcms_domain_events` dan delivery-nya (Issue #468, #1694)
+
+Outbox bersifat append-only bagi peran request (`sql/409`); job retensi adalah
+satu-satunya pengecualian sempit. Dua job, berurutan, keduanya harian dan di luar
+jam sibuk:
+
+1. `bun run domain-events:deliveries:purge` (03:25) menghapus baris delivery
+   terselesaikan (`delivered`/`skipped`) 120 hari setelah selesai, tidak pernah
+   yang `dead_letter` dan tidak pernah yang dirujuk replay. Jendelanya tidak
+   dapat diset di bawah 90 hari (`DELIVERY_MIN_RETENTION_DAYS`).
+2. `bun run domain-events:events:purge` (03:50, deskriptor
+   `domain_event_runtime.events`, delegated) menghapus event bila **tidak ada
+   baris delivery yang merujuknya** dan ia **tercatat lebih dari 120 hari lalu**.
+
+Keputusan pemilik 10 Desember 2026. Event _terselesaikan_ bila semua delivery-nya
+`delivered` atau `skipped`, tidak ada yang `dead_letter` atau pending, dan tidak
+ada replay yang merujuk. Event dihapus 90 hari setelah delivery terakhirnya
+selesai dan hanya sesudah delivery-nya sendiri terhapus, jadi praktisnya sekitar
+120 hari setelah selesai. Aturannya tidak butuh daftar status: delivery pending,
+dead-letter dan yang direplay tidak pernah dipurge, sehingga event-nya selalu
+punya baris delivery dan bertahan. Klausul "90 hari setelah selesai" dijamin oleh
+batas minimum 90 hari pada purge delivery; lantai 120 hari pada `recorded_at`
+menutup event yang tidak pernah punya baris delivery. Fan-out tidak ditunda
+(`appendDomainEvent` menulis event dan delivery-nya dalam satu transaksi), jadi
+event tanpa baris delivery sudah final, bukan "belum di-fan-out".
+
+- **Lantai di database (`sql/993`).** Hanya `awcms_worker` yang punya DELETE,
+  dibatasi per baris oleh kebijakan RESTRICTIVE dan trigger `BEFORE DELETE`
+  (keduanya: umur lebih dari 120 hari dan tanpa baris delivery). `awcms_app`
+  tetap tidak bisa UPDATE, DELETE, atau TRUNCATE. `security:readiness` mengunci
+  grant, kebijakan, dan trigger. Worker tidak bisa keluar dari lantai itu, bahkan
+  dengan SQL mentah.
+- **Tenant.** Job mencakup SEMUA tenant yang punya baris, termasuk yang
+  ditangguhkan atau nonaktif (tanpa filter `status = 'active'`; purge delivery
+  juga tidak memfilter lagi), dan melewati tenant yang berada di bawah legal hold
+  atas `domain_event_runtime.events`. Tenant yang gagal dihitung, tenant lain
+  tetap berjalan, dan kode keluar tidak nol. `--dry-run` hanya menghitung.
+- **Payload.** `payload` ditahan: isi data pribadinya belum diketahui, sehingga
+  tidak ada klaim bebas-PII dan tidak ada anonimisasi per kolom. Kebijakan baris
+  berlaku untuk seluruh baris.
+- **Replikasi (ADR-0077).** `SYNC_REPLICABLE_EVENT_TYPES` kosong hari ini. Bila
+  tidak kosong, event bertipe terdaftar ditahan selama ada node sinkron aktif
+  milik tenant yang belum menariknya (`last_pull_sequence < event_sequence`); node
+  yang berhenti menarik menahan event itu sampai operator menandainya `inactive`.
+  Sengaja **tidak ada batas** berapa lama node yang macet boleh menahan event
+  selama daftar itu kosong (hari ini tidak ada yang tertahan). **Batas harus
+  diputuskan sebelum tipe event apa pun masuk ke `SYNC_REPLICABLE_EVENT_TYPES`**;
+  node yang diaktifkan kembali setelah event-nya dipurge butuh sinkron penuh.
+- **Yang membaca outbox setelah jendela itu.** Rebuild event-activity milik
+  reporting dan rebuild percakapan omnichannel (jendela 365 hari) membaca tabel
+  ini langsung: rebuild hanya melihat event yang masih ada (sekitar 120 hari),
+  sehingga tidak bisa membuat ulang riwayat yang lebih tua. Tidak ada yang
+  menyimpan kursor ke tabel ini.
+- **Foreign key baru ke `awcms_domain_events`** harus ditambahkan ke daftar
+  `NOT EXISTS` milik purge; tes integrasi membaca katalog dan gagal bila tidak.
 
 ### Retensi `awcms_idempotency_keys` (Issue #1034)
 

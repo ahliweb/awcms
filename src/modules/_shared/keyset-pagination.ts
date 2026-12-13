@@ -192,3 +192,39 @@ export function decodeKeysetCursor(cursor: string): KeysetCursor | null {
 
   return { createdAt, id };
 }
+
+export function isKeysetCursorId(value: string): boolean {
+  return UUID_PATTERN.test(value);
+}
+
+/**
+ * True when `value` is the full-precision timestamp text a cursor carries and
+ * `::timestamptz` will accept it. Routes whose cursor travels as two separate
+ * query parameters (`cursor` + `cursorId`) validate each part with this and
+ * `isKeysetCursorId` before binding, so a malformed value is a 400, not a
+ * PostgreSQL 22007/22P02 turned 500.
+ */
+export function isKeysetCursorTimestamp(value: string): boolean {
+  if (!TIMESTAMP_PATTERN.test(value)) {
+    return false;
+  }
+
+  // `Date` rolls an impossible calendar date over (2026-02-31 becomes March),
+  // so a successful parse proves nothing: read the date and time components
+  // back and require them to survive the round trip.
+  const [year, month, day, hour, minute, second] = value
+    .slice(0, 19)
+    .split(/[-T:]/)
+    .map(Number) as [number, number, number, number, number, number];
+  const probe = new Date(Date.UTC(year, month - 1, day, hour, minute, second));
+
+  return (
+    probe.getUTCFullYear() === year &&
+    probe.getUTCMonth() === month - 1 &&
+    probe.getUTCDate() === day &&
+    probe.getUTCHours() === hour &&
+    probe.getUTCMinutes() === minute &&
+    probe.getUTCSeconds() === second &&
+    !Number.isNaN(new Date(value).getTime())
+  );
+}

@@ -12,7 +12,8 @@ import {
 import { isMachineCredentialToken } from "../../../../../lib/auth/machine-credential-token";
 import {
   checkSharedRateLimit,
-  resolveClientIp
+  resolveClientIp,
+  rateLimitKeyForIp
 } from "../../../../../lib/security/rate-limit";
 import {
   bodyTooLargeResponse,
@@ -98,7 +99,7 @@ export const POST = defineSelfServiceTenantRoute<Prepared>({
 
     const clientIp = resolveClientIp(request, clientAddress);
     const rateLimit = await checkSharedRateLimit(
-      `auth-sessions-end-everywhere:${clientIp}`,
+      `auth-sessions-end-everywhere:${rateLimitKeyForIp(clientIp)}`,
       RATE_LIMIT
     );
 

@@ -57,6 +57,19 @@ async function listMigrationFileNames(): Promise<string[]> {
     .map((entry) => entry.name);
 }
 
+/**
+ * Issue #1733: production queried tables whose migrations had never been
+ * applied (~177 `relation does not exist` per hour) and the signal only said
+ * "N file(s)", leaving the operator to diff `sql/` against the ledger by hand.
+ * File names carry no tenant data, so the first few are listed.
+ */
+export function pendingMigrationsDetail(pending: readonly string[]): string {
+  const shown = pending.slice(0, 5).join(", ");
+  const more = pending.length > 5 ? `, +${pending.length - 5} more` : "";
+
+  return `${pending.length} migration file(s) not yet applied (${shown}${more}). Run \`bun run db:migrate\` with the migration role (deploy-coolify.md, "Schema drift").`;
+}
+
 async function migrationsAppliedSignal(
   tx: Bun.TransactionSQL,
   correlationId?: string
@@ -72,15 +85,12 @@ async function migrationsAppliedSignal(
       `
     )) as { migration_name: string }[];
     const appliedNames = new Set(appliedRows.map((row) => row.migration_name));
-    const pending = fileNames.filter((name) => !appliedNames.has(name));
+    const pending = fileNames.filter((name) => !appliedNames.has(name)).sort();
 
     return {
       name: "migrations_applied",
       status: pending.length === 0 ? "pass" : "fail",
-      detail:
-        pending.length > 0
-          ? `${pending.length} migration file(s) not yet applied.`
-          : undefined
+      detail: pending.length > 0 ? pendingMigrationsDetail(pending) : undefined
     };
   } catch (error) {
     log("error", "health-registry: migrations_applied check failed", {

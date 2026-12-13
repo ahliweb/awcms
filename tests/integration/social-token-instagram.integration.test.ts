@@ -421,7 +421,12 @@ suite(
         refresh_secret_id: null,
         pending_code_secret_id: null,
         granted_scopes: SCOPES,
-        expires_far: true
+        expires_far: true,
+        // Issue #2010: the connection names whose token it holds, written by
+        // the reviewed definer of sql/999 under the token role itself (which
+        // holds no UPDATE of this column). An account may then be registered
+        // against no other Instagram id.
+        external_subject_id: IG_ID
       });
       expect(await secretExists(handoff.codeId)).toBe(false);
       expect(await secretExists(handoff.pkceId)).toBe(false);

@@ -89,6 +89,66 @@ export function hasUnquotedMermaidParenthesis(line) {
 }
 
 /**
+ * Penanda konflik git yang ter-commit ke dokumen (Issue #1956).
+ *
+ * Markdown adalah satu-satunya kelas berkas di repo ini yang dapat memuat
+ * penanda konflik TANPA memerahkan gerbang lain: berkas `.ts` ber-penanda tidak
+ * lolos `typecheck`, sedangkan dokumen ber-penanda lolos `prettier --check`
+ * (bloknya valid sebagai Markdown) dan lolos `check:docs` lama. `docs/PROJECT_STATE.id.md`
+ * di `main` sempat memuatnya berhari-hari karena itu.
+ *
+ * Perbandingan dilakukan setelah SELURUH spasi dibuang, karena prettier
+ * memformat ulang penanda yang tertinggal: `>>>>>>> theirs` menjadi rantai
+ * blockquote `> > > > > > > theirs`, yang tidak lagi menyerupai penanda konflik
+ * bagi pembaca MAUPUN bagi `grep '^>>>>>>> '`. Setelah dibuang spasinya, kedua
+ * bentuk sama.
+ *
+ * `=======` sengaja TIDAK diperiksa: tujuh tanda sama dengan juga merupakan
+ * garis bawah heading setext yang sah. Penanda itu selalu berpasangan dengan
+ * `<<<<<<<`, yang diperiksa di sini.
+ *
+ * Blok kode berpagar dilewati, supaya dokumen tetap bebas MEMBAHAS penanda
+ * konflik (prosedur merge, contoh resolusi) tanpa memerahkan gerbangnya.
+ * @param {string} file
+ * @param {string[]} lines
+ * @returns {Problem[]}
+ */
+export function checkConflictMarkers(file, lines) {
+  /** @type {Problem[]} */
+  const problems = [];
+  let fence = "";
+  lines.forEach((raw, i) => {
+    const line = raw ?? "";
+    const trimmed = line.trim();
+    const opener = /^(`{3,}|~{3,})/.exec(trimmed);
+    if (opener) {
+      if (fence === "") {
+        fence = opener[1] ?? "";
+        return;
+      }
+      if (
+        (opener[1] ?? "")[0] === (fence[0] ?? "") &&
+        (opener[1] ?? "").length >= fence.length &&
+        trimmed === opener[1]
+      ) {
+        fence = "";
+        return;
+      }
+    }
+    if (fence !== "") return;
+    const collapsed = line.replace(/\s+/g, "");
+    if (!/^(<{7,}|\|{7,}|>{7,})/.test(collapsed)) return;
+    problems.push({
+      file,
+      line: i + 1,
+      message:
+        "penanda konflik git ter-commit (juga dalam bentuk blockquote hasil prettier) — selesaikan konflik, jangan commit penandanya"
+    });
+  });
+  return problems;
+}
+
+/**
  * Validasi blok kode berpagar mermaid: setiap blok tertutup, diawali tipe
  * diagram dikenal, dan — untuk `flowchart`/`graph` — tak ada kurung
  * tak-terkutip di posisi teks (lihat `hasUnquotedMermaidParenthesis`).

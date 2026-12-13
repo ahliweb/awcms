@@ -68,12 +68,13 @@ of three results, and **a job that cannot run is never reported as `PASS`**:
 | `FAIL`    | A step failed; the detail names it and its exit code. The child's output is above the table.              |
 | `SKIPPED` | The job could not run here; the reason is in the table (no database URL, no Chromium, no Bun 1.3.0, ...). |
 
-| Exit code | Verdict      | When                                                            |
-| --------- | ------------ | --------------------------------------------------------------- |
-| `0`       | `PASS`       | Every selected job passed (or only skips, with `--allow-skip`). |
-| `1`       | `FAIL`       | At least one job failed.                                        |
-| `2`       | `INCOMPLETE` | Nothing failed, but at least one job was skipped: not verified. |
-| `64`      | —            | Usage error (unknown job or option).                            |
+| Exit code | Verdict      | When                                                                                                                                                                |
+| --------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `0`       | `PASS`       | Every selected job passed (or only skips, with `--allow-skip`).                                                                                                     |
+| `1`       | `FAIL`       | At least one job failed.                                                                                                                                            |
+| `2`       | `INCOMPLETE` | Nothing failed, but at least one job was skipped: not verified.                                                                                                     |
+| `3`       | `STALE`      | Nothing failed, but HEAD changed (or could not be read) while the jobs ran: the evidence no longer describes the current commit. `--allow-skip` does not soften it. |
+| `64`      | —            | Usage error (unknown job or option).                                                                                                                                |
 
 So `bun run ci:local && git push` refuses to push after a skip, on purpose.
 

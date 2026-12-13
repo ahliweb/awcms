@@ -640,9 +640,11 @@ suite("contact_link_evidence HTTP surface (Issue #1500)", () => {
     const deleted = await newLead(pipeline.id);
     const account = await newAccount(env.tenantId);
 
-    await admin()`
-      UPDATE awcms_crm_leads SET deleted_at = now() WHERE id = ${deleted.id}
-    `;
+    // The deferred consistency guard runs under RLS (sql/721): set the tenant.
+    await admin().begin(async (tx) => {
+      await tx`SELECT set_config('app.current_tenant_id', ${env.tenantId}, true)`;
+      await tx`UPDATE awcms_crm_leads SET deleted_at = now() WHERE id = ${deleted.id}`;
+    });
     await admin()`
       INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
       VALUES (${OTHER_TENANT}, 'links-other', 'links-other')

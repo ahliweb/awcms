@@ -1,0 +1,49 @@
+-- sync_storage -- `awcms_app` loses DELETE on `awcms_sync_inbox` and
+-- `awcms_sync_conflicts` (Issue #1695; companion of `sql/990`).
+--
+-- `sql/019` granted `awcms_app` SELECT, INSERT, UPDATE and DELETE on every table
+-- in the schema and nothing narrowed these two. Verified with
+-- `has_table_privilege('awcms_app', <table>, 'DELETE')` on a fully migrated
+-- database: true on both. That left the 90-day retention floors of `sql/990`
+-- binding only `awcms_worker`, while the runtime role (every request path, and
+-- the role a compromised web process would run as) could erase an inbox row or
+-- a conflict of any age, an OPEN conflict included.
+--
+-- Per-table write-path audit (call sites, not definitions):
+--
+--   awcms_sync_inbox       INSERT: POST /api/v1/sync/push (`awcms_app`).
+--                          UPDATE: none. DELETE: none in `src/` or `scripts/`
+--                          other than the retention purge (`awcms_worker`).
+--   awcms_sync_conflicts   INSERT: POST /api/v1/sync/push. UPDATE: the resolve
+--                          endpoint (`status`, `resolution`, `resolved_*`).
+--                          DELETE: none other than the retention purge.
+--
+-- Erasure of a data subject is `severed_with_subject_row` for the conflicts
+-- (an UPDATE of `resolved_by`, never a DELETE) and `retain_under_obligation`
+-- for the inbox, so no subject-data path deletes either table.
+--
+-- The retention DELETE is the one legitimate DELETE and it belongs to
+-- `awcms_worker` (`sql/990`, `WORKER_ROLE_GRANTS`). `security:readiness` pins
+-- the end state in `RETIRED_TENANT_TABLE_PRIVILEGES`: a listed table that
+-- regains DELETE fails as loudly as one that loses SELECT.
+--
+-- ## What this file does NOT close (audit M-1 of PR #1951)
+--
+-- Only DELETE is revoked here. The floors of `sql/990` rest on `received_at`,
+-- `status` and `resolved_at`, and `awcms_app` still held UPDATE on both tables
+-- after this file, so it could back-date a clock and let the next worker pass
+-- delete a row that was not yet due. That path is closed by two further
+-- migrations, not by this one:
+--
+--   sql/997  REVOKE UPDATE ON awcms_sync_inbox FROM awcms_app (no UPDATE writer).
+--   sql/998  a BEFORE UPDATE guard on awcms_sync_conflicts (the resolve
+--            endpoint needs UPDATE): a resolved row is final, and a row becomes
+--            resolved only at the database clock.
+--
+-- A REVOKE only removes a privilege granted BY THE SAME GRANTOR (sql/304), and
+-- `sql/019` granted it as the migration owner, which is who runs this file.
+--
+-- No explicit BEGIN/COMMIT: the migration runner wraps each file.
+
+REVOKE DELETE ON awcms_sync_inbox FROM awcms_app;
+REVOKE DELETE ON awcms_sync_conflicts FROM awcms_app;
