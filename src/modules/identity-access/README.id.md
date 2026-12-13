@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:63401f92e2a1ecd23cc897f3b0a02b16148563bae151c49df485152e2c71db6a -->
+<!-- i18n-source-hash: sha256:a4566b4edcaa7fe42ad5ac77024990eecffef7c276c51a39291ebd900ce8efce -->
 
 # Identity & Access
 
@@ -250,6 +250,59 @@ Diport dari awcms-mini (Issue #590/#591), diadaptasi + dikeraskan. Feature switc
 - **Admin & audit** — provider CRUD (`sso_providers.{read,create,update,delete}`) & policy (`sso_policy.{read,update}`), soft delete, audit high severity (link/unlink/provider/policy/JIT/login outcome) tanpa token/claim/secret mentah.
 
 Detail lengkap (auth flow, setup provider, break-glass SOP, privacy mapping, threat model): [`docs/awcms/oidc-sso.md`](../../../docs/awcms/oidc-sso.md) dan [ADR-0028](../../../docs/adr/0028-oidc-sso-tenant-aware-account-linking-break-glass.md).
+
+## Kebijakan kata sandi (Issue #1961, A-SEC-09)
+
+Satu validator bersama, `validateNewPassword` di `src/lib/auth/password-policy.ts`,
+memegang aturan untuk setiap jalur yang membuat atau mengganti kata sandi. Tidak
+ada rute yang mengulang angkanya. Angkanya ada di
+`src/lib/auth/password-requirements.ts` (`MIN_PASSWORD_LENGTH`, satu-satunya
+definisi di bawah `src`, dan `MAX_PASSWORD_LENGTH`), yang boleh diimpor skrip
+peramban tanpa ikut membundel daftar blokir.
+
+- **Panjang** (keputusan pemilik 2026-12-12, mengacu NIST SP 800-63B-4): minimal
+  **12** karakter untuk akun **tanpa** MFA, minimal **8** untuk akun **dengan**
+  faktor MFA aktif, maksimal **128** untuk semua. Panjang dihitung dalam code point
+  Unicode. Maksimum diperiksa pertama dan tanpa mengiterasi input, dan
+  `hashPassword` sendiri menolak input di atas maksimum, sehingga argon2id tidak
+  pernah menerima kata sandi berukuran berlebih.
+- **Minimum mana yang berlaku** ditentukan status MFA akun, yang dinyatakan
+  pemanggil secara eksplisit (`mfaEnrolled` adalah field wajib, tanpa nilai
+  bawaan). Jalur yang tidak bisa menunjukkan faktor terdaftar memakai 12:
+  setup tenant pertama dan pembuatan tenant platform
+  (`validateSetupInitializeInput`), serta penerimaan undangan (akunnya belum ada;
+  faktor MFA lintas-tenant milik orang yang sudah punya akun di tempat lain
+  sengaja tidak ditanyakan). Reset kata sandi dan ganti kata sandi sendiri
+  membaca `getMfaStatus` untuk akun yang teridentifikasi.
+- **Ditolak juga**: kata sandi yang sama dengan identifier login akun
+  (case-insensitive, setelah trim) dan kata sandi umum. Pemeriksaan kata sandi
+  umum memakai daftar yang dibundel lokal (`src/lib/auth/password-blocklist.ts`,
+  `Set` yang dibangun sekali saat dimuat, pencarian O(1), **tanpa panggilan
+  jaringan**) ditambah aturan struktural: satu karakter berulang, deret berurutan
+  (`12345678`, `abcdefgh`), blok pendek yang berulang (`abcabcabc`), baris
+  keyboard, dan kata dasar dalam daftar yang hanya diikuti angka atau tanda baca
+  (`dragon2024!`). Daftarnya adalah set awal tulisan tangan, bukan daftar top-N
+  terbitan siapa pun; menggantinya hanya perubahan data.
+- **Di mana tiap jalur menerapkannya**: setup dan pembuatan tenant di dalam
+  `validateSetupInitializeInput` yang murni; reset di `completePasswordReset`,
+  setelah token menyebut akunnya dan sebelum apa pun di-hash atau ditulis, jadi
+  kata sandi yang ditolak tidak menghabiskan tautan; ganti kata sandi sendiri di
+  `changeOwnPassword`, setelah kata sandi saat ini terbukti (teks penolakan
+  menyebut minimumnya, jadi menjalankannya lebih awal akan membuat pemegang sesi
+  yang tidak tahu kata sandinya bisa mengetahui apakah MFA aktif); penerimaan
+  undangan di `acceptInvitation`, tempat pertama yang tahu identifier login yang
+  diundang. Validator rute (`validateCompleteResetInput`,
+  `validateCredentialChangeInput`, rute accept) hanya menjalankan
+  `checkPasswordBounds` yang bebas-konteks (ada, paling banyak 128).
+- **Satu bentuk galat**: setiap penolakan adalah `400 VALIDATION_ERROR` dengan
+  entri `details` `{ field, message }` untuk field kata sandi, satu redaksi per
+  alasan di semua jalur, tidak pernah menggemakan nilainya. Reset atau undangan
+  yang tokennya hidup dan kata sandinya ditolak menjawab `VALIDATION_ERROR`,
+  bukan galat tautan-tidak-valid yang generik, sehingga pembedaan itu terlihat
+  oleh pemegang token yang hidup; halaman publik tidak membaca apa pun dari
+  body dan menampilkan satu kalimat tetap yang benar untuk keduanya.
+- **Registrasi** tidak punya kata sandi (akun dibuat dengan kata sandi yang tak
+  bisa dipakai dan tautan reset dikirim), jadi tercakup lewat jalur reset.
 
 ## Password reset lewat email (Gelombang 2 delta auth)
 
