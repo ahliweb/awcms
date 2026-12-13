@@ -58,6 +58,10 @@
  */
 import { setPrincipalCredential } from "./principal-store";
 import { hashPassword } from "../../../lib/auth/password";
+import {
+  validateNewPassword,
+  type PasswordViolation
+} from "../../../lib/auth/password-policy";
 import { verifyCurrentPassword } from "./current-password";
 import { getMfaStatus } from "./mfa";
 import { requireStepUp } from "./mfa-session-assurance";
@@ -74,6 +78,15 @@ export type ChangeOwnPasswordResult =
   | { outcome: "unauthenticated" }
   /** MFA is enrolled and this session is not currently stepped up. */
   | { outcome: "step_up_required" }
+  /**
+   * The current password was right but the new one breaks the password policy.
+   * Nothing was replaced and no session was revoked.
+   */
+  | {
+      outcome: "password_rejected";
+      violation: PasswordViolation;
+      minLength: number;
+    }
   /** The tenant policy says this identity signs in by SSO; there is no password to change. */
   | { outcome: "password_login_disabled" }
   /** `currentPassword` did not match (counted toward the principal lockout). */
@@ -153,6 +166,24 @@ export async function changeOwnPassword(
   if (verified.outcome === "locked") return { outcome: "locked", identityId };
   if (verified.outcome === "invalid") {
     return { outcome: "invalid_credentials", identityId };
+  }
+
+  // Issue #1961: the shared password policy. It runs only AFTER the current
+  // password is proven, so a caller who holds a session but not the credential
+  // cannot use the refusal text (which states the minimum, and so whether MFA is
+  // on) as an oracle. `mfa` is the status read above; the identifier is the one
+  // the verifier already loaded. It precedes the hash and every write.
+  const policy = validateNewPassword(input.newPassword, {
+    mfaEnrolled: mfa.enabled,
+    loginIdentifier: verified.loginIdentifier
+  });
+
+  if (!policy.valid) {
+    return {
+      outcome: "password_rejected",
+      violation: policy.violation,
+      minLength: policy.minLength
+    };
   }
 
   const principalId = verified.principalId;

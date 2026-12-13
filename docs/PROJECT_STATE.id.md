@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:4892a1ce31a9a47687e3c77984b2f57fdd5869b7607f91eeb87c0325090bf724 -->
+<!-- i18n-source-hash: sha256:9de04ae23ccffe4e5595ea4ddc65a0d8a12d813f3933dc0ca32576fa45fdcb76 -->
 
 # AWCMS — Project State & Continuation
 
@@ -130,18 +130,18 @@ Model tata kelola dipakai-langsung/tanpa-repo-turunan (ADR-0034 §2/§3) **tidak
 
 <!-- Dihasilkan `bun run project-state:inventory:generate`. JANGAN diedit tangan; gerbangnya `bun run project-state:inventory:check`. -->
 
-| Aspek                              | Nilai (ter-generate)                                                                                           | Sumber kebenaran                                                                        |
-| ---------------------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Versi                              | **10.12.0**                                                                                                    | `package.json`                                                                          |
-| Changeset menunggu (per tipe bump) | _jalankan perintah di kolom kanan_                                                                             | `grep -h '^"awcms":' .changeset/*.md \| sort \| uniq -c`                                |
-| Commit sejak rilis terakhir        | _jalankan perintah di kolom kanan_                                                                             | `git rev-list --count v10.12.0..HEAD`                                                   |
-| Modul base                         | **40** (lihat daftar di ARCHITECTURE.md)                                                                       | `src/modules/index.ts`                                                                  |
-| Migrasi                            | **410** (`sql/001`–`999`)                                                                                      | `ls sql/`                                                                               |
-| ADR                                | **0000**–**0191** (`0000` = template; status ADR tertinggi: **Proposed**)                                      | `ls docs/adr/`                                                                          |
-| Layar admin                        | **108** berkas `.astro` di `src/pages/admin/`; **1 dari 40** modul tanpa `navigation:` (`telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
-| Berkas `.astro`                    | **135** (81.637 baris) — soal typecheck lihat §6                                                               | `find src -name '*.astro'`                                                              |
-| Gerbang                            | **82** di rantai `bun run check`                                                                               | `scripts.check` di `package.json`, dipisah pada `&&`                                    |
-| Kontrak                            | OpenAPI modular per-modul + AsyncAPI; `MODULE_CONTRACT_VERSION` **4.24.0**                                     | `openapi/`, `asyncapi/`, `_shared/module-contract.ts`                                   |
+| Aspek | Nilai (ter-generate) | Sumber kebenaran |
+| --- | --- | --- |
+| Versi | **10.12.0** | `package.json` |
+| Changeset menunggu (per tipe bump) | _jalankan perintah di kolom kanan_ | `grep -h '^"awcms":' .changeset/*.md \| sort \| uniq -c` |
+| Commit sejak rilis terakhir | _jalankan perintah di kolom kanan_ | `git rev-list --count v10.12.0..HEAD` |
+| Modul base | **40** (lihat daftar di ARCHITECTURE.md) | `src/modules/index.ts` |
+| Migrasi | **410** (`sql/001`–`999`) | `ls sql/` |
+| ADR | **0000**–**0191** (`0000` = template; status ADR tertinggi: **Proposed**) | `ls docs/adr/` |
+| Layar admin | **108** berkas `.astro` di `src/pages/admin/`; **1 dari 40** modul tanpa `navigation:` (`telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
+| Berkas `.astro` | **135** (81.655 baris) — soal typecheck lihat §6 | `find src -name '*.astro'` |
+| Gerbang | **82** di rantai `bun run check` | `scripts.check` di `package.json`, dipisah pada `&&` |
+| Kontrak | OpenAPI modular per-modul + AsyncAPI; `MODULE_CONTRACT_VERSION` **4.24.0** | `openapi/`, `asyncapi/`, `_shared/module-contract.ts` |
 
 <!-- project-state-inventory:selesai -->
 

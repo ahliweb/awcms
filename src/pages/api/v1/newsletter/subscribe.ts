@@ -19,13 +19,13 @@ import { ok, fail } from "../../../../modules/_shared/api-response";
 import { enqueueDirectAddressEmail } from "../../../../modules/email/application/direct-address-notification";
 import { logRecipientRingUnavailable } from "../../../../modules/email/application/recipient-ring-guard";
 import { isEmailRecipientRingAvailable } from "../../../../modules/email/domain/email-recipient-hash";
+import { resolveConfirmationOriginForTenant } from "../../../../modules/newsletter/application/confirmation-origin";
 import { newsletterPreflightResponse } from "../../../../modules/newsletter/application/public-newsletter-preflight";
 import { withPublicNewsletterTenant } from "../../../../modules/newsletter/application/public-newsletter-tenant";
 import { subscribe } from "../../../../modules/newsletter/application/subscriber-directory";
 import {
   NEWSLETTER_CONFIRMATION_TEMPLATE_KEY,
-  buildConfirmationUrl,
-  resolveConfirmationOrigin
+  buildConfirmationUrl
 } from "../../../../modules/newsletter/domain/newsletter-mail";
 import { validateSubscriptionRequest } from "../../../../modules/newsletter/domain/subscription-request";
 
@@ -213,7 +213,11 @@ export const POST: APIRoute = async ({ request, clientAddress, locals }) => {
         validation.value.email,
         {
           confirmUrl: buildConfirmationUrl(
-            resolveConfirmationOrigin(decision),
+            await resolveConfirmationOriginForTenant(
+              tx,
+              tenant.tenantId,
+              decision
+            ),
             outcome.confirmationToken
           ),
           siteName: tenant.tenantName

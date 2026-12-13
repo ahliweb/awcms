@@ -19,7 +19,10 @@
  * Pure module: no database, no I/O.
  */
 
-import { resolveDeclaredOrigin } from "../../../lib/http/site-origin";
+import {
+  declaredSiteScheme,
+  resolveDeclaredOrigin
+} from "../../../lib/http/site-origin";
 import type { NewsletterOriginDecision } from "./newsletter-cors";
 
 export const NEWSLETTER_CONFIRMATION_TEMPLATE_KEY =
@@ -57,24 +60,60 @@ export function buildUnsubscribeUrl(origin: string, token: string): string {
 /**
  * Which origin the confirmation link points at (ADR-0118).
  *
- * For a GRANTED cross-origin request it is the caller's own origin, and it is
- * safe to echo precisely because it is not taken on trust: the request only
- * reached this branch because that hostname resolved a tenant through
- * `awcms_tenant_domains`.
+ * - GRANTED cross-origin request: the caller's own origin. Safe to echo because
+ *   it is not taken on trust: the request only reached this branch because that
+ *   hostname resolved a tenant through `awcms_tenant_domains`.
+ * - SAME-ORIGIN request: the tenant's primary verified domain
+ *   (`tenantDomainHostname`, read from `awcms_tenant_domains` by the caller), so
+ *   a subscriber on the tenant's own site gets a link back to that site. The
+ *   request's `Host`/`X-Forwarded-Host` is never consulted: it is data the
+ *   sender chose, the table is data the tenant verified. A tenant with no
+ *   verified domain (`null`: the offline/LAN profile) gets the declared origin.
+ * - Anything else: the operator-declared origin (`APP_URL`).
  *
- * For everything else it is the operator-declared origin (`APP_URL`), never the
- * `Host` or `X-Forwarded-Host` the request carried: the link is delivered by
- * email and carries a bearer token, so the site it names must be one the
- * deployment declared or verified, not one the sender of the request chose.
+ * The scheme of a domain-derived origin is the declared one (`APP_URL`'s), and
+ * `https` when none is declared: the table stores no scheme, and every host of
+ * one deployment sits behind the same TLS termination.
  *
  * `NEWSLETTER_CONFIRM_PATH` is served by the public site in front of this
  * deployment (ADR-0070), not by this repo.
+ *
+ * Pure: the lookup is the caller's job, so this stays testable without a database.
  */
 export function resolveConfirmationOrigin(
   decision: NewsletterOriginDecision,
+  tenantDomainHostname: string | null,
   env: NodeJS.ProcessEnv = process.env
 ): string {
-  return decision.kind === "granted"
-    ? decision.origin
-    : resolveDeclaredOrigin(env);
+  if (decision.kind === "granted") {
+    return decision.origin;
+  }
+
+  if (decision.kind === "same_origin" && tenantDomainHostname) {
+    const fromDomain = originForHostname(tenantDomainHostname, env);
+
+    if (fromDomain) {
+      return fromDomain;
+    }
+  }
+
+  return resolveDeclaredOrigin(env);
+}
+
+/** `null` when the stored hostname does not round-trip as a bare host. */
+function originForHostname(
+  hostname: string,
+  env: NodeJS.ProcessEnv
+): string | null {
+  try {
+    const parsed = new URL(
+      `${declaredSiteScheme(env) ?? "https"}://${hostname}`
+    );
+
+    return parsed.hostname === hostname.toLowerCase() && parsed.port === ""
+      ? parsed.origin
+      : null;
+  } catch {
+    return null;
+  }
 }
