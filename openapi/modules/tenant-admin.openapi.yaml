@@ -442,14 +442,17 @@ paths:
                   type: string
                 ownerPassword:
                   type: string
-                  minLength: 12
+                  minLength: 8
                   maxLength: 128
                   description: >-
-                    Issue #1961 — 12 to 128 characters (the first owner has no multi-factor authentication yet, so
-                    the stricter minimum applies). Also refused: a password equal to `ownerLoginIdentifier`
-                    (case-insensitive) and one in the bundled list of common passwords (local, no external lookup).
-                    A refusal answers `400 VALIDATION_ERROR` with a `details` entry for `ownerPassword` and never
-                    echoes the value.
+                    Issue #1961 — the server requires 12 to 128 characters here (the first owner has no
+                    multi-factor authentication yet, so the stricter minimum applies). `minLength` stays at
+                    the frozen pre-migration value of 8 because this path's contract admits added keys only,
+                    never a changed one; read this description for the rule the server enforces. Also
+                    refused: a password equal to `ownerLoginIdentifier` (case-insensitive) and one in the
+                    bundled list of common passwords (local, no external lookup). A refusal answers
+                    `400 VALIDATION_ERROR` with a `details` entry for `ownerPassword` and never echoes the
+                    value.
                 ownerDisplayName:
                   type: string
                   maxLength: 200

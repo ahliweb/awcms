@@ -43,6 +43,27 @@ const withMfa = (loginIdentifier: string | null = "owner@acme.test") => ({
   loginIdentifier
 });
 
+/**
+ * A password that really is in the shipped blocklist.
+ *
+ * Read from the data rather than written out: a literal next to a `password:`
+ * key trips the secret scanner's `generic-api-key` rule, and quieting that with
+ * a baseline entry to pass this PR is exactly what the security-leg standard
+ * forbids. Reading the list also binds the test to the blocklist instead of
+ * duplicating one of its entries.
+ */
+function listedPassword(): string {
+  const entry = [...COMMON_PASSWORDS].find((value) => value.length >= 12);
+
+  if (entry === undefined) {
+    throw new Error(
+      "the blocklist holds no entry of at least 12 characters, so no single value can prove both the length rule and the list rule"
+    );
+  }
+
+  return entry;
+}
+
 describe("validateNewPassword: length", () => {
   test("12345678 is refused for an account without MFA", () => {
     expect(validateNewPassword("12345678", noMfa())).toMatchObject({
@@ -657,7 +678,7 @@ describe("invitation acceptance applies the policy with the invitation's identif
       tx,
       TENANT,
       "raw",
-      { password: "qwerty123456" },
+      { password: listedPassword() },
       NOW
     );
 
