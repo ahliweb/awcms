@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 /**
  * Unit tests for the MFA/TOTP primitives (Issue #184) — pure, no database.
- * Covers RFC 6238 test vectors, clock window, recovery-code hashing, secret
+ * Covers RFC 6238 test vectors, clock window, secret
  * encryption round-trip/tamper, and the pure policy decisions.
  */
 import { describe, expect, test } from "bun:test";
@@ -19,10 +19,6 @@ import {
   encryptMfaSecret,
   resolveMfaEncryptionKey
 } from "../src/lib/auth/mfa-secret-crypto";
-import {
-  generateRecoveryCode,
-  hashRecoveryCode
-} from "../src/lib/auth/mfa-recovery-code";
 import {
   evaluateMfaChallenge,
   evaluateStepUp,
@@ -120,26 +116,8 @@ describe("base32", () => {
   });
 });
 
-describe("recovery codes", () => {
-  test("format is XXXX-XXXX base32", () => {
-    for (let i = 0; i < 20; i += 1) {
-      expect(generateRecoveryCode()).toMatch(/^[A-Z2-7]{4}-[A-Z2-7]{4}$/);
-    }
-  });
-
-  test("hash is normalization-insensitive (dash/case)", () => {
-    const canonical = hashRecoveryCode("ABCD-EFGH");
-    expect(hashRecoveryCode("abcd-efgh")).toBe(canonical);
-    expect(hashRecoveryCode("abcdefgh")).toBe(canonical);
-    expect(hashRecoveryCode(" AbCd EfGh ")).toBe(canonical);
-  });
-
-  test("different codes hash differently", () => {
-    expect(hashRecoveryCode("AAAA-BBBB")).not.toBe(
-      hashRecoveryCode("AAAA-BBBC")
-    );
-  });
-});
+// Recovery-code generation, hashing and verification: see
+// `mfa-recovery-code-hardening.test.ts` (Issue #1960).
 
 describe("secret encryption at rest", () => {
   const key = resolveMfaEncryptionKey({
