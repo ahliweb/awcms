@@ -2612,6 +2612,7 @@ import {
   CRM_LEAD_INTAKER_ROLE,
   CRM_LEAD_INTAKE_FUNCTION,
   checkCrmLeadConsistencyRole,
+  checkCrmLeadIntakeRuleChecks,
   checkCrmLeadIntakerPrivileges,
   probeCrmLeadInboundIntake,
   probeCrmLeadWebsiteIntake
@@ -16118,6 +16119,9 @@ export async function checkCrmLeadWebsiteIntake(
     if (stamp) findings.push(stamp);
 
     findings.push(...(await checkCrmLeadConsistencyRole(sql)));
+    findings.push(
+      ...(await checkCrmLeadIntakeRuleChecks(sql, normalizePolicyExpression))
+    );
 
     for (const pin of [
       ...CRM_LEAD_INTAKER_FLOOR_POLICIES,

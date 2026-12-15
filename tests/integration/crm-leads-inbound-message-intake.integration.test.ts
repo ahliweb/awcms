@@ -5,7 +5,8 @@
  * `awcms_worker`, and the lead is made ONLY by the SECURITY DEFINER function
  * under an enabled tenant rule, once per CONTACT.
  *
- *   * the first message of a contact creates a lead (nameless, unowned, no
+ *   * the first QUALIFYING message of a contact (after the rule was enabled)
+ *     creates a lead (nameless, unowned, no
  *     contact point, the rule's pipeline and legal basis, a first
  *     `inbound_message` touch keyed by account and contact, a `created`
  *     transition) and publishes `lead.created` and one audit row, none of which
@@ -50,6 +51,7 @@ import {
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { appendDomainEvent } from "../../src/modules/domain-event-runtime/application/append-domain-event";
 import { dispatchDomainEventsForTenant } from "../../src/modules/domain-event-runtime/application/dispatch-domain-events";
+import { fetchLeadHistory } from "../../src/modules/crm-leads/application/lead-directory";
 import { buildInteractionReceivedPayload } from "../../src/modules/telegram-engagement/domain/telegram-engagement-events";
 import {
   planInboundMessageLead,
@@ -311,7 +313,7 @@ suite("crm_leads inbound-message intake (Issue #1674, sql/945)", () => {
     await seedWorld();
   });
 
-  test("the first message of a started contact creates ONE lead; the event, the audit row and the replay carry no identifier and a second message makes no second lead", async () => {
+  test("the first qualifying message of a started contact creates ONE lead; the event, the audit row and the replay carry no identifier and a second message makes no second lead", async () => {
     await setRule({ enabled: true });
 
     const contactId = await contact();
@@ -556,7 +558,8 @@ suite("crm_leads inbound-message intake (Issue #1674, sql/945)", () => {
       receivedAt.getTime()
     );
 
-    // A caller cannot name the instant, the legal basis or the pipeline.
+    // A caller cannot name the instant, the legal basis or the pipeline: the
+    // six-argument shape does not exist (PostgreSQL 42883, undefined function).
     await expect(
       withTenantOrThrow(
         worker(),
@@ -565,7 +568,144 @@ suite("crm_leads inbound-message intake (Issue #1674, sql/945)", () => {
           tx`SELECT * FROM awcms_crm_lead_inbound_intake(${TENANT}::uuid, ${ACCOUNT}::uuid,
              ${contactId}::uuid, ${message.updateId}::bigint, now(), 'consent')`
       )
-    ).rejects.toThrow();
+    ).rejects.toMatchObject({ errno: "42883" });
+  });
+
+  /** A row of the consent ledger, in order (the ledger orders by its own identity). */
+  async function consent(
+    contactId: string,
+    purpose: "support" | "marketing" | "transactional",
+    action: "opt_in" | "opt_out",
+    method: string
+  ): Promise<void> {
+    await admin()`
+      INSERT INTO awcms_telegram_engagement_consents
+        (tenant_id, contact_id, purpose, action, method, notice_version, occurred_at)
+      VALUES (${TENANT}, ${contactId}, ${purpose}, ${action}, ${method},
+              ${action === "opt_in" && method === "consent_button" ? "v1" : null}, now())
+    `;
+  }
+
+  test("a started contact with ANY opt-out in the consent ledger gets no lead (a consent-button withdrawal of one purpose is enough); a later opt-in of that purpose lifts it", async () => {
+    await setRule({ enabled: true });
+
+    const contactId = await contact();
+
+    // /start grants support; the contact then withdraws MARKETING through the button.
+    await consent(contactId, "support", "opt_in", "start_command");
+    await consent(contactId, "marketing", "opt_in", "consent_button");
+    await consent(contactId, "marketing", "opt_out", "withdraw_button");
+
+    expect((await emit(await receipt(contactId))).status).toBe("delivered");
+    expect(await leads()).toHaveLength(0);
+
+    // The skip is final for that message; the contact opts marketing in again and
+    // the NEXT qualifying message makes the lead.
+    await consent(contactId, "marketing", "opt_in", "consent_button");
+    expect((await emit(await receipt(contactId))).status).toBe("delivered");
+    expect(await leads()).toHaveLength(1);
+  });
+
+  test("the inline opt-out read agrees with the sql/972 port on every ledger state", async () => {
+    await setRule({ enabled: true });
+
+    type Step = [
+      "support" | "marketing" | "transactional",
+      "opt_in" | "opt_out",
+      string
+    ];
+    const states: { name: string; steps: Step[] }[] = [
+      { name: "no row", steps: [] },
+      {
+        name: "support opt-in only",
+        steps: [["support", "opt_in", "start_command"]]
+      },
+      {
+        name: "marketing opt-out",
+        steps: [
+          ["support", "opt_in", "start_command"],
+          ["marketing", "opt_out", "withdraw_button"]
+        ]
+      },
+      {
+        name: "transactional opt-out then opt-in",
+        steps: [
+          ["transactional", "opt_out", "withdraw_button"],
+          ["transactional", "opt_in", "consent_button"]
+        ]
+      },
+      {
+        name: "support opt-out then marketing opt-in (support still out)",
+        steps: [
+          ["support", "opt_out", "stop_command"],
+          ["marketing", "opt_in", "consent_button"]
+        ]
+      },
+      {
+        name: "opt-in, opt-out, opt-in of one purpose",
+        steps: [
+          ["marketing", "opt_in", "consent_button"],
+          ["marketing", "opt_out", "withdraw_button"],
+          ["marketing", "opt_in", "consent_button"]
+        ]
+      }
+    ];
+
+    for (const state of states) {
+      const contactId = await contact();
+
+      for (const [purpose, action, method] of state.steps) {
+        await consent(contactId, purpose, action, method);
+      }
+
+      const message = await receipt(contactId);
+      const answers = await withTenantOrThrow(worker(), TENANT, async (tx) => ({
+        port: (
+          (await tx`SELECT awcms_telegram_engagement_contact_opted_out(
+              ${TENANT}::uuid, ${ACCOUNT}::uuid, ${contactId}::text) AS blocked`) as {
+            blocked: boolean;
+          }[]
+        )[0]!.blocked,
+        writer: (
+          (await tx`SELECT o_outcome FROM awcms_crm_lead_inbound_intake(
+              ${TENANT}::uuid, ${ACCOUNT}::uuid, ${contactId}::uuid, ${message.updateId}::bigint)`) as {
+            o_outcome: string;
+          }[]
+        )[0]!.o_outcome
+      }));
+
+      expect(answers.writer === "opted_out", state.name).toBe(answers.port);
+      expect(
+        answers.writer === "opted_out" || answers.writer === "created"
+      ).toBe(true);
+    }
+  });
+
+  test("the lead history returns the contact reference of an inbound touch MASKED; the key stays in the table", async () => {
+    await setRule({ enabled: true });
+
+    const contactId = await contact();
+
+    await emit(await receipt(contactId));
+
+    const [made] = await leads();
+    const history = await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+      fetchLeadHistory(tx, TENANT, made!.id)
+    );
+    const key = history.touches[0]!.externalEventId as string;
+
+    expect(history.touches).toHaveLength(1);
+    expect(history.touches[0]!.sourceKind).toBe("inbound_message");
+    expect(key).toBe(
+      `${"*".repeat(contactId.length - 4)}${contactId.slice(-4)}`
+    );
+    expect(JSON.stringify(history)).not.toContain(contactId);
+
+    const stored = (await admin()`
+      SELECT external_event_id FROM awcms_crm_lead_source_touches WHERE lead_id = ${made!.id}
+    `) as { external_event_id: string }[];
+
+    expect(stored[0]!.external_event_id).toBe(contactId);
   });
 
   test("the module switched off for the tenant in Module Management creates nothing, and back on it does", async () => {

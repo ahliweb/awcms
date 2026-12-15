@@ -11,14 +11,16 @@
  * (`parseTelegramInteraction`), call the function, and write the `lead.created`
  * event and the audit row in the same transaction.
  *
- * One lead per contact, from the first `message` only. A `/start` (`command`) and
- * a `membership` update are a designed skip and never reach the database.
+ * One lead per contact, from the first QUALIFYING `message` after the rule was
+ * enabled. A `/start` (`command`) and a `membership` update are a designed skip
+ * and never reach the database.
  *
  * Failure policy. An event that is not usable (`ignored`, `forged`,
  * `malformed`) is logged at warning with its tenant and event id and is not
  * retried: a retry cannot repair it. A skip (no rule, a disabled rule, the tenant
  * switch off, a message nothing backs, a contact that is stopped, blocked or
- * erased, a message received before the rule was enabled) is the DESIGNED answer
+ * erased, a contact with any opt-out in the consent ledger, a message received
+ * before the rule was enabled) is the DESIGNED answer
  * and writes nothing; it is final, the event is delivered and not replayed. A
  * database failure is thrown, so the delivery is retried and then dead-lettered,
  * never swallowed.
@@ -57,6 +59,7 @@ export type InboundIntakeResult =
         | "kind_not_ruled"
         | "message_not_found"
         | "contact_unavailable"
+        | "opted_out"
         | "before_activation"
         | "tenant_disabled"
         | "no_rule"

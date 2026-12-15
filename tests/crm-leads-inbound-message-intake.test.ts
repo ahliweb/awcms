@@ -28,6 +28,7 @@ import {
   TELEGRAM_ENGAGEMENT_PRODUCER_MODULE,
   TELEGRAM_INTERACTION_RECEIVED_EVENT_TYPE
 } from "../src/modules/crm-leads/domain/crm-leads-constants";
+import { maskInboundTouchKey } from "../src/modules/crm-leads/application/lead-directory";
 import { validateUpsertIntakeRule } from "../src/modules/crm-leads/domain/crm-leads-validation";
 import { handleTelegramInteractionReceived } from "../src/modules/crm-leads/application/inbound-message-intake-consumer";
 import {
@@ -411,5 +412,36 @@ describe("validateUpsertIntakeRule per source kind", () => {
         enabled: true
       }).valid
     ).toBe(false);
+  });
+});
+
+describe("maskInboundTouchKey", () => {
+  const touch = (sourceKind: string, externalEventId: unknown) => ({
+    id: "t1",
+    sourceKind,
+    externalEventId,
+    legalBasis: "legitimate_interest"
+  });
+
+  test("masks the contact reference of an inbound_message touch, all but the last four characters", () => {
+    const masked = maskInboundTouchKey(touch("inbound_message", CONTACT));
+
+    expect(masked.externalEventId).toBe(
+      `${"*".repeat(CONTACT.length - 4)}${CONTACT.slice(-4)}`
+    );
+    expect(JSON.stringify(masked)).not.toContain(CONTACT);
+    expect(masked.id).toBe("t1");
+  });
+
+  test("leaves every other kind's key, and a touch without a key, unchanged", () => {
+    for (const kind of ["website_form", "import", "manual", "api"]) {
+      expect(
+        maskInboundTouchKey(touch(kind, "evt-12345")).externalEventId
+      ).toBe("evt-12345");
+    }
+
+    expect(
+      maskInboundTouchKey(touch("inbound_message", null)).externalEventId
+    ).toBeNull();
   });
 });

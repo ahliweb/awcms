@@ -227,6 +227,7 @@ describe("findSharedTableWrites", () => {
       "awcms_engagement_submissions",
       // #1674 (sql/945): the rolled-back inbound-message probe seeds Telegram
       // contacts and message receipts of a throwaway tenant.
+      "awcms_telegram_engagement_consents",
       "awcms_telegram_engagement_contacts",
       "awcms_telegram_engagement_inbound"
     ];

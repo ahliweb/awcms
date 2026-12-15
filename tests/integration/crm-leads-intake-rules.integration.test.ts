@@ -40,6 +40,10 @@ const BOT = "7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5b01";
 const MFA_BOT = "7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5b02";
 const REVOKED_BOT = "7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5b03";
 const FOREIGN_BOT = "7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5b04";
+const PENDING_BOT = "7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5b05";
+const FAILED_BOT = "7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5b06";
+const DELETED_BOT = "7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5b07";
+const DISABLED_BOT = "7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5b08";
 const UNKNOWN_BOT = "7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5bff";
 let savedMfa: string | undefined;
 
@@ -115,24 +119,41 @@ suite("crm_leads intake rules API (Issue #1674)", () => {
       `;
     }
 
-    // Customer Telegram bots: an endpoint row per bot, written past the FK
-    // checks (the fixture accounts are not real channel accounts).
+    // Customer Telegram bots: a channel account and an endpoint per bot, written
+    // past the FK and trigger checks (never past the tables' own CHECKs). A bot is
+    // LIVE only with an `active` endpoint AND an account that is neither deleted
+    // nor disabled nor revoked; the other rows are the negative cases.
     await fx.admin().begin(async (tx) => {
       await tx`SET LOCAL session_replication_role = replica`;
 
-      for (const [account, tenant, state] of [
-        [BOT, world.tenantId, "active"],
-        [MFA_BOT, world.tenantId, "pending"],
-        [REVOKED_BOT, world.tenantId, "revoked"],
-        [FOREIGN_BOT, FOREIGN_TENANT, "active"]
+      let serial = 0;
+
+      for (const [account, tenant, endpoint, status] of [
+        [BOT, world.tenantId, "active", "connected"],
+        [MFA_BOT, world.tenantId, "active", "connected"],
+        [REVOKED_BOT, world.tenantId, "revoked", "connected"],
+        [FOREIGN_BOT, FOREIGN_TENANT, "active", "connected"],
+        [PENDING_BOT, world.tenantId, "pending", "pending"],
+        [FAILED_BOT, world.tenantId, "failed", "connected"],
+        [DELETED_BOT, world.tenantId, "active", "deleted"],
+        [DISABLED_BOT, world.tenantId, "active", "disabled"]
       ] as const) {
+        serial += 1;
+        await tx`
+          INSERT INTO awcms_channel_accounts
+            (id, tenant_id, provider, account_kind, external_id, display_name,
+             auth_mode, status, claim_basis, deleted_at)
+          VALUES (${account}, ${tenant}, 'telegram', 'bot', ${`100000${serial}`},
+                  ${`Bot ${serial}`}, 'bot_token', ${status}, 'verification',
+                  ${status === "deleted" ? new Date() : null})
+        `;
         await tx`
           INSERT INTO awcms_telegram_engagement_endpoints
             (tenant_id, account_id, secret_id, callback_hash, state, revoked_at)
           VALUES (${tenant}, ${account},
-                  ${state === "revoked" ? null : crypto.randomUUID()},
-                  ${`sha256:${account.replaceAll("-", "").padEnd(64, "0")}`}, ${state},
-                  ${state === "revoked" ? new Date() : null})
+                  ${endpoint === "revoked" ? null : crypto.randomUUID()},
+                  ${`sha256:${account.replaceAll("-", "").padEnd(64, "0")}`}, ${endpoint},
+                  ${endpoint === "revoked" ? new Date() : null})
         `;
       }
     });
@@ -540,8 +561,16 @@ suite("crm_leads intake rules API (Issue #1674)", () => {
       expect(await stored(MFA_BOT)).toHaveLength(0);
     });
 
-    test("an unknown bot, another tenant's bot and a revoked bot are 422 TELEGRAM_BOT_NOT_FOUND, indistinguishably, and nothing is stored", async () => {
-      for (const sourceRef of [UNKNOWN_BOT, FOREIGN_BOT, REVOKED_BOT]) {
+    test("an unknown bot, another tenant's bot and a bot that is not live (revoked, pending or failed endpoint; deleted, disabled or never-connected account) are 422 TELEGRAM_BOT_NOT_FOUND, indistinguishably, and nothing is stored", async () => {
+      for (const sourceRef of [
+        UNKNOWN_BOT,
+        FOREIGN_BOT,
+        REVOKED_BOT,
+        PENDING_BOT,
+        FAILED_BOT,
+        DELETED_BOT,
+        DISABLED_BOT
+      ]) {
         const res = await put(world.owner.token, inbound({ sourceRef }));
 
         expect(res.status, sourceRef).toBe(422);

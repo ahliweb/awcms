@@ -217,7 +217,7 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     website_source: "1.0.0",
     // telegram_bot_source is provided by `telegram_engagement` (Issue #1674), port
     // `_shared/ports/telegram-bot-source-port.ts`: whether a channel account is a
-    // customer Telegram bot of a tenant (a live, non-revoked endpoint), a boolean
+    // customer Telegram bot of a tenant (an `active` endpoint, an account neither deleted, disabled nor revoked), a boolean
     // out. Consumed by `crm_leads`' intake-rule writer. First assigned number.
     telegram_bot_source: "1.0.0"
   });

@@ -376,6 +376,7 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "awcms_engagement_submissions",
       // The inbound-message probe (`probeCrmLeadInboundIntake`, sql/945) seeds
       // contacts and message receipts of a throwaway tenant; rolled back too.
+      "awcms_telegram_engagement_consents",
       "awcms_telegram_engagement_contacts",
       "awcms_telegram_engagement_inbound",
       // The throwaway tenant and the identity rows the probe seeds so a lead

@@ -21,9 +21,10 @@
 export type TelegramBotSourcePort = {
   /**
    * `true` only when `accountId` is a channel account of `tenantId` registered as
-   * a customer Telegram bot whose webhook endpoint is not revoked. An unknown
-   * id, another tenant's id, a staff bot, a revoked bot and a malformed id all
-   * answer `false`, indistinguishably. `tx` must already be scoped to
+   * a customer Telegram bot that is neither deleted, disabled nor revoked and
+   * whose webhook endpoint is `active`. An unknown id, another tenant's id, a
+   * staff bot, a pending, failed or revoked bot, a deleted or disabled account
+   * and a malformed id all answer `false`, indistinguishably. `tx` must already be scoped to
    * `tenantId`. A database error throws: it is never read as "exists".
    */
   telegramBotExists(

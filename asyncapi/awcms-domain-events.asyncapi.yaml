@@ -848,9 +848,10 @@ channels:
       duplicate update publishes nothing. The intended consumer is the
       cross-channel inbox (#1164) and the downstream CRM adapter (awcms-one #460).
       Consumer (Issue #1674): `crm_leads.inbound_message_intake`, which turns the
-      FIRST `message` of a contact into a lead only under the tenant's enabled
-      `inbound_message` intake rule for the channel account, after a database
-      function confirms the receipt exists and the contact is still started; a
+      first QUALIFYING `message` of a contact (after the rule was enabled) into a
+      lead only under the tenant's enabled `inbound_message` intake rule for the
+      channel account, after a database function confirms the receipt exists and
+      the contact is still started with no opt-out in the consent ledger; a
       `command` (`/start`) or a `membership` update never creates a lead. It
       reads ids and kinds only.
   awcms.telegram_engagement.consent.changed:
@@ -939,7 +940,7 @@ channels:
       (source kind `website_form`) and
       `crm-leads/application/inbound-message-intake-consumer.ts` (source kind
       `inbound_message`: the channel-account reference is the Telegram bot, the
-      lead is made from the contact's first message and carries no contact
+      lead is made from the contact's first qualifying message and carries no contact
       point). The envelope
       `payload` is `CrmLeadCreated`: opaque lead, pipeline, revision and
       first-touch ids, the initial stage key and closed category, the source

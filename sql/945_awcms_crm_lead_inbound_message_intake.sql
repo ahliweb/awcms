@@ -10,16 +10,22 @@
 --
 --   * The source today is the customer Telegram bot only.
 --   * One lead PER CONTACT, keyed `(inbound_message, channel account, contact
---     reference)`. Only the first `message` creates a lead; `/start` alone, a
---     membership update and every later message from the same contact create
---     nothing.
+--     reference)`, made from the FIRST QUALIFYING `message` after the rule was
+--     enabled: a message that is skipped (received before activation, from a
+--     contact that is not eligible at that moment, ...) does not use up the
+--     contact's chance, and once a lead exists every later message is a no-op.
+--     `/start` alone and a membership update never create a lead.
 --   * A rule applies per channel account, is OFF by default and states a legal
 --     basis. Activation goes through the same MFA-gated, `enabled_at`-restarting
 --     path as a website rule (the route and the trigger of `sql/1000`).
 --   * The lead is created with NO contact detail and NO link. Linking it to the
 --     Telegram contact stays a staff action through `contact_link_evidence`.
 --   * A contact that is blocked, has sent `/stop` or has been erased creates no
---     lead; that skip is final (the event is delivered and not replayed).
+--     lead; neither does a contact with ANY opt-out in the consent ledger (owner
+--     decision of 16 December 2026, any purpose). Each skip is final for that
+--     event (it is delivered and not replayed).
+--   * The contact reference stays in the touch as the intake key; the lead
+--     history (API and screen) returns it masked.
 --
 -- ## Why a second definer function, and its OWN owner role
 --
@@ -42,7 +48,14 @@
 --   * the MESSAGE exists: the receipt ledger holds a `published` `message`
 --     receipt for that tenant, account, update and contact, so an event the
 --     dispatcher was handed that no receipt backs creates nothing;
---   * the contact is `started` (not stopped, blocked or erased);
+--   * the contact is `started` (not stopped, blocked or erased) and has NO
+--     opt-out: the consent ledger is read with the same semantics as the port
+--     `awcms_telegram_engagement_contact_opted_out` of `sql/972` (the latest row
+--     per purpose decides; ANY purpose whose latest action is `opt_out` blocks).
+--     That function is created by a LATER migration than this one, so the grant to
+--     call it cannot be written here on a fresh database; the same read is made
+--     inline instead, through a column-scoped SELECT on the ledger, and the
+--     integration tests pin that the two agree;
 --   * the RULE: an ENABLED rule for that channel account that names `message`
 --     and states a legal basis other than `not_stated`; the pipeline and the
 --     legal basis come from the RULE row, never from an argument;
@@ -122,6 +135,8 @@ GRANT SELECT (tenant_id, account_id, update_id, update_kind, outcome,
   ON awcms_telegram_engagement_inbound TO awcms_crm_lead_inbound_intaker;
 GRANT SELECT (tenant_id, id, account_id, state)
   ON awcms_telegram_engagement_contacts TO awcms_crm_lead_inbound_intaker;
+GRANT SELECT (tenant_id, contact_id, purpose, action, evidence_seq)
+  ON awcms_telegram_engagement_consents TO awcms_crm_lead_inbound_intaker;
 GRANT SELECT (id, tenant_id, lead_id, source_kind, channel_account_id,
               external_event_id, touch_number, recorded_by, campaign_ref,
               legal_basis)
@@ -271,6 +286,7 @@ DECLARE
   v_received_at timestamptz;
   v_enabled_at timestamptz;
   v_contact_state text;
+  v_opted_out boolean;
   v_inserted integer;
 BEGIN
   IF p_tenant_id IS NULL OR p_account_id IS NULL OR p_contact_ref IS NULL
@@ -298,6 +314,20 @@ BEGIN
 
   IF v_contact_state IS DISTINCT FROM 'started' THEN
     RETURN QUERY SELECT 'contact_unavailable'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz;
+    RETURN;
+  END IF;
+
+  SELECT COALESCE(bool_or(latest.action = 'opt_out'), false)
+    INTO v_opted_out
+  FROM (
+    SELECT DISTINCT ON (c.purpose) c.action
+    FROM awcms_telegram_engagement_consents c
+    WHERE c.tenant_id = p_tenant_id AND c.contact_id = p_contact_ref
+    ORDER BY c.purpose, c.evidence_seq DESC
+  ) latest;
+
+  IF v_opted_out THEN
+    RETURN QUERY SELECT 'opted_out'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz;
     RETURN;
   END IF;
 
@@ -416,4 +446,4 @@ ALTER FUNCTION awcms_crm_lead_inbound_intake(
 
 COMMENT ON FUNCTION awcms_crm_lead_inbound_intake(
   uuid, uuid, uuid, bigint) IS
-  'Issue #1674 / ADR-0153 section 4. The ONLY way the event dispatcher creates a lead from an inbound message: for the transaction tenant, from a published message receipt of a STARTED contact of that Telegram channel account, under an ENABLED rule that names message and states a legal basis; pipeline and legal basis come from the rule. One lead per contact: idempotent on (inbound_message, account, contact). SECURITY DEFINER owned by awcms_crm_lead_inbound_intaker (its own NOLOGIN role); EXECUTE for awcms_worker only.';
+  'Issue #1674 / ADR-0153 section 4. The ONLY way the event dispatcher creates a lead from an inbound message: for the transaction tenant, from a published message receipt of a STARTED contact of that Telegram channel account with no opt-out in the consent ledger, under an ENABLED rule that names message and states a legal basis; pipeline and legal basis come from the rule. One lead per contact: idempotent on (inbound_message, account, contact). SECURITY DEFINER owned by awcms_crm_lead_inbound_intaker (its own NOLOGIN role); EXECUTE for awcms_worker only.';

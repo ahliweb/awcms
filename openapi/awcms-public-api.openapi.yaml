@@ -13958,7 +13958,7 @@ paths:
       tags:
         - CRM Leads
       summary: Create or change the intake rule of one source
-      description: "Issue #1674 (O8). A rule says that the events of ONE source become leads in `pipelineId`, under the `legalBasis` the controller states. `sourceKind: website_form`: `sourceRef` is the `website_engagement` source id and `kinds` names `lead` and/or `contact` (never `interaction`). `sourceKind: inbound_message` (owner decision of 16 December 2026): `sourceRef` is the channel account id of a customer Telegram bot and `kinds` is exactly `[message]`; one lead is made PER CONTACT, from the contact's first message only (a `/start`, a membership update and every later message create none), with no name, no contact point and no link to the Telegram contact (staff link it through contact link evidence); a contact that is stopped, blocked or erased creates no lead, finally. A new rule is OFF unless the body says `enabled: true`, and an enabled rule must state a legal basis other than `not_stated` (`400`; the database CHECKs it as well). With no enabled rule a submission creates no lead; the lead itself is made by the event consumer through one database function that reads this rule (the pipeline and the legal basis come from it, never from the event). Changing an existing rule needs its `expectedVersion` (`409 VERSION_CONFLICT`); a new one must not carry one. A rule is switched off, never deleted. High-risk: requires `crm_leads.pipelines.configure`, `Idempotency-Key`, audited at warning; a signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential) and a caller confined by business scope is `403 ACCESS_DENIED` (configuration is tenant-wide). An unknown pipeline is `422 PIPELINE_NOT_FOUND`, an archived one `409 PIPELINE_ARCHIVED`. Issue #1943: a new rule, or an existing one being switched ON, must name a website source that exists for the caller's tenant (not deleted, not revoked), otherwise `422 WEBSITE_SOURCE_NOT_FOUND`, the same answer for an unknown id and another tenant's id; when `website_engagement` is off or not entitled for the tenant no source can be verified, so creating or enabling a rule is refused the same way (fail closed). An `inbound_message` rule is verified the same way against the tenant's customer Telegram bots (`422 TELEGRAM_BOT_NOT_FOUND`; fail closed when `telegram_engagement` is off or not entitled); switching an existing rule OFF never needs the source, so a rule left behind by a deleted source can always be cleaned up. Turning a rule ON, or changing its `legalBasis`, requires an ENROLLED MFA factor (`403 MFA_ENROLMENT_REQUIRED`, with `details.reason` one of `not_enrolled`, `enrolment_unavailable`; the audited refusal is `crm_leads.intake_rule.mfa_refused` at warning): the same mechanism as the lead anonymise action, applied to those two changes only, so every other edit (kinds, pipeline, switching OFF, a new rule that stays OFF) is unchanged. No second approver. When the legal basis, the kinds (as a set) or the pipeline of an ENABLED rule change, the database restarts the rule's activation instant (`enabled_at`): only submissions received after the change become leads, never the ones already received under the previous values."
+      description: "Issue #1674 (O8). A rule says that the events of ONE source become leads in `pipelineId`, under the `legalBasis` the controller states. `sourceKind: website_form`: `sourceRef` is the `website_engagement` source id and `kinds` names `lead` and/or `contact` (never `interaction`). `sourceKind: inbound_message` (owner decision of 16 December 2026): `sourceRef` is the channel account id of a customer Telegram bot and `kinds` is exactly `[message]`; one lead is made PER CONTACT, from the contact's first QUALIFYING message after the rule was enabled (a message skipped before activation, or while the contact was not eligible, does not use up the contact's chance; once a lead exists every later message creates none; a `/start` and a membership update never create one), with no name, no contact point and no link to the Telegram contact (staff link it through contact link evidence); a contact that is stopped, blocked or erased, or has ANY opt-out in the consent ledger, creates no lead, finally for that message. The lead history returns the contact reference of such a touch masked. A new rule is OFF unless the body says `enabled: true`, and an enabled rule must state a legal basis other than `not_stated` (`400`; the database CHECKs it as well). With no enabled rule a submission creates no lead; the lead itself is made by the event consumer through one database function that reads this rule (the pipeline and the legal basis come from it, never from the event). Changing an existing rule needs its `expectedVersion` (`409 VERSION_CONFLICT`); a new one must not carry one. A rule is switched off, never deleted. High-risk: requires `crm_leads.pipelines.configure`, `Idempotency-Key`, audited at warning; a signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential) and a caller confined by business scope is `403 ACCESS_DENIED` (configuration is tenant-wide). An unknown pipeline is `422 PIPELINE_NOT_FOUND`, an archived one `409 PIPELINE_ARCHIVED`. Issue #1943: a new rule, or an existing one being switched ON, must name a website source that exists for the caller's tenant (not deleted, not revoked), otherwise `422 WEBSITE_SOURCE_NOT_FOUND`, the same answer for an unknown id and another tenant's id; when `website_engagement` is off or not entitled for the tenant no source can be verified, so creating or enabling a rule is refused the same way (fail closed). An `inbound_message` rule is verified the same way against the tenant's customer Telegram bots (`422 TELEGRAM_BOT_NOT_FOUND`; fail closed when `telegram_engagement` is off or not entitled; a bot is live only when its endpoint is `active` and its account is neither deleted, disabled nor revoked); switching an existing rule OFF never needs the source, so a rule left behind by a deleted source can always be cleaned up. Turning a rule ON, or changing its `legalBasis`, requires an ENROLLED MFA factor (`403 MFA_ENROLMENT_REQUIRED`, with `details.reason` one of `not_enrolled`, `enrolment_unavailable`; the audited refusal is `crm_leads.intake_rule.mfa_refused` at warning): the same mechanism as the lead anonymise action, applied to those two changes only, so every other edit (kinds, pipeline, switching OFF, a new rule that stays OFF) is unchanged. No second approver. When the legal basis, the kinds (as a set) or the pipeline of an ENABLED rule change, the database restarts the rule's activation instant (`enabled_at`): only submissions received after the change become leads, never the ones already received under the previous values."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -14051,6 +14051,16 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                telegram_bot_not_found:
+                  summary: "`TELEGRAM_BOT_NOT_FOUND` (an `inbound_message` rule that names no live bot of the tenant)"
+                  value:
+                    success: false
+                    error:
+                      code: TELEGRAM_BOT_NOT_FOUND
+                      message: Telegram bot not found.
+                    meta:
+                      correlationId: example-correlation-err
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -14063,6 +14073,14 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/CrmUpsertIntakeRuleRequest"
+            example:
+              sourceKind: inbound_message
+              sourceRef: 5d2e8f10-6a47-4c39-8b1e-0f9a3c7d2b64
+              pipelineId: 9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+              kinds:
+                - message
+              legalBasis: legitimate_interest
+              enabled: false
   /api/v1/crm-leads/leads:
     get:
       operationId: listCrmLeads
@@ -46612,6 +46630,7 @@ components:
               properties:
                 touches:
                   type: array
+                  description: "Source touches. For a touch of source kind `inbound_message`, `externalEventId` is the account-scoped contact reference MASKED (all but the last four characters hidden; the clear key is kept only for idempotency, Issue #1674); every other kind returns its key unchanged."
                   items:
                     type: object
                 transitions:
