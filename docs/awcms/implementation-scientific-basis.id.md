@@ -39,7 +39,7 @@ bukan sebagai daftar yang dipelihara.
 **Yang ditemukan.** `package.json` pada commit ini mendeklarasikan **2
 dependensi runtime** dan **9 dependensi pengembangan**:
 
-- runtime: `astro ^7.4.14`, `@astrojs/node ^11.1.15`
+- runtime: `astro ^7.5.0`, `@astrojs/node ^11.2.0`
 - pengembangan: `typescript`, `prettier`, `prettier-plugin-astro`,
   `@playwright/test`, `@axe-core/playwright`, `@changesets/cli`, `ajv`, `yaml`,
   `@types/bun`
