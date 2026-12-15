@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:0cf83f40fd549908aabccbc9e01363686adfb474e9a037d2210ad2334ce763ee -->
+<!-- i18n-source-hash: sha256:413ab8aca06392a9da3a643ea2ca344842565d75e398066b2354c58ff5d8df63 -->
 
 # Management Reporting
 
@@ -288,10 +288,22 @@ di `application/export-retention-purge.ts`), harian pukul 03:16.
   salah menghapus lebih sedikit, tidak pernah lebih banyak. `awcms_worker` sudah
   memegang `SELECT` dan `INSERT` (ia menulis run); `sql/191` hanya menambah
   `DELETE`, dan `security:readiness` mematok grant serta ekspresi policy-nya.
-- **Tidak tercakup.** `awcms_app` masih memegang `UPDATE` pada tabel (jalur
-  penghapusan data subjek memutus `requested_by`) dan bisa memundurkan
-  `expires_at`, yang membuat baris tenant itu sendiri jatuh tempo lebih awal;
-  menutupnya perlu trigger penjaga seperti `sql/998` dan tidak dikerjakan di sini.
+- **Jam tidak dapat dimundurkan oleh role runtime (`sql/192`, Issue #2091).**
+  `awcms_app` masih memegang `UPDATE` pada tabel (jalur penghapusan data subjek
+  memutus `requested_by`), sehingga ia dulu bisa memundurkan `expires_at` dan
+  membuat baris tenant-nya sendiri jatuh tempo lebih awal dari yang diiklankan.
+  Trigger penjaga `BEFORE UPDATE OF expires_at`
+  (`awcms_reporting_export_runs_expiry_guard`, pola `sql/998`, dikunci pada
+  `awcms_app` dan anggotanya; superuser dan pemilik tabel di luar penjaga) kini
+  menolak dengan `23514`: perpindahan ke nilai yang lebih awal, dan mengosongkan
+  jam yang sudah terisi menjadi NULL (jam NULL tidak pernah jatuh tempo di bawah
+  lantai, jadi mengosongkannya akan menyimpan berkas dan baris melewati jendela).
+  Run yang gagal berjam NULL; ia boleh diberi nilai yang tidak di masa lalu,
+  tidak pernah nilai masa lalu (yang membuatnya langsung jatuh tempo). Maju,
+  nilai yang tidak berubah, dan setiap pernyataan yang tidak menyebut
+  `expires_at` (jalur penghapusan) lolos. `security:readiness` mematok trigger
+  itu (isi fungsi, `UPDATE OF expires_at`, tanpa `WHEN`, himpunan trigger tabel
+  yang tertutup). `INSERT` tidak dijaga: jam ditulis sekali, bersama barisnya.
   Berkas artefak tidak ikut backup database, jadi database yang dipulihkan
   menghidupkan kembali baris yang berkasnya sudah hilang; purge berikutnya
   menghapusnya lagi.

@@ -13,6 +13,11 @@
  *      table, many interleaved transactions for two tenants),
  *   4. the tenant GUC is back to the role default outside a transaction,
  *   5. `statement_timeout` is applied per transaction.
+ *   6. `runJob` REFUSES to run when the worker connection is pooled (Issue
+ *      #1973): its session-level advisory lock is unsafe behind transaction
+ *      pooling, so it fails closed (`failed`, `not_retryable`) before touching
+ *      the database. Exercised with the verified pooled pool standing in
+ *      for a worker that fell back to the web connection.
  *
  * Environment (all required, nothing is printed back):
  *   DATABASE_PGBOUNCER=true            the mode under test
@@ -29,6 +34,8 @@ import {
   readConfiguredUrl
 } from "../src/lib/database/client";
 import { withTenantOrThrow } from "../src/lib/database/tenant-context";
+import { markClientPooled } from "../src/lib/database/pooled-client-registry";
+import { runJob } from "../src/lib/jobs/job-runner";
 import { safeErrorDetail } from "../src/lib/logging/error-sanitizer";
 
 const TENANT_A = "11111111-1111-4111-8111-111111111111";
@@ -150,6 +157,33 @@ async function main(): Promise<number> {
       "statement_timeout is applied per transaction",
       timeout !== "0",
       timeout
+    );
+
+    // Mirror a worker that fell back to the pooled web connection: `client.ts`
+    // marks that pool (covered by tests/worker-pooler-guard.test.ts); here the
+    // verified pooled pool is marked the same way, so the check holds whatever
+    // port this PgBouncer listens on.
+    markClientPooled(app);
+
+    let handlerRan = false;
+    const refused = await runJob(
+      {
+        name: "database:pgbouncer:verify:runjob-guard",
+        description:
+          "Fail-closed probe: must be refused on a pooled worker connection.",
+        handler: async () => {
+          handlerRan = true;
+        }
+      },
+      { sql: app }
+    );
+
+    check(
+      "runJob refuses to run on a pooled worker connection (fail-closed)",
+      refused.status === "failed" &&
+        refused.retryClassification === "not_retryable" &&
+        !handlerRan,
+      `status=${refused.status} classification=${refused.retryClassification}`
     );
   } catch (error) {
     check("verification ran to completion", false, safeErrorDetail(error));

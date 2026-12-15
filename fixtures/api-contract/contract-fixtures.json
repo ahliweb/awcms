@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "11c81e1401beac4c996ea3ae959a791ac0de11034285e714067e80087decb1a6",
-  "contentSha256": "f646e3b76904e9875003f1d8d400cef0e496ae16fe24e924e60ddc93d81dc7bc",
+  "contractSha256": "72b02a64c1f40d01576f8153a5f70b92a367f138a3f633091e4e42e92f128adc",
+  "contentSha256": "1e13a657156e65ae4c088d26cca1751448310e1b96bc7cec7c656ec6192a1773",
   "summary": {
     "operations": 783,
-    "fixtures": 1925,
+    "fixtures": 1928,
     "declared": 63,
-    "generated": 1862,
+    "generated": 1865,
     "skipped": 7
   },
   "sharedResponses": {
@@ -2040,6 +2040,21 @@
           "$ref": "#/sharedResponses/Unauthorized"
         },
         "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "500": {
           "contentType": "application/json",
           "source": "generated",
           "value": {
@@ -16218,7 +16233,19 @@
           "$ref": "#/sharedResponses/Unauthorized"
         },
         "403": {
-          "$ref": "#/sharedResponses/Forbidden"
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         },
         "409": {
           "contentType": "application/json",
@@ -33153,13 +33180,29 @@
                 }
               ],
               "discrepanciesTruncated": true,
-              "unlinkedLedgerMovements": 1
+              "unlinkedLedgerMovements": 1,
+              "range": {
+                "from": "2026-01-01",
+                "to": "2026-01-01"
+              }
             },
             "meta": {}
           }
         },
         "400": {
-          "$ref": "#/sharedResponses/BadRequest"
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         },
         "401": {
           "$ref": "#/sharedResponses/Unauthorized"

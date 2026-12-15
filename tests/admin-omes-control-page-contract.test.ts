@@ -329,6 +329,7 @@ describe("Operations offers only OMES-evidence-backed capabilities", () => {
     expect(actual).toEqual(
       [
         "backup",
+        "health_resources",
         "preflight",
         "restart",
         "rollback",

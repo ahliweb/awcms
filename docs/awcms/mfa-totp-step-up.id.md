@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](mfa-totp-step-up.md)
 
-<!-- i18n-source-hash: sha256:e85ef7a0e13d2397accfac97d64c3e744149a26b65afe6ce9237ae4644b7f446 -->
+<!-- i18n-source-hash: sha256:e1d9fb509b5401f9ccf768798e63a8e3107cea89e78ff5dd3396055e9c746ea4 -->
 
 # MFA TOTP, recovery codes, dan step-up authentication
 
@@ -29,7 +29,7 @@ POST /api/v1/auth/mfa/totp/enroll/start   { currentPassword }   (sesi valid + au
   -> balas { secret (base32), otpauthUri }   # ditampilkan SEKALI
 POST /api/v1/auth/mfa/totp/enroll/verify  { code }
   -> verifyTotpCode; bila valid -> factor `active`, last_used_step = matchedStep
-  -> generate 10 recovery code, simpan hash-only
+  -> generate 10 recovery code (masing-masing 80 bit), simpan HANYA hash ber-pepper (Issue #1960)
   -> balas { activated, recoveryCodes }       # ditampilkan SEKALI
 ```
 
@@ -149,6 +149,7 @@ Ini tuas yang berbeda dari §1.5. Kebijakan tenant menentukan siapa yang harus m
 | -------------------------------- | ---------------------- | -------------------------------------------------------------------------------------------------------- |
 | `AUTH_MFA_ENABLED`               | `false`                | Menggerbangi permukaan **enrollment** saja. Challenge/disable/step-up digerakkan state DB (fail-closed). |
 | `AUTH_MFA_SECRET_ENCRYPTION_KEY` | — (wajib bila enabled) | 32 byte base64 (`openssl rand -base64 32`). **Tidak ada default key.**                                   |
+| `AUTH_MFA_RECOVERY_PEPPER_KEYS`  | — (wajib bila enabled) | Cincin kunci pepper untuk hash recovery code (§2a). **Tidak ada default pepper.**                        |
 | `AUTH_MFA_TOTP_ISSUER`           | `AWCMS`                | Label issuer pada `otpauth://`.                                                                          |
 | `AUTH_MFA_TOTP_PERIOD_SEC`       | `30`                   | Panjang timestep.                                                                                        |
 | `AUTH_MFA_TOTP_DIGITS`           | `6`                    | 6 atau 8.                                                                                                |
@@ -161,6 +162,17 @@ Ini tuas yang berbeda dari §1.5. Kebijakan tenant menentukan siapa yang harus m
 | `AUTH_MFA_RATE_LIMIT_WINDOW_SEC` | `300`                  | Window rate limit verifikasi.                                                                            |
 
 `config:validate` dan `security:readiness` menolak deployment dengan `AUTH_MFA_ENABLED=true` tetapi key kosong/placeholder/bukan 32 byte.
+
+### 2a. Recovery code: entropi, hash berkunci, dan rotasi pepper (Issue #1960)
+
+Recovery code adalah jalur cadangan yang **melewati faktor kedua**, jadi entropi dan hash tersimpannya adalah seluruh kontrolnya.
+
+- **Kode.** `XXXX-XXXX-XXXX-XXXX`: 10 byte CSPRNG yang ditampilkan sebagai 16 karakter base32, **80 bit**. Generasi pertama hanya 8 karakter, 40 bit. Input dinormalisasi (huruf besar/kecil, tanda hubung, dan spasi diabaikan).
+- **Hash tersimpan.** `hmac:<keyId>:<hex>` = `HMAC-SHA256(pepper, purpose | principal id | code)` di bawah kunci **aktif** cincin `AUTH_MFA_RECOVERY_PEPPER_KEYS` (primitif keyed-hash `field-encryption` bersama, ADR-0137 §3). Pepper tidak pernah ada di basis data, sehingga salinan basis data saja (cadangan, replika, snapshot) tidak dapat dipakai menguji tebakan secara offline: tidak ada yang bisa dipakai menghitung hash kandidat. ID principal ikut dalam input HMAC, sehingga kode yang sama untuk dua orang menghasilkan hash berbeda.
+- **Format cincin.** Pasangan `keyId:base64` dipisah koma (key id: 1-8 huruf kecil atau angka; tiap kunci: tepat 32 byte acak, `openssl rand -base64 32`). Kunci **pertama** menghash kode baru; **semua** kunci diterima saat verifikasi. Cincin **tidak boleh** berbagi kunci dengan `AUTH_MFA_SECRET_ENCRYPTION_KEY`. Tanpa cincin yang dapat dipakai, `config:validate` dan `security:readiness` gagal (saat MFA enabled), penyelesaian enrolment dan regenerasi menjawab `500 MFA_MISCONFIGURED` **sebelum** apa pun diubah, dan kode berformat baru yang diajukan saat login atau step-up gagal tertutup.
+- **Kode yang sudah ada (migrasi bertahap, tanpa perubahan skema).** Kode yang diterbitkan sebelum perubahan ini panjangnya 8 karakter, tersimpan sebagai `sha256:<hex>` (tanpa kunci). Kode itu **tidak di-hash ulang** (plaintext tidak disimpan, jadi memang tidak bisa) dan **tetap berlaku, sekali pakai, sampai orangnya meregenerasi**, yang menghapus seluruh set lama. Kedua format tidak pernah tumpang-tindih: hanya kode 8 karakter yang dicocokkan ke hash lama, hanya kode 16 karakter ke hash berkunci, panjang lain ditolak sebelum dihash. **Batasan:** sampai seseorang meregenerasi, kode 40 bit lamanya hanya sekuat sebelumnya. Operator yang ingin format lama cepat hilang dapat meminta orang meregenerasi; `admin/reset` juga menghapus set itu.
+- **Rotasi (tanpa downtime).** (1) Buat kunci baru dan **taruh di depan** cincin, `k2:<baru>,k1:<lama>`, lalu deploy: kode baru di-hash di bawah `k2`, kode yang di-hash di bawah `k1` tetap terverifikasi. (2) Kode hanya pindah ke `k2` ketika pemiliknya meregenerasi (kode tidak dapat di-hash ulang tanpa plaintext-nya). (3) Buang `k1` dari cincin hanya setelah semua orang yang memegang kode `hmac:k1:` meregenerasi: `SELECT count(*) FROM awcms_principal_mfa_recovery_codes WHERE used_at IS NULL AND code_hash LIKE 'hmac:k1:%'` harus 0. Membuangnya lebih awal membuat kode-kode itu tak terverifikasi (orangnya kembali ke kode TOTP, ke set baru lewat admin reset, atau ke SOP di §4). **Rotasi karena kompromi** prosedurnya sama, dijalankan segera, lalu minta setiap pengguna MFA meregenerasi (atau jalankan `admin/reset` massal) agar tidak ada kode tersisa di bawah kunci yang bocor. Pertahankan kunci apa pun yang masih dibutuhkan cadangan yang dapat dipulihkan selama cadangan itu disimpan.
+- **Backup dan restore.** Cincin berada di secret store deployment, dicadangkan terpisah dari basis data. Basis data yang dipulihkan tanpa cincin tetap menjalankan kode lama dan TOTP, tetapi menolak kode berformat baru (fail closed).
 
 ## 3. Runbook rotasi encryption key
 
@@ -190,7 +202,7 @@ _Kolom:_ Ancaman — Mitigasi
 - **Session fixation:** Kenaikan aal1→aal2 (login challenge & step-up) merotasi sesi: token baru diterbitkan, sesi lama di-revoke.
 - **Replay kode TOTP:** `last_used_step` strictly-monotonic; advance via compare-and-swap sehingga dua request konkuren pada timestep sama hanya satu yang menang. Window drift dibatasi.
 - **Replay recovery code:** Konsumsi via UPDATE `... AND used_at IS NULL RETURNING` — dua request konkuren dengan kode sama hanya satu berhasil; hash-only, single-use.
-- **Backup DB bocor:** Secret TOTP terenkripsi AES-256-GCM dengan key di luar DB; tanpa key, backup tak menghasilkan secret. Recovery code hanya hash.
+- **Backup DB bocor:** Secret TOTP terenkripsi AES-256-GCM dengan key di luar DB; tanpa key, backup tak menghasilkan secret. Recovery code 80 bit dan tersimpan sebagai HMAC di bawah pepper yang disimpan di luar DB (§2a), sehingga backup saja tidak dapat dipakai menguji tebakan secara offline. Kode yang diterbitkan sebelum Issue #1960 (40 bit, sha256 tanpa kunci) tetap dapat dipecah offline sampai pemiliknya meregenerasi.
 - **Account enumeration:** Cabang MFA tercapai hanya setelah password valid; semua deny challenge kolaps ke satu kode/pesan; jalur login mempertahankan dummy-hash anti-timing dan deny reason kolaps.
 - **Reset abuse:** Admin reset butuh permission khusus (default-deny), reason wajib, audit `critical`, larangan self-reset, dan break-glass terdokumentasi.
 - **Brute-force challenge:** Tiga lapis: rate limit per sumber (`AUTH_MFA_RATE_LIMIT_*`), cap `failed_attempts` per-challenge, dan lockout kumulatif per-factor (`AUTH_MFA_MAX_VERIFY_ATTEMPTS`/`AUTH_MFA_LOCKOUT_MINUTES`) yang mengunci penyerang ber-password yang mencetak challenge baru + merotasi IP.
