@@ -105,3 +105,5 @@ the number around.
 **Zero migrations, zero permissions, zero OpenAPI changes.**
 
 > **Updated (#1285):** multi-instance correctness is now explicit. `APP_INSTANCE_COUNT` (default 1) declares the replica count; above 1, `bun run config:validate` fails unless `REDIS_ENABLED=true` and `REDIS_URL` are set, and a limiter that still runs per-process with a declared count above 1 logs `security.rate_limit.multi_instance_without_redis` at `error` level once. The fail-open decision above is unchanged. See [`deployment-profiles.md`](../awcms/deployment-profiles.md).
+
+> **Updated (#1988):** the default stays fail-open, but the per-address buckets that stand in front of the public Meta WhatsApp and Telegram webhooks (`whatsapp-meta-webhook-unverified:`, `telegram-webhook-denied:`, `telegram-webhook:`) opt into `onBackendError: "local"` (ADR-0186 §6): on a Redis outage they count in-process, per instance, instead of allowing everything. The Meta refund of a verified delivery passes the same option and returns its unit to the local counter. The per-chat and per-tenant buckets and the login path are unchanged.

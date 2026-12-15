@@ -188,7 +188,7 @@ export const visitorAnalyticsModule = defineModule({
         backlog: "bounded"
       },
       purpose:
-        "Delete/clear/anonymise visitor analytics data past its retention windows (events, session raw detail, session anonymisation at 90 days, session deletion at 13 months, rollups), per active tenant.",
+        "Delete/clear/anonymise visitor analytics data past its retention windows (events, session raw detail, session anonymisation at 90 days, session deletion at 13 months, rollups), for every tenant (active, suspended or inactive).",
       recommendedSchedule: "daily",
       environmentNotes:
         "Runs as the least-privilege awcms_worker role when WORKER_DATABASE_URL is set; pure PostgreSQL, no external provider. Destructive — use --dry-run first.",

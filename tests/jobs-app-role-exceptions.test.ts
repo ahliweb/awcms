@@ -76,7 +76,7 @@ describe("APP_ROLE_SCHEDULED_EXCEPTIONS", () => {
 
     expect(line).toBeDefined();
     expect(line).toMatch(
-      /^0 \* \* \* \* \/usr\/bin\/flock -n \S+ \S+ email:senders:verify /
+      /^0 \* \* \* \* AWCMS_JOB_INTERVAL_SECONDS=\d+ \/usr\/bin\/flock -n -E \d+ \S+ \S+ email:senders:verify /
     );
   });
 

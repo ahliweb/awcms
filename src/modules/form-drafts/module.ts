@@ -93,7 +93,7 @@ export const formDraftsModule = defineModule({
         backlog: "bounded"
       },
       purpose:
-        "Expire overdue draft rows, then physically delete expired/abandoned drafts past the retention cutoff, for every active tenant.",
+        "Expire overdue draft rows, then physically delete expired/abandoned drafts past the retention cutoff, for every tenant (active, suspended or inactive).",
       recommendedSchedule: "Daily via cron/systemd timer.",
       environmentNotes:
         "Pure database operation — no external network dependency.",

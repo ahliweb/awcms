@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0066-shared-rate-limiting-and-full-auth-surface-coverage.md)
 
-<!-- i18n-source-hash: sha256:dce94cf210505f1f14755dca411ca8a720d2f83baa6cb0e041bf79ccd18f18da -->
+<!-- i18n-source-hash: sha256:a86f4ab829819ebce7af103a998f6e348e0f318b4068f6631680533026c56fcc -->
 
 # ADR-0066 — Rate limit berbagi lintas-instans, dan seluruh permukaan auth ter-cakup
 
@@ -105,3 +105,5 @@ dan mengganti algoritma tanpa mengubah itu hanya memindahkan angka.
 **Nol migrasi, nol permission, nol perubahan OpenAPI.**
 
 > **Diperbarui (#1285):** kebenaran multi-instance kini eksplisit. `APP_INSTANCE_COUNT` (default 1) menyatakan jumlah replika; di atas 1, `bun run config:validate` gagal kecuali `REDIS_ENABLED=true` dan `REDIS_URL` diset, dan limiter yang tetap berjalan per-proses dengan jumlah terdeklarasi di atas 1 mencatat `security.rate_limit.multi_instance_without_redis` pada level `error` sekali. Keputusan fail-open di atas tidak berubah. Lihat [`deployment-profiles.id.md`](../awcms/deployment-profiles.id.md).
+
+> **Diperbarui (#1988):** default tetap gagal-terbuka, tetapi ember per-alamat di depan webhook publik Meta WhatsApp dan Telegram (`whatsapp-meta-webhook-unverified:`, `telegram-webhook-denied:`, `telegram-webhook:`) memilih `onBackendError: "local"` (ADR-0186 §6): saat Redis mati, ember dihitung dalam-proses, per instance, bukan mengizinkan semuanya. Pengembalian unit pada pengiriman Meta yang terverifikasi membawa opsi yang sama dan mengembalikan unitnya ke penghitung lokal. Ember per-chat dan per-tenant serta jalur login tidak berubah.
