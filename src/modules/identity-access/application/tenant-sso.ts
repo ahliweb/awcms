@@ -73,7 +73,7 @@ import {
   type AuthProviderRow
 } from "./auth-provider-directory";
 import { getTenantAuthPolicy } from "./tenant-auth-policy";
-import { hashPassword } from "../../../lib/auth/password";
+import { hashPasswordInTransactionUngated } from "../../../lib/auth/password";
 
 export type SsoOAuthPurpose = "login" | "link";
 
@@ -554,7 +554,9 @@ export async function jitProvisionIdentity(
     emailVerified: true
   });
 
-  const unusablePassword = await hashPassword(generateSessionToken());
+  const unusablePassword = await hashPasswordInTransactionUngated(
+    generateSessionToken()
+  );
 
   const identityRows = (await tx`
     INSERT INTO awcms_identities (tenant_id, profile_id, login_identifier, password_hash, status)

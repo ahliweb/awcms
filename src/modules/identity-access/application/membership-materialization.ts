@@ -41,7 +41,7 @@ import {
   linkIdentityToPrincipal
 } from "./principal-store";
 import type { PrincipalKind } from "../domain/delegated-access";
-import { hashPassword } from "../../../lib/auth/password";
+import { hashPasswordInTransactionUngated } from "../../../lib/auth/password";
 import { createPersonProfileForIdentity } from "../../profile-identity/application/person-profile";
 import { grantRolePolicy } from "./access-policy-writer";
 
@@ -149,7 +149,7 @@ export async function materializeMembership(
     emailVerified: input.emailVerified
   });
 
-  const passwordHash = await hashPassword(
+  const passwordHash = await hashPasswordInTransactionUngated(
     input.password ?? randomBytes(32).toString("base64url")
   );
 

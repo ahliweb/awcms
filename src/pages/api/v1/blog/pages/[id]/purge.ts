@@ -18,6 +18,9 @@ import {
   purgeBlogPage
 } from "../../../../../../modules/blog-content/application/blog-page-directory";
 import { canPurgePage } from "../../../../../../modules/blog-content/domain/page-status";
+import { BLOG_PAGES_LIFECYCLE_KEY } from "../../../../../../modules/blog-content/domain/blog-lifecycle-keys";
+import { isBlogResourceId } from "../../../../../../modules/blog-content/domain/blog-resource-id";
+import { refuseManualPurgeUnderLegalHold } from "../../../../../../lib/retention/manual-purge-legal-hold";
 
 /**
  * `POST /api/v1/blog/pages/{id}/purge` (ADR-0057 §A/§C). Irreversible hard
@@ -40,6 +43,11 @@ import { canPurgePage } from "../../../../../../modules/blog-content/domain/page
  * record" ADR-0044 §4 refuses.
  *
  * High-risk mutation: `Idempotency-Key` required. Audited at `critical`.
+ *
+ * Legal hold (Issue #2107): an active hold (tenant-wide or scoped to `blog_content.blog_pages`)
+ * refuses the purge with `409 LEGAL_HOLD_ACTIVE`, deletes nothing, and audits
+ * the refusal at `warning`. The check runs in this transaction after the
+ * tenant's shared retention lock, so a hold committed concurrently is honored.
  */
 const IDEMPOTENCY_SCOPE = "blog_page_purge";
 
@@ -68,8 +76,8 @@ export const POST = defineTenantRoute<Prepared>({
   handler: async ({ tx, auth, prepared, params, tenantId, locals }) => {
     const pageId = params.id;
 
-    if (!pageId) {
-      return fail(400, "VALIDATION_ERROR", "Page id is required.");
+    if (!isBlogResourceId(pageId)) {
+      return fail(400, "VALIDATION_ERROR", "Page id must be a uuid.");
     }
 
     const correlationId = locals.correlationId;
@@ -94,6 +102,28 @@ export const POST = defineTenantRoute<Prepared>({
       return jsonResponse(existing.responseBody, {
         status: existing.responseStatus
       });
+    }
+
+    // Issue #2107: an active legal hold overrides a manual purge. The guard runs
+    // in THIS transaction, takes the tenant's shared retention lock, and so
+    // precedes the DELETE below; a refusal deletes nothing and is not stored for
+    // idempotent replay (a hold can be released later).
+    const legalHoldRefusal = await refuseManualPurgeUnderLegalHold(
+      tx,
+      tenantId,
+      auth.context.tenantUserId,
+      {
+        descriptorKey: BLOG_PAGES_LIFECYCLE_KEY,
+        moduleKey: "blog_content",
+        resourceType: "blog_page",
+        resourceId: pageId,
+        auditAction: "blog.page.purge_refused_legal_hold"
+      },
+      correlationId
+    );
+
+    if (legalHoldRefusal) {
+      return legalHoldRefusal;
     }
 
     const page = await fetchBlogPageById(tx, tenantId, pageId, {
