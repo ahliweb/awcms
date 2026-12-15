@@ -206,7 +206,7 @@ const screen = await loadAdminScreen({
       action: "read"
     }
   ],
-  load: async ({ tx, can, entry }) => {
+  load: async ({ tx, can, canShow, entry }) => {
     const [
       readAssignments = false,
       readExceptions = false,
@@ -234,32 +234,32 @@ const screen = await loadAdminScreen({
             cursor: conflictCursor
           })
         : [],
-      canCreateAssignment: await can({
+      canCreateAssignment: await canShow({
         moduleKey: "identity_access",
         activityCode: "business_scope_assignments",
         action: "create"
       }),
-      canRevokeAssignment: await can({
+      canRevokeAssignment: await canShow({
         moduleKey: "identity_access",
         activityCode: "business_scope_assignments",
         action: "revoke"
       }),
-      canCreateException: await can({
+      canCreateException: await canShow({
         moduleKey: "identity_access",
         activityCode: "business_scope_exceptions",
         action: "create"
       }),
-      canApproveException: await can({
+      canApproveException: await canShow({
         moduleKey: "identity_access",
         activityCode: "business_scope_exceptions",
         action: "approve"
       }),
-      canRejectException: await can({
+      canRejectException: await canShow({
         moduleKey: "identity_access",
         activityCode: "business_scope_exceptions",
         action: "reject"
       }),
-      canRevokeException: await can({
+      canRevokeException: await canShow({
         moduleKey: "identity_access",
         activityCode: "business_scope_exceptions",
         action: "revoke"

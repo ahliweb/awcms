@@ -83,22 +83,22 @@ const screen = await loadAdminScreen({
     activityCode: "partner_registry",
     action: "read"
   },
-  load: async ({ tx, can }) => ({
+  load: async ({ tx, can, canShow }) => ({
     // `ssr.tenantId` IS the platform tenant here: the chokepoint above refused
     // the request otherwise, so there is no second resolution and no chance of
     // the two disagreeing.
     partners: await listPartners(tx, ssr.tenantId),
-    canCreate: await can({
+    canCreate: await canShow({
       moduleKey: "identity_access",
       activityCode: "partner_registry",
       action: "create"
     }),
-    canSuspend: await can({
+    canSuspend: await canShow({
       moduleKey: "identity_access",
       activityCode: "partner_registry",
       action: "disable"
     }),
-    canReinstate: await can({
+    canReinstate: await canShow({
       moduleKey: "identity_access",
       activityCode: "partner_registry",
       action: "restore"
