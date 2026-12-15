@@ -897,6 +897,13 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // runtime reads it and nothing more: a runtime that could write it could set
   // a version back to the one its stale policy cache holds.
   awcms_abac_policy_versions: ["SELECT"],
+  // Issue #2109 / `sql/948`. NOT retired -- manifests of generated exports. The
+  // runtime INSERTs a run and severs `requested_by` on erasure (an UPDATE; the
+  // clock `expires_at` is guarded by `sql/192`), and nothing else: the one
+  // legitimate DELETE is the retention purge, run as `awcms_worker` within the
+  // `sql/191` floor (`WORKER_ROLE_GRANTS`). A runtime that could DELETE would
+  // bypass that floor.
+  awcms_reporting_export_runs: ["SELECT", "INSERT", "UPDATE"],
   awcms_access_policy_events: ["SELECT", "INSERT"],
   awcms_business_scope_assignment_events: ["SELECT", "INSERT"],
   awcms_domain_events: ["SELECT", "INSERT"],
