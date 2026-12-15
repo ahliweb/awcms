@@ -95,6 +95,39 @@ function toRow(row: LegalHoldDbRow): LegalHoldRow {
   };
 }
 
+/**
+ * Thrown by `createLegalHold` when it could not take the tenant's EXCLUSIVE
+ * retention lock in time (SQLSTATE 57014 `statement_timeout`, or 55P03 /
+ * 40P01): a retention sweep batch of the tenant is still running, or one is
+ * queued behind it. The hold was NOT created, and the transaction rolls back,
+ * so a retry with the same `Idempotency-Key` is safe. The route answers
+ * `503 LEGAL_HOLD_RETENTION_BUSY` + `Retry-After` for it.
+ */
+export class LegalHoldLockTimeoutError extends Error {
+  readonly code = "LEGAL_HOLD_RETENTION_BUSY";
+
+  constructor() {
+    super(
+      "A retention sweep of this tenant is in progress; the legal hold was not created."
+    );
+    this.name = "LegalHoldLockTimeoutError";
+  }
+}
+
+/** `Retry-After` (seconds) for `LegalHoldLockTimeoutError`: a sweep batch is bounded to seconds. */
+export const LEGAL_HOLD_RETENTION_BUSY_RETRY_AFTER_SECONDS = 5;
+
+const LOCK_WAIT_SQLSTATES = new Set(["57014", "55P03", "40P01"]);
+
+/** True for the Postgres errors a lock wait can end in. Exported for the unit test. */
+export function isLockWaitFailure(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    LOCK_WAIT_SQLSTATES.has(String((error as { errno?: unknown }).errno))
+  );
+}
+
 export type CreateLegalHoldResult =
   | { ok: true; hold: LegalHoldRow }
   | { ok: false; errors: LegalHoldValidationError[] };
@@ -126,7 +159,17 @@ export async function createLegalHold(
   // before the hold existed. Taken before the INSERT and held to COMMIT (the
   // advisory lock is transaction-scoped), so the hold row and the lock release
   // together. See `src/lib/database/tenant-retention-lock.ts`.
-  await lockTenantRetentionExclusive(tx, tenantId);
+  try {
+    await lockTenantRetentionExclusive(tx, tenantId);
+  } catch (error) {
+    // The wait ended in a timeout or a deadlock: report it as a retryable
+    // refusal instead of an anonymous 500. Anything else is a real failure.
+    if (isLockWaitFailure(error)) {
+      throw new LegalHoldLockTimeoutError();
+    }
+
+    throw error;
+  }
 
   const rows = (await tx`
     INSERT INTO awcms_data_lifecycle_legal_holds

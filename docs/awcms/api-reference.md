@@ -8495,13 +8495,14 @@ Gated by data_lifecycle.legal_hold.create. High-risk mutation: requires Idempote
 
 **Responses**
 
-| Status | Description                                                                     | Schema                                 |
-| ------ | ------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Legal hold created, or replay of a prior identical request.                     | object                                 |
-| 400    | Validation error.                                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope) |
-| 409    | The Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                                            | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Legal hold created, or replay of a prior identical request.                                                                                                                                                                                                                            | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | The Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).                                                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 503    | `LEGAL_HOLD_RETENTION_BUSY`: creating a hold waits for the tenant's in-flight retention sweep batches (Issue #1938), and the wait outlasted the statement timeout. The hold was NOT created and nothing was recorded; retry after `Retry-After` seconds with the same Idempotency-Key. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/data-lifecycle/legal-holds/{id}/release` — Release (end) an active legal hold
 
