@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](implementation-scientific-basis.md)
 
-<!-- i18n-source-hash: sha256:0febbe3896431b4cd410a9fca57962af7d587e93061b97ecc9002c7e44e0d440 -->
+<!-- i18n-source-hash: sha256:e731c52989eda9d261b22def82122dbe68a728c7d0e6ff4d56ba85947eb23637 -->
 
 # Dasar ilmiah implementasi AWCMS — library, fitur, skrip, basis data
 
