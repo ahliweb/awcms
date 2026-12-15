@@ -1727,6 +1727,11 @@ export const WEB_ONLY: readonly { name: string; reason: string }[] = [
       "encrypts comment subscriber e-mail addresses; read by the comment routes only"
   },
   {
+    name: "COMMENTS_EMAIL_HASH_KEYS",
+    reason:
+      "keys the hash of a comment reply-subscription address (ADR-0179 slice 3, Issue #1663); read by the comment routes only. No job holds it: the only job that touches the table (comments:retention) deletes by age and never matches an address"
+  },
+  {
     name: "COMMENTS_TIMING_SECRET",
     reason:
       "signs the anti-spam timing token on the public comment form; read by the comment routes only"

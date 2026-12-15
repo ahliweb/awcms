@@ -12320,15 +12320,15 @@ export const NON_CREDENTIAL_LOOKALIKES: Readonly<Record<string, string>> = {
   "awcms_comments_abuse_events.ip_hash":
     "keyed hash of a client IP for abuse counting; not a login secret",
   "awcms_comments_comments.author_email_hash":
-    "UNKEYED SHA-256 of a commenter address (no key, no tenant); nothing reads it, so ADR-0179 section 6 stops writing it and drops the column in a later slice (Issue #1663); not a login secret",
+    "UNKEYED SHA-256 of a commenter address (no key, no tenant) on rows written before ADR-0179 slice 3 (Issue #1663); nothing reads it and nothing writes it any more (every new row is NULL), the retention sweep and the subject erasure still null a legacy value, and the column is dropped at the v11.0.0 contract step; not a login secret",
   "awcms_comments_comments.author_ip_hash":
     "keyed hash of a client IP; not a login secret",
   "awcms_comments_comments.user_agent_hash":
     "hash of a user agent string; not a login secret",
   "awcms_comments_reply_subscriptions.subscriber_email_hash":
-    "UNKEYED SHA-256 of a subscriber address for de-duplication, to be keyed under COMMENTS_EMAIL_HASH_KEYS in a later slice (ADR-0179 section 6, Issue #1663); the readable form is subscriber_email_encrypted (a credential column)",
+    "KEYED hash (HMAC-SHA256 under COMMENTS_EMAIL_HASH_KEYS, stored as keyId:hex, purpose comments.subscriber_email, tenant-bound) of a subscriber address for de-duplication, written by Issue #1663 (ADR-0179 slice 3); a row from before that change still holds the unkeyed sha256: form until it is touched or the retention job deletes it (an unconfirmed subscription leaves after seven days); the readable form is subscriber_email_encrypted (a credential column)",
   "awcms_comments_reports.reporter_email_hash":
-    "UNKEYED SHA-256 slot for a reporter address that no writer ever fills (always NULL); ADR-0179 section 6 removes it in a later slice (Issue #1663); not a login secret",
+    "slot for a reporter address that no writer fills (always NULL; ADR-0179 slice 3, Issue #1663 removed the last parameter that could carry one); the column is dropped at the v11.0.0 contract step; not a login secret",
   "awcms_comments_reports.reporter_ip_hash":
     "keyed hash of a client IP; not a login secret",
   "awcms_email_messages.to_address_hash":

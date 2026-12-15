@@ -81,7 +81,6 @@ export const POST: APIRoute = async ({ request, clientAddress, params }) => {
   await withCommentsTenant(sql, request, async (tx, tenant) => {
     const result = await reportComment(tx, tenant.tenantId, commentId, {
       reporterIpHash: hashRequestSignal(tenant.tenantId, clientIp) ?? "unknown",
-      reporterEmailHash: null,
       reason,
       detail
     });
