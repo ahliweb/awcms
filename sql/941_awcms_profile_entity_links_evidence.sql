@@ -48,7 +48,10 @@
 -- trigger is the backstop for the paths that do not run application code (the
 -- SQL retention sweep of `sql/981` erases evidence as `awcms_crm_lead_retainer`,
 -- which holds no privilege on this table), so a lead anonymised by the sweep can
--- never leave a live link behind. SECURITY DEFINER, owned by the migration role.
+-- never leave a live link behind. SECURITY DEFINER, owned by the dedicated
+-- NOLOGIN role `awcms_profile_link_evidence_cleanup` (created below). Like any
+-- tenant table it needs the session tenant (`app.current_tenant_id`) because the
+-- tenant isolation policy applies to its owner; every real path sets it.
 
 ALTER TABLE awcms_profile_entity_links ADD COLUMN IF NOT EXISTS method text;
 ALTER TABLE awcms_profile_entity_links ADD COLUMN IF NOT EXISTS provenance_ref text;
@@ -88,24 +91,75 @@ CREATE TRIGGER awcms_profile_entity_links_guard
 COMMENT ON COLUMN awcms_profile_entity_links.provenance_ref IS
   'Opaque id of the evidence that justified the link (for crm_leads: awcms_contact_link_evidence.id). Not a foreign key by design.';
 
+-- The owner. A dedicated NOLOGIN, memberless, non-inheriting role (the `sql/750`
+-- and `sql/881` pattern), so the definer function below does NOT run as the
+-- migration role. It can read exactly four columns of the link table and delete
+-- from it, and two RESTRICTIVE policies (the `sql/940` floor pattern) narrow what
+-- the tenant isolation policy allows it to the rows of a lead link. The function
+-- body keeps its own `tenant_id = NEW.tenant_id` predicate and, because the
+-- tenant isolation policy reads the session tenant and applies to this owner too,
+-- sets that tenant to the evidence row's own tenant for the length of the delete
+-- and puts the previous value back (a session that set none, such as a
+-- maintenance superuser, would otherwise fail on the unset setting).
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_roles WHERE rolname = 'awcms_profile_link_evidence_cleanup'
+  ) THEN
+    CREATE ROLE awcms_profile_link_evidence_cleanup
+      NOLOGIN NOINHERIT NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+  END IF;
+END
+$$;
+
+GRANT USAGE ON SCHEMA public TO awcms_profile_link_evidence_cleanup;
+GRANT SELECT (tenant_id, module_key, entity_type, provenance_ref)
+  ON awcms_profile_entity_links TO awcms_profile_link_evidence_cleanup;
+GRANT DELETE ON awcms_profile_entity_links TO awcms_profile_link_evidence_cleanup;
+
+DROP POLICY IF EXISTS awcms_profile_entity_links_evidence_cleanup_select
+  ON awcms_profile_entity_links;
+CREATE POLICY awcms_profile_entity_links_evidence_cleanup_select
+  ON awcms_profile_entity_links AS RESTRICTIVE FOR SELECT
+  TO awcms_profile_link_evidence_cleanup
+  USING (module_key = 'crm_leads' AND entity_type = 'lead');
+
+DROP POLICY IF EXISTS awcms_profile_entity_links_evidence_cleanup_delete
+  ON awcms_profile_entity_links;
+CREATE POLICY awcms_profile_entity_links_evidence_cleanup_delete
+  ON awcms_profile_entity_links AS RESTRICTIVE FOR DELETE
+  TO awcms_profile_link_evidence_cleanup
+  USING (module_key = 'crm_leads' AND entity_type = 'lead');
+
 CREATE OR REPLACE FUNCTION awcms_contact_link_evidence_end_profile_link()
 RETURNS trigger
 LANGUAGE plpgsql
 SECURITY DEFINER
 SET search_path = public, pg_temp
 AS $function$
+DECLARE
+  v_previous text := current_setting('app.current_tenant_id', true);
 BEGIN
+  PERFORM set_config('app.current_tenant_id', NEW.tenant_id::text, true);
+
   DELETE FROM awcms_profile_entity_links
   WHERE tenant_id = NEW.tenant_id
     AND module_key = 'crm_leads'
     AND entity_type = 'lead'
     AND provenance_ref = NEW.id::text;
 
+  PERFORM set_config('app.current_tenant_id', COALESCE(v_previous, ''), true);
+
   RETURN NULL;
 END;
 $function$;
 
 REVOKE ALL ON FUNCTION awcms_contact_link_evidence_end_profile_link() FROM PUBLIC;
+
+-- Reassign so SECURITY DEFINER really runs as that role (a superuser at
+-- migration time, an invariant this repository already demands).
+ALTER FUNCTION awcms_contact_link_evidence_end_profile_link()
+  OWNER TO awcms_profile_link_evidence_cleanup;
 
 CREATE TRIGGER awcms_contact_link_evidence_end_profile_link
   AFTER UPDATE OF revoked_at, erased_at ON awcms_contact_link_evidence

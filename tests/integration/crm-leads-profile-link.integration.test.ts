@@ -301,6 +301,22 @@ async function persistedText(): Promise<string> {
   return rows.map((entry) => entry.row).join("\n");
 }
 
+/**
+ * An evidence UPDATE the way every real path runs it: inside a tenant
+ * transaction (the cleanup trigger's owner is not a superuser, so the tenant
+ * isolation policy needs `app.current_tenant_id`, exactly like any other tenant
+ * table). The retention sweep and the application both set it.
+ */
+async function inTenant(
+  tenantId: string,
+  work: (tx: Bun.SQL) => Promise<unknown>
+): Promise<void> {
+  await admin().begin(async (tx) => {
+    await tx`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
+    await work(tx);
+  });
+}
+
 async function rejects(run: () => Promise<unknown>): Promise<string> {
   try {
     await run();
@@ -599,11 +615,13 @@ suite("lead profile link (Issue #1678)", () => {
     const foreignEvidence = await newEvidence(otherLead.id);
     const revokedEvidence = await newEvidence(lead.id);
 
-    await admin()`
-      UPDATE awcms_contact_link_evidence
-      SET revoked_at = now(), revoked_by = recorded_by, revoke_reason = 'wrong_person'
-      WHERE id = ${revokedEvidence}
-    `;
+    await inTenant(env.tenantId, async (tx) => {
+      await tx`
+        UPDATE awcms_contact_link_evidence
+        SET revoked_at = now(), revoked_by = recorded_by, revoke_reason = 'wrong_person'
+        WHERE id = ${revokedEvidence}
+      `;
+    });
 
     for (const evidenceId of [
       foreignEvidence,
@@ -957,12 +975,14 @@ suite("lead profile link (Issue #1678)", () => {
         .status
     ).toBe(201);
 
-    await admin()`
-      UPDATE awcms_contact_link_evidence
-      SET contact_ref = NULL, erased_at = now(), revoked_at = now(),
-          revoked_by = recorded_by, revoke_reason = 'lead_anonymized'
-      WHERE id = ${evidence}
-    `;
+    await inTenant(env.tenantId, async (tx) => {
+      await tx`
+        UPDATE awcms_contact_link_evidence
+        SET contact_ref = NULL, erased_at = now(), revoked_at = now(),
+            revoked_by = recorded_by, revoke_reason = 'lead_anonymized'
+        WHERE id = ${evidence}
+      `;
+    });
 
     expect(await linkRows(lead.id)).toEqual([]);
   });
