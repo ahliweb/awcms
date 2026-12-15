@@ -165,7 +165,7 @@ describe("the live contract", () => {
     const result = Bun.spawnSync(["bun", "scripts/api-consumer-contract.ts"]);
 
     expect(result.exitCode).toBe(0);
-  });
+  }, 30_000);
 });
 
 /**

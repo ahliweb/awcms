@@ -221,6 +221,25 @@ needed (e.g. a short-term security investigation, abuse debugging):
   (`checkVisitorAnalyticsRawUserAgentRetentionReady`, warning) for
   retention readiness on the day this flag is genuinely wired to a real column.
 
+### Cross-origin beacon: origin binding (optional)
+
+By default the beacon records a visit for whichever active tenant the body's
+public `tenantCode` names. `VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING=true`
+(default `false`) ties that to where the beacon comes from: a cross-origin
+beacon is recorded only when its `Origin` resolves, through an active
+`awcms_tenant_domains` row, to the same tenant the body names. A cross-origin
+beacon whose `Origin` is not an active tenant domain, or belongs to a different
+tenant, is answered `202` and not recorded (no row, no visitor cookie), like a
+beacon for an unknown tenant. Turn it on only when every site that sends the
+beacon is served from a domain registered for its tenant.
+
+The binding applies to requests that carry a browser `Origin`. A request with
+no `Origin` (a same-origin page, or a non-browser caller) takes the unchanged
+path, and an `Origin` that is not a plain `http(s)` origin (the opaque `null`
+origin) cannot resolve to a tenant and is declined. It is a consistency check on
+browser traffic, not authentication of non-browser callers; the per-IP rate
+limit remains the bound on those.
+
 ## Data retention (per table/column)
 
 | Data                                                                            | Default retention                                                  | Env var                                          | Purge mechanism                                                                                                                        |
