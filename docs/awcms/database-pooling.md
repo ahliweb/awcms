@@ -106,6 +106,19 @@ endpoints) but are **not used by any endpoint yet** because no ERP module is
 implemented — once the first finance/HR-payroll module exists, its posting
 endpoint is expected to classify itself as `critical_transaction`.
 
+### CPU-bound work does not belong inside a slot (Issue #1962)
+
+A work-class slot is held from `BEGIN` to `COMMIT`, so anything slow that runs
+inside the transaction holds a pool connection and a slot with it. argon2id
+(64 MiB, tens to hundreds of milliseconds per operation) used to run inside the
+login transaction, which capped a process at about eight logins in flight and
+let a login burst push other `interactive` requests into `503 DATABASE_BUSY`.
+Login and password reset now verify and hash **between** two short
+transactions, and argon2id has its own gate, `auth_hash`
+(`src/lib/auth/password-hash-gate.ts`), sized by CPU rather than by the pool:
+vCPUs / `APP_PROCESS_COUNT` concurrent operations, a bounded queue of 4× that,
+2 s queue timeout, and `503 AUTH_BUSY` + `Retry-After: 2` + `Cache-Control: no-store` when it is full. The gate is process-wide, not per tenant or per source, so it relies on the per-IP and per-tenant login rate limits in front of it for fairness. The few sites that still hash inside a transaction call the ungated `hashPasswordInTransactionUngated` / `verifyPasswordInTransactionUngated` instead, so they never queue while holding a connection and a slot (a ledger test pins them).
+
 ## 3. Circuit breaker
 
 `src/lib/database/circuit-breaker.ts` is a standard 3-state breaker
@@ -169,8 +182,9 @@ withTenant(sql, tenantId, fn, {
 The flow:
 
 1. Check `circuitBreaker.tryAcquire(now)` — if `false`, go straight to
-   `503 DATABASE_BUSY` + `Retry-After: 30` (skipping the queue entirely,
-   fail-fast).
+   `503 DATABASE_BUSY` + `Retry-After: 30` + `Cache-Control: no-store`
+   (skipping the queue entirely, fail-fast). Every `DATABASE_BUSY` answer
+   carries `Cache-Control: no-store`, so a CDN or shared cache never stores it.
 2. `acquireWorkClassSlot(workClass, queueTimeoutMs)`:
    - The queue is already full (see §2 above) → reject immediately
      with `WorkClassQueueFullError`; record `database.pool.rejected`

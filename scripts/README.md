@@ -37,6 +37,7 @@ scheduled, or by a specific CI workflow.
 | `access:grant-readers:check`                        | `access-grant-readers-check.ts`                     | ✅   |
 | `access:permissions:enforcement:check`              | `permission-enforcement-check.ts`                   | ✅   |
 | `admin:screen-coverage:check`                       | `admin-screen-coverage-check.ts`                    | ✅   |
+| `admin:ux-rules:audit`                              | `admin-ux-rules-audit.ts`                           | —    |
 | `analytics:purge`                                   | `visitor-analytics-purge.ts`                        | —    |
 | `analytics:rollup`                                  | `visitor-analytics-rollup.ts`                       | —    |
 | `api:body-limit:check`                              | `request-body-limit-check.ts`                       | ✅   |

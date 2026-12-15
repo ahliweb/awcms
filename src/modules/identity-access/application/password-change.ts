@@ -57,7 +57,7 @@
  * submitted `currentPassword` was right.
  */
 import { setPrincipalCredential } from "./principal-store";
-import { hashPassword } from "../../../lib/auth/password";
+import { hashPasswordInTransactionUngated } from "../../../lib/auth/password";
 import {
   validateNewPassword,
   type PasswordViolation
@@ -187,7 +187,9 @@ export async function changeOwnPassword(
   }
 
   const principalId = verified.principalId;
-  const newPasswordHash = await hashPassword(input.newPassword);
+  const newPasswordHash = await hashPasswordInTransactionUngated(
+    input.newPassword
+  );
 
   await tx`
     UPDATE awcms_identities

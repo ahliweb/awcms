@@ -152,6 +152,7 @@
     "identity:session-readers:check": "bun scripts/session-readers-check.ts",
     "identity:principal-access:check": "bun scripts/identity-principal-access-check.ts",
     "admin:screen-coverage:check": "bun scripts/admin-screen-coverage-check.ts",
+    "admin:ux-rules:audit": "bun scripts/admin-ux-rules-audit.ts",
     "check:astro-scripts:check": "bun scripts/astro-script-typecheck.ts",
     "check:astro-frontmatter:check": "bun scripts/astro-frontmatter-typecheck.ts",
     "edge-cache:purge": "bun scripts/edge-cache-purge.ts",

@@ -17,8 +17,17 @@ import {
   PUBLIC_FORM_NAMES
 } from "../../../../../lib/security/public-form-challenge";
 import { passwordFieldError } from "../../../../../lib/auth/password-policy";
+import {
+  hashNewPassword,
+  type HashedPassword
+} from "../../../../../lib/auth/password";
+import { PasswordHashBusyError } from "../../../../../lib/auth/password-hash-gate";
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { completePasswordReset } from "../../../../../modules/identity-access/application/password-reset";
+import {
+  completePasswordReset,
+  preparePasswordReset,
+  type CompletePasswordResetResult
+} from "../../../../../modules/identity-access/application/password-reset";
 import { withPublicAuthTenant } from "../../../../../modules/identity-access/application/public-auth-tenant";
 import { validateCompleteResetInput } from "../../../../../modules/identity-access/domain/password-reset-validation";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
@@ -122,60 +131,97 @@ export const POST: APIRoute = async ({ request, clientAddress, locals }) => {
     userAgent: summarizeUserAgent(request)
   };
 
+  const token = validation.value.token;
+  const newPassword = validation.value.newPassword;
+
+  /**
+   * The answer to every refusal, from whichever phase found it. An `invalid`
+   * link is audited inside the transaction that found it, which then COMMITS
+   * — deliberately: the audit row is the record of a failed redemption
+   * attempt and must survive; nothing else was mutated on that path.
+   */
+  const refuse = async (
+    tx: Bun.SQL,
+    result: Exclude<CompletePasswordResetResult, { outcome: "success" }>
+  ): Promise<Response> => {
+    if (result.outcome === "password_rejected") {
+      // Nothing was written and the link is still live. The refusal is the
+      // same 400 VALIDATION_ERROR every other path answers a refused
+      // password with; the audit trail records nothing, as it does not for
+      // any other validation failure.
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "newPassword does not meet the password policy.",
+        {},
+        [passwordFieldError("newPassword", result.violation, result.minLength)]
+      );
+    }
+
+    await recordAuditEvent(tx, {
+      tenantId,
+      moduleKey: "identity_access",
+      action: "password_reset_failed",
+      resourceType: "identity",
+      severity: "warning",
+      message: `Password reset attempt failed: ${result.reason}.`,
+      attributes: { reason: result.reason, ...source },
+      correlationId
+    });
+
+    return fail(400, "PASSWORD_RESET_INVALID", GENERIC_INVALID_TOKEN_MESSAGE);
+  };
+
+  // Issue #1962 — three phases, so argon2id never runs while the token row is
+  // locked or a pool connection is held. Phase 1 answers every refusal
+  // without a lock and without the hash (a dead link or a refused password
+  // still costs no argon2id work); phase 2 hashes with no transaction open,
+  // under the `auth_hash` gate; phase 3 locks the token row, re-checks every
+  // precondition against the state it finds then, and writes.
+  const prepared = await withPublicAuthTenant(
+    sql,
+    tenantId,
+    { workClass: "interactive" },
+    async (tx) => {
+      const checked = await preparePasswordReset(
+        tx,
+        tenantId,
+        token,
+        newPassword,
+        now
+      );
+
+      return checked.outcome === "ready" ? null : refuse(tx, checked);
+    }
+  );
+
+  if (prepared instanceof Response) return prepared;
+
+  let hashed: HashedPassword;
+
+  try {
+    hashed = await hashNewPassword(newPassword, { signal: request.signal });
+  } catch (error) {
+    if (error instanceof PasswordHashBusyError) return error.response;
+    throw error;
+  }
+
   return withPublicAuthTenant(
     sql,
     tenantId,
     { workClass: "interactive" },
     async (tx) => {
+      // A fresh clock: the expiry is judged at the moment the link is spent,
+      // not before the hash and the queue wait.
       const result = await completePasswordReset(
         tx,
         tenantId,
-        validation.value.token,
-        validation.value.newPassword,
-        now
+        token,
+        hashed,
+        new Date()
       );
 
-      if (result.outcome === "password_rejected") {
-        // Nothing was written and the link is still live. The refusal is the
-        // same 400 VALIDATION_ERROR every other path answers a refused
-        // password with; the audit trail records nothing, as it does not for
-        // any other validation failure.
-        return fail(
-          400,
-          "VALIDATION_ERROR",
-          "newPassword does not meet the password policy.",
-          {},
-          [
-            passwordFieldError(
-              "newPassword",
-              result.violation,
-              result.minLength
-            )
-          ]
-        );
-      }
-
-      if (result.outcome === "invalid") {
-        await recordAuditEvent(tx, {
-          tenantId,
-          moduleKey: "identity_access",
-          action: "password_reset_failed",
-          resourceType: "identity",
-          severity: "warning",
-          message: `Password reset attempt failed: ${result.reason}.`,
-          attributes: { reason: result.reason, ...source },
-          correlationId
-        });
-
-        // Returned from INSIDE the transaction, which COMMITS — deliberately.
-        // The audit row above is the record of a failed redemption attempt and
-        // must survive; nothing else was mutated on this path.
-        return fail(
-          400,
-          "PASSWORD_RESET_INVALID",
-          GENERIC_INVALID_TOKEN_MESSAGE
-        );
-      }
+      if (result.outcome !== "success") return refuse(tx, result);
 
       await recordAuditEvent(tx, {
         tenantId,

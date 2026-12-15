@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:9ed8349f315f4ec184cd85c4798df0e1e0c58c42580cc82cde4569d9339c6077 -->
+<!-- i18n-source-hash: sha256:79940a6b8f3ff267a5233370c19bce06fa32cfc893e442903ba6fbae5194f626 -->
 
 # Scripts AWCMS
 
@@ -39,6 +39,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `access:grant-readers:check`                        | `access-grant-readers-check.ts`                     | ✅   |
 | `access:permissions:enforcement:check`              | `permission-enforcement-check.ts`                   | ✅   |
 | `admin:screen-coverage:check`                       | `admin-screen-coverage-check.ts`                    | ✅   |
+| `admin:ux-rules:audit`                              | `admin-ux-rules-audit.ts`                           | —    |
 | `analytics:purge`                                   | `visitor-analytics-purge.ts`                        | —    |
 | `analytics:rollup`                                  | `visitor-analytics-rollup.ts`                       | —    |
 | `api:body-limit:check`                              | `request-body-limit-check.ts`                       | ✅   |

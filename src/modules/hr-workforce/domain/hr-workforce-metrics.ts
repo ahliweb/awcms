@@ -38,6 +38,17 @@
 export const WORKFORCE_METRICS_CONTRACT_VERSION = 1;
 
 /**
+ * Bumped whenever the LOGIC that turns rows into stored group aggregates
+ * changes without a constant or the contract version changing: the arithmetic
+ * of `computeFacts` / `buildSessions` / `sumFacts`, the filtering of
+ * `suppressIfSmall` / `hasContribution`, or the shape of `GroupFigure`. It is
+ * part of {@link aggregateDefinitionTag}, so a bump invalidates every stored
+ * closed-week aggregate at once (Issue #1990). Forgetting it would keep serving
+ * rows computed by the old logic for up to the retention period.
+ */
+export const WORKFORCE_AGGREGATE_LOGIC_VERSION = 1;
+
+/**
  * Small-group suppression threshold: a group aggregate computed from fewer than
  * this many contributing employees is withheld entirely.
  *
@@ -83,6 +94,16 @@ export const METRICS_PAGE_SIZE = 50;
  * gets 422 rather than a request that outlives the statement timeout.
  */
 export const MAX_AGGREGATED_EMPLOYMENTS = 10_000;
+
+/**
+ * How long after a week ends before its aggregate may be STORED (Issue #1990):
+ * the longest session ({@link MAX_SESSION_MINUTES}, which also bounds how late a
+ * shift that started inside the week can end: a work shift is at most 24 hours)
+ * plus a one-hour margin. Until then the figures still depend on `now` (a shift
+ * that has not ended is not yet scheduled time, a clock-in without a clock-out is
+ * not yet an incomplete session), so a week is computed live, never stored.
+ */
+export const AGGREGATE_CACHE_SETTLE_MINUTES = MAX_SESSION_MINUTES + 60;
 
 export const WORKFORCE_GOVERNANCE_NOTICE =
   "These are business facts about recorded attendance and published shifts, not an assessment of a person. Do not use them for a consequential decision (discipline, pay, promotion, termination) without the governance review described in docs/awcms/workforce-metrics.md.";
@@ -272,6 +293,11 @@ export function buildSessions(
  *   * a clock-in matches the earliest unmatched shift whose range
  *     `[startsAt - SHIFT_MATCH_EARLY, endsAt)` contains it, each clock-in at
  *     most one shift.
+ *
+ * CACHE INVARIANT: closed-week group aggregates are persisted
+ * (`awcms_hr_workforce_group_aggregates`). Any change to this function or to
+ * `buildSessions` / `sumFacts` that can alter a figure MUST bump
+ * {@link WORKFORCE_AGGREGATE_LOGIC_VERSION}.
  */
 export function computeFacts(
   events: readonly MetricEvent[],
@@ -445,6 +471,9 @@ export type GroupFigure<TKey> =
  * A suppressed group carries NO number: not the facts, not the contributor
  * count (a count of 4 against a threshold of 5 would narrow the group), not a
  * partial figure. The only thing it says is that the group is too small.
+ *
+ * CACHE INVARIANT: the result is persisted. A change to this function or to the
+ * `GroupFigure` shape MUST bump {@link WORKFORCE_AGGREGATE_LOGIC_VERSION}.
  */
 export function suppressIfSmall<TKey>(
   group: TKey,
@@ -573,4 +602,35 @@ export function parseAggregateWindow(
     valid: true,
     value: { from, to, bucket: "iso_week" }
   };
+}
+
+/**
+ * Whether the aggregate of `window` (one closed ISO week) may be served from or
+ * written to the cache at `now`: the week has ended and its time-dependent
+ * inputs have settled ({@link AGGREGATE_CACHE_SETTLE_MINUTES}). An open week, or
+ * one that ended less than that ago, is always computed live.
+ */
+export function isAggregateSettled(window: MetricWindow, now: Date): boolean {
+  return (
+    now.getTime() >=
+    window.to.getTime() + AGGREGATE_CACHE_SETTLE_MINUTES * MS_PER_MINUTE
+  );
+}
+
+/**
+ * The part of a cache fingerprint that comes from the CODE, not the data: the
+ * contract version and every constant a figure or its suppression depends on.
+ * Changing any of them invalidates every stored aggregate at once, so a new
+ * definition is never served from an old computation.
+ */
+export function aggregateDefinitionTag(): string {
+  return [
+    `v${WORKFORCE_METRICS_CONTRACT_VERSION}`,
+    `s${SMALL_GROUP_MIN_CONTRIBUTORS}`,
+    `c${MIN_CONTRIBUTION_MINUTES}`,
+    `l${LATE_GRACE_MINUTES}`,
+    `e${SHIFT_MATCH_EARLY_MINUTES}`,
+    `m${MAX_SESSION_MINUTES}`,
+    `g${WORKFORCE_AGGREGATE_LOGIC_VERSION}`
+  ].join("");
 }
