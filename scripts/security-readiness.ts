@@ -1922,7 +1922,8 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   awcms_reporting_scheduled_exports: ["SELECT"],
   // sql/191 (Issue #1969): DELETE for reporting:exports:purge, bounded per row by
   // a RESTRICTIVE floor (REPORTING_EXPORT_RETENTION_FLOOR_POLICIES). Still no
-  // UPDATE: `expires_at`, the clock the floor rests on, is not the worker's to move.
+  // UPDATE: `expires_at`, the clock the floor rests on, is not the worker's to move
+  // (and the runtime role's UPDATE of it is bound by the guard of `sql/192`).
   awcms_reporting_export_runs: ["SELECT", "INSERT", "DELETE"],
   // ADR-0072 — DELETE added by sql/091 so the generic data_lifecycle purge,
   // which runs as `awcms_worker`, can actually delete. Without it the purge ran,
@@ -3790,6 +3791,28 @@ export const REPORTING_EXPORT_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] 
   ];
 
 /**
+ * sql/192 (Issue #2091): the BEFORE UPDATE OF expires_at guard that keeps the
+ * runtime role (`awcms_app`, which must keep UPDATE for the data-subject
+ * erasure path) from moving backward, or clearing, the clock the worker's
+ * one-day floor of sql/191 rests on. `events: "update"` and
+ * `columns: ["expires_at"]` are EXACT: `sql/192` declares `UPDATE OF
+ * expires_at`, so the narrowing is reviewed and pinned (a column list that
+ * names another column, or none, is a finding), and `pinTriggerFunction`
+ * refuses any WHEN condition. The body is pinned exactly so dropping either
+ * refusal, or widening the role test, is a finding.
+ */
+export const REPORTING_EXPORT_RUNS_EXPIRY_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_reporting_export_runs",
+    trigger: "awcms_reporting_export_runs_expiry_guard",
+    fn: "awcms_reporting_export_runs_expiry_guard",
+    events: "update",
+    columns: ["expires_at"],
+    body: "BEGIN IF NOT pg_has_role(current_user, 'awcms_app', 'USAGE') OR EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) THEN RETURN NEW; END IF; IF OLD.expires_at IS NOT NULL AND (NEW.expires_at IS NULL OR NEW.expires_at < OLD.expires_at) THEN RAISE EXCEPTION 'an export run expiry cannot be moved backward or cleared' USING ERRCODE = '23514'; END IF; IF OLD.expires_at IS NULL AND NEW.expires_at IS NOT NULL AND NEW.expires_at < now() THEN RAISE EXCEPTION 'an export run expiry cannot be stamped in the past' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  }
+];
+
+/**
  * sql/998 (Issue #1695, audit M-1 of PR #1951): the BEFORE UPDATE guard that
  * keeps the runtime role (`awcms_app`, which must keep UPDATE for the resolve
  * endpoint) from back-dating the clock the 90-day retention of a resolved
@@ -4623,6 +4646,11 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
       "awcms_abac_policies_version_bump",
       "awcms_abac_policies_version_bump_truncate"
     ]
+  },
+  {
+    // sql/192 (Issue #2091). Pinned above by REPORTING_EXPORT_RUNS_EXPIRY_TRIGGERS.
+    table: "awcms_reporting_export_runs",
+    triggers: ["awcms_reporting_export_runs_expiry_guard"]
   },
   {
     // sql/998 (Issue #1695). Pinned above by SYNC_CONFLICTS_RESOLVE_TRIGGERS.
@@ -11155,6 +11183,16 @@ export async function checkWorkerSetupRoleGrants(
         if (finding) findings.push(finding);
       }
 
+      // sql/192 (Issue #2091): the guard that binds the runtime role's UPDATE
+      // of the clock that floor rests on. Behaviour is proved by
+      // tests/integration/reporting-export-retention.integration.test.ts (as
+      // `awcms_app`, refused with 23514).
+      for (const pin of REPORTING_EXPORT_RUNS_EXPIRY_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
       for (const pin of COMMENTS_REPORTS_RETENTION_TRIGGERS) {
         const finding = await pinTriggerFunction(sql, pin);
 
@@ -15542,6 +15580,7 @@ export const EVERY_PINNED_TRIGGER_FAMILY: Readonly<
   LEGAL_HOLD_GUARD_TRIGGERS,
   MEDIA_REGISTRY_RETENTION_TRIGGERS,
   OMES_ENROLLMENT_SCHEME_TRIGGERS,
+  REPORTING_EXPORT_RUNS_EXPIRY_TRIGGERS,
   SOCIAL_DISPATCH_TRIGGERS,
   SOCIAL_TERMINAL_STAMP_TRIGGERS,
   SOCIAL_TOKEN_INSERT_TRIGGERS,
