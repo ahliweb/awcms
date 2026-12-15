@@ -16,8 +16,10 @@
 --   provenance_ref  the id of that evidence row, as an OPAQUE reference. It is
 --                   deliberately not a foreign key: a profile_identity table
 --                   never references a crm table;
---   linked_by       the signed-in person who verified and linked (composite
---                   tenant foreign key to the tenant user).
+--   linked_by       the signed-in person who verified and linked (a tenant user
+--                   id kept as an actor stamp, with NO foreign key, like the
+--                   stamps of the other profile tables: a `profile_identity`
+--                   table never references an `identity_access` one).
 --
 -- A CHECK makes them mandatory for `module_key = 'crm_leads'`, so no lead link
 -- can exist without its evidence, whoever writes the row.
@@ -35,17 +37,22 @@
 --
 -- ## Immutability
 --
--- A link is never edited: the guard refuses any UPDATE of a crm_leads row (to
--- change a link, remove it and record a new one).
+-- A link is never edited: the guard refuses any UPDATE that touches a crm_leads
+-- row, before or after (to change a link, remove it and record a new one).
+--
+-- ## The evidence is a precondition of the link
+--
+-- A lead link rests on a live `contact_link_evidence` row. When that row is
+-- revoked or erased the link ends with it. The application removes the link
+-- first, with an audit row per link (`removeProfileLinksCitingEvidence`); this
+-- trigger is the backstop for the paths that do not run application code (the
+-- SQL retention sweep of `sql/981` erases evidence as `awcms_crm_lead_retainer`,
+-- which holds no privilege on this table), so a lead anonymised by the sweep can
+-- never leave a live link behind. SECURITY DEFINER, owned by the migration role.
 
 ALTER TABLE awcms_profile_entity_links ADD COLUMN IF NOT EXISTS method text;
 ALTER TABLE awcms_profile_entity_links ADD COLUMN IF NOT EXISTS provenance_ref text;
 ALTER TABLE awcms_profile_entity_links ADD COLUMN IF NOT EXISTS linked_by uuid;
-
-ALTER TABLE awcms_profile_entity_links
-  ADD CONSTRAINT awcms_profile_entity_links_linked_by_fk
-  FOREIGN KEY (tenant_id, linked_by)
-  REFERENCES awcms_tenant_users (tenant_id, id);
 
 ALTER TABLE awcms_profile_entity_links
   ADD CONSTRAINT awcms_profile_entity_links_provenance_check
@@ -59,17 +66,13 @@ ALTER TABLE awcms_profile_entity_links
     )
   );
 
-CREATE INDEX IF NOT EXISTS awcms_profile_entity_links_linked_by_idx
-  ON awcms_profile_entity_links (tenant_id, linked_by)
-  WHERE linked_by IS NOT NULL;
-
 CREATE OR REPLACE FUNCTION awcms_profile_entity_links_guard()
 RETURNS trigger
 LANGUAGE plpgsql
 SET search_path = public, pg_temp
 AS $function$
 BEGIN
-  IF OLD.module_key = 'crm_leads' THEN
+  IF OLD.module_key = 'crm_leads' OR NEW.module_key = 'crm_leads' THEN
     RAISE EXCEPTION 'a lead link is never edited; remove it and record a new one'
       USING ERRCODE = '23514';
   END IF;
@@ -84,3 +87,28 @@ CREATE TRIGGER awcms_profile_entity_links_guard
 
 COMMENT ON COLUMN awcms_profile_entity_links.provenance_ref IS
   'Opaque id of the evidence that justified the link (for crm_leads: awcms_contact_link_evidence.id). Not a foreign key by design.';
+
+CREATE OR REPLACE FUNCTION awcms_contact_link_evidence_end_profile_link()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = public, pg_temp
+AS $function$
+BEGIN
+  DELETE FROM awcms_profile_entity_links
+  WHERE tenant_id = NEW.tenant_id
+    AND module_key = 'crm_leads'
+    AND entity_type = 'lead'
+    AND provenance_ref = NEW.id::text;
+
+  RETURN NULL;
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION awcms_contact_link_evidence_end_profile_link() FROM PUBLIC;
+
+CREATE TRIGGER awcms_contact_link_evidence_end_profile_link
+  AFTER UPDATE OF revoked_at, erased_at ON awcms_contact_link_evidence
+  FOR EACH ROW
+  WHEN (NEW.revoked_at IS NOT NULL OR NEW.erased_at IS NOT NULL)
+  EXECUTE FUNCTION awcms_contact_link_evidence_end_profile_link();

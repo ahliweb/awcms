@@ -53,6 +53,7 @@ import {
   GET as getProfileLink,
   POST as linkProfile
 } from "../../src/pages/api/v1/crm-leads/leads/[id]/profile-link/index";
+import { POST as revokeEvidence } from "../../src/pages/api/v1/crm-leads/contact-link-evidence/[id]/revoke";
 import { POST as revokeProfileLink } from "../../src/pages/api/v1/crm-leads/leads/[id]/profile-link/revoke";
 
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
@@ -699,6 +700,24 @@ suite("lead profile link (Issue #1678)", () => {
     );
 
     expect(edit).toContain("never edited");
+
+    // Nor can another module's row be turned into a lead link.
+    const other = await newProfile(env.tenantId);
+
+    await admin()`
+      INSERT INTO awcms_profile_entity_links
+        (tenant_id, profile_id, module_key, entity_type, entity_id)
+      VALUES (${env.tenantId}, ${other}, 'probe', 'probe', ${crypto.randomUUID()})
+    `;
+
+    const retarget = await rejects(
+      () => admin()`
+        UPDATE awcms_profile_entity_links SET module_key = 'crm_leads'
+        WHERE profile_id = ${other}
+      `
+    );
+
+    expect(retarget).toContain("never edited");
   });
 
   test("revoking and the anonymising erasure DELETE the link, so the profile is no longer held", async () => {
@@ -837,6 +856,180 @@ suite("lead profile link (Issue #1678)", () => {
     `) as { n: string }[];
 
     expect(audit[0]?.n).toBe("1");
+
+    const rows = (await admin()`
+      SELECT attributes FROM awcms_audit_events
+      WHERE module_key = 'profile_identity' AND action = 'entity_link.remove'
+        AND attributes->>'profileId' = ${profile}
+    `) as { attributes: Record<string, unknown> }[];
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.attributes).toMatchObject({
+      entityId: lead.id,
+      evidenceId: evidence,
+      method: "first_party_form",
+      reason: "profile_deleted"
+    });
+    expect(rows[0]!.attributes.linkedBy).toEqual(expect.any(String));
+  });
+
+  test("revoking the evidence ends the profile link in the same transaction, with an audit row", async () => {
+    const pipeline = await newPipeline();
+    const lead = await newLead(pipeline.id);
+    const profile = await newProfile(env.tenantId);
+    const evidence = await newEvidence(lead.id);
+
+    expect(
+      (await profileLink(lead.id, { profileId: profile, evidenceId: evidence }))
+        .status
+    ).toBe(201);
+
+    const revoked = await call(revokeEvidence, {
+      method: "POST",
+      path: `${BASE}/contact-link-evidence/${evidence}/revoke`,
+      params: { id: evidence },
+      body: { reason: "wrong_person" }
+    });
+
+    expect(revoked.status).toBe(200);
+    expect(await linkRows(lead.id)).toEqual([]);
+    expect((await readProfileLink(lead.id)).body.data.link).toBeNull();
+
+    const audit = (await admin()`
+      SELECT attributes FROM awcms_audit_events
+      WHERE action = 'crm_leads.profile_link.revoke'
+        AND attributes->>'leadId' = ${lead.id}
+    `) as { attributes: Record<string, unknown> }[];
+
+    expect(audit).toHaveLength(1);
+    expect(audit[0]!.attributes).toMatchObject({
+      evidenceId: evidence,
+      reason: "evidence_revoked",
+      profileId: profile
+    });
+
+    // With the evidence revoked a new link needs a new, live evidence row.
+    expect(
+      (await profileLink(lead.id, { profileId: profile, evidenceId: evidence }))
+        .status
+    ).toBe(404);
+  });
+
+  test("the anonymising erasure ends the link with an evidence_erased audit row", async () => {
+    const pipeline = await newPipeline();
+    const lead = await newLead(pipeline.id);
+    const profile = await newProfile(env.tenantId);
+    const evidence = await newEvidence(lead.id);
+
+    expect(
+      (await profileLink(lead.id, { profileId: profile, evidenceId: evidence }))
+        .status
+    ).toBe(201);
+    expect(
+      (
+        await call(anonymizeLead, {
+          method: "POST",
+          path: `${BASE}/leads/${lead.id}/anonymize`,
+          params: { id: lead.id }
+        })
+      ).status
+    ).toBe(200);
+    expect(await linkRows(lead.id)).toEqual([]);
+
+    const audit = (await admin()`
+      SELECT attributes FROM awcms_audit_events
+      WHERE action = 'crm_leads.profile_link.revoke'
+        AND attributes->>'leadId' = ${lead.id}
+    `) as { attributes: Record<string, unknown> }[];
+
+    expect(audit).toHaveLength(1);
+    expect(audit[0]!.attributes).toMatchObject({ reason: "evidence_erased" });
+  });
+
+  test("a path that runs no application code (the SQL retention sweep) cannot leave a link behind: the database ends it", async () => {
+    const pipeline = await newPipeline();
+    const lead = await newLead(pipeline.id);
+    const profile = await newProfile(env.tenantId);
+    const evidence = await newEvidence(lead.id);
+
+    expect(
+      (await profileLink(lead.id, { profileId: profile, evidenceId: evidence }))
+        .status
+    ).toBe(201);
+
+    await admin()`
+      UPDATE awcms_contact_link_evidence
+      SET contact_ref = NULL, erased_at = now(), revoked_at = now(),
+          revoked_by = recorded_by, revoke_reason = 'lead_anonymized'
+      WHERE id = ${evidence}
+    `;
+
+    expect(await linkRows(lead.id)).toEqual([]);
+  });
+
+  test("a caller confined to another office gets the same 404 for the link of an out-of-scope lead as for a missing one", async () => {
+    const owner = env.token;
+    const sql = admin();
+    const offices: string[] = [];
+
+    for (const code of ["pl-a", "pl-b"]) {
+      const row = (await sql`
+        INSERT INTO awcms_offices (tenant_id, office_code, office_name)
+        VALUES (${env.tenantId}, ${code}, ${code}) RETURNING id
+      `) as { id: string }[];
+
+      offices.push(row[0]!.id);
+    }
+
+    const scoped = await call(createPipeline, {
+      method: "POST",
+      path: `${BASE}/pipelines`,
+      body: {
+        code: "scoped",
+        name: "Scoped",
+        timeZone: "Asia/Jakarta",
+        scope: { type: "office", id: offices[1]! },
+        definition: DEFINITION
+      },
+      token: owner
+    });
+
+    expect(scoped.status).toBe(201);
+
+    const lead = await newLead(scoped.body.data.id);
+    const profile = await newProfile(env.tenantId);
+    const evidence = await newEvidence(lead.id);
+
+    expect(
+      (await profileLink(lead.id, { profileId: profile, evidenceId: evidence }))
+        .status
+    ).toBe(201);
+
+    const confined = await seedUser(env.tenantId, "confined", ALL_PERMISSIONS);
+
+    await sql`
+      INSERT INTO awcms_business_scope_assignments
+        (tenant_id, tenant_user_id, scope_type, scope_id,
+         granted_by_tenant_user_id, effective_from)
+      VALUES (${env.tenantId}, ${confined.tenantUserId}, 'office', ${offices[0]!},
+              ${confined.tenantUserId}, now() - interval '1 minute')
+    `;
+
+    const refused = await readProfileLink(lead.id, confined.token);
+    const missing = await readProfileLink(
+      "99999999-9999-4999-8999-999999999999",
+      confined.token
+    );
+    const scrub = (body: unknown) =>
+      JSON.stringify(body).replace(/corr-[\w-]+/g, "");
+
+    expect(refused.status).toBe(404);
+    expect(missing.status).toBe(404);
+    expect(scrub(refused.body)).toBe(scrub(missing.body));
+    // The owner (tenant-wide) still reads it.
+    expect((await readProfileLink(lead.id)).body.data.link.profileId).toBe(
+      profile
+    );
   });
 
   test("no profile name reaches a response, an audit row or an idempotency row", async () => {

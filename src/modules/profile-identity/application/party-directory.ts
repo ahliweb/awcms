@@ -195,6 +195,9 @@ export async function updateParty(
   return record;
 }
 
+/** The most link removals a profile delete audits one by one (the rest are counted). */
+const MAX_AUDITED_LINK_REMOVALS = 50;
+
 export async function softDeleteParty(
   tx: Bun.SQL,
   tenantId: string,
@@ -221,8 +224,47 @@ export async function softDeleteParty(
   const links = (await tx`
     DELETE FROM awcms_profile_entity_links
     WHERE tenant_id = ${tenantId} AND profile_id = ${profileId}
-    RETURNING 1
-  `) as unknown[];
+    RETURNING id, module_key, entity_type, entity_id, method, provenance_ref,
+              linked_by, created_at
+  `) as {
+    id: string;
+    module_key: string;
+    entity_type: string;
+    entity_id: string;
+    method: string | null;
+    provenance_ref: string | null;
+    linked_by: string | null;
+    created_at: Date;
+  }[];
+
+  // One audit row per removed link, ids and codes only (never a name), so the
+  // facts of each link survive its removal. Bounded: a profile with more links
+  // than the cap audits the first ones, and the delete row carries the total
+  // and how many were not audited one by one.
+  for (const link of links.slice(0, MAX_AUDITED_LINK_REMOVALS)) {
+    await recordAuditEvent(tx, {
+      tenantId,
+      actorTenantUserId,
+      moduleKey: AUDIT_MODULE_KEY,
+      action: "entity_link.remove",
+      resourceType: "profile_entity_link",
+      resourceId: link.id,
+      severity: "warning",
+      message: "A profile entity link ended with its profile.",
+      attributes: {
+        profileId,
+        linkedModuleKey: link.module_key,
+        entityType: link.entity_type,
+        entityId: link.entity_id,
+        method: link.method,
+        evidenceId: link.provenance_ref,
+        linkedBy: link.linked_by,
+        linkedAt: link.created_at.toISOString(),
+        reason: "profile_deleted"
+      },
+      correlationId
+    });
+  }
 
   await recordAuditEvent(tx, {
     tenantId,
@@ -233,7 +275,14 @@ export async function softDeleteParty(
     resourceId: profileId,
     severity: "warning",
     message: "Profile soft-deleted.",
-    attributes: { reason, entityLinksRemoved: links.length },
+    attributes: {
+      reason,
+      entityLinksRemoved: links.length,
+      entityLinksNotAudited: Math.max(
+        0,
+        links.length - MAX_AUDITED_LINK_REMOVALS
+      )
+    },
     correlationId
   });
 

@@ -11,6 +11,7 @@ import type {
 
 type LinkRow = {
   id: string;
+  entity_id: string;
   profile_id: string;
   method: string;
   provenance_ref: string;
@@ -21,6 +22,7 @@ type LinkRow = {
 function toRef(row: LinkRow): ProfileEntityLinkRef {
   return {
     id: row.id,
+    entityId: row.entity_id,
     profileId: row.profile_id,
     method: row.method as ProfileEntityLinkMethod,
     provenanceRef: row.provenance_ref,
@@ -29,7 +31,8 @@ function toRef(row: LinkRow): ProfileEntityLinkRef {
   };
 }
 
-const COLUMNS = "id, profile_id, method, provenance_ref, linked_by, created_at";
+const COLUMNS =
+  "id, entity_id, profile_id, method, provenance_ref, linked_by, created_at";
 
 export function createProfileEntityLinkPortAdapter(): ProfileEntityLinkPort {
   return {
@@ -55,7 +58,7 @@ export function createProfileEntityLinkPortAdapter(): ProfileEntityLinkPort {
            ${input.entityType}, ${input.entityId}, 'related', ${input.method},
            ${input.provenanceRef}, ${input.actor})
         ON CONFLICT (tenant_id, module_key, entity_type, entity_id) DO NOTHING
-        RETURNING id, profile_id, method, provenance_ref, linked_by, created_at
+        RETURNING ${tx.unsafe(COLUMNS)}
       `) as LinkRow[];
 
       if (inserted[0]) return { outcome: "linked", link: toRef(inserted[0]) };
@@ -79,7 +82,24 @@ export function createProfileEntityLinkPortAdapter(): ProfileEntityLinkPort {
         DELETE FROM awcms_profile_entity_links
         WHERE tenant_id = ${tenantId} AND module_key = ${moduleKey}
           AND entity_type = ${entityType} AND entity_id = ${entityId}
-        RETURNING id, profile_id, method, provenance_ref, linked_by, created_at
+        RETURNING ${tx.unsafe(COLUMNS)}
+      `) as LinkRow[];
+
+      return removed[0] ? toRef(removed[0]) : null;
+    },
+
+    async unlinkByProvenance(
+      tx,
+      tenantId,
+      moduleKey,
+      entityType,
+      provenanceRef
+    ) {
+      const removed = (await tx`
+        DELETE FROM awcms_profile_entity_links
+        WHERE tenant_id = ${tenantId} AND module_key = ${moduleKey}
+          AND entity_type = ${entityType} AND provenance_ref = ${provenanceRef}
+        RETURNING ${tx.unsafe(COLUMNS)}
       `) as LinkRow[];
 
       return removed[0] ? toRef(removed[0]) : null;

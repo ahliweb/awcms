@@ -39,6 +39,7 @@ export type ProfileEntityLinkMethod =
 
 export type ProfileEntityLinkRef = {
   id: string;
+  entityId: string;
   profileId: string;
   method: ProfileEntityLinkMethod;
   provenanceRef: string;
@@ -76,6 +77,18 @@ export interface ProfileEntityLinkPort {
     moduleKey: string,
     entityType: string,
     entityId: string
+  ): Promise<ProfileEntityLinkRef | null>;
+  /**
+   * Removes the link whose provenance is the given evidence id (the evidence
+   * is a precondition of the link: when it is revoked or erased the link ends).
+   * Returns what was removed, or `null`.
+   */
+  unlinkByProvenance(
+    tx: Bun.SQL,
+    tenantId: string,
+    moduleKey: string,
+    entityType: string,
+    provenanceRef: string
   ): Promise<ProfileEntityLinkRef | null>;
   getByEntity(
     tx: Bun.SQL,
