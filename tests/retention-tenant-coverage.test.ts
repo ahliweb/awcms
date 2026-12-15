@@ -85,6 +85,7 @@ const OWN_ALL_TENANT_QUERY_JOBS = [
   "scripts/crm-follow-up-retention-purge.ts",
   "scripts/domain-event-deliveries-purge.ts",
   "scripts/domain-event-events-purge.ts",
+  "scripts/reporting-exports-purge.ts",
   "scripts/social-publishing-retention-purge.ts",
   "scripts/sync-retention-purge.ts",
   "scripts/telegram-queue-purge.ts",
