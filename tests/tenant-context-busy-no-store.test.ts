@@ -10,7 +10,10 @@ import {
   resetDatabaseCircuitBreakerForTests
 } from "../src/lib/database/circuit-breaker";
 import { resetWorkClassGatesForTests } from "../src/lib/database/work-class";
-import { withTenant } from "../src/lib/database/tenant-context";
+import {
+  withTenant,
+  withTenantOrThrow
+} from "../src/lib/database/tenant-context";
 
 const TENANT_ID = "11111111-1111-1111-1111-111111111111";
 
@@ -31,7 +34,7 @@ async function openTheBreaker(sql: Bun.SQL): Promise<void> {
   });
 
   for (let i = 0; i < 5; i += 1) {
-    await withTenant(sql, TENANT_ID, async () => {
+    await withTenantOrThrow(sql, TENANT_ID, async () => {
       throw boom;
     }).catch(() => undefined);
   }
