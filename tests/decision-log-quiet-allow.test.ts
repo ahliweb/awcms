@@ -159,9 +159,14 @@ describe("call sites that gate a data read keep the LOGGING can()", () => {
     expect(users).toEqual([]);
   });
 
-  test("an admin page never lets a canShow() flag gate a query in its load", () => {
-    // `const X = await canShow(` may only be read back as a shorthand property
-    // of the returned object; `if (X)` / `X ?` / `X &&` would gate a read.
+  test("a canShow() flag never gates a query anywhere in the page frontmatter", () => {
+    // Scans the WHOLE frontmatter (the load callback AND the code after it,
+    // where `data?.X ? await list() : []` would release data). A flag declared
+    // by `const X = await canShow(` or `X: await canShow(` may only be returned
+    // (shorthand or key) or read into a visibility value. Any `if (X`, `!X`,
+    // `X ?`, `X &&` or `X ||` is a gating shape and fails when the statement it sits in
+    // contains an `await` or a function call (a visibility derivation such as
+    // `a || b` or `x ? 7 : 6` contains neither).
     const offenders: string[] = [];
 
     for (const file of walk("src/pages/admin").filter((f) =>
@@ -171,27 +176,53 @@ describe("call sites that gate a data read keep the LOGGING can()", () => {
         /\/\*[\s\S]*?\*\/|\/\/.*$/gm,
         ""
       );
-      const frontAll = source.split(/^---\s*$/m)[1] ?? "";
-      const open = frontAll.indexOf("(", frontAll.indexOf("loadAdminScreen"));
-      let depth = 0;
-      let close = open;
-      for (; close < frontAll.length; close += 1) {
-        if ("([{".includes(frontAll[close]!)) depth += 1;
-        else if (")]}".includes(frontAll[close]!) && --depth === 0) break;
-      }
-      // Only the screen's own load callback: post-load code re-reads the data.
-      const front = frontAll.slice(open, close + 1);
-      for (const m of front.matchAll(/const\s+(\w+)\s*=\s*await canShow\(/g)) {
-        const name = m[1]!;
-        const uses = [...front.matchAll(new RegExp(`\\b${name}\\b`, "g"))];
-        for (const use of uses) {
-          const before = front.slice(0, use.index).trimEnd().slice(-1);
-          const after = front.slice(use.index! + name.length).trimStart()[0];
-          const declaration = front
-            .slice(use.index! - 8, use.index)
-            .includes("const ");
-          if (!declaration && !("{,".includes(before) && ",}".includes(after!)))
-            offenders.push(`${file}: ${name}`);
+      const front = source.split(/^---\s*$/m)[1] ?? "";
+      const names = new Set(
+        [
+          ...front.matchAll(/const\s+(\w+)\s*=\s*await canShow\(/g),
+          ...front.matchAll(/\b(\w+)\s*:\s*await canShow\(/g)
+        ].map((m) => m[1]!)
+      );
+
+      for (const name of names) {
+        for (const use of front.matchAll(new RegExp(`\\b${name}\\b`, "g"))) {
+          const start = use.index!;
+          const end = start + name.length;
+          const before = front.slice(Math.max(0, start - 24), start);
+          const after = front.slice(end, end + 12);
+          if (/^\s*(?::\s*)?await canShow\(/.test(after)) continue; // declaration / key
+          if (/^\s*=\s*await canShow\(/.test(after)) continue;
+          const isIf = /if\s*\(\s*!?\s*$/.test(before);
+          const gating =
+            isIf ||
+            /!\s*$/.test(before) ||
+            /^\s*(?:\?(?![.?])|&&|\|\|)/.test(after);
+          if (!gating) continue;
+          // The statement the gate sits in: from the previous `;`/`{`/`}` to
+          // the next `;` (an `if` also takes the block that follows it). A
+          // pure visibility derivation (`a || b`, `x ? 7 : 6`) has no call and
+          // no `await`; one that reaches a query does.
+          const from =
+            Math.max(
+              front.lastIndexOf(";", start),
+              front.lastIndexOf("{", start),
+              front.lastIndexOf("}", start)
+            ) + 1;
+          const to = isIf
+            ? Math.min(front.length, end + 600)
+            : front.indexOf(";", end);
+          const statement = front.slice(from, to < 0 ? front.length : to);
+          const reachesCode =
+            /\bawait\b/.test(statement) ||
+            /(?<!\.)\b(?!if\b|return\b|Boolean\b|Number\b|canShow\b)[A-Za-z_$][\w$]*\s*\(/.test(
+              statement.replace(/^\s*if\s*\(/, "")
+            ) ||
+            // A method call other than an in-memory array/map helper.
+            /\.(?!(?:find|filter|map|some|every|includes|join|slice|has|get)\()[A-Za-z_$][\w$]*\s*\(/.test(
+              statement
+            );
+          if (reachesCode)
+            offenders.push(`${file}: ${statement.trim().slice(0, 80)}`);
         }
       }
     }

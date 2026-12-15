@@ -172,7 +172,7 @@ const screen = await loadAdminScreen({
       activityCode: "suppressions",
       action: "delete"
     });
-    const canReadTemplates = await canShow({
+    const canReadTemplates = await can({
       moduleKey: "whatsapp_delivery",
       activityCode: "templates",
       action: "read"
