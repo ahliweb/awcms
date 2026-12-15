@@ -5,7 +5,9 @@
  *   - a run is deleted, file first, once `expires_at` is more than one day past;
  *   - a failed run (NULL `expires_at`) and a run that has not expired are never
  *     touched;
- *   - a run whose file cannot be removed keeps its row.
+ *   - a run whose file cannot be removed keeps its row;
+ *   - the runtime role (`awcms_app`) cannot move `expires_at` backward or clear
+ *     it (`sql/192`), while forward moves and other columns still pass.
  *
  * Every age is written with the DATABASE clock (`now() - make_interval(...)`),
  * never a JS `Date`: the purge and the `sql/191` floor both compare with the
@@ -37,6 +39,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import {
+  assertRejected,
   getAdminSql,
   getRuntimeSql,
   getWorkerRoleSql,
@@ -47,6 +50,7 @@ import {
   teardownIntegrationDatabase,
   workerRoleActivated
 } from "./harness";
+import { resetDatabaseCircuitBreakerForTests } from "../../src/lib/database/circuit-breaker";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import type { LegalHoldGuardPort } from "../../src/modules/_shared/ports/legal-hold-guard-port";
 import { createLegalHold } from "../../src/modules/data-lifecycle/application/legal-hold-service";
@@ -58,7 +62,9 @@ import { ExportArtifactPathError } from "../../src/modules/reporting/infrastruct
 import { REPORTING_EXPORT_RUNS_LIFECYCLE_KEY } from "../../src/modules/reporting/module";
 import {
   REPORTING_EXPORT_RETENTION_FLOOR_POLICIES,
-  pinPolicyExpression
+  REPORTING_EXPORT_RUNS_EXPIRY_TRIGGERS,
+  pinPolicyExpression,
+  pinTriggerFunction
 } from "../../scripts/security-readiness";
 import { runExportsPurge } from "../../scripts/reporting-exports-purge";
 import { legalHoldGuardPortAdapter } from "../../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
@@ -496,6 +502,233 @@ suite("reporting export retention (integration, Issue #1969)", () => {
       `) as { del: boolean; ins: boolean; sel: boolean; upd: boolean }[];
 
       expect(rows[0]).toEqual({ del: true, ins: true, sel: true, upd: false });
+    });
+  });
+
+  describe("awcms_app cannot move the retention clock backward (Issue #2091, sql/192)", () => {
+    const asApp = (): Bun.SQL => getRuntimeSql();
+
+    async function expiresAt(id: string): Promise<Date | null> {
+      const rows = (await getAdminSql()`
+        SELECT expires_at FROM awcms_reporting_export_runs WHERE id = ${id}
+      `) as { expires_at: Date | null }[];
+
+      return rows[0]!.expires_at;
+    }
+
+    /** The statement as the real `awcms_app` login, inside its tenant. */
+    function asAppUpdate(
+      run: (tx: Bun.SQL) => Promise<unknown>
+    ): Promise<unknown> {
+      return withTenantOrThrow(asApp(), TENANT_A, (tx) => run(tx));
+    }
+
+    async function expectRefused(promise: Promise<unknown>): Promise<void> {
+      let error: Error & { errno?: unknown };
+
+      try {
+        error = (await assertRejected(
+          promise,
+          "the app role moving an export run clock backward"
+        )) as typeof error;
+      } finally {
+        resetDatabaseCircuitBreakerForTests();
+      }
+
+      expect(String(error.errno), error.message).toBe("23514");
+    }
+
+    test("the app role still holds UPDATE on the table (the erasure path needs it)", async () => {
+      const rows = (await getAdminSql()`
+        SELECT has_table_privilege('awcms_app', 'awcms_reporting_export_runs', 'UPDATE') AS upd
+      `) as { upd: boolean }[];
+
+      expect(rows[0]!.upd).toBe(true);
+    });
+
+    test("backward: a live run cannot be made due, by a day, by a second, or to the past", async () => {
+      const live = await seedRun({ expiredHoursAgo: -days(30) });
+      const before = await expiresAt(live.id);
+
+      for (const hours of [days(60), 1, 0]) {
+        await expectRefused(
+          asAppUpdate(
+            (tx) => tx`
+              UPDATE awcms_reporting_export_runs
+              SET expires_at = expires_at - make_interval(hours => ${hours}::int)
+                               - interval '1 second'
+              WHERE id = ${live.id}
+            `
+          )
+        );
+      }
+      await expectRefused(
+        asAppUpdate(
+          (tx) => tx`
+            UPDATE awcms_reporting_export_runs
+            SET expires_at = now() - interval '30 days' WHERE id = ${live.id}
+          `
+        )
+      );
+
+      expect(await expiresAt(live.id)).toEqual(before);
+    });
+
+    test("backward: the whole statement is refused when ONE row of several would move back", async () => {
+      const first = await seedRun({ expiredHoursAgo: -days(30) });
+      const second = await seedRun({ expiredHoursAgo: -days(30) });
+      const before = [await expiresAt(first.id), await expiresAt(second.id)];
+
+      await expectRefused(
+        asAppUpdate(
+          (tx) => tx`
+            UPDATE awcms_reporting_export_runs
+            SET expires_at = expires_at
+                             - CASE WHEN id = ${second.id}::uuid
+                                    THEN interval '60 days' ELSE interval '0' END
+            WHERE id IN (${first.id}, ${second.id})
+          `
+        )
+      );
+      expect([await expiresAt(first.id), await expiresAt(second.id)]).toEqual(
+        before
+      );
+    });
+
+    test("NULL: a stamped clock cannot be cleared (it would escape the floor)", async () => {
+      const live = await seedRun({ expiredHoursAgo: -days(30) });
+      const before = await expiresAt(live.id);
+
+      await expectRefused(
+        asAppUpdate(
+          (tx) => tx`
+            UPDATE awcms_reporting_export_runs
+            SET expires_at = NULL WHERE id = ${live.id}
+          `
+        )
+      );
+      expect(await expiresAt(live.id)).toEqual(before);
+    });
+
+    test("NULL: a failed run (no clock) cannot be stamped in the past, and may be stamped ahead", async () => {
+      const failed = await seedRun({ expiredHoursAgo: null, status: "failed" });
+
+      await expectRefused(
+        asAppUpdate(
+          (tx) => tx`
+            UPDATE awcms_reporting_export_runs
+            SET expires_at = now() - interval '30 days' WHERE id = ${failed.id}
+          `
+        )
+      );
+      expect(await expiresAt(failed.id)).toBeNull();
+
+      await asAppUpdate(
+        (tx) => tx`
+          UPDATE awcms_reporting_export_runs
+          SET expires_at = now() + interval '7 days' WHERE id = ${failed.id}
+        `
+      );
+      expect(await expiresAt(failed.id)).not.toBeNull();
+    });
+
+    test("forward and unchanged: the clock may move later or stay, and other columns still update", async () => {
+      const live = await seedRun({ expiredHoursAgo: -days(30) });
+      const before = (await expiresAt(live.id))!;
+
+      await asAppUpdate(
+        (tx) => tx`
+          UPDATE awcms_reporting_export_runs
+          SET expires_at = expires_at + interval '10 days' WHERE id = ${live.id}
+        `
+      );
+      const extended = (await expiresAt(live.id))!;
+
+      expect(extended.getTime() - before.getTime()).toBe(10 * 86_400_000);
+
+      await asAppUpdate(
+        (tx) => tx`
+          UPDATE awcms_reporting_export_runs
+          SET expires_at = expires_at WHERE id = ${live.id}
+        `
+      );
+      expect(await expiresAt(live.id)).toEqual(extended);
+
+      // The data-subject erasure path severs `requested_by`; it does not name
+      // `expires_at`, so the guard does not fire and the clock is untouched.
+      await getAdminSql()`
+        UPDATE awcms_reporting_export_runs SET requested_by = ${ACTOR}
+        WHERE id = ${live.id}
+      `;
+      await asAppUpdate(
+        (tx) => tx`
+          UPDATE awcms_reporting_export_runs
+          SET requested_by = NULL, error_message = 'severed' WHERE id = ${live.id}
+        `
+      );
+
+      const rows = (await getAdminSql()`
+        SELECT requested_by, error_message, expires_at
+        FROM awcms_reporting_export_runs WHERE id = ${live.id}
+      `) as {
+        requested_by: string | null;
+        error_message: string | null;
+        expires_at: Date;
+      }[];
+
+      expect(rows[0]).toEqual({
+        requested_by: null,
+        error_message: "severed",
+        expires_at: extended
+      });
+    });
+
+    test("the table owner is outside the guard (like sql/998) and can still move the clock", async () => {
+      const live = await seedRun({ expiredHoursAgo: -days(30) });
+
+      await getAdminSql()`
+        UPDATE awcms_reporting_export_runs
+        SET expires_at = now() - interval '30 days' WHERE id = ${live.id}
+      `;
+      expect((await expiresAt(live.id))!.getTime()).toBeLessThan(Date.now());
+    });
+
+    workerTest(
+      "the worker DELETE path is unaffected: a run the app extended is kept, a due one is deleted",
+      async () => {
+        const extended = await seedRun({ expiredHoursAgo: days(2) });
+        const due = await seedRun({ expiredHoursAgo: days(2) });
+
+        // `due` is already past the window as seeded; pull `extended` out of it
+        // the only way the runtime role may: forward.
+        await asAppUpdate(
+          (tx) => tx`
+            UPDATE awcms_reporting_export_runs
+            SET expires_at = now() + interval '5 days' WHERE id = ${extended.id}
+          `
+        );
+
+        const result = await purgeExpiredExportRuns(
+          asWorker(),
+          TENANT_A,
+          noHold,
+          { rootPath: root }
+        );
+
+        expect(result.purgedRows).toBe(1);
+        expect(await runIds()).toEqual(new Set([extended.id]));
+        expect(existsSync(extended.path!)).toBe(true);
+        expect(existsSync(due.path!)).toBe(false);
+      }
+    );
+
+    test("the migrated trigger satisfies its readiness pin", async () => {
+      for (const pin of REPORTING_EXPORT_RUNS_EXPIRY_TRIGGERS) {
+        expect(
+          await pinTriggerFunction(getAdminSql(), pin),
+          pin.trigger
+        ).toBeNull();
+      }
     });
   });
 
