@@ -22,6 +22,7 @@
  * nobody has counted.
  */
 import { getWorkerDatabaseClient } from "../src/lib/database/client";
+import { fetchRetentionTenants } from "../src/lib/jobs/batching";
 import { logScriptFailure } from "../src/lib/logging/error-log";
 import { legalHoldGuardPortAdapter } from "../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
 import {
@@ -32,7 +33,6 @@ import {
 
 const MAX_PASSES_PER_TENANT = 50;
 
-type TenantRow = { id: string };
 type CountRow = { total: number };
 
 /**
@@ -71,9 +71,7 @@ async function main() {
   const now = new Date();
 
   try {
-    const tenants = (await sql`
-      SELECT id FROM awcms_tenants WHERE status = 'active'
-    `) as TenantRow[];
+    const tenants = await fetchRetentionTenants(sql);
 
     let total = 0;
 

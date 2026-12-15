@@ -11,7 +11,7 @@
  * - A new job would duplicate the worker runner, the crontab entry, the
  *   work-class and environment-allowlist rows and the telemetry, for a pure
  *   database step. `news-media:reconcile` already runs as `awcms_worker`, already
- *   iterates the active tenants, and is the writer that removes the BYTES: the
+ *   iterates every tenant (active, suspended or inactive), and is the writer that removes the BYTES: the
  *   two halves of one lifecycle belong to one command.
  *
  * ## What it deletes, and what it never does
@@ -59,6 +59,7 @@
  */
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import {
+  fetchRetentionTenants,
   iterateTenantsInBatches,
   type TenantBatchFailure
 } from "../../../lib/jobs/batching";
@@ -350,6 +351,9 @@ export async function purgeMediaRegistryForAllTenants(
   const signal = options.signal
     ? AbortSignal.any([options.signal, budget])
     : budget;
+  // Every tenant, whatever its status (Issue #1939): a soft-deleted object of a
+  // suspended tenant ages past its window like any other.
+  const tenants = await fetchRetentionTenants(sql);
   const plans = new Map<string, TenantPlan>();
   let tenantsHeld = 0;
 
@@ -398,7 +402,7 @@ export async function purgeMediaRegistryForAllTenants(
           count: await countPurgeable(sql, tenantId, await planFor(tenantId))
         };
       },
-      { maxPasses: 1, signal }
+      { maxPasses: 1, signal, tenants }
     );
 
     return {
@@ -429,7 +433,7 @@ export async function purgeMediaRegistryForAllTenants(
         options
       );
     },
-    { maxPasses: options.maxPasses, signal }
+    { maxPasses: options.maxPasses, signal, tenants }
   );
 
   // The tombstones whose 30 days have passed. After the rows, so a tombstone the
@@ -438,7 +442,7 @@ export async function purgeMediaRegistryForAllTenants(
     sql,
     (tenantId) =>
       sweepMediaPurgeTombstonesPass(sql, tenantId, legalHoldGuard, options),
-    { maxPasses: options.maxPasses, signal }
+    { maxPasses: options.maxPasses, signal, tenants }
   );
 
   return {

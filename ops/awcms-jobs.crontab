@@ -40,7 +40,8 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 
 # visitor_analytics — Delete/clear/anonymise visitor analytics data past its
 # retention windows (events, session raw detail, session anonymisation at 90
-# days, session deletion at 13 months, rollups), per active tenant.
+# days, session deletion at 13 months, rollups), for every tenant (active,
+# suspended or inactive).
 45 3 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/analytics-purge.lock $AWCMS_RUN_JOB analytics:purge >> $AWCMS_JOB_LOG/analytics-purge.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED analytics:purge: the previous run still holds the lock" >> $AWCMS_JOB_LOG/analytics-purge.log; else exit $s; fi; }
 
 # visitor_analytics — Recompute the previous day's awcms_visitor_daily_rollups
@@ -172,7 +173,8 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 0 * * * * AWCMS_JOB_INTERVAL_SECONDS=3600 /usr/bin/flock -n -E 111 $AWCMS_LOCK/email-senders-verify.lock $AWCMS_RUN_JOB email:senders:verify >> $AWCMS_JOB_LOG/email-senders-verify.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED email:senders:verify: the previous run still holds the lock" >> $AWCMS_JOB_LOG/email-senders-verify.log; else exit $s; fi; }
 
 # form_drafts — Expire overdue draft rows, then physically delete
-# expired/abandoned drafts past the retention cutoff, for every active tenant.
+# expired/abandoned drafts past the retention cutoff, for every tenant
+# (active, suspended or inactive).
 15 3 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/form-drafts-purge.lock $AWCMS_RUN_JOB form-drafts:purge >> $AWCMS_JOB_LOG/form-drafts-purge.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED form-drafts:purge: the previous run still holds the lock" >> $AWCMS_JOB_LOG/form-drafts-purge.log; else exit $s; fi; }
 
 # hr_commission — Drains the commission intake queue (Issue #1189, ADR-0147)
@@ -210,8 +212,9 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 30 2 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/identity-access-subscription-lifecycle.lock $AWCMS_RUN_JOB identity-access:subscription-lifecycle >> $AWCMS_JOB_LOG/identity-access-subscription-lifecycle.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED identity-access:subscription-lifecycle: the previous run still holds the lock" >> $AWCMS_JOB_LOG/identity-access-subscription-lifecycle.log; else exit $s; fi; }
 
 # logging — Delete awcms_audit_events rows past retention
-# (AUDIT_LOG_RETENTION_DAYS, default 730 days) for every active tenant, in
-# bounded batches, recording each purge as its own audit event.
+# (AUDIT_LOG_RETENTION_DAYS, default 730 days) for every tenant (active,
+# suspended or inactive), in bounded batches, recording each purge as its own
+# audit event.
 0 3 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/logs-audit-purge.lock $AWCMS_RUN_JOB logs:audit:purge >> $AWCMS_JOB_LOG/logs-audit-purge.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED logs:audit:purge: the previous run still holds the lock" >> $AWCMS_JOB_LOG/logs-audit-purge.log; else exit $s; fi; }
 
 # media_library — Purge soft-deleted, unreferenced registry rows past 180 days
@@ -262,6 +265,13 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 # reporting — Generate a fresh export artifact for every enabled scheduled
 # export config whose interval has elapsed, for every active tenant.
 3-59/15 * * * * AWCMS_JOB_INTERVAL_SECONDS=900 /usr/bin/flock -n -E 111 $AWCMS_LOCK/reporting-exports-dispatch.lock $AWCMS_RUN_JOB reporting:exports:dispatch >> $AWCMS_JOB_LOG/reporting-exports-dispatch.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED reporting:exports:dispatch: the previous run still holds the lock" >> $AWCMS_JOB_LOG/reporting-exports-dispatch.log; else exit $s; fi; }
+
+# reporting — Deletes export artifact files and their
+# awcms_reporting_export_runs rows once expires_at is more than one day past
+# (file first, then row; Issue #1969). Visits EVERY tenant, whatever its
+# status. A legal hold on the tenant or on reporting.export_runs skips the
+# tenant. Failed runs (NULL expires_at) are not touched.
+16 3 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/reporting-exports-purge.lock $AWCMS_RUN_JOB reporting:exports:purge >> $AWCMS_JOB_LOG/reporting-exports-purge.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED reporting:exports:purge: the previous run still holds the lock" >> $AWCMS_JOB_LOG/reporting-exports-purge.log; else exit $s; fi; }
 
 # reporting — Incrementally update every `cursor_table`-strategy projection
 # for every active tenant (bounded cursor re-scan of each projection's
