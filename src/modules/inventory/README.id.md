@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:bd6b3450465d417051fdd7b56acfdffa2f40eaa55477d1cae2cdd5599b69244f -->
+<!-- i18n-source-hash: sha256:e400f02512cda36608df1e681aa745179e99895bcd1473493bafc2333d20eaf9 -->
 
 # `inventory`
 
@@ -121,10 +121,16 @@ pemilik 16 Desember 2026 terdiri dari dua bagian, keduanya ada di sini, dan
 Worker **tak memegang privilege apa pun pada buku besar maupun tabel verdik**
 (batas payroll #978/#1014 tetap berlaku). Kedua langkah lewat dua fungsi
 `SECURITY DEFINER` sempit milik role tanpa anggota `awcms_inventory_reconciler`
-(`SELECT` per kolom, argumen tenant harus sama dengan konteks sesi, `EXECUTE`
-hanya untuk `awcms_worker`), yang menghitung sendiri setiap angka tersimpan dari
-buku besar: pemanggil tak bisa memalsukan verdik. `awcms_app` hanya dapat
-`SELECT` tabelnya.
+(`SELECT` per kolom, `EXECUTE` hanya untuk `awcms_worker`), yang menghitung
+sendiri setiap angka tersimpan dari buku besar: pemanggil tak bisa memalsukan
+verdik. Fungsi pembuktian HANYA mengembalikan hitungan, sebuah bendera, dan
+jam, tak pernah referensi item atau kuantitas, sehingga bahkan dry run tak
+memberi worker apa pun dari buku besar selain hitungan; contoh drift ada di
+baris tersimpan. Argumen tenant harus sama dengan konteks sesi, tetapi itu
+hanya menjaga dari bug pemanggil, **bukan batas tenant**: worker mengatur
+konteksnya sendiri (seperti di `sql/200`); yang membatasi worker yang
+dibobol adalah apa yang dapat dilakukan fungsinya. Verdik yang lebih baru tak
+pernah ditimpa yang lebih lama. `awcms_app` hanya dapat `SELECT` tabelnya.
 
 `GET /api/v1/inventory/balances/reconciliation/verdicts` (izin yang sama dengan
 rekonsiliasi langsung) mengembalikan setiap lokasi beserta verdik tersimpannya,

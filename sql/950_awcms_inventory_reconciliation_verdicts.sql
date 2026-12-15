@@ -48,12 +48,21 @@
 --      statements below read, and INSERT/UPDATE on the verdict table;
 --   2. NO policy is added: the owner is NOBYPASSRLS and subject to each table's
 --      tenant-isolation policy, and every function ALSO refuses a tenant
---      argument that differs from the session's `app.current_tenant_id`;
+--      argument that differs from the session's `app.current_tenant_id`. That
+--      check guards against a CALLER BUG (a job passing the wrong tenant). It is
+--      NOT a tenant boundary: the worker sets `app.current_tenant_id` itself, so
+--      a compromised worker can name any tenant. What bounds it is what the
+--      functions can do (point 3), exactly as in sql/200;
 --   3. a TIGHT boundary: the functions take a tenant id, a location id, a
 --      boolean and (for the picker) a bounded skip list, never a value that is
 --      written. Every figure the verdict row holds is COMPUTED from the ledger
 --      inside the function, so a compromised worker cannot forge a verdict, it
---      can only cause a real one to be (re)computed;
+--      can only cause a real one to be (re)computed. And the proof function
+--      RETURNS only scalar counts, a flag and clocks: no item reference, no
+--      quantity, no drift example. The examples live in the verdict row, which
+--      the worker cannot read and the API shows only under `balances.reconcile`.
+--      So even `p_record = false` (the dry run) gives the worker nothing of the
+--      ledger beyond counts;
 --   4. EXECUTE revoked from PUBLIC and granted to `awcms_worker` alone.
 --
 -- ## What the two functions are
@@ -72,8 +81,11 @@
 --   negative-under-forbid count. The drift comparison reads balances and
 --   movements in ONE statement, so it sees one snapshot and a poster that
 --   commits its balance update and its movement atomically can never show up as
---   false drift. `record = false` computes and returns without storing
---   (`--dry-run`).
+--   false drift. `record = false` computes and returns counts without storing
+--   (`--dry-run`). A newer stored verdict is never overwritten by an older one:
+--   the verdict is stamped with the function's START time and the upsert is
+--   guarded by `checked_at <=`, so two overlapping runs cannot leave the older
+--   result in place; `r_recorded` says whether this call's result was stored.
 --
 -- Idempotent: the role is created only if absent, the table is `IF NOT EXISTS`,
 -- the functions are `CREATE OR REPLACE`, and every GRANT is repeatable.
@@ -163,7 +175,19 @@ GRANT SELECT (tenant_id, id, negative_stock_policy)
   ON awcms_inventory_locations TO awcms_inventory_reconciler;
 GRANT SELECT (tenant_id, default_negative_stock_policy)
   ON awcms_inventory_settings TO awcms_inventory_reconciler;
-GRANT SELECT, INSERT, UPDATE
+-- The verdict table too is column-scoped: INSERT/UPDATE the computed figures,
+-- never the key of an existing row (and never the generated `consistent`).
+-- SELECT covers every written column because `ON CONFLICT DO UPDATE ... SET x =
+-- EXCLUDED.x` requires SELECT on each column whose excluded value is read; it is
+-- the role's OWN table and the role is reachable only through the two functions.
+GRANT SELECT (tenant_id, location_id, checked_keys, drift_count, drift_truncated,
+              drift_keys, negative_under_forbid, duration_ms, checked_at)
+  ON awcms_inventory_reconciliation_verdicts TO awcms_inventory_reconciler;
+GRANT INSERT (tenant_id, location_id, checked_keys, drift_count, drift_truncated,
+              drift_keys, negative_under_forbid, duration_ms, checked_at)
+  ON awcms_inventory_reconciliation_verdicts TO awcms_inventory_reconciler;
+GRANT UPDATE (checked_keys, drift_count, drift_truncated, drift_keys,
+              negative_under_forbid, duration_ms, checked_at)
   ON awcms_inventory_reconciliation_verdicts TO awcms_inventory_reconciler;
 
 -- 3. Pick the next location to verify ------------------------------------------
@@ -230,10 +254,10 @@ RETURNS TABLE (
   r_checked_keys integer,
   r_drift_count integer,
   r_drift_truncated boolean,
-  r_drift_keys jsonb,
   r_negative_under_forbid integer,
   r_duration_ms integer,
-  r_checked_at timestamptz
+  r_checked_at timestamptz,
+  r_recorded boolean
 )
 LANGUAGE plpgsql
 SECURITY DEFINER
@@ -248,6 +272,7 @@ DECLARE
   v_negative integer;
   v_duration integer;
   v_checked timestamptz;
+  v_recorded boolean := false;
 BEGIN
   IF p_tenant_id IS NULL
      OR v_context IS NULL
@@ -356,7 +381,7 @@ BEGIN
        drift_keys, negative_under_forbid, duration_ms, checked_at)
     VALUES
       (p_tenant_id, p_location_id, v_keys, least(v_drift, 500), v_drift > 500,
-       v_drift_keys, v_negative, v_duration, clock_timestamp())
+       v_drift_keys, v_negative, v_duration, v_started)
     ON CONFLICT (tenant_id, location_id) DO UPDATE
     SET checked_keys = EXCLUDED.checked_keys,
         drift_count = EXCLUDED.drift_count,
@@ -365,25 +390,37 @@ BEGIN
         negative_under_forbid = EXCLUDED.negative_under_forbid,
         duration_ms = EXCLUDED.duration_ms,
         checked_at = EXCLUDED.checked_at
+    -- Never replace a newer verdict with an older one (two overlapping runs, a
+    -- retried call): the proof that STARTED later wins. A skipped update
+    -- returns no row.
+    WHERE v.checked_at <= EXCLUDED.checked_at
     RETURNING v.checked_at INTO v_checked;
+
+    v_recorded := FOUND;
+
+    IF NOT v_recorded THEN
+      SELECT v.checked_at INTO v_checked
+      FROM awcms_inventory_reconciliation_verdicts v
+      WHERE v.tenant_id = p_tenant_id AND v.location_id = p_location_id;
+    END IF;
   ELSE
-    v_checked := clock_timestamp();
+    v_checked := v_started;
   END IF;
 
   r_location_id := p_location_id;
   r_checked_keys := v_keys;
   r_drift_count := least(v_drift, 500);
   r_drift_truncated := v_drift > 500;
-  r_drift_keys := v_drift_keys;
   r_negative_under_forbid := v_negative;
   r_duration_ms := v_duration;
   r_checked_at := v_checked;
+  r_recorded := v_recorded;
   RETURN NEXT;
 END;
 $function$;
 
 COMMENT ON FUNCTION awcms_inventory_reconcile_location(uuid, uuid, boolean) IS
-  'Issue #2098 / ADR-0126. Proves ONE stock location of the session tenant: every key whose stored balance or movement_count disagrees with SUM(quantity_delta)/count(*) of its movements (including a key with movements and no balance row), the distinct key count and the balances negative although the policy forbids it; with p_record it overwrites the location''s row in awcms_inventory_reconciliation_verdicts. Every stored figure is computed here from the ledger, nothing the caller supplies is written. Narrow SECURITY DEFINER, owner awcms_inventory_reconciler (column-scoped SELECT only on the ledger); the tenant argument must equal the session context; EXECUTE restricted to awcms_worker.';
+  'Issue #2098 / ADR-0126. Proves ONE stock location of the session tenant: every key whose stored balance or movement_count disagrees with SUM(quantity_delta)/count(*) of its movements (including a key with movements and no balance row), the distinct key count and the balances negative although the policy forbids it; with p_record it overwrites the location''s row in awcms_inventory_reconciliation_verdicts. Every stored figure is computed here from the ledger, nothing the caller supplies is written, and it RETURNS only scalar counts, a flag and clocks (never an item reference or a quantity: the examples stay in the stored row). A verdict never replaces a newer one (stamped with the call''s start time, upsert guarded by checked_at <=; r_recorded says whether it was stored). Narrow SECURITY DEFINER, owner awcms_inventory_reconciler (column-scoped SELECT only on the ledger); the tenant argument must equal the session context; EXECUTE restricted to awcms_worker.';
 
 REVOKE ALL ON FUNCTION awcms_inventory_reconcile_location(uuid, uuid, boolean) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION awcms_inventory_reconcile_location(uuid, uuid, boolean)

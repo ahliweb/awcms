@@ -120,6 +120,41 @@ describe("sql/950 — the verdict table and its two definer functions", () => {
   });
 });
 
+describe("sql/950 — what the proof function may hand back, and what it may overwrite", () => {
+  const proof = MIGRATION_CODE.slice(
+    MIGRATION_CODE.indexOf(
+      "CREATE OR REPLACE FUNCTION awcms_inventory_reconcile_location("
+    )
+  );
+
+  test("it RETURNS scalar counts, a flag and clocks only: no key, no reference, no amount", () => {
+    const returns = proof.slice(
+      proof.indexOf("RETURNS TABLE ("),
+      proof.indexOf("LANGUAGE plpgsql")
+    );
+
+    expect(returns).not.toMatch(/jsonb|text|numeric/i);
+    expect(returns).not.toContain("drift_keys");
+    expect(returns.match(/\br_[a-z_]+/g)).toHaveLength(8);
+  });
+
+  test("the upsert never replaces a newer verdict and is stamped with the call's start time", () => {
+    expect(proof).toContain("WHERE v.checked_at <= EXCLUDED.checked_at");
+    expect(proof).toMatch(/v_started\)\s+ON CONFLICT/);
+    expect(proof).toContain("v_started timestamptz := clock_timestamp()");
+  });
+
+  test("the header says the tenant argument is not a tenant boundary", () => {
+    expect(MIGRATION).toMatch(/NOT a tenant boundary/);
+  });
+
+  test("the owner role's grants on the verdict table are column-scoped", () => {
+    expect(MIGRATION_CODE).not.toMatch(
+      /GRANT [^;(]*\bON awcms_inventory_reconciliation_verdicts TO awcms_inventory_reconciler/
+    );
+  });
+});
+
 describe("the job is wired where an operator and the gates look", () => {
   test("it is a declared, scheduled, ACTIVE module job", () => {
     const job = inventoryModule.jobs?.find(

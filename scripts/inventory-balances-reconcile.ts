@@ -81,6 +81,7 @@ async function main() {
               locationsChecked: run.locationsChecked,
               locationsConsistent: run.locationsConsistent,
               locationsWithDrift: run.locationsWithDrift,
+              locationsSuperseded: run.locationsSuperseded,
               driftKeys: run.driftKeys,
               negativeUnderForbid: run.negativeUnderForbid,
               failedSlices: run.failedSlices.length,

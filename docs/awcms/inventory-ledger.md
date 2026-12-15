@@ -426,10 +426,16 @@ for one of five locations (an index-only `GroupAggregate`). The owner decision o
   verdict table. `awcms_inventory_reconcile_pick_location` (read) and
   `awcms_inventory_reconcile_location` (proves one location; writes the verdict)
   are `SECURITY DEFINER`, owned by the memberless `awcms_inventory_reconciler`
-  (column-scoped `SELECT`), refuse a tenant that is not the session's, and are
-  executable by `awcms_worker` alone. Every stored figure is computed in the
-  function from the ledger, so a verdict cannot be forged. `awcms_app` may only
-  read the table.
+  (column-scoped `SELECT`) and are executable by `awcms_worker` alone. Every
+  stored figure is computed in the function from the ledger, so a verdict cannot
+  be forged, and the proof function RETURNS only counts, a flag and clocks
+  (never an item reference or a quantity), so a dry run gives the worker nothing
+  of the ledger beyond counts; the drift examples live in the stored row. They
+  refuse a tenant argument that is not the session's, which guards against a
+  caller bug and is **not a tenant boundary** (the worker sets the context
+  itself, as in `sql/200`); what bounds a compromised worker is what the
+  functions can do. A newer verdict is never overwritten by an older one.
+  `awcms_app` may only read the table.
 - **Drift is a finding.** The job records and counts it but still succeeds; it
   never repairs. Repair stays the audited `POST …/balances/rebuild`.
 

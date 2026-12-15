@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](inventory-ledger.md)
 
-<!-- i18n-source-hash: sha256:8fd7da20476125ca0cf65d7697ffee68e4593eb8135aa9a8894c4d807e539281 -->
+<!-- i18n-source-hash: sha256:fa448296fa6ddb8db75dc5c9ae8e8b6a5a19ece737c6edb74dd3993c41710859 -->
 
 # Inventory — buku besar stok multi-lokasi (paket dokumen modul)
 
@@ -446,10 +446,17 @@ mengambil dua bagian yang tak memerlukan perubahan skema pada buku besar:
   maupun tabel verdik. `awcms_inventory_reconcile_pick_location` (baca) dan
   `awcms_inventory_reconcile_location` (membuktikan satu lokasi; menulis verdik)
   adalah `SECURITY DEFINER`, dimiliki role tanpa anggota
-  `awcms_inventory_reconciler` (`SELECT` per kolom), menolak tenant yang bukan
-  milik sesi, dan hanya dapat dieksekusi `awcms_worker`. Setiap angka tersimpan
-  dihitung dalam fungsi dari buku besar, sehingga verdik tak bisa dipalsukan.
-  `awcms_app` hanya boleh membaca tabelnya.
+  `awcms_inventory_reconciler` (`SELECT` per kolom) dan hanya dapat dieksekusi
+  `awcms_worker`. Setiap angka tersimpan dihitung dalam fungsi dari buku besar,
+  sehingga verdik tak bisa dipalsukan, dan fungsi pembuktian HANYA mengembalikan
+  hitungan, sebuah bendera, dan jam (tak pernah referensi item atau kuantitas),
+  sehingga dry run tak memberi worker apa pun dari buku besar selain hitungan;
+  contoh drift ada di baris tersimpan. Fungsi menolak argumen tenant yang bukan
+  milik sesi, yang hanya menjaga dari bug pemanggil dan **bukan batas tenant**
+  (worker mengatur konteksnya sendiri, seperti di `sql/200`); yang membatasi
+  worker yang dibobol adalah apa yang dapat dilakukan fungsinya. Verdik yang
+  lebih baru tak pernah ditimpa yang lebih lama. `awcms_app` hanya boleh membaca
+  tabelnya.
 - **Drift adalah temuan.** Job mencatat dan menghitungnya tetapi tetap sukses; ia
   tak pernah memperbaiki. Perbaikan tetap `POST …/balances/rebuild` yang diaudit.
 

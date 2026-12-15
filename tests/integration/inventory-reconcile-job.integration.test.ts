@@ -609,6 +609,89 @@ suite("inventory sliced reconciliation (Issue #2098, ADR-0126)", () => {
       }
     });
 
+    test("a dry run as the worker returns counts only: no key, reference or amount comes back", async () => {
+      // A drifted location with a distinctive item reference and amount, so a
+      // leak of either would be visible in whatever the function returns.
+      await getAdminSql()`
+        UPDATE awcms_inventory_balances SET on_hand = 987654
+        WHERE tenant_id = ${TENANT_A} AND location_id = ${locA1}
+      `;
+
+      const rows = await withTenantOrThrow(
+        getWorkerRoleSql(),
+        TENANT_A,
+        (tx) =>
+          tx`SELECT * FROM awcms_inventory_reconcile_location(
+             ${TENANT_A}::uuid, ${locA1}::uuid, false)`
+      );
+      const row = (rows as Record<string, unknown>[])[0]!;
+
+      // Exactly the scalar columns, nothing structured.
+      expect(Object.keys(row).sort()).toEqual([
+        "r_checked_at",
+        "r_checked_keys",
+        "r_drift_count",
+        "r_drift_truncated",
+        "r_duration_ms",
+        "r_location_id",
+        "r_negative_under_forbid",
+        "r_recorded"
+      ]);
+      expect(row.r_drift_count).toBe(1);
+      expect(row.r_recorded).toBe(false);
+
+      const serialized = JSON.stringify(row);
+
+      expect(serialized).not.toContain("sku-1");
+      expect(serialized).not.toContain("987654");
+      expect(serialized).not.toContain("drift_keys");
+      // A dry run stores nothing.
+      expect(await storedRows(TENANT_A)).toHaveLength(0);
+    });
+
+    test("a verdict never replaces a newer one: a stale proof is computed but not stored", async () => {
+      const worker = getWorkerRoleSql();
+      const call = (record: boolean) =>
+        withTenantOrThrow(
+          worker,
+          TENANT_A,
+          (tx) =>
+            tx`SELECT r_recorded, r_checked_at FROM awcms_inventory_reconcile_location(
+               ${TENANT_A}::uuid, ${locA1}::uuid, ${record}::boolean)`
+        ) as Promise<{ r_recorded: boolean; r_checked_at: Date }[]>;
+
+      // A first proof is stored.
+      expect((await call(true))[0]!.r_recorded).toBe(true);
+
+      // Pretend a run that STARTED later already stored a drifted verdict.
+      await getAdminSql()`
+        UPDATE awcms_inventory_reconciliation_verdicts
+        SET checked_at = now() + interval '1 hour', drift_count = 7,
+            drift_truncated = false, checked_keys = 77
+        WHERE tenant_id = ${TENANT_A} AND location_id = ${locA1}
+      `;
+      const future = (await storedRows(TENANT_A))[0]!;
+      const stale = (await call(true))[0]!;
+
+      expect(stale.r_recorded).toBe(false);
+      // It reports the verdict that was kept, and the stored row is untouched.
+      expect(stale.r_checked_at.getTime()).toBe(future.checked_at.getTime());
+      const kept = (await storedRows(TENANT_A))[0]!;
+
+      expect(kept.drift_count).toBe(7);
+      expect(kept.checked_keys).toBe(77);
+      expect(kept.checked_at.getTime()).toBe(future.checked_at.getTime());
+
+      // An OLDER stored verdict is replaced.
+      await getAdminSql()`
+        UPDATE awcms_inventory_reconciliation_verdicts
+        SET checked_at = now() - interval '1 hour'
+        WHERE tenant_id = ${TENANT_A} AND location_id = ${locA1}
+      `;
+      expect((await call(true))[0]!.r_recorded).toBe(true);
+      expect((await storedRows(TENANT_A))[0]!.drift_count).toBe(0);
+    });
+
     test("the functions refuse another tenant's id and an unknown location", async () => {
       const worker = getWorkerRoleSql();
 

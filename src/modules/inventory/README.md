@@ -115,9 +115,15 @@ location)` of `awcms_inventory_reconciliation_verdicts`. The **cursor is the
 The worker holds **no privilege on the ledger or on the verdict table** (the
 payroll boundary of #978/#1014 stands). Both steps go through two narrow
 `SECURITY DEFINER` functions owned by the memberless role
-`awcms_inventory_reconciler` (column-scoped `SELECT`, tenant argument must equal
-the session context, `EXECUTE` for `awcms_worker` alone), which compute every
-stored figure from the ledger themselves: a caller cannot forge a verdict.
+`awcms_inventory_reconciler` (column-scoped `SELECT`, `EXECUTE` for `awcms_worker`
+alone), which compute every stored figure from the ledger themselves: a caller
+cannot forge a verdict. The proof function RETURNS only counts, a flag and
+clocks, never an item reference or a quantity, so even a dry run gives the
+worker nothing of the ledger beyond counts; the drift examples live in the
+stored row. The tenant argument must equal the session context, but that
+guards against a caller bug, **not a tenant boundary**: the worker sets the
+context itself (as in `sql/200`); what bounds a compromised worker is what the
+functions can do. A newer verdict is never overwritten by an older one.
 `awcms_app` can only `SELECT` the table.
 
 `GET /api/v1/inventory/balances/reconciliation/verdicts` (same permission as the

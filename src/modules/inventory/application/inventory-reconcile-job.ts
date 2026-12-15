@@ -76,6 +76,8 @@ export type LocationVerdict = {
   negativeUnderForbid: number;
   durationMs: number;
   checkedAt: Date | string;
+  /** `false` for a dry run, or when a NEWER stored verdict was kept (the proof that started later wins). */
+  recorded: boolean;
 };
 
 type VerdictRow = {
@@ -86,6 +88,7 @@ type VerdictRow = {
   r_negative_under_forbid: number;
   r_duration_ms: number;
   r_checked_at: Date | string;
+  r_recorded: boolean;
 };
 
 /**
@@ -139,7 +142,8 @@ export async function reconcileLocationSlice(
     driftTruncated: row.r_drift_truncated,
     negativeUnderForbid: Number(row.r_negative_under_forbid),
     durationMs: Number(row.r_duration_ms),
-    checkedAt: row.r_checked_at
+    checkedAt: row.r_checked_at,
+    recorded: row.r_recorded
   };
 }
 
@@ -154,6 +158,8 @@ export type InventoryReconcileResult = {
   locationsChecked: number;
   locationsConsistent: number;
   locationsWithDrift: number;
+  /** Proofs whose result was NOT stored because a newer verdict was already there (two overlapping runs); not counted in `locationsChecked`. */
+  locationsSuperseded: number;
   /** Sum of the per-location drift counts (each capped at 500). */
   driftKeys: number;
   negativeUnderForbid: number;
@@ -181,6 +187,7 @@ export async function runInventoryReconciliation(
     locationsChecked: 0,
     locationsConsistent: 0,
     locationsWithDrift: 0,
+    locationsSuperseded: 0,
     driftKeys: 0,
     negativeUnderForbid: 0
   };
@@ -216,6 +223,12 @@ export async function runInventoryReconciliation(
           (tx) => reconcileLocationSlice(tx, tenantId, locationId, !ctx.dryRun),
           { workClass: "maintenance" }
         );
+
+        if (!ctx.dryRun && !verdict.recorded) {
+          tally.locationsSuperseded += 1;
+
+          return { count: 1 };
+        }
 
         tally.locationsChecked += 1;
         tally.negativeUnderForbid += verdict.negativeUnderForbid;
