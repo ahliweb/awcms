@@ -847,6 +847,12 @@ channels:
       header; the body is not kept upstream (ADR-0150 section 1). A replayed or
       duplicate update publishes nothing. The intended consumer is the
       cross-channel inbox (#1164) and the downstream CRM adapter (awcms-one #460).
+      Consumer (Issue #1674): `crm_leads.inbound_message_intake`, which turns the
+      FIRST `message` of a contact into a lead only under the tenant's enabled
+      `inbound_message` intake rule for the channel account, after a database
+      function confirms the receipt exists and the contact is still started; a
+      `command` (`/start`) or a `membership` update never creates a lead. It
+      reads ids and kinds only.
   awcms.telegram_engagement.consent.changed:
     address: awcms.telegram_engagement.consent.changed
     messages:
@@ -926,8 +932,15 @@ channels:
         $ref: "#/components/messages/DomainEvent"
     description: >-
       A lead was created through an intake path, in the transaction that
-      stored it (ADR-0153, Issue #1166). Producer:
-      `crm-leads/application/lead-directory.ts`'s `createLead`. The envelope
+      stored it (ADR-0153, Issue #1166). Producers:
+      `crm-leads/application/lead-directory.ts`'s `createLead` (manual, import,
+      api) and, for a lead the event dispatcher makes under a tenant intake rule
+      (Issue #1674), the consumers `crm-leads/application/website-form-intake-consumer.ts`
+      (source kind `website_form`) and
+      `crm-leads/application/inbound-message-intake-consumer.ts` (source kind
+      `inbound_message`: the channel-account reference is the Telegram bot, the
+      lead is made from the contact's first message and carries no contact
+      point). The envelope
       `payload` is `CrmLeadCreated`: opaque lead, pipeline, revision and
       first-touch ids, the initial stage key and closed category, the source
       kind with opaque channel-account and campaign references, the KINDS of

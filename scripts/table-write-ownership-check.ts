@@ -374,6 +374,10 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "awcms_crm_pipelines",
       "awcms_engagement_sources",
       "awcms_engagement_submissions",
+      // The inbound-message probe (`probeCrmLeadInboundIntake`, sql/945) seeds
+      // contacts and message receipts of a throwaway tenant; rolled back too.
+      "awcms_telegram_engagement_contacts",
+      "awcms_telegram_engagement_inbound",
       // The throwaway tenant and the identity rows the probe seeds so a lead
       // can name a profile / a tenant user; rolled back with the rest.
       "awcms_identities",
@@ -390,7 +394,10 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "sentinel), with the foreign keys and triggers suspended only while " +
       "seeding (`session_replication_role`, superuser-only and restored before " +
       "any role is assumed), and proves as `awcms_worker` and as the owner role " +
-      "that the intake function and its floors behave. Nothing it writes is " +
+      "that the intake function and its floors behave. " +
+      "`probeCrmLeadInboundIntake` (Issue #1674, sql/945) does the same for " +
+      "the inbound-message writer, seeding Telegram contacts and message " +
+      "receipts of a throwaway tenant. Nothing it writes is " +
       "ever committed, so it is a behavioural probe, not a second writer of " +
       "these tables."
   ),

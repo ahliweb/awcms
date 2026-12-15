@@ -90,6 +90,24 @@ export const CRM_LEAD_INTAKER_COLUMN_GRANTS: Readonly<
       "tenant_id"
     ]
   },
+  // sql/945: what the inbound-message writer reads of the receipt ledger and the
+  // contacts, nothing else (no hash, ciphertext, label or body).
+  awcms_telegram_engagement_inbound: {
+    SELECT: [
+      "account_id",
+      "contact_id",
+      "outcome",
+      "received_at",
+      "tenant_id",
+      "update_id",
+      "update_kind"
+    ],
+    INSERT: []
+  },
+  awcms_telegram_engagement_contacts: {
+    SELECT: ["account_id", "id", "state", "tenant_id"],
+    INSERT: []
+  },
   awcms_crm_lead_source_touches: {
     SELECT: [
       "campaign_ref",
@@ -154,6 +172,19 @@ export const CRM_LEAD_INTAKE_FUNCTION = {
   body: "DECLARE v_pipeline_id uuid; v_basis text; v_status text; v_revision_id uuid; v_stage_key text; v_stage_category text; v_lead_id uuid; v_touch_id uuid; v_received_at timestamptz; v_occurred_at timestamptz; v_enabled_at timestamptz; v_utm_source text; v_utm_medium text; v_utm_campaign text; v_landing_path text; v_referrer_host text; BEGIN IF p_tenant_id IS NULL OR p_source_id IS NULL OR p_submission_id IS NULL OR p_tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN RAISE EXCEPTION 'awcms_crm_lead_website_intake: the tenant is not the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_kind IS NULL OR p_kind NOT IN ('lead', 'contact') THEN RETURN QUERY SELECT 'kind_not_ruled'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz; RETURN; END IF; SELECT s.received_at, s.occurred_at, s.utm_source, s.utm_medium, s.utm_campaign, s.landing_path, s.referrer_host INTO v_received_at, v_occurred_at, v_utm_source, v_utm_medium, v_utm_campaign, v_landing_path, v_referrer_host FROM awcms_engagement_submissions s WHERE s.tenant_id = p_tenant_id AND s.id = p_submission_id AND s.source_id = p_source_id AND s.kind = p_kind AND s.status = 'received'; IF NOT FOUND THEN RETURN QUERY SELECT 'submission_not_found'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz; RETURN; END IF; IF NOT COALESCE((SELECT st.enabled FROM awcms_crm_leads_settings st WHERE st.tenant_id = p_tenant_id), false) THEN RETURN QUERY SELECT 'tenant_disabled'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz; RETURN; END IF; SELECT r.pipeline_id, r.legal_basis, r.enabled_at INTO v_pipeline_id, v_basis, v_enabled_at FROM awcms_crm_lead_intake_rules r WHERE r.tenant_id = p_tenant_id AND r.source_kind = 'website_form' AND r.source_ref = p_source_id AND r.enabled AND r.legal_basis <> 'not_stated' AND p_kind = ANY (r.kinds); IF NOT FOUND THEN RETURN QUERY SELECT 'no_rule'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz; RETURN; END IF; IF v_enabled_at IS NULL OR v_received_at < v_enabled_at THEN RETURN QUERY SELECT 'before_activation'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz; RETURN; END IF; PERFORM pg_advisory_xact_lock(hashtextextended( 'crm_leads:intake:' || p_tenant_id::text || ':website_form:' || p_source_id::text || ':' || p_submission_id::text, 0)); SELECT t.lead_id INTO v_lead_id FROM awcms_crm_lead_source_touches t WHERE t.tenant_id = p_tenant_id AND t.source_kind = 'website_form' AND t.channel_account_id = p_source_id AND t.external_event_id = p_submission_id::text; IF FOUND THEN RETURN QUERY SELECT 'duplicate'::text, v_lead_id, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz; RETURN; END IF; SELECT p.status INTO v_status FROM awcms_crm_pipelines p WHERE p.tenant_id = p_tenant_id AND p.id = v_pipeline_id; IF v_status IS DISTINCT FROM 'active' THEN RETURN QUERY SELECT 'pipeline_unavailable'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz; RETURN; END IF; SELECT rev.id, rev.initial_stage_key, stg.category INTO v_revision_id, v_stage_key, v_stage_category FROM awcms_crm_pipelines p JOIN awcms_crm_pipeline_revisions rev ON rev.tenant_id = p.tenant_id AND rev.pipeline_id = p.id AND rev.revision_number = p.current_revision_number JOIN awcms_crm_pipeline_stages stg ON stg.tenant_id = rev.tenant_id AND stg.revision_id = rev.id AND stg.stage_key = rev.initial_stage_key WHERE p.tenant_id = p_tenant_id AND p.id = v_pipeline_id; IF v_revision_id IS NULL THEN RETURN QUERY SELECT 'pipeline_unavailable'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz; RETURN; END IF; -- A lead may not be born in a converted stage (a converted lead has a live -- conversion, which this path never writes). IF v_stage_category = 'converted' THEN RETURN QUERY SELECT 'pipeline_unavailable'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz; RETURN; END IF; v_lead_id := gen_random_uuid(); INSERT INTO awcms_crm_leads (id, tenant_id, pipeline_id, revision_id, stage_key, stage_category) VALUES (v_lead_id, p_tenant_id, v_pipeline_id, v_revision_id, v_stage_key, v_stage_category); INSERT INTO awcms_crm_lead_source_touches (tenant_id, lead_id, touch_number, source_kind, channel_account_id, external_event_id, utm_source, utm_medium, utm_campaign, landing_path, referrer_host, legal_basis, occurred_at) VALUES (p_tenant_id, v_lead_id, 1, 'website_form', p_source_id, p_submission_id::text, CASE WHEN v_utm_source ~ '^[A-Za-z0-9._~+-]{1,100}$' THEN v_utm_source END, CASE WHEN v_utm_medium ~ '^[A-Za-z0-9._~+-]{1,100}$' THEN v_utm_medium END, CASE WHEN v_utm_campaign ~ '^[A-Za-z0-9._~+-]{1,100}$' THEN v_utm_campaign END, CASE WHEN v_landing_path ~ '^/[^?#%@[:space:]]*$' AND char_length(v_landing_path) <= 200 THEN v_landing_path END, CASE WHEN v_referrer_host ~ '^[a-z0-9.-]{1,253}$' THEN v_referrer_host END, v_basis, v_occurred_at); INSERT INTO awcms_crm_lead_transitions (tenant_id, lead_id, sequence, kind, pipeline_id, revision_id, to_stage_key, to_category, occurred_at) VALUES (p_tenant_id, v_lead_id, 1, 'created', v_pipeline_id, v_revision_id, v_stage_key, v_stage_category, v_occurred_at); SELECT t.id INTO v_touch_id FROM awcms_crm_lead_source_touches t WHERE t.tenant_id = p_tenant_id AND t.lead_id = v_lead_id AND t.touch_number = 1; RETURN QUERY SELECT 'created'::text, v_lead_id, v_touch_id, v_pipeline_id, v_revision_id, v_stage_key, v_stage_category, v_basis, v_occurred_at; END;"
 };
 
+/**
+ * sql/945 (Issue #1674): the inbound-message writer, the second function the
+ * worker may execute. Same owner role as the website writer; its body is pinned
+ * exactly.
+ */
+export const CRM_LEAD_INBOUND_INTAKE_FUNCTION = {
+  signature: "awcms_crm_lead_inbound_intake(uuid,uuid,uuid,bigint)",
+  owner: CRM_LEAD_INTAKER_ROLE,
+  volatility: "v" as const,
+  returns: "set" as const,
+  body: "DECLARE v_pipeline_id uuid; v_basis text; v_status text; v_revision_id uuid; v_stage_key text; v_stage_category text; v_lead_id uuid; v_touch_id uuid; v_received_at timestamptz; v_enabled_at timestamptz; v_contact_state text; v_inserted integer; BEGIN IF p_tenant_id IS NULL OR p_account_id IS NULL OR p_contact_ref IS NULL OR p_update_id IS NULL OR p_update_id < 0 OR p_tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN RAISE EXCEPTION 'awcms_crm_lead_inbound_intake: the tenant is not the transaction tenant' USING ERRCODE = '42501'; END IF; SELECT i.received_at INTO v_received_at FROM awcms_telegram_engagement_inbound i WHERE i.tenant_id = p_tenant_id AND i.account_id = p_account_id AND i.update_id = p_update_id AND i.update_kind = 'message' AND i.outcome = 'published' AND i.contact_id = p_contact_ref; IF NOT FOUND THEN RETURN QUERY SELECT 'message_not_found'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz; RETURN; END IF; SELECT c.state INTO v_contact_state FROM awcms_telegram_engagement_contacts c WHERE c.tenant_id = p_tenant_id AND c.id = p_contact_ref AND c.account_id = p_account_id; IF v_contact_state IS DISTINCT FROM 'started' THEN RETURN QUERY SELECT 'contact_unavailable'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz; RETURN; END IF; IF NOT COALESCE((SELECT st.enabled FROM awcms_crm_leads_settings st WHERE st.tenant_id = p_tenant_id), false) THEN RETURN QUERY SELECT 'tenant_disabled'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz; RETURN; END IF; SELECT r.pipeline_id, r.legal_basis, r.enabled_at INTO v_pipeline_id, v_basis, v_enabled_at FROM awcms_crm_lead_intake_rules r WHERE r.tenant_id = p_tenant_id AND r.source_kind = 'inbound_message' AND r.source_ref = p_account_id AND r.enabled AND r.legal_basis <> 'not_stated' AND 'message' = ANY (r.kinds); IF NOT FOUND THEN RETURN QUERY SELECT 'no_rule'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz; RETURN; END IF; IF v_enabled_at IS NULL OR v_received_at < v_enabled_at THEN RETURN QUERY SELECT 'before_activation'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz; RETURN; END IF; PERFORM pg_advisory_xact_lock(hashtextextended( 'crm_leads:intake:' || p_tenant_id::text || ':inbound_message:' || p_account_id::text || ':' || p_contact_ref::text, 0)); SELECT t.lead_id INTO v_lead_id FROM awcms_crm_lead_source_touches t WHERE t.tenant_id = p_tenant_id AND t.source_kind = 'inbound_message' AND t.channel_account_id = p_account_id AND t.external_event_id = p_contact_ref::text; IF FOUND THEN RETURN QUERY SELECT 'duplicate'::text, v_lead_id, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz; RETURN; END IF; SELECT p.status INTO v_status FROM awcms_crm_pipelines p WHERE p.tenant_id = p_tenant_id AND p.id = v_pipeline_id; IF v_status IS DISTINCT FROM 'active' THEN RETURN QUERY SELECT 'pipeline_unavailable'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz; RETURN; END IF; SELECT rev.id, rev.initial_stage_key, stg.category INTO v_revision_id, v_stage_key, v_stage_category FROM awcms_crm_pipelines p JOIN awcms_crm_pipeline_revisions rev ON rev.tenant_id = p.tenant_id AND rev.pipeline_id = p.id AND rev.revision_number = p.current_revision_number JOIN awcms_crm_pipeline_stages stg ON stg.tenant_id = rev.tenant_id AND stg.revision_id = rev.id AND stg.stage_key = rev.initial_stage_key WHERE p.tenant_id = p_tenant_id AND p.id = v_pipeline_id; IF v_revision_id IS NULL OR v_stage_category = 'converted' THEN RETURN QUERY SELECT 'pipeline_unavailable'::text, NULL::uuid, NULL::uuid, NULL::uuid, NULL::uuid, NULL::text, NULL::text, NULL::text, NULL::timestamptz; RETURN; END IF; v_lead_id := gen_random_uuid(); INSERT INTO awcms_crm_leads (id, tenant_id, pipeline_id, revision_id, stage_key, stage_category) VALUES (v_lead_id, p_tenant_id, v_pipeline_id, v_revision_id, v_stage_key, v_stage_category); INSERT INTO awcms_crm_lead_source_touches (tenant_id, lead_id, touch_number, source_kind, channel_account_id, external_event_id, legal_basis, occurred_at) VALUES (p_tenant_id, v_lead_id, 1, 'inbound_message', p_account_id, p_contact_ref::text, v_basis, v_received_at) ON CONFLICT (tenant_id, source_kind, COALESCE(channel_account_id, '00000000-0000-0000-0000-000000000000'::uuid), external_event_id) WHERE external_event_id IS NOT NULL DO NOTHING; GET DIAGNOSTICS v_inserted = ROW_COUNT; IF v_inserted <> 1 THEN RAISE EXCEPTION 'awcms_crm_lead_inbound_intake: the intake key was taken concurrently' USING ERRCODE = '40001'; END IF; INSERT INTO awcms_crm_lead_transitions (tenant_id, lead_id, sequence, kind, pipeline_id, revision_id, to_stage_key, to_category, occurred_at) VALUES (p_tenant_id, v_lead_id, 1, 'created', v_pipeline_id, v_revision_id, v_stage_key, v_stage_category, v_received_at); SELECT t.id INTO v_touch_id FROM awcms_crm_lead_source_touches t WHERE t.tenant_id = p_tenant_id AND t.lead_id = v_lead_id AND t.touch_number = 1; RETURN QUERY SELECT 'created'::text, v_lead_id, v_touch_id, v_pipeline_id, v_revision_id, v_stage_key, v_stage_category, v_basis, v_received_at; END;"
+};
+
 /** sql/721: the deferred consistency guard of a lead, run as its own narrow role whoever commits. */
 export const CRM_LEAD_CONSISTENCY_ROLE = "awcms_crm_lead_consistency";
 
@@ -204,14 +235,15 @@ export const CRM_LEAD_INTAKER_FLOOR_POLICIES: readonly {
     command: "a",
     expression: "",
     withCheck:
-      "((source_kind = 'website_form'::text) AND (touch_number = 1) AND (campaign_ref IS NULL) AND (recorded_by IS NULL) AND (EXISTS ( SELECT 1 FROM awcms_crm_lead_intake_rules r WHERE ((r.tenant_id = awcms_crm_lead_source_touches.tenant_id) AND (r.source_kind = 'website_form'::text) AND (r.source_ref = awcms_crm_lead_source_touches.channel_account_id) AND r.enabled AND (r.legal_basis = awcms_crm_lead_source_touches.legal_basis) AND (r.legal_basis <> 'not_stated'::text)))))"
+      "((source_kind = ANY (ARRAY['website_form'::text, 'inbound_message'::text])) AND (touch_number = 1) AND (campaign_ref IS NULL) AND (recorded_by IS NULL) AND (EXISTS ( SELECT 1 FROM awcms_crm_lead_intake_rules r WHERE ((r.tenant_id = awcms_crm_lead_source_touches.tenant_id) AND (r.source_kind = awcms_crm_lead_source_touches.source_kind) AND (r.source_ref = awcms_crm_lead_source_touches.channel_account_id) AND r.enabled AND (r.legal_basis = awcms_crm_lead_source_touches.legal_basis) AND (r.legal_basis <> 'not_stated'::text)))))"
   },
   {
     table: "awcms_crm_lead_source_touches",
     policy: "awcms_crm_lead_source_touches_intaker_floor_select",
     role: CRM_LEAD_INTAKER_ROLE,
     command: "r",
-    expression: "(source_kind = 'website_form'::text)"
+    expression:
+      "(source_kind = ANY (ARRAY['website_form'::text, 'inbound_message'::text]))"
   },
   {
     table: "awcms_crm_lead_transitions",
@@ -236,7 +268,7 @@ export const CRM_LEAD_INTAKER_FLOOR_POLICIES: readonly {
     command: "a",
     expression: "",
     withCheck:
-      "((display_name IS NULL) AND (owner_tenant_user_id IS NULL) AND (status = 'open'::text) AND (merged_into_lead_id IS NULL) AND (external_customer_ref IS NULL) AND (created_by IS NULL) AND (updated_by IS NULL) AND (EXISTS ( SELECT 1 FROM awcms_crm_lead_intake_rules r WHERE ((r.tenant_id = awcms_crm_leads.tenant_id) AND (r.pipeline_id = awcms_crm_leads.pipeline_id) AND (r.source_kind = 'website_form'::text) AND r.enabled AND (r.legal_basis <> 'not_stated'::text)))))"
+      "((display_name IS NULL) AND (owner_tenant_user_id IS NULL) AND (status = 'open'::text) AND (merged_into_lead_id IS NULL) AND (external_customer_ref IS NULL) AND (created_by IS NULL) AND (updated_by IS NULL) AND (EXISTS ( SELECT 1 FROM awcms_crm_lead_intake_rules r WHERE ((r.tenant_id = awcms_crm_leads.tenant_id) AND (r.pipeline_id = awcms_crm_leads.pipeline_id) AND (r.source_kind = ANY (ARRAY['website_form'::text, 'inbound_message'::text])) AND r.enabled AND (r.legal_basis <> 'not_stated'::text)))))"
   },
   {
     table: "awcms_crm_leads",
@@ -935,6 +967,428 @@ export async function probeCrmLeadWebsiteIntake(db: Bun.SQL): Promise<Probe> {
       return {
         ran: true,
         finding: `the website intake probe failed to run: ${error instanceof Error ? error.message : String(error)}`
+      };
+    }
+  }
+
+  return unexpected.length === 0
+    ? { ran: true }
+    : { ran: true, finding: unexpected.join("; ") };
+}
+
+/**
+ * The behavioural half of the INBOUND-message writer (sql/945), in ONE
+ * transaction that is always rolled back (needs a superuser; otherwise
+ * `ran: false`). Positive controls included, so a function that refuses
+ * everything does not pass:
+ *
+ *   as awcms_worker: no rule and a disabled rule -> `no_rule`; a command receipt,
+ *     an ignored receipt, a wrong contact, a wrong account and an unknown update
+ *     -> `message_not_found`; a stopped, a blocked and an erased contact ->
+ *     `contact_unavailable`; the module switch off -> `tenant_disabled`; a
+ *     message received before the rule was enabled -> `before_activation`; an
+ *     enabled rule and a real message of a started contact -> `created` (one
+ *     lead, unowned, nameless, the rule's pipeline and basis, one first touch
+ *     filed under the account with the contact as its key, one `created`
+ *     transition); a SECOND message of the same contact -> `duplicate` (still one
+ *     lead); a tenant argument that is not the transaction tenant RAISES;
+ *   the rule table refuses a website rule that names `message` and an inbound
+ *     rule that names `lead`;
+ *   as awcms_crm_lead_intaker: a touch of the inbound kind under a rule of the
+ *     WEBSITE kind, and a touch with another legal basis, are refused; a lead and
+ *     a touch under a matching inbound rule are allowed (positive control).
+ */
+export async function probeCrmLeadInboundIntake(db: Bun.SQL): Promise<Probe> {
+  const can = (await db`
+    SELECT rolsuper AS can FROM pg_roles WHERE rolname = current_user
+  `) as { can: boolean }[];
+
+  if (!can[0]?.can) {
+    return skipProbe("probeCrmLeadInboundIntake", { ran: false });
+  }
+
+  const unexpected: string[] = [];
+  const ROLLBACK = new Error("rollback");
+
+  try {
+    await db.begin(async (tx) => {
+      const tenant = crypto.randomUUID();
+      const other = crypto.randomUUID();
+      const account = crypto.randomUUID();
+      const otherAccount = crypto.randomUUID();
+      const endpoint = crypto.randomUUID();
+      const expect = (ok: boolean, message: string) => {
+        if (!ok) unexpected.push(message);
+      };
+
+      await tx`SET LOCAL session_replication_role = replica`;
+
+      for (const id of [tenant, other]) {
+        await tx`
+          INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+          VALUES (${id}, ${`probe-${id.slice(0, 8)}`}, 'probe')
+        `;
+      }
+
+      const pipeline = (await tx`
+        INSERT INTO awcms_crm_pipelines (tenant_id, code, name, current_revision_number)
+        VALUES (${tenant}, 'probe', 'probe', 1) RETURNING id
+      `) as { id: string }[];
+      const revision = (await tx`
+        INSERT INTO awcms_crm_pipeline_revisions
+          (tenant_id, pipeline_id, revision_number, initial_stage_key,
+           definition_hash, published_by)
+        VALUES (${tenant}, ${pipeline[0]!.id}, 1, 'new_lead', ${"0".repeat(64)}, ${crypto.randomUUID()})
+        RETURNING id
+      `) as { id: string }[];
+
+      await tx`
+        INSERT INTO awcms_crm_pipeline_stages
+          (tenant_id, revision_id, stage_key, name, position, category)
+        VALUES (${tenant}, ${revision[0]!.id}, 'new_lead', 'New', 1, 'new')
+      `;
+      await tx`
+        INSERT INTO awcms_crm_leads_settings (tenant_id, enabled)
+        VALUES (${tenant}, true)
+      `;
+
+      let sequence = 0;
+      const contact = async (
+        state: "started" | "stopped" | "blocked" | "ended",
+        accountId = account
+      ): Promise<string> => {
+        const id = crypto.randomUUID();
+        const hash = `k1:${(sequence += 1).toString(16).padStart(64, "0")}`;
+
+        await tx`
+          INSERT INTO awcms_telegram_engagement_contacts
+            (id, tenant_id, account_id, contact_hash, chat_ciphertext,
+             masked_label, state, ended_at)
+          VALUES (${id}, ${tenant}, ${accountId}, ${hash},
+                  ${state === "ended" ? null : "v2:k1:aaaa:bbbb:cccc"},
+                  ${state === "ended" ? null : "tg-probe"}, ${state},
+                  ${state === "ended" ? new Date() : null})
+        `;
+
+        return id;
+      };
+      const receipt = async (
+        contactId: string,
+        options: {
+          kind?: string;
+          outcome?: string;
+          accountId?: string;
+          daysAgo?: number;
+        } = {}
+      ): Promise<number> => {
+        const updateId = (sequence += 1) + 1000;
+
+        await tx`
+          INSERT INTO awcms_telegram_engagement_inbound
+            (tenant_id, account_id, endpoint_id, update_id, update_kind, outcome,
+             contact_id, privacy_class, payload_hash, received_at)
+          VALUES (${tenant}, ${options.accountId ?? account}, ${endpoint}, ${updateId},
+                  ${options.kind ?? "message"}, ${options.outcome ?? "published"},
+                  ${contactId}, 'conversation_meta', ${`sha256:${"c".repeat(64)}`},
+                  now() - make_interval(days => ${options.daysAgo ?? 0}))
+        `;
+
+        return updateId;
+      };
+      const setRule = async (patch: {
+        enabled: boolean;
+        kind?: "inbound_message" | "website_form";
+        basis?: string;
+      }) => {
+        await tx`DELETE FROM awcms_crm_lead_intake_rules WHERE tenant_id = ${tenant}`;
+        await tx`
+          INSERT INTO awcms_crm_lead_intake_rules
+            (tenant_id, source_kind, source_ref, pipeline_id, kinds, legal_basis, enabled)
+          VALUES (${tenant}, ${patch.kind ?? "inbound_message"}, ${account}, ${pipeline[0]!.id},
+                  ${(patch.kind ?? "inbound_message") === "inbound_message" ? "{message}" : "{lead}"}::text[],
+                  ${patch.basis ?? "legitimate_interest"}, ${patch.enabled})
+        `;
+      };
+
+      // The probe runs with RLS in force: leave the replica mode before the roles act.
+      const started = await contact("started");
+      const stopped = await contact("stopped");
+      const blocked = await contact("blocked");
+      const ended = await contact("ended");
+      const secondStarted = await contact("started");
+      const otherAccountContact = await contact("started", otherAccount);
+      const updates = {
+        first: await receipt(started),
+        second: await receipt(started),
+        command: await receipt(started, { kind: "command" }),
+        ignored: await receipt(started, { outcome: "ignored" }),
+        stopped: await receipt(stopped),
+        blocked: await receipt(blocked),
+        ended: await receipt(ended),
+        old: await receipt(secondStarted, { daysAgo: 1 }),
+        otherAccount: await receipt(otherAccountContact, {
+          accountId: otherAccount
+        })
+      };
+
+      await tx`SET LOCAL session_replication_role = origin`;
+      await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
+
+      const call = async (
+        accountId: string,
+        contactId: string,
+        updateId: number,
+        tenantArg: string = tenant
+      ) => {
+        const rows = (await tx`
+          SELECT o_outcome, o_lead_id FROM awcms_crm_lead_inbound_intake(
+            ${tenantArg}::uuid, ${accountId}::uuid, ${contactId}::uuid, ${updateId}::bigint)
+        `) as { o_outcome: string; o_lead_id: string | null }[];
+
+        return rows[0]!;
+      };
+      const asRole = async <T>(
+        roleName: string,
+        fn: () => Promise<T>
+      ): Promise<T> => {
+        await tx`SELECT set_config('role', ${roleName}, true)`;
+
+        try {
+          return await fn();
+        } finally {
+          await tx`RESET ROLE`;
+        }
+      };
+      const asWorker = (
+        contactId: string,
+        updateId: number,
+        accountId: string = account
+      ) => asRole(WORKER_ROLE, () => call(accountId, contactId, updateId));
+      const refused = async (
+        role: string | null,
+        fn: (sp: Bun.SQL) => Promise<unknown>
+      ): Promise<boolean> => {
+        const run = () =>
+          tx.savepoint(async (sp) => {
+            await fn(sp);
+          });
+
+        try {
+          if (role === null) await run();
+          else await asRole(role, run);
+        } catch {
+          return true;
+        }
+
+        return false;
+      };
+      const leadCount = async () =>
+        (
+          (await tx`SELECT count(*)::int AS n FROM awcms_crm_leads WHERE tenant_id = ${tenant}`) as {
+            n: number;
+          }[]
+        )[0]!.n;
+
+      expect(
+        (await asWorker(started, updates.first)).o_outcome === "no_rule",
+        "no rule did not answer no_rule"
+      );
+      await setRule({ enabled: false });
+      expect(
+        (await asWorker(started, updates.first)).o_outcome === "no_rule",
+        "a disabled rule did not answer no_rule"
+      );
+
+      // The rule table agrees with the function about what a rule may name.
+      expect(
+        await refused(
+          null,
+          (sp) =>
+            sp`INSERT INTO awcms_crm_lead_intake_rules
+               (tenant_id, source_kind, source_ref, pipeline_id, kinds, legal_basis)
+             VALUES (${tenant}, 'inbound_message', ${otherAccount}, ${pipeline[0]!.id}, ARRAY['lead'], 'consent')`
+        ),
+        "an inbound rule naming lead was not refused by the rule table"
+      );
+      expect(
+        await refused(
+          null,
+          (sp) =>
+            sp`INSERT INTO awcms_crm_lead_intake_rules
+               (tenant_id, source_kind, source_ref, pipeline_id, kinds, legal_basis)
+             VALUES (${tenant}, 'website_form', ${otherAccount}, ${pipeline[0]!.id}, ARRAY['message'], 'consent')`
+        ),
+        "a website rule naming message was not refused by the rule table"
+      );
+
+      await setRule({ enabled: true });
+
+      expect(
+        (await asWorker(started, updates.command)).o_outcome ===
+          "message_not_found",
+        "a command receipt did not answer message_not_found"
+      );
+      expect(
+        (await asWorker(started, updates.ignored)).o_outcome ===
+          "message_not_found",
+        "an ignored receipt did not answer message_not_found"
+      );
+      expect(
+        (await asWorker(secondStarted, updates.first)).o_outcome ===
+          "message_not_found",
+        "a message of another contact did not answer message_not_found"
+      );
+      expect(
+        (await asWorker(otherAccountContact, updates.otherAccount))
+          .o_outcome === "message_not_found",
+        "a message of another account, called under this account, did not answer message_not_found"
+      );
+      expect(
+        (await asWorker(started, 999_999_999)).o_outcome ===
+          "message_not_found",
+        "an unknown update did not answer message_not_found"
+      );
+
+      for (const [label, contactId, updateId] of [
+        ["stopped", stopped, updates.stopped],
+        ["blocked", blocked, updates.blocked],
+        ["erased", ended, updates.ended]
+      ] as const) {
+        expect(
+          (await asWorker(contactId, updateId)).o_outcome ===
+            "contact_unavailable",
+          `a ${label} contact did not answer contact_unavailable`
+        );
+      }
+
+      expect(
+        (await asWorker(secondStarted, updates.old)).o_outcome ===
+          "before_activation",
+        "a message received before the rule was enabled did not answer before_activation"
+      );
+      expect((await leadCount()) === 0, "a refused call left a lead behind");
+
+      await tx`UPDATE awcms_crm_leads_settings SET enabled = false WHERE tenant_id = ${tenant}`;
+      expect(
+        (await asWorker(started, updates.first)).o_outcome ===
+          "tenant_disabled",
+        "the module switch off did not answer tenant_disabled"
+      );
+      await tx`UPDATE awcms_crm_leads_settings SET enabled = true WHERE tenant_id = ${tenant}`;
+
+      const created = await asWorker(started, updates.first);
+
+      expect(
+        created.o_outcome === "created" && created.o_lead_id !== null,
+        "an enabled rule and a real message of a started contact did not answer created"
+      );
+
+      const lead = (await tx`
+        SELECT l.pipeline_id, l.display_name, l.owner_tenant_user_id, l.created_by, l.status,
+               (SELECT count(*)::int FROM awcms_crm_lead_source_touches t WHERE t.lead_id = l.id
+                  AND t.source_kind = 'inbound_message' AND t.touch_number = 1
+                  AND t.channel_account_id = ${account}
+                  AND t.external_event_id = ${started}
+                  AND t.legal_basis = 'legitimate_interest'
+                  AND t.utm_source IS NULL AND t.landing_path IS NULL) AS touches,
+               (SELECT count(*)::int FROM awcms_crm_lead_transitions r WHERE r.lead_id = l.id
+                  AND r.kind = 'created' AND r.sequence = 1) AS transitions,
+               (SELECT count(*)::int FROM awcms_crm_lead_contact_points c WHERE c.lead_id = l.id) AS contact_points
+        FROM awcms_crm_leads l WHERE l.id = ${created.o_lead_id}
+      `) as {
+        pipeline_id: string;
+        display_name: string | null;
+        owner_tenant_user_id: string | null;
+        created_by: string | null;
+        status: string;
+        touches: number;
+        transitions: number;
+        contact_points: number;
+      }[];
+
+      expect(
+        lead[0]?.pipeline_id === pipeline[0]!.id &&
+          lead[0]!.display_name === null &&
+          lead[0]!.owner_tenant_user_id === null &&
+          lead[0]!.created_by === null &&
+          lead[0]!.status === "open" &&
+          lead[0]!.touches === 1 &&
+          lead[0]!.transitions === 1 &&
+          lead[0]!.contact_points === 0,
+        "the created lead is not the nameless, unowned, contact-less lead of the rule's pipeline with one first touch keyed by the contact and one created transition"
+      );
+
+      const again = await asWorker(started, updates.second);
+
+      expect(
+        again.o_outcome === "duplicate" &&
+          again.o_lead_id === created.o_lead_id &&
+          (await leadCount()) === 1,
+        "a second message of the same contact did not answer duplicate"
+      );
+
+      expect(
+        await refused(WORKER_ROLE, () =>
+          call(account, started, updates.first, other)
+        ),
+        "a tenant argument other than the transaction tenant did not raise"
+      );
+
+      // The owner role and its inbound floors.
+      await tx`UPDATE awcms_crm_lead_intake_rules SET kinds = ARRAY['lead'], source_kind = 'website_form' WHERE tenant_id = ${tenant}`;
+      expect(
+        await refused(
+          CRM_LEAD_INTAKER_ROLE,
+          (sp) =>
+            sp`INSERT INTO awcms_crm_lead_source_touches
+             (tenant_id, lead_id, touch_number, source_kind, channel_account_id, external_event_id, legal_basis, occurred_at)
+           VALUES (${tenant}, ${created.o_lead_id}, 1, 'inbound_message', ${account}, 'x-probe-1', 'legitimate_interest', now())`
+        ),
+        "an inbound touch under a rule of the WEBSITE kind was not refused"
+      );
+      await tx`UPDATE awcms_crm_lead_intake_rules SET source_kind = 'inbound_message', kinds = ARRAY['message'] WHERE tenant_id = ${tenant}`;
+      expect(
+        await refused(
+          CRM_LEAD_INTAKER_ROLE,
+          (sp) =>
+            sp`INSERT INTO awcms_crm_lead_source_touches
+             (tenant_id, lead_id, touch_number, source_kind, channel_account_id, external_event_id, legal_basis, occurred_at)
+           VALUES (${tenant}, ${created.o_lead_id}, 1, 'inbound_message', ${account}, 'x-probe-2', 'consent', now())`
+        ),
+        "an inbound touch with another legal basis was not refused"
+      );
+
+      // Positive control: a lead and its first touch under the matching rule.
+      let allowed = true;
+
+      try {
+        await asRole(CRM_LEAD_INTAKER_ROLE, () =>
+          tx.savepoint(async (sp) => {
+            const id = crypto.randomUUID();
+
+            await sp`INSERT INTO awcms_crm_leads (id, tenant_id, pipeline_id, revision_id, stage_key, stage_category)
+                     VALUES (${id}, ${tenant}, ${pipeline[0]!.id}, ${revision[0]!.id}, 'new_lead', 'new')`;
+            await sp`INSERT INTO awcms_crm_lead_source_touches
+                     (tenant_id, lead_id, touch_number, source_kind, channel_account_id, external_event_id, legal_basis, occurred_at)
+                     VALUES (${tenant}, ${id}, 1, 'inbound_message', ${account}, 'x-probe-3', 'legitimate_interest', now())`;
+          })
+        );
+      } catch {
+        allowed = false;
+      }
+
+      expect(
+        allowed,
+        "the owner role cannot file an inbound touch under a matching inbound rule (positive control)"
+      );
+
+      throw ROLLBACK;
+    });
+  } catch (error) {
+    if (error !== ROLLBACK) {
+      return {
+        ran: true,
+        finding: `the inbound intake probe failed to run: ${error instanceof Error ? error.message : String(error)}`
       };
     }
   }

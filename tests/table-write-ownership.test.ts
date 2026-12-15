@@ -224,7 +224,11 @@ describe("findSharedTableWrites", () => {
       "awcms_crm_lead_source_touches",
       "awcms_crm_leads_settings",
       "awcms_engagement_sources",
-      "awcms_engagement_submissions"
+      "awcms_engagement_submissions",
+      // #1674 (sql/945): the rolled-back inbound-message probe seeds Telegram
+      // contacts and message receipts of a throwaway tenant.
+      "awcms_telegram_engagement_contacts",
+      "awcms_telegram_engagement_inbound"
     ];
 
     for (const entry of DOCUMENTED_EXCEPTIONS) {

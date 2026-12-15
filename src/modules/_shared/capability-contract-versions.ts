@@ -214,5 +214,10 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // `_shared/ports/website-source-port.ts`: whether a website source exists for
     // a tenant (not deleted, not revoked), a boolean out. Consumed by
     // `crm_leads`' intake-rule writer. First assigned number.
-    website_source: "1.0.0"
+    website_source: "1.0.0",
+    // telegram_bot_source is provided by `telegram_engagement` (Issue #1674), port
+    // `_shared/ports/telegram-bot-source-port.ts`: whether a channel account is a
+    // customer Telegram bot of a tenant (a live, non-revoked endpoint), a boolean
+    // out. Consumed by `crm_leads`' intake-rule writer. First assigned number.
+    telegram_bot_source: "1.0.0"
   });

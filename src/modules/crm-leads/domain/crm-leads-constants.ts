@@ -187,11 +187,11 @@ export const SOURCE_KINDS = [
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
 /**
- * The source kinds THIS slice accepts through the HTTP intake. `website_form`
- * arrives only through the `website_engagement` event subscription and
- * `inbound_message` only through an explicit tenant rule (ADR-0153 section 4,
- * O8); neither consumer exists yet, so both are refused rather than accepted
- * from a caller who merely claims them.
+ * The source kinds the HTTP intake accepts. `website_form` and
+ * `inbound_message` arrive ONLY through their event consumers (Issue #1674,
+ * ADR-0153 section 4, O8), each under an enabled tenant rule and written by a
+ * database function, never through a request: a caller who merely claims either
+ * kind is refused, whether or not the consumer is active.
  */
 export const HTTP_INTAKE_SOURCE_KINDS = ["manual", "import"] as const;
 export type HttpIntakeSourceKind = (typeof HTTP_INTAKE_SOURCE_KINDS)[number];
@@ -223,6 +223,30 @@ export const WEBSITE_ENGAGEMENT_SUBMISSION_RECEIVED_EVENT_TYPE =
  */
 export const WEBSITE_FORM_LEAD_KINDS = ["lead", "contact"] as const;
 export type WebsiteFormLeadKind = (typeof WEBSITE_FORM_LEAD_KINDS)[number];
+
+/**
+ * The inbound-message intake (Issue #1674, ADR-0153 section 4, O8; owner decision
+ * of 16 December 2026). The only source today is a customer Telegram bot: the
+ * event is produced by `telegram_engagement`, which `crm_leads` names as a
+ * LITERAL (the module reads another module's event, never its code). One lead
+ * per contact; only a `message` creates one (never `/start`, never a membership
+ * update).
+ */
+export const TELEGRAM_ENGAGEMENT_PRODUCER_MODULE = "telegram_engagement";
+export const TELEGRAM_INTERACTION_RECEIVED_EVENT_TYPE =
+  "awcms.telegram_engagement.interaction.received";
+
+/** What an `inbound_message` rule names: the event kinds that create a lead. */
+export const INBOUND_MESSAGE_RULE_KINDS = ["message"] as const;
+export type InboundMessageRuleKind =
+  (typeof INBOUND_MESSAGE_RULE_KINDS)[number];
+
+/** The source kinds an intake rule may name (a closed list, like the CHECK). */
+export const INTAKE_RULE_SOURCE_KINDS = [
+  "website_form",
+  "inbound_message"
+] as const;
+export type IntakeRuleSourceKind = (typeof INTAKE_RULE_SOURCE_KINDS)[number];
 
 /** Recorded, never decided (ADR-0153 section 7, O5). Never a consent grant. */
 export const LEGAL_BASES = [

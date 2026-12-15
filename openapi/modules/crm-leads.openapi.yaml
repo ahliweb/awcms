@@ -11,7 +11,8 @@
 # masked form only; a lookup is an exact keyed-hash match), and no mutation
 # response carries the display name. No operation creates a customer, a profile
 # or a consent (ADR-0153 N1-N3). The website_form and inbound_message intake
-# paths, CSV import/export, milestones, typed extensions, consent references,
+# paths are made by event consumers under a tenant rule (see the intake-rules
+# operations), never over HTTP. CSV import/export, milestones, typed extensions, consent references,
 # notes and the reporting projection are recorded follow-ups.
 #
 # Every operation answers `503 CRM_LEADS_DISABLED` (after authorization) unless
@@ -458,8 +459,8 @@ paths:
         account, `externalEventId`): a replayed webhook or a re-uploaded row answers `200`
         with ONLY `{id, duplicate: true}` (no lead data: `leads.create` is not a right to
         read it) and writes nothing. `import` sources must carry `externalEventId`; `api` is machine-only (`POST /intake`).
-        `website_form` and `inbound_message` are not accepted over HTTP (their consumers are
-        follow-ups). Creates no profile, no consent and no customer. `409 CRM_LEADS_TENANT_DISABLED`
+        `website_form` and `inbound_message` are not accepted over HTTP: they are made only by
+        their event consumers under an enabled tenant rule (`/intake-rules`, Issue #1674). Creates no profile, no consent and no customer. `409 CRM_LEADS_TENANT_DISABLED`
         while the tenant switch is off. Requires `crm_leads.leads.create`. A signed-in person
         only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the
         same `Idempotency-Key` answers the stored response, a different body with it `409
@@ -545,10 +546,11 @@ paths:
       operationId: listCrmIntakeRules
       tags:
         - CRM Leads
-      summary: The tenant's website-form intake rules
+      summary: The tenant's intake rules (website sources and Telegram bots)
       description:
-        "Issue #1674 (O8). One rule per website source (at most 200, so no cursor): the
-        pipeline its submissions become leads in, the submission kinds (`lead`, `contact`),
+        "Issue #1674 (O8). One rule per source, a website source or a customer Telegram bot (at
+        most 200, so no cursor): the pipeline its events become leads in, the kinds (`lead`,
+        `contact` for a website source; `message` for a Telegram bot),
         the legal basis the controller states and whether the rule is ON. Configuration
         like the pipeline catalogue: it holds no lead, so it is not narrowed by business scope.
         Requires `crm_leads.leads.read`."
@@ -610,12 +612,17 @@ paths:
       operationId: upsertCrmIntakeRule
       tags:
         - CRM Leads
-      summary: Create or change the intake rule of one website source
+      summary: Create or change the intake rule of one source
       description:
-        "Issue #1674 (O8). A rule says that submissions of ONE website source (`sourceRef`:
-        the `website_engagement` source id) become leads in `pipelineId`, for the `kinds`
-        named (`lead`, `contact`; never `interaction`), under the `legalBasis` the controller
-        states. A new rule is OFF unless the body says `enabled: true`, and an enabled rule must
+        "Issue #1674 (O8). A rule says that the events of ONE source become leads in
+        `pipelineId`, under the `legalBasis` the controller states. `sourceKind: website_form`:
+        `sourceRef` is the `website_engagement` source id and `kinds` names `lead` and/or
+        `contact` (never `interaction`). `sourceKind: inbound_message` (owner decision of
+        16 December 2026): `sourceRef` is the channel account id of a customer Telegram bot and
+        `kinds` is exactly `[message]`; one lead is made PER CONTACT, from the contact's first
+        message only (a `/start`, a membership update and every later message create none), with no
+        name, no contact point and no link to the Telegram contact (staff link it through contact
+        link evidence); a contact that is stopped, blocked or erased creates no lead, finally. A new rule is OFF unless the body says `enabled: true`, and an enabled rule must
         state a legal basis other than `not_stated` (`400`; the database CHECKs it as well). With
         no enabled rule a submission creates no lead; the lead itself is made by the event consumer
         through one database function that reads this rule (the pipeline and the legal basis come from
@@ -628,7 +635,7 @@ paths:
         Issue #1943: a new rule, or an existing one being switched ON, must name a website source
         that exists for the caller's tenant (not deleted, not revoked), otherwise `422
         WEBSITE_SOURCE_NOT_FOUND`, the same answer for an unknown id and another tenant's id;
-        when `website_engagement` is off or not entitled for the tenant no source can be verified, so creating or enabling a rule is refused the same way (fail closed); switching an existing rule OFF never needs the source, so a rule left behind by a deleted
+        when `website_engagement` is off or not entitled for the tenant no source can be verified, so creating or enabling a rule is refused the same way (fail closed). An `inbound_message` rule is verified the same way against the tenant's customer Telegram bots (`422 TELEGRAM_BOT_NOT_FOUND`; fail closed when `telegram_engagement` is off or not entitled); switching an existing rule OFF never needs the source, so a rule left behind by a deleted
         source can always be cleaned up. Turning a rule ON, or changing its `legalBasis`, requires
         an ENROLLED MFA factor (`403 MFA_ENROLMENT_REQUIRED`, with `details.reason` one of
         `not_enrolled`, `enrolment_unavailable`; the audited refusal is
@@ -734,7 +741,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "422":
-          description: "`PIPELINE_NOT_FOUND` or `WEBSITE_SOURCE_NOT_FOUND` (Issue #1943)."
+          description: "`PIPELINE_NOT_FOUND`, `WEBSITE_SOURCE_NOT_FOUND` (Issue #1943) or `TELEGRAM_BOT_NOT_FOUND` (Issue #1674)."
           content:
             application/json:
               schema:
@@ -4157,10 +4164,11 @@ components:
           type: string
           enum:
             - website_form
+            - inbound_message
         sourceRef:
           type: string
           format: uuid
-          description: The `website_engagement` source id (an opaque reference, not a foreign key).
+          description: The `website_engagement` source id for `website_form`, the channel account id of the Telegram bot for `inbound_message` (an opaque reference, not a foreign key).
         pipelineId:
           type: string
           format: uuid
@@ -4171,6 +4179,7 @@ components:
             enum:
               - lead
               - contact
+              - message
         legalBasis:
           type: string
           enum:
@@ -4203,9 +4212,11 @@ components:
           type: string
           enum:
             - website_form
+            - inbound_message
         sourceRef:
           type: string
           format: uuid
+          description: The website source id (`website_form`) or the Telegram bot's channel account id (`inbound_message`).
         pipelineId:
           type: string
           format: uuid
@@ -4213,11 +4224,13 @@ components:
           type: array
           minItems: 1
           maxItems: 2
+          description: "`lead` and/or `contact` for `website_form`; exactly `message` for `inbound_message` (`400` otherwise; the database CHECKs it as well)."
           items:
             type: string
             enum:
               - lead
               - contact
+              - message
         legalBasis:
           type: string
           enum:
