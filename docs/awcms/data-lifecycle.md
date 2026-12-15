@@ -128,6 +128,33 @@ The table-coverage gate (`bun run data-lifecycle:table-coverage:check`) keeps a 
 
 Rules that do not change: the ledger can only shrink; no new gate is added for this; a reviewed table gets a descriptor with a written rationale, or a documented bounded-by-design or exclusion entry, in the same PR that removes it from the ledger. A review decides retention and does not delete production data. This note is a priority, not a compliance claim. Tracked by epic #1397.
 
+## Which tenants a retention job walks (Issue #1939)
+
+The owner's retention policy (epic #1397, decision of 10 December 2026) has no
+tenant-status exception: a suspended or inactive tenant still holds personal
+data, and that data ages past its window like any other tenant's. A retention
+job therefore enumerates **every** tenant, whatever its `status`, through
+`fetchRetentionTenants` (`src/lib/jobs/batching.ts`) or a plain
+`SELECT id FROM awcms_tenants`. What bounds a sweep is its own retention
+predicate, the database retention floor, and the legal hold guard (a held
+tenant or descriptor is still skipped), never the tenant's status. Offboarding
+and tenant deletion remain a separate path. Dispatch, expiry and reconciliation
+jobs keep `fetchActiveTenants`: there is nothing to deliver for a tenant that is
+off.
+
+| Job                                                                                                                            | Tenants                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `audit-log:purge`, `comments:retention`, `email:queue:purge`, `form-drafts:purge`, `sync:objects:purge`, `push:queue:purge`    | All (was `active` only before Issue #1939)                               |
+| `visitor-analytics:purge`, `data-lifecycle:archive-purge`, media registry purge (step of `news-media:reconcile`)               | All (was `active` only before Issue #1939)                               |
+| `data-lifecycle:retention-anonymization-propose`, `data-lifecycle:retained-profile-anonymization`, `crm-leads:retention-sweep` | All                                                                      |
+| `sync:retention:purge`, `domain-event-*:purge`, `crm-follow-up:retention-purge`, social/telegram/whatsapp queue purges         | All (own `SELECT id FROM awcms_tenants`)                                 |
+| `edge-cache:purge`, the OAuth state sweep of `channel-accounts`                                                                | `active` only, on purpose: delivery or handshake state, no personal data |
+
+`tests/retention-tenant-coverage.test.ts` classifies every purge, retention,
+anonymisation and sweep entrypoint under `scripts/`: a new one that is not
+listed there, or one that reads only `active` tenants without a written reason,
+fails the suite.
+
 ## Legal hold
 
 `awcms_data_lifecycle_legal_holds` (RLS FORCE, tenant-scoped).

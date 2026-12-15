@@ -3,7 +3,7 @@
  *
  * ADR-0041, ported from awcms-micro Issue #271. Internal worker entrypoint —
  * not exposed over HTTP, run on a schedule (cron/systemd timer/k8s CronJob).
- * Two bounded passes per active tenant:
+ * Two bounded passes per tenant (every status, Issue #1939):
  *
  *   1. `anonymizeAgedComments` — NULLs author identity fields on comments older
  *      than the retention cutoff, RETAINING the row, its body, and its
@@ -61,6 +61,7 @@
  * see nothing rather than crossing tenants.
  */
 import { getWorkerDatabaseClient } from "../src/lib/database/client";
+import { fetchRetentionTenants } from "../src/lib/jobs/batching";
 import { withTenantOrThrow } from "../src/lib/database/tenant-context";
 import { logScriptFailure } from "../src/lib/logging/error-log";
 import {
@@ -75,8 +76,6 @@ import {
 import { legalHoldGuardPortAdapter } from "../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
 
 const MAX_PASSES_PER_TENANT = 50;
-
-type TenantRow = { id: string };
 
 function resolveRetentionDays(): number {
   const flag = process.argv.find((arg) => arg.startsWith("--retention-days="));
@@ -109,9 +108,7 @@ async function main() {
   const dryRun = process.argv.includes("--dry-run");
 
   try {
-    const tenants = (await sql`
-      SELECT id FROM awcms_tenants WHERE status = 'active'
-    `) as TenantRow[];
+    const tenants = await fetchRetentionTenants(sql);
 
     if (dryRun) {
       const now = new Date();

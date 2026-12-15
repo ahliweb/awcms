@@ -67,7 +67,7 @@
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import { log } from "../../../lib/logging/logger";
 import {
-  fetchActiveTenants,
+  fetchRetentionTenants,
   runBoundedBatches,
   type TenantRow
 } from "../../../lib/jobs/batching";
@@ -643,7 +643,7 @@ export async function runDataLifecycleArchivePurge(
     (descriptor) => descriptor.executionMode === "delegated"
   );
 
-  const tenants = options.tenants ?? (await fetchActiveTenants(sql));
+  const tenants = options.tenants ?? (await fetchRetentionTenants(sql));
 
   let totalArchived = 0;
   let totalPurged = 0;
