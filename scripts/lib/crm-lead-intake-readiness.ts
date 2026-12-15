@@ -176,12 +176,16 @@ export const CRM_LEAD_CONSISTENCY_FUNCTION = {
   body: "DECLARE target_lead uuid; lead_category text; lead_customer_ref text; has_live_conversion boolean; BEGIN -- The tenant of the row must be the transaction's tenant. Under RLS this role -- sees only the transaction tenant's rows, so a COMMIT whose -- `app.current_tenant_id` names ANOTHER tenant would find nothing and pass a -- violation through (`NOT FOUND` below). An unset or empty setting is refused -- the same way, so the check cannot be skipped by the settings of the committer. IF NEW.tenant_id IS DISTINCT FROM NULLIF(current_setting('app.current_tenant_id', true), '')::uuid THEN RAISE EXCEPTION 'awcms_crm_leads_conversion_consistency_guard: the row is not of the transaction tenant' USING ERRCODE = '42501'; END IF; IF TG_TABLE_NAME = 'awcms_crm_leads' THEN target_lead := NEW.id; ELSE target_lead := NEW.lead_id; END IF; SELECT stage_category, external_customer_ref INTO lead_category, lead_customer_ref FROM awcms_crm_leads WHERE tenant_id = NEW.tenant_id AND id = target_lead; IF NOT FOUND THEN RETURN NULL; END IF; has_live_conversion := EXISTS ( SELECT 1 FROM awcms_crm_lead_conversions WHERE tenant_id = NEW.tenant_id AND lead_id = target_lead AND reversed_at IS NULL ); IF (lead_category = 'converted') IS DISTINCT FROM has_live_conversion THEN RAISE EXCEPTION 'a lead is in a converted stage if and only if it has a live conversion record' USING ERRCODE = '23514'; END IF; IF lead_customer_ref IS NOT NULL AND NOT has_live_conversion THEN RAISE EXCEPTION 'a lead carries an external customer reference only while it has a live conversion' USING ERRCODE = '23514'; END IF; RETURN NULL; END;"
 };
 
-/** sql/720: the database's own stamp of when a rule went on. */
+/**
+ * sql/720, replaced by sql/1000 (Issue #1943): the database's own stamp of when
+ * a rule went on, which also restarts when the basis, kinds or pipeline of an
+ * enabled rule change.
+ */
 export const CRM_LEAD_INTAKE_RULES_ENABLED_AT_TRIGGER = {
   table: "awcms_crm_lead_intake_rules",
   trigger: "awcms_crm_lead_intake_rules_enabled_at",
   fn: "awcms_crm_lead_intake_rules_enabled_at_guard",
-  body: "BEGIN IF NEW.enabled THEN IF TG_OP = 'INSERT' OR NOT OLD.enabled THEN NEW.enabled_at := now(); ELSE NEW.enabled_at := OLD.enabled_at; END IF; ELSE NEW.enabled_at := NULL; END IF; RETURN NEW; END;"
+  body: "BEGIN IF NEW.enabled THEN IF TG_OP = 'INSERT' OR NOT OLD.enabled THEN NEW.enabled_at := now(); ELSIF NEW.legal_basis IS DISTINCT FROM OLD.legal_basis OR NEW.pipeline_id IS DISTINCT FROM OLD.pipeline_id OR (SELECT COALESCE(array_agg(k ORDER BY k), ARRAY[]::text[]) FROM unnest(NEW.kinds) AS k) IS DISTINCT FROM (SELECT COALESCE(array_agg(k ORDER BY k), ARRAY[]::text[]) FROM unnest(OLD.kinds) AS k) THEN NEW.enabled_at := now(); ELSE NEW.enabled_at := OLD.enabled_at; END IF; ELSE NEW.enabled_at := NULL; END IF; RETURN NEW; END;"
 };
 
 /** The six floors, to their canonical expressions. */

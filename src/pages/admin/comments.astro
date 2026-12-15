@@ -82,7 +82,7 @@ const screen = await loadAdminScreen({
     activityCode: "moderation",
     action: "read"
   },
-  load: async ({ tx, can }) => {
+  load: async ({ tx, can, canShow }) => {
     // One transaction, one awaited query at a time. Concurrent queries on a
     // single transaction connection leak it, so nothing here runs in parallel.
     const queue = await listModerationQueue(tx, ssr.tenantId, {
@@ -92,22 +92,22 @@ const screen = await loadAdminScreen({
 
     return {
       items: queue.items,
-      canApprove: await can({
+      canApprove: await canShow({
         moduleKey: "comments",
         activityCode: "moderation",
         action: "approve"
       }),
-      canReject: await can({
+      canReject: await canShow({
         moduleKey: "comments",
         activityCode: "moderation",
         action: "reject"
       }),
-      canArchive: await can({
+      canArchive: await canShow({
         moduleKey: "comments",
         activityCode: "moderation",
         action: "archive"
       }),
-      canRestore: await can({
+      canRestore: await canShow({
         moduleKey: "comments",
         activityCode: "moderation",
         action: "restore"

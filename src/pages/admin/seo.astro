@@ -154,7 +154,7 @@ const screen = await loadAdminScreen({
     { moduleKey: "seo_distribution", activityCode: "redirect", action: "read" },
     { moduleKey: "seo_distribution", activityCode: "not_found", action: "read" }
   ],
-  load: async ({ tx, can, entry }) => {
+  load: async ({ tx, can, canShow, entry }) => {
     const [readConfig = false, readRedirect = false, readNotFound = false] =
       entry;
 
@@ -177,27 +177,27 @@ const screen = await loadAdminScreen({
       notFound: readNotFound
         ? await listNotFoundObservations(tx, ssr.tenantId, { unresolvedOnly })
         : [],
-      canUpdateConfig: await can({
+      canUpdateConfig: await canShow({
         moduleKey: "seo_distribution",
         activityCode: "config",
         action: "update"
       }),
-      canCreateRedirect: await can({
+      canCreateRedirect: await canShow({
         moduleKey: "seo_distribution",
         activityCode: "redirect",
         action: "create"
       }),
-      canUpdateRedirect: await can({
+      canUpdateRedirect: await canShow({
         moduleKey: "seo_distribution",
         activityCode: "redirect",
         action: "update"
       }),
-      canDeleteRedirect: await can({
+      canDeleteRedirect: await canShow({
         moduleKey: "seo_distribution",
         activityCode: "redirect",
         action: "delete"
       }),
-      canUpdateNotFound: await can({
+      canUpdateNotFound: await canShow({
         moduleKey: "seo_distribution",
         activityCode: "not_found",
         action: "update"

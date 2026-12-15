@@ -37,6 +37,11 @@
  * global lock that would make unrelated jobs block each other) and this
  * namespace can never collide with the migration lock's key space.
  *
+ * `src/lib/database/tenant-retention-lock.ts` (Issue #1938) uses the same
+ * two-`int4` form with ITS OWN namespace (`TENANT_RETENTION_LOCK_NAMESPACE`,
+ * a different constant, pinned by `tests/legal-hold-sweep-serialization.test.ts`),
+ * so a job lock and a tenant retention lock are never the same lock.
+ *
  * Because a session-level advisory lock is automatically released by
  * PostgreSQL the moment the session/connection that holds it ends, even a
  * process that skips `AdvisoryLockHandle.release()` entirely does not leave

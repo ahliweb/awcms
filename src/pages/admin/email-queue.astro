@@ -86,7 +86,7 @@ const screen = await loadAdminScreen({
   ssr,
   workClass: "interactive",
   authorize: READ_GUARD,
-  load: async ({ tx, can }) => ({
+  load: async ({ tx, can, canShow }) => ({
     // One transaction, one awaited query at a time.
     page: await fetchEmailMessageEntries(
       tx,
@@ -94,7 +94,7 @@ const screen = await loadAdminScreen({
       status ?? undefined,
       cursor ?? undefined
     ),
-    canCancel: await can({ ...CANCEL_GUARD })
+    canCancel: await canShow({ ...CANCEL_GUARD })
   }),
   onError: (error) => {
     logAdminPageError(
