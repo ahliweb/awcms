@@ -14,7 +14,7 @@ import { recordAuditEvent } from "../../logging/application/audit-log";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import {
   iterateTenantsInBatches,
-  fetchActiveTenants,
+  fetchRetentionTenants,
   type BatchPassResult,
   type TenantBatchFailure
 } from "../../../lib/jobs/batching";
@@ -95,7 +95,7 @@ export async function runRetainedProfileAnonymization(
   options: RetainedProfileAnonymizationOptions = {}
 ): Promise<RetainedProfileAnonymizationResult> {
   if (ctx.dryRun) {
-    const tenants = await fetchActiveTenants(sql);
+    const tenants = await fetchRetentionTenants(sql);
     let profilesAnonymized = 0;
     let identifiersAnonymized = 0;
     let aborted = false;
@@ -143,7 +143,11 @@ export async function runRetainedProfileAnonymization(
         totals,
         options.batchLimit ?? ANONYMIZATION_BATCH_LIMIT
       ),
-    { signal: ctx.signal, maxPasses: options.maxPasses }
+    {
+      signal: ctx.signal,
+      maxPasses: options.maxPasses,
+      tenants: await fetchRetentionTenants(sql)
+    }
   );
 
   return {

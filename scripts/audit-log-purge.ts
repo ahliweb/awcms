@@ -48,7 +48,7 @@ import {
   type JobContext
 } from "../src/lib/jobs/job-runner";
 import {
-  fetchActiveTenants,
+  fetchRetentionTenants,
   iterateTenantsInBatches,
   type TenantBatchFailure
 } from "../src/lib/jobs/batching";
@@ -122,7 +122,7 @@ export async function runAuditLogPurge(
   const cutoff = resolveAuditRetentionCutoff(now, retentionDays);
 
   if (ctx.dryRun) {
-    const tenants = await fetchActiveTenants(sql);
+    const tenants = await fetchRetentionTenants(sql);
     let totalWouldPurge = 0;
 
     for (const tenant of tenants) {
@@ -164,7 +164,11 @@ export async function runAuditLogPurge(
 
         return { count: result.purgedCount };
       },
-      { signal: ctx.signal, maxPasses: options.maxPasses }
+      {
+        signal: ctx.signal,
+        maxPasses: options.maxPasses,
+        tenants: await fetchRetentionTenants(sql)
+      }
     );
 
   const tenantsHitPassLimit = [...perTenant.entries()]
@@ -192,7 +196,7 @@ async function main() {
       {
         name: "logs:audit:purge",
         description:
-          "Purges awcms_audit_events rows past retention (AUDIT_LOG_RETENTION_DAYS) for every active tenant.",
+          "Purges awcms_audit_events rows past retention (AUDIT_LOG_RETENTION_DAYS) for every tenant, whatever its status.",
         handler: async (ctx) => {
           const purgeResult = await runAuditLogPurge(sql, ctx, {
             retentionDays

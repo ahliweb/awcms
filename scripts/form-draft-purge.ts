@@ -35,6 +35,7 @@
  * would ever touch.
  */
 import { getWorkerDatabaseClient } from "../src/lib/database/client";
+import { fetchRetentionTenants } from "../src/lib/jobs/batching";
 import { logScriptFailure } from "../src/lib/logging/error-log";
 import {
   FORM_DRAFT_DEFAULT_RETENTION_DAYS,
@@ -47,8 +48,6 @@ import {
 import { legalHoldGuardPortAdapter } from "../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
 
 const MAX_PASSES_PER_TENANT = 50;
-
-type TenantRow = { id: string };
 
 function resolveRetentionDays(): number {
   const flag = process.argv.find((arg) => arg.startsWith("--retention-days="));
@@ -82,9 +81,7 @@ async function main() {
   const dryRun = process.argv.includes("--dry-run");
 
   try {
-    const tenants = (await sql`
-      SELECT id FROM awcms_tenants WHERE status = 'active'
-    `) as TenantRow[];
+    const tenants = await fetchRetentionTenants(sql);
 
     if (dryRun) {
       const now = new Date();
