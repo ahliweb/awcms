@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](procurement.md)
 
-<!-- i18n-source-hash: sha256:29651da0cb4746f3d72a776aab53e3dc0bd4509f56933934b757c65b3f04bf4a -->
+<!-- i18n-source-hash: sha256:4d7480c1b6fef30eb1b9366d031d1c5fe02283f28de8dfd0dcbdcae3ceb9fe17 -->
 
 # Procurement — pemasok, penerimaan, dan transfer (paket dokumen modul)
 
@@ -170,7 +170,20 @@ desimal — tidak pernah nama pemasok, identifier, catatan, atau alasan.
 - **Rekonsiliasi** (`GET /procurement/documents/reconciliation`): per baris
   finalised/reversed, ledger memuat persis movement tertaut; mendaftar tautan
   hilang, movement beridentitas procurement yang diposting dari luar modul, dan
-  kuantitas/lokasi yang berbeda. Read-only; dibatasi tenant.
+  kuantitas/lokasi yang berbeda. Read-only; dibatasi tenant. **Dibatasi tanggal
+  finalisasi** (Issue #1989): `?from=&to=` (`YYYY-MM-DD`, UTC, keduanya
+  inklusif) bawaannya 31 hari terakhir dan paling lebar 92 hari; rentang yang
+  lebih lebar atau terbalik menghasilkan `400 VALIDATION_ERROR`. `?documentId=`
+  saja adalah pencarian satu dokumen tanpa batas tanggal; bersama rentang, ia
+  ikut dibatasi. Hitungan movement ledger tak tertaut memakai rentang yang sama
+  pada `created_at` baris ledger. Laporan menyertakan `range` yang dipindai
+  (`null` untuk pencarian satu dokumen tanpa batas). Untuk membuktikan riwayat
+  lebih panjang, jalankan rentang berurutan.
+  `sql/201_awcms_procurement_documents_finalised_idx.sql` membuat predikat itu
+  berupa index seek. Layar admin menjalankan jendela bawaan (atau satu
+  dokumen). Rekonsiliasi saldo inventori tidak berentang: saldo adalah jumlah
+  seluruh ledger, sehingga jendela tanggal tidak dapat membuktikannya (dicatat
+  sebagai tindak lanjut).
 - **Proyeksi** `procurement.receiving` (6 counter) dan `procurement.suppliers`
   (3 counter) di atas tabel event append-only; setiap metrik monotonik.
 - **Tes:** `tests/procurement-validation.test.ts` (murni),

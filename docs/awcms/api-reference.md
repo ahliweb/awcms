@@ -12024,23 +12024,25 @@ Gated by `procurement.documents.submit`. Freezes the lines (database trigger), c
 - **operationId**: `procurementDocumentsReconcile`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `procurement.documents.reconcile`. Read-only. Proves per (document, line, operation) that the ledger recorded exactly the documented movements — number, type, location, quantity and source identity — and that no ledger row carries a procurement source identity without a document line behind it. `?documentId=` scopes it to one document. The scan is the proof and is not bounded; the discrepancy list is (200).
+Gated by `procurement.documents.reconcile`. Read-only. Proves per (document, line, operation) that the ledger recorded exactly the documented movements — number, type, location, quantity and source identity — and that no ledger row carries a procurement source identity without a document line behind it. The scan is bounded by finalisation date, `from`/`to` (UTC calendar dates, both inclusive) default to the last 31 days and may span at most 92 days; a wider or inverted range is a 400 VALIDATION_ERROR. `?documentId=` scopes it to one document and, without a range, is not bounded by date. The discrepancy list is capped (200).
 
 **Parameters**
 
-| Name               | In     | Required | Type          | Description |
-| ------------------ | ------ | -------- | ------------- | ----------- |
-| `documentId`       | query  | no       | string (uuid) |             |
-| `X-Correlation-ID` | header | no       | string        |             |
+| Name               | In     | Required | Type          | Description                                                                          |
+| ------------------ | ------ | -------- | ------------- | ------------------------------------------------------------------------------------ |
+| `documentId`       | query  | no       | string (uuid) |                                                                                      |
+| `from`             | query  | no       | string (date) | First finalisation day, inclusive. Defaults to 30 days before `to` (31 days in all). |
+| `to`               | query  | no       | string (date) | Last finalisation day, inclusive. Defaults to today (UTC).                           |
+| `X-Correlation-ID` | header | no       | string        |                                                                                      |
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | The reconciliation report.  | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                             | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The reconciliation report.                                                                              | object                                 |
+| 400    | VALIDATION_ERROR, a malformed `documentId`, `from` or `to`, `from` after `to`, or a range over 92 days. | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                             | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                             | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/procurement/policy` — Read the approval threshold
 
