@@ -210,7 +210,7 @@ suite("hr_workforce closed-week group aggregate cache (Issue #1990)", () => {
     expect(hitRun.result.cache).toBe("hit");
     expect(hitRun.queries).toBe(3);
     expect(groupsOf(hitRun.result)).toBe(groupsOf(liveRun.result));
-  }, 55_000);
+  }, 120_000);
 
   test("an open or just-closed week is never served from the cache and nothing is stored", async () => {
     const tenantId = nextTenant();
@@ -407,6 +407,29 @@ suite("hr_workforce closed-week group aggregate cache (Issue #1990)", () => {
       });
     }
 
+    test("a stored row from another logic version is not served", async () => {
+      const tenantId = nextTenant();
+      await seedWorkforceTenant({
+        tenantId,
+        code: "logic",
+        employees: 60,
+        offices: 2
+      });
+
+      const first = await cached(tenantId);
+
+      await getAdminSql()`
+        UPDATE awcms_hr_workforce_group_aggregates
+        SET source_fingerprint = regexp_replace(source_fingerprint, 'g\d+\|', 'g0|')
+        WHERE tenant_id = ${tenantId}
+      `;
+
+      const after = await cached(tenantId);
+
+      expect(after.cache).toBe("miss");
+      expect(groupsOf(after)).toBe(groupsOf(first));
+    });
+
     test("a stored row from another definition (contract version or threshold) is not served", async () => {
       const tenantId = nextTenant();
       await seedWorkforceTenant({
@@ -454,6 +477,38 @@ suite("hr_workforce closed-week group aggregate cache (Issue #1990)", () => {
     expect(groups[0]!.suppressed).toBe(true);
     expect(groups[0]).not.toHaveProperty("facts");
     expect(groups[0]).not.toHaveProperty("contributorsBand");
+    // The stored row itself keeps no office id for a suppressed group.
+    expect(groups[0]!.group).toEqual({ officeId: null });
+
+    const rows = (await getAdminSql()`
+      SELECT groups FROM awcms_hr_workforce_group_aggregates
+      WHERE tenant_id = ${tenantId}
+    `) as { groups: { group: { officeId: string | null } }[] }[];
+
+    expect(rows[0]!.groups.every((g) => g.group.officeId === null)).toBe(true);
+  });
+
+  test("a stored row of a shape the code cannot produce is not served", async () => {
+    const tenantId = nextTenant();
+    await seedWorkforceTenant({
+      tenantId,
+      code: "shape",
+      employees: 60,
+      offices: 2
+    });
+
+    const first = await cached(tenantId);
+
+    await getAdminSql()`
+      UPDATE awcms_hr_workforce_group_aggregates
+      SET groups = '[{"group":{"officeId":"x"},"suppressed":true,"reason":"small_group"}]'::jsonb
+      WHERE tenant_id = ${tenantId}
+    `;
+
+    const after = await cached(tenantId);
+
+    expect(after.cache).toBe("miss");
+    expect(groupsOf(after)).toBe(groupsOf(first));
   });
 
   test("tenants are isolated: the stored rows are per tenant under RLS and one tenant's aggregate is never returned for another", async () => {

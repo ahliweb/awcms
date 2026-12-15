@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](workforce-metrics.md)
 
-<!-- i18n-source-hash: sha256:4165fd003004369643dde2c6934c1d83a431f0d4efa2a09b69e3913ed9b06779 -->
+<!-- i18n-source-hash: sha256:f5baeeef4f49dba80e36606dbb8b3bf07fb865536c476c34b6747f242ada90e0 -->
 
 # Metrik tenaga kerja — fakta kehadiran, jam kerja, cakupan shift, dan produktivitas
 
@@ -354,7 +354,7 @@ berubah bila data di bawahnya berubah, jadi disimpan dan disajikan ulang,
 **Yang disimpan.** Satu baris per (tenant, minggu ISO UTC) di
 `awcms_hr_workforce_group_aggregates` (`sql/946`; RLS ENABLE dan FORCE, kebijakan
 tenant): grup **setelah** supresi grup kecil (grup tersupresi tidak memuat angka
-dan route tetap membuang `officeId`-nya), hari Senin minggu itu, `computed_at`
+maupun id kantor: disimpan dengan `officeId: null`), hari Senin minggu itu, `computed_at`
 dari jam database, dan `source_fingerprint`. Isinya hanya angka agregat: tanpa
 orang, tanpa id employment, tanpa event.
 

@@ -543,16 +543,58 @@ async function aggregateFingerprint(
   return `${aggregateDefinitionTag()}|${row.events}|${row.shifts}|${row.employments}`;
 }
 
+const BANDS: readonly string[] = ["5-9", "10-19", "20+"];
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/**
+ * Whether `value` is exactly a shape {@link storableGroups} can have written.
+ * Anything else (a hand-edited or foreign row) is treated as a miss.
+ */
 function isStoredGroups(value: unknown): value is GroupFigure<OfficeGroup>[] {
   return (
     Array.isArray(value) &&
-    value.every(
-      (figure) =>
-        typeof figure === "object" &&
-        figure !== null &&
-        typeof (figure as { group?: unknown }).group === "object" &&
-        typeof (figure as { suppressed?: unknown }).suppressed === "boolean"
-    )
+    value.every((figure) => {
+      if (!isRecord(figure) || !isRecord(figure.group)) {
+        return false;
+      }
+
+      const office = figure.group.officeId;
+
+      if (office !== null && typeof office !== "string") {
+        return false;
+      }
+
+      if (figure.suppressed === true) {
+        // A suppressed group carries no number and no office id.
+        return (
+          office === null &&
+          figure.reason === "small_group" &&
+          Object.keys(figure).length === 3
+        );
+      }
+
+      return (
+        figure.suppressed === false &&
+        typeof figure.contributorsBand === "string" &&
+        BANDS.includes(figure.contributorsBand) &&
+        isRecord(figure.facts)
+      );
+    })
+  );
+}
+
+/**
+ * The form persisted (and returned on a miss, so a hit and a miss are equal): a
+ * suppressed group keeps no office id, so the stored row cannot narrow a small
+ * group even to an office.
+ */
+function storableGroups(
+  groups: GroupFigure<OfficeGroup>[]
+): GroupFigure<OfficeGroup>[] {
+  return groups.map((figure) =>
+    figure.suppressed ? { ...figure, group: { officeId: null } } : figure
   );
 }
 
@@ -610,7 +652,9 @@ export async function listGroupFiguresCached(
     return { tooLarge: false, groups: hit.groups, cache: "hit" };
   }
 
-  const groups = await computeGroupFigures(tx, tenantId, window, now);
+  const groups = storableGroups(
+    await computeGroupFigures(tx, tenantId, window, now)
+  );
 
   await tx`
     INSERT INTO awcms_hr_workforce_group_aggregates

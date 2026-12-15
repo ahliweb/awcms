@@ -38,6 +38,17 @@
 export const WORKFORCE_METRICS_CONTRACT_VERSION = 1;
 
 /**
+ * Bumped whenever the LOGIC that turns rows into stored group aggregates
+ * changes without a constant or the contract version changing: the arithmetic
+ * of `computeFacts` / `buildSessions` / `sumFacts`, the filtering of
+ * `suppressIfSmall` / `hasContribution`, or the shape of `GroupFigure`. It is
+ * part of {@link aggregateDefinitionTag}, so a bump invalidates every stored
+ * closed-week aggregate at once (Issue #1990). Forgetting it would keep serving
+ * rows computed by the old logic for up to the retention period.
+ */
+export const WORKFORCE_AGGREGATE_LOGIC_VERSION = 1;
+
+/**
  * Small-group suppression threshold: a group aggregate computed from fewer than
  * this many contributing employees is withheld entirely.
  *
@@ -282,6 +293,11 @@ export function buildSessions(
  *   * a clock-in matches the earliest unmatched shift whose range
  *     `[startsAt - SHIFT_MATCH_EARLY, endsAt)` contains it, each clock-in at
  *     most one shift.
+ *
+ * CACHE INVARIANT: closed-week group aggregates are persisted
+ * (`awcms_hr_workforce_group_aggregates`). Any change to this function or to
+ * `buildSessions` / `sumFacts` that can alter a figure MUST bump
+ * {@link WORKFORCE_AGGREGATE_LOGIC_VERSION}.
  */
 export function computeFacts(
   events: readonly MetricEvent[],
@@ -455,6 +471,9 @@ export type GroupFigure<TKey> =
  * A suppressed group carries NO number: not the facts, not the contributor
  * count (a count of 4 against a threshold of 5 would narrow the group), not a
  * partial figure. The only thing it says is that the group is too small.
+ *
+ * CACHE INVARIANT: the result is persisted. A change to this function or to the
+ * `GroupFigure` shape MUST bump {@link WORKFORCE_AGGREGATE_LOGIC_VERSION}.
  */
 export function suppressIfSmall<TKey>(
   group: TKey,
@@ -611,6 +630,7 @@ export function aggregateDefinitionTag(): string {
     `c${MIN_CONTRIBUTION_MINUTES}`,
     `l${LATE_GRACE_MINUTES}`,
     `e${SHIFT_MATCH_EARLY_MINUTES}`,
-    `m${MAX_SESSION_MINUTES}`
+    `m${MAX_SESSION_MINUTES}`,
+    `g${WORKFORCE_AGGREGATE_LOGIC_VERSION}`
   ].join("");
 }

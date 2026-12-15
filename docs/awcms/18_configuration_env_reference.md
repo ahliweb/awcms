@@ -104,17 +104,17 @@ vars because their effective value always comes from the DB per tenant.
 
 ### Database & pool
 
-| Var                             | Required | Default                           | Sensitive | Purpose                                                                                                                     |
-| ------------------------------- | -------- | --------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                  | Yes      | –                                 | Yes       | Runtime PostgreSQL connection; point it at the `awcms_app` role (see §Database role model)                                  |
-| `AWCMS_APP_DB_PASSWORD`         | –        | –                                 | Yes       | Password of the `awcms_app` role used by the container init script; must match the password in `DATABASE_URL`               |
-| `DATABASE_POOL_MAX`             | –        | `20`                              | –         | Max pool connections (kind `app`; also the default for `worker`/`setup` unless overridden)                                  |
-| `DATABASE_POOL_MAX_WORKER`      | –        | falls back to `DATABASE_POOL_MAX` | –         | Override for max pool connections of kind `worker`                                                                          |
-| `DATABASE_POOL_MAX_SETUP`       | –        | falls back to `DATABASE_POOL_MAX` | –         | Override for max pool connections of kind `setup`                                                                           |
-| `DATABASE_STATEMENT_TIMEOUT_MS` | –        | `15000`                           | –         | Statement timeout                                                                                                           |
-| `DATABASE_PGBOUNCER`            | –        | `false`                           | –         | PgBouncer mode (transaction)                                                                                                |
-| `WORKER_DATABASE_URL`           | –        | falls back to `DATABASE_URL`      | Yes       | Separate connection + pool for background jobs/cron. Opt-in to the `awcms_worker` role (sql/022) — see §Database role model |
-| `SETUP_DATABASE_URL`            | –        | falls back to `DATABASE_URL`      | Yes       | Separate connection + pool for `POST /api/v1/setup/initialize`. Opt-in to the `awcms_setup` role (sql/022)                  |
+| Var                             | Required | Default                           | Sensitive | Purpose                                                                                                                                                                       |
+| ------------------------------- | -------- | --------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                  | Yes      | –                                 | Yes       | Runtime PostgreSQL connection; point it at the `awcms_app` role (see §Database role model)                                                                                    |
+| `AWCMS_APP_DB_PASSWORD`         | –        | –                                 | Yes       | Password of the `awcms_app` role used by the container init script; must match the password in `DATABASE_URL`                                                                 |
+| `DATABASE_POOL_MAX`             | –        | `20`                              | –         | Max pool connections (kind `app`; also the default for `worker`/`setup` unless overridden)                                                                                    |
+| `DATABASE_POOL_MAX_WORKER`      | –        | falls back to `DATABASE_POOL_MAX` | –         | Override for max pool connections of kind `worker`                                                                                                                            |
+| `DATABASE_POOL_MAX_SETUP`       | –        | falls back to `DATABASE_POOL_MAX` | –         | Override for max pool connections of kind `setup`                                                                                                                             |
+| `DATABASE_STATEMENT_TIMEOUT_MS` | –        | `15000`                           | –         | Statement timeout                                                                                                                                                             |
+| `DATABASE_PGBOUNCER`            | –        | `false`                           | –         | PgBouncer mode (transaction) for the web role; workers then need a direct `WORKER_DATABASE_URL` (`runJob` and `config:validate` fail otherwise)                               |
+| `WORKER_DATABASE_URL`           | –        | falls back to `DATABASE_URL`      | Yes       | Separate connection + pool for background jobs/cron; must be a DIRECT PostgreSQL URL, never PgBouncer. Opt-in to the `awcms_worker` role (sql/022) — see §Database role model |
+| `SETUP_DATABASE_URL`            | –        | falls back to `DATABASE_URL`      | Yes       | Separate connection + pool for `POST /api/v1/setup/initialize`. Opt-in to the `awcms_setup` role (sql/022)                                                                    |
 
 #### Database role model
 
@@ -150,15 +150,35 @@ now **read-only** on `awcms_permissions` (the permission catalogue, seeded only
 by migrations) and `awcms_schema_migrations` (the migration ledger, written only
 by `db:migrate` as owner), and it **cannot `DELETE`** from `awcms_tenants` or
 `awcms_setup_state`. What is **deliberately kept** because the `awcms_app` code
-path genuinely uses it: `INSERT`/`UPDATE`/`SELECT` on `awcms_tenants` (INSERT
-through the setup wizard that falls back to the `awcms_app` connection; UPDATE
-through the tenant-settings screen) and `awcms_setup_state` (singleton lock via
-the setup path), plus full DML on the module-registry tables (`awcms_modules` +
-its descendants) written at request time by module-management. Regressions (a
+path genuinely uses it: `INSERT`/`SELECT` on `awcms_tenants` (INSERT through
+the setup wizard that falls back to the `awcms_app` connection), `UPDATE` on
+`awcms_tenants` at **column level only** (see below), and `awcms_setup_state`
+(`INSERT`/`UPDATE`/`SELECT`, singleton lock via the setup path), plus full DML
+on the module-registry tables (`awcms_modules` + its descendants) written at
+request time by module-management. Regressions (a
 new global table swept up in blanket DML from default privileges, or a new
 tenant-scoped table that is RLS-forced but **ungranted** → `permission denied`)
 are caught by the `security:readiness` check "Runtime role table grants match
 least-privilege matrix".
+
+Column-level `UPDATE` on `awcms_tenants` (Issue #1996,
+`sql/1001_awcms_tenants_app_column_update.sql`): the tenant root has no RLS
+(ADR-0003), so `sql/021` leaving table-wide `UPDATE` meant a flaw on any
+`awcms_app` path could rewrite another tenant's `tenant_code`, `status` or name
+with only the `WHERE` clause in code as a fence. `awcms_app` now holds `UPDATE`
+on exactly nine columns, the union of what the two real writers assign: the
+tenant-settings screen (`tenant_name`, `legal_name`, `default_locale`,
+`default_theme`, `updated_at`, `updated_by`) and the suspend/restore endpoints
+(`status`, `suspended_at`, `suspension_reason`, `updated_at`). Any other
+column (`id`, `tenant_code`, `created_at`, `created_by`, and every column a later
+migration adds) is refused with `permission denied` (SQLSTATE `42501`) until a
+reviewed migration grants it, together with
+`GLOBAL_TABLE_APP_COLUMN_UPDATE_GRANTS` in `scripts/security-readiness.ts`.
+**Breaking for custom code:** a deployment that updates another column of
+`awcms_tenants` as `awcms_app` must move that write into a migration (as the
+owner) or extend the grant. The `security:readiness` check "Runtime role table
+grants match least-privilege matrix" compares the updatable column set with that
+list exactly and reports a re-grant of table-wide `UPDATE`.
 
 3. **`awcms_worker`** ("background worker", `WORKER_DATABASE_URL`) and
 4. **`awcms_setup`** ("bootstrap/setup", `SETUP_DATABASE_URL`) — created by

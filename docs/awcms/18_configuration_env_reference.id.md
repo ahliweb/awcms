@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:507819b88a40874acc43cd44b9efa90938aedf1a09b9ec632bb9c63699900f08 -->
+<!-- i18n-source-hash: sha256:a298942d6143f6f94a487adc19328689944e3bc512380ae008761f07c5a14568 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -104,17 +104,17 @@ var karena nilai efektifnya selalu berasal dari DB per tenant.
 
 ### Database & pool
 
-| Var                             | Wajib | Default                         | Sensitif | Fungsi                                                                                                            |
-| ------------------------------- | ----- | ------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                  | Ya    | –                               | Ya       | Koneksi PostgreSQL runtime; arahkan ke role `awcms_app` (lihat §Model role database)                              |
-| `AWCMS_APP_DB_PASSWORD`         | –     | –                               | Ya       | Password role `awcms_app` dipakai script init container; harus sama dengan password di `DATABASE_URL`             |
-| `DATABASE_POOL_MAX`             | –     | `20`                            | –        | Maks koneksi pool (kind `app`; default untuk `worker`/`setup` juga, kecuali di-override)                          |
-| `DATABASE_POOL_MAX_WORKER`      | –     | fallback ke `DATABASE_POOL_MAX` | –        | Override maks koneksi pool khusus kind `worker`                                                                   |
-| `DATABASE_POOL_MAX_SETUP`       | –     | fallback ke `DATABASE_POOL_MAX` | –        | Override maks koneksi pool khusus kind `setup`                                                                    |
-| `DATABASE_STATEMENT_TIMEOUT_MS` | –     | `15000`                         | –        | Timeout statement                                                                                                 |
-| `DATABASE_PGBOUNCER`            | –     | `false`                         | –        | Mode PgBouncer (transaction)                                                                                      |
-| `WORKER_DATABASE_URL`           | –     | fallback ke `DATABASE_URL`      | Ya       | Koneksi + pool terpisah background job/cron. Opt-in ke role `awcms_worker` (sql/022) — lihat §Model role database |
-| `SETUP_DATABASE_URL`            | –     | fallback ke `DATABASE_URL`      | Ya       | Koneksi + pool terpisah `POST /api/v1/setup/initialize`. Opt-in ke role `awcms_setup` (sql/022)                   |
+| Var                             | Wajib | Default                         | Sensitif | Fungsi                                                                                                                                                            |
+| ------------------------------- | ----- | ------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                  | Ya    | –                               | Ya       | Koneksi PostgreSQL runtime; arahkan ke role `awcms_app` (lihat §Model role database)                                                                              |
+| `AWCMS_APP_DB_PASSWORD`         | –     | –                               | Ya       | Password role `awcms_app` dipakai script init container; harus sama dengan password di `DATABASE_URL`                                                             |
+| `DATABASE_POOL_MAX`             | –     | `20`                            | –        | Maks koneksi pool (kind `app`; default untuk `worker`/`setup` juga, kecuali di-override)                                                                          |
+| `DATABASE_POOL_MAX_WORKER`      | –     | fallback ke `DATABASE_POOL_MAX` | –        | Override maks koneksi pool khusus kind `worker`                                                                                                                   |
+| `DATABASE_POOL_MAX_SETUP`       | –     | fallback ke `DATABASE_POOL_MAX` | –        | Override maks koneksi pool khusus kind `setup`                                                                                                                    |
+| `DATABASE_STATEMENT_TIMEOUT_MS` | –     | `15000`                         | –        | Timeout statement                                                                                                                                                 |
+| `DATABASE_PGBOUNCER`            | –     | `false`                         | –        | Mode PgBouncer (transaction) untuk role web; worker lalu butuh `WORKER_DATABASE_URL` langsung (`runJob` dan `config:validate` gagal bila tidak)                   |
+| `WORKER_DATABASE_URL`           | –     | fallback ke `DATABASE_URL`      | Ya       | Koneksi + pool terpisah background job/cron; wajib URL PostgreSQL LANGSUNG, bukan PgBouncer. Opt-in ke role `awcms_worker` (sql/022) — lihat §Model role database |
+| `SETUP_DATABASE_URL`            | –     | fallback ke `DATABASE_URL`      | Ya       | Koneksi + pool terpisah `POST /api/v1/setup/initialize`. Opt-in ke role `awcms_setup` (sql/022)                                                                   |
 
 #### Model role database
 
@@ -148,14 +148,36 @@ sekarang **read-only** pada `awcms_permissions` (katalog permission, hanya disee
 migration) dan `awcms_schema_migrations` (ledger migrasi, hanya ditulis
 `db:migrate` sebagai owner), dan **tidak bisa `DELETE`** `awcms_tenants` maupun
 `awcms_setup_state`. Yang **sengaja dipertahankan** karena benar-benar dipakai
-jalur kode `awcms_app`: `INSERT`/`UPDATE`/`SELECT` pada `awcms_tenants` (INSERT
-lewat wizard setup yang fallback ke koneksi `awcms_app`; UPDATE lewat layar
-tenant-settings) dan `awcms_setup_state` (lock singleton via jalur setup), plus
-DML penuh pada tabel module-registry (`awcms_modules` + turunannya) yang ditulis
-saat request oleh module-management. Regresi (tabel global baru ikut terbawa
+jalur kode `awcms_app`: `INSERT`/`SELECT` pada `awcms_tenants` (INSERT lewat
+wizard setup yang fallback ke koneksi `awcms_app`), `UPDATE` pada `awcms_tenants`
+**hanya tingkat kolom** (lihat di bawah), dan `awcms_setup_state`
+(`INSERT`/`UPDATE`/`SELECT`, lock singleton via jalur setup), plus DML penuh pada
+tabel module-registry (`awcms_modules` + turunannya) yang ditulis saat request
+oleh module-management. Regresi (tabel global baru ikut terbawa
 blanket DML dari default privileges, atau tabel tenant-scoped baru RLS-forced
 tapi **ungranted** → `permission denied`) ditangkap cek `security:readiness`
 "Runtime role table grants match least-privilege matrix".
+
+`UPDATE` tingkat kolom pada `awcms_tenants` (Issue #1996,
+`sql/1001_awcms_tenants_app_column_update.sql`): tabel akar tenant tidak punya
+RLS (ADR-0003), sehingga `UPDATE` seluruh tabel yang ditinggalkan `sql/021`
+berarti satu celah di jalur `awcms_app` mana pun dapat menulis ulang
+`tenant_code`, `status`, atau nama tenant lain, dengan klausa `WHERE` di kode
+sebagai satu-satunya pagar. Kini `awcms_app` memegang `UPDATE` pada tepat
+sembilan kolom, masing-masing kolom yang di-assign dua penulis nyata: layar
+tenant-settings (`tenant_name`, `legal_name`, `default_locale`, `default_theme`,
+`updated_at`, `updated_by`) dan endpoint suspend/restore (`status`,
+`suspended_at`, `suspension_reason`, `updated_at`). Kolom lain (`id`,
+`tenant_code`, `created_at`, `created_by`, dan setiap kolom yang ditambahkan
+migrasi berikutnya) ditolak dengan `permission denied` (SQLSTATE `42501`)
+sampai migrasi yang ditinjau memberinya grant, bersama
+`GLOBAL_TABLE_APP_COLUMN_UPDATE_GRANTS` di `scripts/security-readiness.ts`.
+**Mengubah perilaku kode kustom:** deployment yang meng-UPDATE kolom lain pada
+`awcms_tenants` sebagai `awcms_app` harus memindahkan tulisan itu ke migrasi
+(sebagai owner) atau memperluas grant. Cek `security:readiness` "Runtime role
+table grants match least-privilege matrix" membandingkan himpunan kolom yang
+dapat di-UPDATE dengan daftar itu secara persis dan melaporkan grant ulang
+`UPDATE` seluruh tabel.
 
 3. **`awcms_worker`** ("background worker", `WORKER_DATABASE_URL`) dan
 4. **`awcms_setup`** ("bootstrap/setup", `SETUP_DATABASE_URL`) — dibuat

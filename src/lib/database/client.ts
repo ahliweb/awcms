@@ -1,3 +1,4 @@
+import { markClientPooled } from "./pooled-client-registry";
 import { log } from "../logging/logger";
 
 export type ClientKind = "app" | "worker" | "setup";
@@ -253,8 +254,8 @@ function getNamedDatabaseClient(kind: ClientKind): Bun.SQL {
       : kind === "worker"
         ? "WORKER_DATABASE_URL"
         : "SETUP_DATABASE_URL";
-  const databaseUrl =
-    readConfiguredUrl(envVarName) ?? readConfiguredUrl("DATABASE_URL");
+  const ownUrl = readConfiguredUrl(envVarName);
+  const databaseUrl = ownUrl ?? readConfiguredUrl("DATABASE_URL");
 
   if (!databaseUrl) {
     throw new Error(
@@ -263,6 +264,21 @@ function getNamedDatabaseClient(kind: ClientKind): Bun.SQL {
   }
 
   const client = buildClient(databaseUrl, kind);
+
+  // Issue #1973: a worker without its own URL falls back to the web
+  // connection, which under `DATABASE_PGBOUNCER=true` is pooled. Record that so
+  // `runJob` can refuse (`worker-pooler-guard.ts`); a worker with its own
+  // direct `WORKER_DATABASE_URL` is NOT marked, whatever the global flag says.
+  //
+  // The APP client is marked too: three scheduled `runJob` jobs are app-role by
+  // ADR (`hr-commission:intents:post`, `omnichannel-inbox:sla`,
+  // `channel-accounts:oauth-state:sweep`) and take their lock on it. Under
+  // `DATABASE_PGBOUNCER=true` it is pooled by definition, wherever the pooler
+  // listens (the host/port heuristic cannot see a non-default endpoint).
+  if (isPgBouncerMode() && (kind === "app" || (kind === "worker" && !ownUrl))) {
+    markClientPooled(client);
+  }
+
   sharedClients.set(kind, client);
   return client;
 }

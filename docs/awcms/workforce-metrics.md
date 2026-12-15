@@ -340,7 +340,7 @@ again, **validated on every read**.
 **What is stored.** One row per (tenant, UTC ISO week) in
 `awcms_hr_workforce_group_aggregates` (`sql/946`; RLS ENABLE and FORCE, tenant
 policy): the groups **after** small-group suppression (a suppressed group holds
-no number and the route still strips its `officeId`), the Monday of the week, the
+no number and no office id: it is stored with `officeId: null`), the Monday of the week, the
 database-clock `computed_at`, and `source_fingerprint`. It holds aggregate
 figures only: no person, no employment id, no event.
 

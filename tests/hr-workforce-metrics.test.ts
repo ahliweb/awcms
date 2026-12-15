@@ -11,6 +11,7 @@ import { describe, expect, test } from "bun:test";
 
 import {
   aggregateDefinitionTag,
+  WORKFORCE_AGGREGATE_LOGIC_VERSION,
   AGGREGATE_CACHE_SETTLE_MINUTES,
   buildSessions,
   computeFacts,
@@ -524,6 +525,7 @@ describe("closed-week aggregate cache eligibility (Issue #1990)", () => {
     expect(tag).toContain(`s${SMALL_GROUP_MIN_CONTRIBUTORS}`);
     expect(tag).toContain(`c${MIN_CONTRIBUTION_MINUTES}`);
     expect(tag).toContain(`l${LATE_GRACE_MINUTES}`);
-    expect(tag).toMatch(/^v\d+s\d+c\d+l\d+e\d+m\d+$/);
+    expect(tag).toContain(`g${WORKFORCE_AGGREGATE_LOGIC_VERSION}`);
+    expect(tag).toMatch(/^v\d+s\d+c\d+l\d+e\d+m\d+g\d+$/);
   });
 });
