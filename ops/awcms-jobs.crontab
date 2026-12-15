@@ -28,7 +28,8 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 
 # visitor_analytics — Delete/clear/anonymise visitor analytics data past its
 # retention windows (events, session raw detail, session anonymisation at 90
-# days, session deletion at 13 months, rollups), per active tenant.
+# days, session deletion at 13 months, rollups), for every tenant (active,
+# suspended or inactive).
 45 3 * * * /usr/bin/flock -n $AWCMS_LOCK/analytics-purge.lock $AWCMS_RUN_JOB analytics:purge >> $AWCMS_JOB_LOG/analytics-purge.log 2>&1
 
 # visitor_analytics — Recompute the previous day's awcms_visitor_daily_rollups
@@ -160,7 +161,8 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 0 * * * * /usr/bin/flock -n $AWCMS_LOCK/email-senders-verify.lock $AWCMS_RUN_JOB email:senders:verify >> $AWCMS_JOB_LOG/email-senders-verify.log 2>&1
 
 # form_drafts — Expire overdue draft rows, then physically delete
-# expired/abandoned drafts past the retention cutoff, for every active tenant.
+# expired/abandoned drafts past the retention cutoff, for every tenant
+# (active, suspended or inactive).
 15 3 * * * /usr/bin/flock -n $AWCMS_LOCK/form-drafts-purge.lock $AWCMS_RUN_JOB form-drafts:purge >> $AWCMS_JOB_LOG/form-drafts-purge.log 2>&1
 
 # hr_commission — Drains the commission intake queue (Issue #1189, ADR-0147)
@@ -198,8 +200,9 @@ AWCMS_LOCK=/opt/awcms-jobs/locks
 30 2 * * * /usr/bin/flock -n $AWCMS_LOCK/identity-access-subscription-lifecycle.lock $AWCMS_RUN_JOB identity-access:subscription-lifecycle >> $AWCMS_JOB_LOG/identity-access-subscription-lifecycle.log 2>&1
 
 # logging — Delete awcms_audit_events rows past retention
-# (AUDIT_LOG_RETENTION_DAYS, default 730 days) for every active tenant, in
-# bounded batches, recording each purge as its own audit event.
+# (AUDIT_LOG_RETENTION_DAYS, default 730 days) for every tenant (active,
+# suspended or inactive), in bounded batches, recording each purge as its own
+# audit event.
 0 3 * * * /usr/bin/flock -n $AWCMS_LOCK/logs-audit-purge.lock $AWCMS_RUN_JOB logs:audit:purge >> $AWCMS_JOB_LOG/logs-audit-purge.log 2>&1
 
 # media_library — Purge soft-deleted, unreferenced registry rows past 180 days

@@ -11,7 +11,7 @@
  * - A new job would duplicate the worker runner, the crontab entry, the
  *   work-class and environment-allowlist rows and the telemetry, for a pure
  *   database step. `news-media:reconcile` already runs as `awcms_worker`, already
- *   iterates the active tenants, and is the writer that removes the BYTES: the
+ *   iterates every tenant (active, suspended or inactive), and is the writer that removes the BYTES: the
  *   two halves of one lifecycle belong to one command.
  *
  * ## What it deletes, and what it never does
