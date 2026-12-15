@@ -455,6 +455,98 @@ image). `timeout` and `flock` are from util-linux/coreutils and already present.
 A job that legitimately runs longer than its limit needs `AWCMS_JOB_MAX_SECONDS`
 on its own crontab line.
 
+### Hardened job containers (Issue #1997)
+
+The job container used to run with Docker's default capabilities, a writable root
+filesystem and no memory, CPU or process bound, while holding the database and
+worker credentials. `ops/run-job.sh` now starts it with:
+
+```text
+--read-only --tmpfs /tmp:rw,nosuid,nodev,size=64m
+--cap-drop ALL --security-opt no-new-privileges --pids-limit 256
+--memory ${JOB_MEMORY:-512m} --cpus ${JOB_CPUS:-1} --user ${JOB_USER:-1000:1000}
+-e HOME=/tmp -e TMPDIR=/tmp -e BUN_INSTALL_CACHE_DIR=/tmp/.bun-cache
+-e BUN_RUNTIME_TRANSPILER_CACHE_PATH=0
+```
+
+The image checksum probe of Issue #1131 (`--network none --entrypoint sha256sum`)
+carries the same flags (`--pids-limit 64 --memory 64m`). A `docker run` that is
+not hardened is a test failure unless it is a written exception
+(`tests/jobs-runner-container-hardening.test.ts`; the only exceptions are the
+three legacy lines of `deploy/cron/awcms.crontab`, a manifest nothing reads).
+
+**Writable paths.** With a read-only root a job can write only to `/tmp` (tmpfs)
+and to the mounted data volume (`$AWCMS_JOBS_DATA_DIR` at
+`/home/bun/app/var`). Inventory of the filesystem writes reachable from the 46
+job targets of `ops/awcms-jobs.crontab` (transitive imports of every
+`scripts/*.ts` they run; searched for `Bun.write`, `writeFile`, `mkdir`,
+`createWriteStream`, `rename`, `mkdtemp`, `tmpdir`):
+
+| Writer                                                        | Target                                                                     | Under                     |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------- |
+| `data-lifecycle:archive-purge` (`local-archive-adapter.ts`)   | `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH`, default `./var/data-lifecycle-archive` | the volume                |
+| `reporting:exports:dispatch` (`local-export-adapter.ts`)      | `REPORTING_EXPORT_ROOT_PATH`, default `./var/reporting-exports`            | the volume                |
+| any job with `--json-output=<path>` (`writeJobTelemetry`)     | the path given; no crontab line passes it                                  | `/tmp` or the volume only |
+| the Bun runtime (transpiler cache, install cache, temp files) | redirected by the `-e` flags above                                         | `/tmp`                    |
+
+No other job writes to the filesystem (the object-sync, news-media and OMES
+jobs only read). A `*_ROOT_PATH` set outside `var/` was already logged as a
+warning by the runner; with a read-only root it now also fails at the first
+write, so the warning is the early signal. `/tmp` is a 64 MB tmpfs and counts
+against the memory limit.
+
+**Memory and CPU limits.** Defaults 512 MB and 1 CPU for every job, set on the
+host (the cron environment): `JOB_MEMORY` and `JOB_CPUS` for all jobs, and
+`JOB_MEMORY_<JOB>` / `JOB_CPUS_<JOB>` for one job, where `<JOB>` is the target
+upper-cased with every character outside `A-Z0-9` turned into `_`
+(`JOB_MEMORY_REPORTING_EXPORTS_DISPATCH=2g` for `reporting:exports:dispatch`).
+Memory is `<digits>[b|k|m|g]`, CPUs a positive number. A malformed value, or a
+`JOB_USER` that is root, **refuses the run (exit 1)** instead of falling back to
+the default. A job killed for exceeding its memory exits `137` well before its
+time limit; the runner then logs `KILLED: ... likely out of memory` naming the
+variable to raise, instead of the misleading `TIMEOUT`.
+
+**The job user and the data directory.** The container runs as `JOB_USER`
+(default `1000:1000`, the `bun` user of the image). A data directory created by
+an earlier release is owned by root, so the artefact jobs could no longer write.
+The runner checks the directory before starting (numeric `uid:gid` only): the two
+jobs that write there are **refused** with the exact `chown`; every other job
+only logs the warning and runs.
+
+**Operator action, once per host, before installing the new `run-job.sh`:**
+
+```bash
+chown -R 1000:1000 "${AWCMS_JOBS_DATA_DIR:-/var/lib/awcms-jobs}"   # or set JOB_USER to the directory's owner
+```
+
+Then install `run-job.sh` (the runner refuses on drift from the jobs image),
+watch one tick of every job, and raise `JOB_MEMORY_<JOB>` for any job that logs
+`KILLED`. Rollback: install the previous `run-job.sh` together with its image.
+
+**Distroless jobs stage: evaluated, not done.** Moving the `jobs` stage to
+`oven/bun:<pin>-distroless` (as the application image did in Issue #1785) would
+remove the Debian userland from the container that holds the credentials, but
+three things in the runner depend on a shell and `coreutils` that a distroless
+image does not have, so it is not a drop-in:
+
+1. `bun run <target>` runs a `package.json` script through `/bin/sh` on POSIX; with no
+   shell it fails. The runner would have to resolve each target to its file and
+   run `bun scripts/<file>.ts` (a second source of truth beside `package.json`,
+   which `modules:jobs:check` would have to guard).
+2. The drift check of Issue #1131 uses `--entrypoint sha256sum`; it would need a
+   `bun` one-liner instead.
+3. The stage needs `scripts/`, `src/` and `node_modules` copied from a build stage
+   with no `RUN`, as `runtime` already does, and has no `apt`/`curl`/`sh` to
+   debug a failing job with.
+
+Benefit versus this change: capabilities, filesystem, resources and user are
+already bounded by the flags above, so the remaining gain is fewer OS packages
+(the same class of findings Issue #1785 measured on the app image, not
+re-measured for `jobs`). Recommendation: do it as its own change, after this
+one has run in production, with the three items above as its acceptance
+criteria and a rehearsal like the one in §Distroless runtime image. Nothing was
+built or measured for this evaluation.
+
 ### The jobs image carries the runner and both env files; the runner refuses on drift (Issue #1131, L5)
 
 `ops/run-job.sh`, `ops/awcms-jobs.env-global` and `ops/awcms-jobs.env-scoped` are copied to the host by hand, while the jobs image (`ghcr.io/ahliweb/awcms-jobs`, `:latest` unless pinned) arrives on its own schedule. A newer image can read a scoped secret in a job that an older host `awcms-jobs.env-scoped` does not grant; the job then runs without it and the push and Telegram resolvers answer a non-retryable "misconfigured" provider. So:
