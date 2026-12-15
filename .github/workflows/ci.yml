@@ -119,7 +119,7 @@ jobs:
     # run under a non-superuser role there).
     services:
       postgres:
-        image: postgres:18.7
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: awcms
           POSTGRES_PASSWORD: awcms_ci_password
@@ -307,7 +307,7 @@ jobs:
     # pre-migrated here for the DB-gated suites this job exists to run.
     services:
       postgres:
-        image: postgres:18.7
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: awcms
           POSTGRES_PASSWORD: awcms_ci_password
@@ -406,7 +406,7 @@ jobs:
         # into a failure, so a regression in this step is visible.
         if: matrix.shard == 1
         env:
-          REDIS_IMAGE: redis:8.2.7-alpine
+          REDIS_IMAGE: redis:8.2.7-alpine@sha256:223b183cbc49f5ff48728e1fc52ccf101f05072decad2bd9867281a3c9bf75fd
         run: |
           set -eu
           password="$(openssl rand -hex 16)"

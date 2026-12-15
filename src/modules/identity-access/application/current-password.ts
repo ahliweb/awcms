@@ -31,7 +31,7 @@
  * bounded by the grant's lifetime and the route's per-source rate limit only.
  * Recorded as an open decision.
  */
-import { verifyPassword } from "../../../lib/auth/password";
+import { verifyPasswordInTransactionUngated } from "../../../lib/auth/password";
 import { log } from "../../../lib/logging/logger";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import {
@@ -132,7 +132,9 @@ export async function verifyCurrentPassword(
 
   if (!credentialHash) return { outcome: "no_credential" };
 
-  if (await verifyPassword(input.password, credentialHash)) {
+  if (
+    await verifyPasswordInTransactionUngated(input.password, credentialHash)
+  ) {
     if (input.budget) {
       await tx`
         UPDATE awcms_sessions SET reauth_failed_count = 0

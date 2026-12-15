@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "68b3a6043a8740a9222d69eda3bd5dbf1106e4aeccbfd35074399cc642603482",
-  "contentSha256": "ba532920e878242e276990ae68296ebf414a496dc7c72060fc51715b35df594c",
+  "contractSha256": "26d0ee4436b6621ae73cd946477665175d9735fd6af810bf36b68ff56a23d6a0",
+  "contentSha256": "06246767eacc87a8497142d3407f0c034286ba07874e29ac7044e7c6496b4048",
   "summary": {
     "operations": 786,
-    "fixtures": 1939,
+    "fixtures": 1941,
     "declared": 67,
-    "generated": 1872,
+    "generated": 1874,
     "skipped": 7
   },
   "sharedResponses": {
@@ -1874,6 +1874,21 @@
               "requestId": "example"
             }
           }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "postAuthLogin",
@@ -2571,6 +2586,21 @@
           "$ref": "#/sharedResponses/BadRequest"
         },
         "429": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
           "contentType": "application/json",
           "source": "generated",
           "value": {

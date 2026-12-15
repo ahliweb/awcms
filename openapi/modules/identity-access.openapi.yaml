@@ -775,6 +775,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "503":
+          description: >-
+            Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is
+            full (answered before any password is checked, identically for a
+            known and an unknown identifier, and never counted as a failed
+            attempt), or `DATABASE_BUSY` when the database refuses new work.
+            Retry after the `Retry-After` seconds.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/auth/session/tenant:
     post:
       operationId: postAuthSessionTenant
@@ -1705,6 +1719,19 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "429":
           description: Too many password reset attempts from this source.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: >-
+            Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is
+            full (answered before the new password is hashed; the link is not
+            spent and stays usable), or `DATABASE_BUSY` when the database
+            refuses new work. Retry after the `Retry-After` seconds.
           headers:
             Retry-After:
               $ref: "#/components/headers/RetryAfter"

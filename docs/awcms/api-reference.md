@@ -1197,12 +1197,13 @@ Turnstile-gated with its own action, so a token solved on any other form cannot 
 
 **Responses**
 
-| Status | Description                               | Schema                                 |
-| ------ | ----------------------------------------- | -------------------------------------- |
-| 200    | Session issued.                           | object                                 |
-| 400    | Validation error.                         | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.               | [`ApiError`](#standard-error-envelope) |
-| 429    | Too many login attempts from this source. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                                                               | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Session issued.                                                                                                                                                                                                                                                                                           | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 429    | Too many login attempts from this source.                                                                                                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 503    | Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before any password is checked, identically for a known and an unknown identifier, and never counted as a failed attempt), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/auth/logout` — Revoke the current session.
 
@@ -1481,11 +1482,12 @@ On success the password is replaced, the lockout counters are cleared, the token
 
 **Responses**
 
-| Status | Description                                        | Schema                                 |
-| ------ | -------------------------------------------------- | -------------------------------------- |
-| 200    | Password changed and all sessions revoked.         | object                                 |
-| 400    | Validation error.                                  | [`ApiError`](#standard-error-envelope) |
-| 429    | Too many password reset attempts from this source. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                | Schema                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Password changed and all sessions revoked.                                                                                                                                                                                                                 | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 429    | Too many password reset attempts from this source.                                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 503    | Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the new password is hashed; the link is not spent and stays usable), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/auth/preferences` — The caller's own UI locale, colour theme and time zone (self-service, no permission).
 
@@ -6110,6 +6112,8 @@ Gated on `media_library.media.purge`. High-risk, requires `Idempotency-Key`, and
 
 The object must ALREADY be soft-deleted — purging a live object answers 404 rather than destroying it.
 
+An active legal hold covering `media_library.news_media_objects` (or the whole tenant) refuses the purge with 409 `LEGAL_HOLD_ACTIVE`; the check runs in the same transaction as the delete, after the tenant's shared retention lock, and nothing is deleted.
+
 **Parameters**
 
 | Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
@@ -6120,14 +6124,24 @@ The object must ALREADY be soft-deleted — purging a live object answers 404 ra
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                              | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The registry row is gone. The R2 object is removed later by the reconciliation job.                                                                                                                      | object                                 |
-| 400    | Validation error.                                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
-| 409    | Another resource still holds a foreign key to this object (`MEDIA_OBJECT_REFERENCED` — remove the reference first), or the Idempotency-Key was reused with a different request (`IDEMPOTENCY_CONFLICT`). | [`ApiError`](#standard-error-envelope) |
+- **200**
+  - Description: The registry row is gone. The R2 object is removed later by the reconciliation job.
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **404**
+  - Description: Resource not found.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: Another resource still holds a foreign key to this object (`MEDIA_OBJECT_REFERENCED` — remove the reference first), an active legal hold applies to the tenant's media registry (`LEGAL_HOLD_ACTIVE`, nothing is deleted and the refusal is audited at warning), or the Idempotency-Key was reused with a different request (`IDEMPOTENCY_CONFLICT`).
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `POST /api/v1/media/objects/{id}/restore` — Undo a soft delete.
 
@@ -6432,7 +6446,7 @@ Gated by blog_content.institutions.delete. The articles filed against it keep th
 - **operationId**: `blogPurgeInstitution`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by blog_content.institutions.purge. Requires a prior soft delete: the statement matches only a row whose deleted_at is set, so a live institution answers 404 rather than being destroyed. Deletes every awcms_blog_post_institutions link first, so the articles that named it lose this classification permanently. Idempotency-Key is REQUIRED — unlike restore, the effect cannot be safely replayed once the row is gone.
+Gated by blog_content.institutions.purge. Requires a prior soft delete: the statement matches only a row whose deleted_at is set, so a live institution answers 404 rather than being destroyed. Deletes every awcms_blog_post_institutions link first, so the articles that named it lose this classification permanently. Idempotency-Key is REQUIRED — unlike restore, the effect cannot be safely replayed once the row is gone. Refused with 409 LEGAL_HOLD_ACTIVE while a legal hold covering blog_content.blog_institutions (or the whole tenant) is active; the check runs in the same transaction as the delete, after the tenant's shared retention lock.
 
 **Parameters**
 
@@ -6443,14 +6457,14 @@ Gated by blog_content.institutions.purge. Requires a prior soft delete: the stat
 
 **Responses**
 
-| Status | Description                                                | Schema                                 |
-| ------ | ---------------------------------------------------------- | -------------------------------------- |
-| 200    | Institution purged.                                        | object                                 |
-| 400    | Validation error.                                          | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                        | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-Key was already used with a different request. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                   | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Institution purged.                                                                                                                                                                                                           | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 409    | An active legal hold applies to the tenant's data (`LEGAL_HOLD_ACTIVE`, nothing is deleted and the refusal is audited at warning), or the Idempotency-Key was already used with a different request (`IDEMPOTENCY_CONFLICT`). | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/blog/institutions/{id}/restore` — Restore a soft-deleted institution
 
@@ -6802,7 +6816,7 @@ Gated by blog_content.pages.publish (ADR-0057). High-risk, requires Idempotency-
 - **operationId**: `blogPurgePage`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by blog_content.pages.purge (ADR-0057). High-risk, irreversible, requires Idempotency-Key. Only an archived or previously soft-deleted page may be purged. Advertisement placements targeting this page neither block the purge nor are deleted with it - they simply go inert, exactly as they already do for a soft-deleted page, because the render query matches target_id against the page being rendered. Their count is returned as adPlacementsNowInert so the change is visible rather than silent.
+Gated by blog_content.pages.purge (ADR-0057). High-risk, irreversible, requires Idempotency-Key. Only an archived or previously soft-deleted page may be purged. Advertisement placements targeting this page neither block the purge nor are deleted with it - they simply go inert, exactly as they already do for a soft-deleted page, because the render query matches target_id against the page being rendered. Their count is returned as adPlacementsNowInert so the change is visible rather than silent. Refused with 409 LEGAL_HOLD_ACTIVE while a tenant-wide legal hold is active (checked in the same transaction as the delete, after the tenant's shared retention lock).
 
 **Parameters**
 
@@ -6813,14 +6827,14 @@ Gated by blog_content.pages.purge (ADR-0057). High-risk, irreversible, requires 
 
 **Responses**
 
-| Status | Description                                                                                                      | Schema                                 |
-| ------ | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Page purged (or an idempotent replay).                                                                           | object                                 |
-| 400    | Validation error.                                                                                                | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                      | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                      | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 409    | The page is neither archived nor soft-deleted, or the Idempotency-Key was already used with a different request. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                                                        | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Page purged (or an idempotent replay).                                                                                                                                                                                                                                                             | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 409    | The page is neither archived nor soft-deleted (`PURGE_NOT_ALLOWED`), an active legal hold applies to the tenant's data (`LEGAL_HOLD_ACTIVE`, nothing is deleted and the refusal is audited at warning), or the Idempotency-Key was already used with a different request (`IDEMPOTENCY_CONFLICT`). | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/blog/pages/{id}/quality-checklist` — Preview the content quality checklist for a page
 
@@ -7152,7 +7166,7 @@ Gated by blog_content.posts.publish (no ownership carve-out). High-risk, require
 - **operationId**: `blogPurgePost`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by blog_content.posts.purge. High-risk, irreversible, requires Idempotency-Key. Only a previously soft-deleted post may be purged.
+Gated by blog_content.posts.purge. High-risk, irreversible, requires Idempotency-Key. Only a previously soft-deleted post may be purged. Refused with 409 LEGAL_HOLD_ACTIVE while a tenant-wide legal hold is active (checked in the same transaction as the delete, after the tenant's shared retention lock).
 
 **Parameters**
 
@@ -7163,14 +7177,14 @@ Gated by blog_content.posts.purge. High-risk, irreversible, requires Idempotency
 
 **Responses**
 
-| Status | Description                                                                                     | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Post purged (or an idempotent replay).                                                          | object                                 |
-| 400    | Validation error.                                                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                     | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                             | [`ApiError`](#standard-error-envelope) |
-| 409    | The post is not soft-deleted, or the Idempotency-Key was already used with a different request. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                                       | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Post purged (or an idempotent replay).                                                                                                                                                                                                                                            | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 409    | The post is not soft-deleted (`PURGE_NOT_ALLOWED`), an active legal hold applies to the tenant's data (`LEGAL_HOLD_ACTIVE`, nothing is deleted and the refusal is audited at warning), or the Idempotency-Key was already used with a different request (`IDEMPOTENCY_CONFLICT`). | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/blog/posts/{id}/quality-checklist` — Preview the content quality checklist for a post
 
@@ -13453,7 +13467,7 @@ Transparent attendance, hours, shift-coverage and productivity FACTS per employe
 - **operationId**: `hrWorkforceMetricsGroupsList`
 - **Security**: bearerAuth + tenantHeader
 
-Per-OFFICE workforce aggregates (the office of each employee's current terms; `officeId: null` is no office assigned) over exactly ONE CLOSED UTC ISO week (`from` a Monday 00:00Z, `to` the next Monday); weeks are disjoint and never nest, so no two accepted windows can be subtracted to leave a slice. A calendar month, any other window, and a bucket that has not ended, is 400: free windows let two requests that differ by a tail slice isolate one person. Gated by `hr_workforce.workforce_metrics.analyze` (or `.read`); there is no ownership grant, an aggregate is not a person's own record. Returns NO individual row. A group with fewer than five CONTRIBUTING employees (at least four hours scheduled or worked in the bucket) is returned `suppressed: true` with no number at all; an employee under the four-hour floor is neither counted nor summed. A shown group reports only a contributor BAND (`5-9`, `10-19`, `20+`), never an exact count. There is deliberately no tenant-wide total, so a withheld group cannot be recovered by subtraction. Ratios are recomputed from the group sums, never averaged. 422 `WORKFORCE_METRICS_SCOPE_TOO_LARGE` when the tenant has more than 10000 employments (decided from a COUNT before any page is read). No composite score. Never cached. Tenant-scoped (withTenant + RLS FORCE). A suppressed group carries no `officeId` (Issue #1083, L2). The read is recorded as a sensitive read under the permission that actually granted it (`sensitive_read.workforce_metrics` for `.read`, `sensitive_read.workforce_metrics_aggregate` for `.analyze`; the group count and no ids). Residual: the offices that DO appear are the shown ones, so a caller who knows the tenant's offices by other means can infer by set difference which are withheld. Residual risk (documented, not enforced by an SoD rule): a caller who knows some members of a small group (as their supervisor through `?reports=true`, or because they can create or publish its shifts) can subtract them from a shown figure; do not combine `.analyze` with those over the same people (docs/awcms/workforce-metrics.md section 6).
+Per-OFFICE workforce aggregates (the office of each employee's current terms; `officeId: null` is no office assigned) over exactly ONE CLOSED UTC ISO week (`from` a Monday 00:00Z, `to` the next Monday); weeks are disjoint and never nest, so no two accepted windows can be subtracted to leave a slice. A calendar month, any other window, and a bucket that has not ended, is 400: free windows let two requests that differ by a tail slice isolate one person. Gated by `hr_workforce.workforce_metrics.analyze` (or `.read`); there is no ownership grant, an aggregate is not a person's own record. Returns NO individual row. A group with fewer than five CONTRIBUTING employees (at least four hours scheduled or worked in the bucket) is returned `suppressed: true` with no number at all; an employee under the four-hour floor is neither counted nor summed. A shown group reports only a contributor BAND (`5-9`, `10-19`, `20+`), never an exact count. There is deliberately no tenant-wide total, so a withheld group cannot be recovered by subtraction. Ratios are recomputed from the group sums, never averaged. 422 `WORKFORCE_METRICS_SCOPE_TOO_LARGE` when the tenant has more than 10000 employments (decided from a COUNT before any page is read). No composite score. Never cached by a browser or proxy (`Cache-Control: private, no-store`); on the server the figures of a CLOSED and SETTLED week (ended at least 25 hours ago) are stored per tenant and week and served again only while a fingerprint of the rows under them (attendance events, published shifts, employments and their current office) is unchanged, so a correction, a late event, a cancelled shift or an office change is always reflected, a week that is open or only just closed is always computed live, and small-group suppression is already applied to what is stored (Issue #1990). Tenant-scoped (withTenant + RLS FORCE). A suppressed group carries no `officeId` (Issue #1083, L2). The read is recorded as a sensitive read under the permission that actually granted it (`sensitive_read.workforce_metrics` for `.read`, `sensitive_read.workforce_metrics_aggregate` for `.analyze`; the group count and no ids). Residual: the offices that DO appear are the shown ones, so a caller who knows the tenant's offices by other means can infer by set difference which are withheld. Residual risk (documented, not enforced by an SoD rule): a caller who knows some members of a small group (as their supervisor through `?reports=true`, or because they can create or publish its shifts) can subtract them from a shown figure; do not combine `.analyze` with those over the same people (docs/awcms/workforce-metrics.md section 6).
 
 **Parameters**
 

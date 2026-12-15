@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](database-pooling.md)
 
-<!-- i18n-source-hash: sha256:3ed61d2686153904009fa0ed1452a9e062850ddb3fa4668638cf5287d405ad53 -->
+<!-- i18n-source-hash: sha256:09034a833881423a8dfeec75505b0442c0dd29a05543c6baebb6eb66985c7410 -->
 
 # Database Connection Pooling and Backpressure
 
@@ -107,6 +107,20 @@ dipakai oleh endpoint manapun** karena belum ada modul ERP yang
 diimplementasikan — begitu modul finance/HR-payroll pertama ada, endpoint
 posting-nya diharapkan mengklasifikasikan diri ke `critical_transaction`.
 
+### Kerja berat-CPU tidak boleh berada di dalam slot (Issue #1962)
+
+Slot work-class ditahan dari `BEGIN` sampai `COMMIT`, sehingga apa pun yang
+lambat di dalam transaksi ikut menahan satu koneksi pool dan satu slot.
+argon2id (64 MiB, puluhan sampai ratusan milidetik per operasi) dulu berjalan
+di dalam transaksi login, yang membatasi satu proses pada sekitar delapan login
+yang sedang berjalan dan membuat ledakan login mendorong permintaan
+`interactive` lain ke `503 DATABASE_BUSY`. Login dan reset kata sandi kini
+melakukan verify dan hash **di antara** dua transaksi singkat, dan argon2id
+punya gerbangnya sendiri, `auth_hash` (`src/lib/auth/password-hash-gate.ts`),
+yang ukurannya ditentukan CPU, bukan pool: vCPU / `APP_PROCESS_COUNT` operasi
+serentak, antrean berbatas 4× itu, batas tunggu antrean 2 dtk, dan
+`503 AUTH_BUSY` + `Retry-After: 2` + `Cache-Control: no-store` saat penuh. Gerbang ini berlingkup proses, bukan per tenant atau per sumber, sehingga mengandalkan pembatas laju login per IP dan per tenant di depannya untuk keadilan. Beberapa titik yang masih melakukan hash di dalam transaksi memakai `hashPasswordInTransactionUngated` / `verifyPasswordInTransactionUngated` tanpa gerbang, sehingga tidak pernah mengantre sambil menahan koneksi dan slot (sebuah tes daftar mengikatnya).
+
 ## 3. Circuit breaker
 
 `src/lib/database/circuit-breaker.ts` adalah breaker 3-state standar
@@ -170,8 +184,10 @@ withTenant(sql, tenantId, fn, {
 Alur:
 
 1. Cek `circuitBreaker.tryAcquire(now)` — jika `false`, langsung
-   `503 DATABASE_BUSY` + `Retry-After: 30` (skip antrean sepenuhnya,
-   fail-fast).
+   `503 DATABASE_BUSY` + `Retry-After: 30` + `Cache-Control: no-store` (skip
+   antrean sepenuhnya, fail-fast). Setiap jawaban `DATABASE_BUSY` membawa
+   `Cache-Control: no-store`, sehingga CDN atau cache bersama tidak pernah
+   menyimpannya.
 2. `acquireWorkClassSlot(workClass, queueTimeoutMs)`:
    - Antrean sudah penuh (lihat §2 di atas) → tolak seketika
      dengan `WorkClassQueueFullError`; catat `database.pool.rejected`
