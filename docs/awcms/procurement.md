@@ -214,7 +214,10 @@ Forward-only like every migration here. To stop using the module: stop calling
 it and (optionally) disable it per tenant; the tables are inert and the ledger
 stays valid by itself. Dropping them is a restore-class decision. After any
 restore run the procurement **and** inventory reconciliations: documents and
-ledger must come back from the same point in time. Nothing purges these tables
+ledger must come back from the same point in time. The procurement check covers
+only a finalisation-date window (default the last 31 days, at most 92), so run
+consecutive `from`/`to` ranges, or a `documentId` check, to cover the period of
+interest. Nothing purges these tables
 (ADR §7); growth is bounded by documents, not traffic. To give an existing
 tenant the new permissions run `bun run identity-access:permissions:backfill`.
 

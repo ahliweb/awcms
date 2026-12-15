@@ -2087,6 +2087,14 @@ const today = new Date().toISOString().slice(0, 10);
                       }
                     )}
               </p>
+              {data.reconciliation.range && (
+                <p id="procurement-reconcile-range">
+                  {t("Checked documents finalised from {from} to {to}.", {
+                    from: data.reconciliation.range.from,
+                    to: data.reconciliation.range.to
+                  })}
+                </p>
+              )}
               {data.reconciliation.unlinkedLedgerMovements > 0 && (
                 <p>
                   {t(
