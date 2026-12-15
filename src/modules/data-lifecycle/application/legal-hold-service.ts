@@ -13,6 +13,10 @@
  * `` tx`...` ``), the same convention every other repository file in this repo
  * follows.
  */
+import {
+  lockTenantRetentionExclusive,
+  lockTenantRetentionShared
+} from "../../../lib/database/tenant-retention-lock";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import {
   validateCreateLegalHoldInput,
@@ -114,6 +118,15 @@ export async function createLegalHold(
   if (errors.length > 0) {
     return { ok: false, errors };
   }
+
+  // Issue #1938: wait for every in-flight retention sweep batch of this tenant
+  // (they hold the SHARED form from their hold check through their DELETE or
+  // UPDATE) and block new ones until this transaction commits. After that every
+  // new batch reads this hold; a batch that was already running finished
+  // before the hold existed. Taken before the INSERT and held to COMMIT (the
+  // advisory lock is transaction-scoped), so the hold row and the lock release
+  // together. See `src/lib/database/tenant-retention-lock.ts`.
+  await lockTenantRetentionExclusive(tx, tenantId);
 
   const rows = (await tx`
     INSERT INTO awcms_data_lifecycle_legal_holds
@@ -272,4 +285,31 @@ export async function fetchActiveLegalHoldsForPlanning(
     descriptorKey: row.descriptor_key,
     status: row.status
   }));
+}
+
+/**
+ * The retention-sweep form of `fetchActiveLegalHoldsForPlanning` (Issue #1938):
+ * takes the tenant's SHARED retention lock FIRST, then reads the active holds,
+ * so the answer stays true until the calling transaction ends. Every sweep that
+ * deletes or anonymizes on the strength of this answer must run its mutating
+ * statement in the SAME transaction, after this call: the lock is released at
+ * COMMIT/ROLLBACK, and a hold created after that is simply seen by the next
+ * batch. `createLegalHold` takes the EXCLUSIVE form, so it cannot commit
+ * between this read and that mutation.
+ *
+ * The lock is a separate statement ahead of the read on purpose: under READ
+ * COMMITTED the read then takes a fresh snapshot after the lock was granted,
+ * so a hold committed while this call waited is visible.
+ *
+ * `fetchActiveLegalHoldsForPlanning` stays lock-free for read-only planning
+ * (the dry-run API and the delegated-descriptor snapshot), which decides
+ * nothing irreversible.
+ */
+export async function fetchActiveLegalHoldsForSweep(
+  tx: Bun.SQL,
+  tenantId: string
+): Promise<LegalHoldRecord[]> {
+  await lockTenantRetentionShared(tx, tenantId);
+
+  return fetchActiveLegalHoldsForPlanning(tx, tenantId);
 }
