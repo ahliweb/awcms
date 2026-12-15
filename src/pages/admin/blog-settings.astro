@@ -82,14 +82,14 @@ const screen = await loadAdminScreen({
     activityCode: "settings",
     action: "read"
   },
-  load: async ({ tx, can }) => ({
+  load: async ({ tx, can, canShow }) => ({
     // One transaction, one awaited query at a time. Concurrent queries on a
     // single transaction connection leak it, so nothing here runs in parallel.
     settings: await fetchBlogSettings(tx, ssr.tenantId),
     // One permission gates every field on this form. `sql/036` seeds no
     // per-field write permission, so inventing one in the UI would imply an
     // authority no `authorizeInTransaction` call would honour.
-    canConfigure: await can({
+    canConfigure: await canShow({
       moduleKey: "blog_content",
       activityCode: "settings",
       action: "configure"

@@ -58,13 +58,13 @@ const screen = await loadAdminScreen({
     activityCode: "blocks",
     action: "read"
   },
-  load: async ({ tx, can }) => {
-    const canCreate = await can({
+  load: async ({ tx, can, canShow }) => {
+    const canCreate = await canShow({
       moduleKey: "booking",
       activityCode: "blocks",
       action: "create"
     });
-    const canRelease = await can({
+    const canRelease = await canShow({
       moduleKey: "booking",
       activityCode: "blocks",
       action: "release"

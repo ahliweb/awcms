@@ -31,6 +31,7 @@
  * no internal detail to leak and nothing that could drift out of step.
  */
 import { DatabaseBusyError } from "../database/tenant-context";
+import { WorkerPoolerModeError } from "../database/worker-pooler-guard";
 
 export type RetryClassification = "retryable" | "not_retryable" | "unknown";
 
@@ -69,6 +70,12 @@ export function classifyError(error: unknown): RetryClassification {
   // `"unknown"`, which is what an operator reads as "no rule for this yet".
   if (error instanceof DatabaseBusyError) {
     return "retryable";
+  }
+
+  // A configuration error (worker routed through PgBouncer, Issue #1973):
+  // retrying the next tick cannot succeed until an operator fixes the env.
+  if (error instanceof WorkerPoolerModeError) {
+    return "not_retryable";
   }
 
   if (error instanceof Bun.SQL.PostgresError) {

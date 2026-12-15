@@ -59,7 +59,7 @@ const screen = await loadAdminScreen({
   ssr,
   workClass: "interactive",
   authorize: OMES_GUARDS.deployments.read,
-  load: async ({ tx, can }) => {
+  load: async ({ tx, can, canShow }) => {
     const page = await fetchDeployments(tx, ssr.tenantId, new Date(), {
       serverId: serverIdFilter,
       reconciliationStatus: statusFilter,
@@ -69,7 +69,7 @@ const screen = await loadAdminScreen({
     return {
       deployments: page.deployments,
       nextCursor: page.nextCursor,
-      canOperate: await can(OMES_GUARDS.deployments.operate)
+      canOperate: await canShow(OMES_GUARDS.deployments.operate)
     };
   },
   onError: (error) => {

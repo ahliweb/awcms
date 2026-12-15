@@ -6,8 +6,9 @@
  * repository) — "the Control Center-facing shape of a safe operation
  * request ... a closed enum limited to the read/lifecycle operations issue
  * #91 exposes to tenant-scoped screens". That schema's `operation` enum is
- * `status`, `preflight`, `start`, `stop`, `restart`, `update`, `backup`,
- * `rollback` — deliberately a SUBSET of the broader `deployment.request`
+ * `status`, `health_resources`, `preflight`, `start`, `stop`, `restart`,
+ * `update`, `backup`, `rollback` (`health_resources` is the read-only capacity
+ * snapshot, ahliweb/omes#404) — deliberately a SUBSET of the broader `deployment.request`
  * enum (which also allows `install`/`configure`/`restore` for direct
  * job-runner use only).
  *
@@ -27,6 +28,7 @@ import type { AccessAction } from "../../identity-access/domain/access-control";
 
 export const OMES_OPERATION_CODES = [
   "status",
+  "health_resources",
   "preflight",
   "start",
   "stop",
@@ -64,7 +66,7 @@ export function isDestructiveOmesOperation(
  * permission already seeded by `sql/155_awcms_omes_control_permissions.sql`
  * (no new permission migration for this issue).
  *
- * `status`/`preflight` are read/diagnostic in effect (they do not change
+ * `status`/`health_resources`/`preflight` are read/diagnostic in effect (they do not change
  * host state) and are gated by `deployments.read`. Every state-changing
  * lifecycle operation (`start`/`restart`/`update`/`backup`/`stop`) is gated
  * by `deployments.operate` ("Apply, update, reconcile, or roll back server
@@ -77,6 +79,11 @@ export const OMES_OPERATION_GUARD: Record<
   { moduleKey: "omes_control"; activityCode: string; action: AccessAction }
 > = {
   status: {
+    moduleKey: "omes_control",
+    activityCode: "deployments",
+    action: "read"
+  },
+  health_resources: {
     moduleKey: "omes_control",
     activityCode: "deployments",
     action: "read"
