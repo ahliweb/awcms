@@ -61,7 +61,12 @@ import {
   generateSessionToken,
   hashSessionToken
 } from "../../src/lib/auth/session-token";
-import { hashRecoveryCode } from "../../src/lib/auth/mfa-recovery-code";
+import {
+  hashLegacyRecoveryCode,
+  normalizeRecoveryCode,
+  recoveryCodeLookup,
+  RECOVERY_CODE_LENGTH
+} from "../../src/lib/auth/mfa-recovery-code";
 import { linkIdentityToPrincipal } from "../../src/modules/identity-access/application/principal-store";
 import {
   consumeRecoveryCode,
@@ -131,7 +136,7 @@ async function seedFactor(
 async function seedCode(principalId: string, raw: string): Promise<void> {
   await getAdminSql()`
     INSERT INTO awcms_principal_mfa_recovery_codes (principal_id, code_hash)
-    VALUES (${principalId}, ${hashRecoveryCode(raw)})
+    VALUES (${principalId}, ${hashLegacyRecoveryCode(raw)})
   `;
 }
 
@@ -139,15 +144,44 @@ function app(): Bun.SQL {
   return getAppRoleSql();
 }
 
+/**
+ * A server-side pepper ring for the keyed (Issue #1960) recovery-code hash.
+ * 32 bytes that are neither constant nor a placeholder, as the ring parser
+ * requires.
+ */
+const PEPPER_ENV = {
+  AUTH_MFA_RECOVERY_PEPPER_KEYS: `k1:${Buffer.from(
+    Array.from({ length: 32 }, (_, index) => (index * 7 + 3) % 256)
+  ).toString("base64")}`
+} as NodeJS.ProcessEnv;
+
+/**
+ * Spends `raw` the way a verification does: a current-format (16 character)
+ * code is looked up under the pepper ring, anything else is a seeded
+ * pre-#1960 code under the legacy hash.
+ */
 async function spend(person: Person, raw: string): Promise<boolean> {
-  return withTenantOrThrow(app(), TENANT, (tx) =>
-    consumeRecoveryCode(
-      tx,
-      person.principalId,
-      hashRecoveryCode(raw),
-      new Date()
-    )
-  );
+  const lookup =
+    normalizeRecoveryCode(raw).length === RECOVERY_CODE_LENGTH
+      ? recoveryCodeLookup(raw, person.principalId, PEPPER_ENV)
+      : {
+          status: "candidates" as const,
+          hashes: [hashLegacyRecoveryCode(raw)]
+        };
+
+  if (lookup.status !== "candidates") return false;
+
+  return withTenantOrThrow(app(), TENANT, async (tx) => {
+    for (const codeHash of lookup.hashes) {
+      if (
+        await consumeRecoveryCode(tx, person.principalId, codeHash, new Date())
+      ) {
+        return true;
+      }
+    }
+
+    return false;
+  });
 }
 
 /** Runs a real migration file as the non-superuser, NOBYPASSRLS owner. */
@@ -285,7 +319,7 @@ describeIt(
       await seedCode(person.principalId, "AAAA-0005");
 
       const result = await withTenantOrThrow(app(), TENANT, (tx) =>
-        regenerateRecoveryCodes(tx, TENANT, person.identityId)
+        regenerateRecoveryCodes(tx, TENANT, person.identityId, PEPPER_ENV)
       );
       expect(result.ok).toBe(true);
       const fresh = result.ok ? result.recoveryCodes : [];
@@ -501,7 +535,7 @@ describeIt(
       ) => admin`
       INSERT INTO awcms_principal_mfa_recovery_codes
         (principal_id, factor_id, code_hash, used_at)
-      VALUES (${principalId}, ${factorId}, ${hashRecoveryCode(raw)},
+      VALUES (${principalId}, ${factorId}, ${hashLegacyRecoveryCode(raw)},
               ${used ? new Date() : null})
     `;
 
@@ -529,8 +563,8 @@ describeIt(
     `) as { code_hash: string; spent: boolean }[];
 
       expect(rows).toEqual([
-        { code_hash: hashRecoveryCode("KEEP-UNUSED"), spent: false },
-        { code_hash: hashRecoveryCode("KEEP-SPENT"), spent: true }
+        { code_hash: hashLegacyRecoveryCode("KEEP-UNUSED"), spent: false },
+        { code_hash: hashLegacyRecoveryCode("KEEP-SPENT"), spent: true }
       ]);
 
       // And the kept code works through the new reader, while the spent one is

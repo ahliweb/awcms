@@ -144,6 +144,7 @@ import {
   resolveWebsiteEngagementLegacyHashKeysUnchecked
 } from "../src/modules/website-engagement/domain/engagement-config";
 import { hashPassword } from "../src/lib/auth/password";
+import { resolveRecoveryPepperRing } from "../src/lib/auth/mfa-recovery-code";
 import { listModules } from "../src/modules";
 import {
   realExpectedPrivilegeFacts,
@@ -13170,6 +13171,49 @@ export function checkMfaEncryptionKeyConfigured(
   };
 }
 
+/**
+ * Issue #1960 — when `AUTH_MFA_ENABLED=true`, the recovery-code pepper ring MUST
+ * be configured. A recovery code bypasses the second factor, and its stored
+ * hash is keyed by this ring so a copy of the database cannot be used to test
+ * guesses offline. With no usable ring, enrollment and regeneration fail
+ * closed (`MFA_MISCONFIGURED`) and no new-format code can be verified.
+ * `critical` for the same reason as the TOTP key check.
+ */
+export function checkMfaRecoveryPepperConfigured(
+  env: NodeJS.ProcessEnv = process.env
+): SecurityCheckResult {
+  const name =
+    "MFA recovery-code pepper ring is configured when MFA is enabled";
+  const severity: CheckSeverity = "critical";
+
+  if (env.AUTH_MFA_ENABLED !== "true") {
+    return {
+      name,
+      severity: "info",
+      status: "pass",
+      evidence: `AUTH_MFA_ENABLED is not "true" — MFA enrollment is disabled by design, so its recovery-code pepper is not a live risk (not checked).`
+    };
+  }
+
+  const resolved = resolveRecoveryPepperRing(env);
+
+  if (!resolved.ok) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `AUTH_MFA_ENABLED=true but the recovery-code pepper ring is unusable: ${resolved.reason} There is no default pepper, so MFA enrollment and recovery-code regeneration fail closed.`
+    };
+  }
+
+  return {
+    name,
+    severity,
+    status: "pass",
+    evidence: `AUTH_MFA_ENABLED=true and AUTH_MFA_RECOVERY_PEPPER_KEYS holds ${resolved.ring.keys.length} valid 32-byte key(s), distinct from AUTH_MFA_SECRET_ENCRYPTION_KEY.`
+  };
+}
+
 // ---------------------------------------------------------------------------
 // OIDC/SSO client-secret encryption key is configured when SSO is enabled
 // (critical), and the SSRF escape hatch is not set in production (critical)
@@ -17262,6 +17306,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkPayrollAddendumOnRecord(),
     checkSyncHmacSecretNotDefault(),
     checkMfaEncryptionKeyConfigured(),
+    checkMfaRecoveryPepperConfigured(),
     checkSsoCredentialEncryptionKeyConfigured(),
     checkCommentsSecretsConfigured(),
     checkEdgeCacheConfigured(),
