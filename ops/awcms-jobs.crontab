@@ -271,7 +271,7 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 # (file first, then row; Issue #1969). Visits EVERY tenant, whatever its
 # status. A legal hold on the tenant or on reporting.export_runs skips the
 # tenant. Failed runs (NULL expires_at) are not touched.
-16 3 * * * /usr/bin/flock -n $AWCMS_LOCK/reporting-exports-purge.lock $AWCMS_RUN_JOB reporting:exports:purge >> $AWCMS_JOB_LOG/reporting-exports-purge.log 2>&1
+16 3 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/reporting-exports-purge.lock $AWCMS_RUN_JOB reporting:exports:purge >> $AWCMS_JOB_LOG/reporting-exports-purge.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED reporting:exports:purge: the previous run still holds the lock" >> $AWCMS_JOB_LOG/reporting-exports-purge.log; else exit $s; fi; }
 
 # reporting — Incrementally update every `cursor_table`-strategy projection
 # for every active tenant (bounded cursor re-scan of each projection's
