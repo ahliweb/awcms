@@ -5,6 +5,7 @@ import type {
 } from "../_shared/module-contract";
 import {
   CONTACT_LINKS_ACTIVITY_CODE,
+  PROFILE_LINKS_ACTIVITY_CODE,
   CONVERSIONS_ACTIVITY_CODE,
   CRM_LEADS_EVENT_TYPES,
   CRM_LEADS_MODULE_KEY,
@@ -121,7 +122,12 @@ export const crmLeadsModule = defineModule({
     publishes: [...CRM_LEADS_EVENT_TYPES]
   },
   capabilities: {
-    provides: ["crm_lead"]
+    provides: ["crm_lead"],
+    // The optional lead-to-profile link (Issue #1678, ADR-0153 N2): written only
+    // through `profile_identity`'s own port, never a profile table.
+    consumes: [
+      { capability: "profile_entity_link", providedBy: "profile_identity" }
+    ]
   },
   domainEventConsumers: [
     {
@@ -232,6 +238,24 @@ export const crmLeadsModule = defineModule({
       action: "revoke",
       description:
         "Revoke a contact link; the evidence row is kept (high-risk, audited at warning)"
+    },
+    {
+      activityCode: PROFILE_LINKS_ACTIVITY_CODE,
+      action: "read",
+      description:
+        "Read which canonical profile a lead is linked to, with the evidence method and who linked it (ids only, never a profile name)"
+    },
+    {
+      activityCode: PROFILE_LINKS_ACTIVITY_CODE,
+      action: "create",
+      description:
+        "Link a lead to a canonical profile after human verification, backed by a live contact link evidence row of the same lead (high-risk, audited at warning)"
+    },
+    {
+      activityCode: PROFILE_LINKS_ACTIVITY_CODE,
+      action: "revoke",
+      description:
+        "Remove the link between a lead and a canonical profile (high-risk, audited at warning)"
     },
     {
       activityCode: EXTENSIONS_ACTIVITY_CODE,

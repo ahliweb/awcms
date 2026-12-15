@@ -163,8 +163,14 @@
         "profile_identity"
       ],
       "capabilitiesProvided": ["crm_lead"],
-      "capabilitiesConsumed": [],
-      "permissionCount": 20,
+      "capabilitiesConsumed": [
+        {
+          "capability": "profile_entity_link",
+          "providedBy": "profile_identity",
+          "optional": false
+        }
+      ],
+      "permissionCount": 23,
       "navigationCount": 4,
       "jobCount": 1,
       "hasHealthCheck": false,
@@ -499,7 +505,7 @@
       "status": "active",
       "type": null,
       "dependencies": ["tenant_admin"],
-      "capabilitiesProvided": [],
+      "capabilitiesProvided": ["profile_entity_link"],
       "capabilitiesConsumed": [],
       "permissionCount": 5,
       "navigationCount": 1,

@@ -308,15 +308,15 @@ describe("scripts/** is scanned (Issue #1268)", () => {
     //   `scripts/database-pgbouncer-verify.ts` creates, writes and drops
     //   itself; no migration defines it and no module can see it.
     // - `awcms_passkey_challenges`, `awcms_abac_policy_versions` and
-    //   `awcms_profile_entity_links` (#1902): only a rolled-back readiness
-    //   probe writes them literally; no module does, so tooling owns them and
-    //   an exception would forgive nothing (it is reported as `unneeded`).
+    //   (#1902): only a rolled-back readiness probe writes them literally; no
+    //   module does, so tooling owns them and an exception would forgive
+    //   nothing (it is reported as `unneeded`). `awcms_profile_entity_links`
+    //   left this list in #1678: `profile_identity` writes it now.
     const TOOLING_OWNED = new Set([
       "awcms_schema_migrations",
       "awcms_pgbouncer_verify",
       "awcms_passkey_challenges",
       "awcms_abac_policy_versions",
-      "awcms_profile_entity_links",
       // Issue #1818: only the pinned body of the purge function in
       // `scripts/lib/workflow-retention-readiness.ts` spells INSERT INTO it (a
       // string compared with pg_proc.prosrc); no module writes it literally.

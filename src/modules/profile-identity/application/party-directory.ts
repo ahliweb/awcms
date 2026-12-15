@@ -212,6 +212,18 @@ export async function softDeleteParty(
 
   if (rows.length === 0) return false;
 
+  // The entity links of a retired profile end with it (Issue #1678). A link
+  // (for example a CRM lead's) is a profile referrer for `sql/940`, so a kept
+  // link would hold the profile out of its 90-day anonymisation for as long as
+  // the other record lives, silently overriding the human decision to delete.
+  // A restore does not bring a link back: it was verified against a profile
+  // that was live then, and must be recorded again.
+  const links = (await tx`
+    DELETE FROM awcms_profile_entity_links
+    WHERE tenant_id = ${tenantId} AND profile_id = ${profileId}
+    RETURNING 1
+  `) as unknown[];
+
   await recordAuditEvent(tx, {
     tenantId,
     actorTenantUserId,
@@ -221,7 +233,7 @@ export async function softDeleteParty(
     resourceId: profileId,
     severity: "warning",
     message: "Profile soft-deleted.",
-    attributes: { reason },
+    attributes: { reason, entityLinksRemoved: links.length },
     correlationId
   });
 

@@ -286,6 +286,13 @@ export const NOT_YET_SCREENED: readonly string[] = [
   "crm_leads.contact_links.create",
   "crm_leads.contact_links.read",
   "crm_leads.contact_links.revoke",
+  // crm_leads.profile_links (3) — Issue #1678. API-first: the optional lead
+  // link to a canonical profile is read, recorded and removed through
+  // `/api/v1/crm-leads/leads/{id}/profile-link`; the issue names no screen, so
+  // none is built. SYSTEM admin, built here if a screen is ever asked for.
+  "crm_leads.profile_links.create",
+  "crm_leads.profile_links.read",
+  "crm_leads.profile_links.revoke",
   // crm_leads.milestones.configure (1) — Issue #1680. API-first: the tenant's
   // milestone-type catalogue is configured through
   // `/api/v1/crm-leads/milestone-types`; its screen (next to the read-only
