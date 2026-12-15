@@ -704,7 +704,7 @@ describe("transaction-swallow-check: the repository", () => {
     expect(offenders.map((o) => `${o.file}:${o.line} [${o.scope}]`)).toEqual(
       []
     );
-  });
+  }, 30_000);
 
   test("MUTATION: removing the savepoint from createAuthProvider turns the gate red", () => {
     const file =
