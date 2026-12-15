@@ -321,5 +321,10 @@ export const JOB_WORK_CLASS_REGISTRY: Readonly<
     workClass: "maintenance",
     rationale:
       'Scheduled retention purge of the outbox (domain-events:events:purge, Issue #1694) — same tolerant-of-delay profile as domain-events:deliveries:purge, which it runs after; purgeSettledDomainEvents and previewSettledDomainEvents pass workClass: "maintenance" explicitly.'
+  },
+  "scripts/reporting-exports-purge.ts": {
+    workClass: "maintenance",
+    rationale:
+      'Scheduled retention purge (reporting:exports:purge, Issue #1969) — same tolerant-of-delay profile as sync:retention:purge; purgeExpiredExportRuns and previewExpiredExportRuns pass workClass: "maintenance" explicitly.'
   }
 };

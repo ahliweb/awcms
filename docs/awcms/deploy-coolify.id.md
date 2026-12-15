@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:1d816743d5a81ab2ec4e1dec002a1fe698e7c42ae9724f2be587d84158d75fe7 -->
+<!-- i18n-source-hash: sha256:f85f42b6f5433685441277836c98fa58247733fb176b9a2c8ed9c3a671ca391c -->
 
 # Deploy Coolify
 
@@ -137,7 +137,7 @@ Aturan wajib per aplikasi:
 - **Domain/subdomain sendiri**, env var/secret sendiri, deployment config sendiri di Coolify (project/app terpisah, bukan satu app dengan banyak domain).
 - **Database terpisah per aplikasi**, atau minimal schema + role terpisah dengan privilege terbatas bila berbagi satu cluster PostgreSQL (lihat §Opsi PostgreSQL di bawah). Jangan pernah berbagi satu database/schema antar aplikasi yang berbeda — untuk ERP multi-klien, ini juga berarti data finansial/HR satu klien tidak pernah berbagi database fisik dengan klien lain kecuali kebijakan isolasi eksplisit mengizinkan.
 - **`IDEMPOTENCY_HMAC_SECRET` wajib di produksi** (>= 32 karakter, mis. `openssl rand -base64 48`; ADR-0145). Ia me-key HMAC setiap request hash idempotency. Tanpanya mutasi idempoten ditolak (fail closed) dan `config:validate` gagal. Rotasi: setel nilai baru lalu redeploy; retry atas request yang tercatat sebelum perubahan menjawab `409 IDEMPOTENCY_CONFLICT` (aman, tak pernah eksekusi ganda), jadi rotasi saat sepi.
-- **Jangan reuse secret** antar aplikasi: `AUTH_IP_HASH_SECRET`, `IDEMPOTENCY_HMAC_SECRET`, `AWCMS_SYNC_HMAC_SECRET`, `AUTH_MFA_SECRET_ENCRYPTION_KEY`, kredensial integrasi eksternal (payment gateway/marketplace/Coretax/logistik), dan password role database harus unik per aplikasi.
+- **Jangan reuse secret** antar aplikasi: `AUTH_IP_HASH_SECRET`, `IDEMPOTENCY_HMAC_SECRET`, `AWCMS_SYNC_HMAC_SECRET`, `AUTH_MFA_SECRET_ENCRYPTION_KEY`, `AUTH_MFA_RECOVERY_PEPPER_KEYS`, kredensial integrasi eksternal (payment gateway/marketplace/Coretax/logistik), dan password role database harus unik per aplikasi.
 - **Jangan berbagi role superuser/`postgres` default** untuk runtime app manapun — setiap aplikasi tetap memakai model dua-peran (§Model dua-peran di `deployment-profiles.md`): role migrasi privileged terpisah dari role app least-privilege (`awcms_app` atau role app-specific lain per aplikasi).
 - **App-to-DB memakai internal network/internal hostname**, bukan URL publik, sama seperti topologi single-app di atas.
 - **Backup dan restore per aplikasi/database** — retensi dan jadwal boleh berbeda per aplikasi, tapi setiap aplikasi harus bisa di-restore secara selektif tanpa menyentuh data aplikasi lain (lihat §Backup di bawah).
@@ -419,6 +419,47 @@ SOCIAL_TOKEN_DATABASE_URL=postgres://awcms_social_token:<rahasia>@<host>:5432/aw
 ```
 
 Belum ada secret klien penyedia yang terdaftar: belum ada konektor yang mendaftarkan refresher, dan secret yang kelak dibutuhkan sebuah konektor ditambahkan ke entri `JOB_SECRET_FILE` ini dalam perubahan konektor itu, sehingga job refresh tidak memegang yang tidak ia pakai. Kedua job sengaja berkas terpisah: bocornya satu berkas bukan bocornya secret opsional job lain. Sampai konektor mendaftarkan refresher, job ini no-op, tetapi runner tetap menolaknya tanpa berkas itu, seperti job terdaftar mana pun.
+
+### Batas waktu keras, jejak dilewati, dan umur sukses terakhir job terjadwal (Issue #2002)
+
+Setiap baris crontab membungkus `run-job.sh` dengan `flock -n`. Sebelum perubahan
+ini, job yang menggantung memegang kuncinya selamanya, setiap tick berikutnya
+dilewati, dan tidak ada yang memberi tahu.
+
+- **Batas waktu.** `run-job.sh` menjalankan kontainer job di bawah
+  `timeout --signal=TERM --kill-after=30s` dan memberinya nama
+  (`awcms-job-<job>-<epoch>-<pid>`). Batas bawaannya **dua kali interval cron
+  terpendek job, tidak pernah di bawah 300 detik**: baris crontab hasil generator
+  meneruskan interval itu sebagai `AWCMS_JOB_INTERVAL_SECONDS` (interval ada di
+  `schedule` deskriptor, yang tidak terlihat oleh `run-job.sh`). Setel
+  `AWCMS_JOB_MAX_SECONDS` untuk menetapkan batas secara langsung,
+  `AWCMS_JOB_MIN_MAX_SECONDS` untuk menggeser lantai 300 dtk, atau
+  `AWCMS_JOB_DEFAULT_MAX_SECONDS` (bawaan 21600) untuk eksekusi manual yang tidak
+  punya interval. Saat batas terlewati runner keluar dengan `124` (atau `137`
+  setelah KILL), mencatat `TIMEOUT: ...` dan menjalankan `docker rm -f` pada nama
+  kontainernya SENDIRI, karena `timeout` hanya mematikan klien docker. Job yang
+  menggantung kini berakhir, `flock`-nya dilepas, dan tick berikutnya berjalan.
+- **Jejak dilewati.** Baris memakai `flock -n -E 111`. `flock -n` saja keluar
+  dengan 1 baik saat kunci dipegang maupun saat job sendiri keluar dengan 1,
+  sehingga kegagalan akan keliru dicatat sebagai dilewati; `111` hanya
+  dikembalikan untuk kunci yang dipegang. `||` di ujung baris menambahkan
+  `<stempel waktu> run-job: SKIPPED <job>: the previous run still holds the lock`
+  ke log job itu sendiri. Status non-nol lain mempertahankan kodenya.
+- **Sukses terakhir.** Setelah eksekusi yang keluar dengan 0, `run-job.sh` menulis
+  `$AWCMS_JOB_STATE/<job>.last-success` (`<epoch> <interval>`, direktori bawaan
+  `state/` di samping skrip; crontab menyetel `/opt/awcms-jobs/state`).
+  Eksekusi yang gagal atau melewati batas tidak menyentuhnya. Direktori ini ada
+  di host, bukan di bawah mount `$AWCMS_JOBS_DATA_DIR`. `ops/synthetic-check.sh`
+  membacanya (`AWCMS_JOB_STATE` yang sama) dan menggagalkan job yang sukses
+  terakhirnya lebih tua dari tiga intervalnya sendiri; job yang dijalankan manual
+  (interval `0`) hanya melaporkan umur dan tidak pernah memicu alarm. Job yang
+  belum pernah sukses tidak punya stempel dan tidak terlihat oleh probe ini.
+
+**Tindakan operator.** Pasang crontab hasil regenerasi serta `run-job.sh` dan
+`synthetic-check.sh` yang baru bersamaan (runner menolak bila berbeda dari image
+jobs). `timeout` dan `flock` berasal dari util-linux/coreutils dan sudah ada. Job
+yang memang berjalan lebih lama dari batasnya memerlukan `AWCMS_JOB_MAX_SECONDS`
+pada baris crontab-nya sendiri.
 
 ### Image jobs membawa runner dan kedua berkas env; runner menolak bila berbeda (Issue #1131, L5)
 

@@ -28,6 +28,7 @@ import { BOOL_VALUES, RULES, type Rule } from "./lib/env-rules";
 import { looksLikePoolerUrl } from "../src/lib/database/worker-pooler-guard";
 import { descriptorEnvironmentRules } from "./lib/module-environment";
 import { evaluatePrivateMediaReadiness } from "../src/modules/media-library/domain/private-media-readiness";
+import { resolveRecoveryPepperRing } from "../src/lib/auth/mfa-recovery-code";
 import { resolvePasskeyRpConfig } from "../src/modules/identity-access/domain/passkey-rp-config";
 import { resolveEmailRecipientRing } from "../src/modules/email/domain/email-recipient-ring-env";
 import { describeIdempotencySecretProblem } from "../src/lib/security/idempotency-hmac";
@@ -1556,6 +1557,20 @@ export function validateEnv(
     } else if (!isBase32ByteKey(key)) {
       problems.push(
         "AUTH_MFA_SECRET_ENCRYPTION_KEY harus 32 byte base64 (mis. `openssl rand -base64 32`)."
+      );
+    }
+  }
+
+  // MFA recovery codes (Issue #1960): a recovery code bypasses the second
+  // factor, so its stored hash is keyed by a server-side pepper ring. Required
+  // with MFA for the same reason as the key above: with no usable ring every
+  // enrollment and regeneration fails closed at runtime.
+  if (env.AUTH_MFA_ENABLED === "true") {
+    const pepper = resolveRecoveryPepperRing(env);
+
+    if (!pepper.ok) {
+      problems.push(
+        `AUTH_MFA_RECOVERY_PEPPER_KEYS is required when AUTH_MFA_ENABLED=true: ${pepper.reason}`
       );
     }
   }

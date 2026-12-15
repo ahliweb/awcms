@@ -27,7 +27,7 @@ POST /api/v1/auth/mfa/totp/enroll/start   { currentPassword }   (valid session +
   -> respond { secret (base32), otpauthUri }   # shown ONCE
 POST /api/v1/auth/mfa/totp/enroll/verify  { code }
   -> verifyTotpCode; if valid -> factor `active`, last_used_step = matchedStep
-  -> generate 10 recovery codes, store hash-only
+  -> generate 10 recovery codes (80 bits each), store a PEPPERED hash only (Issue #1960)
   -> respond { activated, recoveryCodes }       # shown ONCE
 ```
 
@@ -147,6 +147,7 @@ This is a different lever from §1.5. The tenant policy decides who must enrol *
 | -------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------ |
 | `AUTH_MFA_ENABLED`               | `false`                 | Gates the **enrollment** surface only. Challenge/disable/step-up are driven by DB state (fail-closed). |
 | `AUTH_MFA_SECRET_ENCRYPTION_KEY` | — (required if enabled) | 32 bytes base64 (`openssl rand -base64 32`). **There is no default key.**                              |
+| `AUTH_MFA_RECOVERY_PEPPER_KEYS`  | — (required if enabled) | Pepper key ring for the recovery-code hash (§2a). **There is no default pepper.**                      |
 | `AUTH_MFA_TOTP_ISSUER`           | `AWCMS`                 | The issuer label in `otpauth://`.                                                                      |
 | `AUTH_MFA_TOTP_PERIOD_SEC`       | `30`                    | Timestep length.                                                                                       |
 | `AUTH_MFA_TOTP_DIGITS`           | `6`                     | 6 or 8.                                                                                                |
@@ -159,6 +160,17 @@ This is a different lever from §1.5. The tenant policy decides who must enrol *
 | `AUTH_MFA_RATE_LIMIT_WINDOW_SEC` | `300`                   | Verification rate limit window.                                                                        |
 
 `config:validate` and `security:readiness` reject a deployment with `AUTH_MFA_ENABLED=true` but an empty/placeholder/non-32-byte key.
+
+### 2a. Recovery codes: entropy, keyed hash and pepper rotation (Issue #1960)
+
+A recovery code is the fallback that **bypasses the second factor**, so its entropy and its stored hash are the whole control.
+
+- **Code.** `XXXX-XXXX-XXXX-XXXX`: 10 CSPRNG bytes rendered as 16 base32 characters, **80 bits**. The first generation was 8 characters, 40 bits. Typing is normalized (case, dashes and spaces ignored).
+- **Stored hash.** `hmac:<keyId>:<hex>` = `HMAC-SHA256(pepper, purpose | principal id | code)` under the **active** key of the ring `AUTH_MFA_RECOVERY_PEPPER_KEYS` (the shared `field-encryption` keyed-hash primitive, ADR-0137 §3). The pepper never lives in the database, so a copy of the database alone (backup, replica, snapshot) cannot be used to test guesses offline: there is nothing to compute a candidate hash with. The principal id is in the HMAC input, so the same code for two people hashes differently.
+- **Ring format.** `keyId:base64` pairs separated by commas (key id: 1-8 lower-case letters or digits; each key: exactly 32 random bytes, `openssl rand -base64 32`). The **first** key hashes new codes; **all** keys are accepted when verifying. The ring must **not** share a key with `AUTH_MFA_SECRET_ENCRYPTION_KEY`. Without a usable ring `config:validate` and `security:readiness` fail (with MFA enabled), enrolment completion and regeneration answer `500 MFA_MISCONFIGURED` **before** anything is changed, and a current-format code presented at login or step-up fails closed.
+- **Existing codes (staged migration, no schema change).** Codes issued before this change are 8 characters, stored as `sha256:<hex>` (unkeyed). They are **not re-hashed** (the plaintext is not stored, so they cannot be) and **stay valid, single-use, until the person regenerates**, which deletes the whole old set. The two formats never overlap: only an 8-character code is checked against the legacy hash, only a 16-character code against the keyed hash, any other length is refused before hashing. **Limit:** until a person regenerates, their old 40-bit codes remain only as strong as before. An operator who wants the old format gone sooner can ask people to regenerate; an `admin/reset` also deletes the set.
+- **Rotation (zero downtime).** (1) Generate a new key and **prepend** it to the ring, `k2:<new>,k1:<old>`, then deploy: new codes are hashed under `k2`, codes hashed under `k1` still verify. (2) Codes only move to `k2` when their owner regenerates (a code cannot be re-hashed without its plaintext). (3) Drop `k1` from the ring only once every person who held a `hmac:k1:` code has regenerated: `SELECT count(*) FROM awcms_principal_mfa_recovery_codes WHERE used_at IS NULL AND code_hash LIKE 'hmac:k1:%'` must be 0. Dropping it earlier makes those codes unverifiable (the person falls back to a TOTP code, a new recovery code via the admin reset, or the SOP in §4). **Compromise-driven rotation** is the same procedure, run immediately, then ask every MFA user to regenerate (or run a mass `admin/reset`) so no code remains under the leaked key. Keep any key a restorable backup still needs while that backup is retained.
+- **Back-up and restore.** The ring lives in the deployment secret store, backed up separately from the database. A database restored without the ring keeps legacy codes and TOTP working and refuses current-format codes (fail closed).
 
 ## 3. Encryption key rotation runbook
 
@@ -188,7 +200,7 @@ _Columns:_ Threat — Mitigation
 - **Session fixation:** The aal1→aal2 rise (login challenge & step-up) rotates the session: a new token is issued and the old session is revoked.
 - **TOTP code replay:** `last_used_step` is strictly monotonic; it advances via compare-and-swap so that of two concurrent requests on the same timestep only one wins. The drift window is bounded.
 - **Recovery code replay:** Consumption via `UPDATE ... AND used_at IS NULL RETURNING` — of two concurrent requests with the same code only one succeeds; hash-only, single-use.
-- **Leaked DB backup:** The TOTP secret is encrypted with AES-256-GCM using a key held outside the DB; without the key, a backup yields no secret. Recovery codes are hashes only.
+- **Leaked DB backup:** The TOTP secret is encrypted with AES-256-GCM using a key held outside the DB; without the key, a backup yields no secret. Recovery codes are 80-bit and stored as an HMAC under a pepper held outside the DB (§2a), so a backup alone cannot be used to test guesses offline. Codes issued before Issue #1960 (40-bit, unkeyed sha256) stay offline-crackable until their owner regenerates.
 - **Account enumeration:** The MFA branch is reached only after the password is valid; every challenge deny collapses to one code/message; the login path keeps its anti-timing dummy hash and its collapsed deny reasons.
 - **Reset abuse:** An admin reset needs a dedicated permission (default-deny), a mandatory reason, a `critical` audit, the self-reset prohibition, and documented break-glass.
 - **Challenge brute-force:** Three layers: a per-source rate limit (`AUTH_MFA_RATE_LIMIT_*`), a per-challenge `failed_attempts` cap, and a cumulative per-factor lockout (`AUTH_MFA_MAX_VERIFY_ATTEMPTS`/`AUTH_MFA_LOCKOUT_MINUTES`) that locks out a password-holding attacker who mints new challenges + rotates IPs.

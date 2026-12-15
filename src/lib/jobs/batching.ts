@@ -45,10 +45,30 @@ import { log } from "../logging/logger";
 
 export type TenantRow = { id: string };
 
-/** Every batched job iterates only `active` tenants — mirrors every existing script's own `SELECT id FROM awcms_tenants WHERE status = 'active'`. `awcms_tenants` itself has no RLS (it is the root table, not tenant-scoped data), so this plain query is safe on any client. */
+/** Dispatch and expiry jobs iterate only `active` tenants (retention jobs use `fetchRetentionTenants`, Issue #1939) — mirrors every existing script's own `SELECT id FROM awcms_tenants WHERE status = 'active'`. `awcms_tenants` itself has no RLS (it is the root table, not tenant-scoped data), so this plain query is safe on any client. */
 export async function fetchActiveTenants(sql: Bun.SQL): Promise<TenantRow[]> {
   return (await sql`
     SELECT id FROM awcms_tenants WHERE status = 'active'
+  `) as TenantRow[];
+}
+
+/**
+ * Every tenant, whatever its `status` (Issue #1939). The set a RETENTION job
+ * must walk: the owner's retention policy (epic #1397) has no tenant-status
+ * exception, and a suspended or inactive tenant still holds personal data that
+ * ages past its window exactly like an active tenant's. A job that walked only
+ * \`fetchActiveTenants\` kept that data forever for the tenants nobody was
+ * looking at. Scope is bounded by each job's own retention predicate and legal
+ * hold guard, not by tenant status; offboarding and tenant deletion remain a
+ * separate path. Dispatch, expiry and reconciliation jobs keep
+ * \`fetchActiveTenants\`: there is nothing to deliver for a tenant that is off.
+ * \`awcms_tenants\` has no RLS, so a plain read is safe on any client.
+ */
+export async function fetchRetentionTenants(
+  sql: Bun.SQL
+): Promise<TenantRow[]> {
+  return (await sql`
+    SELECT id FROM awcms_tenants ORDER BY id
   `) as TenantRow[];
 }
 
