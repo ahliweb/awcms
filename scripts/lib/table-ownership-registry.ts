@@ -169,6 +169,7 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
     "awcms_hr_geolocation_settings",
     "awcms_hr_shift_assignments",
     "awcms_hr_shift_templates",
+    "awcms_hr_workforce_group_aggregates",
     "awcms_hr_workforce_settings"
   ],
   identity_access: [

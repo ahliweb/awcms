@@ -133,6 +133,11 @@ export const NO_SUBJECT_DATA: readonly { table: string; reason: string }[] = [
       "ADR-0128 / Issue #888. Append-only links from a document line to inventory ledger movement ids: tenant, document id, line number, an operation and a movement id. No actor and no free text; the person who posted is on the ledger movement and the document, each with its own descriptor."
   },
   {
+    table: "awcms_hr_workforce_group_aggregates",
+    reason:
+      "Issue #1990 / `sql/946`. A derived cache of per-office workforce aggregates of one closed week: the figures after small-group suppression and a digest of the source rows. No person, employment id or actor column; the figures are sums over at least five contributing employees per shown group, and the row is purged by the retention engine."
+  },
+  {
     table: "awcms_hr_workforce_settings",
     reason:
       "ADR-0132 / Issue #945. One row per tenant holding a clock-skew bound (an integer) and a workflow key (a lower-case identifier). The only person-shaped column is the `updated_by` stamp on a configuration row, which is the tenant's own setting, not data it holds about someone."
