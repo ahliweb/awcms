@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](database-pooling.md)
 
-<!-- i18n-source-hash: sha256:d2c1770a41c212e4ac7ce617e22e2acc88e0a497376c7861fd6979669ad8ca22 -->
+<!-- i18n-source-hash: sha256:be5da523a616af538878ebc94362885716ca781d0c04944076535dc3f7022926 -->
 
 # Database Connection Pooling and Backpressure
 
@@ -106,6 +106,20 @@ kebutuhan modul ERP (mis. endpoint posting jurnal/payroll) tetapi **belum
 dipakai oleh endpoint manapun** karena belum ada modul ERP yang
 diimplementasikan — begitu modul finance/HR-payroll pertama ada, endpoint
 posting-nya diharapkan mengklasifikasikan diri ke `critical_transaction`.
+
+### Kerja berat-CPU tidak boleh berada di dalam slot (Issue #1962)
+
+Slot work-class ditahan dari `BEGIN` sampai `COMMIT`, sehingga apa pun yang
+lambat di dalam transaksi ikut menahan satu koneksi pool dan satu slot.
+argon2id (64 MiB, puluhan sampai ratusan milidetik per operasi) dulu berjalan
+di dalam transaksi login, yang membatasi satu proses pada sekitar delapan login
+yang sedang berjalan dan membuat ledakan login mendorong permintaan
+`interactive` lain ke `503 DATABASE_BUSY`. Login dan reset kata sandi kini
+melakukan verify dan hash **di antara** dua transaksi singkat, dan argon2id
+punya gerbangnya sendiri, `auth_hash` (`src/lib/auth/password-hash-gate.ts`),
+yang ukurannya ditentukan CPU, bukan pool: vCPU / `APP_PROCESS_COUNT` operasi
+serentak, antrean berbatas 4× itu, batas tunggu antrean 2 dtk, dan
+`503 AUTH_BUSY` + `Retry-After: 2` + `Cache-Control: no-store` saat penuh.
 
 ## 3. Circuit breaker
 

@@ -106,6 +106,19 @@ endpoints) but are **not used by any endpoint yet** because no ERP module is
 implemented — once the first finance/HR-payroll module exists, its posting
 endpoint is expected to classify itself as `critical_transaction`.
 
+### CPU-bound work does not belong inside a slot (Issue #1962)
+
+A work-class slot is held from `BEGIN` to `COMMIT`, so anything slow that runs
+inside the transaction holds a pool connection and a slot with it. argon2id
+(64 MiB, tens to hundreds of milliseconds per operation) used to run inside the
+login transaction, which capped a process at about eight logins in flight and
+let a login burst push other `interactive` requests into `503 DATABASE_BUSY`.
+Login and password reset now verify and hash **between** two short
+transactions, and argon2id has its own gate, `auth_hash`
+(`src/lib/auth/password-hash-gate.ts`), sized by CPU rather than by the pool:
+vCPUs / `APP_PROCESS_COUNT` concurrent operations, a bounded queue of 4× that,
+2 s queue timeout, and `503 AUTH_BUSY` + `Retry-After: 2` + `Cache-Control: no-store` when it is full.
+
 ## 3. Circuit breaker
 
 `src/lib/database/circuit-breaker.ts` is a standard 3-state breaker
