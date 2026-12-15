@@ -3,7 +3,7 @@
  * and one module-availability query per `can()` probe.
  *
  * Proven here, against a real database, in this order:
- * 1. N `can()` probes on one screen render write ZERO decision-log rows for
+ * 1. N `canShow()` probes on one screen render write ZERO decision-log rows for
  *    the allows (only the entry decision logs) and at most ONE
  *    module-availability query per (tenant, module).
  * 2. A DENIED probe is still recorded: the quiet option never hides a deny.
@@ -133,14 +133,19 @@ async function decisionRows(): Promise<{ allowed: boolean; action: string }[]> {
 }
 
 /** Renders one screen; `can` is the real probe handed out by loadAdminScreen. */
-async function render(token: string, probes: readonly AccessRequest[]) {
+async function render(
+  token: string,
+  probes: readonly AccessRequest[],
+  quiet = true
+) {
   const outcome = await loadAdminScreen({
     ssr: { tenantId: TENANT, tokenHash: hashSessionToken(token) } as SsrContext,
     workClass: "interactive",
     authorize: ENTRY,
-    load: async ({ can }) => {
+    load: async ({ can, canShow }) => {
       const answers: boolean[] = [];
-      for (const probe of probes) answers.push(await can(probe));
+      for (const probe of probes)
+        answers.push(await (quiet ? canShow(probe) : can(probe)));
 
       return answers;
     },
@@ -177,6 +182,13 @@ suite("admin can() cost (Issue #1965)", () => {
     const rows = await decisionRows();
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({ allowed: true, action: "read" });
+  });
+
+  test("the logging can() still records every allow", async () => {
+    const answers = await render(ownerToken, PROBES, false);
+
+    expect(answers.every(Boolean)).toBe(true);
+    expect(await decisionRows()).toHaveLength(PROBES.length + 1);
   });
 
   test("denied probes are still recorded, and answer false", async () => {

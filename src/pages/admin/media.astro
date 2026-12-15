@@ -211,7 +211,7 @@ const screen = await loadAdminScreen({
     activityCode: "media",
     action: "read"
   },
-  load: async ({ tx, can }) => ({
+  load: async ({ tx, can, canShow }) => ({
     // One transaction, one awaited query at a time. Concurrent queries on a
     // single transaction connection leak it, so nothing here runs in parallel.
     page: await listMediaObjects(
@@ -224,17 +224,17 @@ const screen = await loadAdminScreen({
       },
       cursor ?? undefined
     ),
-    canDelete: await can({
+    canDelete: await canShow({
       moduleKey: "media_library",
       activityCode: "media",
       action: "delete"
     }),
-    canRestore: await can({
+    canRestore: await canShow({
       moduleKey: "media_library",
       activityCode: "media",
       action: "restore"
     }),
-    canPurge: await can({
+    canPurge: await canShow({
       moduleKey: "media_library",
       activityCode: "media",
       action: "purge"
@@ -242,7 +242,7 @@ const screen = await loadAdminScreen({
     // Issue #615 — `media.update` gates the rights editor below. Resolved here
     // rather than from `ssr.permissions` so the decision is the chokepoint's,
     // like every other flag on this screen.
-    canUpdate: await can({
+    canUpdate: await canShow({
       moduleKey: "media_library",
       activityCode: "media",
       action: "update"
@@ -252,7 +252,7 @@ const screen = await loadAdminScreen({
     // now separately gates). Resolved here, same reasoning as `canUpdate`
     // above, so the rights-verification control below can be disabled for a
     // caller the endpoint would 403 rather than let them submit and fail.
-    canAdjudicateRights: await can({
+    canAdjudicateRights: await canShow({
       moduleKey: "media_library",
       activityCode: "media",
       action: "adjudicate_rights"
@@ -260,7 +260,7 @@ const screen = await loadAdminScreen({
     // The same guard `POST .../upload-sessions` enforces. Resolved here so the
     // uploader is not rendered to someone the endpoint would refuse — a form
     // that always 403s is worse than no form.
-    canCreate: await can({
+    canCreate: await canShow({
       moduleKey: "media_library",
       activityCode: "media",
       action: "create"
@@ -268,12 +268,12 @@ const screen = await loadAdminScreen({
     // The uploader's other two steps: `.../finalize` is guarded by `verify`
     // and `.../cancel` by `cancel`. Without both, a started upload cannot be
     // finished or cleaned up — see the header.
-    canVerify: await can({
+    canVerify: await canShow({
       moduleKey: "media_library",
       activityCode: "media",
       action: "verify"
     }),
-    canCancel: await can({
+    canCancel: await canShow({
       moduleKey: "media_library",
       activityCode: "media",
       action: "cancel"
@@ -281,7 +281,7 @@ const screen = await loadAdminScreen({
     // ADR-0186 S4 — the Download action on a private row. Resolved here, by the
     // chokepoint, so the button is not offered to someone the mint endpoint
     // (`media.download`, HIGH-RISK, never a machine credential) would refuse.
-    canDownload: await can({
+    canDownload: await canShow({
       moduleKey: "media_library",
       activityCode: "media",
       action: "download"

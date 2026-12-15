@@ -93,7 +93,7 @@ describe("the screen gates on keys that really exist", () => {
       })
     );
     expect(page).toContain("authorize: READ_GUARD");
-    expect(page).toContain("can({ ...CANCEL_GUARD })");
+    expect(page).toContain("canShow({ ...CANCEL_GUARD })");
     expect(page).not.toContain("ssr.permissions.has");
   });
 });

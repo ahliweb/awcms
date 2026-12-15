@@ -20,9 +20,9 @@ const ALLOWED = new Set([
   // still recorded by the chokepoint.
   "src/modules/channel-accounts/application/registration-screen.ts",
   "src/pages/admin/channel-accounts.astro",
-  // Issue #1965: the `can()` capability probe handed to admin screens decides
-  // only whether a button/section is shown (a projection, not resource
-  // access). Its ALLOW rows flooded the decision log (one per probe, per
+  // Issue #1965: the `canShow()` probe handed to admin screens (NOT `can()`,
+  // which keeps logging) decides only whether a button/section is shown (a
+  // projection, not resource access). Its ALLOW rows flooded the decision log (one per probe, per
   // render); a DENY is still recorded, and the screen's entry decision and
   // every endpoint remain logged. API endpoints and resource reads may NOT use
   // the quiet option: this is the only addition, and it is pinned to one file.
@@ -51,17 +51,24 @@ describe("recordDecision: false allow-list", () => {
     expect(offenders).toEqual([]);
   });
 
-  test("admin-screen.ts uses the quiet option only inside the can() probe", () => {
+  test("admin-screen.ts uses the quiet option only inside canShow()", () => {
     const source = readFileSync("src/lib/auth/admin-screen.ts", "utf8").replace(
       /\/\*[\s\S]*?\*\/|\/\/.*$/gm,
       ""
     );
     expect(source.match(/recordDecision:\s*false/g)).toHaveLength(1);
-    const canStart = source.indexOf("const can = async");
-    const canEnd = source.indexOf("const data = await config.load");
+    expect(source).not.toContain("recordDecision: true");
+    const start = source.indexOf("const canShow = async");
+    const end = source.indexOf("const data = await config.load");
     const at = source.indexOf("recordDecision: false");
-    expect(at).toBeGreaterThan(canStart);
-    expect(at).toBeLessThan(canEnd);
+    expect(start).toBeGreaterThan(0);
+    expect(at).toBeGreaterThan(start);
+    expect(at).toBeLessThan(end);
+    // `can` (the logging probe) is declared before and never mentions it.
+    const canBlock = source.slice(source.indexOf("const can = async"), start);
+    expect(canBlock).not.toContain("recordDecision");
+    // canShow takes no ownership grant: a grant widens access.
+    expect(source.slice(start, end)).not.toContain("ownershipGrant");
   });
 
   test("the chokepoint only skips an ALLOW", () => {
@@ -95,15 +102,100 @@ describe("module availability is memoised per render, not shared", () => {
   });
 });
 
-describe("the can() probe keeps recording denies and grant-backed allows", () => {
-  test("an ownership grant re-enables recording, and no deny path is touched", () => {
-    const screen = readFileSync("src/lib/auth/admin-screen.ts", "utf8");
-    expect(screen).toContain("recordDecision: true");
-    // The skip lives only on the allow branch of the chokepoint.
+describe("canShow() never records an allow and never hides a deny", () => {
+  test("the skip lives only on the allow branch of the chokepoint", () => {
     const guard = readFileSync(
       "src/modules/identity-access/application/access-guard.ts",
       "utf8"
     );
     expect(guard).toContain("quietAllow && outcome.allowed");
+  });
+});
+
+describe("call sites that gate a data read keep the LOGGING can()", () => {
+  // Each entry: file and the exact guard expression whose truthiness leads to a
+  // query. Reviewed in Issue #1965; converting any of these to `canShow` would
+  // leave an allowed resource read unrecorded (#1363 / #1171 M-1).
+  const GATING: [string, RegExp][] = [
+    [
+      "src/modules/omnichannel-inbox/application/screen-loaders.ts",
+      /\(await can\(input\.readNotesGuard\)\)/
+    ],
+    [
+      "src/modules/omnichannel-inbox/application/screen-loaders.ts",
+      /!\(await can\(statusGuard\)\)/
+    ],
+    [
+      "src/modules/omnichannel-inbox/application/screen-loaders.ts",
+      /\(await can\(input\.conversationsReadGuard\)\)/
+    ],
+    [
+      "src/modules/omnichannel-inbox/application/screen-loaders.ts",
+      /policyScopes: \(await can\(input\.slaConfigureGuard\)\)/
+    ],
+    [
+      "src/modules/omes-control/application/mission-control-directory.ts",
+      /await params\.can\(guard\)/
+    ],
+    [
+      "src/modules/omes-control/application/mission-control-replay-directory.ts",
+      /available: await can\(MISSION_CONTROL_SOURCE_GUARDS/
+    ]
+  ];
+
+  test("they still call can(), and no module outside admin pages mentions canShow", () => {
+    for (const [file, pattern] of GATING) {
+      expect(readFileSync(file, "utf8")).toMatch(pattern);
+    }
+
+    const users = walk("src").filter(
+      (file) =>
+        !file.startsWith("src/pages/admin/") &&
+        file !== "src/lib/auth/admin-screen.ts" &&
+        /\bcanShow\b/.test(
+          readFileSync(file, "utf8").replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, "")
+        )
+    );
+    expect(users).toEqual([]);
+  });
+
+  test("an admin page never lets a canShow() flag gate a query in its load", () => {
+    // `const X = await canShow(` may only be read back as a shorthand property
+    // of the returned object; `if (X)` / `X ?` / `X &&` would gate a read.
+    const offenders: string[] = [];
+
+    for (const file of walk("src/pages/admin").filter((f) =>
+      f.endsWith(".astro")
+    )) {
+      const source = readFileSync(file, "utf8").replace(
+        /\/\*[\s\S]*?\*\/|\/\/.*$/gm,
+        ""
+      );
+      const frontAll = source.split(/^---\s*$/m)[1] ?? "";
+      const open = frontAll.indexOf("(", frontAll.indexOf("loadAdminScreen"));
+      let depth = 0;
+      let close = open;
+      for (; close < frontAll.length; close += 1) {
+        if ("([{".includes(frontAll[close]!)) depth += 1;
+        else if (")]}".includes(frontAll[close]!) && --depth === 0) break;
+      }
+      // Only the screen's own load callback: post-load code re-reads the data.
+      const front = frontAll.slice(open, close + 1);
+      for (const m of front.matchAll(/const\s+(\w+)\s*=\s*await canShow\(/g)) {
+        const name = m[1]!;
+        const uses = [...front.matchAll(new RegExp(`\\b${name}\\b`, "g"))];
+        for (const use of uses) {
+          const before = front.slice(0, use.index).trimEnd().slice(-1);
+          const after = front.slice(use.index! + name.length).trimStart()[0];
+          const declaration = front
+            .slice(use.index! - 8, use.index)
+            .includes("const ");
+          if (!declaration && !("{,".includes(before) && ",}".includes(after!)))
+            offenders.push(`${file}: ${name}`);
+        }
+      }
+    }
+
+    expect(offenders).toEqual([]);
   });
 });

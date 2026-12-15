@@ -35,7 +35,8 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 export function countCanCalls(source: string): number {
-  return (stripComments(source).match(/(?<![\w.$])can\(/g) ?? []).length;
+  return (stripComments(source).match(/(?<![\w.$])can(?:Show)?\(/g) ?? [])
+    .length;
 }
 
 describe("admin pages: can() call budget", () => {

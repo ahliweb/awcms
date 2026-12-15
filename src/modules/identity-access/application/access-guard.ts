@@ -257,17 +257,24 @@ export async function authorizeInTransaction(
     /**
      * `false` suppresses the `awcms_abac_decision_logs` row of THIS call only,
      * and ONLY when the decision is an ALLOW: a deny, MFA refusal or SoD block
-     * is logged regardless (#1363 audit). Only scope probes may pass it (the
-     * progress-SSE streams, and the covered-scope list of `crm_leads`,
-     * Issue #1820); `tests/decision-log-quiet-allow.test.ts` pins the allow-list
-     * of source files, which now also contains the admin-screen capability
-     * probe `can()` in `src/lib/auth/admin-screen.ts` (Issue #1965). (Issue #1171 audit M-1). For a caller that asks the same chokepoint many
-     * auxiliary questions on a timer — "which of these business scopes does the
-     * caller cover", once per candidate scope per stream tick — each of which
-     * would otherwise append an allow/deny row to the ledger. The decision
-     * itself is unchanged (RBAC, ABAC deny-overrides-allow, MFA, SoD all run);
-     * only the append is skipped. The primary, resource-access decision of the
-     * request is made WITHOUT this flag and still logs. Default: log.
+     * is logged regardless (#1363 audit).
+     *
+     * Only two kinds of caller may pass it, and
+     * `tests/decision-log-quiet-allow.test.ts` pins the allow-list of source
+     * files:
+     * - scope probes (the progress-SSE streams and the covered-scope list of
+     *   `crm_leads`, Issue #1820); and
+     * - the `canShow` probe of `loadAdminScreen` in
+     *   `src/lib/auth/admin-screen.ts` (Issue #1965), whose boolean only
+     *   decides whether a button or section is SHOWN. Its call sites must
+     *   never let the result lead to a query; those use the logging `can`.
+     *
+     * (Issue #1171 audit M-1.) It exists for a caller that asks the same
+     * chokepoint many auxiliary questions, each of which would otherwise
+     * append an allow row to the ledger. The decision itself is unchanged
+     * (RBAC, ABAC deny-overrides-allow, MFA, SoD all run); only the append is
+     * skipped. The primary, resource-access decision of the request is made
+     * WITHOUT this flag and still logs. Default: log.
      */
     recordDecision?: boolean;
   }

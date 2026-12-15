@@ -109,6 +109,19 @@ export type AdminScreenLoadContext = {
     request: AccessRequest,
     options?: { ownershipGrant?: OwnershipGrant }
   ) => Promise<boolean>;
+  /**
+   * Issue #1965 — the QUIET sibling of `can`, for a boolean that only decides
+   * whether a button or section is SHOWN (a projection). Same chokepoint, same
+   * answer; the only difference is that an ALLOW leaves no decision-log row. A
+   * DENY, MFA refusal or SoD block is still recorded.
+   *
+   * RULE: if the truthiness of the result can lead to a query, a read of
+   * resource data or any write, use `can` (which logs), never this. The
+   * allow-list test pins that rule at the call sites it knows about. It takes
+   * no ownership grant on purpose: a grant widens access, so it never answers
+   * a quiet probe.
+   */
+  canShow: (request: AccessRequest) => Promise<boolean>;
 };
 
 export type AdminScreenOutcome<TData> =
@@ -311,29 +324,33 @@ export async function loadAdminScreen<TData>(
             now,
             request,
             options?.ownershipGrant
-              ? {
-                  ...authorizeOptions,
-                  ownershipGrant: options.ownershipGrant,
-                  // An ownership grant WIDENS access, so an allow that rests
-                  // on one stays on the record.
-                  recordDecision: true
-                }
-              : // Issue #1965: `can()` only decides whether an affordance
-                // (button, section) is shown; it is a projection, never the
-                // resource access. The entry decision above and the endpoint
-                // behind every button are made WITHOUT this flag and still
-                // log. Only a repeated ALLOW is skipped: the chokepoint logs
-                // every deny, MFA refusal and SoD block regardless
-                // (`quietAllow && outcome.allowed`). The allow-list test
-                // `tests/decision-log-quiet-allow.test.ts` keeps this the only
-                // non-scope-probe file that may say so.
-                { ...authorizeOptions, recordDecision: false }
+              ? { ...authorizeOptions, ownershipGrant: options.ownershipGrant }
+              : authorizeOptions
           );
 
           return secondary.allowed;
         };
 
-        const data = await config.load({ tx, auth, can, entry });
+        // Issue #1965: the ONLY place in the screen path that asks the
+        // chokepoint to skip an ALLOW row. Callers promise the result only
+        // decides visibility (see `canShow` on `AdminScreenLoadContext`). Only
+        // a repeated ALLOW is skipped: the chokepoint logs every deny, MFA
+        // refusal and SoD block regardless (`quietAllow && outcome.allowed`),
+        // and the entry decision and every endpoint log as before.
+        const canShow = async (request: AccessRequest): Promise<boolean> => {
+          const secondary = await authorizeInTransaction(
+            tx,
+            config.ssr.tenantId,
+            config.ssr.tokenHash,
+            now,
+            request,
+            { ...authorizeOptions, recordDecision: false }
+          );
+
+          return secondary.allowed;
+        };
+
+        const data = await config.load({ tx, auth, can, canShow, entry });
 
         return { state: "allowed", data, auth };
       },
