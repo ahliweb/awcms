@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "4e434d228fc6c73fb186922d67d73b5fc50c14d1c0177a7a50b51ec135717eb3",
-  "contentSha256": "372f9d6b2ea79d6c32d47048c79d7a2b83779571b28d4569c2b5fbb463464101",
+  "contractSha256": "55ed7773efa1453007ffdad3f7d23fd3eb7849f85d8f90ba9bc5f0128de96b1c",
+  "contentSha256": "bc03de1d7bc1352528ad29331bd565591878acd591e4844f934d8b4db550a45d",
   "summary": {
     "operations": 783,
-    "fixtures": 1925,
+    "fixtures": 1927,
     "declared": 63,
-    "generated": 1862,
+    "generated": 1864,
     "skipped": 7
   },
   "sharedResponses": {
@@ -2040,6 +2040,21 @@
           "$ref": "#/sharedResponses/Unauthorized"
         },
         "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "500": {
           "contentType": "application/json",
           "source": "generated",
           "value": {
@@ -33150,13 +33165,29 @@
                 }
               ],
               "discrepanciesTruncated": true,
-              "unlinkedLedgerMovements": 1
+              "unlinkedLedgerMovements": 1,
+              "range": {
+                "from": "2026-01-01",
+                "to": "2026-01-01"
+              }
             },
             "meta": {}
           }
         },
         "400": {
-          "$ref": "#/sharedResponses/BadRequest"
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         },
         "401": {
           "$ref": "#/sharedResponses/Unauthorized"

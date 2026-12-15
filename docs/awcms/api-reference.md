@@ -1281,11 +1281,12 @@ Turnstile-gated with its own action, so a token solved on any other form cannot 
 
 **Responses**
 
-| Status | Description                    | Schema                                 |
-| ------ | ------------------------------ | -------------------------------------- |
-| 200    | New recovery codes shown once. | object                                 |
-| 401    | Missing or invalid session.    | [`ApiError`](#standard-error-envelope) |
-| 409    | No active MFA.                 | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                      | Schema                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | New recovery codes shown once.                                                                                                                                   | object                                 |
+| 401    | Missing or invalid session.                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 409    | No active MFA.                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 500    | The recovery-code pepper ring (AUTH_MFA_RECOVERY_PEPPER_KEYS) is missing or invalid (misconfigured); nothing changed and the existing recovery codes still work. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/auth/mfa/status` — Current identity's MFA enrollment state.
 
@@ -8020,7 +8021,7 @@ Privacy-first human visitor statistics for admin and public routes (visitor_anal
 - **operationId**: `analyticsCollect`
 - **Security**: none (public endpoint)
 
-PUBLIC, unauthenticated visit-ingest beacon. Resolves the tenant from the request body's `tenantCode` (the RLS-free tenant root), records a privacy-preserving page-view for `public`-area paths only (IP/user-agent stored as salted hashes; anonymous — no identity). Fire-and-forget: always 202 for a well-formed request whether or not anything was recorded (module disabled, unknown tenant, non-public/non-trackable path all still return 202 without leaking tenant existence). Requires no auth.
+PUBLIC, unauthenticated visit-ingest beacon. Resolves the tenant from the request body's `tenantCode` (the RLS-free tenant root), records a privacy-preserving page-view for `public`-area paths only (IP/user-agent stored as salted hashes; anonymous — no identity). Fire-and-forget: always 202 for a well-formed request whether or not anything was recorded (module disabled, unknown tenant, non-public/non-trackable path all still return 202 without leaking tenant existence). With the optional `VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING=true` (default off), a cross-origin beacon is recorded only when its `Origin` is an active domain of the tenant named by `tenantCode`; otherwise it is answered 202 and not recorded. Requires no auth.
 
 **Parameters**
 
@@ -10887,7 +10888,7 @@ Gated by omes_control.deployments.read. Keyset-paginated.
 - **operationId**: `omesSubmitOperation`
 - **Security**: bearerAuth + tenantHeader
 
-Guarded per-operation: status/preflight require deployments.read; start/stop/restart/update/backup require deployments.operate; rollback requires backups.rollback. operation is a closed enum copied verbatim from the OMES contract operation-request.schema.json. Destructive operations (stop, rollback) route through the canonical workflow-approval engine — refused with 409 APPROVAL_WORKFLOW_NOT_CONFIGURED if the tenant has not published an active workflow under key "omes_control.destructive_operation". Rate-limited per actor, requires Idempotency-Key, audited.
+Guarded per-operation: status/health_resources/preflight require deployments.read; start/stop/restart/update/backup require deployments.operate; rollback requires backups.rollback. operation is a closed enum copied verbatim from the OMES contract operation-request.schema.json. Destructive operations (stop, rollback) route through the canonical workflow-approval engine — refused with 409 APPROVAL_WORKFLOW_NOT_CONFIGURED if the tenant has not published an active workflow under key "omes_control.destructive_operation". Rate-limited per actor, requires Idempotency-Key, audited.
 
 **Parameters**
 
@@ -12024,23 +12025,25 @@ Gated by `procurement.documents.submit`. Freezes the lines (database trigger), c
 - **operationId**: `procurementDocumentsReconcile`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `procurement.documents.reconcile`. Read-only. Proves per (document, line, operation) that the ledger recorded exactly the documented movements — number, type, location, quantity and source identity — and that no ledger row carries a procurement source identity without a document line behind it. `?documentId=` scopes it to one document. The scan is the proof and is not bounded; the discrepancy list is (200).
+Gated by `procurement.documents.reconcile`. Read-only. Proves per (document, line, operation) that the ledger recorded exactly the documented movements — number, type, location, quantity and source identity — and that no ledger row carries a procurement source identity without a document line behind it. The scan is bounded by finalisation date, `from`/`to` (UTC calendar dates, both inclusive) default to the last 31 days and may span at most 92 days; a wider or inverted range is a 400 VALIDATION_ERROR. `?documentId=` scopes it to one document and, without a range, is not bounded by date. The discrepancy list is capped (200).
 
 **Parameters**
 
-| Name               | In     | Required | Type          | Description |
-| ------------------ | ------ | -------- | ------------- | ----------- |
-| `documentId`       | query  | no       | string (uuid) |             |
-| `X-Correlation-ID` | header | no       | string        |             |
+| Name               | In     | Required | Type          | Description                                                                          |
+| ------------------ | ------ | -------- | ------------- | ------------------------------------------------------------------------------------ |
+| `documentId`       | query  | no       | string (uuid) |                                                                                      |
+| `from`             | query  | no       | string (date) | First finalisation day, inclusive. Defaults to 30 days before `to` (31 days in all). |
+| `to`               | query  | no       | string (date) | Last finalisation day, inclusive. Defaults to today (UTC).                           |
+| `X-Correlation-ID` | header | no       | string        |                                                                                      |
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | The reconciliation report.  | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                             | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The reconciliation report.                                                                              | object                                 |
+| 400    | VALIDATION_ERROR, a malformed `documentId`, `from` or `to`, `from` after `to`, or a range over 92 days. | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                             | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                             | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/procurement/policy` — Read the approval threshold
 

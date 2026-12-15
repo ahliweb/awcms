@@ -1707,6 +1707,11 @@ export const WEB_ONLY: readonly { name: string; reason: string }[] = [
       "encrypts TOTP secrets at rest; read by the login and MFA request paths, never by a job"
   },
   {
+    name: "AUTH_MFA_RECOVERY_PEPPER_KEYS",
+    reason:
+      "keys the stored hash of MFA recovery codes; read by the MFA enrolment, regeneration, login and step-up request paths, never by a job"
+  },
+  {
     name: "AUTH_SSO_CREDENTIAL_ENCRYPTION_KEY",
     reason:
       "encrypts stored SSO provider credentials; read by the SSO admin and login routes only"

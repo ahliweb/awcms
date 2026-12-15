@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](procurement.md)
 
-<!-- i18n-source-hash: sha256:29651da0cb4746f3d72a776aab53e3dc0bd4509f56933934b757c65b3f04bf4a -->
+<!-- i18n-source-hash: sha256:4b84b25dd821bd25dcc3019a623fa97ac34736d4a611e3d4cea94c5907427a67 -->
 
 # Procurement — pemasok, penerimaan, dan transfer (paket dokumen modul)
 
@@ -170,7 +170,20 @@ desimal — tidak pernah nama pemasok, identifier, catatan, atau alasan.
 - **Rekonsiliasi** (`GET /procurement/documents/reconciliation`): per baris
   finalised/reversed, ledger memuat persis movement tertaut; mendaftar tautan
   hilang, movement beridentitas procurement yang diposting dari luar modul, dan
-  kuantitas/lokasi yang berbeda. Read-only; dibatasi tenant.
+  kuantitas/lokasi yang berbeda. Read-only; dibatasi tenant. **Dibatasi tanggal
+  finalisasi** (Issue #1989): `?from=&to=` (`YYYY-MM-DD`, UTC, keduanya
+  inklusif) bawaannya 31 hari terakhir dan paling lebar 92 hari; rentang yang
+  lebih lebar atau terbalik menghasilkan `400 VALIDATION_ERROR`. `?documentId=`
+  saja adalah pencarian satu dokumen tanpa batas tanggal; bersama rentang, ia
+  ikut dibatasi. Hitungan movement ledger tak tertaut memakai rentang yang sama
+  pada `created_at` baris ledger. Laporan menyertakan `range` yang dipindai
+  (`null` untuk pencarian satu dokumen tanpa batas). Untuk membuktikan riwayat
+  lebih panjang, jalankan rentang berurutan.
+  `sql/201_awcms_procurement_documents_finalised_idx.sql` membuat predikat itu
+  berupa index seek. Layar admin menjalankan jendela bawaan (atau satu
+  dokumen). Rekonsiliasi saldo inventori tidak berentang: saldo adalah jumlah
+  seluruh ledger, sehingga jendela tanggal tidak dapat membuktikannya (dicatat
+  sebagai tindak lanjut).
 - **Proyeksi** `procurement.receiving` (6 counter) dan `procurement.suppliers`
   (3 counter) di atas tabel event append-only; setiap metrik monotonik.
 - **Tes:** `tests/procurement-validation.test.ts` (murni),
@@ -186,7 +199,10 @@ Forward-only seperti setiap migrasi di sini. Berhenti memakai modul: berhenti
 memanggilnya dan (opsional) nonaktifkan per tenant; tabel inert dan ledger tetap
 valid sendiri. Menghapusnya adalah keputusan kelas restore. Setelah restore apa pun
 jalankan rekonsiliasi procurement **dan** inventory: dokumen dan ledger harus
-kembali dari titik waktu yang sama. Tak ada yang mem-purge tabel ini (ADR §7).
+kembali dari titik waktu yang sama. Pemeriksaan procurement hanya mencakup
+jendela tanggal finalisasi (bawaan 31 hari terakhir, paling lebar 92), jadi
+jalankan rentang `from`/`to` berurutan, atau pemeriksaan `documentId`, untuk
+mencakup periode yang diperlukan. Tak ada yang mem-purge tabel ini (ADR §7).
 Untuk memberi tenant lama izin baru jalankan `bun run identity-access:permissions:backfill`.
 
 ## 9. Batasan dan tindak lanjut

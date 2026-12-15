@@ -173,6 +173,7 @@
     "identity-access:sod-registry:check": "bun scripts/identity-access-sod-registry-check.ts",
     "family:conformance:check": "bun scripts/family-conformance-check.ts",
     "reporting:exports:dispatch": "bun scripts/reporting-exports-dispatch.ts",
+    "reporting:exports:purge": "bun scripts/reporting-exports-purge.ts",
     "check:docs": "bun scripts/check-docs.mjs",
     "check:agent-doc-tables": "bun scripts/check-agent-doc-tables.mjs",
     "check:docs:translation": "bun scripts/check-docs-translation.mjs",

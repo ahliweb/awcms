@@ -13,6 +13,13 @@ import { REPORTING_PROJECTION_PERMISSIONS } from "./domain/projection-permission
 import { PLATFORM_SECTION_AUDIT } from "../_shared/platform-sidebar-sections";
 
 /**
+ * Single source of truth for this module's `dataLifecycle` descriptor key
+ * (Issue #1969): the descriptor below, the purge function and the legal-hold
+ * question it asks all name the same string.
+ */
+export const REPORTING_EXPORT_RUNS_LIFECYCLE_KEY = "reporting.export_runs";
+
+/**
  * Freshness policy shared by the two `cursor_table`-strategy projections
  * below: both poll a small, cheap-to-scan append-only table on the
  * `bun run reporting:projections:refresh` schedule (recommended every 2
@@ -142,7 +149,7 @@ export const reportingModule = defineModule({
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:
-        "Report exports this person requested, and where the resulting file went. Their action, so it answers as their history; the exported FILE is not reached from here — it expires on its own run's schedule.",
+        "Report exports this person requested, and where the resulting file went. Their action, so it answers as their history; the exported FILE is not reached from here — it expires on its own run's schedule and is deleted with its row by reporting:exports:purge (Issue #1969).",
       redactedColumns: ["storage_path"]
     },
     {
@@ -244,6 +251,85 @@ export const reportingModule = defineModule({
       environmentNotes:
         "Local filesystem write under REPORTING_EXPORT_ROOT_PATH — no external network egress. Safe in offline/LAN deployments.",
       safeInOfflineLan: true
+    },
+    {
+      command: "bun run reporting:exports:purge",
+      schedule: {
+        mode: "cron",
+        expression: "16 3 * * *",
+        backlog: "bounded"
+      },
+      purpose:
+        "Deletes export artifact files and their awcms_reporting_export_runs rows once expires_at is more than one day past (file first, then row; Issue #1969). Visits EVERY tenant, whatever its status. A legal hold on the tenant or on reporting.export_runs skips the tenant. Failed runs (NULL expires_at) are not touched.",
+      recommendedSchedule:
+        "Daily, off-peak. Run with --dry-run first to see how many runs are due per tenant.",
+      environmentNotes:
+        "Must run on the host that holds REPORTING_EXPORT_ROOT_PATH, with the same value and working directory as reporting:exports:dispatch: a stored path outside <root>/<tenantId>/ is refused, left in place and makes the run partial. Local filesystem and PostgreSQL only; safe in offline/LAN deployments. Already-expired artifacts are no longer downloadable (410), so the first run deletes data nobody can reach.",
+      safeInOfflineLan: true
+    }
+  ],
+  dataLifecycle: [
+    {
+      // Issue #1969 (finding B-PERF-04): `expires_at` used to only refuse a
+      // download. Delegated, not generic: the generic executor deletes rows
+      // and has no notion of the artifact FILE the row points at, which is the
+      // thing that holds the tenant's data and must go first.
+      key: REPORTING_EXPORT_RUNS_LIFECYCLE_KEY,
+      tableName: "awcms_reporting_export_runs",
+      ownerModuleKey: "reporting",
+      scope: "tenant",
+      // The clock is the run's own expiry, written by the code that writes the
+      // row from REPORTING_EXPORT_RETENTION_DAYS (default 7), not a creation
+      // time: an operator who lengthens the artifact lifetime lengthens the
+      // row's with it. A failed run has NULL here and is therefore never due.
+      cursorColumn: "expires_at",
+      retentionClass: "operational_queue",
+      // One day AFTER expiry, not configurable: `retentionMinDays` is the floor
+      // `sql/191` enforces on `awcms_worker` (a RESTRICTIVE DELETE policy on
+      // `expires_at`), and min = default = max says a tenant cannot lengthen
+      // or shorten it. The day absorbs the skew between the JS clock that wrote
+      // `expires_at` and the database clock that compares with it; the
+      // descriptor cannot say 0 either.
+      retentionMinDays: 1,
+      retentionMaxDays: 1,
+      defaultRetentionDays: 1,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per generated export, bounded by (tenants x schedules x frequency x the artifact lifetime) because the purge deletes each row a day after its artifact expires. The existing (tenant_id, expires_at) index keeps the bounded oldest-first scan cheap without partitioning."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "The row is a manifest of a file that is itself deleted by the same pass; archiving the manifest would preserve a path and a checksum for an artifact that no longer exists, and the metrics it was built from live in the projection tables."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "The artifact file is deleted first, then the row, one day after expires_at. File first because the row holds the only pointer to the file: the reverse order would leave an unreachable artifact if the process died between the two, while this order leaves a row pointing at a missing file, which the next pass finishes. A run whose file cannot be removed is left in place and reported. A failed run has no artifact and a NULL expires_at, so it is not selected."
+      },
+      legalHold: {
+        applicable: true,
+        precedence: "overrides_retention"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "expires_at"],
+          purpose:
+            "awcms_reporting_export_runs_expiry_idx (sql/015) for the oldest-first bounded scan and the dry-run count. No new index is added."
+        }
+      ],
+      batchLimit: 1000,
+      backupRestoreNotes:
+        "The row is in ordinary full-database backup/restore; the artifact FILES live under REPORTING_EXPORT_ROOT_PATH and are NOT part of a database backup. Restoring an old backup revives rows whose file is gone: they stay expired, and the next purge deletes them again (a missing file is a success).",
+      executionMode: "delegated",
+      existingAdopter: {
+        jobCommand: "bun run reporting:exports:purge",
+        purgeFunctionRef:
+          "src/modules/reporting/application/export-retention-purge.ts#purgeExpiredExportRuns",
+        description:
+          "Deletes each due run's artifact file (path confined to <REPORTING_EXPORT_ROOT_PATH>/<tenantId>/, never recursive, a missing file counts as removed) and then its row, in bounded batches, for every tenant whatever its status. Skips a tenant when a legal hold covers reporting.export_runs or the whole tenant (LegalHoldGuardPort), asked before the files and again before the rows. awcms_worker is additionally bound by sql/191 (a RESTRICTIVE DELETE floor on expires_at), pinned by security:readiness."
+      }
     }
   ],
   // Issue #753 — module-contributed read-model projection descriptors

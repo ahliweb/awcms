@@ -134,7 +134,7 @@ Mandatory rules per application:
 - **Its own domain/subdomain**, its own env vars/secrets, its own deployment config in Coolify (separate project/app, not one app with many domains).
 - **A separate database per application**, or at minimum a separate schema + role with limited privileges when sharing one PostgreSQL cluster (see §PostgreSQL options below). NEVER share one database/schema between different applications — for a multi-client ERP, this also means one client's financial/HR data never shares a physical database with another client unless an explicit isolation policy allows it.
 - **`IDEMPOTENCY_HMAC_SECRET` is required in production** (>= 32 characters, e.g. `openssl rand -base64 48`; ADR-0145). It keys the HMAC of every idempotency request hash. Without it idempotent mutations are refused (fail closed) and `config:validate` fails. To rotate: set the new value and redeploy; retries of requests recorded before the change answer `409 IDEMPOTENCY_CONFLICT` (safe, never a double run), so rotate in a quiet period.
-- **Do not reuse secrets** across applications: `AUTH_IP_HASH_SECRET`, `IDEMPOTENCY_HMAC_SECRET`, `AWCMS_SYNC_HMAC_SECRET`, `AUTH_MFA_SECRET_ENCRYPTION_KEY`, external integration credentials (payment gateway/marketplace/Coretax/logistics), and database role passwords must be unique per application.
+- **Do not reuse secrets** across applications: `AUTH_IP_HASH_SECRET`, `IDEMPOTENCY_HMAC_SECRET`, `AWCMS_SYNC_HMAC_SECRET`, `AUTH_MFA_SECRET_ENCRYPTION_KEY`, `AUTH_MFA_RECOVERY_PEPPER_KEYS`, external integration credentials (payment gateway/marketplace/Coretax/logistics), and database role passwords must be unique per application.
 - **Do not share the default superuser/`postgres` role** for any app runtime — every application still uses the two-role model (§Two-role model in `deployment-profiles.md`): a privileged migration role separate from the least-privilege app role (`awcms_app` or another app-specific role per application).
 - **App-to-DB uses the internal network/internal hostname**, not a public URL, exactly as in the single-app topology above.
 - **Backup and restore per application/database** — retention and schedule may differ per application, but every application must be restorable selectively without touching another application's data (see §Backup below).
@@ -416,6 +416,44 @@ SOCIAL_TOKEN_DATABASE_URL=postgres://awcms_social_token:<secret>@<host>:5432/awc
 ```
 
 No provider client secret is listed yet: no connector registers a refresher, and the secret a future connector needs is added to this entry of `JOB_SECRET_FILE` in that connector's change, so the refresh job holds nothing it does not use. The two jobs are separate files on purpose: a leak of one file is not a leak of the other job's optional secrets. Until a connector registers a refresher the job is a no-op, but the runner still refuses it without the file, like any listed job.
+
+### Hard time limit, skip trace and last-success age of scheduled jobs (Issue #2002)
+
+Every crontab line wraps `run-job.sh` in `flock -n`. Before this change a job that
+hung held its lock forever, every later tick was skipped, and nothing said so.
+
+- **Time limit.** `run-job.sh` runs the job container under
+  `timeout --signal=TERM --kill-after=30s` and gives it a name
+  (`awcms-job-<job>-<epoch>-<pid>`). The default limit is **twice the job's
+  shortest cron interval, never below 300 seconds**: the generated crontab line
+  passes the interval as `AWCMS_JOB_INTERVAL_SECONDS` (the interval lives in the
+  descriptor's `schedule`, which `run-job.sh` cannot see). Set
+  `AWCMS_JOB_MAX_SECONDS` to fix the limit outright, `AWCMS_JOB_MIN_MAX_SECONDS`
+  to move the 300 s floor, or `AWCMS_JOB_DEFAULT_MAX_SECONDS` (default 21600) for
+  a run by hand, which has no interval. On a timeout the runner exits `124` (or
+  `137` after the KILL), logs `TIMEOUT: ...` and runs `docker rm -f` on its OWN
+  container name, because `timeout` only kills the docker client. A hung job
+  therefore ends, its `flock` is released, and the next tick runs.
+- **Skip trace.** The line uses `flock -n -E 111`. `flock -n` alone exits 1 both
+  when the lock is held and when the job itself exits 1, so a failure would be
+  mislabelled a skip; `111` is returned only for a held lock. A trailing `||`
+  appends `<timestamp> run-job: SKIPPED <job>: the previous run still holds the
+lock` to the job's own log. Any other non-zero status keeps its code.
+- **Last success.** After a run that exits 0, `run-job.sh` writes
+  `$AWCMS_JOB_STATE/<job>.last-success` (`<epoch> <interval>`, default
+  directory `state/` beside the script; the crontab sets
+  `/opt/awcms-jobs/state`). A failed or timed-out run does not touch it. The
+  directory is on the host, not under the `$AWCMS_JOBS_DATA_DIR` mount.
+  `ops/synthetic-check.sh` reads it (same `AWCMS_JOB_STATE`) and fails a job
+  whose last success is older than three of its own intervals; a job run by hand
+  (interval `0`) reports its age and never alarms. A job that has never
+  succeeded has no stamp and is invisible to this probe.
+
+**Operator action.** Install the regenerated crontab and the new `run-job.sh`
+and `synthetic-check.sh` together (the runner refuses on drift from the jobs
+image). `timeout` and `flock` are from util-linux/coreutils and already present.
+A job that legitimately runs longer than its limit needs `AWCMS_JOB_MAX_SECONDS`
+on its own crontab line.
 
 ### The jobs image carries the runner and both env files; the runner refuses on drift (Issue #1131, L5)
 

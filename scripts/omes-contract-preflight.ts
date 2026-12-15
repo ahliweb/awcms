@@ -259,7 +259,7 @@ export function runOmesContractPreflight(
       const workerDigest = omesWorkerContractDigest(pin.files ?? {});
       if (workerDigest !== DECLARED_WORKER_EVIDENCE.workerContractDigest) {
         failures.push(
-          `worker contract digest (OMES formula) is ${String(workerDigest)} but the recorded ${DECLARED_WORKER_EVIDENCE.releaseTag} evidence is ${DECLARED_WORKER_EVIDENCE.workerContractDigest} - re-derive DECLARED_WORKER_EVIDENCE against the new contract before bumping`
+          `worker contract digest (OMES formula) is ${String(workerDigest)} but the recorded evidence for ${DECLARED_WORKER_EVIDENCE.releaseTag ?? `untagged commit ${DECLARED_WORKER_EVIDENCE.sourceCommit.slice(0, 8)}`} is ${DECLARED_WORKER_EVIDENCE.workerContractDigest} - re-derive DECLARED_WORKER_EVIDENCE against the new contract before bumping`
         );
       }
     } catch {
@@ -291,7 +291,7 @@ export function runOmesContractPreflight(
     if (verdict.status === "compatible") {
       notes.push(
         verdict.evidence === null
-          ? `worker accepted by the DECLARED range [${DECLARED_WORKER_RANGE.minInclusive}, ${DECLARED_WORKER_RANGE.maxExclusive}); no release evidence is recorded for this exact version (the recorded evidence covers only ${DECLARED_WORKER_EVIDENCE.releaseTag})`
+          ? `worker accepted by the DECLARED range [${DECLARED_WORKER_RANGE.minInclusive}, ${DECLARED_WORKER_RANGE.maxExclusive}); no release evidence is recorded for this exact version (the recorded evidence covers ${DECLARED_WORKER_EVIDENCE.releaseTag ?? `no release at all, only untagged producer commit ${DECLARED_WORKER_EVIDENCE.sourceCommit.slice(0, 8)}`}); build unverified (no manifest-verified build, verifiedBuilds is empty)`
           : `worker accepted by the declared range; evidence: ${verdict.evidence}; build unverified (no manifest-verified build, verifiedBuilds is empty)`
       );
     } else {

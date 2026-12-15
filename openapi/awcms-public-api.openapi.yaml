@@ -1101,7 +1101,7 @@ paths:
       tags:
         - Visitor Analytics
       summary: Public visitor page-view beacon (anonymous)
-      description: "PUBLIC, unauthenticated visit-ingest beacon. Resolves the tenant from the request body's `tenantCode` (the RLS-free tenant root), records a privacy-preserving page-view for `public`-area paths only (IP/user-agent stored as salted hashes; anonymous — no identity). Fire-and-forget: always 202 for a well-formed request whether or not anything was recorded (module disabled, unknown tenant, non-public/non-trackable path all still return 202 without leaking tenant existence). Requires no auth."
+      description: "PUBLIC, unauthenticated visit-ingest beacon. Resolves the tenant from the request body's `tenantCode` (the RLS-free tenant root), records a privacy-preserving page-view for `public`-area paths only (IP/user-agent stored as salted hashes; anonymous — no identity). Fire-and-forget: always 202 for a well-formed request whether or not anything was recorded (module disabled, unknown tenant, non-public/non-trackable path all still return 202 without leaking tenant existence). With the optional `VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING=true` (default off), a cross-origin beacon is recorded only when its `Origin` is an active domain of the tenant named by `tenantCode`; otherwise it is answered 202 and not recorded. Requires no auth."
       operationId: analyticsCollect
       security: []
       x-awcms-session-free: The reader beacon. Rate-limited per IP in the handler; a session would defeat its purpose.
@@ -2098,6 +2098,12 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "409":
           description: No active MFA.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "500":
+          description: The recovery-code pepper ring (AUTH_MFA_RECOVERY_PEPPER_KEYS) is missing or invalid (misconfigured); nothing changed and the existing recovery codes still work.
           content:
             application/json:
               schema:
@@ -27463,7 +27469,7 @@ paths:
       tags:
         - OMES Control Center
       summary: Submit a safe OMES operation
-      description: 'Guarded per-operation: status/preflight require deployments.read; start/stop/restart/update/backup require deployments.operate; rollback requires backups.rollback. operation is a closed enum copied verbatim from the OMES contract operation-request.schema.json. Destructive operations (stop, rollback) route through the canonical workflow-approval engine — refused with 409 APPROVAL_WORKFLOW_NOT_CONFIGURED if the tenant has not published an active workflow under key "omes_control.destructive_operation". Rate-limited per actor, requires Idempotency-Key, audited.'
+      description: 'Guarded per-operation: status/health_resources/preflight require deployments.read; start/stop/restart/update/backup require deployments.operate; rollback requires backups.rollback. operation is a closed enum copied verbatim from the OMES contract operation-request.schema.json. Destructive operations (stop, rollback) route through the canonical workflow-approval engine — refused with 409 APPROVAL_WORKFLOW_NOT_CONFIGURED if the tenant has not published an active workflow under key "omes_control.destructive_operation". Rate-limited per actor, requires Idempotency-Key, audited.'
       operationId: omesSubmitOperation
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -27486,6 +27492,7 @@ paths:
                   type: string
                   enum:
                     - status
+                    - health_resources
                     - preflight
                     - start
                     - stop
@@ -29854,7 +29861,7 @@ paths:
       tags:
         - Procurement
       summary: Reconcile finalised documents against the inventory ledger
-      description: Gated by `procurement.documents.reconcile`. Read-only. Proves per (document, line, operation) that the ledger recorded exactly the documented movements — number, type, location, quantity and source identity — and that no ledger row carries a procurement source identity without a document line behind it. `?documentId=` scopes it to one document. The scan is the proof and is not bounded; the discrepancy list is (200).
+      description: Gated by `procurement.documents.reconcile`. Read-only. Proves per (document, line, operation) that the ledger recorded exactly the documented movements — number, type, location, quantity and source identity — and that no ledger row carries a procurement source identity without a document line behind it. The scan is bounded by finalisation date, `from`/`to` (UTC calendar dates, both inclusive) default to the last 31 days and may span at most 92 days; a wider or inverted range is a 400 VALIDATION_ERROR. `?documentId=` scopes it to one document and, without a range, is not bounded by date. The discrepancy list is capped (200).
       parameters:
         - name: documentId
           in: query
@@ -29862,6 +29869,20 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: from
+          in: query
+          required: false
+          description: First finalisation day, inclusive. Defaults to 30 days before `to` (31 days in all).
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          description: Last finalisation day, inclusive. Defaults to today (UTC).
+          schema:
+            type: string
+            format: date
         - *a1
       responses:
         "200":
@@ -29880,7 +29901,11 @@ paths:
                   meta:
                     type: object
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: VALIDATION_ERROR, a malformed `documentId`, `from` or `to`, `from` after `to`, or a range over 92 days.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -52866,6 +52891,17 @@ components:
           type: boolean
         unlinkedLedgerMovements:
           type: integer
+        range:
+          nullable: true
+          description: The finalisation-date range scanned (inclusive, UTC); null for a single-document lookup without a range.
+          type: object
+          properties:
+            from:
+              type: string
+              format: date
+            to:
+              type: string
+              format: date
     ProcurementRevealedIdentifier:
       description: The one shape that carries an identifier value — returned only by the audited reveal operation.
       type: object

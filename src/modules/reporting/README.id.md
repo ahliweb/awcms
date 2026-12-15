@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:d743d33d482a9fc9187098e9553fd8eaf5364fd8b63259c15e76e391b17c1da8 -->
+<!-- i18n-source-hash: sha256:66d01a30737324bb381e52bfe0dafa86504b394ae059810cd80cd3194cb48d61 -->
 
 # Management Reporting
 
@@ -239,6 +239,59 @@ mendatang (izin sendiri, ukuran kohort minimum, ADR sendiri) ada di
 `docs/awcms/hr-payroll.id.md` bagian 13.3. Sel CSV yang diawali `=`, `+`, `-`, `@`,
 TAB, atau CR diberi satu tanda kutip tunggal di depan lewat
 `src/lib/security/csv-formula.ts` bersama.
+
+### Retensi ekspor (Issue #1969)
+
+`expires_at` dulu hanya melakukan satu hal, menolak unduhan. Tidak ada yang
+menghapus berkas artefak maupun baris `awcms_reporting_export_runs`, sehingga
+disk dan tabel tumbuh linear terhadap (tenant x jadwal x frekuensi) dan berkas
+kedaluwarsa tetap memuat data tenant di `REPORTING_EXPORT_ROOT_PATH`. Tabel ini
+kini punya descriptor `dataLifecycle` `delegated` (`reporting.export_runs`) dan
+sudah keluar dari ledger retensi warisan. Purge-nya adalah
+`bun run reporting:exports:purge` (`scripts/reporting-exports-purge.ts`, fungsi
+di `application/export-retention-purge.ts`), harian pukul 03:16.
+
+| Apa                                                     | Aturan                                                                                                          |
+| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------- |
+| Run dengan `expires_at` lewat lebih dari 1 hari         | berkas artefaknya dihapus, lalu barisnya                                                                        |
+| Run yang belum kedaluwarsa, atau masih di masa tenggang | tidak disentuh (rute unduh masih melayaninya sampai `expires_at`)                                               |
+| Run gagal (`expires_at` NULL)                           | tidak pernah dipilih: ia tidak punya artefak. Membatasi run gagal adalah pertanyaan terpisah yang masih terbuka |
+| Tenant di bawah legal hold                              | dilewati, berkas dan baris, apa pun statusnya                                                                   |
+
+- **Berkas dulu, baru baris.** Baris memegang satu-satunya penunjuk ke berkas.
+  Menghapus baris lebih dulu lalu mati sebelum berkas akan menyisakan artefak yang
+  tidak bisa ditemukan siapa pun; berkas dulu menyisakan baris yang menunjuk
+  berkas yang hilang, yang diselesaikan pass berikutnya (berkas yang sudah tidak
+  ada dihitung terhapus). Berkas dihapus di luar transaksi mana pun, jadi satu
+  pass adalah: baca baris yang jatuh tempo, hapus berkasnya, lalu hapus baris yang
+  berkasnya sudah hilang, dengan predikat dan legal hold ditegaskan ulang.
+- **Berkas yang tidak bisa dihapus mempertahankan barisnya**, dicatat hanya
+  dengan kelas galat, dan membuat run `partial` (exit non-nol). Path harus
+  teresolusi tepat di bawah `<REPORTING_EXPORT_ROOT_PATH>/<tenantId>/`, penghapusan
+  tidak pernah rekursif, dan direktori kosong dibiarkan. Jalankan job di host yang
+  menyimpan berkasnya, dengan root path dan direktori kerja yang sama dengan
+  `reporting:exports:dispatch`.
+- **Satu hari masa tenggang, tidak dapat dikonfigurasi.** `awcms_app` menghitung
+  `expires_at` dari jamnya sendiri dan rute unduh membandingkan dengannya; purge
+  membandingkan dengan jam database, jadi sehari itu menyerap selisihnya. Jendela
+  ini adalah `retentionMinDays` = `retentionMaxDays` = 1 milik descriptor,
+  konstanta job, dan lantai database; mengubahnya adalah migrasi.
+- **Dua lapis.** Aturannya ada di predikat purge sendiri dan lagi sebagai policy
+  RESTRICTIVE `FOR DELETE TO awcms_worker` (`sql/191`), sehingga predikat yang
+  salah menghapus lebih sedikit, tidak pernah lebih banyak. `awcms_worker` sudah
+  memegang `SELECT` dan `INSERT` (ia menulis run); `sql/191` hanya menambah
+  `DELETE`, dan `security:readiness` mematok grant serta ekspresi policy-nya.
+- **Tidak tercakup.** `awcms_app` masih memegang `UPDATE` pada tabel (jalur
+  penghapusan data subjek memutus `requested_by`) dan bisa memundurkan
+  `expires_at`, yang membuat baris tenant itu sendiri jatuh tempo lebih awal;
+  menutupnya perlu trigger penjaga seperti `sql/998` dan tidak dikerjakan di sini.
+  Berkas artefak tidak ikut backup database, jadi database yang dipulihkan
+  menghidupkan kembali baris yang berkasnya sudah hilang; purge berikutnya
+  menghapusnya lagi.
+- **Run pertama.** Artefak yang lewat masa berlakunya sudah menjawab `410`, jadi
+  tak ada yang bisa mengambil apa yang dihapus run pertama; jalankan
+  `bun run reporting:exports:purge --dry-run` untuk melihat jumlah run yang jatuh
+  tempo per tenant lebih dulu.
 
 ### API
 
