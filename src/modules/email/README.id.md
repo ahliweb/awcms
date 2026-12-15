@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:f85f556b2adcb58316c5b401de57f501d3758896d1ece83a12d8f72f62ceb85c -->
+<!-- i18n-source-hash: sha256:ac8285f8f75884315fa9a91b9a27cd6f8062da74cd3ad291c11a707f25081534 -->
 
 # Email
 
@@ -80,7 +80,7 @@ worker tidak membuat dispatcher crash-loop. Template dicari sekali per
   `success:true` = **diterima/diantre provider, belum tentu terkirim**
   (disimpan sebagai `sent`, `message_id` disimpan sebagai
   `provider_message_id`, bukan kunci idempotensi); 200 `success:false` =
-  penolakan (final); 401 / 403 / 404 / 422 final; **402** = ditahan di `queued`
+  penolakan (final); 404 / 422 final; **401** = final dan **perlu tindakan operator** (kredensial API ditolak, keputusan pemilik 16 Des 2026): tidak pernah di-retry, dispatcher juga mencatat `email.dispatch.credential_rejected`, menghitung `credentialRejected`, dan `email:dispatch` mencetak `credentialRejected=N` plus baris `CREDENTIAL REJECTED` lalu keluar non-nol; **403** = final, jawaban izin per item (pengirim belum terverifikasi), **tidak dihitung breaker**; **402** = ditahan di `queued`
   15 menit tanpa menghabiskan retry dan tanpa baris attempt, dan **dibatasi**:
   setelah pesan berumur lebih dari 1 jam ia gagal dengan
   `CREDIT_HOLD_BUDGET_EXCEEDED` alih-alih tiba terlambat; **429** = coba ulang
@@ -91,7 +91,7 @@ worker tidak membuat dispatcher crash-loop. Template dicari sekali per
   dan dihitung `uncertain`. Hasil hanya berisi teks tetap
   dan kode status, tidak pernah teks body provider atau penerima. Kunci breaker
   dibagi dengan v1 (`email-mailketing`) dan menghitung kegagalan tingkat layanan,
-  200 cacat, penolakan egress, 401/402/403 **dan juga penolakan**
+  200 cacat, penolakan egress, 401/402 **dan juga penolakan**
   (`success:false`, 404/422/4xx lain): 5 berturut-turut membukanya dan sukses
   apa pun mereset, sehingga satu penerima buruk tidak memicunya tetapi nama
   field yang salah tidak bisa diam-diam menandai seluruh antrean `failed`. Health probe
@@ -314,7 +314,7 @@ ini hanya menghadirkan tahap 1 (adapter ada, nonaktif secara bawaan).
    ditulis ke `last_error` untuk setiap hasil baris itu (sent, retried, failed,
    deferred); hanya baris yang benar-benar dikirim ke provider yang dihitung. Email OTP / reset password memakai antrean yang sama dan tidak
    berubah.
-5. Rentetan 401/402/403 membuka breaker (5 berturut-turut) dan dispatcher
+5. Rentetan 401/402 membuka breaker (5 berturut-turut) dan dispatcher
    berhenti meng-claim sampai menutup; perbaiki token, kredit, atau pengirim,
    lalu cek `bun run email:provider:health`.
 
