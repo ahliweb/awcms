@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:f85f42b6f5433685441277836c98fa58247733fb176b9a2c8ed9c3a671ca391c -->
+<!-- i18n-source-hash: sha256:5b9c89d6b0309cd41bf346aa5f67efa1155490746691d8293ec6f68ba6ee8e43 -->
 
 # Deploy Coolify
 
@@ -460,6 +460,102 @@ dilewati, dan tidak ada yang memberi tahu.
 jobs). `timeout` dan `flock` berasal dari util-linux/coreutils dan sudah ada. Job
 yang memang berjalan lebih lama dari batasnya memerlukan `AWCMS_JOB_MAX_SECONDS`
 pada baris crontab-nya sendiri.
+
+### Container job yang dikeraskan (Issue #1997)
+
+Container job dulu berjalan dengan kapabilitas bawaan Docker, root filesystem
+yang dapat ditulis, dan tanpa batas memori, CPU, atau proses, padahal memegang
+kredensial database dan worker. `ops/run-job.sh` kini menjalankannya dengan:
+
+```text
+--read-only --tmpfs /tmp:rw,nosuid,nodev,size=64m
+--cap-drop ALL --security-opt no-new-privileges --pids-limit 256
+--memory ${JOB_MEMORY:-512m} --cpus ${JOB_CPUS:-1} --user ${JOB_USER:-1000:1000}
+-e HOME=/tmp -e TMPDIR=/tmp -e BUN_INSTALL_CACHE_DIR=/tmp/.bun-cache
+-e BUN_RUNTIME_TRANSPILER_CACHE_PATH=0
+```
+
+Probe checksum image dari Issue #1131 (`--network none --entrypoint sha256sum`)
+membawa flag yang sama (`--pids-limit 64 --memory 64m`). `docker run` yang tidak
+dikeraskan menggagalkan tes kecuali ia pengecualian tertulis
+(`tests/jobs-runner-container-hardening.test.ts`; satu-satunya pengecualian
+adalah tiga baris lama di `deploy/cron/awcms.crontab`, manifest yang diterapkan
+operator dengan tangan dan tidak dipasang oleh `run-job.sh`; barisnya berjalan
+sebagai root container pada bind mount milik user lain, sehingga `--cap-drop ALL`
+akan merusak penulisannya kecuali operator juga memilih `--user`).
+
+**Path yang dapat ditulis.** Dengan root read-only, job hanya dapat menulis ke
+`/tmp` (tmpfs) dan ke volume data yang di-mount (`$AWCMS_JOBS_DATA_DIR` di
+`/home/bun/app/var`). Inventaris penulisan filesystem yang dapat dijangkau dari
+46 target job di `ops/awcms-jobs.crontab` (impor transitif setiap
+`scripts/*.ts` yang dijalankan; dicari `Bun.write`, `writeFile`, `mkdir`,
+`createWriteStream`, `rename`, `mkdtemp`, `tmpdir`):
+
+| Penulis                                                          | Target                                                                    | Berada di                |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------ |
+| `data-lifecycle:archive-purge` (`local-archive-adapter.ts`)      | `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH`, bawaan `./var/data-lifecycle-archive` | volume                   |
+| `reporting:exports:dispatch` (`local-export-adapter.ts`)         | `REPORTING_EXPORT_ROOT_PATH`, bawaan `./var/reporting-exports`            | volume                   |
+| job mana pun dengan `--json-output=<path>` (`writeJobTelemetry`) | path yang diberikan; tidak ada baris crontab yang memberikannya           | hanya `/tmp` atau volume |
+| runtime Bun (cache transpiler, cache install, berkas sementara)  | dialihkan oleh flag `-e` di atas                                          | `/tmp`                   |
+
+Tidak ada job lain yang menulis ke filesystem (job object-sync, news-media, dan
+OMES hanya membaca). `*_ROOT_PATH` di luar `var/` sudah dicatat sebagai
+peringatan oleh runner; dengan root read-only ia kini juga gagal pada penulisan
+pertama, sehingga peringatan itu menjadi sinyal dini. `/tmp` adalah tmpfs 64 MB
+dan dihitung terhadap batas memori.
+
+**Batas memori dan CPU.** Bawaan 512 MB dan 1 CPU untuk setiap job, diatur di
+host (environment cron): `JOB_MEMORY` dan `JOB_CPUS` untuk semua job, serta
+`JOB_MEMORY_<JOB>` / `JOB_CPUS_<JOB>` untuk satu job, dengan `<JOB>` adalah
+target dalam huruf besar dan setiap karakter di luar `A-Z0-9` diganti `_`
+(`JOB_MEMORY_REPORTING_EXPORTS_DISPATCH=2g` untuk
+`reporting:exports:dispatch`). Memori berbentuk `<angka>[b|k|m|g]`, CPU berupa
+bilangan positif. Nilai yang salah bentuk, batas nol (Docker membaca `0`, `00`, `0.0` sebagai tanpa batas), atau `JOB_USER` yang root dalam ejaan apa pun (`0`, `00`, `000:0`, `root`; user atau grup),
+**menolak run (exit 1)** alih-alih jatuh ke nilai bawaan. Job yang dimatikan
+karena melebihi memori keluar dengan `137` jauh sebelum batas waktunya; runner
+lalu mencatat `KILLED: ... likely out of memory` dengan nama variabel yang perlu
+dinaikkan, bukan `TIMEOUT` yang menyesatkan.
+
+**User job dan direktori data.** Container berjalan sebagai `JOB_USER` (bawaan
+`1000:1000`, user `bun` pada image). Direktori data yang dibuat rilis
+sebelumnya dimiliki root, sehingga job artefak tidak bisa lagi menulis. Runner
+memeriksa direktori itu sebelum mulai (hanya bentuk numerik `uid:gid`): dua job
+yang menulis di sana **ditolak** beserta perintah `chown` yang tepat; job lain
+hanya mencatat peringatan dan tetap berjalan.
+
+**Tindakan operator, sekali per host, sebelum memasang `run-job.sh` baru:**
+
+```bash
+chown -R 1000:1000 "${AWCMS_JOBS_DATA_DIR:-/var/lib/awcms-jobs}"   # atau set JOB_USER ke pemilik direktori
+```
+
+Lalu pasang `run-job.sh` (runner menolak bila berbeda dari image jobs), amati
+satu tick setiap job, dan naikkan `JOB_MEMORY_<JOB>` untuk job yang mencatat
+`KILLED`. Rollback: pasang `run-job.sh` sebelumnya bersama image-nya.
+
+**Stage jobs distroless: dievaluasi, belum dikerjakan.** Memindahkan stage
+`jobs` ke `oven/bun:<pin>-distroless` (seperti image aplikasi pada Issue #1785)
+akan menghilangkan userland Debian dari container yang memegang kredensial,
+tetapi tiga hal di runner bergantung pada shell dan `coreutils` yang tidak ada
+di image distroless, sehingga ia bukan pengganti langsung:
+
+1. `bun run <target>` menjalankan script `package.json` lewat `/bin/sh` di POSIX;
+   tanpa shell ia gagal. Runner harus memetakan tiap target ke berkasnya dan
+   menjalankan `bun scripts/<berkas>.ts` (sumber kebenaran kedua di samping
+   `package.json`, yang harus dijaga `modules:jobs:check`).
+2. Pemeriksaan drift Issue #1131 memakai `--entrypoint sha256sum`; ia butuh
+   one-liner `bun` sebagai gantinya.
+3. Stage itu perlu `scripts/`, `src/`, dan `node_modules` yang disalin dari stage
+   build tanpa `RUN`, seperti `runtime`, dan tidak punya `apt`/`curl`/`sh` untuk
+   men-debug job yang gagal.
+
+Manfaat dibanding perubahan ini: kapabilitas, filesystem, sumber daya, dan user
+sudah dibatasi flag di atas, jadi sisa keuntungannya adalah paket OS yang lebih
+sedikit (kelas temuan yang sama dengan yang diukur Issue #1785 pada image
+aplikasi, tidak diukur ulang untuk `jobs`). Rekomendasi: kerjakan sebagai
+perubahan tersendiri, setelah perubahan ini berjalan di produksi, dengan tiga
+butir di atas sebagai kriteria penerimaan dan gladi seperti di §Image runtime
+distroless. Tidak ada yang dibangun atau diukur untuk evaluasi ini.
 
 ### Image jobs membawa runner dan kedua berkas env; runner menolak bila berbeda (Issue #1131, L5)
 
