@@ -13,6 +13,10 @@
  * `` tx`...` ``), the same convention every other repository file in this repo
  * follows.
  */
+import {
+  lockTenantRetentionExclusive,
+  lockTenantRetentionShared
+} from "../../../lib/database/tenant-retention-lock";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import {
   validateCreateLegalHoldInput,
@@ -91,6 +95,39 @@ function toRow(row: LegalHoldDbRow): LegalHoldRow {
   };
 }
 
+/**
+ * Thrown by `createLegalHold` when it could not take the tenant's EXCLUSIVE
+ * retention lock in time (SQLSTATE 57014 `statement_timeout`, or 55P03 /
+ * 40P01): a retention sweep batch of the tenant is still running, or one is
+ * queued behind it. The hold was NOT created, and the transaction rolls back,
+ * so a retry with the same `Idempotency-Key` is safe. The route answers
+ * `503 LEGAL_HOLD_RETENTION_BUSY` + `Retry-After` for it.
+ */
+export class LegalHoldLockTimeoutError extends Error {
+  readonly code = "LEGAL_HOLD_RETENTION_BUSY";
+
+  constructor() {
+    super(
+      "A retention sweep of this tenant is in progress; the legal hold was not created."
+    );
+    this.name = "LegalHoldLockTimeoutError";
+  }
+}
+
+/** `Retry-After` (seconds) for `LegalHoldLockTimeoutError`: a sweep batch is bounded to seconds. */
+export const LEGAL_HOLD_RETENTION_BUSY_RETRY_AFTER_SECONDS = 5;
+
+const LOCK_WAIT_SQLSTATES = new Set(["57014", "55P03", "40P01"]);
+
+/** True for the Postgres errors a lock wait can end in. Exported for the unit test. */
+export function isLockWaitFailure(error: unknown): boolean {
+  return (
+    typeof error === "object" &&
+    error !== null &&
+    LOCK_WAIT_SQLSTATES.has(String((error as { errno?: unknown }).errno))
+  );
+}
+
 export type CreateLegalHoldResult =
   | { ok: true; hold: LegalHoldRow }
   | { ok: false; errors: LegalHoldValidationError[] };
@@ -113,6 +150,25 @@ export async function createLegalHold(
   const errors = validateCreateLegalHoldInput(input, validDescriptorKeys);
   if (errors.length > 0) {
     return { ok: false, errors };
+  }
+
+  // Issue #1938: wait for every in-flight retention sweep batch of this tenant
+  // (they hold the SHARED form from their hold check through their DELETE or
+  // UPDATE) and block new ones until this transaction commits. After that every
+  // new batch reads this hold; a batch that was already running finished
+  // before the hold existed. Taken before the INSERT and held to COMMIT (the
+  // advisory lock is transaction-scoped), so the hold row and the lock release
+  // together. See `src/lib/database/tenant-retention-lock.ts`.
+  try {
+    await lockTenantRetentionExclusive(tx, tenantId);
+  } catch (error) {
+    // The wait ended in a timeout or a deadlock: report it as a retryable
+    // refusal instead of an anonymous 500. Anything else is a real failure.
+    if (isLockWaitFailure(error)) {
+      throw new LegalHoldLockTimeoutError();
+    }
+
+    throw error;
   }
 
   const rows = (await tx`
@@ -272,4 +328,31 @@ export async function fetchActiveLegalHoldsForPlanning(
     descriptorKey: row.descriptor_key,
     status: row.status
   }));
+}
+
+/**
+ * The retention-sweep form of `fetchActiveLegalHoldsForPlanning` (Issue #1938):
+ * takes the tenant's SHARED retention lock FIRST, then reads the active holds,
+ * so the answer stays true until the calling transaction ends. Every sweep that
+ * deletes or anonymizes on the strength of this answer must run its mutating
+ * statement in the SAME transaction, after this call: the lock is released at
+ * COMMIT/ROLLBACK, and a hold created after that is simply seen by the next
+ * batch. `createLegalHold` takes the EXCLUSIVE form, so it cannot commit
+ * between this read and that mutation.
+ *
+ * The lock is a separate statement ahead of the read on purpose: under READ
+ * COMMITTED the read then takes a fresh snapshot after the lock was granted,
+ * so a hold committed while this call waited is visible.
+ *
+ * `fetchActiveLegalHoldsForPlanning` stays lock-free for read-only planning
+ * (the dry-run API and the delegated-descriptor snapshot), which decides
+ * nothing irreversible.
+ */
+export async function fetchActiveLegalHoldsForSweep(
+  tx: Bun.SQL,
+  tenantId: string
+): Promise<LegalHoldRecord[]> {
+  await lockTenantRetentionShared(tx, tenantId);
+
+  return fetchActiveLegalHoldsForPlanning(tx, tenantId);
 }

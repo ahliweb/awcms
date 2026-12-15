@@ -1,0 +1,132 @@
+{
+  "schema_version": "1.0.0",
+  "kind": "health_resources",
+  "observed_at": "2026-12-08T10:00:00Z",
+  "collection": "partial",
+  "host": {
+    "alias": "unavailable",
+    "omes_version": "0.7.0",
+    "uptime_seconds": 7200,
+    "alias_reason": "alias_not_configured"
+  },
+  "cpu": {
+    "cores": "unknown",
+    "utilisation_percent": 30.0,
+    "sample_seconds": 0.25,
+    "load_average": {
+      "1m": 0.5,
+      "5m": 0.4,
+      "15m": 0.3
+    },
+    "state": "available"
+  },
+  "memory": {
+    "memory": {
+      "total_bytes": 8192000000,
+      "used_bytes": 3072000000,
+      "available_bytes": 5120000000
+    },
+    "swap": {
+      "total_bytes": 2048000000,
+      "used_bytes": 512000000,
+      "free_bytes": 1536000000
+    },
+    "state": "available"
+  },
+  "disks": {
+    "items": [
+      {
+        "mount": "/",
+        "fstype": "ext4",
+        "total_bytes": 4096000,
+        "used_bytes": 2457600,
+        "free_bytes": 1228800,
+        "used_percent": 66.67,
+        "inodes_total": 5000,
+        "inodes_used": 1000,
+        "inodes_free": 3900,
+        "state": "available"
+      },
+      {
+        "mount": "/boot/efi",
+        "fstype": "vfat",
+        "total_bytes": 4096000,
+        "used_bytes": 819200,
+        "free_bytes": 3276800,
+        "used_percent": 20.0,
+        "inodes_total": "unavailable",
+        "inodes_used": "unavailable",
+        "inodes_free": "unavailable",
+        "state": "partial",
+        "reason": "inodes_not_reported"
+      },
+      {
+        "mount": "/mnt/with space",
+        "fstype": "ext4",
+        "state": "unavailable",
+        "reason": "statvfs_failed",
+        "total_bytes": "unavailable",
+        "used_bytes": "unavailable",
+        "free_bytes": "unavailable",
+        "used_percent": "unavailable",
+        "inodes_total": "unavailable",
+        "inodes_used": "unavailable",
+        "inodes_free": "unavailable"
+      }
+    ],
+    "truncated": false,
+    "state": "partial",
+    "reason": "some_values_unreadable"
+  },
+  "network": {
+    "counters_note": "cumulative since boot; a rate needs two snapshots (see delta and --previous)",
+    "items": [
+      {
+        "interface": "eth0",
+        "rx_bytes": 5000,
+        "rx_packets": 50,
+        "rx_errors": 1,
+        "rx_dropped": 2,
+        "tx_bytes": 7000,
+        "tx_packets": 70,
+        "tx_errors": 3,
+        "tx_dropped": 4
+      },
+      {
+        "interface": "lo",
+        "rx_bytes": 1000,
+        "rx_packets": 10,
+        "rx_errors": 0,
+        "rx_dropped": 0,
+        "tx_bytes": 1000,
+        "tx_packets": 10,
+        "tx_errors": 0,
+        "tx_dropped": 0
+      }
+    ],
+    "truncated": false,
+    "state": "available"
+  },
+  "containers": {
+    "runtime": "docker",
+    "items": [],
+    "truncated": false,
+    "state": "unavailable",
+    "reason": "docker_not_found"
+  },
+  "managed_services": {
+    "state": "unavailable",
+    "reason": "systemctl_not_found",
+    "items": []
+  },
+  "delta": {
+    "state": "unavailable",
+    "reason": "no_previous_snapshot"
+  },
+  "reason_codes": [
+    "containers_docker_not_found",
+    "delta_no_previous_snapshot",
+    "disks_some_values_unreadable",
+    "managed_services_systemctl_not_found"
+  ]
+}
