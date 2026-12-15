@@ -209,5 +209,10 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // the event log). Consumed by `crm_follow_up`'s hold and stop predicate, in SQL
     // (`awcms_telegram_engagement_contact_opted_out`, sql/972). First assigned
     // number.
-    consent_state: "1.0.0"
+    consent_state: "1.0.0",
+    // website_source is provided by `website_engagement` (Issue #1943), port
+    // `_shared/ports/website-source-port.ts`: whether a website source exists for
+    // a tenant (not deleted, not revoked), a boolean out. Consumed by
+    // `crm_leads`' intake-rule writer. First assigned number.
+    website_source: "1.0.0"
   });

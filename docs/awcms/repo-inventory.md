@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 410   |
+| Migrations                          | 411   |
 | `awcms_*` tables                    | 296   |
 | Tables with `FORCE` RLS             | 274   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1241  |
+| Test files                          | 1242  |
 | Route files                         | 742   |
 | ADR                                 | 384   |
 
@@ -475,6 +475,7 @@
 | 408 | `sql/997_awcms_sync_inbox_app_no_update.sql`                           |
 | 409 | `sql/998_awcms_sync_conflicts_resolve_guard.sql`                       |
 | 410 | `sql/999_awcms_channel_connection_subject_binding.sql`                 |
+| 411 | `sql/1000_awcms_crm_lead_intake_rule_activation_restart.sql`           |
 
 ### Tables & Row-Level Security
 
@@ -781,7 +782,7 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 877        |
+| `(root)`      | 878        |
 | `e2e`         | 35         |
 | `integration` | 327        |
 | `unit`        | 2          |

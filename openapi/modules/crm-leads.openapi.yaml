@@ -624,7 +624,20 @@ paths:
         High-risk: requires `crm_leads.pipelines.configure`, `Idempotency-Key`, audited at warning;
         a signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential) and a
         caller confined by business scope is `403 ACCESS_DENIED` (configuration is tenant-wide).
-        An unknown pipeline is `422 PIPELINE_NOT_FOUND`, an archived one `409 PIPELINE_ARCHIVED`."
+        An unknown pipeline is `422 PIPELINE_NOT_FOUND`, an archived one `409 PIPELINE_ARCHIVED`.
+        Issue #1943: a new rule, or an existing one being switched ON, must name a website source
+        that exists for the caller's tenant (not deleted, not revoked), otherwise `422
+        WEBSITE_SOURCE_NOT_FOUND`, the same answer for an unknown id and another tenant's id;
+        switching an existing rule OFF never needs the source, so a rule left behind by a deleted
+        source can always be cleaned up. Turning a rule ON, or changing its `legalBasis`, requires
+        an ENROLLED MFA factor (`403 MFA_ENROLMENT_REQUIRED`, with `details.reason` one of
+        `not_enrolled`, `enrolment_unavailable`; the audited refusal is
+        `crm_leads.intake_rule.mfa_refused` at warning): the same mechanism as the lead anonymise
+        action, applied to those two changes only, so every other edit (kinds, pipeline, switching
+        OFF, a new rule that stays OFF) is unchanged. No second approver. When the legal basis, the
+        kinds (as a set) or the pipeline of an ENABLED rule change, the database restarts the
+        rule's activation instant (`enabled_at`): only submissions received after the change become
+        leads, never the ones already received under the previous values."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -634,7 +647,14 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description:
+            "`ACCESS_DENIED`, `INTERACTIVE_SESSION_REQUIRED` (machine credential) or
+            `MFA_ENROLMENT_REQUIRED` (turning the rule ON or changing its legal basis without an
+            enrolled MFA factor, Issue #1943)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -714,7 +734,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "422":
-          description: "`PIPELINE_NOT_FOUND`."
+          description: "`PIPELINE_NOT_FOUND` or `WEBSITE_SOURCE_NOT_FOUND` (Issue #1943)."
           content:
             application/json:
               schema:

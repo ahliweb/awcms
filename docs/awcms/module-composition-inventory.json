@@ -163,7 +163,13 @@
         "profile_identity"
       ],
       "capabilitiesProvided": ["crm_lead"],
-      "capabilitiesConsumed": [],
+      "capabilitiesConsumed": [
+        {
+          "capability": "website_source",
+          "providedBy": "website_engagement",
+          "optional": false
+        }
+      ],
       "permissionCount": 20,
       "navigationCount": 4,
       "jobCount": 1,
@@ -815,7 +821,7 @@
         "domain_event_runtime",
         "profile_identity"
       ],
-      "capabilitiesProvided": [],
+      "capabilitiesProvided": ["website_source"],
       "capabilitiesConsumed": [],
       "permissionCount": 5,
       "navigationCount": 2,

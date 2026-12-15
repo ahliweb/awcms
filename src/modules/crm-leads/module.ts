@@ -121,7 +121,17 @@ export const crmLeadsModule = defineModule({
     publishes: [...CRM_LEADS_EVENT_TYPES]
   },
   capabilities: {
-    provides: ["crm_lead"]
+    provides: ["crm_lead"],
+    // Issue #1943: an intake rule may only name a website source that exists
+    // for the caller's tenant, asked through `WebsiteSourcePort`. Composed by
+    // the intake-rule route, so `crm_leads` imports nothing from
+    // `website_engagement`.
+    consumes: [
+      {
+        capability: "website_source",
+        providedBy: "website_engagement"
+      }
+    ]
   },
   domainEventConsumers: [
     {
