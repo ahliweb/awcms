@@ -257,7 +257,7 @@
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
     "@changesets/cli": "^3.1.0",
-    "@playwright/test": "^1.65.2",
+    "@playwright/test": "^1.66.0",
     "@types/bun": "^1.4.5",
     "ajv": "8.20.0",
     "prettier": "^3.10.2",
@@ -267,7 +267,7 @@
   },
   "overrides": {
     "@astrojs/compiler-rs": "0.5.2",
-    "@astrojs/internal-helpers": ">=0.13.3",
+    "@astrojs/internal-helpers": ">=0.14.0",
     "css-what": ">=8.1.0",
     "postcss": "^8.5.23",
     "nanoid": "^3.3.17",
@@ -282,7 +282,7 @@
     "undici": "^8.10.2"
   },
   "dependencies": {
-    "@astrojs/node": "^11.1.15",
-    "astro": "^7.4.14"
+    "@astrojs/node": "^11.2.0",
+    "astro": "^7.5.0"
   }
 }

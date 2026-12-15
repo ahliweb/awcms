@@ -37,10 +37,14 @@
  *   - the machine credential behind a machine token;
  *   - the granted permission KEYS for that tenant user;
  *   - the delegated grant state (expiry + partner registry status);
- *   - the platform tenant id.
+ *   - the platform tenant id;
+ *   - module availability and entitlement (Issue #1965), keyed by tenant,
+ *     module, required entitlement and the render's single clock. It depends on
+ *     nothing else, and the cache is per render, so it cannot cross requests,
+ *     tenants or principals.
  *
- * Everything that depends on the REQUEST is re-evaluated every time: module
- * availability and entitlement, the delegated-write rule, the machine-credential
+ * Everything that depends on the REQUEST is re-evaluated every time: the
+ * delegated-write rule, the machine-credential
  * write ceiling, business-scope facts, SoD, the ABAC policy evaluation itself,
  * and the decision log. A cached decision would be a different feature with a
  * different risk; this caches the inputs, not the answer.

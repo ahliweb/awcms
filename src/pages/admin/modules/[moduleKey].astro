@@ -55,11 +55,11 @@ const screen = await loadAdminScreen({
     activityCode: "settings",
     action: "read"
   },
-  load: async ({ tx, can }) => ({
+  load: async ({ tx, can, canShow }) => ({
     // `null` when the key names no registered descriptor — distinct from a
     // registered module that simply has no override row yet.
     view: await fetchModuleSettingsView(tx, ssr.tenantId, moduleKey),
-    canUpdate: await can({
+    canUpdate: await canShow({
       moduleKey: "module_management",
       activityCode: "settings",
       action: "update"

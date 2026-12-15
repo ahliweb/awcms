@@ -46,7 +46,7 @@ const screen = await loadAdminScreen({
     activityCode: "registration_requests",
     action: "read"
   },
-  load: async ({ tx, can }) => {
+  load: async ({ tx, can, canShow }) => {
     // One transaction, one awaited query at a time. Concurrent queries on a
     // single transaction connection leak it, so nothing here runs in parallel.
     const requests = await listPendingRegistrations(tx, ssr.tenantId);
@@ -55,7 +55,7 @@ const screen = await loadAdminScreen({
       activityCode: "registration_requests",
       action: "approve"
     });
-    const canReject = await can({
+    const canReject = await canShow({
       moduleKey: "identity_access",
       activityCode: "registration_requests",
       action: "reject"
