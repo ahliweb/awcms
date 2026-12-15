@@ -31,26 +31,37 @@
    `deps:audit:check` documents for itself.
 5. **Pinned means deterministic.** Production versions are pinned: the Bun
    version in `packageManager`, the `setup-bun` steps and the images
-   (`oven/bun:<x.y.z>`; the `runtime` stage is `oven/bun:<x.y.z>-distroless`
-   pinned by index digest on its `FROM` line, the others record the digest in a
-   comment — `Dockerfile.production`); `bun install --frozen-lockfile` everywhere. There
-   is no floating `latest` anywhere in the path to production.
+   (`oven/bun:<x.y.z>`; the `runtime` stage is `oven/bun:<x.y.z>-distroless`),
+   **every image reference** is `name:tag@sha256:<index digest>` — `FROM` lines,
+   Compose `image:`, workflow service containers, the cron `docker run` lines
+   and the operator commands in the docs (Issue #2001).
+   `tests/image-digest-pins.test.ts` fails on any reference without a digest.
+   `bun install --frozen-lockfile` everywhere. There is no floating `latest`
+   anywhere in the path to production.
+
+   `apt-get upgrade` in the `base` stage is **kept** (reviewed in Issue #2001).
+   The digest makes the base image reproducible; the upgrade layer on top of it
+   is deliberately the part that is not, because `base` is the build toolchain
+   and the `jobs` image (which receives job secrets), where a fixable Debian
+   security update matters more than a bit-for-bit rebuild. The application
+   image has no apt and is reproducible from its digest. Reasoning and the
+   options not taken: the comment in `Dockerfile.production`.
 
 ## What is audited, by what
 
-| Surface                                                                                             | Covered by                                                                                                                      | Cadence                         |
-| --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
-| Direct dependencies (installed vs latest)                                                           | `bun run deps:freshness` (`bun outdated`)                                                                                       | weekly, on demand               |
-| Advisories, incl. transitive                                                                        | `bun run deps:audit:check` (blocks `high`/`critical`, in every `bun run check`) and the `bun audit` section of `deps:freshness` | every PR; weekly                |
-| Bun runtime pin vs npm latest                                                                       | `deps:freshness`                                                                                                                | weekly                          |
-| Base images (`Dockerfile.production`, cron runner and backup images in `deploy/cron/awcms.crontab`) | `deps:freshness` — newest same-shape tag on Docker Hub, and whether the digest recorded in the Dockerfile still matches the tag | weekly                          |
-| GitHub Actions (pinned by SHA)                                                                      | Dependabot `github-actions`                                                                                                     | weekly (Mon 09:30 Asia/Jakarta) |
-| npm dependencies, PR proposals                                                                      | Dependabot `bun` (limit 5 open PRs)                                                                                             | weekly (Mon 09:00 Asia/Jakarta) |
-| Static analysis                                                                                     | OpenGrep in `keamanan.yml` (ADR-0173; new `ERROR` outside the baseline fails)                                                   | every PR                        |
-| Licenses and SBOM of the dependency tree                                                            | `bun run deps:license:check` (in every `bun run check`; writes a CycloneDX SBOM with `--out-sbom`)                              | every PR; weekly                |
-| Provider API changelogs                                                                             | `bun run deps:provider-changelog:check` (in every `bun run check`) against `scripts/provider-api-register.ts`                   | every PR; weekly                |
-| SBOM of the release image                                                                           | `release.yml` (`anchore/sbom-action`)                                                                                           | per release                     |
-| Held-back versions                                                                                  | `scripts/dependency-held-back.ts` + `tests/dependency-held-back.test.ts`                                                        | continuous (test)               |
+| Surface                                                                                                            | Covered by                                                                                                                                                                                                             | Cadence                         |
+| ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------- |
+| Direct dependencies (installed vs latest)                                                                          | `bun run deps:freshness` (`bun outdated`)                                                                                                                                                                              | weekly, on demand               |
+| Advisories, incl. transitive                                                                                       | `bun run deps:audit:check` (blocks `high`/`critical`, in every `bun run check`) and the `bun audit` section of `deps:freshness`                                                                                        | every PR; weekly                |
+| Bun runtime pin vs npm latest                                                                                      | `deps:freshness`                                                                                                                                                                                                       | weekly                          |
+| Container images (every `FROM`, Compose `image:`, workflow service container and cron `docker run`; digest-pinned) | `deps:freshness` — newest same-shape tag on Docker Hub, and whether each reference's `@sha256:` digest still matches its tag; Dependabot `docker` / `docker-compose` for Dockerfile and Compose files (not `oven/bun`) | weekly                          |
+| GitHub Actions (pinned by SHA)                                                                                     | Dependabot `github-actions`                                                                                                                                                                                            | weekly (Mon 09:30 Asia/Jakarta) |
+| npm dependencies, PR proposals                                                                                     | Dependabot `bun` (limit 5 open PRs)                                                                                                                                                                                    | weekly (Mon 09:00 Asia/Jakarta) |
+| Static analysis                                                                                                    | OpenGrep in `keamanan.yml` (ADR-0173; new `ERROR` outside the baseline fails)                                                                                                                                          | every PR                        |
+| Licenses and SBOM of the dependency tree                                                                           | `bun run deps:license:check` (in every `bun run check`; writes a CycloneDX SBOM with `--out-sbom`)                                                                                                                     | every PR; weekly                |
+| Provider API changelogs                                                                                            | `bun run deps:provider-changelog:check` (in every `bun run check`) against `scripts/provider-api-register.ts`                                                                                                          | every PR; weekly                |
+| SBOM of the release image                                                                                          | `release.yml` (`anchore/sbom-action`)                                                                                                                                                                                  | per release                     |
+| Held-back versions                                                                                                 | `scripts/dependency-held-back.ts` + `tests/dependency-held-back.test.ts`                                                                                                                                               | continuous (test)               |
 
 Not covered yet, and said so rather than implied: the OMES Control Center API
 types (tracked with that work). Provider API changelogs for WhatsApp, Telegram,
@@ -101,8 +112,8 @@ The Bun version is pinned in several places that must move together; #1102
 (1.4.2 -> 1.4.3) and #1176 (1.4.3 -> 1.4.4) are the precedents. In one PR:
 `package.json` `packageManager` and `@types/bun`; the current-pin `setup-bun`
 steps in `ci.yml`, `changesets.yml`, `release.yml` and
-`dependency-freshness.yml`; `Dockerfile.production` (image tag, plus the index
-digest in its comment); the cron runner image in `deploy/cron/awcms.crontab`;
+`dependency-freshness.yml`; `Dockerfile.production` (image tag and index
+digest, together); the cron runner image in `deploy/cron/awcms.crontab` and the `oven/bun` commands in the docs (`docs/awcms/deploy-coolify.md`, `environments.md`), each with its own `@sha256:` digest;
 `scripts/ci-local.ts` `CI_BUN_CURRENT` and its parity test;
 `awcms-family-compatibility.yaml`; the docs that name the pin (family
 compatibility, ci-local, implementation blueprint, ADR-0032); `bun.lock`
@@ -143,7 +154,8 @@ register. **Nothing in it is written back to the repository.**
 Exit code: drift alone never fails (some exists nearly every week, and an
 always-red report is not opened). With `--strict` it exits 1 on any `UNKNOWN`
 section, an unhandled `high`/`critical` advisory, an expired or stale held-back
-entry, or a recorded image digest that no longer matches its tag.
+entry, or an image whose `@sha256:` digest no longer matches what its tag
+points at (a republished tag).
 
 The scheduled workflow `.github/workflows/dependency-freshness.yml` runs it every
 Monday 02:00 UTC (09:00 Asia/Jakarta) and on `workflow_dispatch`, with

@@ -9,7 +9,7 @@ name: awcms-redis
 
 services:
   redis-acl-init:
-    image: alpine:3.23.1
+    image: alpine:3.23.2@sha256:865b95f46d98cf867a156fe4a135ad3fe50d2056aa3f25ed31662dff6da4eb62
     restart: "no"
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD in deployment secrets}
@@ -52,7 +52,7 @@ services:
           memory: 64M
 
   redis:
-    image: redis:8.2.7-alpine
+    image: redis:8.2.7-alpine@sha256:223b183cbc49f5ff48728e1fc52ccf101f05072decad2bd9867281a3c9bf75fd
     restart: unless-stopped
     command:
       - redis-server

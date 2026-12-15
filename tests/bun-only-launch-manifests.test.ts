@@ -321,10 +321,13 @@ describe("Dockerfile.production launches Bun in every stage that launches anythi
     const distroless = new RegExp(
       `^oven/bun:${PIN.replaceAll(".", "\\.")}-distroless@sha256:[0-9a-f]{64}$`
     );
+    // Every stage base is digest-pinned too (Issue #2001): the plain tag is
+    // accepted only with its `@sha256:` index digest.
+    const plain = new RegExp(
+      `^oven/bun:${PIN.replaceAll(".", "\\.")}@sha256:[0-9a-f]{64}$`
+    );
     for (const base of bases) {
-      expect(base === `oven/bun:${PIN}` || distroless.test(base ?? "")).toBe(
-        true
-      );
+      expect(plain.test(base ?? "") || distroless.test(base ?? "")).toBe(true);
     }
   });
 

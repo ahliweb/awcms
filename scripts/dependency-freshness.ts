@@ -10,10 +10,13 @@
  *    `evaluateAudit` (and the same exception list) that gates `deps:audit:check`,
  *    so the report and the gate cannot disagree about what is blocking.
  * 3. **The Bun pin** — `package.json` `packageManager` vs `npm view bun`.
- * 4. **Pinned base images** — every image `Dockerfile.production` builds from
- *    and every image `deploy/cron/awcms.crontab` runs, vs the newest tag of the
- *    same shape on Docker Hub, plus whether the index digest recorded in the
- *    Dockerfile still matches what the tag points at today.
+ * 4. **Pinned images** — every image `Dockerfile.production` builds from, every
+ *    image `deploy/cron/awcms.crontab` runs, and every `image:`/`*_IMAGE:` in
+ *    the YAML under `deploy/`, `infra/`, `loadtest/` and `.github/workflows/`, vs the newest
+ *    tag of the same shape on Docker Hub, plus whether the `@sha256:` index
+ *    digest each reference carries still matches what its tag points at today
+ *    (Issue #2001: every image is digest-pinned, so a moved or re-published tag
+ *    shows up here as a digest MISMATCH, a strict failure).
  * 5. **The held-back register** — `dependency-held-back.ts`: expired reviews and
  *    holds that are no longer behind.
  *
@@ -39,7 +42,7 @@
  * a report that is always red is a report nobody opens. With `--strict` (what the
  * scheduled workflow passes) the exit code is 1 when the report is not a
  * trustworthy all-clear: any UNKNOWN section, a blocking advisory, an expired or
- * stale held-back entry, or a recorded image digest that no longer matches its tag.
+ * stale held-back entry, or an image digest that no longer matches its tag.
  *
  * Usage:
  *   bun run deps:freshness                     # markdown report on stdout
@@ -47,7 +50,7 @@
  *   bun run deps:freshness -- --out-json m.json --out-md r.md
  *   bun run deps:freshness -- --strict         # exit 1 unless the report is a clean all-clear
  */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 
 import { evaluateAudit, parseAuditOutput } from "./dependency-audit-check";
@@ -105,7 +108,7 @@ export type ImageRef = {
   tag: string;
   /**
    * Lower-case hex of the `@sha256:<64 hex>` the reference itself pins (a
-   * `FROM image:tag@sha256:...` line, Issue #1785). When present it is the ONLY
+   * `FROM`, `image:`, `*_IMAGE:` or `docker run` reference of the form `image:tag@sha256:...`, Issues #1785 and #2001). When present it is the ONLY
    * digest compared against the tag: a digest recorded for some other image in
    * the same file must not be able to vouch for this one.
    */
@@ -340,6 +343,32 @@ function splitImage(ref: string): { image: string; tag: string } {
   return { image: ref.slice(0, index), tag: ref.slice(index + 1) };
 }
 
+/**
+ * Splits `image:tag@sha256:<64 hex>` into the bare `image:tag` and the digest.
+ * A token without a digest, or with a malformed one, comes back with no digest
+ * (a malformed digest is not a pin; the bare-token check then rejects it).
+ */
+function splitDigest(token: string): { bare: string; digest?: string } {
+  const pin = /^(.+?)@sha256:([0-9a-f]{64})$/.exec(token);
+
+  return pin?.[1] && pin[2]
+    ? { bare: pin[1], digest: pin[2] }
+    : { bare: token };
+}
+
+function imageRef(file: string, token: string): ImageRef | null {
+  const { bare, digest } = splitDigest(token);
+
+  return IMAGE_TOKEN.test(bare)
+    ? {
+        file,
+        ref: bare,
+        ...splitImage(bare),
+        ...(digest ? { pinnedDigest: digest } : {})
+      }
+    : null;
+}
+
 /** `FROM <image>:<tag>` lines that name a registry image (not a build stage). */
 export function parseDockerfileImages(
   text: string,
@@ -370,16 +399,10 @@ export function parseDockerfileImages(
     // `image:tag@sha256:<64 hex>` pins by digest AND names the tag; the tag is
     // kept so the newest-tag comparison still works, the digest is what the
     // report checks against the registry (Issue #1785).
-    const digestPin = /^(.+?)@sha256:([0-9a-f]{64})$/.exec(source);
-    const bare = digestPin?.[1] ?? source;
+    const ref = imageRef(file, source);
 
-    if (IMAGE_TOKEN.test(bare)) {
-      refs.push({
-        file,
-        ref: bare,
-        ...splitImage(bare),
-        ...(digestPin?.[2] ? { pinnedDigest: digestPin[2] } : {})
-      });
+    if (ref) {
+      refs.push(ref);
     }
   }
 
@@ -400,10 +423,36 @@ export function parseCrontabImages(
     }
 
     for (const token of line.split(/\s+/)) {
-      if (IMAGE_TOKEN.test(token) && !seen.has(token)) {
+      const ref = imageRef(file, token);
+
+      if (ref && !seen.has(token)) {
         seen.add(token);
-        refs.push({ file, ref: token, ...splitImage(token) });
+        refs.push(ref);
       }
+    }
+  }
+
+  return refs;
+}
+
+/**
+ * Images named by `image: <ref>` (Compose services, GitHub Actions service
+ * containers) and by `<NAME>_IMAGE: <ref>` env entries. Comments are skipped,
+ * and so is any value that is not a literal reference (a `${...}`
+ * interpolation); the digest-pin test lists those as reasoned exceptions.
+ */
+export function parseKeyedImages(text: string, file: string): ImageRef[] {
+  const refs: ImageRef[] = [];
+
+  for (const line of text.split(/\r?\n/)) {
+    const match =
+      /^\s*(?:-\s*)?(?:image|[A-Z][A-Z0-9_]*_IMAGE):\s*["']?([^\s"'#]+)["']?\s*(?:#.*)?$/.exec(
+        line
+      );
+    const ref = match?.[1] ? imageRef(file, match[1]) : null;
+
+    if (ref) {
+      refs.push(ref);
     }
   }
 
@@ -822,6 +871,26 @@ async function collectImage(
   }
 }
 
+/** Repo-relative YAML files that may name an image by `image:`/`*_IMAGE:` (see `parseKeyedImages`). */
+export function keyedImageFiles(root: string): string[] {
+  const files: string[] = [];
+
+  for (const dir of ["deploy", "infra", "loadtest", ".github/workflows"]) {
+    for (const entry of readdirSync(path.join(root, dir), {
+      recursive: true,
+      withFileTypes: true
+    })) {
+      if (entry.isFile() && /\.ya?ml$/.test(entry.name)) {
+        files.push(
+          path.relative(root, path.join(entry.parentPath, entry.name))
+        );
+      }
+    }
+  }
+
+  return files.sort();
+}
+
 async function collectImages(root: string): Promise<ImageReport[]> {
   const dockerfile = readFileSync(
     path.join(root, "Dockerfile.production"),
@@ -834,21 +903,35 @@ async function collectImages(root: string): Promise<ImageReport[]> {
   const recorded = parseRecordedDigests(dockerfile);
   const refs = [
     ...parseDockerfileImages(dockerfile),
-    ...parseCrontabImages(crontab)
+    ...parseCrontabImages(crontab),
+    ...keyedImageFiles(root).flatMap((file) =>
+      parseKeyedImages(readFileSync(path.join(root, file), "utf8"), file)
+    )
   ];
+  // One registry lookup per distinct reference, however many files name it
+  // (Docker Hub rate-limits anonymous callers).
+  const lookups = new Map<string, Promise<ImageReport>>();
 
   return Promise.all(
-    refs.map((ref) =>
-      // Only the Dockerfile records digests; the cron file pins by tag alone.
-      collectImage(
-        ref,
-        ref.pinnedDigest
-          ? [ref.pinnedDigest]
-          : ref.file === "Dockerfile.production"
-            ? recorded
-            : []
-      )
-    )
+    refs.map(async (ref) => {
+      // A digest on the reference itself is the only one compared. Legacy
+      // fallback: a Dockerfile reference without one is checked against the
+      // digests mentioned in that file's comments.
+      const recordedFor = ref.pinnedDigest
+        ? [ref.pinnedDigest]
+        : ref.file === "Dockerfile.production"
+          ? recorded
+          : [];
+      const key = `${ref.ref}|${recordedFor.join(",")}`;
+      let lookup = lookups.get(key);
+
+      if (!lookup) {
+        lookup = collectImage(ref, recordedFor);
+        lookups.set(key, lookup);
+      }
+
+      return { ...(await lookup), file: ref.file };
+    })
   );
 }
 
