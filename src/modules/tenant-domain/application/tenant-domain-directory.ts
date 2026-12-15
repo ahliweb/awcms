@@ -175,6 +175,43 @@ export async function fetchActiveTenantDomain(
 }
 
 /**
+ * The hostname a tenant's public site is reached at, for links placed in
+ * out-of-band messages (email): the tenant's own VERIFIED domain, as data
+ * rather than as whatever `Host` the triggering request carried.
+ *
+ * "Verified" is `status = 'active'` (migration 046: the only status that
+ * resolves public traffic; `completeTenantDomainVerification` is the only
+ * writer of it, and sets `verified_at` in the same statement). Soft-deleted,
+ * suspended, failed and pending rows are never returned.
+ *
+ * Which row wins when several qualify: the primary one (at most one per tenant,
+ * `awcms_tenant_domains_primary_dedup`); and when none is marked primary, the
+ * OLDEST verified domain, `(created_at, id)` ascending, so the answer is
+ * deterministic and does not flip when a second domain is added later. Returns
+ * `null` for a tenant with no verified domain (the offline/LAN profile), and the
+ * caller falls back to the operator-declared origin.
+ *
+ * Returns the stored `normalized_hostname` only, never a scheme: the table has
+ * no scheme column, and `route_mode` names a route family, not a protocol.
+ * Runs inside a caller-provided tenant transaction (RLS `FORCE`d); the explicit
+ * `tenant_id` filter is the second layer.
+ */
+export async function fetchPrimaryVerifiedTenantDomainHostname(
+  tx: Bun.SQL,
+  tenantId: string
+): Promise<string | null> {
+  const rows = (await tx`
+    SELECT normalized_hostname
+    FROM awcms_tenant_domains
+    WHERE tenant_id = ${tenantId} AND deleted_at IS NULL AND status = 'active'
+    ORDER BY is_primary DESC, created_at ASC, id ASC
+    LIMIT 1
+  `) as { normalized_hostname: string }[];
+
+  return rows[0]?.normalized_hostname ?? null;
+}
+
+/**
  * Keyset pagination (`(created_at, id) DESC`), bounded page size, opaque
  * cursor, no `OFFSET`. The cursor is generated HERE (not in the route) so the
  * full microsecond precision of `created_at` survives — a route that rebuilt

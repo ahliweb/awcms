@@ -57,7 +57,12 @@ A new route is **not cacheable until somebody declares it**. Forgetting is safe.
 Identity cookies are matched by **prefix** `awcms_`, not by a list of names, so
 that a new identity cookie tomorrow does not silently open a hole. There is a test
 that reads `ssr-session.ts` and enforces that the actual cookie names still match
-that prefix.
+that prefix. Exactly two named cookies are excepted from the bypass because they
+carry no identity and change no cacheable body: `awcms_locale` (read only by the
+`private, no-store` locale-selection redirect of ADR-0098) and
+`awcms_visitor_key` (an anonymous id read only by the uncached analytics beacon).
+Any other `awcms_*` cookie still bypasses; the TypeScript guard and the VCL rule
+are pinned together by a contract test.
 
 ### 3. Origin pressure only changes **how long**, never **what**
 

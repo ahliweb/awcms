@@ -58,6 +58,10 @@ export const newsletterModule = defineModule({
     "identity_access",
     "module_management",
     "email",
+    // `tenant_domain` for the tenant's verified hostname, so a confirmation
+    // link built for a same-origin subscription names the tenant's own site
+    // (read from `awcms_tenant_domains`, never from the request's `Host`).
+    "tenant_domain",
     // `profile_identity` for `normalizeIdentifierValue`/`maskIdentifierValue`
     // only. The SAME normalizer the identity module uses, deliberately: an
     // address that is one person there must be one subscriber here, and a second

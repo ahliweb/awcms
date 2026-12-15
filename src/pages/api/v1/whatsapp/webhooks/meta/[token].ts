@@ -154,6 +154,15 @@ const ipBucketKey = (client: string) =>
   `whatsapp-meta-webhook-unverified:${client}`;
 
 /**
+ * This bucket is the only brake on unverified traffic before it reaches a
+ * tenant transaction, so a Redis outage counts it in-process (per instance)
+ * instead of failing open (ADR-0186 section 6). The refund passes the same
+ * option so a verified delivery still earns its unit back from the local
+ * counter.
+ */
+const UNVERIFIED_BUCKET_DEPS = { onBackendError: "local" as const };
+
+/**
  * Refusals that come AFTER the callback token matched its stored hash (the
  * verifier checks the token first). Only `DISABLED` and `TOKEN_INVALID` are
  * requests whose token proved nothing; they keep spending the address bucket,
@@ -177,7 +186,8 @@ export const POST: APIRoute = async ({ request, params, clientAddress }) => {
   const ipGate = await checkSharedRateLimit(
     ipBucketKey(client),
     IP_BUCKET,
-    chargedAt
+    chargedAt,
+    UNVERIFIED_BUCKET_DEPS
   );
 
   if (!ipGate.allowed) {
@@ -237,7 +247,12 @@ export const POST: APIRoute = async ({ request, params, clientAddress }) => {
       // tenant 429 every other tenant's genuine deliveries from the same Meta
       // address; it is charged to the tenant's own denial bucket instead.
       if (TOKEN_MATCHED_REFUSALS.has(outcome.reason)) {
-        await refundSharedRateLimit(ipBucketKey(client), IP_BUCKET, chargedAt);
+        await refundSharedRateLimit(
+          ipBucketKey(client),
+          IP_BUCKET,
+          chargedAt,
+          UNVERIFIED_BUCKET_DEPS
+        );
       }
 
       return denied(tenant, client);
@@ -245,7 +260,12 @@ export const POST: APIRoute = async ({ request, params, clientAddress }) => {
 
     // Verified: this request does not count against the address's
     // unverified allowance (M-2).
-    await refundSharedRateLimit(ipBucketKey(client), IP_BUCKET, chargedAt);
+    await refundSharedRateLimit(
+      ipBucketKey(client),
+      IP_BUCKET,
+      chargedAt,
+      UNVERIFIED_BUCKET_DEPS
+    );
 
     // #1298 L6: nor, when it was new work, against the tenant's own volume.
     if (!outcome.result.duplicate) {
@@ -299,7 +319,8 @@ export const GET: APIRoute = async ({
   const ipGate = await checkSharedRateLimit(
     ipBucketKey(client),
     IP_BUCKET,
-    chargedAt
+    chargedAt,
+    UNVERIFIED_BUCKET_DEPS
   );
 
   if (!ipGate.allowed) {
@@ -344,7 +365,12 @@ export const GET: APIRoute = async ({
       return refuse(403, "FORBIDDEN", "Forbidden.");
     }
 
-    await refundSharedRateLimit(ipBucketKey(client), IP_BUCKET, chargedAt);
+    await refundSharedRateLimit(
+      ipBucketKey(client),
+      IP_BUCKET,
+      chargedAt,
+      UNVERIFIED_BUCKET_DEPS
+    );
 
     return new Response(challenge, {
       status: 200,

@@ -151,3 +151,78 @@ export function resolveVisitorCookieSameSite(input: {
 }): "lax" | "none" {
   return input.crossOrigin && input.secure ? "none" : "lax";
 }
+
+/**
+ * Optional binding of a cross-origin beacon to the tenant its `Origin` belongs
+ * to (`VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING`, default off).
+ *
+ * The `tenantCode` in the body is a public identifier, so by default the beacon
+ * records a visit for whichever active tenant the body names. With the binding
+ * on, a cross-origin beacon is recorded only when its `Origin` resolves, through
+ * `awcms_tenant_domains`, to the SAME tenant the body names. Anything else is
+ * answered `202` without recording, exactly like a beacon for an unknown tenant,
+ * so the response never says whether the binding was what declined it.
+ *
+ * What the binding covers: requests that carry a browser `Origin`. A request
+ * with no `Origin` header, and a same-origin request, are not cross-origin and
+ * take the unchanged path. An `Origin` header that is present but is not a plain
+ * `http(s)` origin (the opaque `null` origin, a non-web scheme) cannot resolve
+ * to a tenant, so it is declined as well. This is a consistency check on
+ * browser traffic; it does not authenticate a non-browser caller, which sets its
+ * own headers.
+ */
+export function beaconOriginBindingAllows(input: {
+  /** `VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING`. */
+  bindingEnabled: boolean;
+  /**
+   * What the `Origin` header was: absent or empty (`none`), a plain http(s)
+   * origin equal to the endpoint's own (`same`), a plain http(s) origin that
+   * differs (`cross`), or present but not a plain http(s) origin (`opaque`).
+   */
+  originKind: BeaconOriginKind;
+  /** `tenant_code` of the tenant the `Origin` host resolved to, or `null`. */
+  originTenantCode: string | null;
+  /** The `tenantCode` the body names. */
+  bodyTenantCode: string;
+}): boolean {
+  if (
+    !input.bindingEnabled ||
+    input.originKind === "none" ||
+    input.originKind === "same"
+  ) {
+    return true;
+  }
+
+  // `cross`, or `opaque`: an opaque origin never resolves, so it never matches.
+  return (
+    input.originKind === "cross" &&
+    input.originTenantCode !== null &&
+    input.originTenantCode === input.bodyTenantCode
+  );
+}
+
+export type BeaconOriginKind = "none" | "same" | "cross" | "opaque";
+
+/**
+ * Classifies the raw `Origin` header for `beaconOriginBindingAllows`. Pure: it
+ * takes the already-parsed origin and the cross-origin verdict from
+ * `lib/security/request-origin.ts` rather than parsing a second time.
+ */
+export function classifyBeaconOrigin(input: {
+  originHeader: string | null | undefined;
+  parsedOrigin: unknown;
+  crossOrigin: boolean;
+}): BeaconOriginKind {
+  if (
+    typeof input.originHeader !== "string" ||
+    input.originHeader.trim().length === 0
+  ) {
+    return "none";
+  }
+
+  if (!input.parsedOrigin) {
+    return "opaque";
+  }
+
+  return input.crossOrigin ? "cross" : "same";
+}
