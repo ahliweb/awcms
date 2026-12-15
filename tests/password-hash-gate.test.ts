@@ -1,0 +1,291 @@
+/**
+ * The `auth_hash` gate (Issue #1962): bounded concurrency, a bounded FIFO
+ * queue, a fast `503 AUTH_BUSY` + `Retry-After` when it is full, cancellation
+ * of a queued caller, and — the property the login path depends on — that a
+ * known and an unknown identifier pass through the SAME gate.
+ */
+import { afterEach, describe, expect, test } from "bun:test";
+
+import { hashPassword, verifyPassword } from "../src/lib/auth/password";
+import {
+  acquirePasswordHashSlot,
+  getPasswordHashGateSaturation,
+  PASSWORD_HASH_BUSY_RETRY_AFTER_SECONDS,
+  PASSWORD_HASH_QUEUE_DEPTH_MULTIPLIER,
+  PASSWORD_HASH_QUEUE_TIMEOUT_MS,
+  PasswordHashBusyError,
+  resetPasswordHashGateForTests,
+  resolvePasswordHashLimits,
+  withPasswordHashSlot
+} from "../src/lib/auth/password-hash-gate";
+import { verifyPasswordOrDummy } from "../src/modules/identity-access/application/login-policy";
+
+afterEach(() => {
+  resetPasswordHashGateForTests();
+});
+
+function deferred() {
+  let resolve!: () => void;
+  const promise = new Promise<void>((r) => {
+    resolve = r;
+  });
+
+  return { promise, resolve };
+}
+
+async function busyReason(promise: Promise<unknown>): Promise<string> {
+  try {
+    await promise;
+  } catch (error) {
+    if (error instanceof PasswordHashBusyError) return error.reason;
+    throw error;
+  }
+
+  throw new Error("expected PasswordHashBusyError");
+}
+
+describe("resolvePasswordHashLimits", () => {
+  test("one process gets one slot per vCPU and a queue four times that", () => {
+    expect(resolvePasswordHashLimits(4, undefined)).toEqual({
+      maxConcurrency: 4,
+      maxQueueDepth: 4 * PASSWORD_HASH_QUEUE_DEPTH_MULTIPLIER,
+      queueTimeoutMs: PASSWORD_HASH_QUEUE_TIMEOUT_MS
+    });
+  });
+
+  test("N processes share the node's vCPUs", () => {
+    expect(resolvePasswordHashLimits(8, "2").maxConcurrency).toBe(4);
+    expect(resolvePasswordHashLimits(3, "2").maxConcurrency).toBe(1);
+  });
+
+  test("never below one slot, and an invalid process count counts as one", () => {
+    expect(resolvePasswordHashLimits(1, "").maxConcurrency).toBe(1);
+    expect(resolvePasswordHashLimits(4, "nine").maxConcurrency).toBe(4);
+    expect(resolvePasswordHashLimits(4, "64").maxConcurrency).toBe(4);
+  });
+});
+
+describe("acquirePasswordHashSlot", () => {
+  test("runs at most maxConcurrency at once and drains back to empty", async () => {
+    resetPasswordHashGateForTests({ maxConcurrency: 2, maxQueueDepth: 10 });
+
+    let running = 0;
+    let peak = 0;
+    const gates = Array.from({ length: 6 }, () => deferred());
+
+    const work = gates.map((gate) =>
+      withPasswordHashSlot(async () => {
+        running += 1;
+        peak = Math.max(peak, running);
+        await gate.promise;
+        running -= 1;
+      })
+    );
+
+    await Bun.sleep(1);
+    expect(getPasswordHashGateSaturation()).toMatchObject({
+      active: 2,
+      queued: 4
+    });
+
+    for (const gate of gates) gate.resolve();
+    await Promise.all(work);
+
+    expect(peak).toBe(2);
+    expect(getPasswordHashGateSaturation()).toMatchObject({
+      active: 0,
+      queued: 0
+    });
+  });
+
+  test("hands freed slots to waiters in FIFO order", async () => {
+    resetPasswordHashGateForTests({ maxConcurrency: 1, maxQueueDepth: 5 });
+
+    const first = await acquirePasswordHashSlot();
+    const order: number[] = [];
+    const waiters = [1, 2, 3].map((n) =>
+      acquirePasswordHashSlot().then((slot) => {
+        order.push(n);
+        slot.release();
+      })
+    );
+
+    first.release();
+    await Promise.all(waiters);
+
+    expect(order).toEqual([1, 2, 3]);
+  });
+
+  test("a full queue is refused at once with 503 AUTH_BUSY and Retry-After", async () => {
+    resetPasswordHashGateForTests({ maxConcurrency: 1, maxQueueDepth: 1 });
+
+    const held = await acquirePasswordHashSlot();
+    const queued = acquirePasswordHashSlot();
+    const startedAt = performance.now();
+    let refusal: unknown;
+
+    try {
+      await acquirePasswordHashSlot();
+    } catch (error) {
+      refusal = error;
+    }
+
+    expect(performance.now() - startedAt).toBeLessThan(50);
+    expect(refusal).toBeInstanceOf(PasswordHashBusyError);
+    expect((refusal as PasswordHashBusyError).reason).toBe("queue_full");
+
+    const response = (refusal as PasswordHashBusyError).response;
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe(
+      String(PASSWORD_HASH_BUSY_RETRY_AFTER_SECONDS)
+    );
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toMatchObject({
+      success: false,
+      error: { code: "AUTH_BUSY" }
+    });
+
+    held.release();
+    (await queued).release();
+  });
+
+  test("the queue never grows past its cap, however many arrive", async () => {
+    resetPasswordHashGateForTests({ maxConcurrency: 2, maxQueueDepth: 3 });
+
+    const attempts = Array.from({ length: 100 }, () =>
+      acquirePasswordHashSlot().then(
+        (slot) => ({ slot }),
+        (error: unknown) => ({ error })
+      )
+    );
+
+    await Bun.sleep(1);
+    expect(getPasswordHashGateSaturation()).toMatchObject({
+      active: 2,
+      queued: 3
+    });
+
+    resetPasswordHashGateForTests();
+    const settled = await Promise.all(attempts);
+    const refused = settled.filter((s) => "error" in s);
+
+    // 2 ran, 3 queued (refused by the reset), 95 refused on arrival.
+    expect(refused).toHaveLength(98);
+  });
+
+  test("a queued caller gives up after the queue timeout", async () => {
+    resetPasswordHashGateForTests({
+      maxConcurrency: 1,
+      maxQueueDepth: 4,
+      queueTimeoutMs: 20
+    });
+
+    const held = await acquirePasswordHashSlot();
+
+    expect(await busyReason(acquirePasswordHashSlot())).toBe("timeout");
+    expect(getPasswordHashGateSaturation().queued).toBe(0);
+
+    held.release();
+    expect(getPasswordHashGateSaturation().active).toBe(0);
+  });
+
+  test("an abort while queued leaves the queue at once", async () => {
+    resetPasswordHashGateForTests({ maxConcurrency: 1, maxQueueDepth: 4 });
+
+    const held = await acquirePasswordHashSlot();
+    const controller = new AbortController();
+    const waiting = acquirePasswordHashSlot({ signal: controller.signal });
+
+    await Bun.sleep(1);
+    expect(getPasswordHashGateSaturation().queued).toBe(1);
+
+    controller.abort();
+
+    expect(await busyReason(waiting)).toBe("aborted");
+    expect(getPasswordHashGateSaturation().queued).toBe(0);
+
+    // The freed slot is not handed to the departed waiter.
+    held.release();
+    expect(getPasswordHashGateSaturation().active).toBe(0);
+  });
+
+  test("an already-aborted signal is refused without queueing", async () => {
+    const controller = new AbortController();
+    controller.abort();
+
+    expect(
+      await busyReason(acquirePasswordHashSlot({ signal: controller.signal }))
+    ).toBe("aborted");
+  });
+
+  test("releasing a slot twice frees it once", async () => {
+    resetPasswordHashGateForTests({ maxConcurrency: 2, maxQueueDepth: 2 });
+
+    const a = await acquirePasswordHashSlot();
+    await acquirePasswordHashSlot();
+
+    a.release();
+    a.release();
+
+    expect(getPasswordHashGateSaturation().active).toBe(1);
+  });
+
+  test("work that throws still gives its slot back", async () => {
+    resetPasswordHashGateForTests({ maxConcurrency: 1, maxQueueDepth: 1 });
+
+    await expect(
+      withPasswordHashSlot(async () => {
+        throw new Error("boom");
+      })
+    ).rejects.toThrow("boom");
+
+    expect(getPasswordHashGateSaturation().active).toBe(0);
+  });
+});
+
+describe("every argon2id call goes through the gate", () => {
+  async function saturate() {
+    resetPasswordHashGateForTests({ maxConcurrency: 1, maxQueueDepth: 0 });
+
+    return acquirePasswordHashSlot();
+  }
+
+  test("hashPassword and verifyPassword are refused when the gate is full", async () => {
+    const held = await saturate();
+
+    expect(await busyReason(hashPassword("a password"))).toBe("queue_full");
+    expect(await busyReason(verifyPassword("a password", "$argon2id$x"))).toBe(
+      "queue_full"
+    );
+
+    held.release();
+  });
+
+  // Enumeration: the unknown-identifier branch (dummy hash) and the known one
+  // meet the same gate, so a saturated gate answers both identically and
+  // neither is cheaper.
+  test("verifyPasswordOrDummy is refused alike for a known and an unknown identifier", async () => {
+    resetPasswordHashGateForTests();
+    const realHash = await hashPassword("correct horse battery staple");
+    const held = await saturate();
+
+    expect(await busyReason(verifyPasswordOrDummy("guess", undefined))).toBe(
+      "queue_full"
+    );
+    expect(await busyReason(verifyPasswordOrDummy("guess", realHash))).toBe(
+      "queue_full"
+    );
+
+    held.release();
+  });
+
+  test("with a free slot both still run argon2id", async () => {
+    const realHash = await hashPassword("correct horse battery staple");
+
+    expect(await verifyPasswordOrDummy("guess", undefined)).toBe(false);
+    expect(
+      await verifyPasswordOrDummy("correct horse battery staple", realHash)
+    ).toBe(true);
+    expect(getPasswordHashGateSaturation().active).toBe(0);
+  });
+});
