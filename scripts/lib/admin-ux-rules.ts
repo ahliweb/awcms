@@ -186,8 +186,17 @@ export function templateOnly(source: string): string {
   return out;
 }
 
-/** HTML, block and whole-line `//` comments blanked (line numbers kept). */
-export function stripComments(source: string): string {
+/**
+ * HTML, block and whole-line `//` comments blanked (line numbers kept).
+ *
+ * Deliberately NOT the shared `stripComments` of `scripts/lib/source-text.ts`:
+ * that one is a TypeScript scanner that tracks quote state, and this input is
+ * `.astro` markup, where an apostrophe in prose ("don't") would open a string
+ * that swallows the template, and where `<!-- -->` comments must be blanked
+ * too. Named differently so `tests/source-text-stripping.test.ts` (one
+ * implementation of the TypeScript stripper) stays accurate.
+ */
+export function blankMarkupComments(source: string): string {
   let out = source;
   for (const re of [
     /<!--[\s\S]*?-->/g,
@@ -381,7 +390,7 @@ export function checkFormsInCards(file: string, source: string): Finding[] {
 /** Rule 4 (static half). No `<select multiple>`. */
 export function checkNoSelectMultiple(file: string, source: string): Finding[] {
   const out: Finding[] = [];
-  for (const t of scanTags(stripComments(source))) {
+  for (const t of scanTags(blankMarkupComments(source))) {
     if (!t.closing && t.name === "select" && /\bmultiple\b/.test(t.attrs)) {
       out.push({
         rule: 4,
