@@ -492,6 +492,8 @@ describe("the adapter sends what RFC 8030 requires", () => {
   });
 });
 
+const PROBE_ARRIVAL_DEADLINE_MS = 10_000;
+
 describe("half-open: the adapter reserves the single probe per send (Issue #1409)", () => {
   const T0 = new Date("2026-11-22T00:00:00.000Z");
   const HALF_OPEN_AT = new Date(T0.getTime() + 31_000);
@@ -525,6 +527,14 @@ describe("half-open: the adapter reserves the single probe per send (Issue #1409
       provider.send(TARGET, { title: "t", body: "b" })
     );
 
+    // Wait for the probe to reach the push service instead of assuming it
+    // gets there within a fixed 20 ms: VAPID signing runs first and a loaded
+    // CI host can take longer. Then let the other sends settle and check that
+    // none of them reached it too.
+    const deadline = Date.now() + PROBE_ARRIVAL_DEADLINE_MS;
+    while (calls === 0 && Date.now() < deadline) {
+      await new Promise((resolve) => setTimeout(resolve, 5));
+    }
     await new Promise((resolve) => setTimeout(resolve, 20));
     expect(calls).toBe(1);
 
@@ -539,7 +549,7 @@ describe("half-open: the adapter reserves the single probe per send (Issue #1409
     expect(
       getProviderCircuitBreaker(PUSH_CIRCUIT_BREAKER_KEY).getState(HALF_OPEN_AT)
     ).toBe("closed");
-  });
+  }, 30_000);
 
   test("a dead subscription (410) gives the breaker no verdict and frees the probe", async () => {
     tripBreaker();

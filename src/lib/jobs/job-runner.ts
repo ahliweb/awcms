@@ -27,6 +27,7 @@
  * plus `../logging/error-sanitizer.ts` (Issue #687) for redaction. No new
  * redaction/log-masking mechanism is added here.
  */
+import { WorkerPoolerModeError } from "../database/worker-pooler-guard";
 import { acquireAdvisoryLock, type AdvisoryLockHandle } from "./advisory-lock";
 import {
   classifyError,
@@ -276,7 +277,10 @@ export async function runJob(
       {
         error: sanitizeErrorForLog(error),
         retryClassification: classifyError(error),
-        detail: "Failed to acquire the job's advisory lock."
+        detail:
+          error instanceof WorkerPoolerModeError
+            ? "Refused to run: the worker connection is behind PgBouncer transaction pooling (configuration error; give the worker a direct PostgreSQL connection)."
+            : "Failed to acquire the job's advisory lock."
       }
     );
   }

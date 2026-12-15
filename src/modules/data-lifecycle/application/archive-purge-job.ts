@@ -22,7 +22,7 @@
  *   limit) — never touching a table without that contract (ADR-0013 §6).
  *
  * Legal hold is re-checked at the START of every batch pass (fresh
- * `fetchActiveLegalHoldsForPlanning` per pass) — a hold created mid-backlog
+ * `fetchActiveLegalHoldsForSweep` per pass) — a hold created mid-backlog
  * takes effect on the very next pass, not just the next scheduled invocation.
  *
  * Only `deletion.mode === "hard_delete"` is executed by this engine today — a
@@ -63,11 +63,18 @@
  * (inside the `runBoundedBatches` callback for both archive and purge), so a
  * hold created between passes takes effect on the very next pass, not just the
  * next invocation.
+ *
+ * Issue #1938 closes the remaining window inside a pass: the fresh read is
+ * `fetchActiveLegalHoldsForSweep`, which takes the tenant's SHARED retention
+ * lock first, and the purge pass's DELETE runs in that same transaction, so
+ * `createLegalHold` (EXCLUSIVE form) cannot commit a hold between the read and
+ * the DELETE. The dry-run snapshot of delegated descriptors stays lock-free
+ * (`fetchActiveLegalHoldsForPlanning`): it mutates nothing.
  */
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import { log } from "../../../lib/logging/logger";
 import {
-  fetchActiveTenants,
+  fetchRetentionTenants,
   runBoundedBatches,
   type TenantRow
 } from "../../../lib/jobs/batching";
@@ -87,7 +94,10 @@ import { DATA_LIFECYCLE_MODULE_KEY } from "../domain/data-lifecycle-permissions"
 import type { ArchivePort } from "../domain/archive-port";
 import { KNOWN_UNREADABLE_DELEGATED_TABLES } from "../domain/known-unreadable-delegated";
 import { planLifecycleDryRun } from "./dry-run-planner";
-import { fetchActiveLegalHoldsForPlanning } from "./legal-hold-service";
+import {
+  fetchActiveLegalHoldsForPlanning,
+  fetchActiveLegalHoldsForSweep
+} from "./legal-hold-service";
 import { getCursor, upsertCursor } from "./cursor-store";
 import {
   findArchivedThroughCursor,
@@ -226,7 +236,7 @@ export async function runGenericArchivePass(
     sql,
     tenantId,
     async (tx) => {
-      const freshHolds = await fetchActiveLegalHoldsForPlanning(tx, tenantId);
+      const freshHolds = await fetchActiveLegalHoldsForSweep(tx, tenantId);
       if (evaluateLegalHoldForDescriptor(freshHolds, descriptor.key).held) {
         return { rows: [], resumeAfter: null, held: true as const };
       }
@@ -359,7 +369,7 @@ export async function runGenericPurgePass(
     sql,
     tenantId,
     async (tx) => {
-      const freshHolds = await fetchActiveLegalHoldsForPlanning(tx, tenantId);
+      const freshHolds = await fetchActiveLegalHoldsForSweep(tx, tenantId);
       if (evaluateLegalHoldForDescriptor(freshHolds, descriptor.key).held) {
         return { count: 0 };
       }
@@ -643,7 +653,7 @@ export async function runDataLifecycleArchivePurge(
     (descriptor) => descriptor.executionMode === "delegated"
   );
 
-  const tenants = options.tenants ?? (await fetchActiveTenants(sql));
+  const tenants = options.tenants ?? (await fetchRetentionTenants(sql));
 
   let totalArchived = 0;
   let totalPurged = 0;

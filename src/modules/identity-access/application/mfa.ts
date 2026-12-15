@@ -32,8 +32,11 @@ import {
 } from "../../../lib/auth/mfa-config";
 import {
   generateRecoveryCode,
-  hashRecoveryCode
+  hashRecoveryCode,
+  recoveryCodeLookup,
+  resolveRecoveryPepperRing
 } from "../../../lib/auth/mfa-recovery-code";
+import type { KeyRing } from "../../../lib/security/field-encryption";
 import {
   generateChallengeToken,
   hashChallengeToken
@@ -126,10 +129,15 @@ async function requirePrincipalIdForEnrollment(
  * The old set is deleted in the same transaction before the new one is
  * written: two live sets on one principal would double the guessing surface
  * and leave a set the person may no longer hold still able to sign in.
+ *
+ * Codes are stored as a keyed hash under the ACTIVE key of `pepperRing`
+ * (Issue #1960), so a set written here cannot be tested offline from a copy of
+ * the database. Replacing the set is also what retires any pre-#1960 code.
  */
 async function replaceRecoveryCodes(
   tx: Bun.SQL,
-  principalId: string
+  principalId: string,
+  pepperRing: KeyRing
 ): Promise<string[]> {
   await factorStore.deleteRecoveryCodesForPrincipal(tx, principalId);
 
@@ -142,7 +150,7 @@ async function replaceRecoveryCodes(
     await factorStore.insertRecoveryCodeHash(
       tx,
       principalId,
-      hashRecoveryCode(rawCode)
+      hashRecoveryCode(rawCode, principalId, pepperRing)
     );
   }
 
@@ -294,8 +302,11 @@ export async function verifyTotpEnrollment(
   bindingHash: string
 ): Promise<VerifyEnrollmentResult> {
   const key = resolveMfaEncryptionKey(env);
+  // Resolved before ANY state changes: activating a factor whose recovery codes
+  // cannot be issued would leave a person enrolled with no way to be recovered.
+  const pepper = resolveRecoveryPepperRing(env);
 
-  if (!key) {
+  if (!key || !pepper.ok) {
     return { ok: false, code: "MFA_MISCONFIGURED" };
   }
 
@@ -366,7 +377,11 @@ export async function verifyTotpEnrollment(
   // means a first factor. The slice that adds passkeys must make this
   // conditional on "no other active factor", or enrolling TOTP next to a
   // passkey would silently replace the set the person printed earlier.
-  const recoveryCodes = await replaceRecoveryCodes(tx, principalId);
+  const recoveryCodes = await replaceRecoveryCodes(
+    tx,
+    principalId,
+    pepper.ring
+  );
 
   return { ok: true, recoveryCodes };
 }
@@ -406,13 +421,23 @@ export async function disableMfa(
 }
 
 export type RegenerateRecoveryCodesResult =
-  { ok: true; recoveryCodes: string[] } | { ok: false; code: "MFA_NOT_ACTIVE" };
+  | { ok: true; recoveryCodes: string[] }
+  | { ok: false; code: "MFA_NOT_ACTIVE" | "MFA_MISCONFIGURED" };
 
 export async function regenerateRecoveryCodes(
   tx: Bun.SQL,
   tenantId: string,
-  identityId: string
+  identityId: string,
+  env: NodeJS.ProcessEnv = process.env
 ): Promise<RegenerateRecoveryCodesResult> {
+  // Fail closed BEFORE the old set is deleted: with no usable pepper a new set
+  // cannot be hashed, and deleting the old one would strand the person.
+  const pepper = resolveRecoveryPepperRing(env);
+
+  if (!pepper.ok) {
+    return { ok: false, code: "MFA_MISCONFIGURED" };
+  }
+
   const principalId = await readPrincipalId(tx, tenantId, identityId);
 
   if (!principalId) {
@@ -425,7 +450,11 @@ export async function regenerateRecoveryCodes(
     return { ok: false, code: "MFA_NOT_ACTIVE" };
   }
 
-  const recoveryCodes = await replaceRecoveryCodes(tx, principalId);
+  const recoveryCodes = await replaceRecoveryCodes(
+    tx,
+    principalId,
+    pepper.ring
+  );
 
   return { ok: true, recoveryCodes };
 }
@@ -724,16 +753,37 @@ async function consumeFactorCredential(
   }
 
   if (credentials.recoveryCode) {
-    const consumed = await factorStore.consumeRecoveryCode(
-      tx,
+    const lookup = recoveryCodeLookup(
+      credentials.recoveryCode,
       principalId,
-      hashRecoveryCode(credentials.recoveryCode),
-      now
+      env
     );
 
-    return consumed
-      ? { matched: true, method: "recovery_code" }
-      : { matched: false, misconfigured: false };
+    if (lookup.status === "misconfigured") {
+      return { matched: false, misconfigured: true };
+    }
+
+    if (lookup.status === "unrecognized") {
+      return { matched: false, misconfigured: false };
+    }
+
+    // One compare-and-swap per candidate form (a rotated-out pepper key is
+    // still in the ring): each re-asserts `used_at IS NULL`, so a code is spent
+    // at most once however many candidates exist.
+    for (const codeHash of lookup.hashes) {
+      const consumed = await factorStore.consumeRecoveryCode(
+        tx,
+        principalId,
+        codeHash,
+        now
+      );
+
+      if (consumed) {
+        return { matched: true, method: "recovery_code" };
+      }
+    }
+
+    return { matched: false, misconfigured: false };
   }
 
   return { matched: false, misconfigured: false };

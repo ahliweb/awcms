@@ -135,6 +135,8 @@ describe("fetchModuleJobs", () => {
         "bun run push:dispatch",
         "bun run push:queue:purge",
         "bun run reporting:exports:dispatch",
+        // Issue #1969: expired export artifacts and their run rows.
+        "bun run reporting:exports:purge",
         "bun run reporting:projections:refresh",
         "bun run site-search:reconcile",
         "bun run social-publishing:dispatch",

@@ -340,6 +340,11 @@ contracts:
     # the current opt-out state of a contact from the consent ledger. First
     # assigned number.
     consent_state: "1.0.0"
+    # website_source is owned (provided) by the base `website_engagement` module
+    # (#1943), port `_shared/ports/website-source-port.ts`: whether a website
+    # source exists for a tenant, consumed by `crm_leads`' intake-rule writer.
+    # First assigned number.
+    website_source: "1.0.0"
   apiResponseEnvelopeVersion: "1.0.0"
   restApiInfoVersion: "0.1.0"
   eventApiInfoVersion: "0.1.0"

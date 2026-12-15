@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:5336a4147ae80db70b92d37cc54cbe2d0191317cc9941cdbaaf820aec237275f -->
+<!-- i18n-source-hash: sha256:aaa19dcb3598ccd50dde84fe2b939b25ab43e55965317a2e8625f873d79c567a -->
 
 # Data Lifecycle
 
@@ -156,6 +156,8 @@ di-hold. Adapter konkretnya
 `src/pages/api/v1/analytics/retention/purge.ts`) — tidak pernah diimpor langsung
 dari dalam pohon `application`/`domain` milik `logging`/`visitor_analytics`, yang
 akan menciptakan impor melingkar terlarang (ADR-0011).
+
+**Pembuatan hold dan sapuan retensi terserialisasi per tenant** (Issue #1938): sapuan memeriksa guard lalu menghapus atau menganonimkan, dan pada READ COMMITTED hold yang di-commit di antara keduanya dulu terlewat untuk batch itu. Kini setiap sapuan mengambil advisory lock SHARED tenant (`src/lib/database/tenant-retention-lock.ts`) untuk transaksi yang memeriksa hold DAN menjalankan statement pengubah data (adapter guard mengambilnya untuk Anda, sehingga memakai guard tanpa lock tidak mungkin; sapuan berbasis fungsi SQL mengambilnya di pembungkus TypeScript-nya), dan `createLegalHold` mengambil bentuk EXCLUSIVE sebelum `INSERT`, sehingga ia menunggu batch yang sedang berjalan dan setiap batch berikutnya melihat hold. Melepas hold tidak mengambil lock. Sapuan WAJIB menjalankan `DELETE`/`UPDATE` di transaksi yang sama dengan pemanggilan guard dan menjaga batch tetap pendek; tunggunya dibatasi oleh batch dan statement timeout. Lihat `docs/awcms/data-lifecycle.id.md` §Legal hold.
 
 **Pelepasan default-deny**: `legal_hold.create` dan `legal_hold.release` adalah
 permission terpisah — role yang memegang `create` tidak otomatis memegang

@@ -516,7 +516,8 @@ describe("v1 is unchanged and remains the default", () => {
     );
     const provider = createMailketingEmailProvider({
       apiToken: TOKEN,
-      baseUrl: "https://api.mailketing.co.id"
+      baseUrl: "https://api.mailketing.co.id",
+      env: { AUTH_SSO_ALLOW_INSECURE_HOSTS: "api.mailketing.co.id" }
     });
 
     expect(await provider.send(MESSAGE)).toEqual({
@@ -533,7 +534,8 @@ describe("v1 is unchanged and remains the default", () => {
     );
     const provider = createMailketingEmailProvider({
       apiToken: TOKEN,
-      baseUrl: "https://api.mailketing.co.id"
+      baseUrl: "https://api.mailketing.co.id",
+      env: { AUTH_SSO_ALLOW_INSECURE_HOSTS: "api.mailketing.co.id" }
     });
     expect(await provider.send(MESSAGE)).toMatchObject({
       ok: false,
@@ -671,13 +673,14 @@ describe("v1 is unchanged and remains the default", () => {
     expect(calls).toHaveLength(0);
   });
 
-  test("v1 with a custom base URL still works (v1 is untouched; the allow-list is v2-only)", async () => {
+  test("v1 with a custom base URL still works (the v2 allow-list does not apply; the SSRF guard does)", async () => {
     const calls = stubFetch(() =>
       Response.json({ status: "success", response: "ok" })
     );
     const provider = resolveEmailProvider({
       ...baseEnv,
-      EMAIL_MAILKETING_API_BASE_URL: "https://mock.internal.test"
+      EMAIL_MAILKETING_API_BASE_URL: "https://mock.internal.test",
+      AUTH_SSO_ALLOW_INSECURE_HOSTS: "mock.internal.test"
     } as unknown as NodeJS.ProcessEnv);
     await provider.send(MESSAGE);
     expect(calls[0]!.url).toBe("https://mock.internal.test/api/v1/send");

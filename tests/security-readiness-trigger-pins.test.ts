@@ -444,6 +444,30 @@ describeOrSkip(
         });
       });
 
+      test(`${family}: a dropped trigger is a finding, recreating the declared shape restores green`, async () => {
+        await rolledBack(async (tx) => {
+          for (const pin of pins) {
+            const declared = eventClause(
+              pin,
+              pin.columns === undefined || pin.events === "insert"
+                ? undefined
+                : pin.columns.join(", ")
+            );
+
+            await tx.unsafe(`DROP TRIGGER ${pin.trigger} ON ${pin.table}`);
+            expect(await pinTriggerFunction(tx, pin), pin.trigger).toContain(
+              "is missing"
+            );
+
+            await tx.unsafe(
+              `CREATE TRIGGER ${pin.trigger} ${declared} ON ${pin.table}
+               FOR EACH ROW EXECUTE FUNCTION ${pin.fn}()`
+            );
+            expect(await pinTriggerFunction(tx, pin), pin.trigger).toBeNull();
+          }
+        });
+      });
+
       test(`${family}: WHEN (false) is a finding, dropping the condition restores green`, async () => {
         await rolledBack(async (tx) => {
           for (const pin of pins) {
