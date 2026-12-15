@@ -33,6 +33,10 @@
  * the place to decide who may hold a session.
  */
 import { hashInviteToken } from "../../../lib/auth/invitation-token";
+import {
+  validateNewPassword,
+  type PasswordViolation
+} from "../../../lib/auth/password-policy";
 import { evaluateInvitation } from "../domain/invitation-policy";
 import { materializeMembership } from "./membership-materialization";
 import type { InvitationDenyReason } from "../domain/invitation-policy";
@@ -56,6 +60,15 @@ export type AcceptInvitationResult =
       grantedRoleCodes: string[];
     }
   | { outcome: "invalid"; reason: InvitationDenyReason }
+  /**
+   * The invitation is live but the chosen password breaks the password policy.
+   * Nothing was written and the invitation is NOT spent.
+   */
+  | {
+      outcome: "password_rejected";
+      violation: PasswordViolation;
+      minLength: number;
+    }
   | { outcome: "identifier_taken" }
   | { outcome: "unknown_role" }
   | { outcome: "system_role"; roleCodes: string[] };
@@ -175,6 +188,23 @@ export async function acceptInvitation(
   }
 
   const invitation = row!;
+
+  // Issue #1961: the shared password policy, applied here because the
+  // invitation is what names the login identifier the password must differ
+  // from. The account does not exist yet, so it has no MFA factor and the
+  // stricter minimum applies. Refused before any write and before the hash.
+  const policy = validateNewPassword(input.password, {
+    mfaEnrolled: false,
+    loginIdentifier: invitation.login_identifier
+  });
+
+  if (!policy.valid) {
+    return {
+      outcome: "password_rejected",
+      violation: policy.violation,
+      minLength: policy.minLength
+    };
+  }
 
   const roleRows = (await tx`
     SELECT role_id FROM awcms_invitation_policies
