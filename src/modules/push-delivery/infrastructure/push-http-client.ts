@@ -42,6 +42,12 @@ export type PushHttpClient = (
 const MAX_RESPONSE_BYTES = 64 * 1024;
 
 /**
+ * Redirects are not followed (`maxRedirects: 0`): neither a push service nor
+ * Google's token and send endpoints redirect a POST, and a 3xx would only be a
+ * way to move the request to a host nobody validated for this module. The
+ * connection is pinned to the address the guard validated (`pinResolvedAddress`),
+ * so the name is not resolved a second time between the check and the connect.
+ *
  * A non-2xx is NOT a transport failure — it is a response, and the adapters
  * need its status and body to decide retryable/non-retryable/subscription-gone.
  * Only a guard denial or a network error yields `ok: false` here.
@@ -52,7 +58,9 @@ export const defaultPushHttpClient: PushHttpClient = async (url, request) => {
     headers: request.headers,
     body: request.body,
     timeoutMs: request.timeoutMs,
-    maxResponseBytes: MAX_RESPONSE_BYTES
+    maxResponseBytes: MAX_RESPONSE_BYTES,
+    maxRedirects: 0,
+    pinResolvedAddress: true
   });
 
   if (!result.ok) {
