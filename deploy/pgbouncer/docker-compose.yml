@@ -5,10 +5,13 @@
 # deploy/redis/docker-compose.yml this file stands alone. The application joins
 # the same Docker network (AWCMS_PGBOUNCER_NETWORK) and connects to the host
 # name `pgbouncer`, port 6432; the port is never published to the host. Set
-# DATABASE_PGBOUNCER=true in the application (see
-# docs/awcms/database-pooling.md section 7) and point DATABASE_URL (and
-# WORKER_DATABASE_URL / SETUP_DATABASE_URL when used) at PgBouncer, never at
-# PostgreSQL directly.
+# DATABASE_PGBOUNCER=true in the web application (see
+# docs/awcms/database-pooling.md section 7) and point the web role's
+# DATABASE_URL at PgBouncer, never at PostgreSQL directly. Do NOT point
+# WORKER_DATABASE_URL here: scheduled jobs hold a session-level advisory lock,
+# and `runJob` refuses to run (and `bun run config:validate` fails) when the
+# worker connection goes through transaction pooling (Issue #1973). Give workers
+# a direct PostgreSQL URL in WORKER_DATABASE_URL.
 #
 # Before `docker compose up`:
 #   1. copy pgbouncer.ini.example to a private path, set `host=` in

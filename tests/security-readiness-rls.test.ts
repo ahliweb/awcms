@@ -203,13 +203,15 @@ describeOrSkip(
         has_table_privilege('awcms_app', 'awcms_permissions', 'INSERT') AS perms_insert,
         has_table_privilege('awcms_app', 'awcms_schema_migrations', 'DELETE') AS migrations_delete,
         has_table_privilege('awcms_app', 'awcms_tenants', 'INSERT') AS tenants_insert,
-        has_table_privilege('awcms_app', 'awcms_tenants', 'UPDATE') AS tenants_update
+        has_table_privilege('awcms_app', 'awcms_tenants', 'UPDATE') AS tenants_update,
+        has_column_privilege('awcms_app', 'awcms_tenants', 'tenant_name', 'UPDATE') AS tenants_name_update
     `) as {
         tenants_delete: boolean;
         perms_insert: boolean;
         migrations_delete: boolean;
         tenants_insert: boolean;
         tenants_update: boolean;
+        tenants_name_update: boolean;
       }[];
       const p = probes[0]!;
 
@@ -219,7 +221,9 @@ describeOrSkip(
       expect(p.migrations_delete).toBe(false);
       // The grants the setup fallback + tenant-settings screen depend on.
       expect(p.tenants_insert).toBe(true);
-      expect(p.tenants_update).toBe(true);
+      // sql/1001: UPDATE on the tenant root is column-level only (Issue #1996).
+      expect(p.tenants_update).toBe(false);
+      expect(p.tenants_name_update).toBe(true);
 
       const result = await checkRuntimeRoleGrants();
       expect(result.severity).toBe("critical");

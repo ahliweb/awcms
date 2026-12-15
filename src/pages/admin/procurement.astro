@@ -76,6 +76,7 @@ import {
   listSuppliers,
   parseSupplierCursor
 } from "../../modules/procurement/application/procurement-supplier-directory";
+import { resolveReconciliationScope } from "../../modules/procurement/application/procurement-reconciliation-range";
 import {
   parseReportCursor,
   receivingSummaryReport,
@@ -448,11 +449,20 @@ const screen = await loadAdminScreen({
     }
 
     if (view === "reconciliation" && wantsReconcile) {
-      reconciliation = await reconcileDocuments(
-        tx,
-        ssr.tenantId,
-        documentId || null
+      // The screen offers no range input: a document lookup is unbounded by
+      // date, a full run covers the default recent window (Issue #1989).
+      const scope = resolveReconciliationScope(
+        { documentId: documentId || null, from: null, to: null },
+        new Date()
       );
+
+      if (scope.ok) {
+        reconciliation = await reconcileDocuments(
+          tx,
+          ssr.tenantId,
+          scope.scope
+        );
+      }
     }
 
     return {
@@ -2077,6 +2087,14 @@ const today = new Date().toISOString().slice(0, 10);
                       }
                     )}
               </p>
+              {data.reconciliation.range && (
+                <p id="procurement-reconcile-range">
+                  {t("Checked documents finalised from {from} to {to}.", {
+                    from: data.reconciliation.range.from,
+                    to: data.reconciliation.range.to
+                  })}
+                </p>
+              )}
               {data.reconciliation.unlinkedLedgerMovements > 0 && (
                 <p>
                   {t(

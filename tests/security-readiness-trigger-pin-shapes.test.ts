@@ -172,10 +172,15 @@ describe("readiness trigger pins match the migrations (Issue #1937)", () => {
     expect(drift).toEqual([]);
   });
 
-  test("the one pin that narrows to a column list is sql/480's set-once trigger", () => {
+  test("the pins that narrow to a column list are sql/480's set-once trigger and sql/192's expiry guard", () => {
     const narrowed = PINS.filter((pin) => pin.columns.length > 0);
 
     expect(narrowed).toEqual([
+      {
+        table: "awcms_reporting_export_runs",
+        trigger: "awcms_reporting_export_runs_expiry_guard",
+        columns: ["expires_at"]
+      },
       {
         table: "awcms_channel_provider_connections",
         trigger: "awcms_channel_provider_connections_subject_set_once",
