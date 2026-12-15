@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](module-collaboration-guarantees-specification.md)
 
-<!-- i18n-source-hash: sha256:8ff4a95befeb18e18de91a2b6fa404e0484ec19114340f3161c4d1ed425953cb -->
+<!-- i18n-source-hash: sha256:1cf80d4c075ee9ad74780ae2dbecb0b913f46ac88aae554a75dee321a047b509 -->
 
 # Jaminan batas transaksi dan event untuk kolaborasi modul — spesifikasi
 
