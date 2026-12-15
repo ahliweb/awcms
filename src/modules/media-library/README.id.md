@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:87a852d3e2b4f46466e028ac1b7a6b8c395e5173bc02d9e05fda218a359628a6 -->
+<!-- i18n-source-hash: sha256:a632bbaa42263a598fc53c6274397e32c55e2eff91b81d2ab6e7306e5d51982c -->
 
 # media_library
 
@@ -222,6 +222,8 @@ here would mean two processes with different ideas of what is safe to remove.
 Accepted, stated cost: a window where the R2 object outlives its registry row,
 closed by the next reconciliation tick, which sees a key with no row and treats
 it as an orphan-in-R2.
+
+**`purge` menghormati legal hold (Issue #2107).** Endpoint menanyakan guard legal hold untuk `media_library.news_media_objects` di transaksi yang sama dengan penghapusan, setelah lock retensi tenant mode shared. Hold aktif (bercakupan descriptor itu atau tenant-wide) dijawab `409 LEGAL_HOLD_ACTIVE`, tidak ada yang dihapus, dan penolakan diaudit pada `warning` tanpa kunci objek; penolakan tidak disimpan untuk replay idempoten. Tidak ada panggilan penyimpanan, sehingga byte objek tidak tersentuh dalam kedua kasus.
 
 **Retensi: baris mengikuti objeknya, kecuali 180 hari setelah soft delete (Issue #1691 dan #1819, keputusan pemilik 6 dan 7 Des 2026).**
 `awcms_news_media_objects`, termasuk metadata hak cipta (`credit_line`,

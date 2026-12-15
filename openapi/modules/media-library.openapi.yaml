@@ -548,6 +548,8 @@ paths:
         **Clears the registry row, NOT the R2 bytes.** The `news-media:reconcile` job owns the bucket and has the ordering discipline for deleting from it; a second writer here would mean two processes with different ideas of what is safe to remove. Accepted, stated cost: a window where the R2 object outlives its registry row, closed by the next reconciliation tick, which sees a key with no row and treats it as an orphan-in-R2.
 
         The object must ALREADY be soft-deleted — purging a live object answers 404 rather than destroying it.
+
+        An active legal hold covering `media_library.news_media_objects` (or the whole tenant) refuses the purge with 409 `LEGAL_HOLD_ACTIVE`; the check runs in the same transaction as the delete, after the tenant's shared retention lock, and nothing is deleted.
       parameters:
         - name: id
           in: path
@@ -579,7 +581,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: Another resource still holds a foreign key to this object (`MEDIA_OBJECT_REFERENCED` — remove the reference first), or the Idempotency-Key was reused with a different request (`IDEMPOTENCY_CONFLICT`).
+          description: Another resource still holds a foreign key to this object (`MEDIA_OBJECT_REFERENCED` — remove the reference first), an active legal hold applies to the tenant's media registry (`LEGAL_HOLD_ACTIVE`, nothing is deleted and the refusal is audited at warning), or the Idempotency-Key was reused with a different request (`IDEMPOTENCY_CONFLICT`).
           content:
             application/json:
               schema:

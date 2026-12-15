@@ -505,6 +505,42 @@ suite("reporting export retention (integration, Issue #1969)", () => {
     });
   });
 
+  describe("awcms_app cannot delete an export run (Issue #2109, sql/948)", () => {
+    test("the app role holds no DELETE, and still SELECT, INSERT and UPDATE", async () => {
+      const rows = (await getAdminSql()`
+        SELECT has_table_privilege('awcms_app', 'awcms_reporting_export_runs', 'DELETE') AS del,
+               has_table_privilege('awcms_app', 'awcms_reporting_export_runs', 'INSERT') AS ins,
+               has_table_privilege('awcms_app', 'awcms_reporting_export_runs', 'SELECT') AS sel,
+               has_table_privilege('awcms_app', 'awcms_reporting_export_runs', 'UPDATE') AS upd
+      `) as { del: boolean; ins: boolean; sel: boolean; upd: boolean }[];
+
+      expect(rows[0]).toEqual({ del: false, ins: true, sel: true, upd: true });
+    });
+
+    test("a DELETE as the real app login is refused, for a live run and for one past the floor", async () => {
+      const live = await seedRun({ expiredHoursAgo: -days(30) });
+      const due = await seedRun({ expiredHoursAgo: days(5) });
+
+      let error: Error & { errno?: unknown };
+
+      try {
+        error = (await assertRejected(
+          withTenantOrThrow(
+            getRuntimeSql(),
+            TENANT_A,
+            (tx) => tx`DELETE FROM awcms_reporting_export_runs`
+          ),
+          "the app role deleting export runs"
+        )) as typeof error;
+      } finally {
+        resetDatabaseCircuitBreakerForTests();
+      }
+
+      expect(String(error.errno), error.message).toBe("42501");
+      expect(await runIds()).toEqual(new Set([live.id, due.id]));
+    });
+  });
+
   describe("awcms_app cannot move the retention clock backward (Issue #2091, sql/192)", () => {
     const asApp = (): Bun.SQL => getRuntimeSql();
 

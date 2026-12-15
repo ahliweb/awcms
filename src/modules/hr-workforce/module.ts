@@ -529,6 +529,47 @@ export const hrWorkforceModule = defineModule({
         "Included in ordinary full-database backup/restore. A restore brings back verdicts that already aged out of the live table; the next purge run removes them again. No coordinate is in any backup, by construction (ADR-0138 section 1).",
       executionMode: "generic"
     },
+    // Issue #1990: the closed-week aggregate cache. A DERIVED table (figures
+    // after small-group suppression, no person), so a short, real purge is
+    // right: a row has no value once stale, and the next read recomputes it.
+    {
+      key: "hr_workforce.group_aggregates",
+      tableName: "awcms_hr_workforce_group_aggregates",
+      ownerModuleKey: HR_WORKFORCE_MODULE_KEY,
+      scope: "tenant",
+      cursorColumn: "computed_at",
+      retentionClass: "system_event",
+      retentionMinDays: 30,
+      retentionMaxDays: 365,
+      defaultRetentionDays: 90,
+      partition: {
+        eligible: false,
+        rationale:
+          "One row per (tenant, ISO week), replaced in place: about fifty-two rows a year per tenant, aged out within a year. A bounded, small table that a partition scheme would not repay."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "A derived cache of figures that the source rows can always reproduce; archiving it would keep a stale copy for no purpose."
+      },
+      deletion: {
+        mode: "hard_delete",
+        rationale:
+          "The row is a cache validated against a fingerprint of its source rows on every read; deleting it only makes the next read recompute it. It holds aggregate figures only, no person and no employment id."
+      },
+      legalHold: { applicable: false, precedence: "not_applicable" },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "computed_at"],
+          purpose:
+            "awcms_hr_workforce_group_aggregates_retention_idx (sql/946) — the (tenant, cursor) composite the generic purge engine filters and orders by."
+        }
+      ],
+      batchLimit: 1000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore. A restore brings back rows that the next read re-validates against the source rows (a stale one is replaced), so a restore to an earlier point in time cannot serve an out-of-date aggregate.",
+      executionMode: "generic"
+    },
     retained({
       key: "hr_workforce.geofences",
       tableName: "awcms_hr_geofences",
