@@ -169,6 +169,27 @@ What the transfer does, in the **same transaction** as the registration:
 The plaintext secret and the ciphertext appear in no log line, audit row, event
 or API response; dispatcher failure messages are fixed strings.
 
+## Web Push endpoint hosts
+
+A `web_push` subscription is accepted, and delivered to, only when its endpoint
+is an `https:` URL on a known push service host: `fcm.googleapis.com`,
+`android.googleapis.com`, `push.services.mozilla.com`, `notify.windows.com` and
+`push.apple.com` (each also matches its subdomains, on a label boundary).
+`PUSH_WEB_PUSH_ALLOWED_HOST_SUFFIXES` (comma-separated DNS names) adds hosts to
+that list and never replaces it; an entry that is not a plain DNS name is
+ignored. Set it on the app and on `push:dispatch`.
+
+- **Registration** answers `422 VALIDATION_FAILED` with an `endpoint` field error
+  ("must be on a known push service host") for any other host.
+- **Delivery** refuses a stored endpoint outside the list before any DNS lookup
+  or connection (non-retryable; it does not count against the push circuit
+  breaker), so a row registered before this list existed is not delivered to a
+  host nobody listed.
+- **Outbound requests** of the push module do not follow redirects and connect
+  to the address the SSRF guard validated (`pinResolvedAddress`), keeping the
+  original name for the `Host` header and the TLS server name, so a second DNS
+  answer cannot move the connection.
+
 ## Declarative Web Push payload and rollout (Issue #1106)
 
 `web_push` can now emit WebKit's **Declarative Web Push** shape instead of the
