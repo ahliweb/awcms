@@ -52,18 +52,19 @@ export type PublicAuthTenantOptions = {
  * Opens a tenant-scoped transaction for a public auth route and runs `handler`.
  *
  * Returns whatever `handler` returns — EXCEPT when the database circuit breaker
- * is open or a work-class slot cannot be acquired, in which case `withTenant`
- * returns its own `503 DATABASE_BUSY` `Response` cast to `T` (see its header).
- * Pinning `T = Response` at the call site is what makes that safe, and every
- * caller of this helper is an `APIRoute` returning exactly that.
+ * is open or a work-class slot cannot be acquired, in which case it returns
+ * `withTenant`'s own `503 DATABASE_BUSY` `Response` (see its header). A handler
+ * that returns something other than a `Response` (the read phase of a password
+ * reset, Issue #1962) therefore narrows with `instanceof Response` and
+ * forwards the refusal.
  */
-export function withPublicAuthTenant(
+export function withPublicAuthTenant<T = Response>(
   sql: Bun.SQL,
   tenantId: string,
   options: PublicAuthTenantOptions,
-  handler: (tx: Bun.TransactionSQL) => Promise<Response>
-): Promise<Response> {
-  return withTenant<Response>(sql, tenantId, handler, {
+  handler: (tx: Bun.TransactionSQL) => Promise<T>
+): Promise<T | Response> {
+  return withTenant<T>(sql, tenantId, handler, {
     workClass: options.workClass,
     queueTimeoutMs: options.queueTimeoutMs
   });

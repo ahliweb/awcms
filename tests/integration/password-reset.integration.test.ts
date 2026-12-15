@@ -32,7 +32,11 @@ import {
   test
 } from "bun:test";
 
-import { hashPassword, verifyPassword } from "../../src/lib/auth/password";
+import {
+  hashNewPassword,
+  hashPassword,
+  verifyPassword
+} from "../../src/lib/auth/password";
 import { hashResetToken } from "../../src/lib/auth/reset-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import type {
@@ -178,9 +182,12 @@ function request(
   );
 }
 
-function complete(tenantId: string, token: string, now: Date = NOW) {
+/** Hashes ahead of the transaction, as the route does (Issue #1962). */
+async function complete(tenantId: string, token: string, now: Date = NOW) {
+  const hashed = await hashNewPassword(NEW_PASSWORD);
+
   return withTenantOrThrow(getRuntimeSql(), tenantId, (tx) =>
-    completePasswordReset(tx, tenantId, token, NEW_PASSWORD, now)
+    completePasswordReset(tx, tenantId, token, hashed, now)
   );
 }
 

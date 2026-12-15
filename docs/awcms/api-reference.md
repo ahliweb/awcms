@@ -1197,12 +1197,13 @@ Turnstile-gated with its own action, so a token solved on any other form cannot 
 
 **Responses**
 
-| Status | Description                               | Schema                                 |
-| ------ | ----------------------------------------- | -------------------------------------- |
-| 200    | Session issued.                           | object                                 |
-| 400    | Validation error.                         | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.               | [`ApiError`](#standard-error-envelope) |
-| 429    | Too many login attempts from this source. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                                                               | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Session issued.                                                                                                                                                                                                                                                                                           | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 429    | Too many login attempts from this source.                                                                                                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 503    | Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before any password is checked, identically for a known and an unknown identifier, and never counted as a failed attempt), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/auth/logout` — Revoke the current session.
 
@@ -1481,11 +1482,12 @@ On success the password is replaced, the lockout counters are cleared, the token
 
 **Responses**
 
-| Status | Description                                        | Schema                                 |
-| ------ | -------------------------------------------------- | -------------------------------------- |
-| 200    | Password changed and all sessions revoked.         | object                                 |
-| 400    | Validation error.                                  | [`ApiError`](#standard-error-envelope) |
-| 429    | Too many password reset attempts from this source. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                | Schema                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Password changed and all sessions revoked.                                                                                                                                                                                                                 | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 429    | Too many password reset attempts from this source.                                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 503    | Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the new password is hashed; the link is not spent and stays usable), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/auth/preferences` — The caller's own UI locale, colour theme and time zone (self-service, no permission).
 
