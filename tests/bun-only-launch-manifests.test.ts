@@ -353,9 +353,9 @@ describe("Dockerfile.production launches Bun in every stage that launches anythi
 });
 
 describe("the job runner launches the target through bun run", () => {
-  test("ops/run-job.sh ends in `docker run ... <image> bun run <target>`", () => {
+  test("ops/run-job.sh launches `docker run ... <image> bun run <target>`, and only then reads its status", () => {
     const source = read("ops/run-job.sh");
-    expect(source).toMatch(/"\$IMAGE" bun run "\$JOB" "\$@"\s*$/);
+    expect(source).toMatch(/"\$IMAGE" bun run "\$JOB" "\$@"\nSTATUS=\$\?/);
   });
 
   test("the runner only accepts a package script NAME, so a path can never reach `bun`'s file mode", () => {
