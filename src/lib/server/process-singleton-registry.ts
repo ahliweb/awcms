@@ -68,6 +68,10 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Short negative cache of a failed OIDC fetch; each process retries on its own clock, bounded by the TTL.",
     "Cache negatif singkat untuk pengambilan OIDC yang gagal; tiap proses mencoba ulang dengan jamnya sendiri, dibatasi TTL."
   ),
+  "src/lib/auth/password-hash-gate.ts#gate": pure(
+    "The auth_hash gate caps THIS process's concurrent argon2id work; its size is the node's vCPUs divided by APP_PROCESS_COUNT, so the processes on a node together run at most one hash per vCPU (Issue #1962).",
+    "Gerbang auth_hash membatasi kerja argon2id serentak di proses INI; ukurannya jumlah vCPU node dibagi APP_PROCESS_COUNT, sehingga proses-proses di satu node bersama-sama menjalankan paling banyak satu hash per vCPU (Issue #1962)."
+  ),
   "src/lib/database/circuit-breaker.ts#providerCircuitBreakers": bounded(
     "One breaker per provider per process; each opens on its own failure sample and half-open lets one probe per process. Accepted by design in ADR-0172; processes may disagree for seconds.",
     "Satu breaker per provider per proses; masing-masing membuka dari sampel kegagalannya sendiri dan half-open meloloskan satu probe per proses. Diterima oleh desain di ADR-0172; proses dapat berbeda pendapat beberapa detik."

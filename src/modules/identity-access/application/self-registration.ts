@@ -45,7 +45,7 @@
  */
 import { linkIdentityToPrincipal } from "./principal-store";
 import { generateResetToken } from "../../../lib/auth/reset-token";
-import { hashPassword } from "../../../lib/auth/password";
+import { hashPasswordInTransactionUngated } from "../../../lib/auth/password";
 import { createPersonProfileForIdentity } from "../../profile-identity/application/person-profile";
 import type { AuthNotificationPort } from "../../_shared/ports/auth-notification-port";
 import { isMailableLoginIdentifier } from "../domain/password-reset-policy";
@@ -302,7 +302,8 @@ export async function approveRegistrationRequest(
   // immediately. The column is NOT NULL and login verifies against it, so there
   // is no "no password" state to represent — this is the closest honest thing,
   // and it is unguessable rather than a shared placeholder.
-  const unusablePasswordHash = await hashPassword(generateResetToken());
+  const unusablePasswordHash =
+    await hashPasswordInTransactionUngated(generateResetToken());
 
   const identityRows = (await tx`
     INSERT INTO awcms_identities

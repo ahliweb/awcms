@@ -31,7 +31,7 @@ import { POST as passwordChangePOST } from "../src/pages/api/v1/auth/password/ch
 import { POST as switchPOST } from "../src/pages/api/v1/auth/session/switch";
 import { POST as stepUpPOST } from "../src/pages/api/v1/auth/mfa/step-up";
 import { POST as adminResetPOST } from "../src/pages/api/v1/auth/mfa/admin/reset";
-import { hashPassword } from "../src/lib/auth/password";
+import { hashNewPassword, hashPassword } from "../src/lib/auth/password";
 import { hashSessionToken } from "../src/lib/auth/session-token";
 import {
   base32Decode,
@@ -1231,7 +1231,7 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
       sql,
       tenantB,
       rawToken,
-      NEW_PASSWORD,
+      await hashNewPassword(NEW_PASSWORD),
       new Date()
     );
     expect(reset.outcome).toBe("success");

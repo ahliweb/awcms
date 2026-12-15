@@ -39,6 +39,7 @@ import {
   documentKindForContentType
 } from "./lib/security/security-headers";
 import { resolvePublicFormChallengeCspOrigins } from "./lib/security/public-form-challenge";
+import { answerPasswordHashBusy } from "./lib/auth/password-hash-gate";
 import { isTurnstileRequired } from "./lib/security/turnstile";
 import { resolveCorrelationIdValue } from "./lib/logging/correlation-id";
 import { isVideoEmbedEnabled } from "./lib/security/video-embed";
@@ -233,7 +234,15 @@ async function resolvePublicRedirectLocale(
  * stream-safe place to do it (a redirect thrown from inside an
  * already-rendering nested component fails).
  */
-const handleRequest: MiddlewareHandler = async (context, next) => {
+const handleRequest: MiddlewareHandler = async (context, nextHandler) => {
+  /**
+   * Every `next()` below answers a saturated password-hashing gate as the
+   * same `503 AUTH_BUSY` instead of a 500, whichever route let the error
+   * escape (Issue #1962). Shadowing `next` keeps both call sites verbatim.
+   */
+  const next: typeof nextHandler = (...args) =>
+    answerPasswordHashBusy(() => nextHandler(...args));
+
   context.locals.correlationId = resolveCorrelationId(context.request);
 
   /**

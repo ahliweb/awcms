@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 415   |
-| `awcms_*` tables                    | 296   |
-| Tables with `FORCE` RLS             | 274   |
+| Migrations                          | 417   |
+| `awcms_*` tables                    | 297   |
+| Tables with `FORCE` RLS             | 275   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1265  |
+| Test files                          | 1271  |
 | Route files                         | 742   |
 | ADR                                 | 384   |
 
@@ -463,23 +463,25 @@
 | 396 | `sql/900_awcms_social_token_audit_transition_binding.sql`              |
 | 397 | `sql/920_awcms_media_registry_worker_guard_age.sql`                    |
 | 398 | `sql/940_awcms_retained_profile_anonymization.sql`                     |
-| 399 | `sql/960_awcms_crm_leads_anonymize_permission.sql`                     |
-| 400 | `sql/970_awcms_crm_follow_up_contact_reply_stop.sql`                   |
-| 401 | `sql/971_awcms_crm_follow_up_consent_stop.sql`                         |
-| 402 | `sql/972_awcms_crm_follow_up_consent_hold.sql`                         |
-| 403 | `sql/980_awcms_crm_leads_retention_clocks.sql`                         |
-| 404 | `sql/981_awcms_crm_leads_retention_sweep.sql`                          |
-| 405 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
-| 406 | `sql/983_awcms_domain_event_deliveries_pending_due_idx.sql`            |
-| 407 | `sql/985_awcms_comments_reports_retention.sql`                         |
-| 408 | `sql/990_awcms_sync_retention.sql`                                     |
-| 409 | `sql/991_awcms_sync_retention_app_no_delete.sql`                       |
-| 410 | `sql/993_awcms_domain_events_retention_floor.sql`                      |
-| 411 | `sql/997_awcms_sync_inbox_app_no_update.sql`                           |
-| 412 | `sql/998_awcms_sync_conflicts_resolve_guard.sql`                       |
-| 413 | `sql/999_awcms_channel_connection_subject_binding.sql`                 |
-| 414 | `sql/1000_awcms_crm_lead_intake_rule_activation_restart.sql`           |
-| 415 | `sql/1001_awcms_tenants_app_column_update.sql`                         |
+| 399 | `sql/946_awcms_hr_workforce_group_aggregates.sql`                      |
+| 400 | `sql/948_awcms_reporting_export_runs_app_no_delete.sql`                |
+| 401 | `sql/960_awcms_crm_leads_anonymize_permission.sql`                     |
+| 402 | `sql/970_awcms_crm_follow_up_contact_reply_stop.sql`                   |
+| 403 | `sql/971_awcms_crm_follow_up_consent_stop.sql`                         |
+| 404 | `sql/972_awcms_crm_follow_up_consent_hold.sql`                         |
+| 405 | `sql/980_awcms_crm_leads_retention_clocks.sql`                         |
+| 406 | `sql/981_awcms_crm_leads_retention_sweep.sql`                          |
+| 407 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
+| 408 | `sql/983_awcms_domain_event_deliveries_pending_due_idx.sql`            |
+| 409 | `sql/985_awcms_comments_reports_retention.sql`                         |
+| 410 | `sql/990_awcms_sync_retention.sql`                                     |
+| 411 | `sql/991_awcms_sync_retention_app_no_delete.sql`                       |
+| 412 | `sql/993_awcms_domain_events_retention_floor.sql`                      |
+| 413 | `sql/997_awcms_sync_inbox_app_no_update.sql`                           |
+| 414 | `sql/998_awcms_sync_conflicts_resolve_guard.sql`                       |
+| 415 | `sql/999_awcms_channel_connection_subject_binding.sql`                 |
+| 416 | `sql/1000_awcms_crm_lead_intake_rule_activation_restart.sql`           |
+| 417 | `sql/1001_awcms_tenants_app_column_update.sql`                         |
 
 ### Tables & Row-Level Security
 
@@ -612,6 +614,7 @@
 | `awcms_hr_geolocation_settings`                | `sql/306_awcms_hr_geolocation_evidence.sql`                | yes | yes   |
 | `awcms_hr_shift_assignments`                   | `sql/184_awcms_hr_shifts_schema.sql`                       | yes | yes   |
 | `awcms_hr_shift_templates`                     | `sql/184_awcms_hr_shifts_schema.sql`                       | yes | yes   |
+| `awcms_hr_workforce_group_aggregates`          | `sql/946_awcms_hr_workforce_group_aggregates.sql`          | yes | yes   |
 | `awcms_hr_workforce_settings`                  | `sql/176_awcms_hr_workforce_schema.sql`                    | yes | yes   |
 | `awcms_idempotency_keys`                       | `sql/009_awcms_domain_event_runtime_schema.sql`            | yes | yes   |
 | `awcms_identities`                             | `sql/004_awcms_identity_login_schema.sql`                  | yes | yes   |
@@ -786,9 +789,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 895        |
+| `(root)`      | 898        |
 | `e2e`         | 35         |
-| `integration` | 333        |
+| `integration` | 336        |
 | `unit`        | 2          |
 
 ### Routes
