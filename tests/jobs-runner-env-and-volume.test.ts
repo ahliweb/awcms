@@ -970,7 +970,7 @@ describe("DATABASE_URL is withheld from jobs that never open the app connection 
     );
     // The generated runner block names exactly the derived list.
     expect(renderRunnerDedicatedRoles(derived.targets)).toContain(
-      "telegram-engagement:dispatch)"
+      "workflow:purge)"
     );
   }, 120_000);
 

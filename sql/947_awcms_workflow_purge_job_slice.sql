@@ -52,8 +52,15 @@
 -- batch (ADR-0185 section 10). Both are the established shape of every
 -- dedicated-role job in this repo: `SELECT (id)` of `awcms_tenants`, and an
 -- INSERT of the audit columns bounded by a RESTRICTIVE policy that fixes the
--- module, the action, the resource type, a constant message, no actor, and an
--- attribute object holding only the counters named below. It gains NO privilege on
+-- module, the action, the resource type, a constant message, no actor, no
+-- resource id, a correlation id that is NULL or a UUID, and an attribute object
+-- holding exactly the seven counters named below, each a non-negative integer
+-- number of at most nine digits (`passes` 1 to 999). The policy bounds the SHAPE
+-- and the size of a row, not who may write it for which tenant: the role sets the
+-- tenant context itself, so a compromised job could still write a well-formed
+-- purge audit row for a tenant it can name. It can already purge that tenant's
+-- eligible instances by design; what it cannot do is write forged content,
+-- bulky text or another module's vocabulary. It gains NO privilege on
 -- any workflow table, on the legal holds, or on the tombstones: the purge still
 -- runs only through the two reviewed definer functions. `security:readiness`
 -- pins the exact privilege list and the policy.
@@ -213,11 +220,31 @@ CREATE POLICY awcms_audit_events_workflow_purge_insert
     AND actor_tenant_user_id IS NULL
     AND actor_tenant_id IS NULL
     AND delegated_grant_id IS NULL
+    AND (correlation_id IS NULL
+         OR correlation_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
     AND jsonb_typeof(attributes) = 'object'
     AND (attributes - ARRAY[
       'instancesPurged', 'decisionsDeleted', 'assignmentsDeleted',
       'joinArrivalsDeleted', 'tasksDeleted', 'instancesSkipped', 'passes'
     ]) = '{}'::jsonb
+    AND attributes ?& ARRAY[
+      'instancesPurged', 'decisionsDeleted', 'assignmentsDeleted',
+      'joinArrivalsDeleted', 'tasksDeleted', 'instancesSkipped', 'passes'
+    ]
+    AND jsonb_typeof(attributes -> 'instancesPurged') = 'number'
+    AND jsonb_typeof(attributes -> 'decisionsDeleted') = 'number'
+    AND jsonb_typeof(attributes -> 'assignmentsDeleted') = 'number'
+    AND jsonb_typeof(attributes -> 'joinArrivalsDeleted') = 'number'
+    AND jsonb_typeof(attributes -> 'tasksDeleted') = 'number'
+    AND jsonb_typeof(attributes -> 'instancesSkipped') = 'number'
+    AND jsonb_typeof(attributes -> 'passes') = 'number'
+    AND (attributes ->> 'instancesPurged') ~ '^(0|[1-9][0-9]{0,8})$'
+    AND (attributes ->> 'decisionsDeleted') ~ '^(0|[1-9][0-9]{0,8})$'
+    AND (attributes ->> 'assignmentsDeleted') ~ '^(0|[1-9][0-9]{0,8})$'
+    AND (attributes ->> 'joinArrivalsDeleted') ~ '^(0|[1-9][0-9]{0,8})$'
+    AND (attributes ->> 'tasksDeleted') ~ '^(0|[1-9][0-9]{0,8})$'
+    AND (attributes ->> 'instancesSkipped') ~ '^(0|[1-9][0-9]{0,8})$'
+    AND (attributes ->> 'passes') ~ '^[1-9][0-9]{0,2}$'
   );
 
 -- 4. Session bounds of the dedicated role (sql/428 convention). -----------------

@@ -392,6 +392,126 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
     });
   });
 
+  describe("the window and the floors, at their boundaries", () => {
+    test("the default 24 months: kept just short of the window, purged just past it", async () => {
+      const short = await seedInstance({ months: 23, days: 27 });
+      const past = await seedInstance({ months: 24, days: 1 });
+
+      const result = await runWorkflowPurge(jobSql!, {});
+
+      expect(result.totals.instancesPurged).toBe(1);
+      expect(await exists(short.instanceId)).toBe(true);
+      expect(await exists(past.instanceId)).toBe(false);
+    });
+
+    for (const resourceType of [
+      "procurement_document",
+      "hr_attendance_correction"
+    ]) {
+      test(`${resourceType} has a 120-month floor: kept at 119 months and 27 days, purged just past 120 months`, async () => {
+        const short = await seedInstance({
+          months: 119,
+          days: 27,
+          resourceType
+        });
+        const past = await seedInstance({
+          months: 120,
+          days: 1,
+          resourceType
+        });
+        // The 24-month default still applies to a type with no floor row, at the
+        // same age that the floor holds.
+        const unregistered = await seedInstance({
+          months: 119,
+          days: 27,
+          resourceType: "doc"
+        });
+
+        const result = await runWorkflowPurge(jobSql!, {});
+
+        expect(result.failed).toEqual([]);
+        expect(result.totals.instancesPurged).toBe(2);
+        expect(await exists(short.instanceId)).toBe(true);
+        expect(await exists(past.instanceId)).toBe(false);
+        expect(await exists(unregistered.instanceId)).toBe(false);
+        // The dry run counts the same set.
+        await seedInstance({ months: 119, days: 27, resourceType });
+        expect((await runWorkflowPurgeDryRun(jobSql!, {})).eligible).toBe(0);
+      });
+    }
+
+    test("the floor of a floored type also applies in the candidate list the job reads", async () => {
+      await seedInstance({
+        months: 60,
+        resourceType: "procurement_document"
+      });
+
+      const dry = await runWorkflowPurgeDryRun(jobSql!, {});
+
+      expect(dry.eligible).toBe(0);
+      expect((await runWorkflowPurge(jobSql!, {})).totals.instancesPurged).toBe(
+        0
+      );
+    });
+  });
+
+  describe("what holds an instance, run AS the job role", () => {
+    test("an HR correction or a procurement document keeps its instance; the free one goes; no 23503 surfaces and nothing is nulled", async () => {
+      const hr = await seedInstance({ months: 200 });
+      const procurement = await seedInstance({ months: 200 });
+      const free = await seedInstance({ months: 200 });
+
+      await getAdminSql().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          INSERT INTO awcms_hr_attendance_corrections
+            (tenant_id, employment_id, kind, proposed_kind, proposed_occurred_at,
+             reason, workflow_instance_id, requested_by)
+          VALUES (${T1}, ${crypto.randomUUID()}, 'add', 'clock_in', now(), 'r',
+                  ${hr.instanceId}, ${REQUESTER})
+        `;
+        await tx`
+          INSERT INTO awcms_procurement_documents
+            (tenant_id, document_no, mode, location_id, supplier_id,
+             approval_status, approval_instance_id)
+          VALUES (${T1}, 'PD-1', 'receive', ${crypto.randomUUID()},
+                  ${crypto.randomUUID()}, 'pending', ${procurement.instanceId})
+        `;
+      });
+
+      const dry = await runWorkflowPurgeDryRun(jobSql!, {});
+
+      expect(dry.eligible).toBe(1);
+
+      const result = await runWorkflowPurge(jobSql!, {});
+
+      expect(result.failed).toEqual([]);
+      expect(result.totals.instancesPurged).toBe(1);
+      expect(result.totals.instancesSkipped).toBe(0);
+      expect(await exists(hr.instanceId)).toBe(true);
+      expect(await exists(procurement.instanceId)).toBe(true);
+      expect(await exists(free.instanceId)).toBe(false);
+
+      const refs = (await getAdminSql()`
+        SELECT (SELECT workflow_instance_id FROM awcms_hr_attendance_corrections) AS hr,
+               (SELECT approval_instance_id FROM awcms_procurement_documents) AS procurement
+      `) as { hr: string; procurement: string }[];
+
+      expect(refs[0]).toEqual({
+        hr: hr.instanceId,
+        procurement: procurement.instanceId
+      });
+
+      // The direct call, as the job role, answers the same for a held instance.
+      const direct = await inTenant(jobSql!, T1, (tx) =>
+        purgeWorkflowInstance(tx, T1, hr.instanceId)
+      );
+
+      expect(direct.purged).toBe(false);
+      expect(await tombstones(T1)).toBe(1);
+    });
+  });
+
   describe("legal holds", () => {
     test("a held instance survives, for a tenant-wide hold and for a workflow descriptor hold; a hold on another descriptor does not hold it; a released hold lets it go", async () => {
       const kept = await seedInstance({ months: 30 });
@@ -805,7 +925,9 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
       expect(await auditRows(T1)).toEqual([]);
     });
 
-    test("the job's audit insert is bound: another module, another action, an actor, a free attribute or another tenant is refused", async () => {
+    test("the job's audit insert is bound by the RESTRICTIVE policy of sql/947: vocabulary, ids, correlation id and attribute shape", async () => {
+      const GOOD =
+        '{"instancesPurged":1,"decisionsDeleted":2,"assignmentsDeleted":1,"joinArrivalsDeleted":1,"tasksDeleted":1,"instancesSkipped":0,"passes":1}';
       const base = {
         module_key: "workflow",
         action: "purge",
@@ -813,33 +935,50 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
         severity: "info",
         message: "Workflow retention purge of a tenant batch."
       };
-      const insert = (
-        override: Partial<typeof base> & {
-          actor?: string | null;
-          attributes?: Record<string, unknown>;
-          tenant?: string;
-        }
-      ) =>
+      type Insert = Partial<typeof base> & {
+        actor?: string | null;
+        actorTenant?: string | null;
+        grant?: string | null;
+        resourceId?: string | null;
+        correlation?: string | null;
+        /** JSON text of `attributes`, bound as text and cast, so a non-object is expressible. */
+        attributes?: string;
+        tenant?: string;
+        /** The tenant context of the transaction (defaults to T1). */
+        context?: string;
+      };
+      const insert = (override: Insert) =>
         inTenant(
           jobSql!,
-          T1,
+          override.context ?? T1,
           (tx) => tx`
             INSERT INTO awcms_audit_events
-              (tenant_id, actor_tenant_user_id, module_key, action, resource_type,
-               severity, message, attributes)
+              (tenant_id, actor_tenant_user_id, actor_tenant_id, delegated_grant_id,
+               module_key, action, resource_type, resource_id, severity, message,
+               attributes, correlation_id)
             VALUES (${override.tenant ?? T1}, ${override.actor ?? null},
+                    ${override.actorTenant ?? null}, ${override.grant ?? null},
                     ${override.module_key ?? base.module_key},
                     ${override.action ?? base.action},
                     ${override.resource_type ?? base.resource_type},
+                    ${override.resourceId ?? null},
                     ${override.severity ?? base.severity},
                     ${override.message ?? base.message},
-                    ${override.attributes ?? { instancesPurged: 1 }}::jsonb)
+                    ${override.attributes ?? GOOD}::text::jsonb,
+                    ${override.correlation ?? null})
           `
         );
+      // The NEW policy must be what refuses: PostgreSQL names a failing
+      // RESTRICTIVE policy in the message, a permissive tenant-isolation
+      // failure does not.
+      const POLICY = /awcms_audit_events_workflow_purge_insert/;
+      const UUID = "11111111-2222-4333-8444-555555555555";
 
-      // The control: the vocabulary itself is accepted.
+      // The controls: the vocabulary itself is accepted, with and without a
+      // UUID correlation id.
       await insert({});
-      expect(await auditRows(T1)).toHaveLength(1);
+      await insert({ correlation: UUID });
+      expect(await auditRows(T1)).toHaveLength(2);
 
       for (const bad of [
         { module_key: "logging" },
@@ -848,12 +987,75 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
         { severity: "critical" },
         { message: "something else" },
         { actor: APPROVER },
-        { attributes: { userId: APPROVER } },
-        { attributes: { instancesPurged: 1, note: "x" } },
-        { tenant: T2 }
+        { actorTenant: T2 },
+        { grant: UUID },
+        { resourceId: UUID },
+        { correlation: "not-a-uuid" },
+        { correlation: "x".repeat(300) },
+        { correlation: "AAAAAAAA-BBBB-4CCC-8DDD-EEEEEEEEEEEE" },
+        { attributes: "[]" },
+        { attributes: '"text"' },
+        { attributes: "1" },
+        { attributes: "null" },
+        { attributes: '{"userId":"x"}' },
+        { attributes: GOOD.replace("}", ',"note":"x"}') },
+        // A key missing.
+        { attributes: GOOD.replace('"tasksDeleted":1,', "") },
+        // A value that is not a number, or not a small non-negative integer.
+        {
+          attributes: GOOD.replace(
+            '"instancesPurged":1',
+            '"instancesPurged":"1"'
+          )
+        },
+        {
+          attributes: GOOD.replace(
+            '"instancesPurged":1',
+            '"instancesPurged":-1'
+          )
+        },
+        {
+          attributes: GOOD.replace(
+            '"instancesPurged":1',
+            '"instancesPurged":1.5'
+          )
+        },
+        {
+          attributes: GOOD.replace(
+            '"instancesPurged":1',
+            '"instancesPurged":10000000000'
+          )
+        },
+        { attributes: GOOD.replace('"passes":1', '"passes":0') },
+        {
+          attributes: GOOD.replace('"tasksDeleted":1', '"tasksDeleted":{"a":1}')
+        },
+        {
+          attributes: GOOD.replace(
+            '"instancesSkipped":0',
+            '"instancesSkipped":null'
+          )
+        },
+        // A tenant context for T2, a row for T2, and a vocabulary violation:
+        // the permissive isolation passes, so ONLY the new clause refuses it.
+        { tenant: T2, context: T2, module_key: "logging" }
       ]) {
-        await assertRejected(insert(bad), /row-level security/i);
+        await assertRejected(insert(bad), POLICY).catch((error: Error) => {
+          throw new Error(
+            `${JSON.stringify(bad).slice(0, 160)}: ${error.message}`
+          );
+        });
       }
+
+      // Honest limit, pinned: the role names its own tenant context, so a
+      // well-formed row for another tenant is accepted (it can already purge that
+      // tenant's eligible instances by design); only the SHAPE is bounded.
+      await insert({ tenant: T2, context: T2 });
+      expect(await auditRows(T2)).toHaveLength(1);
+
+      // A row for another tenant than the context is refused by the permissive
+      // tenant isolation, a different layer.
+      await assertRejected(insert({ tenant: T2 }), /row-level security/i);
     });
 
     test("the job role can neither read nor change an audit row, nor read a tenant beyond its id", async () => {

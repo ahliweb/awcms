@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:3c9c8bc54f7f4dd1691c0ad4b7be8a713c61614e20cc310e6418b75ac7a55bf0 -->
+<!-- i18n-source-hash: sha256:ae3ecda985384ff7b2cb8cb6ab833d9bd6164833b91f2d73667b8d91ff4a2193 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
