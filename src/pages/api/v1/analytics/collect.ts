@@ -20,7 +20,9 @@ import {
 import {
   beaconCorsDeniedHeaders,
   beaconCorsResponseHeaders,
+  beaconOriginBindingAllows,
   beaconPreflightHeaders,
+  classifyBeaconOrigin,
   resolveVisitorCookieSameSite
 } from "../../../../modules/visitor-analytics/domain/beacon-cors";
 import { resolveVisitorAnalyticsConfig } from "../../../../modules/visitor-analytics/domain/visitor-analytics-config";
@@ -94,6 +96,11 @@ const COLLECT_RATE_LIMIT_WINDOW_SEC = Number(
  * non-trackable path) — fire-and-forget beacon semantics that never leak
  * tenant existence. `collectVisitorTelemetry` is itself fail-open.
  *
+ * ORIGIN BINDING (optional): with `VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING=true`
+ * a cross-origin beacon is recorded only when its `Origin` is an active domain
+ * of the tenant named by `tenantCode` (see `beaconOriginBindingAllows`);
+ * otherwise it is answered 202 and not recorded. Default off.
+ *
  * CROSS-ORIGIN (Issue #637): a static `awcms-astro` build on its own domain can
  * call this, but ONLY as JSON — `security.checkOrigin` still answers 403 to a
  * `text/plain` body, which is what `navigator.sendBeacon` sends. The supported
@@ -125,6 +132,10 @@ export const POST: APIRoute = async ({
   const existingVisitorKey = cookies.get(VISITOR_KEY_COOKIE_NAME)?.value;
   const parsedOrigin = parseRequestOrigin(request.headers.get("origin"));
   const crossOrigin = isCrossOriginRequest(parsedOrigin, request.url);
+  // Set below, only for a cross-origin request whose `Origin` host is an active
+  // tenant domain; read again after the body is parsed when the optional
+  // origin binding (`VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING`) is on.
+  let originTenantCode: string | null = null;
 
   /**
    * The per-IP limiter, consumed AT MOST ONCE per request no matter how many
@@ -196,6 +207,7 @@ export const POST: APIRoute = async ({
 
     if (originTenant) {
       corsHeaders = beaconCorsResponseHeaders(parsedOrigin.origin);
+      originTenantCode = originTenant.tenantCode;
     }
   }
 
@@ -250,6 +262,25 @@ export const POST: APIRoute = async ({
 
   const area = determineArea(path.split("?")[0] ?? path);
   if (area !== "public" || !config.collectPublic || !isTrackablePath(path)) {
+    return accepted();
+  }
+
+  // Optional origin binding (off by default). With it on, a cross-origin beacon
+  // whose `Origin` is not an active domain of the tenant the body names is
+  // answered like any other beacon that records nothing: 202, no write, no
+  // cookie, and no signal of which rule declined it.
+  if (
+    !beaconOriginBindingAllows({
+      bindingEnabled: config.beaconOriginBinding,
+      originKind: classifyBeaconOrigin({
+        originHeader: request.headers.get("origin"),
+        parsedOrigin,
+        crossOrigin
+      }),
+      originTenantCode,
+      bodyTenantCode: tenantCode
+    })
+  ) {
     return accepted();
   }
 

@@ -407,6 +407,7 @@
         "identity_access",
         "module_management",
         "email",
+        "tenant_domain",
         "profile_identity"
       ],
       "capabilitiesProvided": [],
