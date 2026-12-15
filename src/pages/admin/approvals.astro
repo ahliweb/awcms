@@ -157,7 +157,7 @@ const screen = await loadAdminScreen({
     { moduleKey: "workflow", activityCode: "approval", action: "read" },
     { moduleKey: "workflow", activityCode: "delegation", action: "read" }
   ],
-  load: async ({ tx, can, entry }) => {
+  load: async ({ tx, can, canShow, entry }) => {
     const [readInbox = false, readDelegations = false] = entry;
 
     // One transaction, one awaited query at a time. Concurrent queries on a
@@ -197,32 +197,32 @@ const screen = await loadAdminScreen({
       delegations: readDelegations
         ? await listWorkflowDelegations(tx, ssr.tenantId)
         : [],
-      canDecide: await can({
+      canDecide: await canShow({
         moduleKey: "workflow",
         activityCode: "approval",
         action: "approve"
       }),
-      canReassign: await can({
+      canReassign: await canShow({
         moduleKey: "workflow",
         activityCode: "recovery",
         action: "reassign"
       }),
-      canCancel: await can({
+      canCancel: await canShow({
         moduleKey: "workflow",
         activityCode: "recovery",
         action: "cancel"
       }),
-      canForceDecide: await can({
+      canForceDecide: await canShow({
         moduleKey: "workflow",
         activityCode: "recovery",
         action: "force_decide"
       }),
-      canCreateDelegation: await can({
+      canCreateDelegation: await canShow({
         moduleKey: "workflow",
         activityCode: "delegation",
         action: "create"
       }),
-      canRevokeDelegation: await can({
+      canRevokeDelegation: await canShow({
         moduleKey: "workflow",
         activityCode: "delegation",
         action: "revoke"

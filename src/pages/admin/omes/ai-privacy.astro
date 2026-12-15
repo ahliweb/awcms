@@ -104,7 +104,7 @@ const screen = await loadAdminScreen({
   ssr,
   workClass: "interactive",
   authorize: AI_PRIVACY_READ_GUARD,
-  load: async ({ tx, can }) => {
+  load: async ({ tx, can, canShow }) => {
     const now = new Date();
     const [posturePage, approvals] = [
       await fetchAiPrivacyPosture(tx, ssr.tenantId, now),
@@ -115,7 +115,7 @@ const screen = await loadAdminScreen({
       posture: posturePage.posture,
       fleetHealthy: posturePage.fleetHealthy,
       approvals,
-      canApprove: await can(AI_PRIVACY_APPROVE_GUARD)
+      canApprove: await canShow(AI_PRIVACY_APPROVE_GUARD)
     };
   },
   onError: (error) => {
