@@ -879,58 +879,261 @@ suite("crm_leads inbound-message intake (Issue #1674, sql/945)", () => {
       );
     });
 
-    test("granting the owner role more of the Telegram tables fails", async () => {
+    test("granting either owner role more than its reviewed columns fails", async () => {
       await expectFail(
-        "owner reads the contact hash",
+        "inbound role reads the contact hash",
         () =>
-          sql()`GRANT SELECT (contact_hash) ON awcms_telegram_engagement_contacts TO awcms_crm_lead_intaker`,
+          sql()`GRANT SELECT (contact_hash) ON awcms_telegram_engagement_contacts TO awcms_crm_lead_inbound_intaker`,
         () =>
-          sql()`REVOKE SELECT (contact_hash) ON awcms_telegram_engagement_contacts FROM awcms_crm_lead_intaker`
+          sql()`REVOKE SELECT (contact_hash) ON awcms_telegram_engagement_contacts FROM awcms_crm_lead_inbound_intaker`
       );
       await expectFail(
-        "owner reads the payload hash",
+        "inbound role reads the payload hash",
         () =>
-          sql()`GRANT SELECT (payload_hash) ON awcms_telegram_engagement_inbound TO awcms_crm_lead_intaker`,
+          sql()`GRANT SELECT (payload_hash) ON awcms_telegram_engagement_inbound TO awcms_crm_lead_inbound_intaker`,
         () =>
-          sql()`REVOKE SELECT (payload_hash) ON awcms_telegram_engagement_inbound FROM awcms_crm_lead_intaker`
+          sql()`REVOKE SELECT (payload_hash) ON awcms_telegram_engagement_inbound FROM awcms_crm_lead_inbound_intaker`
+      );
+      await expectFail(
+        "inbound role may write a utm column",
+        () =>
+          sql()`GRANT INSERT (utm_source) ON awcms_crm_lead_source_touches TO awcms_crm_lead_inbound_intaker`,
+        () =>
+          sql()`REVOKE INSERT (utm_source) ON awcms_crm_lead_source_touches FROM awcms_crm_lead_inbound_intaker`
+      );
+      // The website role never reads a Telegram table (it ends sql/945 with
+      // exactly its pre-945 privileges).
+      await expectFail(
+        "website role reads the Telegram contacts",
+        () =>
+          sql()`GRANT SELECT (id) ON awcms_telegram_engagement_contacts TO awcms_crm_lead_intaker`,
+        () =>
+          sql()`REVOKE SELECT (id) ON awcms_telegram_engagement_contacts FROM awcms_crm_lead_intaker`
+      );
+      await expectFail(
+        "inbound role reads the website submissions",
+        () =>
+          sql()`GRANT SELECT (id) ON awcms_engagement_submissions TO awcms_crm_lead_inbound_intaker`,
+        () =>
+          sql()`REVOKE SELECT (id) ON awcms_engagement_submissions FROM awcms_crm_lead_inbound_intaker`
       );
     });
 
-    test("weakening the touch floor so it no longer ties the touch's kind to its rule's kind fails", async () => {
-      const restore = () =>
-        sql()`
-          DROP POLICY awcms_crm_lead_source_touches_intaker_floor_insert ON awcms_crm_lead_source_touches;
-          CREATE POLICY awcms_crm_lead_source_touches_intaker_floor_insert
-            ON awcms_crm_lead_source_touches AS RESTRICTIVE FOR INSERT TO awcms_crm_lead_intaker
-            WITH CHECK (
-              source_kind IN ('website_form', 'inbound_message')
-              AND touch_number = 1 AND campaign_ref IS NULL AND recorded_by IS NULL
-              AND EXISTS (
-                SELECT 1 FROM awcms_crm_lead_intake_rules r
-                WHERE r.tenant_id = awcms_crm_lead_source_touches.tenant_id
-                  AND r.source_kind = awcms_crm_lead_source_touches.source_kind
-                  AND r.source_ref = awcms_crm_lead_source_touches.channel_account_id
-                  AND r.enabled AND r.legal_basis = awcms_crm_lead_source_touches.legal_basis
-                  AND r.legal_basis <> 'not_stated'))`.simple();
+    test("the inbound role must stay NOLOGIN, memberless and without bypass", async () => {
+      await expectFail(
+        "inbound role can log in",
+        () => sql()`ALTER ROLE awcms_crm_lead_inbound_intaker LOGIN`,
+        () => sql()`ALTER ROLE awcms_crm_lead_inbound_intaker NOLOGIN`
+      );
+      await expectFail(
+        "inbound role has a member",
+        () =>
+          sql()`GRANT awcms_crm_lead_inbound_intaker TO awcms_crm_lead_consistency`,
+        () =>
+          sql()`REVOKE awcms_crm_lead_inbound_intaker FROM awcms_crm_lead_consistency`
+      );
+    });
+
+    test("weakening a floor of the inbound role fails", async () => {
+      const policy =
+        "awcms_crm_lead_source_touches_inbound_intaker_floor_insert";
+      const original = (await sql()`
+        SELECT pg_get_expr(p.polwithcheck, p.polrelid) AS expression
+        FROM pg_policy p WHERE p.polname = ${policy}
+      `) as { expression: string }[];
+      const create = (check: string) =>
+        sql().unsafe(
+          `DROP POLICY ${policy} ON awcms_crm_lead_source_touches;
+           CREATE POLICY ${policy} ON awcms_crm_lead_source_touches AS RESTRICTIVE
+             FOR INSERT TO awcms_crm_lead_inbound_intaker WITH CHECK (${check})`
+        );
 
       await expectFail(
-        "touch floor without the kind tie",
-        () =>
-          sql()`
-          DROP POLICY awcms_crm_lead_source_touches_intaker_floor_insert ON awcms_crm_lead_source_touches;
-          CREATE POLICY awcms_crm_lead_source_touches_intaker_floor_insert
-            ON awcms_crm_lead_source_touches AS RESTRICTIVE FOR INSERT TO awcms_crm_lead_intaker
-            WITH CHECK (
-              source_kind IN ('website_form', 'inbound_message')
-              AND touch_number = 1 AND campaign_ref IS NULL AND recorded_by IS NULL
-              AND EXISTS (
-                SELECT 1 FROM awcms_crm_lead_intake_rules r
-                WHERE r.tenant_id = awcms_crm_lead_source_touches.tenant_id
-                  AND r.source_ref = awcms_crm_lead_source_touches.channel_account_id
-                  AND r.enabled AND r.legal_basis = awcms_crm_lead_source_touches.legal_basis
-                  AND r.legal_basis <> 'not_stated'))`.simple(),
-        restore
+        "inbound touch floor admits anything",
+        () => create("true"),
+        () => create(original[0]!.expression)
       );
+    });
+
+    test("widening the WEBSITE role's touch floor to the inbound kind fails (sql/945 leaves it website-only)", async () => {
+      const policy = "awcms_crm_lead_source_touches_intaker_floor_select";
+      const create = (check: string) =>
+        sql().unsafe(
+          `DROP POLICY ${policy} ON awcms_crm_lead_source_touches;
+           CREATE POLICY ${policy} ON awcms_crm_lead_source_touches AS RESTRICTIVE
+             FOR SELECT TO awcms_crm_lead_intaker USING (${check})`
+        );
+
+      await expectFail(
+        "website touch floor admits inbound_message",
+        () => create("source_kind IN ('website_form', 'inbound_message')"),
+        () => create("source_kind = 'website_form'")
+      );
+    });
+
+    test("each owner role writes and reads its own kind only, even when both rules are enabled", async () => {
+      await setRule({ enabled: true });
+      // A website rule for another source, enabled in the same tenant and
+      // pipeline: the website role's lead floor is satisfied.
+      await admin()`
+        INSERT INTO awcms_crm_lead_intake_rules
+          (tenant_id, source_kind, source_ref, pipeline_id, kinds, legal_basis, enabled)
+        VALUES (${TENANT}, 'website_form', ${OTHER_ACCOUNT}, ${pipelineId}, ARRAY['lead'], 'consent', true)
+      `;
+
+      const revision = (await admin()`
+        SELECT id FROM awcms_crm_pipeline_revisions WHERE tenant_id = ${TENANT}
+      `) as { id: string }[];
+      // Runs `fn` as `role` in a transaction that is always rolled back.
+      const attempt = async (
+        role: string,
+        fn: (tx: Bun.SQL) => Promise<unknown>
+      ): Promise<boolean> => {
+        const rollback = new Error("rollback");
+        let ok = true;
+
+        try {
+          await admin().begin(async (tx) => {
+            await tx`SELECT set_config('app.current_tenant_id', ${TENANT}, true)`;
+            await tx`SELECT set_config('role', ${role}, true)`;
+
+            try {
+              await tx.savepoint(async (sp) => {
+                await fn(sp);
+              });
+            } catch {
+              ok = false;
+            }
+
+            throw rollback;
+          });
+        } catch (error) {
+          if (error !== rollback) throw error;
+        }
+
+        return ok;
+      };
+      // No RETURNING: it would apply the (RESTRICTIVE, false) SELECT floor to the
+      // new row, and the id is ours to choose anyway.
+      const lead = async (sp: Bun.SQL) => {
+        const id = crypto.randomUUID();
+
+        await sp`INSERT INTO awcms_crm_leads (id, tenant_id, pipeline_id, revision_id, stage_key, stage_category)
+                 VALUES (${id}, ${TENANT}, ${pipelineId}, ${revision[0]!.id}, 'new_lead', 'new')`;
+
+        return id;
+      };
+      const filing = (
+        role: string,
+        kind: "website_form" | "inbound_message",
+        account: string
+      ) =>
+        attempt(role, async (sp) => {
+          const id = await lead(sp);
+
+          await sp`INSERT INTO awcms_crm_lead_source_touches
+                   (tenant_id, lead_id, touch_number, source_kind, channel_account_id, external_event_id, legal_basis, occurred_at)
+                   VALUES (${TENANT}, ${id}, 1, ${kind}, ${account},
+                           'x-cross-1', ${kind === "inbound_message" ? "legitimate_interest" : "consent"}, now())`;
+        });
+
+      // Positive controls: each role files its own kind under its own rule.
+      expect(
+        await filing(
+          "awcms_crm_lead_inbound_intaker",
+          "inbound_message",
+          ACCOUNT
+        )
+      ).toBe(true);
+      expect(
+        await filing("awcms_crm_lead_intaker", "website_form", OTHER_ACCOUNT)
+      ).toBe(true);
+
+      // Neither files the other's kind, whichever source it names.
+      for (const account of [ACCOUNT, OTHER_ACCOUNT]) {
+        expect(
+          await filing(
+            "awcms_crm_lead_inbound_intaker",
+            "website_form",
+            account
+          ),
+          `inbound role / website touch / ${account}`
+        ).toBe(false);
+        expect(
+          await filing("awcms_crm_lead_intaker", "inbound_message", account),
+          `website role / inbound touch / ${account}`
+        ).toBe(false);
+      }
+
+      // Neither reads the other kind's source tables.
+      expect(
+        await attempt(
+          "awcms_crm_lead_intaker",
+          (sp) => sp`SELECT 1 FROM awcms_telegram_engagement_inbound LIMIT 1`
+        )
+      ).toBe(false);
+      expect(
+        await attempt(
+          "awcms_crm_lead_intaker",
+          (sp) => sp`SELECT 1 FROM awcms_telegram_engagement_contacts LIMIT 1`
+        )
+      ).toBe(false);
+      expect(
+        await attempt(
+          "awcms_crm_lead_inbound_intaker",
+          (sp) => sp`SELECT 1 FROM awcms_engagement_submissions LIMIT 1`
+        )
+      ).toBe(false);
+      // Each can read its own (positive controls).
+      expect(
+        await attempt(
+          "awcms_crm_lead_inbound_intaker",
+          (sp) => sp`SELECT 1 FROM awcms_telegram_engagement_inbound LIMIT 1`
+        )
+      ).toBe(true);
+      expect(
+        await attempt(
+          "awcms_crm_lead_intaker",
+          (sp) => sp`SELECT 1 FROM awcms_engagement_submissions LIMIT 1`
+        )
+      ).toBe(true);
+
+      // Neither reads a lead.
+      for (const role of [
+        "awcms_crm_lead_inbound_intaker",
+        "awcms_crm_lead_intaker"
+      ]) {
+        expect(
+          await attempt(role, async (sp) => {
+            const rows =
+              (await sp`SELECT id FROM awcms_crm_leads`) as unknown[];
+
+            if (rows.length > 0) throw new Error("a lead is visible");
+          }),
+          role
+        ).toBe(true);
+      }
+    });
+
+    test("the dispatcher's COMMIT of an inbound lead runs the consistency guard (sql/721) and is not affected by the writer's role", async () => {
+      await setRule({ enabled: true });
+
+      const message = await receipt(await contact());
+
+      expect((await emit(message)).status).toBe("delivered");
+      expect(await leads()).toHaveLength(1);
+
+      // The guard is still the definer of sql/721 and still refuses a violation
+      // under another tenant's setting at commit.
+      const guard = (await admin()`
+        SELECT pg_get_userbyid(p.proowner) AS owner, p.prosecdef AS definer
+        FROM pg_proc p WHERE p.proname = 'awcms_crm_leads_conversion_consistency_guard'
+      `) as { owner: string; definer: boolean }[];
+
+      expect(guard[0]).toEqual({
+        owner: "awcms_crm_lead_consistency",
+        definer: true
+      });
     });
 
     test("a worker write on the lead tables fails", async () => {

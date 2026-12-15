@@ -21,17 +21,20 @@
 --   * A contact that is blocked, has sent `/stop` or has been erased creates no
 --     lead; that skip is final (the event is delivered and not replayed).
 --
--- ## Why a second definer function, and the same owner role
+-- ## Why a second definer function, and its OWN owner role
 --
 -- The event dispatcher runs every consumer as `awcms_worker`, which holds NO
 -- privilege on any `crm_leads` table. This migration does not change that: the
 -- worker gets EXECUTE on ONE more function and nothing else. The function is
--- owned by the same NOLOGIN, memberless, NOBYPASSRLS role as the website writer
--- (`awcms_crm_lead_intaker`, `sql/720`): its INSERT floors bound the VALUES it
--- may write whichever function writes them, and a second role would duplicate
--- every grant and floor. What this migration adds to the role is COLUMN-scoped
--- READS of two `telegram_engagement` tables, and the floors widen from one
--- source kind to the two.
+-- owned by its OWN NOLOGIN, memberless, NOBYPASSRLS role,
+-- `awcms_crm_lead_inbound_intaker` (owner decision of 16 December 2026), never
+-- by the website writer's role `awcms_crm_lead_intaker` (`sql/720`): that role
+-- ends this migration with exactly the privileges and floors it had before it, so
+-- a defect or an edit in one writer cannot reach the other kind's source tables.
+-- The new role holds column-scoped READS of the receipt ledger and the contacts
+-- (which the website role never holds), and RESTRICTIVE floors that admit only
+-- `inbound_message`; the website role's floors keep admitting only
+-- `website_form`.
 --
 -- What the function decides, and the caller cannot:
 --   * the tenant is the transaction's tenant (`app.current_tenant_id`); an
@@ -52,7 +55,9 @@
 -- What it writes: one lead (no name, no owner, no creator), its FIRST source
 -- touch (the channel account as the channel reference, the contact reference as
 -- the event key) and its `created` transition. The `lead.created` event and the
--- audit row are written by the consumer in the same transaction.
+-- audit row are written by the consumer in the same transaction. The deferred
+-- consistency guard of a lead (`sql/721`) runs as its own definer role whoever
+-- commits, so the dispatcher's COMMIT is unaffected by which role wrote the row.
 
 -- 1. The rule table accepts the second source kind. A website rule names the
 -- submission kinds `lead` / `contact`; an inbound rule names `message` only (the
@@ -84,27 +89,85 @@ ALTER TABLE awcms_crm_lead_intake_rules
 COMMENT ON COLUMN awcms_crm_lead_intake_rules.source_ref IS
   'Issue #1674: the opaque reference of the source, never a foreign key (the lead module works with the source module off, ADR-0153 L12): the website_engagement source id for website_form, the channel_accounts account id of the Telegram bot for inbound_message.';
 
--- 2. What the owner role may READ of the receipt ledger and the contacts:
--- exactly the columns the function and its decision need. No hash, no
--- ciphertext, no label, no body (the ledger holds none).
+-- 2. The owner role. NOLOGIN, no members, no bypass.
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_roles WHERE rolname = 'awcms_crm_lead_inbound_intaker'
+  ) THEN
+    CREATE ROLE awcms_crm_lead_inbound_intaker
+      NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEDB NOCREATEROLE;
+  END IF;
+END
+$$;
+
+GRANT USAGE ON SCHEMA public TO awcms_crm_lead_inbound_intaker;
+
+-- READ: what the function and the floors look at. The two Telegram tables are
+-- read by THIS role only: exactly the columns the decision needs (no hash, no
+-- ciphertext, no label, no body).
+GRANT SELECT (tenant_id, source_kind, source_ref, pipeline_id, kinds,
+              legal_basis, enabled, enabled_at)
+  ON awcms_crm_lead_intake_rules TO awcms_crm_lead_inbound_intaker;
+GRANT SELECT (tenant_id, id, status, current_revision_number)
+  ON awcms_crm_pipelines TO awcms_crm_lead_inbound_intaker;
+GRANT SELECT (tenant_id, id, pipeline_id, revision_number, initial_stage_key)
+  ON awcms_crm_pipeline_revisions TO awcms_crm_lead_inbound_intaker;
+GRANT SELECT (tenant_id, revision_id, stage_key, category)
+  ON awcms_crm_pipeline_stages TO awcms_crm_lead_inbound_intaker;
+GRANT SELECT (tenant_id, enabled)
+  ON awcms_crm_leads_settings TO awcms_crm_lead_inbound_intaker;
 GRANT SELECT (tenant_id, account_id, update_id, update_kind, outcome,
               contact_id, received_at)
-  ON awcms_telegram_engagement_inbound TO awcms_crm_lead_intaker;
+  ON awcms_telegram_engagement_inbound TO awcms_crm_lead_inbound_intaker;
 GRANT SELECT (tenant_id, id, account_id, state)
-  ON awcms_telegram_engagement_contacts TO awcms_crm_lead_intaker;
+  ON awcms_telegram_engagement_contacts TO awcms_crm_lead_inbound_intaker;
+GRANT SELECT (id, tenant_id, lead_id, source_kind, channel_account_id,
+              external_event_id, touch_number, recorded_by, campaign_ref,
+              legal_basis)
+  ON awcms_crm_lead_source_touches TO awcms_crm_lead_inbound_intaker;
+-- The columns the INSERT floor of a lead looks at (the floor on SELECT below
+-- makes every lead row invisible to this role).
+GRANT SELECT (tenant_id, id, pipeline_id, display_name,
+              owner_tenant_user_id, status, merged_into_lead_id,
+              external_customer_ref, created_by, updated_by)
+  ON awcms_crm_leads TO awcms_crm_lead_inbound_intaker;
+GRANT SELECT (tenant_id, lead_id, sequence, kind, from_stage_key,
+              from_category, reason, actor_tenant_user_id, idempotency_key,
+              corrects_transition_id)
+  ON awcms_crm_lead_transitions TO awcms_crm_lead_inbound_intaker;
 
--- 3. The floors, widened from one source kind to the two. RESTRICTIVE: they only
--- ever narrow what the tenant-isolation policy allows.
---   * a lead it inserts belongs to a pipeline some ENABLED rule (of either kind)
---     of the tenant points to;
---   * a touch it inserts is the first touch, of one of the two kinds, filed
---     under a source whose enabled rule is OF THAT KIND and states exactly that
---     legal basis.
--- Dropped and re-created under the names `sql/720` gave them.
+-- WRITE: exactly the columns the function names, INSERT only. A message carries
+-- no attribution, so the touch has no utm, landing path or referrer column.
+GRANT INSERT (id, tenant_id, pipeline_id, revision_id, stage_key, stage_category)
+  ON awcms_crm_leads TO awcms_crm_lead_inbound_intaker;
+GRANT INSERT (tenant_id, lead_id, touch_number, source_kind, channel_account_id,
+              external_event_id, legal_basis, occurred_at)
+  ON awcms_crm_lead_source_touches TO awcms_crm_lead_inbound_intaker;
+GRANT INSERT (tenant_id, lead_id, sequence, kind, pipeline_id, revision_id,
+              to_stage_key, to_category, occurred_at)
+  ON awcms_crm_lead_transitions TO awcms_crm_lead_inbound_intaker;
 
-DROP POLICY IF EXISTS awcms_crm_leads_intaker_floor_insert ON awcms_crm_leads;
-CREATE POLICY awcms_crm_leads_intaker_floor_insert
-  ON awcms_crm_leads AS RESTRICTIVE FOR INSERT TO awcms_crm_lead_intaker
+-- 3. The floors of the new role. RESTRICTIVE: they only ever narrow what the
+-- tenant-isolation policy allows.
+--   * a lead is invisible to this role (it never reads one);
+--   * a lead it inserts has no name, no owner, no creator, is open and belongs
+--     to a pipeline some ENABLED inbound_message rule of the tenant points to;
+--   * a touch it inserts is the first touch, of kind inbound_message, filed
+--     under a channel account that has an enabled inbound_message rule stating
+--     exactly that legal basis;
+--   * a transition it inserts is the `created` one, with nothing else set.
+-- The floors of the website role (`sql/720`) are NOT touched: they keep
+-- admitting only `website_form`.
+
+DROP POLICY IF EXISTS awcms_crm_leads_inbound_intaker_floor_select ON awcms_crm_leads;
+CREATE POLICY awcms_crm_leads_inbound_intaker_floor_select
+  ON awcms_crm_leads AS RESTRICTIVE FOR SELECT TO awcms_crm_lead_inbound_intaker
+  USING (false);
+
+DROP POLICY IF EXISTS awcms_crm_leads_inbound_intaker_floor_insert ON awcms_crm_leads;
+CREATE POLICY awcms_crm_leads_inbound_intaker_floor_insert
+  ON awcms_crm_leads AS RESTRICTIVE FOR INSERT TO awcms_crm_lead_inbound_intaker
   WITH CHECK (
     display_name IS NULL
     AND owner_tenant_user_id IS NULL
@@ -117,38 +180,61 @@ CREATE POLICY awcms_crm_leads_intaker_floor_insert
       SELECT 1 FROM awcms_crm_lead_intake_rules r
       WHERE r.tenant_id = awcms_crm_leads.tenant_id
         AND r.pipeline_id = awcms_crm_leads.pipeline_id
-        AND r.source_kind IN ('website_form', 'inbound_message')
+        AND r.source_kind = 'inbound_message'
         AND r.enabled
         AND r.legal_basis <> 'not_stated'
     )
   );
 
-DROP POLICY IF EXISTS awcms_crm_lead_source_touches_intaker_floor_select
+DROP POLICY IF EXISTS awcms_crm_lead_source_touches_inbound_intaker_floor_select
   ON awcms_crm_lead_source_touches;
-CREATE POLICY awcms_crm_lead_source_touches_intaker_floor_select
+CREATE POLICY awcms_crm_lead_source_touches_inbound_intaker_floor_select
   ON awcms_crm_lead_source_touches AS RESTRICTIVE FOR SELECT
-  TO awcms_crm_lead_intaker
-  USING (source_kind IN ('website_form', 'inbound_message'));
+  TO awcms_crm_lead_inbound_intaker
+  USING (source_kind = 'inbound_message');
 
-DROP POLICY IF EXISTS awcms_crm_lead_source_touches_intaker_floor_insert
+DROP POLICY IF EXISTS awcms_crm_lead_source_touches_inbound_intaker_floor_insert
   ON awcms_crm_lead_source_touches;
-CREATE POLICY awcms_crm_lead_source_touches_intaker_floor_insert
+CREATE POLICY awcms_crm_lead_source_touches_inbound_intaker_floor_insert
   ON awcms_crm_lead_source_touches AS RESTRICTIVE FOR INSERT
-  TO awcms_crm_lead_intaker
+  TO awcms_crm_lead_inbound_intaker
   WITH CHECK (
-    source_kind IN ('website_form', 'inbound_message')
+    source_kind = 'inbound_message'
     AND touch_number = 1
     AND campaign_ref IS NULL
     AND recorded_by IS NULL
     AND EXISTS (
       SELECT 1 FROM awcms_crm_lead_intake_rules r
       WHERE r.tenant_id = awcms_crm_lead_source_touches.tenant_id
-        AND r.source_kind = awcms_crm_lead_source_touches.source_kind
+        AND r.source_kind = 'inbound_message'
         AND r.source_ref = awcms_crm_lead_source_touches.channel_account_id
         AND r.enabled
         AND r.legal_basis = awcms_crm_lead_source_touches.legal_basis
         AND r.legal_basis <> 'not_stated'
     )
+  );
+
+DROP POLICY IF EXISTS awcms_crm_lead_transitions_inbound_intaker_floor_select
+  ON awcms_crm_lead_transitions;
+CREATE POLICY awcms_crm_lead_transitions_inbound_intaker_floor_select
+  ON awcms_crm_lead_transitions AS RESTRICTIVE FOR SELECT
+  TO awcms_crm_lead_inbound_intaker
+  USING (false);
+
+DROP POLICY IF EXISTS awcms_crm_lead_transitions_inbound_intaker_floor_insert
+  ON awcms_crm_lead_transitions;
+CREATE POLICY awcms_crm_lead_transitions_inbound_intaker_floor_insert
+  ON awcms_crm_lead_transitions AS RESTRICTIVE FOR INSERT
+  TO awcms_crm_lead_inbound_intaker
+  WITH CHECK (
+    kind = 'created'
+    AND sequence = 1
+    AND from_stage_key IS NULL
+    AND from_category IS NULL
+    AND reason IS NULL
+    AND actor_tenant_user_id IS NULL
+    AND idempotency_key IS NULL
+    AND corrects_transition_id IS NULL
   );
 
 -- 4. The function.
@@ -326,8 +412,8 @@ GRANT EXECUTE ON FUNCTION awcms_crm_lead_inbound_intake(
 -- migration time would otherwise own it).
 ALTER FUNCTION awcms_crm_lead_inbound_intake(
   uuid, uuid, uuid, bigint)
-  OWNER TO awcms_crm_lead_intaker;
+  OWNER TO awcms_crm_lead_inbound_intaker;
 
 COMMENT ON FUNCTION awcms_crm_lead_inbound_intake(
   uuid, uuid, uuid, bigint) IS
-  'Issue #1674 / ADR-0153 section 4. The ONLY way the event dispatcher creates a lead from an inbound message: for the transaction tenant, from a published message receipt of a STARTED contact of that Telegram channel account, under an ENABLED rule that names message and states a legal basis; pipeline and legal basis come from the rule. One lead per contact: idempotent on (inbound_message, account, contact). SECURITY DEFINER owned by awcms_crm_lead_intaker; EXECUTE for awcms_worker only.';
+  'Issue #1674 / ADR-0153 section 4. The ONLY way the event dispatcher creates a lead from an inbound message: for the transaction tenant, from a published message receipt of a STARTED contact of that Telegram channel account, under an ENABLED rule that names message and states a legal basis; pipeline and legal basis come from the rule. One lead per contact: idempotent on (inbound_message, account, contact). SECURITY DEFINER owned by awcms_crm_lead_inbound_intaker (its own NOLOGIN role); EXECUTE for awcms_worker only.';

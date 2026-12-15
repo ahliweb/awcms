@@ -935,7 +935,7 @@ suite("crm_leads website-form intake (Issue #1674, sql/720)", () => {
                 SELECT 1 FROM awcms_crm_lead_intake_rules r
                 WHERE r.tenant_id = awcms_crm_leads.tenant_id
                   AND r.pipeline_id = awcms_crm_leads.pipeline_id
-                  AND r.source_kind IN ('website_form', 'inbound_message') AND r.enabled
+                  AND r.source_kind = 'website_form' AND r.enabled
                   AND r.legal_basis <> 'not_stated'))`.simple()
       );
     });

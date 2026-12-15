@@ -1549,6 +1549,7 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     CRM_LEAD_RETAINER_COLUMN_GRANTS,
     WORKFLOW_PURGE_OWNER_COLUMN_GRANTS,
     CRM_LEAD_INTAKER_COLUMN_GRANTS,
+    CRM_LEAD_INBOUND_INTAKER_COLUMN_GRANTS,
     CRM_LEAD_CONSISTENCY_COLUMN_GRANTS,
     CHANNEL_SUBJECT_BINDER_COLUMN_GRANTS
   ];
@@ -2590,6 +2591,9 @@ import {
   CRM_LEAD_CONSISTENCY_FUNCTION,
   CRM_LEAD_INTAKE_RULES_ENABLED_AT_TRIGGER,
   CRM_LEAD_INBOUND_INTAKE_FUNCTION,
+  CRM_LEAD_INBOUND_INTAKER_COLUMN_GRANTS,
+  CRM_LEAD_INBOUND_INTAKER_FLOOR_POLICIES,
+  CRM_LEAD_INBOUND_INTAKER_ROLE,
   CRM_LEAD_INTAKER_COLUMN_GRANTS,
   CRM_LEAD_INTAKER_FLOOR_POLICIES,
   CRM_LEAD_INTAKER_ROLE,
@@ -16097,7 +16101,10 @@ export async function checkCrmLeadWebsiteIntake(
 
     findings.push(...(await checkCrmLeadConsistencyRole(sql)));
 
-    for (const pin of CRM_LEAD_INTAKER_FLOOR_POLICIES) {
+    for (const pin of [
+      ...CRM_LEAD_INTAKER_FLOOR_POLICIES,
+      ...CRM_LEAD_INBOUND_INTAKER_FLOOR_POLICIES
+    ]) {
       const policy = await pinPolicyExpression(sql, pin);
 
       if (policy) findings.push(policy);
@@ -16120,7 +16127,7 @@ export async function checkCrmLeadWebsiteIntake(
           name,
           severity,
           status: "pass",
-          evidence: `awcms_crm_lead_website_intake, awcms_crm_lead_inbound_intake and ${CRM_LEAD_INTAKER_FLOOR_POLICIES.length} floors match their pins, ${CRM_LEAD_INTAKER_ROLE} holds exactly its reviewed privileges, ${WORKER_ROLE} holds EXECUTE only${probe.ran && inboundProbe.ran ? ", and the behaviour probes passed (function outcomes, worker and owner-role denials, positive controls)" : "; the behaviour probes were skipped (the connection is not a superuser)"}.`
+          evidence: `awcms_crm_lead_website_intake, awcms_crm_lead_inbound_intake and ${CRM_LEAD_INTAKER_FLOOR_POLICIES.length + CRM_LEAD_INBOUND_INTAKER_FLOOR_POLICIES.length} floors match their pins, ${CRM_LEAD_INTAKER_ROLE} and ${CRM_LEAD_INBOUND_INTAKER_ROLE} hold exactly their reviewed privileges, ${WORKER_ROLE} holds EXECUTE only${probe.ran && inboundProbe.ran ? ", and the behaviour probes passed (function outcomes, worker and owner-role denials, positive controls)" : "; the behaviour probes were skipped (the connection is not a superuser)"}.`
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {
