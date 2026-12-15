@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "7b128ee8346960489f0ca9b5d2cc57c5fb737fe9915fad1079c4a431e025f316",
-  "contentSha256": "0ce5449ac73b4ab1abc2bed7f4c7a2b6ec2235829efc86f4f1d4f0896d23d60a",
+  "contractSha256": "2b393aa0e85ebb709ec6ce4de688f83ee3b76cb7c0ba36623c66065e10b74a8e",
+  "contentSha256": "74c8c6ba7015503ea61cae3fe25795b029bce577431faa6eba30d74db70853f0",
   "summary": {
     "operations": 783,
-    "fixtures": 1930,
+    "fixtures": 1936,
     "declared": 63,
-    "generated": 1867,
+    "generated": 1873,
     "skipped": 7
   },
   "sharedResponses": {
@@ -1825,6 +1825,21 @@
               "requestId": "example"
             }
           }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "postAuthInvitationAccept",
@@ -2295,6 +2310,21 @@
               "requestId": "example"
             }
           }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "postAuthMfaEnrollStart",
@@ -2500,6 +2530,21 @@
           }
         },
         "429": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
           "contentType": "application/json",
           "source": "generated",
           "value": {
@@ -3233,6 +3278,21 @@
           }
         },
         "429": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
           "contentType": "application/json",
           "source": "generated",
           "value": {
@@ -37270,6 +37330,21 @@
         },
         "429": {
           "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "postSetupInitialize",
@@ -42767,6 +42842,21 @@
           "$ref": "#/sharedResponses/Forbidden"
         },
         "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
           "contentType": "application/json",
           "source": "generated",
           "value": {

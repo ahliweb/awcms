@@ -261,6 +261,29 @@ suite(
       expect(await reauthFailures(caller)).toBe(1);
     });
 
+    test("a flood of wrong guesses spends the session's budget exactly once and ends the session", async () => {
+      if (!ready) return;
+
+      const { caller, other } = await bootstrapSessions();
+
+      // Five in parallel (the route's per-source limit): each verifies outside a
+      // transaction, then charges the budget under the principal lock, so the
+      // charges are serialized and the third one ends the session.
+      const responses = await Promise.all(
+        Array.from({ length: 5 }, () => endAll(caller, WRONG_PASSWORD))
+      );
+
+      for (const response of responses) {
+        expect([400, 401]).toContain(response.status);
+      }
+
+      // The budget is 3 (`AUTH_REAUTH_MAX_FAILURES_PER_SESSION` default): it is
+      // spent, the caller's session is ended, and no guess revoked anything else.
+      expect(await reauthFailures(caller)).toBe(3);
+      expect(await revokedSessionCount(caller)).toBe(1);
+      expect(await revokedSessionCount(other)).toBe(0);
+    });
+
     test("a credential replaced between the passes refuses the stale proof and revokes nothing", async () => {
       if (!ready) return;
 
