@@ -8,7 +8,7 @@
  *
  * ## It runs as `awcms_app`, on purpose
  *
- * It opens the APP client (`getDatabaseClient()`, `DATABASE_URL`), NOT the
+ * It opens the APP client (`getJobAppDatabaseClient()`: `DATABASE_URL`, or `APP_DIRECT_DATABASE_URL` behind PgBouncer), NOT the
  * worker client, like `hr-commission:intents:post`: deciding whether an assignee
  * is still eligible reads role grants and business-scope assignments, and the
  * breach notice is an e-mail enqueue, and only the runtime role may do those.
@@ -21,7 +21,7 @@
  * Inert (exit 0, nothing touched) while `OMNICHANNEL_INBOX_ENABLED` is not
  * "true". `--dry-run` counts the breaches due now and changes nothing.
  */
-import { getDatabaseClient } from "../src/lib/database/client";
+import { getJobAppDatabaseClient } from "../src/lib/database/client";
 import {
   applyJobExitCode,
   formatJobOutcomeLine,
@@ -57,7 +57,7 @@ async function main() {
     return;
   }
 
-  const sql = getDatabaseClient();
+  const sql = getJobAppDatabaseClient(process.env.APP_DIRECT_DATABASE_URL);
   const cliOptions = parseJobCliArgs(process.argv.slice(2));
 
   try {
