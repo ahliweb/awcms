@@ -341,5 +341,44 @@
     "worker-poll.response.schema.json": "4f503b940df9aeb55a36cfa6c6a68a670477edcf676580527a9f66e343fa1a0c",
     "worker-result.request.schema.json": "33800648fd8b277db30818058ae491c24c69d427b7dfa55a07c7d236e6ad93b6",
     "worker-result.response.schema.json": "0789b71152acffa8a49fb8d4289d92b8240a1e7a4728dd5214c0b25e02c7943a"
+  },
+  "heldBack": {
+    "sourceCommit": "a4026e6338ce917dbd6771c7e1bf02c14e31c38f",
+    "reason": "Held back at the previous snapshot pending the ADR-0177 worker enrollment work (re-vendoring worker-enrollment.request needs the matching DECLARED_CONTRACT and consumer-scenario re-pin). The vendored bytes of these files are NOT the producer's bytes at sourceCommit.",
+    "files": [
+      "worker-enrollment.request.schema.json",
+      "fixtures/worker-enrollment.request/valid-01.json",
+      "fixtures/worker-enrollment.request/invalid-token-too-short.json",
+      "fixtures/architecture-capabilities-view/valid-01-generated.json"
+    ]
+  },
+  "notVendored": {
+    "reason": "Producer files at sourceCommit that are intentionally not vendored: the worker-request-signature.headers contract and the new worker-enrollment.request fixtures belong to the ADR-0177 enrollment work, which is still pending.",
+    "files": [
+      "fixtures/worker-enrollment.request/invalid-missing-challenge-signature.json",
+      "fixtures/worker-enrollment.request/invalid-missing-challenge-signature.reason.txt",
+      "fixtures/worker-enrollment.request/invalid-missing-public-key-algorithm.json",
+      "fixtures/worker-enrollment.request/invalid-missing-public-key-algorithm.reason.txt",
+      "fixtures/worker-enrollment.request/invalid-short-challenge-signature.json",
+      "fixtures/worker-enrollment.request/invalid-short-challenge-signature.reason.txt",
+      "fixtures/worker-enrollment.request/invalid-ssh-formatted-public-key.json",
+      "fixtures/worker-enrollment.request/invalid-ssh-formatted-public-key.reason.txt",
+      "fixtures/worker-enrollment.request/invalid-unsupported-algorithm.json",
+      "fixtures/worker-enrollment.request/invalid-unsupported-algorithm.reason.txt",
+      "fixtures/worker-request-signature.headers/invalid-additional-header.json",
+      "fixtures/worker-request-signature.headers/invalid-additional-header.reason.txt",
+      "fixtures/worker-request-signature.headers/invalid-missing-signature.json",
+      "fixtures/worker-request-signature.headers/invalid-missing-signature.reason.txt",
+      "fixtures/worker-request-signature.headers/invalid-short-nonce.json",
+      "fixtures/worker-request-signature.headers/invalid-short-nonce.reason.txt",
+      "fixtures/worker-request-signature.headers/invalid-signature-wrong-length.json",
+      "fixtures/worker-request-signature.headers/invalid-signature-wrong-length.reason.txt",
+      "fixtures/worker-request-signature.headers/invalid-timestamp-offset.json",
+      "fixtures/worker-request-signature.headers/invalid-timestamp-offset.reason.txt",
+      "fixtures/worker-request-signature.headers/invalid-worker-id-with-space.json",
+      "fixtures/worker-request-signature.headers/invalid-worker-id-with-space.reason.txt",
+      "fixtures/worker-request-signature.headers/valid-01.json",
+      "worker-request-signature.headers.schema.json"
+    ]
   }
 }

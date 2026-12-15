@@ -104,6 +104,17 @@ export function omesWorkerContractDigest(
 }
 
 /**
+ * Digest (producer formula, nine worker files) of the producer's OWN bytes at
+ * {@link DECLARED_WORKER_EVIDENCE.sourceCommit}, recomputed from a git checkout
+ * of `ahliweb/omes`. It is NOT equal to the digest of the vendored copy,
+ * because `worker-enrollment.request.schema.json` is held back at an older
+ * producer commit (see `heldBack` in `contracts/v1/PIN.json`). Kept for
+ * reference only; nothing gates on it.
+ */
+export const PRODUCER_WORKER_DIGEST_AT_SOURCE_COMMIT =
+  "sha256:75d428d0c987742a3330f43b2b90af1bbea0dcfb9695e653e53980876cfe0891";
+
+/**
  * What the vendored worker contract was actually compared against, and what it
  * was not. Every field is recomputed from a git checkout of the public
  * `ahliweb/omes` repository, not typed from a claim.
@@ -128,8 +139,13 @@ export function omesWorkerContractDigest(
  * `releaseTag` is `null` and stays `null` until a producer release contains
  * these bytes.
  *
- * What is still true: the vendored wire SCHEMAS equal the producer's schemas at
- * that commit byte for byte (`schema-identical`). What is NOT true, and was
+ * **The vendored worker contract is a hybrid, equal to no producer commit.**
+ * Eight of the nine worker files are the producer's bytes at `sourceCommit`;
+ * `worker-enrollment.request.schema.json` is deliberately held back at the
+ * older producer commit recorded in `heldBack` of `contracts/v1/PIN.json`
+ * (pending the ADR-0177 enrollment work). `workerContractDigest` is therefore
+ * the digest of the VENDORED hybrid, and differs from
+ * {@link PRODUCER_WORKER_DIGEST_AT_SOURCE_COMMIT}. What is NOT true, and was
  * never claimed: anything `runtime-verified`. The worker does not sign its
  * requests with this repository's canonical envelope (see the omes-control
  * README "Open decisions"), no release publishes a compatibility manifest that
@@ -144,11 +160,13 @@ export const DECLARED_WORKER_EVIDENCE = {
    * point — see {@link SUPERSEDED_V060_WORKER_DIGEST} for the last one.
    */
   releaseTag: null,
-  /** Producer `main` commit the contract was vendored from; NOT a release commit. */
+  /** Producer `main` commit most of the contract was vendored from; NOT a release commit, and not the commit of every vendored file. */
   sourceCommit: "89e02e859ebec261e3605af2ba3cd09508fe0691",
+  /** Digest of the VENDORED hybrid (see above), not of any producer commit. */
   workerContractDigest:
     "sha256:4056ca5407b377f7cf6d852496ab06f7de348aa9119d622f2b29929fc1df375a",
-  status: "schema-identical to an untagged producer commit, runtime-unverified",
+  status:
+    "hybrid: eight worker schemas at an untagged producer commit, worker-enrollment.request held back at an older one (equal to no producer commit), runtime-unverified",
   verifiedBuilds: [] as readonly string[],
   /** The worker signs nothing this consumer can verify; do not read the schema match as enrollability. */
   requestSigning: "unsigned-by-worker",
@@ -184,7 +202,7 @@ export const DECLARED_WORKER_RANGE = {
     `${DECLARED_WORKER_EVIDENCE.releaseTag ?? "no release"} ` +
     `(untagged commit ${DECLARED_WORKER_EVIDENCE.sourceCommit.slice(0, 8)}): ` +
     `worker contract digest ${DECLARED_WORKER_EVIDENCE.workerContractDigest} ` +
-    `equals the vendored copy; ${DECLARED_WORKER_EVIDENCE.status}`) as
+    `is the digest of the vendored copy; ${DECLARED_WORKER_EVIDENCE.status}`) as
     string | null
 };
 
