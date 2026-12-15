@@ -22,7 +22,7 @@ name: awcms-pgbouncer
 
 services:
   pgbouncer:
-    image: edoburu/pgbouncer:v1.25.1-p0
+    image: edoburu/pgbouncer:v1.25.1-p0@sha256:4a8371e79d6627e74f553d0aaa8e4c5ace20e30034fb296e569b71c89c99e108
     restart: unless-stopped
     entrypoint: ["/usr/bin/pgbouncer"]
     command: ["/etc/pgbouncer/pgbouncer.ini"]
