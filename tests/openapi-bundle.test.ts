@@ -554,6 +554,17 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
           "#1922 displayName maxLength + shared-rule description (additive)",
         "/api/v1/profiles/{id}":
           "#1922 displayName maxLength + shared-rule description (additive)",
+        // #1820 L6 (ADR-0183 section 5): the outbox read surface answers
+        // 403 SCOPE_CONFINED to a business-scope-confined caller. The 403 response
+        // itself is unchanged; the operations gain a `description` (a new key).
+        // (`/events` and `/deliveries` are listed above already: #1727, and the
+        // same #1820 L6 `description` is an added key on them too.)
+        "/api/v1/domain-events/events/{id}":
+          "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive)",
+        "/api/v1/domain-events/deliveries/{id}":
+          "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive)",
+        "/api/v1/domain-events/deliveries/{id}/replay":
+          "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive)",
         "/api/v1/profiles/{id}/identifiers":
           "#1704 added 503 IDENTIFIER_PROTECTION_UNCONFIGURED + value byte bound description (additive)"
       };

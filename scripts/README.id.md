@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:61631f4c336617053103c1b6f6b12a93f50dab826df6bce20ef3d5ed69647899 -->
+<!-- i18n-source-hash: sha256:9ed8349f315f4ec184cd85c4798df0e1e0c58c42580cc82cde4569d9339c6077 -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-194 target menjalankan berkas di `scripts/`; 78 di antaranya
+195 target menjalankan berkas di `scripts/`; 78 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -89,6 +89,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `contracts:omes:sync:check`                         | `sync-omes-contracts.ts`                            | ✅   |
 | `crm-follow-up:dispatch`                            | `crm-follow-up-dispatch.ts`                         | —    |
 | `crm-follow-up:retention:purge`                     | `crm-follow-up-retention-purge.ts`                  | —    |
+| `crm-follow-up:scope-impact:report`                 | `crm-follow-up-scope-impact-report.ts`              | —    |
 | `crm-follow-up:scope:check`                         | `crm-follow-up-scope-check.ts`                      | ✅   |
 | `crm-leads:retention:sweep`                         | `crm-leads-retention-sweep.ts`                      | —    |
 | `crm-leads:scope-impact:report`                     | `crm-leads-scope-impact-report.ts`                  | —    |

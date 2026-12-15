@@ -102,6 +102,7 @@ import {
   MAX_REASON_LENGTH,
   MIN_REASON_LENGTH
 } from "../../modules/domain-event-runtime/domain/reason-bounds";
+import { isConfinedOutboxReader } from "../../modules/domain-event-runtime/application/confined-caller-guard";
 
 const ssr = Astro.locals.ssrContext!;
 const { t } = getTranslatorFor(Astro.locals.locale);
@@ -181,9 +182,35 @@ const screen = await loadAdminScreen({
       action: "read"
     }
   ],
-  load: async ({ tx, can, entry }) => {
-    const [readEvents = false, readDeliveries = false, readConsumers = false] =
-      entry;
+  load: async ({ tx, can, entry, auth }) => {
+    const [
+      entryEvents = false,
+      entryDeliveries = false,
+      readConsumers = false
+    ] = entry;
+    // ADR-0183 section 5 (Issue #1820 L6): the event and delivery panels are a
+    // tenant-wide operator surface, as the endpoints behind them are. A confined
+    // caller gets the same refusal the routes give (`403 SCOPE_CONFINED`), here
+    // as a panel that is not rendered. The consumers panel carries counts per
+    // consumer, no event, id or payload, and is unchanged.
+    const readEvents =
+      entryEvents &&
+      !(await isConfinedOutboxReader(
+        tx,
+        ssr.tenantId,
+        auth.context.tenantUserId,
+        new Date(),
+        "domain_event_runtime.events.read"
+      ));
+    const readDeliveries =
+      entryDeliveries &&
+      !(await isConfinedOutboxReader(
+        tx,
+        ssr.tenantId,
+        auth.context.tenantUserId,
+        new Date(),
+        "domain_event_runtime.deliveries.read"
+      ));
 
     // One transaction, one awaited query at a time. Concurrent queries on a
     // single transaction connection leak it, so nothing here runs in parallel.

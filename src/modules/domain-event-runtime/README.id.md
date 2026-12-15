@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:a336f5881ec22765540f278771441f6109362c12c09ebd924dfb365af738060b -->
+<!-- i18n-source-hash: sha256:57a94317279b0ecde3cbd2589c426694d35672e700651c1c259b6900582e91e4 -->
 
 # Domain Event Runtime
 
@@ -137,6 +137,27 @@ domainEventConsumers: [
 Seluruh endpoint ber-cakupan tenant, dijaga ABAC default-deny
 (`authorizeInTransaction`), dan berjalan di dalam `withTenant` sehingga RLS
 menegakkan isolasi tenant di lapisan basis data.
+
+### Permukaan baca outbox bersifat tenant-wide (Isu #1820 L6, ADR-0183 bagian 5)
+
+`GET /events`, `GET /events/{id}`, `GET /deliveries`, `GET /deliveries/{id}` dan
+replay menjawab dengan event atau delivery yang membawa id agregat (lead,
+pipeline, stage, pemilik) dari setiap modul dan brand, dan sebagian besar tipe
+event tidak menyebut pipeline, sehingga tidak dapat dikurung baris demi baris.
+Setelah pemeriksaan izin rute itu sendiri, pemanggil yang **terkurung
+business-scope** (assignment non-tenant yang aktif, yang belum dimulai, atau key
+yang dipegang hanya lewat scoped grant) ditolak `403 SCOPE_CONFINED` dan satu
+baris decision-log ditulis (`application/confined-caller-guard.ts`); pemegang
+tenant-wide tidak berubah, dan redaksi serta proyeksi payload tidak disentuh.
+Jawabannya diputuskan sebelum apa pun yang disebut pemanggil dibaca, sehingga id
+yang tak ada, id yang ada, filter, cursor rusak dan limit salah menjawab status,
+isi, dan header yang sama. Pemanggil tanpa key tetap mendengar `ACCESS_DENIED`.
+Orang terkurung yang harus memeriksa outbox diberi grant tenant-wide atas key
+itu. Halaman admin menanyakan hal yang sama untuk panel event dan delivery
+(panel consumer hanya memuat hitungan, tanpa event, sehingga tidak berubah).
+`CRM_LEADS_SCOPE_ENFORCED=false` adalah satu-satunya saklar rollback fail-open
+(keputusan pemilik 3 ADR-0183). `pause` dan `resume` tidak mengembalikan event
+atau delivery dan tidak termasuk dalam keputusan ini.
 
 ## Admin UI (`/admin/domain-events`)
 

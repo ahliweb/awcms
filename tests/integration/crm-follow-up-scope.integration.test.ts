@@ -72,6 +72,8 @@ import {
 } from "../../src/modules/crm-follow-up/application/task-engine";
 import { recordContactStop } from "../../src/modules/crm-follow-up/application/contact-stop";
 import type { RuleDefinition } from "../../src/modules/crm-follow-up/domain/rule-definition";
+import { officeScopeHierarchyPortAdapter } from "../../src/modules/tenant-admin/application/office-scope-hierarchy-port-adapter";
+import { buildFollowUpScopeImpactReport } from "../../scripts/lib/crm-follow-up-scope-impact";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
 import { PATCH as patchLeadSettings } from "../../src/pages/api/v1/crm-leads/settings";
@@ -1928,6 +1930,100 @@ suite("crm_follow_up business-scope confinement (#1813, ADR-0183)", () => {
       expect(await stamp(world.tenantId)).toBe(world.pipe.a);
       expect(await stamp(crypto.randomUUID())).toBeNull();
       expect(await stamp(null)).toBeNull();
+    });
+  });
+
+  describe("the impact report (dry run, ADR-0183 section 7)", () => {
+    test("counts what each caller would stop seeing, and says nothing about anyone", async () => {
+      const report = await inTenant(world.tenantId, (tx) =>
+        buildFollowUpScopeImpactReport(
+          tx,
+          world.tenantId,
+          new Date(),
+          officeScopeHierarchyPortAdapter
+        )
+      );
+
+      // Earlier tests close some tasks, so the expectations are read from the
+      // database, not hard-coded: the report must agree with a direct count.
+      const direct = (await admin()`
+        SELECT
+          count(*) FILTER (WHERE t.status IN ('open', 'escalated'))::int AS open_total,
+          count(*) FILTER (
+            WHERE t.status IN ('open', 'escalated')
+              AND (t.pipeline_id IS NULL OR p.id IS NULL))::int AS open_unresolved,
+          count(*) FILTER (
+            WHERE t.status IN ('open', 'escalated') AND p.id IS NOT NULL
+              AND p.scope_type IS NULL)::int AS open_wide
+        FROM awcms_crm_follow_up_tasks t
+        LEFT JOIN awcms_crm_pipelines p
+          ON p.tenant_id = t.tenant_id AND p.id = t.pipeline_id
+        WHERE t.tenant_id = ${world.tenantId}
+      `) as {
+        open_total: number;
+        open_unresolved: number;
+        open_wide: number;
+      }[];
+
+      expect(report.openTasks.total).toBe(direct[0]!.open_total);
+      expect(report.openTasks.unresolvedRows).toBe(direct[0]!.open_unresolved);
+      expect(report.openTasks.tenantWidePipelines).toBe(direct[0]!.open_wide);
+      expect(report.openTasks.total).toBe(
+        report.openTasks.tenantWidePipelines +
+          report.openTasks.scopedPipelines +
+          report.openTasks.unresolvedRows
+      );
+      expect(report.openTasks.scopedPipelines).toBeGreaterThanOrEqual(1);
+      // The rule with no pipeline filter acts on every brand: tenant-wide staff only.
+      expect(report.activeRules.unresolvedRows).toBeGreaterThanOrEqual(1);
+      expect(report.activeRules.scopedPipelines).toBeGreaterThanOrEqual(3);
+      // confA, confB, confC, confRegion, confFuture and grantOnlyA are not
+      // tenant-wide; `wide` and the owner are.
+      expect(report.affectedCallers).toBeGreaterThanOrEqual(5);
+      // Every one loses at least what no confined caller can see.
+      expect(report.callersLosingSight).toBe(report.affectedCallers);
+      expect(report.maxTasksLostByOneCaller).toBeGreaterThanOrEqual(
+        direct[0]!.open_unresolved + direct[0]!.open_wide
+      );
+      expect(report.maxRulesLostByOneCaller).toBeGreaterThanOrEqual(1);
+      expect(report.callersNotExamined).toBe(0);
+
+      // Counts only: no person, no task, rule or lead.
+      const text = JSON.stringify(report);
+
+      for (const id of [
+        world.confA.tenantUserId,
+        world.wide.tenantUserId,
+        world.owner.tenantUserId,
+        world.task.a,
+        world.rule.a,
+        world.lead.a
+      ]) {
+        expect(text).not.toContain(id);
+      }
+    });
+
+    test("it is read-only: no row of the follow-up tables changes while it runs", async () => {
+      const count = async () =>
+        (
+          (await admin()`
+            SELECT (SELECT count(*) FROM awcms_crm_follow_up_tasks)
+                 + (SELECT count(*) FROM awcms_crm_follow_up_rules)
+                 + (SELECT count(*) FROM awcms_crm_follow_up_stop_signals) AS n
+          `) as { n: string }[]
+        )[0]!.n;
+      const before = await count();
+
+      await inTenant(world.tenantId, (tx) =>
+        buildFollowUpScopeImpactReport(
+          tx,
+          world.tenantId,
+          new Date(),
+          officeScopeHierarchyPortAdapter
+        )
+      );
+
+      expect(await count()).toBe(before);
     });
   });
 

@@ -11,6 +11,7 @@ import {
   authorizeInTransaction,
   resolveAuthInputs
 } from "../../../../../../modules/identity-access/application/access-guard";
+import { refuseConfinedCaller } from "../../../../../../modules/domain-event-runtime/application/confined-caller-guard";
 import { hashSessionToken } from "../../../../../../lib/auth/session-token";
 import {
   computeRequestHash,
@@ -94,6 +95,21 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
 
     if (!auth.allowed) {
       return auth.denied;
+    }
+
+    // ADR-0183 section 5 (Issue #1820 L6): the outbox is a tenant-wide operator
+    // surface. Decided before anything the caller named is looked at.
+    const confined = await refuseConfinedCaller(
+      tx,
+      tenantId,
+      tokenHash,
+      now,
+      auth,
+      REPLAY_GUARD
+    );
+
+    if (confined) {
+      return confined;
     }
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
