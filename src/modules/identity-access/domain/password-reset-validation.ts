@@ -16,18 +16,10 @@
  * `lib/auth/reset-token.ts`'s naming.
  */
 
-/**
- * Minimum length for a user-chosen password on the reset path.
- *
- * `tenant_admin`'s `domain/setup-validation.ts` declares its own private
- * constant of the same value for the one-time owner bootstrap, and that
- * duplication is deliberate rather than sloppy: `identity_access` DEPENDS ON
- * `tenant_admin` (see `module.ts`), so a shared constant exported from here
- * would invert the module DAG and fail `bun run modules:dag:check`. The two are
- * pinned to each other by a contract test instead, so a change to one that
- * forgets the other turns the suite red.
- */
-export const MIN_PASSWORD_LENGTH = 8;
+import {
+  checkPasswordBounds,
+  passwordFieldError
+} from "../../../lib/auth/password-policy";
 
 export type ValidationError = {
   field: string;
@@ -76,14 +68,14 @@ export function validateCompleteResetInput(
     errors.push({ field: "token", message: "token is required." });
   }
 
-  if (
-    typeof record.newPassword !== "string" ||
-    record.newPassword.length < MIN_PASSWORD_LENGTH
-  ) {
-    errors.push({
-      field: "newPassword",
-      message: `newPassword must be at least ${MIN_PASSWORD_LENGTH} characters.`
-    });
+  // Issue #1961: only the context-free part of the password policy runs here
+  // (present, and not too long to hash). The minimum length depends on whether
+  // the account has MFA, and the account is not known until the token is
+  // redeemed, so `completePasswordReset` applies the rest through
+  // `validateNewPassword` before anything is hashed.
+  const violation = checkPasswordBounds(record.newPassword);
+  if (violation !== null) {
+    errors.push(passwordFieldError("newPassword", violation));
   }
 
   if (errors.length > 0) {

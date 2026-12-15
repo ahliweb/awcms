@@ -134,13 +134,26 @@ exists somewhere.
 > the offline/LAN profile still uses, having no secret-management story) is
 > unchanged and still works exactly as before.
 
-To back up **without** encryption (unchanged — offline/LAN profile default):
+To back up **without** encryption (the offline/LAN profile default) — note
+that this is **refused on a production host** (Issue #1999), which is what the
+`BACKUP_ALLOW_PLAINTEXT=1` line below acknowledges:
 
 ```bash
+APP_ENV=production \
+BACKUP_ALLOW_PLAINTEXT=1 \
 DATABASE_URL=<production-url> \
 BACKUP_DIR=/var/backups/awcms \
 ./deploy/backup/backup-postgres.sh
 ```
+
+Without that variable the script exits non-zero and writes nothing: a
+production dump is every S2/S3 row of the database in one readable file, and
+`offsite-copy.sh` refuses to carry a `*.dump` off the host for the same
+reason. `APP_ENV=production` is one trigger; the other is `OFFSITE_SSH_TARGET`
+being set, which is how a host declares it ships the artifact elsewhere. Only
+the exact value `1` is accepted — `true` and `yes` still refuse — so the
+decision has to be written deliberately, in the unit file or cron line where a
+reviewer sees it.
 
 To back up **with** encryption-at-rest and an authenticated manifest
 (recommended for any host with a secret-management story):
@@ -155,7 +168,7 @@ BACKUP_HMAC_KEY_FILE=/etc/awcms-backup/hmac.key \
 
 Both `BACKUP_AGE_RECIPIENTS_FILE` and `BACKUP_HMAC_KEY_FILE` are required
 together — setting only one fails closed rather than silently falling back
-to plaintext. The result is `<name>.dump.age` plus a
+to plaintext, and on a production host setting neither is refused as well. The result is `<name>.dump.age` plus a
 `<name>.dump.age.manifest.json`/`.manifest.json.hmac` pair; the plaintext
 dump is deleted once the encrypted artifact is verified on disk.
 
@@ -191,7 +204,10 @@ OFFSITE_SSH_KEY_FILE=/etc/awcms-backup/offsite-ssh-key \
 
 It retries with backoff, times out per attempt, and never deletes the local
 copy regardless of transfer outcome — that stays a separate, explicit,
-human decision.
+human decision. It also refuses, before the first transfer, any argument
+ending in `.dump`: that is an unencrypted copy of the whole database, and in
+encrypted mode `backup-postgres.sh` has already deleted it, so a `.dump`
+reaching this script means the plaintext profile is in use.
 
 ## Stage 3 — Production preflight (read-only)
 
