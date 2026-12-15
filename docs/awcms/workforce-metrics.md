@@ -295,7 +295,9 @@ the employer's decision (ADR-0132 section 13.2).
 - Windows for the per-employee list are free UTC instants (31 days at most); the
   aggregate takes only one whole closed ISO week (section 6).
 - A tenant above 10,000 employments gets `422 WORKFORCE_METRICS_SCOPE_TOO_LARGE`
-  on the aggregate endpoint (decided from a COUNT before any page is read); chunked or precomputed aggregates are a follow-up.
+  on the aggregate endpoint (decided from a COUNT before any page is read; the
+  refusal is evaluated on every request, before the aggregate cache of section 10).
+  Chunked or job-computed aggregates remain a follow-up.
 - **Read audit (Issue #1083, M3, M-2).** An ALL-employee read of person-level
   facts (`employees` with neither `mine` nor `reports`) AND a manager-chain
   `reports` read (up to ten levels on the attendance list, so a director with no
@@ -326,3 +328,68 @@ the employer's decision (ADR-0132 section 13.2).
 - Existing tenants must be granted the two new permissions
   (`bun run identity-access:permissions:backfill`), as for every permission-seed
   migration.
+
+## 10. The closed-week aggregate cache (Issue #1990)
+
+The per-office aggregate (section 6) used to be recomputed on every request: at
+the 10,000-employment ceiling that is 152 statements and every event and shift of
+the week moved into the application to be folded. The figures of a **closed**
+week only change when the data under them does, so they are stored and served
+again, **validated on every read**.
+
+**What is stored.** One row per (tenant, UTC ISO week) in
+`awcms_hr_workforce_group_aggregates` (`sql/946`; RLS ENABLE and FORCE, tenant
+policy): the groups **after** small-group suppression (a suppressed group holds
+no number and the route still strips its `officeId`), the Monday of the week, the
+database-clock `computed_at`, and `source_fingerprint`. It holds aggregate
+figures only: no person, no employment id, no event.
+
+**When a week is eligible.** Only when it has ended **and settled**:
+`now >= to + 25 hours` (`AGGREGATE_CACHE_SETTLE_MINUTES`: the longest session,
+24 hours, plus one). Until then the figures still depend on the clock (a shift
+that has not ended is not yet scheduled time; a clock-in with no clock-out is not
+yet an incomplete session), so an open or just-closed week is computed live and
+**nothing is stored**. A window that is not one whole UTC ISO week is never
+stored either. The week boundary is UTC, exactly as the route already requires
+(`from` is a Monday 00:00Z); there is no local-time boundary to get wrong.
+
+**Correction and late records: validation, not invalidation hooks.** A hook that
+must be called by every writer can be forgotten, and a stale aggregate that hides
+a correction is a bug. Instead, every read recomputes `source_fingerprint` (three
+aggregate expressions in one statement; no row leaves the database) and serves
+the stored figures only when it is equal:
+
+| Input                                                                                                 | What the fingerprint holds                                                   |
+| ----------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------- |
+| Attendance events reaching the week (`[from - 2 h, to + 24 h)`)                                       | count and sum of the database-clock `recorded_at` (the table is append-only) |
+| Published work shifts starting in the week                                                            | count and sum of `updated_at`                                                |
+| Employments employed in the week, with their **current** office, hire date and termination date       | an exact digest, in id order                                                 |
+| The definition: contract version, suppression threshold, contributor floor, grace and match constants | a tag, so changing any of them invalidates every stored row at once          |
+
+An approved correction appends a superseding event, a late offline replay appends
+an event, a cancelled shift leaves the published set, a reassignment closes a term
+and opens another, a termination or soft delete changes the employment set: each
+changes the fingerprint, so the next read is a **miss** that equals a live
+computation and replaces the row. The fingerprint is taken **before** the figures
+are computed, so a write that lands in between can only make the stored row look
+stale (recomputed on the next read), never fresh.
+
+**Scope and access.** The aggregate path has no per-caller scope (`.analyze` and
+`.read` see every office), so the cache is per (tenant, week) and carries no
+principal. The route authorises each request, and records the sensitive read,
+before it touches the cache; a hit therefore discloses exactly what a live
+computation would, and a caller without the permission never reaches it. The
+`tooLarge` refusal is evaluated on every call. Rows are tenant-isolated by RLS
+FORCE.
+
+**Retention.** The row is a cache: the generic retention engine purges it
+(30 to 365 days, default 90, hard delete; `awcms_worker` holds `DELETE` and
+column-scoped `SELECT (id, tenant_id, computed_at)` only), and the request role
+holds no `DELETE`. A purged or restored-from-backup row is simply recomputed or
+re-validated.
+
+**Measured (Issue #1990, integration fixture, PostgreSQL 18.7).** Live
+computation at 10,000 employments: 152 statements, about 1.5 to 1.8 seconds of
+which most is moving 20,000 events and 10,000 shifts to the application. Through
+the cache a hit is exactly three statements (count, fingerprint, lookup) whatever
+the size of the tenant; the test asserts it at 200 and at 2,000 employments.

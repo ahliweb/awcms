@@ -84,6 +84,16 @@ export const METRICS_PAGE_SIZE = 50;
  */
 export const MAX_AGGREGATED_EMPLOYMENTS = 10_000;
 
+/**
+ * How long after a week ends before its aggregate may be STORED (Issue #1990):
+ * the longest session ({@link MAX_SESSION_MINUTES}, which also bounds how late a
+ * shift that started inside the week can end: a work shift is at most 24 hours)
+ * plus a one-hour margin. Until then the figures still depend on `now` (a shift
+ * that has not ended is not yet scheduled time, a clock-in without a clock-out is
+ * not yet an incomplete session), so a week is computed live, never stored.
+ */
+export const AGGREGATE_CACHE_SETTLE_MINUTES = MAX_SESSION_MINUTES + 60;
+
 export const WORKFORCE_GOVERNANCE_NOTICE =
   "These are business facts about recorded attendance and published shifts, not an assessment of a person. Do not use them for a consequential decision (discipline, pay, promotion, termination) without the governance review described in docs/awcms/workforce-metrics.md.";
 
@@ -573,4 +583,34 @@ export function parseAggregateWindow(
     valid: true,
     value: { from, to, bucket: "iso_week" }
   };
+}
+
+/**
+ * Whether the aggregate of `window` (one closed ISO week) may be served from or
+ * written to the cache at `now`: the week has ended and its time-dependent
+ * inputs have settled ({@link AGGREGATE_CACHE_SETTLE_MINUTES}). An open week, or
+ * one that ended less than that ago, is always computed live.
+ */
+export function isAggregateSettled(window: MetricWindow, now: Date): boolean {
+  return (
+    now.getTime() >=
+    window.to.getTime() + AGGREGATE_CACHE_SETTLE_MINUTES * MS_PER_MINUTE
+  );
+}
+
+/**
+ * The part of a cache fingerprint that comes from the CODE, not the data: the
+ * contract version and every constant a figure or its suppression depends on.
+ * Changing any of them invalidates every stored aggregate at once, so a new
+ * definition is never served from an old computation.
+ */
+export function aggregateDefinitionTag(): string {
+  return [
+    `v${WORKFORCE_METRICS_CONTRACT_VERSION}`,
+    `s${SMALL_GROUP_MIN_CONTRIBUTORS}`,
+    `c${MIN_CONTRIBUTION_MINUTES}`,
+    `l${LATE_GRACE_MINUTES}`,
+    `e${SHIFT_MATCH_EARLY_MINUTES}`,
+    `m${MAX_SESSION_MINUTES}`
+  ].join("");
 }

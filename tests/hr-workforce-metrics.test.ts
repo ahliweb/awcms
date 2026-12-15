@@ -10,10 +10,13 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  aggregateDefinitionTag,
+  AGGREGATE_CACHE_SETTLE_MINUTES,
   buildSessions,
   computeFacts,
   contributorBand,
   hasContribution,
+  isAggregateSettled,
   MIN_CONTRIBUTION_MINUTES,
   parseAggregateWindow,
   EMPTY_FACTS,
@@ -483,5 +486,44 @@ describe("window parsing", () => {
     expect(
       parse("from=2026-09-01T00:00:00Z&to=2026-10-02T00:00:00Z").valid
     ).toBe(true);
+  });
+});
+
+describe("closed-week aggregate cache eligibility (Issue #1990)", () => {
+  const week = {
+    from: new Date("2026-11-02T00:00:00Z"),
+    to: new Date("2026-11-09T00:00:00Z")
+  };
+  const settleMs = AGGREGATE_CACHE_SETTLE_MINUTES * 60_000;
+
+  test("the settle window covers the longest session plus a margin", () => {
+    expect(AGGREGATE_CACHE_SETTLE_MINUTES).toBeGreaterThan(24 * 60);
+  });
+
+  test("a week is eligible only once it has ended AND settled", () => {
+    // Still open, just ended, and one millisecond short of settled: live.
+    expect(isAggregateSettled(week, new Date("2026-11-05T00:00:00Z"))).toBe(
+      false
+    );
+    expect(isAggregateSettled(week, week.to)).toBe(false);
+    expect(
+      isAggregateSettled(week, new Date(week.to.getTime() + settleMs - 1))
+    ).toBe(false);
+    // Exactly settled, and long after: eligible.
+    expect(
+      isAggregateSettled(week, new Date(week.to.getTime() + settleMs))
+    ).toBe(true);
+    expect(isAggregateSettled(week, new Date("2027-03-01T00:00:00Z"))).toBe(
+      true
+    );
+  });
+
+  test("the definition tag changes with the contract and thresholds it names", () => {
+    const tag = aggregateDefinitionTag();
+
+    expect(tag).toContain(`s${SMALL_GROUP_MIN_CONTRIBUTORS}`);
+    expect(tag).toContain(`c${MIN_CONTRIBUTION_MINUTES}`);
+    expect(tag).toContain(`l${LATE_GRACE_MINUTES}`);
+    expect(tag).toMatch(/^v\d+s\d+c\d+l\d+e\d+m\d+$/);
   });
 });

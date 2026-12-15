@@ -1070,6 +1070,9 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // Geofences are edited and soft-deleted, never DELETEd; the settings row is
   // upserted, never deleted.
   awcms_hr_attendance_location_evidence: ["SELECT", "INSERT"],
+  // Issue #1990 / `sql/946`: the closed-week aggregate cache. Read, inserted and
+  // replaced in place by the request role; deleted only by the retention engine.
+  awcms_hr_workforce_group_aggregates: ["SELECT", "INSERT", "UPDATE"],
   awcms_hr_geolocation_notices: ["SELECT", "INSERT"],
   awcms_hr_geolocation_notice_acknowledgements: ["SELECT", "INSERT"],
   awcms_hr_geofences: ["SELECT", "INSERT", "UPDATE"],
@@ -2369,6 +2372,9 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // COLUMN-scoped (id, tenant_id, evaluated_at: see WORKER_COLUMN_GRANTS), so a
   // compromised worker cannot read a verdict, a band or an employment.
   awcms_hr_attendance_location_evidence: ["DELETE"],
+  // Issue #1990 / `sql/946`: the same engine over the aggregate cache; SELECT is
+  // COLUMN-scoped (see WORKER_COLUMN_GRANTS), so no figure is readable.
+  awcms_hr_workforce_group_aggregates: ["DELETE"],
   awcms_hr_workforce_settings: ["SELECT"],
   awcms_hr_employments: ["SELECT"],
   // Issue #1189 / ADR-0147 (sql/316). The event consumer of a derived
@@ -2689,6 +2695,11 @@ export const WORKER_COLUMN_GRANTS: Record<
   // subquery need the key, the tenant and the cursor, nothing about the verdict.
   awcms_hr_attendance_location_evidence: {
     SELECT: ["id", "tenant_id", "evaluated_at"]
+  },
+  // sql/946 (Issue #1990): the same, over the aggregate cache (cursor
+  // `computed_at`); the stored figures are not readable by the worker.
+  awcms_hr_workforce_group_aggregates: {
+    SELECT: ["id", "tenant_id", "computed_at"]
   },
   awcms_tenant_users: { SELECT: ["id", "tenant_id", "identity_id", "status"] },
   awcms_profiles: { SELECT: ["id", "tenant_id", "display_name"] },
