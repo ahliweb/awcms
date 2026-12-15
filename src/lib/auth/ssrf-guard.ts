@@ -501,8 +501,13 @@ export async function validateOutboundUrl(
  * The request target for one hop when the connection is pinned to a validated
  * address: the URL with the address as host, the `Host` header naming the
  * original authority, and the TLS server name of the original host.
+ *
+ * Exported for `tests/ssrf-pin-tls.test.ts`, which sends exactly this target to
+ * a real TLS server. It depends on `fetch` verifying the certificate against
+ * `tls.serverName` rather than the dialled IP: Bun 1.3.0 ignores the option,
+ * 1.4.0 honors it, hence the `engines.bun` floor (ADR-0192).
  */
-function pinnedTarget(
+export function pinnedTarget(
   rawUrl: string,
   address: string,
   headers: Record<string, string> | undefined

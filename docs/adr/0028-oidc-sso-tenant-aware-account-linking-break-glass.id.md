@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0028-oidc-sso-tenant-aware-account-linking-break-glass.md)
 
-<!-- i18n-source-hash: sha256:7e42d2ebc6c1e632f0ea04f7c5a6cc2ea2d8b198bbb3a66475ff0c900298b2f3 -->
+<!-- i18n-source-hash: sha256:ac40a44edea4b4040498041d83e50d1daf4bf6fae3e84e861028df1a093ed908 -->
 
 # ADR-0028 — OIDC/SSO tenant-aware, account linking fail-closed, dan break-glass
 
@@ -51,7 +51,7 @@ Kami memutuskan **mem-port framework OIDC generik dari mini dan mengeraskannya**
 
 Bagian Konsekuensi di atas menyatakan jendela DNS-rebinding antara validasi dan connect "tak bisa ditutup tanpa pin socket connect-time, yang tidak diekspos `fetch` Bun". Itu keadaan saat ADR ini diterima; teks keputusannya dibiarkan apa adanya. Dua perubahan kemudian menggugurkan premisnya, bukan keputusannya:
 
-- PR #2029 menambah `pinResolvedAddress` pada `ssrfSafeFetch`: permintaan dikirim ke IP yang sudah divalidasi, `Host` membawa authority asli, dan `tls.serverName` menjaga SNI serta verifikasi sertifikat tetap pada nama asli (Bun memverifikasi sertifikat terhadap `serverName` walau host URL berupa IP).
+- PR #2029 menambah `pinResolvedAddress` pada `ssrfSafeFetch`: permintaan dikirim ke IP yang sudah divalidasi, `Host` membawa authority asli, dan `tls.serverName` menjaga SNI serta verifikasi sertifikat tetap pada nama asli. **Ini berlaku mulai Bun 1.4.0:** Bun 1.4.0 dan 1.4.5 memverifikasi sertifikat terhadap `serverName` walau host URL berupa IP, tetapi Bun 1.3.0 mengabaikan opsi itu dan memeriksa sertifikat terhadap IP yang dihubungi, sehingga panggilan HTTPS terpatok gagal di sana. Lantai yang didukung karena itu dinaikkan ke Bun 1.4.0 ([ADR-0192](0192-the-minimum-supported-bun-is-1-4-0-because-the-address-pin-needs-fetch-to-verify-certificates-against-tls-servername.id.md)), dan `tests/ssrf-pin-tls.test.ts` memeriksa kontraknya terhadap server TLS sungguhan di lantai pada CI.
 - Issue #2048 menjadikan pin itu **bawaan** untuk semua pemanggil. `pinResolvedAddress: false` satu-satunya jalan keluar dan wajib disertai komentar `Opt-out reason:` di sampingnya (`tests/ssrf-pin-opt-out-guard.test.ts`). Saat ini tidak ada pemanggil yang memakainya.
 
 Yang tetap berlaku: host IP literal dan host `AUTH_SSO_ALLOW_INSECURE_HOSTS` diambil apa adanya (keduanya sudah menjadi alamat yang dihubungi); satu alamat dihubungi per hop (IPv4 diutamakan, tanpa failover connect-time ke record lain); di belakang proxy HTTP(S) yang dihormati `fetch` dari environment, proxy menerima IP, bukan nama (repo ini tidak mengonfigurasi egress proxy). Negative-cache 30 detik dan circuit breaker per-`${tenant}:${provider}` tetap membatasi probing target yang terus gagal.

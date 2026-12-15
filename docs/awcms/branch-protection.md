@@ -294,7 +294,7 @@ rediscovered later.
 
 `bun run ci:local` ([`ci-local.md`](ci-local.md), Issue #1001) runs, on a
 developer's machine, every job of `ci.yml` and `changesets.yml` — Quality, Repo
-hygiene, the changeset policy, Integration tests, the Bun 1.3.0 minimum-supported
+hygiene, the changeset policy, Integration tests, the Bun 1.4.0 minimum-supported
 cell and E2E smoke — with the workflows' own commands in their order, and prints a
 summary table. It exists so a branch is not pushed merely to find out whether it
 is green.

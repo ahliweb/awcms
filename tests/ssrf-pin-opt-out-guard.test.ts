@@ -39,35 +39,60 @@ function scanForPinOptOuts(source: string): Finding[] {
   lines.forEach((line, index) => {
     if (isCommentLine(line)) return;
 
-    const match = /\bpinResolvedAddress\s*:\s*([^,}\n]+)/.exec(line);
+    for (const found of line.matchAll(/\bpinResolvedAddress\b/g)) {
+      const before = line.slice(0, found.index).trim();
+      const rest = line.slice(found.index + found[0].length);
+      let value: string | null = null;
 
-    if (!match) return;
+      if (/^\s*\?\s*:/.test(rest)) {
+        continue; // a type declaration (`pinResolvedAddress?: boolean`)
+      }
 
-    const value = match[1]!.trim();
+      const property = /^\s*:\s*([^,}\n]+)/.exec(rest);
+      const assignment = /^\s*=(?![=>])\s*([^;,\n]+)/.exec(rest);
 
-    if (value === "true") return;
+      if (property) {
+        value = property[1]!.trim();
+      } else if (assignment) {
+        value = assignment[1]!.trim();
+      } else if (
+        /^\s*([,}]|$)/.test(rest) &&
+        (before === "" || before.endsWith("{") || before.endsWith(","))
+      ) {
+        findings.push({
+          line: index + 1,
+          problem:
+            "pinResolvedAddress as a shorthand property hides its value; write `pinResolvedAddress: true` or `false` with a reason"
+        });
+        continue;
+      } else {
+        continue; // a read, such as `options.pinResolvedAddress !== false`
+      }
 
-    if (value !== "false") {
-      findings.push({
-        line: index + 1,
-        problem: `pinResolvedAddress must be a literal true or false, got "${value}"`
-      });
-      return;
-    }
+      if (value === "true") continue;
 
-    const above = lines
-      .slice(Math.max(0, index - LOOK_BACK_LINES), index)
-      .filter(isCommentLine);
-    const reason = above
-      .map((comment) => REASON_MARKER.exec(comment.trim())?.[1]?.trim())
-      .find((text) => text !== undefined);
+      if (value !== "false") {
+        findings.push({
+          line: index + 1,
+          problem: `pinResolvedAddress must be a literal true or false, got "${value}"`
+        });
+        continue;
+      }
 
-    if (reason === undefined || reason.length < MIN_REASON_LENGTH) {
-      findings.push({
-        line: index + 1,
-        problem:
-          "pinResolvedAddress: false needs an `Opt-out reason: <why>` comment directly above it"
-      });
+      const above = lines
+        .slice(Math.max(0, index - LOOK_BACK_LINES), index)
+        .filter(isCommentLine);
+      const reason = above
+        .map((comment) => REASON_MARKER.exec(comment.trim())?.[1]?.trim())
+        .find((text) => text !== undefined);
+
+      if (reason === undefined || reason.length < MIN_REASON_LENGTH) {
+        findings.push({
+          line: index + 1,
+          problem:
+            "pinResolvedAddress: false needs an `Opt-out reason: <why>` comment directly above it"
+        });
+      }
     }
   });
 
@@ -126,6 +151,39 @@ describe("scanForPinOptOuts (the rule itself)", () => {
       scanForPinOptOuts("pinResolvedAddress: process.env.X === '1',")
     ).toHaveLength(1);
     expect(scanForPinOptOuts("pinResolvedAddress: shouldPin")).toHaveLength(1);
+  });
+
+  test("rejects the shorthand property and an assignment that is not a reasoned literal", () => {
+    expect(
+      scanForPinOptOuts(
+        "ssrfSafeFetch(url, { timeoutMs, pinResolvedAddress });"
+      )
+    ).toHaveLength(1);
+    expect(
+      scanForPinOptOuts("const options = {\n  pinResolvedAddress,\n};")
+    ).toHaveLength(1);
+    expect(
+      scanForPinOptOuts("options.pinResolvedAddress = false;")
+    ).toHaveLength(1);
+    expect(
+      scanForPinOptOuts("options.pinResolvedAddress = flag;")
+    ).toHaveLength(1);
+    expect(
+      scanForPinOptOuts(
+        "// Opt-out reason: the peer terminates TLS on a name-less address only.\noptions.pinResolvedAddress = false;"
+      )
+    ).toEqual([]);
+    expect(scanForPinOptOuts("options.pinResolvedAddress = true;")).toEqual([]);
+  });
+
+  test("does not flag type declarations or reads", () => {
+    expect(scanForPinOptOuts("  pinResolvedAddress?: boolean;")).toEqual([]);
+    expect(
+      scanForPinOptOuts("if (options.pinResolvedAddress !== false && pinned) {")
+    ).toEqual([]);
+    expect(scanForPinOptOuts("const on = options.pinResolvedAddress;")).toEqual(
+      []
+    );
   });
 
   test("ignores mentions inside comments", () => {

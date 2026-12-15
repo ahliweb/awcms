@@ -7,7 +7,7 @@
  * What these pin, and why each is worth a test:
  *
  * - **A skipped job is never a pass.** The whole point of the runner is to be
- *   believed before a push. A job it could not run (no Postgres, no Bun 1.3.0)
+ *   believed before a push. A job it could not run (no Postgres, no Bun 1.4.0)
  *   that came out as green would be the same lie as a coverage gate that is green
  *   because it saw nothing. So the exit code for "nothing failed, something
  *   skipped" is non-zero by default, and `--allow-skip` is an explicit opt-out

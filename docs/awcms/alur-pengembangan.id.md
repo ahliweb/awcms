@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](alur-pengembangan.md)
 
-<!-- i18n-source-hash: sha256:0189e4cc57bcaacc2d72e95fbdf2b64b3c23a744ea50af28cc6fe3791436223c -->
+<!-- i18n-source-hash: sha256:af3841d6894869776e19c834ca70cff84225ac1e11dd9a7e81f89786938fef74 -->
 
 # Alur pengembangan AWCMS
 
@@ -442,7 +442,7 @@ job keamanan (`keamanan.yml`: SAST OpenGrep + gitleaks, ADR-0173), GitGuardian, 
 **Sebelum push: `bun run ci:local`** ([`ci-local.md`](ci-local.md), Issue
 #1001). `bun run check` hanyalah job `quality`; `ci:local` juga menjalankan repo
 hygiene, kebijakan changeset, suite integrasi DB-gated terhadap database
-sementara, lantai Bun 1.3.0, dan smoke Playwright, dengan perintah workflow
+sementara, lantai Bun 1.4.0, dan smoke Playwright, dengan perintah workflow
 sendiri dalam urutannya, lalu mencetak satu tabel. Job yang tidak bisa dijalankan
 di sini dilaporkan `SKIPPED (alasan)` dan exit code-nya bukan nol — tidak pernah
 lulus diam-diam. `tests/ci-local-parity.test.ts` menjaga daftar job-nya tetap

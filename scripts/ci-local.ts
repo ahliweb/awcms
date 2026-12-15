@@ -8,7 +8,7 @@
  * ## Why it exists
  *
  * `bun run check` is only the `quality` job. The other jobs — repo hygiene, the
- * changeset policy, the DB-gated integration suites, the Bun 1.3.0 floor and the
+ * changeset policy, the DB-gated integration suites, the Bun 1.4.0 floor and the
  * Playwright smoke — had no local equivalent, so the only way to learn whether a
  * branch was green was to push it and wait. That spends Actions minutes and
  * review cycles on failures a laptop could have shown in advance.
@@ -89,8 +89,8 @@ export const WORKFLOW_CHANGESETS = ".github/workflows/changesets.yml";
 
 /** `bun-version:` of the `quality`, `e2e-smoke`, `integration-shards` jobs. */
 export const CI_BUN_CURRENT = "1.4.5";
-/** `bun-version:` of the `minimum-supported` job (`engines.bun >=1.3.0`). */
-export const CI_BUN_MINIMUM = "1.3.0";
+/** `bun-version:` of the `minimum-supported` job (`engines.bun >=1.4.0`). */
+export const CI_BUN_MINIMUM = "1.4.0";
 /** Major of the `postgres:<tag>` service image CI uses. */
 export const CI_POSTGRES_MAJOR = 18;
 /**
@@ -1677,6 +1677,12 @@ echo "OK: tidak ada berkas .env yang ter-track."`
         step: "Passkey and WebAuthn tests on minimum Bun",
         run: "bun run test:webauthn",
         env: { AWCMS_BUN_FLOOR: "1" }
+      },
+      {
+        kind: "shell",
+        step: "SSRF address-pin TLS contract on minimum Bun",
+        run: "bun run test:ssrf-pin-tls",
+        env: { REQUIRE_SSRF_PIN_TLS_TEST: "1" }
       }
     ],
     omitted: {

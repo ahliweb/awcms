@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](07_sprint_testing_production_readiness.md)
 
-<!-- i18n-source-hash: sha256:00b42da860559291f237aab0ac58e10920c069eee08c30e17aff20e11eaefc88 -->
+<!-- i18n-source-hash: sha256:3363d98b920e9005a040a3785af3ff60508ecb4c3b6eae2e23ae3810771a68c4 -->
 
 # Bagian 7 — Sprint Plan, Testing Checklist, dan Production Readiness
 
@@ -200,7 +200,7 @@ Piramida: banyak unit test di dasar, sedikit end-to-end di puncak; security & pe
 tests/integration/` (suite harness) + daftar berkas legacy ad-hoc, masing-masing
 > terhadap database sementara yang dibuat dan dihapusnya; `e2e` = build,
 > menyalakan server, seed lewat `POST /api/v1/setup/initialize`, `bun run
-test:e2e`; `minimum-supported` = lantai Bun 1.3.0; ditambah `hygiene`,
+test:e2e`; `minimum-supported` = lantai Bun 1.4.0; ditambah `hygiene`,
 > `changesets`, dan `quality`. Job yang tidak bisa dijalankan di mesin itu
 > berstatus `SKIPPED (alasan)` dan exit code-nya bukan nol, sehingga "tes
 > integrasi di-skip" tidak pernah terbaca sebagai "lulus". Ini verifikasi sebelum
