@@ -210,6 +210,40 @@ async function issueResetToken(tenantId: string, raw: string): Promise<void> {
   `;
 }
 
+/** A token that expires `ttlMs` from now, so a test can let it lapse mid-request. */
+async function issueShortResetToken(
+  tenantId: string,
+  raw: string,
+  ttlMs: number
+): Promise<void> {
+  await getHandlerAdminSql()`
+    INSERT INTO awcms_password_reset_tokens (tenant_id, identity_id, token_hash, expires_at)
+    SELECT ${tenantId}, id, ${hashResetToken(raw)}, now() + ${ttlMs} * interval '1 millisecond'
+    FROM awcms_identities
+    WHERE tenant_id = ${tenantId} AND login_identifier = ${LOGIN_IDENTIFIER}
+  `;
+}
+
+/**
+ * Pads every verify by `ms` so a burst of requests reaches its write phase at
+ * about the same moment; returns the restore function.
+ */
+function slowVerify(ms: number): () => void {
+  const originalVerify = Bun.password.verify;
+
+  (Bun.password as { verify: typeof Bun.password.verify }).verify = async (
+    ...args
+  ) => {
+    await Bun.sleep(ms);
+    return originalVerify(...args);
+  };
+
+  return () => {
+    (Bun.password as { verify: typeof Bun.password.verify }).verify =
+      originalVerify;
+  };
+}
+
 suite("argon2id outside the login and reset transactions (Issue #1962)", () => {
   beforeAll(async () => {
     ready = await ensureHandlerDatabaseReady();
@@ -477,6 +511,86 @@ suite("argon2id outside the login and reset transactions (Issue #1962)", () => {
     expect(await sessionCount(tenantId)).toBe(0);
   });
 
+  // Lockout under a race. The threshold is `DEFAULT_MAX_FAILED_ATTEMPTS` (5).
+  test("parallel wrong guesses lock the account at exactly the threshold, and the correct password is then refused", async () => {
+    if (!ready) return;
+
+    const tenantId = await bootstrapTenant();
+    const restore = slowVerify(100);
+
+    resetPasswordHashGateForTests({
+      maxConcurrency: 12,
+      maxQueueDepth: 32,
+      queueTimeoutMs: 30_000
+    });
+
+    try {
+      // All twelve verify at once and reach their write phase together, so the
+      // principal row lock is genuinely contended.
+      const guesses = await Promise.all(
+        Array.from({ length: 12 }, () => login(tenantId, "wrong-password"))
+      );
+
+      for (const response of guesses) expect(response.status).toBe(401);
+
+      const row = await principalRow();
+
+      expect(row.locked_until).not.toBeNull();
+      // Counted once per guess up to the lock and not past it: the guesses
+      // that found the account locked were refused without counting.
+      expect(row.failed_login_count).toBe(5);
+
+      const correct = await login(tenantId, OWNER_PASSWORD);
+
+      expect(correct.status).toBe(401);
+      expect(await sessionCount(tenantId)).toBe(0);
+    } finally {
+      restore();
+    }
+  });
+
+  test("a correct password that is processed after the lock lands gets no session", async () => {
+    if (!ready) return;
+
+    const tenantId = await bootstrapTenant();
+    const restore = slowVerify(60);
+
+    // One hash at a time and FIFO, so the order of the write phases is the
+    // order the requests entered the gate: eight wrong guesses, then the
+    // correct password last.
+    resetPasswordHashGateForTests({
+      maxConcurrency: 1,
+      maxQueueDepth: 32,
+      queueTimeoutMs: 30_000
+    });
+
+    try {
+      const guesses = Array.from({ length: 8 }, () =>
+        login(tenantId, "wrong-password")
+      );
+
+      await waitUntil(() => {
+        const gate = getPasswordHashGateSaturation();
+
+        return gate.active + gate.queued === 8;
+      });
+
+      const correct = login(tenantId, OWNER_PASSWORD);
+      const responses = await Promise.all([...guesses, correct]);
+
+      for (const response of responses) expect(response.status).toBe(401);
+
+      expect(await sessionCount(tenantId)).toBe(0);
+
+      const row = await principalRow();
+
+      expect(row.locked_until).not.toBeNull();
+      expect(row.failed_login_count).toBe(5);
+    } finally {
+      restore();
+    }
+  });
+
   test("a saturated gate answers 503 AUTH_BUSY alike for a known and an unknown identifier, and records no failure", async () => {
     if (!ready) return;
 
@@ -594,6 +708,75 @@ suite("argon2id outside the login and reset transactions (Issue #1962)", () => {
       WHERE tenant_id = ${tenantId} AND action = 'password_reset_failed'
     `) as { reason: string }[];
     expect(reasons.map((r) => r.reason)).toEqual(["not_found"]);
+  });
+
+  test("reset: a new request that rotates the token between the phases leaves the old link dead and the new one usable", async () => {
+    if (!ready) return;
+
+    const tenantId = await bootstrapTenant();
+    const stale = "reset-token-rotated-away";
+    const fresh = "reset-token-rotated-in";
+
+    await issueResetToken(tenantId, stale);
+
+    const slot = await pauseHashing();
+    const pending = reset(tenantId, stale);
+
+    await waitForQueued(1);
+    // What `requestPasswordReset` does for a second "forgot password": it
+    // supersedes every outstanding link, then issues a new one.
+    await getHandlerAdminSql()`
+      UPDATE awcms_password_reset_tokens SET used_at = now()
+      WHERE tenant_id = ${tenantId} AND used_at IS NULL
+    `;
+    await issueResetToken(tenantId, fresh);
+    slot.release();
+
+    const response = await pending;
+
+    expect(response.status).toBe(400);
+    expect(response.body.error?.code).toBe("PASSWORD_RESET_INVALID");
+    // The superseded link wrote nothing: the old password still works, and
+    // the new link was not touched by it.
+    expect((await login(tenantId, OWNER_PASSWORD)).status).toBe(200);
+
+    const rows = (await getHandlerAdminSql()`
+      SELECT used_at FROM awcms_password_reset_tokens
+      WHERE token_hash = ${hashResetToken(fresh)}
+    `) as { used_at: Date | null }[];
+    expect(rows[0]!.used_at).toBeNull();
+
+    expect((await reset(tenantId, fresh)).status).toBe(200);
+    expect((await login(tenantId, NEW_PASSWORD)).status).toBe(200);
+  });
+
+  test("reset: a link that expires between the phases is refused (the clock is read again in the write phase)", async () => {
+    if (!ready) return;
+
+    const tenantId = await bootstrapTenant();
+    const raw = "reset-token-expiring";
+
+    await issueShortResetToken(tenantId, raw, 4000);
+
+    const slot = await pauseHashing();
+    const pending = reset(tenantId, raw);
+
+    // Queued means phase 1 found the link live.
+    await waitForQueued(1);
+    await Bun.sleep(4200);
+    slot.release();
+
+    const response = await pending;
+
+    expect(response.status).toBe(400);
+    expect(response.body.error?.code).toBe("PASSWORD_RESET_INVALID");
+
+    const reasons = (await getHandlerAdminSql()`
+      SELECT attributes->>'reason' AS reason FROM awcms_audit_events
+      WHERE tenant_id = ${tenantId} AND action = 'password_reset_failed'
+    `) as { reason: string }[];
+    expect(reasons.map((r) => r.reason)).toEqual(["expired"]);
+    expect((await login(tenantId, OWNER_PASSWORD)).status).toBe(200);
   });
 
   test("reset: two redemptions of one link race, exactly one wins", async () => {

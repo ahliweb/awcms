@@ -27,7 +27,12 @@ import { Glob } from "bun";
 import { stripComments } from "../scripts/lib/source-text";
 
 const HASH_CALL =
-  /\b(hashPassword|hashNewPassword|verifyPassword|verifyPasswordOrDummy|verifyCurrentPassword)\s*\(/g;
+  /\b(hashPassword|hashNewPassword|verifyPassword|verifyPasswordOrDummy|verifyCurrentPassword|hashPasswordInTransactionUngated|verifyPasswordInTransactionUngated)\s*\(/g;
+/** The gated entry points: they queue, so they must never be called inside a transaction. */
+const GATED_HASH_CALL =
+  /\b(hashPassword|hashNewPassword|verifyPassword|verifyPasswordOrDummy)\s*\(/g;
+const UNGATED_CALL =
+  /\b(?:hashPasswordInTransactionUngated|verifyPasswordInTransactionUngated)\s*\(/g;
 const TRANSACTION_OPENER =
   /(?:\b(?:withTenant|withTenantOrThrow|withTenantByCodeOrThrow|withPublicAuthTenant)|\.begin)\s*(?:<[^>()]*>)?\s*\(/g;
 const FUNCTION_WITH_PARAMS =
@@ -55,6 +60,20 @@ const KNOWN_IN_TRANSACTION: Record<string, string> = {
   "src/modules/tenant-admin/application/platform-bootstrap.ts":
     "One-time installation setup and tenant provisioning."
 };
+
+/**
+ * The ONLY files that may call the ungated entry points (`password.ts`
+ * defines them). Each of them hashes inside a transaction today; the follow-up
+ * that moves them out deletes the entry point and the line here.
+ */
+const UNGATED_CALLERS = [
+  "src/modules/identity-access/application/current-password.ts",
+  "src/modules/identity-access/application/membership-materialization.ts",
+  "src/modules/identity-access/application/password-change.ts",
+  "src/modules/identity-access/application/self-registration.ts",
+  "src/modules/identity-access/application/tenant-sso.ts",
+  "src/modules/tenant-admin/application/platform-bootstrap.ts"
+];
 
 /** Blanks comments and the inside of string literals, keeping offsets. */
 function codeOnly(source: string): string {
@@ -135,12 +154,15 @@ function transactionRanges(code: string): Range[] {
 }
 
 /** Offsets of hashing CALLS (not declarations) inside a transaction. */
-function hashCallsInTransaction(source: string): number[] {
+function hashCallsInTransaction(
+  source: string,
+  pattern: RegExp = HASH_CALL
+): number[] {
   const code = codeOnly(source);
   const ranges = transactionRanges(code);
   const found: number[] = [];
 
-  for (const match of code.matchAll(HASH_CALL)) {
+  for (const match of code.matchAll(pattern)) {
     const at = match.index!;
 
     if (/function\s*$/.test(code.slice(Math.max(0, at - 20), at))) continue;
@@ -151,16 +173,17 @@ function hashCallsInTransaction(source: string): number[] {
   return found;
 }
 
-async function scan(): Promise<string[]> {
+async function scan(
+  matches: (source: string) => boolean,
+  roots = ["src/pages", "src/modules"]
+): Promise<string[]> {
   const files: string[] = [];
 
-  for (const root of ["src/pages", "src/modules"]) {
+  for (const root of roots) {
     for await (const file of new Glob(`${root}/**/*.ts`).scan(".")) {
       if (file.includes(".test.")) continue;
 
-      const source = await Bun.file(file).text();
-
-      if (hashCallsInTransaction(source).length > 0) files.push(file);
+      if (matches(await Bun.file(file).text())) files.push(file);
     }
   }
 
@@ -169,7 +192,39 @@ async function scan(): Promise<string[]> {
 
 describe("argon2id outside database transactions (Issue #1962)", () => {
   test("the in-transaction call sites are exactly the documented ledger", async () => {
-    expect(await scan()).toEqual(Object.keys(KNOWN_IN_TRANSACTION).sort());
+    expect(
+      await scan((source) => hashCallsInTransaction(source).length > 0)
+    ).toEqual(Object.keys(KNOWN_IN_TRANSACTION).sort());
+  });
+
+  // A gated call inside a transaction queues for up to the queue timeout while
+  // holding a pool connection and a slot, then fails with a 500 under a login
+  // flood. The listed sites therefore use the ungated entry points.
+  test("no gated hash or verify is called inside a transaction", async () => {
+    expect(
+      await scan(
+        (source) => hashCallsInTransaction(source, GATED_HASH_CALL).length > 0
+      )
+    ).toEqual([]);
+  });
+
+  test("only the listed sites call the ungated entry points", async () => {
+    expect(
+      await scan(
+        (source) => {
+          const code = codeOnly(source);
+
+          // A declaration (`function name(`) is not a call.
+          return [...code.matchAll(UNGATED_CALL)].some(
+            (match) =>
+              !/function\s*$/.test(
+                code.slice(Math.max(0, match.index! - 20), match.index!)
+              )
+          );
+        },
+        ["src"]
+      )
+    ).toEqual([...UNGATED_CALLERS].sort());
   });
 
   test("login and password reset are not on the ledger", () => {
@@ -185,6 +240,18 @@ describe("argon2id outside database transactions (Issue #1962)", () => {
 });
 
 describe("the detector itself", () => {
+  test("separates a gated call from an ungated one in a transaction", () => {
+    const source = `
+      await sql.begin(async (tx) => {
+        await hashPassword(a);
+        await hashPasswordInTransactionUngated(b);
+      });
+    `;
+
+    expect(hashCallsInTransaction(source)).toHaveLength(2);
+    expect(hashCallsInTransaction(source, GATED_HASH_CALL)).toHaveLength(1);
+  });
+
   test("flags a verify inside withTenant (the shape #1962 removed)", () => {
     const defect = `
       return withTenant(sql, tenantId, async (tx) => {

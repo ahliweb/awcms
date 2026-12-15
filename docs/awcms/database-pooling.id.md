@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](database-pooling.md)
 
-<!-- i18n-source-hash: sha256:be5da523a616af538878ebc94362885716ca781d0c04944076535dc3f7022926 -->
+<!-- i18n-source-hash: sha256:1facbf3b3b944e55724f7dad9be3dcd5d438374608c551d8a735d59c1f09b914 -->
 
 # Database Connection Pooling and Backpressure
 
@@ -119,7 +119,7 @@ melakukan verify dan hash **di antara** dua transaksi singkat, dan argon2id
 punya gerbangnya sendiri, `auth_hash` (`src/lib/auth/password-hash-gate.ts`),
 yang ukurannya ditentukan CPU, bukan pool: vCPU / `APP_PROCESS_COUNT` operasi
 serentak, antrean berbatas 4× itu, batas tunggu antrean 2 dtk, dan
-`503 AUTH_BUSY` + `Retry-After: 2` + `Cache-Control: no-store` saat penuh.
+`503 AUTH_BUSY` + `Retry-After: 2` + `Cache-Control: no-store` saat penuh. Gerbang ini berlingkup proses, bukan per tenant atau per sumber, sehingga mengandalkan pembatas laju login per IP dan per tenant di depannya untuk keadilan. Beberapa titik yang masih melakukan hash di dalam transaksi memakai `hashPasswordInTransactionUngated` / `verifyPasswordInTransactionUngated` tanpa gerbang, sehingga tidak pernah mengantre sambil menahan koneksi dan slot (sebuah tes daftar mengikatnya).
 
 ## 3. Circuit breaker
 

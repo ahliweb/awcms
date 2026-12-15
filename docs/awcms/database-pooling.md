@@ -117,7 +117,7 @@ Login and password reset now verify and hash **between** two short
 transactions, and argon2id has its own gate, `auth_hash`
 (`src/lib/auth/password-hash-gate.ts`), sized by CPU rather than by the pool:
 vCPUs / `APP_PROCESS_COUNT` concurrent operations, a bounded queue of 4× that,
-2 s queue timeout, and `503 AUTH_BUSY` + `Retry-After: 2` + `Cache-Control: no-store` when it is full.
+2 s queue timeout, and `503 AUTH_BUSY` + `Retry-After: 2` + `Cache-Control: no-store` when it is full. The gate is process-wide, not per tenant or per source, so it relies on the per-IP and per-tenant login rate limits in front of it for fairness. The few sites that still hash inside a transaction call the ungated `hashPasswordInTransactionUngated` / `verifyPasswordInTransactionUngated` instead, so they never queue while holding a connection and a slot (a ledger test pins them).
 
 ## 3. Circuit breaker
 

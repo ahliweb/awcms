@@ -105,6 +105,24 @@ export function passwordHashBusyResponse(): Response {
 }
 
 /**
+ * Central safety net (Issue #1962): runs a request handler and turns an
+ * escaped `PasswordHashBusyError` into the same `503 AUTH_BUSY` answer, so no
+ * path can ever surface a saturated gate as a 500. The login and reset routes
+ * answer it themselves; the middleware wraps every request in this for the
+ * rest.
+ */
+export async function answerPasswordHashBusy(
+  run: () => Promise<Response>
+): Promise<Response> {
+  try {
+    return await run();
+  } catch (error) {
+    if (error instanceof PasswordHashBusyError) return error.response;
+    throw error;
+  }
+}
+
+/**
  * Pure: the per-process concurrency for `vcpus` and the raw
  * `APP_PROCESS_COUNT`. An invalid count falls back to 1 here (boot and
  * `config:validate` refuse it separately); never below one slot.

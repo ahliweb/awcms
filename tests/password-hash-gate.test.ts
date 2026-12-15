@@ -6,9 +6,15 @@
  */
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { hashPassword, verifyPassword } from "../src/lib/auth/password";
+import {
+  hashPassword,
+  hashPasswordInTransactionUngated,
+  verifyPassword,
+  verifyPasswordInTransactionUngated
+} from "../src/lib/auth/password";
 import {
   acquirePasswordHashSlot,
+  answerPasswordHashBusy,
   getPasswordHashGateSaturation,
   PASSWORD_HASH_BUSY_RETRY_AFTER_SECONDS,
   PASSWORD_HASH_QUEUE_DEPTH_MULTIPLIER,
@@ -287,5 +293,151 @@ describe("every argon2id call goes through the gate", () => {
       await verifyPasswordOrDummy("correct horse battery staple", realHash)
     ).toBe(true);
     expect(getPasswordHashGateSaturation().active).toBe(0);
+  });
+});
+
+describe("the ungated in-transaction entry points", () => {
+  // Issue #1962: a site that still hashes inside a transaction must not wait in
+  // the gate queue while it holds a connection, and must never fail with a
+  // busy error under a login flood.
+  test("never queue and never refuse, even when the gate is full", async () => {
+    resetPasswordHashGateForTests({ maxConcurrency: 1, maxQueueDepth: 0 });
+    const held = await acquirePasswordHashSlot();
+
+    try {
+      const hash = await hashPasswordInTransactionUngated(
+        "correct horse battery staple"
+      );
+
+      expect(
+        await verifyPasswordInTransactionUngated(
+          "correct horse battery staple",
+          hash
+        )
+      ).toBe(true);
+      // They neither took a slot nor queued.
+      expect(getPasswordHashGateSaturation()).toMatchObject({
+        active: 1,
+        queued: 0
+      });
+    } finally {
+      held.release();
+    }
+  });
+
+  test("keep the oversized-input backstop", () => {
+    expect(() => hashPasswordInTransactionUngated("x".repeat(100_000))).toThrow(
+      RangeError
+    );
+  });
+});
+
+describe("answerPasswordHashBusy (the central safety net)", () => {
+  test("turns an escaped PasswordHashBusyError into the 503 AUTH_BUSY answer", async () => {
+    const response = await answerPasswordHashBusy(async () => {
+      throw new PasswordHashBusyError("timeout");
+    });
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("retry-after")).toBe(
+      String(PASSWORD_HASH_BUSY_RETRY_AFTER_SECONDS)
+    );
+    expect(response.headers.get("cache-control")).toBe("no-store");
+    expect(await response.json()).toMatchObject({
+      success: false,
+      error: { code: "AUTH_BUSY" }
+    });
+  });
+
+  test("is applied to every next() of the middleware", async () => {
+    const source = await Bun.file("src/middleware.ts").text();
+
+    expect(source).toContain("answerPasswordHashBusy(() => nextHandler(");
+    // The only `next` the handler body uses is the wrapped one.
+    expect(source).not.toMatch(/await nextHandler\(/);
+  });
+
+  test("passes a response through and rethrows every other error", async () => {
+    const fine = new Response("ok");
+
+    expect(await answerPasswordHashBusy(async () => fine)).toBe(fine);
+    await expect(
+      answerPasswordHashBusy(async () => {
+        throw new Error("boom");
+      })
+    ).rejects.toThrow("boom");
+  });
+});
+
+describe("a client abort while a verify is running", () => {
+  // `Bun.password` cannot be interrupted, so the verify finishes and its slot
+  // is handed on exactly once: the queued waiter behind it gets ONE slot, the
+  // one behind that keeps waiting, and the count never goes negative.
+  test("does not cancel the verify and releases the slot exactly once", async () => {
+    resetPasswordHashGateForTests({
+      maxConcurrency: 1,
+      maxQueueDepth: 4,
+      queueTimeoutMs: 30_000
+    });
+
+    const original = Bun.password.verify;
+    const release = deferred();
+    let verifyStarted = false;
+
+    (Bun.password as { verify: typeof Bun.password.verify }).verify =
+      (async () => {
+        verifyStarted = true;
+        await release.promise;
+
+        return true;
+      }) as typeof Bun.password.verify;
+
+    try {
+      const controller = new AbortController();
+      const running = verifyPassword("p", "$argon2id$x", {
+        signal: controller.signal
+      });
+
+      while (!verifyStarted) await Bun.sleep(1);
+
+      const second = acquirePasswordHashSlot();
+      const third = acquirePasswordHashSlot();
+
+      expect(getPasswordHashGateSaturation()).toMatchObject({
+        active: 1,
+        queued: 2
+      });
+
+      controller.abort();
+      await Bun.sleep(5);
+
+      // The abort changed nothing: the verify still holds its slot.
+      expect(getPasswordHashGateSaturation()).toMatchObject({
+        active: 1,
+        queued: 2
+      });
+
+      release.resolve();
+      expect(await running).toBe(true);
+
+      const slot = await second;
+
+      // One slot passed to ONE waiter: still one active, one queued.
+      expect(getPasswordHashGateSaturation()).toMatchObject({
+        active: 1,
+        queued: 1
+      });
+
+      slot.release();
+      slot.release();
+      (await third).release();
+      expect(getPasswordHashGateSaturation()).toMatchObject({
+        active: 0,
+        queued: 0
+      });
+    } finally {
+      (Bun.password as { verify: typeof Bun.password.verify }).verify =
+        original;
+    }
   });
 });

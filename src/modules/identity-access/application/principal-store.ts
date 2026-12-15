@@ -110,8 +110,13 @@ export async function findPrincipalByEmail(
  * changes the key: it does not block an FK check from a row that references
  * the principal.
  *
- * Lock order is principal first, then the identity row (`last_login_at`) —
- * the order the login path has always taken through `clearPrincipalLockout`.
+ * Lock order is principal first, then the identity row (`last_login_at`). That
+ * matches the login SUCCESS path, which has always taken the principal through
+ * `clearPrincipalLockout` before it updates the identity; this function only
+ * takes the principal lock earlier. A deny path writes the principal and the
+ * audit log but no identity row. Writers that take the identity row first
+ * (own-password change) can still deadlock with a login that is completing for
+ * the same person; one of the two aborts and nothing is half-written.
  */
 export async function lockPrincipalByEmail(
   tx: Bun.SQL,
