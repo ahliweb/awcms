@@ -76,6 +76,29 @@ export type PinManifest = {
   syncedAt: string;
   /** relative path (posix, from this manifest's directory) -> lowercase hex sha256 */
   files: Record<string, string>;
+  /**
+   * Vendored files deliberately kept at an OLDER producer commit than
+   * {@link PinManifest.sourceCommit}. `files` still records the hash of what is
+   * on disk; this block records WHICH commit those bytes come from and why they
+   * were not advanced. `contracts:omes:sync` preserves their on-disk content.
+   */
+  heldBack?: {
+    /** Full 40-character producer commit the held-back bytes come from. */
+    sourceCommit: string;
+    reason: string;
+    /** Relative paths (keys of `files`) that are held back. */
+    files: string[];
+  };
+  /**
+   * Producer files that exist at `sourceCommit` but are intentionally NOT
+   * vendored. `contracts:omes:sync` removes them after copying and the drift
+   * check refuses them on disk.
+   */
+  notVendored?: {
+    reason: string;
+    /** Relative paths under the producer's contracts directory. */
+    files: string[];
+  };
 };
 
 function sha256OfFile(filePath: string): string {
@@ -108,6 +131,18 @@ export function hashVendoredFiles(vendoredDir: string): Record<string, string> {
   return hashes;
 }
 
+function readExistingPin(targetDir: string): PinManifest | null {
+  const manifestPath = path.join(targetDir, PIN_MANIFEST_FILENAME);
+  if (!existsSync(manifestPath)) return null;
+  try {
+    return JSON.parse(readFileSync(manifestPath, "utf8")) as PinManifest;
+  } catch {
+    throw new Error(
+      `${manifestPath} is not valid JSON; refusing to sync over an unreadable PIN (it may record held-back files)`
+    );
+  }
+}
+
 /** `sync` mode: copy the source contracts directory and (re)write the PIN manifest. */
 export function syncContracts(options: {
   rootDir: string;
@@ -133,9 +168,34 @@ export function syncContracts(options: {
   }
 
   const targetDir = path.join(rootDir, VENDORED_CONTRACTS_DIR);
+
+  // Read the existing PIN first: a held-back file must survive a re-sync with
+  // its content intact, or the sync must refuse. Never overwrite it silently.
+  const previous = readExistingPin(targetDir);
+  const heldBack = previous?.heldBack;
+  const notVendored = previous?.notVendored;
+  const preserved = new Map<string, Buffer>();
+  for (const rel of heldBack?.files ?? []) {
+    const abs = path.join(targetDir, rel);
+    if (!existsSync(abs)) {
+      throw new Error(
+        `held-back file ${rel} listed in the PIN manifest is missing on disk; refusing to sync (restore it, or remove it from heldBack deliberately)`
+      );
+    }
+    preserved.set(rel, readFileSync(abs));
+  }
+
   rmSync(targetDir, { recursive: true, force: true });
   mkdirSync(targetDir, { recursive: true });
   cpSync(sourceContractsDir, targetDir, { recursive: true });
+  for (const rel of notVendored?.files ?? []) {
+    rmSync(path.join(targetDir, rel), { force: true });
+  }
+  for (const [rel, bytes] of preserved) {
+    const abs = path.join(targetDir, rel);
+    mkdirSync(path.dirname(abs), { recursive: true });
+    writeFileSync(abs, bytes);
+  }
 
   const manifest: PinManifest = {
     sourceRepo: OMES_SOURCE_REPO,
@@ -143,7 +203,9 @@ export function syncContracts(options: {
     version: OMES_CONTRACT_VERSION,
     sourceCommit: sourceCommit.toLowerCase(),
     syncedAt: new Date().toISOString(),
-    files: hashVendoredFiles(targetDir)
+    files: hashVendoredFiles(targetDir),
+    ...(heldBack ? { heldBack } : {}),
+    ...(notVendored ? { notVendored } : {})
   };
   writeFileSync(
     path.join(targetDir, PIN_MANIFEST_FILENAME),
@@ -201,6 +263,56 @@ export function checkContractsDrift(
 
   const actual = hashVendoredFiles(targetDir);
   const manifestFiles = manifest.files ?? {};
+
+  if (manifest.heldBack !== undefined) {
+    const hb = manifest.heldBack;
+    if (!/^[0-9a-f]{40}$/i.test(hb.sourceCommit ?? "")) {
+      failures.push(
+        `pin manifest heldBack.sourceCommit is missing or not a full 40-character git SHA: ${JSON.stringify(hb.sourceCommit)}`
+      );
+    } else if (hb.sourceCommit.toLowerCase() === manifest.sourceCommit) {
+      failures.push(
+        "pin manifest heldBack.sourceCommit equals sourceCommit; a held-back file must come from a different commit"
+      );
+    }
+    if (typeof hb.reason !== "string" || hb.reason.trim() === "") {
+      failures.push("pin manifest heldBack.reason must be a non-empty string");
+    }
+    if (!Array.isArray(hb.files) || hb.files.length === 0) {
+      failures.push("pin manifest heldBack.files must be a non-empty array");
+    } else {
+      for (const f of hb.files) {
+        if (!(f in manifestFiles)) {
+          failures.push(
+            `pin manifest heldBack lists ${f}, which is not in files`
+          );
+        }
+      }
+    }
+  }
+  if (manifest.notVendored !== undefined) {
+    const nv = manifest.notVendored;
+    if (typeof nv.reason !== "string" || nv.reason.trim() === "") {
+      failures.push(
+        "pin manifest notVendored.reason must be a non-empty string"
+      );
+    }
+    if (!Array.isArray(nv.files) || nv.files.length === 0) {
+      failures.push("pin manifest notVendored.files must be a non-empty array");
+    } else {
+      const held = new Set(manifest.heldBack?.files ?? []);
+      for (const f of nv.files) {
+        if (f in manifestFiles || f in actual) {
+          failures.push(
+            `pin manifest notVendored lists ${f}, but it is vendored (listed in files or present on disk)`
+          );
+        }
+        if (held.has(f)) {
+          failures.push(`${f} is listed in both heldBack and notVendored`);
+        }
+      }
+    }
+  }
 
   const missing = Object.keys(manifestFiles).filter((f) => !(f in actual));
   const unpinned = Object.keys(actual).filter((f) => !(f in manifestFiles));

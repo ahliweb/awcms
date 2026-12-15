@@ -21,6 +21,8 @@
  * its dry run and the sweep itself, so the three cannot disagree.
  */
 
+import { lockTenantRetentionShared } from "../../../lib/database/tenant-retention-lock";
+
 /** Documentation constants: the intervals live in sql/981, the only place they are applied. */
 export const LEAD_RETENTION_PLATFORM_LIMITS = {
   unconvertedMonths: 12,
@@ -42,6 +44,14 @@ export async function sweepLeadRetention(
   tenantId: string,
   limit: number
 ): Promise<LeadRetentionCounts> {
+  // Issue #1938: the legal-hold check lives inside `awcms_crm_lead_retention_sweep`
+  // (sql/981), in the same statement as the writes, but a statement is one
+  // READ COMMITTED snapshot: a hold that commits while it runs is invisible to
+  // it. The tenant's SHARED retention lock makes `createLegalHold` (EXCLUSIVE
+  // form) wait for this transaction instead, and the lock is a separate
+  // statement ahead of this one, so the snapshot below is taken after it.
+  await lockTenantRetentionShared(tx, tenantId);
+
   const rows = (await tx`
     SELECT leads_anonymized, converted_texts_erased, merged_anonymized
     FROM awcms_crm_lead_retention_sweep(${tenantId}, ${limit})

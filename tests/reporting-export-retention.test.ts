@@ -276,7 +276,7 @@ describe("removeLocalExportArtifact", () => {
  */
 function harness(due: { id: string; storage_path: string | null }[]) {
   const events: string[] = [];
-  const state = { deleteThrows: false, deleted: [] as string[] };
+  const state = { deleteThrows: false, deleted: [] as string[], begins: 0 };
 
   const tx = ((strings: TemplateStringsArray, ...values: unknown[]) => {
     const text = strings.join("?");
@@ -309,8 +309,11 @@ function harness(due: { id: string; storage_path: string | null }[]) {
   (tx as unknown as { array: unknown }).array = (values: unknown[]) => values;
 
   const sql = {
-    begin: async (callback: (t: Bun.TransactionSQL) => Promise<unknown>) =>
-      callback(tx)
+    begin: async (callback: (t: Bun.TransactionSQL) => Promise<unknown>) => {
+      state.begins += 1;
+
+      return callback(tx);
+    }
   } as unknown as Bun.SQL;
 
   return { sql, events, state };
@@ -444,10 +447,9 @@ describe("purgeExpiredExportRuns", () => {
     expect(events).toEqual([]);
   });
 
-  test("a hold taken after the files were chosen still keeps every row", async () => {
-    const { sql, events } = harness(rows);
+  test("a whole pass is ONE transaction: hold check, select, files, delete (Issue #1938)", async () => {
+    const { sql, events, state } = harness(rows);
     const asked: string[] = [];
-    let calls = 0;
 
     const result = await purgeExpiredExportRuns(
       sql,
@@ -455,20 +457,44 @@ describe("purgeExpiredExportRuns", () => {
       {
         isDescriptorHeld: async (_tx, _tenant, key) => {
           asked.push(key);
-          calls += 1;
+          events.push("hold-check");
 
-          return calls > 1;
+          return false;
         }
       },
-      { rootPath: "/x", removeArtifact: async () => "removed" }
+      {
+        rootPath: "/x",
+        removeArtifact: async (_t, path) => {
+          events.push(`remove:${path}`);
+
+          return "removed";
+        }
+      }
     );
 
-    expect(asked).toEqual([
-      REPORTING_EXPORT_RUNS_LIFECYCLE_KEY,
-      REPORTING_EXPORT_RUNS_LIFECYCLE_KEY
+    // The shared retention lock the guard takes lives only as long as the
+    // transaction, so the check and the irreversible file removal must share it.
+    expect(state.begins).toBe(1);
+    expect(asked).toEqual([REPORTING_EXPORT_RUNS_LIFECYCLE_KEY]);
+    expect(events.slice(0, 5)).toEqual([
+      "hold-check",
+      "select",
+      "remove:/x/a.csv",
+      "remove:/x/b.json",
+      "delete"
     ]);
-    expect(events).not.toContain("delete");
-    expect(result.purgedRows).toBe(0);
+    expect(result.purgedRows).toBe(3);
+  });
+
+  test("a file already gone (ENOENT) is a success: the next pass finishes a rolled-back batch", async () => {
+    const { sql, state } = harness(rows);
+
+    await purgeExpiredExportRuns(sql, TENANT, notHeld, {
+      rootPath: "/x",
+      removeArtifact: async () => "already_gone"
+    });
+
+    expect(state.deleted).toEqual(["a", "b", "c"]);
   });
 
   test("the dry run counts, asks the same hold question, and changes nothing", async () => {

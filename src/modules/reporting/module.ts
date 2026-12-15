@@ -328,7 +328,7 @@ export const reportingModule = defineModule({
         purgeFunctionRef:
           "src/modules/reporting/application/export-retention-purge.ts#purgeExpiredExportRuns",
         description:
-          "Deletes each due run's artifact file (path confined to <REPORTING_EXPORT_ROOT_PATH>/<tenantId>/, never recursive, a missing file counts as removed) and then its row, in bounded batches, for every tenant whatever its status. Skips a tenant when a legal hold covers reporting.export_runs or the whole tenant (LegalHoldGuardPort), asked before the files and again before the rows. awcms_worker is additionally bound by sql/191 (a RESTRICTIVE DELETE floor on expires_at), pinned by security:readiness."
+          "Deletes each due run's artifact file (path confined to <REPORTING_EXPORT_ROOT_PATH>/<tenantId>/, never recursive, a missing file counts as removed) and then its row, in bounded batches, for every tenant whatever its status. Skips a tenant when a legal hold covers reporting.export_runs or the whole tenant (LegalHoldGuardPort), asked once, in the same transaction that selects the rows, removes the files and deletes the rows (Issue #1938), so no hold can commit between the check and the irreversible file removal. awcms_worker is additionally bound by sql/191 (a RESTRICTIVE DELETE floor on expires_at), pinned by security:readiness."
       }
     }
   ],

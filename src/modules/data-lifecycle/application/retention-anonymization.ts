@@ -32,6 +32,8 @@
  * racing it. A proposal that is no longer due is refused, not executed.
  */
 
+import { lockTenantRetentionShared } from "../../../lib/database/tenant-retention-lock";
+
 /** Documentation constant: the interval itself lives in sql/881, which is the only place it is applied. */
 export const RETENTION_ANONYMIZATION_AFTER_DAYS = 90;
 
@@ -96,6 +98,15 @@ export async function isStillDueForRetentionAnonymization(
   tenantId: string,
   tenantUserId: string
 ): Promise<boolean> {
+  // Issue #1938: the re-check below reads the legal holds (inside
+  // `awcms_retention_anonymization_eligible`, sql/881) and the checker's
+  // erasure follows in the same transaction. The tenant's SHARED retention lock
+  // makes `createLegalHold` (EXCLUSIVE form) wait for that transaction instead
+  // of committing a hold between the re-check and the erasure. Taken before
+  // the row lock so the lock order is the same everywhere: retention lock, then
+  // rows.
+  await lockTenantRetentionShared(tx, tenantId);
+
   const locked = (await tx`
     SELECT id FROM awcms_tenant_users
     WHERE tenant_id = ${tenantId} AND id = ${tenantUserId}

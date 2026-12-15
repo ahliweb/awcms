@@ -6998,6 +6998,9 @@ msgstr "Versi aturan"
 msgid "Rule versions"
 msgstr "Versi aturan"
 
+msgid "Checked documents finalised from {from} to {to}."
+msgstr "Dokumen yang difinalisasi dari {from} sampai {to} telah diperiksa."
+
 msgid "Run reconciliation"
 msgstr "Jalankan rekonsiliasi"
 

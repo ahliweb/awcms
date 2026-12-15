@@ -168,7 +168,7 @@ const screen = await loadAdminScreen({
     { moduleKey: "inventory", activityCode: "movements", action: "read" },
     { moduleKey: "inventory", activityCode: "locations", action: "read" }
   ],
-  load: async ({ tx, can, entry }) => {
+  load: async ({ tx, can, canShow, entry }) => {
     const [mayBalances, mayMovements, mayLocations] = entry;
     const view: View = (() => {
       const allowed: Record<View, boolean> = {
@@ -186,7 +186,7 @@ const screen = await loadAdminScreen({
       ? (await listLocations(tx, ssr.tenantId, { limit: 200 })).items
       : [];
 
-    const canConfigurePolicy = await can({
+    const canConfigurePolicy = await canShow({
       moduleKey: "inventory",
       activityCode: "policy",
       action: "configure"
@@ -196,7 +196,7 @@ const screen = await loadAdminScreen({
       activityCode: "policy",
       action: "read"
     });
-    const canCreateLocation = await can({
+    const canCreateLocation = await canShow({
       moduleKey: "inventory",
       activityCode: "locations",
       action: "create"
@@ -206,12 +206,12 @@ const screen = await loadAdminScreen({
       activityCode: "locations",
       action: "update"
     });
-    const canAdjust = await can({
+    const canAdjust = await canShow({
       moduleKey: "inventory",
       activityCode: "movements",
       action: "adjust"
     });
-    const canTransfer = await can({
+    const canTransfer = await canShow({
       moduleKey: "inventory",
       activityCode: "movements",
       action: "transfer"
@@ -222,7 +222,7 @@ const screen = await loadAdminScreen({
       action: "reconcile"
     });
 
-    const canRebuild = await can({
+    const canRebuild = await canShow({
       moduleKey: "inventory",
       activityCode: "balances",
       action: "rebuild"
