@@ -14,6 +14,8 @@ import { MEDIA_PERMISSION_ACTIVITY_CODE } from "../../../../../../modules/media-
 import { purgeNewsMediaObject } from "../../../../../../modules/media-library/application/media-object-directory";
 import { isMediaObjectId } from "../../../../../../modules/media-library/domain/media-object-id";
 import { log } from "../../../../../../lib/logging/logger";
+import { MEDIA_LIBRARY_NEWS_MEDIA_OBJECTS_LIFECYCLE_KEY } from "../../../../../../modules/media-library/module";
+import { refuseManualPurgeUnderLegalHold } from "../../../../../../lib/retention/manual-purge-legal-hold";
 
 /**
  * `POST /api/v1/media/objects/{id}/purge` (ADR-0056 §B) — hard-delete the
@@ -45,6 +47,11 @@ import { log } from "../../../../../../lib/logging/logger";
  *
  * `purge` is in `HIGH_RISK_ACTIONS` and is the one action here that cannot be
  * undone, so `Idempotency-Key` is required.
+ *
+ * Legal hold (Issue #2107): an active hold (tenant-wide or scoped to `media_library.news_media_objects`)
+ * refuses the purge with `409 LEGAL_HOLD_ACTIVE`, deletes nothing, and audits
+ * the refusal at `warning`. The check runs in this transaction after the
+ * tenant's shared retention lock, so a hold committed concurrently is honored.
  */
 const IDEMPOTENCY_SCOPE = "media_object_purge";
 
@@ -98,6 +105,28 @@ export const POST = defineTenantRoute<Prepared>({
       return jsonResponse(existing.responseBody, {
         status: existing.responseStatus
       });
+    }
+
+    // Issue #2107: an active legal hold overrides a manual purge. The guard runs
+    // in THIS transaction, takes the tenant's shared retention lock, and so
+    // precedes the DELETE below; a refusal deletes nothing and is not stored for
+    // idempotent replay (a hold can be released later).
+    const legalHoldRefusal = await refuseManualPurgeUnderLegalHold(
+      tx,
+      tenantId,
+      auth.context.tenantUserId,
+      {
+        descriptorKey: MEDIA_LIBRARY_NEWS_MEDIA_OBJECTS_LIFECYCLE_KEY,
+        moduleKey: "media_library",
+        resourceType: "news_media_object",
+        resourceId: objectId,
+        auditAction: "news_media.object.purge_refused_legal_hold"
+      },
+      locals.correlationId
+    );
+
+    if (legalHoldRefusal) {
+      return legalHoldRefusal;
     }
 
     const result = await purgeNewsMediaObject(

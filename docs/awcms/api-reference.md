@@ -6110,6 +6110,8 @@ Gated on `media_library.media.purge`. High-risk, requires `Idempotency-Key`, and
 
 The object must ALREADY be soft-deleted — purging a live object answers 404 rather than destroying it.
 
+An active legal hold covering `media_library.news_media_objects` (or the whole tenant) refuses the purge with 409 `LEGAL_HOLD_ACTIVE`; the check runs in the same transaction as the delete, after the tenant's shared retention lock, and nothing is deleted.
+
 **Parameters**
 
 | Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
@@ -6120,14 +6122,24 @@ The object must ALREADY be soft-deleted — purging a live object answers 404 ra
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                              | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The registry row is gone. The R2 object is removed later by the reconciliation job.                                                                                                                      | object                                 |
-| 400    | Validation error.                                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
-| 409    | Another resource still holds a foreign key to this object (`MEDIA_OBJECT_REFERENCED` — remove the reference first), or the Idempotency-Key was reused with a different request (`IDEMPOTENCY_CONFLICT`). | [`ApiError`](#standard-error-envelope) |
+- **200**
+  - Description: The registry row is gone. The R2 object is removed later by the reconciliation job.
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **404**
+  - Description: Resource not found.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: Another resource still holds a foreign key to this object (`MEDIA_OBJECT_REFERENCED` — remove the reference first), an active legal hold applies to the tenant's media registry (`LEGAL_HOLD_ACTIVE`, nothing is deleted and the refusal is audited at warning), or the Idempotency-Key was reused with a different request (`IDEMPOTENCY_CONFLICT`).
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `POST /api/v1/media/objects/{id}/restore` — Undo a soft delete.
 
@@ -6432,7 +6444,7 @@ Gated by blog_content.institutions.delete. The articles filed against it keep th
 - **operationId**: `blogPurgeInstitution`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by blog_content.institutions.purge. Requires a prior soft delete: the statement matches only a row whose deleted_at is set, so a live institution answers 404 rather than being destroyed. Deletes every awcms_blog_post_institutions link first, so the articles that named it lose this classification permanently. Idempotency-Key is REQUIRED — unlike restore, the effect cannot be safely replayed once the row is gone.
+Gated by blog_content.institutions.purge. Requires a prior soft delete: the statement matches only a row whose deleted_at is set, so a live institution answers 404 rather than being destroyed. Deletes every awcms_blog_post_institutions link first, so the articles that named it lose this classification permanently. Idempotency-Key is REQUIRED — unlike restore, the effect cannot be safely replayed once the row is gone. Refused with 409 LEGAL_HOLD_ACTIVE while a legal hold covering blog_content.blog_institutions (or the whole tenant) is active; the check runs in the same transaction as the delete, after the tenant's shared retention lock.
 
 **Parameters**
 
@@ -6443,14 +6455,14 @@ Gated by blog_content.institutions.purge. Requires a prior soft delete: the stat
 
 **Responses**
 
-| Status | Description                                                | Schema                                 |
-| ------ | ---------------------------------------------------------- | -------------------------------------- |
-| 200    | Institution purged.                                        | object                                 |
-| 400    | Validation error.                                          | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                        | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-Key was already used with a different request. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                   | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Institution purged.                                                                                                                                                                                                           | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 409    | An active legal hold applies to the tenant's data (`LEGAL_HOLD_ACTIVE`, nothing is deleted and the refusal is audited at warning), or the Idempotency-Key was already used with a different request (`IDEMPOTENCY_CONFLICT`). | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/blog/institutions/{id}/restore` — Restore a soft-deleted institution
 
@@ -6802,7 +6814,7 @@ Gated by blog_content.pages.publish (ADR-0057). High-risk, requires Idempotency-
 - **operationId**: `blogPurgePage`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by blog_content.pages.purge (ADR-0057). High-risk, irreversible, requires Idempotency-Key. Only an archived or previously soft-deleted page may be purged. Advertisement placements targeting this page neither block the purge nor are deleted with it - they simply go inert, exactly as they already do for a soft-deleted page, because the render query matches target_id against the page being rendered. Their count is returned as adPlacementsNowInert so the change is visible rather than silent.
+Gated by blog_content.pages.purge (ADR-0057). High-risk, irreversible, requires Idempotency-Key. Only an archived or previously soft-deleted page may be purged. Advertisement placements targeting this page neither block the purge nor are deleted with it - they simply go inert, exactly as they already do for a soft-deleted page, because the render query matches target_id against the page being rendered. Their count is returned as adPlacementsNowInert so the change is visible rather than silent. Refused with 409 LEGAL_HOLD_ACTIVE while a tenant-wide legal hold is active (checked in the same transaction as the delete, after the tenant's shared retention lock).
 
 **Parameters**
 
@@ -6813,14 +6825,14 @@ Gated by blog_content.pages.purge (ADR-0057). High-risk, irreversible, requires 
 
 **Responses**
 
-| Status | Description                                                                                                      | Schema                                 |
-| ------ | ---------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Page purged (or an idempotent replay).                                                                           | object                                 |
-| 400    | Validation error.                                                                                                | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                      | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                      | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 409    | The page is neither archived nor soft-deleted, or the Idempotency-Key was already used with a different request. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                                                        | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Page purged (or an idempotent replay).                                                                                                                                                                                                                                                             | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 409    | The page is neither archived nor soft-deleted (`PURGE_NOT_ALLOWED`), an active legal hold applies to the tenant's data (`LEGAL_HOLD_ACTIVE`, nothing is deleted and the refusal is audited at warning), or the Idempotency-Key was already used with a different request (`IDEMPOTENCY_CONFLICT`). | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/blog/pages/{id}/quality-checklist` — Preview the content quality checklist for a page
 
@@ -7152,7 +7164,7 @@ Gated by blog_content.posts.publish (no ownership carve-out). High-risk, require
 - **operationId**: `blogPurgePost`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by blog_content.posts.purge. High-risk, irreversible, requires Idempotency-Key. Only a previously soft-deleted post may be purged.
+Gated by blog_content.posts.purge. High-risk, irreversible, requires Idempotency-Key. Only a previously soft-deleted post may be purged. Refused with 409 LEGAL_HOLD_ACTIVE while a tenant-wide legal hold is active (checked in the same transaction as the delete, after the tenant's shared retention lock).
 
 **Parameters**
 
@@ -7163,14 +7175,14 @@ Gated by blog_content.posts.purge. High-risk, irreversible, requires Idempotency
 
 **Responses**
 
-| Status | Description                                                                                     | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Post purged (or an idempotent replay).                                                          | object                                 |
-| 400    | Validation error.                                                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                     | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                             | [`ApiError`](#standard-error-envelope) |
-| 409    | The post is not soft-deleted, or the Idempotency-Key was already used with a different request. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                                       | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Post purged (or an idempotent replay).                                                                                                                                                                                                                                            | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 409    | The post is not soft-deleted (`PURGE_NOT_ALLOWED`), an active legal hold applies to the tenant's data (`LEGAL_HOLD_ACTIVE`, nothing is deleted and the refusal is audited at warning), or the Idempotency-Key was already used with a different request (`IDEMPOTENCY_CONFLICT`). | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/blog/posts/{id}/quality-checklist` — Preview the content quality checklist for a post
 

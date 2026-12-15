@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:b3c48c1b1bff18f80c9a45722ec24198424a4e423295e0a82bc9e0aa848c509c -->
+<!-- i18n-source-hash: sha256:7f37523fe6b32e37e0af43a801ba14928d3344c43672cbbd776194c017a0d667 -->
 
 # Blog Content
 
@@ -136,6 +136,7 @@ Sama seperti Issue 10.1 menambah `restore`/`purge` dan sync object-queue menamba
 - Semua transisi status (submit-review/publish/schedule/archive) divalidasi via `isValidStatusTransition` (Issue #537) sebelum mutasi — transisi tidak sah → `409 INVALID_STATUS_TRANSITION`.
 - `canPurgePost(status, deletedAt)` (baru di `post-status.ts`) — purge hanya boleh untuk post yang sudah `archived` atau sudah soft-deleted; selain itu → `409 PURGE_NOT_ALLOWED`.
 - `canRestorePost(deletedAt)` — restore hanya untuk post yang sedang soft-deleted; selain itu → `404`.
+- **Legal hold (Issue #2107).** `POST .../posts|pages|institutions/{id}/purge` menanyakan guard legal hold di transaksi yang sama dengan penghapusan, setelah lock retensi tenant mode shared, dan menjawab `409 LEGAL_HOLD_ACTIVE` (tidak ada yang dihapus, penolakan diaudit pada `warning`, tidak disimpan untuk replay idempoten) selama hold berlaku. Institusi menanyakan `blog_content.blog_institutions`; post dan halaman menanyakan `blog_content.blog_posts`/`blog_pages` (`domain/blog-lifecycle-keys.ts`), yang belum menjadi descriptor terdaftar, sehingga saat ini hanya hold tenant-wide yang melindunginya. Lihat `docs/awcms/data-lifecycle.id.md`.
 
 ### Sanitasi HTML
 
