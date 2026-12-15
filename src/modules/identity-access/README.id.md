@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:a4566b4edcaa7fe42ad5ac77024990eecffef7c276c51a39291ebd900ce8efce -->
+<!-- i18n-source-hash: sha256:745828e65bd50156ac7c2acb364674ac1f43c5ca1145233d277feb9740d793ec -->
 
 # Identity & Access
 
@@ -188,7 +188,7 @@ Diport dari awcms-mini, diadaptasi: mini menggerbangi MFA di balik gate "full-on
 
   Permukaan HTTP dan setiap fungsi yang diekspor `application/mfa.ts` **tetap** ber-parameter `(tenantId, identityId)`: yang pindah penyimpanannya, bukan modelnya — Anda bertindak sebagai anggota sebuah tenant. Hop identitas→principal ber-kunci `(tenant_id, id)`, sehingga id identitas dari tenant lain tidak me-resolve apa pun.
 
-- **Enkripsi secret** — `AUTH_MFA_SECRET_ENCRYPTION_KEY` (32 byte base64), **tanpa default key**: `resolveMfaEncryptionKey` mengembalikan `null` bila hilang/invalid → semua path fail-closed `MFA_MISCONFIGURED`. Backup DB saja tak cukup untuk memperoleh secret. Recovery code di-hash satu arah, verify constant-time (via UPDATE CAS), single-use, regenerable, ditampilkan sekali.
+- **Enkripsi secret** — `AUTH_MFA_SECRET_ENCRYPTION_KEY` (32 byte base64), **tanpa default key**: `resolveMfaEncryptionKey` mengembalikan `null` bila hilang/invalid → semua path fail-closed `MFA_MISCONFIGURED`. Backup DB saja tak cukup untuk memperoleh secret. Recovery code berukuran 80 bit (`XXXX-XXXX-XXXX-XXXX`), disimpan satu arah sebagai HMAC-SHA256 di bawah cincin pepper sisi server (`AUTH_MFA_RECOVERY_PEPPER_KEYS`, Issue #1960; tanpa default, fail-closed `MFA_MISCONFIGURED`), diverifikasi via UPDATE CAS, single-use, regenerable, ditampilkan sekali. Kode sebelum #1960 (8 karakter, sha256 tanpa kunci) tetap berlaku sampai diregenerasi.
 - **Anti-replay concurrency-safe** — `verifyTotpCode` mengembalikan step absolut; hanya diterima bila `step > last_used_step` DAN advance-nya compare-and-swap (`WHERE ... AND last_used_step < ${step}`). Dua request konkuren pada timestep sama: yang kalah meng-UPDATE nol baris → ditolak sebagai replay. Recovery code dikonsumsi dengan CAS `used_at IS NULL` yang sama. Window drift dibatasi (`AUTH_MFA_TOTP_WINDOW_STEPS`, maks 10).
 - **Challenge login dua tahap** — di `login.ts`, cabang MFA hanya tercapai **setelah** password valid (blok deny sudah `return`), jadi tak ada oracle enumerasi baru: penyerang tanpa password tak pernah sampai. Password valid + factor aktif → `401 MFA_REQUIRED` + `mfaChallengeToken` (bukan sesi). `POST /auth/mfa/totp/verify` (publik, diautentikasi kepemilikan token challenge) menyelesaikannya → sesi **aal2**. Semua jalur deny challenge kolaps ke `MFA_CHALLENGE_INVALID`.
 - **Enforcement policy tenant (nyata)** — `optional` (default) / `required_for_privileged` (memegang permission non-read apa pun) / `required_for_all` via `PUT /api/v1/auth/mfa/policy` (guard `configure`). Bila policy mewajibkan MFA untuk user yang password-nya valid tapi **belum punya factor**, login tidak menerbitkan sesi penuh: ia mengembalikan `401 MFA_ENROLLMENT_REQUIRED` + `mfaEnrollmentToken` (grant `awcms_mfa_challenges` `purpose='enrollment'`) yang **hanya** mengotorisasi `enroll/start`/`enroll/verify` (header `X-AWCMS-MFA-Enrollment-Token`); enrollment selesai → grant dikonsumsi + sesi `aal2`. Fail-closed tapi self-recoverable (tak ada lockout admin); digerbangi `isMfaFeatureEnabled()`.

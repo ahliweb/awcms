@@ -26,7 +26,7 @@ import { recordAuditEvent } from "../../logging/application/audit-log";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import {
   iterateTenantsInBatches,
-  fetchActiveTenants,
+  fetchRetentionTenants,
   type BatchPassResult,
   type TenantBatchFailure
 } from "../../../lib/jobs/batching";
@@ -106,7 +106,7 @@ export async function runRetentionAnonymizationProposals(
   ctx: JobContext
 ): Promise<RetentionAnonymizationProposalResult> {
   if (ctx.dryRun) {
-    const tenants = await fetchActiveTenants(sql);
+    const tenants = await fetchRetentionTenants(sql);
     let proposalsOpened = 0;
     let aborted = false;
     const tenantsCountCapped: string[] = [];
@@ -137,7 +137,7 @@ export async function runRetentionAnonymizationProposals(
   const outcome = await iterateTenantsInBatches(
     sql,
     (tenantId) => proposalPass(sql, tenantId),
-    { signal: ctx.signal }
+    { signal: ctx.signal, tenants: await fetchRetentionTenants(sql) }
   );
 
   return {

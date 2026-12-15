@@ -407,6 +407,7 @@
         "identity_access",
         "module_management",
         "email",
+        "tenant_domain",
         "profile_identity"
       ],
       "capabilitiesProvided": [],
@@ -540,7 +541,7 @@
       "capabilitiesConsumed": [],
       "permissionCount": 7,
       "navigationCount": 1,
-      "jobCount": 2,
+      "jobCount": 3,
       "hasHealthCheck": false,
       "hasReadinessCheck": false,
       "deploymentProfiles": null

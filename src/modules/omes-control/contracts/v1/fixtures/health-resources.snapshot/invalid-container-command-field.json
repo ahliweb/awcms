@@ -1,0 +1,161 @@
+{
+  "schema_version": "1.0.0",
+  "kind": "health_resources",
+  "observed_at": "2026-12-08T10:01:00Z",
+  "collection": "complete",
+  "host": {
+    "alias": "host-alpha",
+    "omes_version": "0.7.0",
+    "uptime_seconds": 7200
+  },
+  "cpu": {
+    "cores": 2,
+    "utilisation_percent": 30.0,
+    "sample_seconds": 0.25,
+    "load_average": {
+      "1m": 0.5,
+      "5m": 0.4,
+      "15m": 0.3
+    },
+    "state": "available"
+  },
+  "memory": {
+    "memory": {
+      "total_bytes": 8192000000,
+      "used_bytes": 3072000000,
+      "available_bytes": 5120000000
+    },
+    "swap": {
+      "total_bytes": 2048000000,
+      "used_bytes": 512000000,
+      "free_bytes": 1536000000
+    },
+    "state": "available"
+  },
+  "disks": {
+    "items": [
+      {
+        "mount": "/",
+        "fstype": "ext4",
+        "total_bytes": 4096000,
+        "used_bytes": 2457600,
+        "free_bytes": 1228800,
+        "used_percent": 66.67,
+        "inodes_total": 5000,
+        "inodes_used": 1000,
+        "inodes_free": 3900,
+        "state": "available"
+      }
+    ],
+    "truncated": false,
+    "state": "available"
+  },
+  "network": {
+    "counters_note": "cumulative since boot; a rate needs two snapshots (see delta and --previous)",
+    "items": [
+      {
+        "interface": "eth0",
+        "rx_bytes": 15000,
+        "rx_packets": 50,
+        "rx_errors": 1,
+        "rx_dropped": 2,
+        "tx_bytes": 9000,
+        "tx_packets": 70,
+        "tx_errors": 3,
+        "tx_dropped": 4
+      },
+      {
+        "interface": "lo",
+        "rx_bytes": 1000,
+        "rx_packets": 10,
+        "rx_errors": 0,
+        "rx_dropped": 0,
+        "tx_bytes": 1000,
+        "tx_packets": 10,
+        "tx_errors": 0,
+        "tx_dropped": 0
+      }
+    ],
+    "truncated": false,
+    "state": "available"
+  },
+  "containers": {
+    "runtime": "docker",
+    "items": [
+      {
+        "name": "db-1",
+        "cpu_percent": 0.1,
+        "memory_bytes": 1500000000,
+        "memory_limit_bytes": 2147483648,
+        "memory_percent": 70.0,
+        "restart_count": 0,
+        "uptime_seconds": 604860,
+        "command": "sh -c id"
+      },
+      {
+        "name": "web-1",
+        "cpu_percent": 12.5,
+        "memory_bytes": 104857600,
+        "memory_limit_bytes": 1073741824,
+        "memory_percent": 9.77,
+        "restart_count": 2,
+        "uptime_seconds": 7260
+      }
+    ],
+    "truncated": false,
+    "state": "available"
+  },
+  "managed_services": {
+    "state": "available",
+    "items": [
+      {
+        "unit": "hermes-gateway",
+        "manager_scope": "user",
+        "active_state": "active",
+        "restart_count": 1,
+        "uptime_seconds": 3600,
+        "memory_bytes": 104857600,
+        "cpu_usage_nanoseconds": 5000000000
+      }
+    ]
+  },
+  "delta": {
+    "state": "available",
+    "previous_observed_at": "2026-12-08T10:00:00Z",
+    "interval_seconds": 60.0,
+    "memory_used_bytes": 0,
+    "network": [
+      {
+        "interface": "eth0",
+        "rx_bytes": 10000,
+        "rx_bytes_per_second": 166.67,
+        "tx_bytes": 2000,
+        "tx_bytes_per_second": 33.33
+      },
+      {
+        "interface": "lo",
+        "rx_bytes": 0,
+        "rx_bytes_per_second": 0.0,
+        "tx_bytes": 0,
+        "tx_bytes_per_second": 0.0
+      }
+    ],
+    "disks": [
+      {
+        "mount": "/",
+        "used_bytes": 0
+      }
+    ],
+    "containers": [
+      {
+        "name": "db-1",
+        "restart_count": 0
+      },
+      {
+        "name": "web-1",
+        "restart_count": 0
+      }
+    ]
+  },
+  "reason_codes": []
+}
