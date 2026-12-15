@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:39b6595b8682b7b2067b0cc50073593076e604c4edd6eb4c1b01250cdb074e88 -->
+<!-- i18n-source-hash: sha256:a298942d6143f6f94a487adc19328689944e3bc512380ae008761f07c5a14568 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -104,17 +104,17 @@ var karena nilai efektifnya selalu berasal dari DB per tenant.
 
 ### Database & pool
 
-| Var                             | Wajib | Default                         | Sensitif | Fungsi                                                                                                            |
-| ------------------------------- | ----- | ------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                  | Ya    | –                               | Ya       | Koneksi PostgreSQL runtime; arahkan ke role `awcms_app` (lihat §Model role database)                              |
-| `AWCMS_APP_DB_PASSWORD`         | –     | –                               | Ya       | Password role `awcms_app` dipakai script init container; harus sama dengan password di `DATABASE_URL`             |
-| `DATABASE_POOL_MAX`             | –     | `20`                            | –        | Maks koneksi pool (kind `app`; default untuk `worker`/`setup` juga, kecuali di-override)                          |
-| `DATABASE_POOL_MAX_WORKER`      | –     | fallback ke `DATABASE_POOL_MAX` | –        | Override maks koneksi pool khusus kind `worker`                                                                   |
-| `DATABASE_POOL_MAX_SETUP`       | –     | fallback ke `DATABASE_POOL_MAX` | –        | Override maks koneksi pool khusus kind `setup`                                                                    |
-| `DATABASE_STATEMENT_TIMEOUT_MS` | –     | `15000`                         | –        | Timeout statement                                                                                                 |
-| `DATABASE_PGBOUNCER`            | –     | `false`                         | –        | Mode PgBouncer (transaction)                                                                                      |
-| `WORKER_DATABASE_URL`           | –     | fallback ke `DATABASE_URL`      | Ya       | Koneksi + pool terpisah background job/cron. Opt-in ke role `awcms_worker` (sql/022) — lihat §Model role database |
-| `SETUP_DATABASE_URL`            | –     | fallback ke `DATABASE_URL`      | Ya       | Koneksi + pool terpisah `POST /api/v1/setup/initialize`. Opt-in ke role `awcms_setup` (sql/022)                   |
+| Var                             | Wajib | Default                         | Sensitif | Fungsi                                                                                                                                                            |
+| ------------------------------- | ----- | ------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                  | Ya    | –                               | Ya       | Koneksi PostgreSQL runtime; arahkan ke role `awcms_app` (lihat §Model role database)                                                                              |
+| `AWCMS_APP_DB_PASSWORD`         | –     | –                               | Ya       | Password role `awcms_app` dipakai script init container; harus sama dengan password di `DATABASE_URL`                                                             |
+| `DATABASE_POOL_MAX`             | –     | `20`                            | –        | Maks koneksi pool (kind `app`; default untuk `worker`/`setup` juga, kecuali di-override)                                                                          |
+| `DATABASE_POOL_MAX_WORKER`      | –     | fallback ke `DATABASE_POOL_MAX` | –        | Override maks koneksi pool khusus kind `worker`                                                                                                                   |
+| `DATABASE_POOL_MAX_SETUP`       | –     | fallback ke `DATABASE_POOL_MAX` | –        | Override maks koneksi pool khusus kind `setup`                                                                                                                    |
+| `DATABASE_STATEMENT_TIMEOUT_MS` | –     | `15000`                         | –        | Timeout statement                                                                                                                                                 |
+| `DATABASE_PGBOUNCER`            | –     | `false`                         | –        | Mode PgBouncer (transaction) untuk role web; worker lalu butuh `WORKER_DATABASE_URL` langsung (`runJob` dan `config:validate` gagal bila tidak)                   |
+| `WORKER_DATABASE_URL`           | –     | fallback ke `DATABASE_URL`      | Ya       | Koneksi + pool terpisah background job/cron; wajib URL PostgreSQL LANGSUNG, bukan PgBouncer. Opt-in ke role `awcms_worker` (sql/022) — lihat §Model role database |
+| `SETUP_DATABASE_URL`            | –     | fallback ke `DATABASE_URL`      | Ya       | Koneksi + pool terpisah `POST /api/v1/setup/initialize`. Opt-in ke role `awcms_setup` (sql/022)                                                                   |
 
 #### Model role database
 
@@ -148,14 +148,36 @@ sekarang **read-only** pada `awcms_permissions` (katalog permission, hanya disee
 migration) dan `awcms_schema_migrations` (ledger migrasi, hanya ditulis
 `db:migrate` sebagai owner), dan **tidak bisa `DELETE`** `awcms_tenants` maupun
 `awcms_setup_state`. Yang **sengaja dipertahankan** karena benar-benar dipakai
-jalur kode `awcms_app`: `INSERT`/`UPDATE`/`SELECT` pada `awcms_tenants` (INSERT
-lewat wizard setup yang fallback ke koneksi `awcms_app`; UPDATE lewat layar
-tenant-settings) dan `awcms_setup_state` (lock singleton via jalur setup), plus
-DML penuh pada tabel module-registry (`awcms_modules` + turunannya) yang ditulis
-saat request oleh module-management. Regresi (tabel global baru ikut terbawa
+jalur kode `awcms_app`: `INSERT`/`SELECT` pada `awcms_tenants` (INSERT lewat
+wizard setup yang fallback ke koneksi `awcms_app`), `UPDATE` pada `awcms_tenants`
+**hanya tingkat kolom** (lihat di bawah), dan `awcms_setup_state`
+(`INSERT`/`UPDATE`/`SELECT`, lock singleton via jalur setup), plus DML penuh pada
+tabel module-registry (`awcms_modules` + turunannya) yang ditulis saat request
+oleh module-management. Regresi (tabel global baru ikut terbawa
 blanket DML dari default privileges, atau tabel tenant-scoped baru RLS-forced
 tapi **ungranted** → `permission denied`) ditangkap cek `security:readiness`
 "Runtime role table grants match least-privilege matrix".
+
+`UPDATE` tingkat kolom pada `awcms_tenants` (Issue #1996,
+`sql/1001_awcms_tenants_app_column_update.sql`): tabel akar tenant tidak punya
+RLS (ADR-0003), sehingga `UPDATE` seluruh tabel yang ditinggalkan `sql/021`
+berarti satu celah di jalur `awcms_app` mana pun dapat menulis ulang
+`tenant_code`, `status`, atau nama tenant lain, dengan klausa `WHERE` di kode
+sebagai satu-satunya pagar. Kini `awcms_app` memegang `UPDATE` pada tepat
+sembilan kolom, masing-masing kolom yang di-assign dua penulis nyata: layar
+tenant-settings (`tenant_name`, `legal_name`, `default_locale`, `default_theme`,
+`updated_at`, `updated_by`) dan endpoint suspend/restore (`status`,
+`suspended_at`, `suspension_reason`, `updated_at`). Kolom lain (`id`,
+`tenant_code`, `created_at`, `created_by`, dan setiap kolom yang ditambahkan
+migrasi berikutnya) ditolak dengan `permission denied` (SQLSTATE `42501`)
+sampai migrasi yang ditinjau memberinya grant, bersama
+`GLOBAL_TABLE_APP_COLUMN_UPDATE_GRANTS` di `scripts/security-readiness.ts`.
+**Mengubah perilaku kode kustom:** deployment yang meng-UPDATE kolom lain pada
+`awcms_tenants` sebagai `awcms_app` harus memindahkan tulisan itu ke migrasi
+(sebagai owner) atau memperluas grant. Cek `security:readiness` "Runtime role
+table grants match least-privilege matrix" membandingkan himpunan kolom yang
+dapat di-UPDATE dengan daftar itu secara persis dan melaporkan grant ulang
+`UPDATE` seluruh tabel.
 
 3. **`awcms_worker`** ("background worker", `WORKER_DATABASE_URL`) dan
 4. **`awcms_setup`** ("bootstrap/setup", `SETUP_DATABASE_URL`) — dibuat
@@ -254,6 +276,7 @@ horizontal.
 | `AUTH_PASSKEY_EXTRA_ORIGINS`                | –              | –                                        | –        | Origin tambahan yang diizinkan, dipisah koma, masing-masing persis `https://host[:port]`; setiap host harus sama dengan host `APP_URL` atau subdomain batas-titiknya. Origin `APP_URL` selalu diizinkan. Uji public-suffix hanya daftar bawaan pendek, bukan Public Suffix List penuh; RP ID host persis adalah pertahanan sebenarnya                                                      |
 | `AUTH_MFA_ENABLED`                          | –              | `false`                                  | –        | MFA/TOTP login challenge                                                                                                                                                                                                                                                                                                                                                                   |
 | `AUTH_MFA_SECRET_ENCRYPTION_KEY`            | bila MFA       | –                                        | Ya       | Key AES-256-GCM (base64, 32 byte) untuk enkripsi-at-rest TOTP secret                                                                                                                                                                                                                                                                                                                       |
+| `AUTH_MFA_RECOVERY_PEPPER_KEYS`             | bila MFA       | –                                        | Ya       | Cincin kunci pepper (`keyId:base64,…`, pertama menulis, semua memverifikasi, masing-masing 32 byte) untuk hash berkunci recovery code MFA; tidak boleh berbagi kunci dengan `AUTH_MFA_SECRET_ENCRYPTION_KEY`; lihat `mfa-totp-step-up.id.md` §2a                                                                                                                                           |
 | `AUTH_MFA_TOTP_ISSUER`                      | –              | `AWCMS`                                  | –        | Nama issuer yang tampil di aplikasi authenticator                                                                                                                                                                                                                                                                                                                                          |
 | `AUTH_MFA_TOTP_PERIOD_SEC`                  | –              | `30`                                     | –        | Panjang time-step TOTP (detik)                                                                                                                                                                                                                                                                                                                                                             |
 | `AUTH_MFA_TOTP_DIGITS`                      | –              | `6`                                      | –        | Jumlah digit kode TOTP (`6` atau `8`)                                                                                                                                                                                                                                                                                                                                                      |
@@ -304,7 +327,7 @@ online-only ini.
   identity**, bukan mandatory tenant-wide. TOTP secret dienkripsi at rest
   (AES-256-GCM, `AUTH_MFA_SECRET_ENCRYPTION_KEY`) — satu-satunya secret
   aplikasi yang dienkripsi reversibel, bukan di-hash, karena harus bisa
-  dihitung ulang untuk verifikasi kode. Recovery code disimpan hash-only.
+  dihitung ulang untuk verifikasi kode. Recovery code berukuran 80 bit dan disimpan sebagai HMAC di bawah cincin pepper sisi server (`AUTH_MFA_RECOVERY_PEPPER_KEYS`).
   Reset password TIDAK menonaktifkan MFA.
 - **Google OIDC login** — provider account ditautkan via `sub` (subject
   OIDC), TIDAK PERNAH via email — auto-link by email hanya terjadi bila

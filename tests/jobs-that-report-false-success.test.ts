@@ -357,14 +357,13 @@ describe("D6 — the email dispatcher billed messages for contact that never hap
 });
 
 describe("D6 — one bad address must not open the breaker on everybody else", () => {
-  const realFetch = globalThis.fetch;
+  let answer: { status: number; body: string } = { status: 200, body: "{}" };
 
   beforeEach(() => {
     resetProviderCircuitBreakersForTests();
   });
 
   afterEach(() => {
-    globalThis.fetch = realFetch;
     resetProviderCircuitBreakersForTests();
   });
 
@@ -372,7 +371,8 @@ describe("D6 — one bad address must not open the breaker on everybody else", (
     return createMailketingEmailProvider({
       apiToken: "token",
       baseUrl: "http://mailketing.invalid",
-      timeoutMs: 1_000
+      timeoutMs: 1_000,
+      http: async () => answer
     });
   }
 
@@ -386,8 +386,7 @@ describe("D6 — one bad address must not open the breaker on everybody else", (
   }
 
   function respondWith(body: string, status = 200): void {
-    globalThis.fetch = (async () =>
-      new Response(body, { status })) as unknown as typeof fetch;
+    answer = { status, body };
   }
 
   test("a 2xx `status: failed` body is a business rejection, not an outage", async () => {

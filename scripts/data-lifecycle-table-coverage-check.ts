@@ -401,7 +401,6 @@ export const TABLES_PREDATING_THE_RULE: readonly string[] = [
   "awcms_news_portal_ad_placements",
   "awcms_news_portal_homepage_sections",
   "awcms_offices",
-  "awcms_reporting_export_runs",
   "awcms_reporting_projection_cursors",
   "awcms_reporting_projection_metrics",
   "awcms_reporting_projection_state",

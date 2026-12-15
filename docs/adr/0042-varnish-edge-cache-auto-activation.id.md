@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0042-varnish-edge-cache-auto-activation.md)
 
-<!-- i18n-source-hash: sha256:ef10653aefe65864ca67d637580fb5e458477ce205f62b5afde38478700738fb -->
+<!-- i18n-source-hash: sha256:57f4932908bb9395a5d96e3d8d895d862183bc67892cf886f5317f47a0b4d1a6 -->
 
 # ADR-0042 — Lapisan cache tepi Varnish dengan aktivasi otomatis berbasis tekanan origin
 
@@ -58,7 +58,12 @@ Rute baru **tidak cacheable sampai seseorang mendeklarasikannya**. Lupa = aman.
 Cookie identitas dicocokkan lewat **prefix** `awcms_`, bukan daftar nama, supaya
 cookie identitas baru besok tidak diam-diam membuka lubang. Ada test yang membaca
 `ssr-session.ts` dan menegakkan bahwa nama cookie sesungguhnya masih cocok
-prefix itu.
+prefix itu. Tepat dua cookie bernama dikecualikan dari bypass karena tidak membawa
+identitas dan tidak mengubah isi yang cacheable: `awcms_locale` (hanya dibaca
+redirect pemilihan bahasa `private, no-store` ADR-0098) dan `awcms_visitor_key`
+(id anonim yang hanya dibaca beacon analitik yang tidak di-cache). Cookie
+`awcms_*` lain tetap bypass; guard TypeScript dan aturan VCL dipasangkan oleh uji
+kontrak.
 
 ### 3. Tekanan origin hanya mengubah **berapa lama**, tidak pernah **apa**
 

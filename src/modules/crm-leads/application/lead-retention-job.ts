@@ -9,16 +9,16 @@
  * decision, no checker), so each pass that changed something writes one audit
  * row with COUNTS only: no lead id, name, contact point or note is ever recorded.
  *
- * It runs for EVERY active tenant, with the `crm_leads` tenant switch on or off:
+ * It runs for EVERY tenant, whatever its status (Issue #1939), with the `crm_leads` tenant switch on or off:
  * erasure that is owed must not depend on a feature flag that can be turned off.
  */
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import {
+  fetchRetentionTenants,
   iterateTenantsInBatches,
   type BatchPassResult,
-  type TenantBatchFailure,
-  type TenantRow
+  type TenantBatchFailure
 } from "../../../lib/jobs/batching";
 import type { JobContext } from "../../../lib/jobs/job-runner";
 import {
@@ -34,15 +34,6 @@ const RETENTION_BATCH_LIMIT = 100;
 
 /** A dry run counts at most this many leads per kind per tenant, and says so when it hits it. */
 const DRY_RUN_LIMIT = 1000;
-
-/**
- * EVERY tenant, whatever its status: an erasure that is owed does not depend on
- * the tenant being `active` (a suspended tenant still holds its prospects'
- * personal data). `awcms_tenants` has no RLS, so a plain read is safe.
- */
-async function fetchRetentionTenants(sql: Bun.SQL): Promise<TenantRow[]> {
-  return (await sql`SELECT id FROM awcms_tenants ORDER BY id`) as TenantRow[];
-}
 
 export type LeadRetentionResult = {
   tenantsChecked: number;
