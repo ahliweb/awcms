@@ -32,7 +32,8 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import {
   checkRuntimeRoleGrants,
   checkWorkerJobsReachableWithoutWorkerUrl,
-  defaultRuntimeRoleGrantsPolicy
+  defaultRuntimeRoleGrantsPolicy,
+  GLOBAL_TABLE_APP_COLUMN_UPDATE_GRANTS
 } from "../scripts/security-readiness";
 
 const DATABASE_URL = process.env.DATABASE_URL;
@@ -384,6 +385,57 @@ describeOrSkip(
 
       expect((await checkRuntimeRoleGrants()).status).toBe("pass");
     });
+    test("state (d4): awcms_tenants UPDATE is column-level only; a table-wide re-grant or any other column turns the gate RED (Issue #1996)", async () => {
+      if (!(await awcmsAppExists())) return;
+
+      await sql.unsafe(`DROP TABLE IF EXISTS ${PROBE_TABLE}`);
+
+      const table = "awcms_tenants";
+      const allowed = GLOBAL_TABLE_APP_COLUMN_UPDATE_GRANTS[table]!;
+      const restore = async () => {
+        // Revoking the table-level privilege also drops every column grant.
+        await sql.unsafe(`REVOKE UPDATE ON ${table} FROM awcms_app`);
+        await sql.unsafe(
+          `GRANT UPDATE (${allowed.join(", ")}) ON ${table} TO awcms_app`
+        );
+      };
+
+      expect(
+        defaultRuntimeRoleGrantsPolicy().columnUpdateGrants?.[table]
+      ).toEqual(allowed);
+      expect((await checkRuntimeRoleGrants()).status).toBe("pass");
+
+      try {
+        // The pre-#1996 state: table-wide UPDATE.
+        await sql.unsafe(`GRANT UPDATE ON ${table} TO awcms_app`);
+        const tableWide = await checkRuntimeRoleGrants();
+        expect(tableWide.status).toBe("fail");
+        expect(tableWide.evidence).toContain(table);
+        expect(tableWide.evidence).toContain("table-wide UPDATE");
+        await restore();
+        expect((await checkRuntimeRoleGrants()).status).toBe("pass");
+
+        // One extra column: the identifier every URL and host lookup resolves.
+        await sql.unsafe(`GRANT UPDATE (tenant_code) ON ${table} TO awcms_app`);
+        const extra = await checkRuntimeRoleGrants();
+        expect(extra.status).toBe("fail");
+        expect(extra.evidence).toContain("UPDATE on column(s) tenant_code");
+        await restore();
+
+        // One missing column: a writer would get `permission denied`.
+        await sql.unsafe(`REVOKE UPDATE (status) ON ${table} FROM awcms_app`);
+        const missing = await checkRuntimeRoleGrants();
+        expect(missing.status).toBe("fail");
+        expect(missing.evidence).toContain(
+          "missing column-level UPDATE on status"
+        );
+      } finally {
+        await restore();
+      }
+
+      expect((await checkRuntimeRoleGrants()).status).toBe("pass");
+    });
+
     test("state (e): web connection = awcms_app with no WORKER_DATABASE_URL is RED when a worker-only verb is missing (audit M2)", async () => {
       // `getWorkerDatabaseClient` falls back to DATABASE_URL, so the retention
       // purge would run as `awcms_app` and hit `permission denied` on the
