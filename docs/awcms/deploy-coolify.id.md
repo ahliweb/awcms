@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:1d816743d5a81ab2ec4e1dec002a1fe698e7c42ae9724f2be587d84158d75fe7 -->
+<!-- i18n-source-hash: sha256:5b9c89d6b0309cd41bf346aa5f67efa1155490746691d8293ec6f68ba6ee8e43 -->
 
 # Deploy Coolify
 
@@ -137,7 +137,7 @@ Aturan wajib per aplikasi:
 - **Domain/subdomain sendiri**, env var/secret sendiri, deployment config sendiri di Coolify (project/app terpisah, bukan satu app dengan banyak domain).
 - **Database terpisah per aplikasi**, atau minimal schema + role terpisah dengan privilege terbatas bila berbagi satu cluster PostgreSQL (lihat §Opsi PostgreSQL di bawah). Jangan pernah berbagi satu database/schema antar aplikasi yang berbeda — untuk ERP multi-klien, ini juga berarti data finansial/HR satu klien tidak pernah berbagi database fisik dengan klien lain kecuali kebijakan isolasi eksplisit mengizinkan.
 - **`IDEMPOTENCY_HMAC_SECRET` wajib di produksi** (>= 32 karakter, mis. `openssl rand -base64 48`; ADR-0145). Ia me-key HMAC setiap request hash idempotency. Tanpanya mutasi idempoten ditolak (fail closed) dan `config:validate` gagal. Rotasi: setel nilai baru lalu redeploy; retry atas request yang tercatat sebelum perubahan menjawab `409 IDEMPOTENCY_CONFLICT` (aman, tak pernah eksekusi ganda), jadi rotasi saat sepi.
-- **Jangan reuse secret** antar aplikasi: `AUTH_IP_HASH_SECRET`, `IDEMPOTENCY_HMAC_SECRET`, `AWCMS_SYNC_HMAC_SECRET`, `AUTH_MFA_SECRET_ENCRYPTION_KEY`, kredensial integrasi eksternal (payment gateway/marketplace/Coretax/logistik), dan password role database harus unik per aplikasi.
+- **Jangan reuse secret** antar aplikasi: `AUTH_IP_HASH_SECRET`, `IDEMPOTENCY_HMAC_SECRET`, `AWCMS_SYNC_HMAC_SECRET`, `AUTH_MFA_SECRET_ENCRYPTION_KEY`, `AUTH_MFA_RECOVERY_PEPPER_KEYS`, kredensial integrasi eksternal (payment gateway/marketplace/Coretax/logistik), dan password role database harus unik per aplikasi.
 - **Jangan berbagi role superuser/`postgres` default** untuk runtime app manapun — setiap aplikasi tetap memakai model dua-peran (§Model dua-peran di `deployment-profiles.md`): role migrasi privileged terpisah dari role app least-privilege (`awcms_app` atau role app-specific lain per aplikasi).
 - **App-to-DB memakai internal network/internal hostname**, bukan URL publik, sama seperti topologi single-app di atas.
 - **Backup dan restore per aplikasi/database** — retensi dan jadwal boleh berbeda per aplikasi, tapi setiap aplikasi harus bisa di-restore secara selektif tanpa menyentuh data aplikasi lain (lihat §Backup di bawah).
@@ -419,6 +419,143 @@ SOCIAL_TOKEN_DATABASE_URL=postgres://awcms_social_token:<rahasia>@<host>:5432/aw
 ```
 
 Belum ada secret klien penyedia yang terdaftar: belum ada konektor yang mendaftarkan refresher, dan secret yang kelak dibutuhkan sebuah konektor ditambahkan ke entri `JOB_SECRET_FILE` ini dalam perubahan konektor itu, sehingga job refresh tidak memegang yang tidak ia pakai. Kedua job sengaja berkas terpisah: bocornya satu berkas bukan bocornya secret opsional job lain. Sampai konektor mendaftarkan refresher, job ini no-op, tetapi runner tetap menolaknya tanpa berkas itu, seperti job terdaftar mana pun.
+
+### Batas waktu keras, jejak dilewati, dan umur sukses terakhir job terjadwal (Issue #2002)
+
+Setiap baris crontab membungkus `run-job.sh` dengan `flock -n`. Sebelum perubahan
+ini, job yang menggantung memegang kuncinya selamanya, setiap tick berikutnya
+dilewati, dan tidak ada yang memberi tahu.
+
+- **Batas waktu.** `run-job.sh` menjalankan kontainer job di bawah
+  `timeout --signal=TERM --kill-after=30s` dan memberinya nama
+  (`awcms-job-<job>-<epoch>-<pid>`). Batas bawaannya **dua kali interval cron
+  terpendek job, tidak pernah di bawah 300 detik**: baris crontab hasil generator
+  meneruskan interval itu sebagai `AWCMS_JOB_INTERVAL_SECONDS` (interval ada di
+  `schedule` deskriptor, yang tidak terlihat oleh `run-job.sh`). Setel
+  `AWCMS_JOB_MAX_SECONDS` untuk menetapkan batas secara langsung,
+  `AWCMS_JOB_MIN_MAX_SECONDS` untuk menggeser lantai 300 dtk, atau
+  `AWCMS_JOB_DEFAULT_MAX_SECONDS` (bawaan 21600) untuk eksekusi manual yang tidak
+  punya interval. Saat batas terlewati runner keluar dengan `124` (atau `137`
+  setelah KILL), mencatat `TIMEOUT: ...` dan menjalankan `docker rm -f` pada nama
+  kontainernya SENDIRI, karena `timeout` hanya mematikan klien docker. Job yang
+  menggantung kini berakhir, `flock`-nya dilepas, dan tick berikutnya berjalan.
+- **Jejak dilewati.** Baris memakai `flock -n -E 111`. `flock -n` saja keluar
+  dengan 1 baik saat kunci dipegang maupun saat job sendiri keluar dengan 1,
+  sehingga kegagalan akan keliru dicatat sebagai dilewati; `111` hanya
+  dikembalikan untuk kunci yang dipegang. `||` di ujung baris menambahkan
+  `<stempel waktu> run-job: SKIPPED <job>: the previous run still holds the lock`
+  ke log job itu sendiri. Status non-nol lain mempertahankan kodenya.
+- **Sukses terakhir.** Setelah eksekusi yang keluar dengan 0, `run-job.sh` menulis
+  `$AWCMS_JOB_STATE/<job>.last-success` (`<epoch> <interval>`, direktori bawaan
+  `state/` di samping skrip; crontab menyetel `/opt/awcms-jobs/state`).
+  Eksekusi yang gagal atau melewati batas tidak menyentuhnya. Direktori ini ada
+  di host, bukan di bawah mount `$AWCMS_JOBS_DATA_DIR`. `ops/synthetic-check.sh`
+  membacanya (`AWCMS_JOB_STATE` yang sama) dan menggagalkan job yang sukses
+  terakhirnya lebih tua dari tiga intervalnya sendiri; job yang dijalankan manual
+  (interval `0`) hanya melaporkan umur dan tidak pernah memicu alarm. Job yang
+  belum pernah sukses tidak punya stempel dan tidak terlihat oleh probe ini.
+
+**Tindakan operator.** Pasang crontab hasil regenerasi serta `run-job.sh` dan
+`synthetic-check.sh` yang baru bersamaan (runner menolak bila berbeda dari image
+jobs). `timeout` dan `flock` berasal dari util-linux/coreutils dan sudah ada. Job
+yang memang berjalan lebih lama dari batasnya memerlukan `AWCMS_JOB_MAX_SECONDS`
+pada baris crontab-nya sendiri.
+
+### Container job yang dikeraskan (Issue #1997)
+
+Container job dulu berjalan dengan kapabilitas bawaan Docker, root filesystem
+yang dapat ditulis, dan tanpa batas memori, CPU, atau proses, padahal memegang
+kredensial database dan worker. `ops/run-job.sh` kini menjalankannya dengan:
+
+```text
+--read-only --tmpfs /tmp:rw,nosuid,nodev,size=64m
+--cap-drop ALL --security-opt no-new-privileges --pids-limit 256
+--memory ${JOB_MEMORY:-512m} --cpus ${JOB_CPUS:-1} --user ${JOB_USER:-1000:1000}
+-e HOME=/tmp -e TMPDIR=/tmp -e BUN_INSTALL_CACHE_DIR=/tmp/.bun-cache
+-e BUN_RUNTIME_TRANSPILER_CACHE_PATH=0
+```
+
+Probe checksum image dari Issue #1131 (`--network none --entrypoint sha256sum`)
+membawa flag yang sama (`--pids-limit 64 --memory 64m`). `docker run` yang tidak
+dikeraskan menggagalkan tes kecuali ia pengecualian tertulis
+(`tests/jobs-runner-container-hardening.test.ts`; satu-satunya pengecualian
+adalah tiga baris lama di `deploy/cron/awcms.crontab`, manifest yang diterapkan
+operator dengan tangan dan tidak dipasang oleh `run-job.sh`; barisnya berjalan
+sebagai root container pada bind mount milik user lain, sehingga `--cap-drop ALL`
+akan merusak penulisannya kecuali operator juga memilih `--user`).
+
+**Path yang dapat ditulis.** Dengan root read-only, job hanya dapat menulis ke
+`/tmp` (tmpfs) dan ke volume data yang di-mount (`$AWCMS_JOBS_DATA_DIR` di
+`/home/bun/app/var`). Inventaris penulisan filesystem yang dapat dijangkau dari
+46 target job di `ops/awcms-jobs.crontab` (impor transitif setiap
+`scripts/*.ts` yang dijalankan; dicari `Bun.write`, `writeFile`, `mkdir`,
+`createWriteStream`, `rename`, `mkdtemp`, `tmpdir`):
+
+| Penulis                                                          | Target                                                                    | Berada di                |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------ |
+| `data-lifecycle:archive-purge` (`local-archive-adapter.ts`)      | `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH`, bawaan `./var/data-lifecycle-archive` | volume                   |
+| `reporting:exports:dispatch` (`local-export-adapter.ts`)         | `REPORTING_EXPORT_ROOT_PATH`, bawaan `./var/reporting-exports`            | volume                   |
+| job mana pun dengan `--json-output=<path>` (`writeJobTelemetry`) | path yang diberikan; tidak ada baris crontab yang memberikannya           | hanya `/tmp` atau volume |
+| runtime Bun (cache transpiler, cache install, berkas sementara)  | dialihkan oleh flag `-e` di atas                                          | `/tmp`                   |
+
+Tidak ada job lain yang menulis ke filesystem (job object-sync, news-media, dan
+OMES hanya membaca). `*_ROOT_PATH` di luar `var/` sudah dicatat sebagai
+peringatan oleh runner; dengan root read-only ia kini juga gagal pada penulisan
+pertama, sehingga peringatan itu menjadi sinyal dini. `/tmp` adalah tmpfs 64 MB
+dan dihitung terhadap batas memori.
+
+**Batas memori dan CPU.** Bawaan 512 MB dan 1 CPU untuk setiap job, diatur di
+host (environment cron): `JOB_MEMORY` dan `JOB_CPUS` untuk semua job, serta
+`JOB_MEMORY_<JOB>` / `JOB_CPUS_<JOB>` untuk satu job, dengan `<JOB>` adalah
+target dalam huruf besar dan setiap karakter di luar `A-Z0-9` diganti `_`
+(`JOB_MEMORY_REPORTING_EXPORTS_DISPATCH=2g` untuk
+`reporting:exports:dispatch`). Memori berbentuk `<angka>[b|k|m|g]`, CPU berupa
+bilangan positif. Nilai yang salah bentuk, batas nol (Docker membaca `0`, `00`, `0.0` sebagai tanpa batas), atau `JOB_USER` yang root dalam ejaan apa pun (`0`, `00`, `000:0`, `root`; user atau grup),
+**menolak run (exit 1)** alih-alih jatuh ke nilai bawaan. Job yang dimatikan
+karena melebihi memori keluar dengan `137` jauh sebelum batas waktunya; runner
+lalu mencatat `KILLED: ... likely out of memory` dengan nama variabel yang perlu
+dinaikkan, bukan `TIMEOUT` yang menyesatkan.
+
+**User job dan direktori data.** Container berjalan sebagai `JOB_USER` (bawaan
+`1000:1000`, user `bun` pada image). Direktori data yang dibuat rilis
+sebelumnya dimiliki root, sehingga job artefak tidak bisa lagi menulis. Runner
+memeriksa direktori itu sebelum mulai (hanya bentuk numerik `uid:gid`): dua job
+yang menulis di sana **ditolak** beserta perintah `chown` yang tepat; job lain
+hanya mencatat peringatan dan tetap berjalan.
+
+**Tindakan operator, sekali per host, sebelum memasang `run-job.sh` baru:**
+
+```bash
+chown -R 1000:1000 "${AWCMS_JOBS_DATA_DIR:-/var/lib/awcms-jobs}"   # atau set JOB_USER ke pemilik direktori
+```
+
+Lalu pasang `run-job.sh` (runner menolak bila berbeda dari image jobs), amati
+satu tick setiap job, dan naikkan `JOB_MEMORY_<JOB>` untuk job yang mencatat
+`KILLED`. Rollback: pasang `run-job.sh` sebelumnya bersama image-nya.
+
+**Stage jobs distroless: dievaluasi, belum dikerjakan.** Memindahkan stage
+`jobs` ke `oven/bun:<pin>-distroless` (seperti image aplikasi pada Issue #1785)
+akan menghilangkan userland Debian dari container yang memegang kredensial,
+tetapi tiga hal di runner bergantung pada shell dan `coreutils` yang tidak ada
+di image distroless, sehingga ia bukan pengganti langsung:
+
+1. `bun run <target>` menjalankan script `package.json` lewat `/bin/sh` di POSIX;
+   tanpa shell ia gagal. Runner harus memetakan tiap target ke berkasnya dan
+   menjalankan `bun scripts/<berkas>.ts` (sumber kebenaran kedua di samping
+   `package.json`, yang harus dijaga `modules:jobs:check`).
+2. Pemeriksaan drift Issue #1131 memakai `--entrypoint sha256sum`; ia butuh
+   one-liner `bun` sebagai gantinya.
+3. Stage itu perlu `scripts/`, `src/`, dan `node_modules` yang disalin dari stage
+   build tanpa `RUN`, seperti `runtime`, dan tidak punya `apt`/`curl`/`sh` untuk
+   men-debug job yang gagal.
+
+Manfaat dibanding perubahan ini: kapabilitas, filesystem, sumber daya, dan user
+sudah dibatasi flag di atas, jadi sisa keuntungannya adalah paket OS yang lebih
+sedikit (kelas temuan yang sama dengan yang diukur Issue #1785 pada image
+aplikasi, tidak diukur ulang untuk `jobs`). Rekomendasi: kerjakan sebagai
+perubahan tersendiri, setelah perubahan ini berjalan di produksi, dengan tiga
+butir di atas sebagai kriteria penerimaan dan gladi seperti di §Image runtime
+distroless. Tidak ada yang dibangun atau diukur untuk evaluasi ini.
 
 ### Image jobs membawa runner dan kedua berkas env; runner menolak bila berbeda (Issue #1131, L5)
 

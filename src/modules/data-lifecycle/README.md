@@ -143,6 +143,8 @@ descriptor-covered DELETE when that descriptor is held. The concrete adapter
 inside `logging`/`visitor_analytics`' `application`/`domain` trees, which would
 create a forbidden circular import (ADR-0011).
 
+**Hold creation and retention sweeps are serialized per tenant** (Issue #1938): a sweep checks the guard and then deletes or anonymizes, and under READ COMMITTED a hold committed in between used to be missed for that batch. Every sweep now takes the tenant's SHARED advisory lock (`src/lib/database/tenant-retention-lock.ts`) for the transaction that checks the hold AND runs the mutating statement (the guard adapter takes it for you, so consulting the guard without it is impossible; the SQL-function sweeps take it in their TypeScript wrapper), and `createLegalHold` takes the EXCLUSIVE form before its `INSERT`, so it waits for in-flight batches and every later batch sees the hold. Releasing a hold takes no lock. A sweep MUST run its `DELETE`/`UPDATE` in the same transaction as its guard call and keep the batch short; the wait is bounded by the batch and the statement timeout. See `docs/awcms/data-lifecycle.md` §Legal hold.
+
 **Default-deny release**: `legal_hold.create` and `legal_hold.release` are
 separate permissions — a role holding `create` does not implicitly hold
 `release`. The `data_lifecycle.legal_hold_maker_checker` SoD rule (`module.ts`)

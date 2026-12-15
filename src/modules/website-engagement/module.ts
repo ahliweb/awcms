@@ -69,6 +69,10 @@ export const websiteEngagementModule = defineModule({
   },
   description:
     "Tenant-scoped website lead/contact capture and inbound website interaction events (Issue #1153, ADR-0155). A website posts a contact request, a lead or an interaction to ONE public, unauthenticated endpoint that is authenticated by an opaque per-source token (stored only as a keyed hash, shown once, rotatable, revocable; the tenant is opened FROM the token and a tenant id in the body or query is never believed) and by the request's verified Origin host against the domains registered for that source; rate-limited per address and per source, behind an optional Turnstile challenge that falls back visibly to token, Origin, honeypot, fill-time and rate limit on offline/LAN, validated against a closed versioned field set (no HTML, no upload, no URL fetch), idempotent on (source, eventId), and stored with explicit consent provenance (a separate, never-implied marketing purpose against the exact consent copy version shown) and source attribution. A visitor's contact details are one AES-256-GCM envelope plus keyed hashes and masked projections, never an IP, fingerprint or cookie. The only outward surface is an outbox event carrying an opaque submission reference; a CRM adapter reads details through the audited reveal endpoint under its own permission. Withdrawal by the controller emits a withdrawal event downstream must honour; retention is declared on day one through data_lifecycle. It creates, matches and merges no person.",
+  // `website_source` (Issue #1943): "does this source exist for this tenant?",
+  // asked by `crm_leads` before it stores an intake rule naming the source.
+  // Port `_shared/ports/website-source-port.ts`.
+  capabilities: { provides: ["website_source"] },
   dependencies: [
     "tenant_admin",
     "identity_access",

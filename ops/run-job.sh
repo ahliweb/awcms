@@ -120,6 +120,88 @@ case "$JOB" in
 esac
 # END GENERATED: operator-only targets
 
+# CONTAINER HARDENING (Issue #1997). Every job container runs with the minimum
+# kernel capabilities and resources: read-only root filesystem, a small tmpfs
+# for /tmp, no capabilities, no privilege gain, bounded processes, memory and
+# CPU, and an explicit non-root user. The values below are the DEFAULTS; each is
+# overridable on the HOST (the cron environment), and memory and CPU can also be
+# set for ONE job without touching the others:
+#
+#   JOB_MEMORY / JOB_CPUS / JOB_USER             every job
+#   JOB_MEMORY_<JOB> / JOB_CPUS_<JOB>            one job; <JOB> is the target
+#       upper-cased with every character outside [A-Z0-9] turned into `_`, e.g.
+#       JOB_MEMORY_REPORTING_EXPORTS_DISPATCH=2g for `reporting:exports:dispatch`.
+#
+# A malformed value REFUSES the run (exit 1): a typo that silently fell back to
+# the default would hide the very limit the operator tried to change.
+JOB_KEY=$(printf '%s' "$JOB" | tr '[:lower:]' '[:upper:]' | tr -c 'A-Z0-9\n' '_')
+
+# $1 = variable stem (JOB_MEMORY or JOB_CPUS), $2 = default. Prints the per-job
+# value when set, else the global one, else the default.
+job_setting() {
+  local per_job_name="${1}_${JOB_KEY}" value
+  value="${!per_job_name:-}"
+  if [ -z "$value" ]; then
+    local global_name="$1"
+    value="${!global_name:-$2}"
+  fi
+  printf '%s' "$value"
+}
+
+JOB_MEMORY_LIMIT=$(job_setting JOB_MEMORY 512m)
+JOB_CPUS_LIMIT=$(job_setting JOB_CPUS 1)
+JOB_RUN_USER="${JOB_USER:-1000:1000}"
+
+case "$JOB_MEMORY_LIMIT" in
+  "" | *[!0-9bkmgBKMG]* | [bkmgBKMG]* | *[bkmgBKMG]?*)
+    log "memory limit '$JOB_MEMORY_LIMIT' for $JOB is not <digits>[b|k|m|g] (e.g. 512m); refusing" >&2
+    exit 1
+    ;;
+esac
+# Docker reads a zero limit (`0`, `00`, `0m`) as UNLIMITED, which is the opposite
+# of the request.
+JOB_MEMORY_DIGITS="${JOB_MEMORY_LIMIT%[bkmgBKMG]}"
+if [ -z "${JOB_MEMORY_DIGITS//0/}" ]; then
+  log "memory limit '$JOB_MEMORY_LIMIT' for $JOB is zero, which Docker treats as unlimited; refusing" >&2
+  exit 1
+fi
+case "$JOB_CPUS_LIMIT" in
+  "" | *[!0-9.]* | *.*.* | .* | *.)
+    log "cpu limit '$JOB_CPUS_LIMIT' for $JOB is not a positive number (e.g. 1 or 0.5); refusing" >&2
+    exit 1
+    ;;
+esac
+# Same for CPUs: `0`, `00`, `0.0` mean unlimited to Docker.
+if [ -z "${JOB_CPUS_LIMIT//[0.]/}" ]; then
+  log "cpu limit '$JOB_CPUS_LIMIT' for $JOB is zero, which Docker treats as unlimited; refusing" >&2
+  exit 1
+fi
+# root is refused: the point of the flags above is that a compromised job is not
+# root inside its container. A name or `uid[:gid]` is accepted; the ownership
+# pre-flight below can only check the numeric form. Every spelling of uid 0 (`0`,
+# `00`, `000:0`) and of the name `root` is refused, in the user AND the group part.
+case "$JOB_RUN_USER" in
+  "" | *[!A-Za-z0-9_.:-]* | *:*:* | :* | *:)
+    log "JOB_USER='$JOB_RUN_USER' is not <uid|name>[:<gid|group>]; refusing" >&2
+    exit 1
+    ;;
+esac
+for part in "${JOB_RUN_USER%%:*}" "${JOB_RUN_USER#*:}"; do
+  case "$part" in
+    root)
+      log "JOB_USER=$JOB_RUN_USER is root; job containers never run as root; refusing" >&2
+      exit 1
+      ;;
+    *[!0-9]*) ;;
+    *)
+      if [ -z "${part//0/}" ]; then
+        log "JOB_USER=$JOB_RUN_USER is root (uid or gid 0); job containers never run as root; refusing" >&2
+        exit 1
+      fi
+      ;;
+  esac
+done
+
 # Compare the host copies of this script and the two env files with the ones
 # baked into $IMAGE (Issue #1131, L5). One `docker run` prints the image's
 # SHA-256 for all three; nothing from the image is executed or copied, and the
@@ -132,7 +214,9 @@ verify_image_ops() {
   local drift=0
   self="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/$(basename "${BASH_SOURCE[0]}")"
 
-  if ! sums=$(docker run --rm --network none --entrypoint sha256sum "$IMAGE" \
+  if ! sums=$(docker run --rm --network none --read-only --cap-drop ALL \
+    --security-opt no-new-privileges --pids-limit 64 --memory 64m \
+    --entrypoint sha256sum "$IMAGE" \
     "$image_ops/run-job.sh" "$image_ops/awcms-jobs.env-global" "$image_ops/awcms-jobs.env-scoped" 2>/dev/null); then
     log "cannot read run-job.sh and the env files from $IMAGE (expected under $image_ops) — refusing to run $JOB" >&2
     log "  The image predates Issue #1131 L5 or is a legacy local build. Use an image" >&2
@@ -566,6 +650,39 @@ printf 'AWCMS_JOB_POOL_MAX=%s\n' "$JOB_POOL_MAX" >> "$ENVFILE"
 # succeed.
 mkdir -p "$DATA_DIR"
 
+# The job container no longer runs as root, so the mounted data directory must
+# be writable by $JOB_RUN_USER (Issue #1997). A host directory created by an
+# earlier release is owned by root, and the two jobs that WRITE under it would
+# fail with a bare EACCES deep inside their own log. Say it here, with the fix.
+# Only the numeric `uid:gid` form can be checked from the host. The two writer
+# jobs are refused; every other job never writes there, so it only warns.
+data_dir_writable_by_job_user() {
+  local uid="${JOB_RUN_USER%%:*}" gid owner_uid owner_gid mode
+  case "$uid" in "" | *[!0-9]*) return 0 ;; esac
+  case "$JOB_RUN_USER" in
+    *:*) gid="${JOB_RUN_USER#*:}" ;;
+    *) gid="$uid" ;;
+  esac
+  case "$gid" in "" | *[!0-9]*) return 0 ;; esac
+  read -r owner_uid owner_gid mode < <(stat -L -c '%u %g %a' "$DATA_DIR" 2>/dev/null) || return 0
+  [ -n "${mode:-}" ] || return 0
+  [ "$owner_uid" = "$uid" ] && return 0
+  [ "$owner_gid" = "$gid" ] && [ $(((8#$mode) & 8#020)) -ne 0 ] && return 0
+  [ $(((8#$mode) & 8#002)) -ne 0 ] && return 0
+  return 1
+}
+if ! data_dir_writable_by_job_user; then
+  log "$DATA_DIR is not writable by JOB_USER=$JOB_RUN_USER (owner $(stat -L -c '%u:%g' "$DATA_DIR" 2>/dev/null || echo '?'))" >&2
+  log "  Job containers run as that user with a read-only root filesystem. Fix once:" >&2
+  log "    chown -R $JOB_RUN_USER $DATA_DIR      # or set JOB_USER to the directory's owner" >&2
+  case "$JOB" in
+    data-lifecycle:archive-purge | reporting:exports:dispatch)
+      log "  $JOB writes under it; refusing to run" >&2
+      exit 1
+      ;;
+  esac
+fi
+
 # A path the operator has overridden to somewhere OUTSIDE the mount is the same
 # defect wearing a configuration. Named rather than silently tolerated, because
 # the symptom is identical to success.
@@ -584,7 +701,109 @@ while IFS='=' read -r name value; do
   esac
 done < "$ENVFILE"
 
-log "$JOB $* (image=$IMAGE app=$APP env=$COPIED vars data=$DATA_DIR)"
-docker run --rm --network "$NETWORK" --env-file "$ENVFILE" \
+# HARD TIME LIMIT (Issue #2002). Every cron line wraps this script in `flock -n`,
+# so a job that hangs holds its lock forever and every later tick is skipped.
+# The limit is `AWCMS_JOB_MAX_SECONDS` when the operator sets it, otherwise twice
+# the job's cron interval (never below `AWCMS_JOB_MIN_MAX_SECONDS`, 300s): the crontab generator knows the interval (it lives in
+# the descriptor's schedule) and passes it as `AWCMS_JOB_INTERVAL_SECONDS` on the
+# line. A run by hand has neither, and gets `AWCMS_JOB_DEFAULT_MAX_SECONDS`.
+JOB_DEFAULT_MAX="${AWCMS_JOB_DEFAULT_MAX_SECONDS:-21600}"
+JOB_INTERVAL="${AWCMS_JOB_INTERVAL_SECONDS:-}"
+JOB_MAX="${AWCMS_JOB_MAX_SECONDS:-}"
+case "$JOB_MAX" in
+  "") ;;
+  *[!0-9]* | 0)
+    log "AWCMS_JOB_MAX_SECONDS=$JOB_MAX is not a positive integer; ignoring it" >&2
+    JOB_MAX=""
+    ;;
+esac
+case "$JOB_INTERVAL" in
+  "") ;;
+  *[!0-9]* | 0)
+    log "AWCMS_JOB_INTERVAL_SECONDS=$JOB_INTERVAL is not a positive integer; ignoring it" >&2
+    JOB_INTERVAL=""
+    ;;
+esac
+case "$JOB_DEFAULT_MAX" in
+  "" | *[!0-9]* | 0) JOB_DEFAULT_MAX=21600 ;;
+esac
+JOB_MIN_MAX="${AWCMS_JOB_MIN_MAX_SECONDS:-300}"
+case "$JOB_MIN_MAX" in
+  "" | *[!0-9]* | 0) JOB_MIN_MAX=300 ;;
+esac
+if [ -z "$JOB_MAX" ]; then
+  if [ -n "$JOB_INTERVAL" ]; then
+    JOB_MAX=$((JOB_INTERVAL * 2))
+    # A per-minute job would otherwise get 120s, which kills a run that today just
+    # makes `flock -n` skip a tick or two. The floor only lifts the DERIVED value;
+    # an explicit AWCMS_JOB_MAX_SECONDS is taken as written.
+    if [ "$JOB_MAX" -lt "$JOB_MIN_MAX" ]; then
+      JOB_MAX="$JOB_MIN_MAX"
+    fi
+  else
+    JOB_MAX="$JOB_DEFAULT_MAX"
+  fi
+fi
+JOB_KILL_AFTER=30
+
+# A name so that a container which outlives the TERM can be told apart from every
+# other container on the host and removed. The pid makes it ours alone: nothing
+# else is ever removed by this script.
+CONTAINER_NAME="awcms-job-${JOB//:/-}-$(date +%s)-$$"
+
+# Where the last success of each job is recorded (read by `synthetic-check.sh`).
+# It is on the HOST, beside this script by default, and deliberately not under
+# `$DATA_DIR`, which is mounted into the job container.
+STATE_DIR="${AWCMS_JOB_STATE:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/state}"
+
+record_success() {
+  local stamp="$STATE_DIR/${JOB//:/-}.last-success" tmp
+  if ! mkdir -p "$STATE_DIR" 2>/dev/null; then
+    log "cannot create $STATE_DIR; the last-success age of $JOB will not be recorded" >&2
+    return 0
+  fi
+  tmp="$stamp.$$"
+  if printf '%s %s\n' "$(date +%s)" "${JOB_INTERVAL:-0}" > "$tmp" 2>/dev/null && mv -f "$tmp" "$stamp" 2>/dev/null; then
+    return 0
+  fi
+  rm -f "$tmp"
+  log "cannot write $stamp; the last-success age of $JOB will not be recorded" >&2
+}
+
+log "$JOB $* (image=$IMAGE app=$APP env=$COPIED vars data=$DATA_DIR limit=${JOB_MAX}s mem=$JOB_MEMORY_LIMIT cpus=$JOB_CPUS_LIMIT user=$JOB_RUN_USER name=$CONTAINER_NAME)"
+SECONDS=0
+set +e
+timeout --signal=TERM --kill-after="${JOB_KILL_AFTER}s" "${JOB_MAX}s" \
+  docker run --rm --name "$CONTAINER_NAME" --network "$NETWORK" --env-file "$ENVFILE" \
+  --read-only --tmpfs /tmp:rw,nosuid,nodev,size=64m \
+  --cap-drop ALL --security-opt no-new-privileges --pids-limit 256 \
+  --memory "$JOB_MEMORY_LIMIT" --cpus "$JOB_CPUS_LIMIT" --user "$JOB_RUN_USER" \
+  -e HOME=/tmp -e TMPDIR=/tmp -e BUN_INSTALL_CACHE_DIR=/tmp/.bun-cache \
+  -e BUN_RUNTIME_TRANSPILER_CACHE_PATH=0 \
   -v "$DATA_DIR:$CONTAINER_WORKDIR/var" \
   "$IMAGE" bun run "$JOB" "$@"
+STATUS=$?
+set -e
+
+case "$STATUS" in
+  0)
+    record_success
+    ;;
+  124 | 137)
+    # `timeout` sent TERM (124) or had to KILL (137). It killed the docker CLIENT;
+    # the container may still be running and holding the job's connections.
+    #
+    # 137 well BEFORE the limit is not the timeout: it is the kernel killing the
+    # container for exceeding its memory limit (Issue #1997), or something else
+    # sending SIGKILL. Say so, because "TIMEOUT" would send the operator hunting
+    # for a hang when the fix is JOB_MEMORY_<JOB>.
+    if [ "$STATUS" = 137 ] && [ "$SECONDS" -lt "$JOB_MAX" ]; then
+      log "KILLED: $JOB exited 137 after ${SECONDS}s, before the ${JOB_MAX}s limit; likely out of memory (limit $JOB_MEMORY_LIMIT, raise JOB_MEMORY_${JOB_KEY}); removing container $CONTAINER_NAME" >&2
+    else
+      log "TIMEOUT: $JOB exceeded ${JOB_MAX}s and was stopped (exit $STATUS); removing container $CONTAINER_NAME" >&2
+    fi
+    docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+    ;;
+esac
+
+exit "$STATUS"

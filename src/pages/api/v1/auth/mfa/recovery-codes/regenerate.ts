@@ -31,7 +31,22 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
     if (!stepUp.ok) return stepUp.denied;
 
     const identityId = stepUp.session.identityId;
-    const result = await regenerateRecoveryCodes(tx, tenantId, identityId);
+    const result = await regenerateRecoveryCodes(
+      tx,
+      tenantId,
+      identityId,
+      process.env
+    );
+
+    if (!result.ok && result.code === "MFA_MISCONFIGURED") {
+      // Same answer a missing TOTP key gives: nothing was changed and the old
+      // recovery codes still work.
+      return fail(
+        500,
+        result.code,
+        "Multi-factor authentication is not configured on this server."
+      );
+    }
 
     if (!result.ok) {
       return fail(

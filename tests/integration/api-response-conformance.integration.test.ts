@@ -41,6 +41,7 @@ import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
 import { GET as listPosts } from "../../src/pages/api/v1/blog/posts/index";
 import { POST as newsletterSubscribe } from "../../src/pages/api/v1/newsletter/subscribe";
 import { PUT as putPolicy } from "../../src/pages/api/v1/booking/policy";
+import { resolveDeclaredOrigin } from "../../src/lib/http/site-origin";
 
 // Built at runtime: GitGuardian scans every committed literal.
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
@@ -283,13 +284,53 @@ suite("provider-side response conformance (integration)", () => {
         "first-reader@example.test"
       );
       expect(mail).not.toBeNull();
-      // Same-origin: the link is on the host the request arrived on. The
-      // scheme is the resolver's call (it upgrades to https outside
-      // development, so CI and production differ); the host must not.
+      // Same-origin with NO verified domain for this tenant: the link names the
+      // operator-declared origin (`APP_URL`), never the `Host` the request
+      // arrived on (`integration.test`). The request header is not trusted.
       const confirm = new URL(mail!.confirmUrl);
-      expect(confirm.host).toBe("integration.test");
-      expect(["http:", "https:"]).toContain(confirm.protocol);
+      expect(confirm.origin).toBe(resolveDeclaredOrigin());
+      expect(confirm.host).not.toBe("integration.test");
       expect(new URL(mail!.confirmUrl).searchParams.get("token")).toBeTruthy();
+    });
+
+    // Owner decision (13 December 2026): a same-origin subscriber keeps seeing
+    // the site they visited, resolved from the tenant's verified PRIMARY domain
+    // (data), not from the request header. A pending and a non-primary active
+    // domain are present to prove they lose.
+    test("a same-origin subscription for a tenant with a verified primary domain builds the link on that domain", async () => {
+      if (!handlerReady) return;
+      const admin = getHandlerAdminSql();
+      await seedConfirmationTemplate(env.tenantId);
+      await admin`
+        INSERT INTO awcms_tenant_domains
+          (tenant_id, hostname, normalized_hostname, status, is_primary, verified_at, created_at)
+        VALUES
+          (${env.tenantId}, 'pending-1516.example.test', 'pending-1516.example.test', 'pending_verification', false, NULL, now() - interval '3 days'),
+          (${env.tenantId}, 'older-1516.example.test', 'older-1516.example.test', 'active', false, now(), now() - interval '2 days'),
+          (${env.tenantId}, 'primary-1516.example.test', 'primary-1516.example.test', 'active', true, now(), now())
+      `;
+      try {
+        const res = await call({
+          email: "primary-reader@example.test",
+          locale: "en"
+        });
+        expect(res.status).toBe(200);
+        assertResponseConforms("post", route, res);
+
+        const mail = await confirmationMailFor(
+          env.tenantId,
+          "primary-reader@example.test"
+        );
+        expect(mail).not.toBeNull();
+        expect(new URL(mail!.confirmUrl).host).toBe(
+          "primary-1516.example.test"
+        );
+      } finally {
+        await admin`
+          DELETE FROM awcms_tenant_domains
+          WHERE tenant_id = ${env.tenantId} AND hostname LIKE '%-1516.example.test'
+        `;
+      }
     });
 
     // The granted cross-origin branch is the one that reads `decision.origin`:

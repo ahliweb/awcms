@@ -39,7 +39,7 @@ import {
   generateTotpSecret
 } from "../src/lib/auth/totp";
 import { encryptMfaSecret } from "../src/lib/auth/mfa-secret-crypto";
-import { hashRecoveryCode } from "../src/lib/auth/mfa-recovery-code";
+import { hashLegacyRecoveryCode } from "../src/lib/auth/mfa-recovery-code";
 import { seedDefaultEmailTemplates } from "../src/modules/email/application/email-template-directory";
 import { DEFAULT_EMAIL_TEMPLATES } from "../src/modules/email/domain/email-default-templates";
 import {
@@ -130,12 +130,18 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
     for (const k of [
       "AUTH_MFA_ENABLED",
       "AUTH_MFA_SECRET_ENCRYPTION_KEY",
+      "AUTH_MFA_RECOVERY_PEPPER_KEYS",
       "AUTH_MFA_STEPUP_TTL_SEC"
     ]) {
       savedEnv[k] = process.env[k];
     }
     process.env.AUTH_MFA_ENABLED = "true";
     process.env.AUTH_MFA_SECRET_ENCRYPTION_KEY = ENC_KEY.toString("base64");
+    // Issue #1960: enrolment through the routes issues keyed-hash recovery
+    // codes, which needs a pepper ring distinct from the TOTP encryption key.
+    process.env.AUTH_MFA_RECOVERY_PEPPER_KEYS = `k1:${Buffer.from(
+      Array.from({ length: 32 }, (_, index) => (index * 7 + 3) % 256)
+    ).toString("base64")}`;
     process.env.AUTH_MFA_STEPUP_TTL_SEC = "300";
   });
 
@@ -1334,7 +1340,7 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
     await seedActiveFactor(user.identityId, generateTotpSecret());
     await sql`
       INSERT INTO awcms_principal_mfa_recovery_codes (principal_id, code_hash)
-      VALUES (${await principalOf(user.identityId)}, ${hashRecoveryCode("LOGINRC1")})
+      VALUES (${await principalOf(user.identityId)}, ${hashLegacyRecoveryCode("LOGINRC1")})
     `;
 
     const login = await callRoute(loginPOST, {
@@ -1382,7 +1388,7 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
     const adminPrincipal = await principalOf(admin.identityId);
     await sql`
       INSERT INTO awcms_principal_mfa_recovery_codes (principal_id, code_hash)
-      VALUES (${adminPrincipal}, ${hashRecoveryCode("RECOVERY1")})
+      VALUES (${adminPrincipal}, ${hashLegacyRecoveryCode("RECOVER1")})
     `;
 
     // A target user with MFA to be reset.
@@ -1439,7 +1445,7 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
       tenantId,
       ip: nextIp(),
       cookies,
-      body: { recoveryCode: "RECOVERY1" }
+      body: { recoveryCode: "RECOVER1" }
     });
     expect(stepUp.status).toBe(200);
     expect(stepUp.body.data.assuranceLevel).toBe("aal2");

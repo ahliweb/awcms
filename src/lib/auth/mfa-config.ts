@@ -28,12 +28,14 @@ const KNOWN_TOTP_DIGITS = [6, 8] as const;
 /**
  * Env vars required only when `AUTH_MFA_ENABLED=true`
  * (`scripts/validate-env.ts` and `scripts/security-readiness.ts`). Only the
- * encryption key needs its own dedicated required-var check — the TOTP
+ * encryption key and the recovery-code pepper ring need their own dedicated required-var checks — the TOTP
  * issuer/period/digits/TTL/rate-limit vars all have safe defaults below and
- * are never required. There is no default encryption key by design.
+ * are never required. There is no default encryption key by design, and no
+ * default recovery-code pepper either (Issue #1960).
  */
 export const AUTH_MFA_REQUIRED_WHEN_ENABLED = [
-  "AUTH_MFA_SECRET_ENCRYPTION_KEY"
+  "AUTH_MFA_SECRET_ENCRYPTION_KEY",
+  "AUTH_MFA_RECOVERY_PEPPER_KEYS"
 ] as const;
 
 /**

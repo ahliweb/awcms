@@ -128,6 +128,33 @@ The table-coverage gate (`bun run data-lifecycle:table-coverage:check`) keeps a 
 
 Rules that do not change: the ledger can only shrink; no new gate is added for this; a reviewed table gets a descriptor with a written rationale, or a documented bounded-by-design or exclusion entry, in the same PR that removes it from the ledger. A review decides retention and does not delete production data. This note is a priority, not a compliance claim. Tracked by epic #1397.
 
+## Which tenants a retention job walks (Issue #1939)
+
+The owner's retention policy (epic #1397, decision of 10 December 2026) has no
+tenant-status exception: a suspended or inactive tenant still holds personal
+data, and that data ages past its window like any other tenant's. A retention
+job therefore enumerates **every** tenant, whatever its `status`, through
+`fetchRetentionTenants` (`src/lib/jobs/batching.ts`) or a plain
+`SELECT id FROM awcms_tenants`. What bounds a sweep is its own retention
+predicate, the database retention floor, and the legal hold guard (a held
+tenant or descriptor is still skipped), never the tenant's status. Offboarding
+and tenant deletion remain a separate path. Dispatch, expiry and reconciliation
+jobs keep `fetchActiveTenants`: there is nothing to deliver for a tenant that is
+off.
+
+| Job                                                                                                                            | Tenants                                                                  |
+| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------ |
+| `audit-log:purge`, `comments:retention`, `email:queue:purge`, `form-drafts:purge`, `sync:objects:purge`, `push:queue:purge`    | All (was `active` only before Issue #1939)                               |
+| `visitor-analytics:purge`, `data-lifecycle:archive-purge`, media registry purge (step of `news-media:reconcile`)               | All (was `active` only before Issue #1939)                               |
+| `data-lifecycle:retention-anonymization-propose`, `data-lifecycle:retained-profile-anonymization`, `crm-leads:retention-sweep` | All                                                                      |
+| `sync:retention:purge`, `domain-event-*:purge`, `crm-follow-up:retention-purge`, social/telegram/whatsapp queue purges         | All (own `SELECT id FROM awcms_tenants`)                                 |
+| `edge-cache:purge`, the OAuth state sweep of `channel-accounts`                                                                | `active` only, on purpose: delivery or handshake state, no personal data |
+
+`tests/retention-tenant-coverage.test.ts` classifies every purge, retention,
+anonymisation and sweep entrypoint under `scripts/`: a new one that is not
+listed there, or one that reads only `active` tenants without a written reason,
+fails the suite.
+
 ## Legal hold
 
 `awcms_data_lifecycle_legal_holds` (RLS FORCE, tenant-scoped).
@@ -160,6 +187,32 @@ passed STAYS `active` until an explicit release action — preventing a hold
 from "silently expiring" while the protected data is still legally relevant.
 
 **The register cannot be edited or erased by the runtime role** (Issue #1918, `sql/710`, a gate for ADR-0185 S5): every purge and anonymisation path consults `awcms_data_lifecycle_legal_holds`, so a floor that rested on a row `awcms_app` could write would be no floor. `awcms_app` holds `SELECT`, `INSERT` and `UPDATE` and no `DELETE`, and three row triggers make the table a state machine that binds every role, the owner and a superuser included: `BEFORE DELETE` refuses outright (a hold is released, never erased); `BEFORE INSERT` requires a hold to be born `active` with no release stamp and stamps `created_at`/`updated_at` from the database clock; `BEFORE UPDATE` lets an `active` hold move only to `released`, changing only `status`, `released_by`, `released_at`, `release_reason` and `updated_at` (so `descriptor_key`, `starts_at`, `ends_at` and the rest of the scope cannot be moved), and stamps `released_at` from the database clock (`clock_timestamp()`; the value the writer sent is ignored, so a release can be neither back-dated nor future-dated); a `released` hold is final (no revival, no rewritten stamp). **Extending a hold means creating the new hold FIRST and only then releasing the old one**: there is no edit of `ends_at`, and releasing first would leave a window in which the data is not frozen. `security:readiness` pins the three trigger bodies exactly, the exact trigger set of the table and the `awcms_app` grant matrix, and probes the behaviour in a rolled-back transaction as `awcms_app` (`checkLegalHoldIntegrity`). Not covered: the triggers do not fire under the operator path `session_replication_role = replica`, and `TRUNCATE` is not a row event (a superuser or the table owner can still `TRUNCATE`).
+
+### A hold and a retention sweep are serialized per tenant (Issue #1938)
+
+Before this, a sweep asked the legal hold guard and then ran its `DELETE` or `UPDATE` as a separate statement under READ COMMITTED, so a hold that **committed in between** was missed for that batch, and a deletion or an anonymisation cannot be undone (audit finding L4 of PR #1936). The window was milliseconds wide; the hold exists to stop exactly that act, so it is closed rather than argued about.
+
+**The protocol** is one transaction-scoped advisory lock per tenant (`src/lib/database/tenant-retention-lock.ts`), in two modes:
+
+- **Shared**: every sweep takes it at the start of the transaction that performs the hold check **and** the mutating statement, and keeps both in that one transaction. The guard (`legalHoldGuardPortAdapter.isDescriptorHeld`) takes it for the rest of the transaction before it reads the holds, so a sweep that asks the guard cannot forget it; the three sweeps whose check lives inside a SQL function (`awcms_crm_lead_retention_sweep`, `awcms_anonymize_retained_profiles`, and the checker's re-check `awcms_retention_anonymization_eligible`) take it in their TypeScript wrapper, ahead of the statement. Shared locks do not conflict, so sweeps of different jobs and descriptors of the same tenant run concurrently.
+- **Exclusive**: `createLegalHold` takes it before the `INSERT`. It waits for every in-flight sweep batch of that tenant to finish, and blocks new batches until the hold commits; from then on every new batch reads the hold. A batch that was already running began before the hold existed.
+
+The lock is a statement of its own ahead of the read, so the hold read (and then the `DELETE`) takes a fresh READ COMMITTED snapshot after the lock was granted. **Releasing a hold takes no lock** (it only allows more, and the next batch sees it); there is no operation that widens a hold (a hold is created once and released once, and extending one means creating the new hold first), so creation is the only writer that needs the exclusive form. Dry runs and previews are read-only and need no lock for correctness (the guard still takes it, harmlessly).
+
+**Key.** Two `int4`: the namespace `890_417_234` and `hashtext(<tenant uuid>::text)`. It is a different key space from the migration lock (one `bigint`), from the job runner (`JOB_LOCK_NAMESPACE` `890_417_233`) and from the module locks (`hashtextextended`, one `bigint`), so none of them can collide with it. The tenant id is canonicalised through `::uuid::text`, so upper- and lower-case spellings name the same lock. Two tenants whose hashes collide merely serialize, which is harmless.
+
+**Worst-case wait.** A hold creator waits for the transactions that were already in flight when it asked, and it gives up after ITS OWN statement timeout (the lock is one statement, so `DATABASE_STATEMENT_TIMEOUT_MS`, 15 s by default): then `createLegalHold` throws `LegalHoldLockTimeoutError` and `POST /api/v1/data-lifecycle/legal-holds` answers **`503 LEGAL_HOLD_RETENTION_BUSY` with `Retry-After: 5`**. The hold is not created, nothing is recorded (not even the idempotency key), and the caller retries with the same `Idempotency-Key`. What the creator can be waiting for, by holder:
+
+- A usual sweep batch: one bounded batch (a `LIMIT` on every sweep) of a few statements, each bounded by the statement timeout (15 s), so seconds in practice.
+- **Media registry purge**: after it took the lock it raises its statement timeout to 30 s for the bounded DELETE (`MEDIA_REGISTRY_PASS_STATEMENT_TIMEOUT_MS`), so one batch can hold the lock for up to about 30 s plus the guard read. A creator times out first (15 s) and retries.
+- **Reporting export purge** (Issue #1938 restructured it to ONE transaction per batch): the transaction holds the lock while it removes artifact files, so the file loop stops taking new files after `EXPORT_RETENTION_FILE_BUDGET_MS` (10 s), well under the worker role's 30 s `idle_in_transaction_session_timeout` (`sql/190`); the lock is held for about that budget plus the two statements.
+- **The checker's decide route** (`isStillDueForRetentionAnonymization`): the shared lock is taken at the re-check and held until the request transaction ends, i.e. through the whole erasure executor across the account class's tables. That is bounded only by the request role's `transaction_timeout` (120 s for `awcms_app`, `sql/190`), so a hold creation that arrives during an approval can see a 503 and has to retry; it never waits past its own 15 s. Approving an erasure is rare, human-driven work, which is why this was accepted rather than splitting the erasure.
+
+Beyond that, PostgreSQL queues lock requests, so once a creator is waiting, new batches queue behind it instead of starving it. A batch that waits behind a creator is bounded by its own statement timeout and **fails closed** (nothing is deleted; the next scheduled run retries). Keep batches short: a new sweep that holds its transaction open for long (for example around a network call) lengthens this wait for every hold creation of the tenant, and external calls do not belong inside that transaction anyway. The one deliberate exception is local file removal in the export purge, which is why it has the time budget.
+
+**Adding a sweep.** Check the hold and run the mutating statement in the **same** transaction, after the check. `tests/legal-hold-sweep-serialization.test.ts` pins the inventory of files that call the guard (adding one means adding it there, which is the review), that in every function that asks the guard and deletes or updates, both sit in ONE transaction callback (a check in one transaction and a mutation in another, or outside one, fails it), that the guard and `createLegalHold` take the lock before they read or write, and that a TypeScript caller of a legal-hold-aware destructive SQL function is a known wrapper that locks first. `sql/795` purge functions have no TypeScript caller yet; the day one is added it must take the shared lock too. `tests/integration/legal-hold-sweep-serialization.integration.test.ts` proves the behaviour with two real sessions, and carries a control that reproduces the original race with a lock-free guard.
+
+**Not covered.** The database does not enforce a hold by itself: the `NOT EXISTS (...legal_holds...)` clauses in the `sql/940`, `sql/981` and `sql/881` functions read the committed state of their own statement and do not take this lock, so a caller that skips the lock (a hand-run `SELECT awcms_crm_lead_retention_sweep(...)`) is still exposed to the window. Enforcing the hold at the database level for every writer is recorded as a separate limitation.
 
 ## Dry-run lifecycle planning
 

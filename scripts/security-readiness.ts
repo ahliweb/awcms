@@ -144,6 +144,7 @@ import {
   resolveWebsiteEngagementLegacyHashKeysUnchecked
 } from "../src/modules/website-engagement/domain/engagement-config";
 import { hashPassword } from "../src/lib/auth/password";
+import { resolveRecoveryPepperRing } from "../src/lib/auth/mfa-recovery-code";
 import { listModules } from "../src/modules";
 import {
   realExpectedPrivilegeFacts,
@@ -657,8 +658,10 @@ export async function checkLoginLockoutImplemented(): Promise<SecurityCheckResul
  *   the app) and `awcms_schema_migrations` (migration ledger, only `db:migrate`
  *   as owner writes it).
  * - `["DELETE"]` — keep SELECT/INSERT/UPDATE, forbid DELETE only:
- *   `awcms_tenants` (tenant-settings write path + setup-fallback bootstrap) and
- *   `awcms_setup_state` (setup-fallback singleton).
+ *   `awcms_setup_state` (setup-fallback singleton). `awcms_tenants` (tenant
+ *   settings + lifecycle writers, setup-fallback bootstrap) is the same except
+ *   that its UPDATE is COLUMN-level only: the exact columns are pinned in
+ *   `GLOBAL_TABLE_APP_COLUMN_UPDATE_GRANTS` (Issue #1996, `sql/1001`).
  *
  * Anything NOT keyed here that matches `awcms_%` is treated as tenant-scoped and
  * MUST have both `relrowsecurity` and `relforcerowsecurity` (`checkRlsEnabled`)
@@ -678,7 +681,8 @@ export const GLOBAL_TABLE_FORBIDDEN_PRIVILEGES: Record<string, string[]> = {
   // Read-only at runtime — every write forbidden.
   awcms_permissions: ["INSERT", "UPDATE", "DELETE"],
   awcms_schema_migrations: ["INSERT", "UPDATE", "DELETE"],
-  // Write-limited — only DELETE forbidden.
+  // Write-limited — only DELETE forbidden at table level. UPDATE is further
+  // limited to named columns by `GLOBAL_TABLE_APP_COLUMN_UPDATE_GRANTS`.
   awcms_tenants: ["DELETE"],
   awcms_setup_state: ["DELETE"],
   // Global reference data (ADR-0046, sql/080) — Indonesia administrative
@@ -798,6 +802,35 @@ export const GLOBAL_TABLE_FORBIDDEN_PRIVILEGES: Record<string, string[]> = {
 export const GLOBAL_TABLE_REQUIRED_PRIVILEGES: Record<string, string[]> = {
   // Claim (SELECT for ON CONFLICT, INSERT) and the seam's sweep (DELETE).
   awcms_public_form_challenge_burns: ["SELECT", "INSERT", "DELETE"]
+};
+
+/**
+ * Global RLS-free tables on which `awcms_app` may UPDATE only the NAMED columns
+ * (Issue #1996, `sql/1001`). A table-wide UPDATE is forbidden here even though
+ * the table's `GLOBAL_TABLE_FORBIDDEN_PRIVILEGES` entry does not list UPDATE:
+ * `checkRuntimeRoleGrants` flags a table-level UPDATE grant and compares the
+ * set of columns `awcms_app` may update with this list exactly, both ways, via
+ * `has_column_privilege` (true for a table-wide grant too, so a re-grant of
+ * table-wide UPDATE turns the gate red).
+ *
+ * `awcms_tenants` has no RLS (ADR-0003), so the grant is the only fence that
+ * survives an injection on an `awcms_app` path. Every writer, by call site:
+ * `tenant-settings-directory.ts` (tenant_name, legal_name, default_locale,
+ * default_theme, updated_at, updated_by) and `tenant-lifecycle.ts` (status,
+ * suspended_at, suspension_reason, updated_at).
+ */
+export const GLOBAL_TABLE_APP_COLUMN_UPDATE_GRANTS: Record<string, string[]> = {
+  awcms_tenants: [
+    "default_locale",
+    "default_theme",
+    "legal_name",
+    "status",
+    "suspended_at",
+    "suspension_reason",
+    "tenant_name",
+    "updated_at",
+    "updated_by"
+  ]
 };
 
 /**
@@ -1448,6 +1481,11 @@ export type RuntimeRoleGrantsPolicy = {
   /** Tenant-scoped tables narrowed on purpose — see `RETIRED_TENANT_TABLE_PRIVILEGES`. */
   retiredTablePrivileges: Record<string, string[]>;
   /**
+   * Global tables whose UPDATE is column-level only, with the exact columns
+   * (`GLOBAL_TABLE_APP_COLUMN_UPDATE_GRANTS`, Issue #1996).
+   */
+  columnUpdateGrants?: Record<string, string[]>;
+  /**
    * Problems with the privileges modules declare on `expectedPrivileges` (Issue
    * #1471). Any entry makes `checkRuntimeRoleGrants` fail closed.
    */
@@ -1476,6 +1514,7 @@ export function centralPrivilegeMatrices(): readonly Readonly<
     SETUP_ROLE_GRANTS,
     WORKER_COLUMN_GRANTS,
     SETUP_COLUMN_GRANTS,
+    GLOBAL_TABLE_APP_COLUMN_UPDATE_GRANTS,
     SOCIAL_DISPATCH_ROLE_GRANTS,
     SOCIAL_DISPATCH_COLUMN_GRANTS,
     SOCIAL_SOURCE_CHECK_ROLE_GRANTS,
@@ -1571,6 +1610,7 @@ export function defaultRuntimeRoleGrantsPolicy(
       ...declared.narrowed,
       ...RETIRED_TENANT_TABLE_PRIVILEGES
     },
+    columnUpdateGrants: GLOBAL_TABLE_APP_COLUMN_UPDATE_GRANTS,
     descriptorProblems: declared.problems
   };
 }
@@ -1589,6 +1629,8 @@ export async function checkRuntimeRoleGrants(
   const defaults = defaultRuntimeRoleGrantsPolicy(declared);
   const retiredTablePrivileges =
     policy?.retiredTablePrivileges ?? defaults.retiredTablePrivileges;
+  const columnUpdateGrants =
+    policy?.columnUpdateGrants ?? defaults.columnUpdateGrants ?? {};
   const descriptorProblems =
     policy?.descriptorProblems ?? defaults.descriptorProblems ?? [];
 
@@ -1651,6 +1693,33 @@ export async function checkRuntimeRoleGrants(
       };
     }
 
+    // The columns `awcms_app` may UPDATE on the column-granted global tables.
+    // `has_column_privilege` is true for a table-wide grant as well, so this is
+    // the effective set, not only the column-level ACL.
+    const updatableColumns = new Map<string, string[]>();
+    const columnGrantTables = Object.keys(columnUpdateGrants);
+
+    if (columnGrantTables.length > 0) {
+      const columnRows = (await sql`
+        SELECT c.relname, a.attname
+        FROM pg_class c
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+        JOIN pg_attribute a ON a.attrelid = c.oid
+          AND a.attnum > 0 AND NOT a.attisdropped
+        WHERE c.relname = ANY(${sql.array(columnGrantTables, "text")})
+          AND c.relkind IN ('r', 'p') AND n.nspname = current_schema()
+          AND has_column_privilege(${LEAST_PRIVILEGE_APP_ROLE}, c.oid, a.attnum, 'UPDATE')
+        ORDER BY c.relname, a.attname
+      `) as { relname: string; attname: string }[];
+
+      for (const columnRow of columnRows) {
+        const list = updatableColumns.get(columnRow.relname) ?? [];
+
+        list.push(columnRow.attname);
+        updatableColumns.set(columnRow.relname, list);
+      }
+    }
+
     const held = (row: RoleGrantRow): Record<string, boolean> => ({
       SELECT: row.sel,
       INSERT: row.ins,
@@ -1689,6 +1758,30 @@ export async function checkRuntimeRoleGrants(
           excess.push("column-level INSERT");
         if (row.col_upd && !privileges.UPDATE && forbidden.includes("UPDATE"))
           excess.push("column-level UPDATE");
+
+        // Column-granted tables (Issue #1996): UPDATE is column-level only, so a
+        // table-wide UPDATE is excess, and the updatable column set must equal
+        // the reviewed list exactly (a missing column breaks a writer, an extra
+        // one is the privilege this exists to withhold).
+        const allowedColumns = columnUpdateGrants[row.relname];
+
+        if (allowedColumns !== undefined) {
+          if (row.upd) excess.push("table-wide UPDATE");
+
+          const actual = [...(updatableColumns.get(row.relname) ?? [])].sort();
+          const expected = [...allowedColumns].sort();
+          const extra = actual.filter((column) => !expected.includes(column));
+          const absent = expected.filter((column) => !actual.includes(column));
+
+          if (extra.length > 0) {
+            excess.push(`UPDATE on column(s) ${extra.join(", ")}`);
+          }
+          if (absent.length > 0) {
+            underGranted.push(
+              `${row.relname} (missing column-level UPDATE on ${absent.join(", ")})`
+            );
+          }
+        }
 
         // The other direction: privileges the table's one writer needs.
         const required = GLOBAL_TABLE_REQUIRED_PRIVILEGES[row.relname] ?? [];
@@ -1920,7 +2013,11 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   awcms_reporting_projection_state: ["INSERT", "UPDATE", "SELECT"],
   awcms_reporting_rebuild_runs: ["SELECT", "UPDATE"],
   awcms_reporting_scheduled_exports: ["SELECT"],
-  awcms_reporting_export_runs: ["SELECT", "INSERT"],
+  // sql/191 (Issue #1969): DELETE for reporting:exports:purge, bounded per row by
+  // a RESTRICTIVE floor (REPORTING_EXPORT_RETENTION_FLOOR_POLICIES). Still no
+  // UPDATE: `expires_at`, the clock the floor rests on, is not the worker's to move
+  // (and the runtime role's UPDATE of it is bound by the guard of `sql/192`).
+  awcms_reporting_export_runs: ["SELECT", "INSERT", "DELETE"],
   // ADR-0072 — DELETE added by sql/091 so the generic data_lifecycle purge,
   // which runs as `awcms_worker`, can actually delete. Without it the purge ran,
   // reported success, and removed nothing.
@@ -3771,6 +3868,44 @@ export const SYNC_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] = [
 ];
 
 /**
+ * sql/191 (Issue #1969): the worker's DELETE of an export run, one day after
+ * `expires_at`, pinned to its EXACT canonical expression. A NULL `expires_at`
+ * (a failed run) is never true here, which is what keeps it out of reach.
+ */
+export const REPORTING_EXPORT_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] =
+  [
+    {
+      table: "awcms_reporting_export_runs",
+      policy: "awcms_reporting_export_runs_worker_retention_floor",
+      role: WORKER_ROLE,
+      command: "d",
+      expression: "(expires_at < (now() - '1 day'::interval))"
+    }
+  ];
+
+/**
+ * sql/192 (Issue #2091): the BEFORE UPDATE OF expires_at guard that keeps the
+ * runtime role (`awcms_app`, which must keep UPDATE for the data-subject
+ * erasure path) from moving backward, or clearing, the clock the worker's
+ * one-day floor of sql/191 rests on. `events: "update"` and
+ * `columns: ["expires_at"]` are EXACT: `sql/192` declares `UPDATE OF
+ * expires_at`, so the narrowing is reviewed and pinned (a column list that
+ * names another column, or none, is a finding), and `pinTriggerFunction`
+ * refuses any WHEN condition. The body is pinned exactly so dropping either
+ * refusal, or widening the role test, is a finding.
+ */
+export const REPORTING_EXPORT_RUNS_EXPIRY_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_reporting_export_runs",
+    trigger: "awcms_reporting_export_runs_expiry_guard",
+    fn: "awcms_reporting_export_runs_expiry_guard",
+    events: "update",
+    columns: ["expires_at"],
+    body: "BEGIN IF NOT pg_has_role(current_user, 'awcms_app', 'USAGE') OR EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) THEN RETURN NEW; END IF; IF OLD.expires_at IS NOT NULL AND (NEW.expires_at IS NULL OR NEW.expires_at < OLD.expires_at) THEN RAISE EXCEPTION 'an export run expiry cannot be moved backward or cleared' USING ERRCODE = '23514'; END IF; IF OLD.expires_at IS NULL AND NEW.expires_at IS NOT NULL AND NEW.expires_at < now() THEN RAISE EXCEPTION 'an export run expiry cannot be stamped in the past' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  }
+];
+
+/**
  * sql/998 (Issue #1695, audit M-1 of PR #1951): the BEFORE UPDATE guard that
  * keeps the runtime role (`awcms_app`, which must keep UPDATE for the resolve
  * endpoint) from back-dating the clock the 90-day retention of a resolved
@@ -4604,6 +4739,11 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
       "awcms_abac_policies_version_bump",
       "awcms_abac_policies_version_bump_truncate"
     ]
+  },
+  {
+    // sql/192 (Issue #2091). Pinned above by REPORTING_EXPORT_RUNS_EXPIRY_TRIGGERS.
+    table: "awcms_reporting_export_runs",
+    triggers: ["awcms_reporting_export_runs_expiry_guard"]
   },
   {
     // sql/998 (Issue #1695). Pinned above by SYNC_CONFLICTS_RESOLVE_TRIGGERS.
@@ -11126,6 +11266,26 @@ export async function checkWorkerSetupRoleGrants(
         if (finding) findings.push(finding);
       }
 
+      // sql/191 (Issue #1969): the worker's DELETE floor on export runs. The
+      // behaviour is proved by
+      // tests/integration/reporting-export-retention.integration.test.ts, as the
+      // worker, with a mutation of the predicate.
+      for (const pin of REPORTING_EXPORT_RETENTION_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      // sql/192 (Issue #2091): the guard that binds the runtime role's UPDATE
+      // of the clock that floor rests on. Behaviour is proved by
+      // tests/integration/reporting-export-retention.integration.test.ts (as
+      // `awcms_app`, refused with 23514).
+      for (const pin of REPORTING_EXPORT_RUNS_EXPIRY_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
       for (const pin of COMMENTS_REPORTS_RETENTION_TRIGGERS) {
         const finding = await pinTriggerFunction(sql, pin);
 
@@ -13138,6 +13298,49 @@ export function checkMfaEncryptionKeyConfigured(
     status: "pass",
     evidence:
       "AUTH_MFA_ENABLED=true and AUTH_MFA_SECRET_ENCRYPTION_KEY is a valid 32-byte AES-256 key."
+  };
+}
+
+/**
+ * Issue #1960 — when `AUTH_MFA_ENABLED=true`, the recovery-code pepper ring MUST
+ * be configured. A recovery code bypasses the second factor, and its stored
+ * hash is keyed by this ring so a copy of the database cannot be used to test
+ * guesses offline. With no usable ring, enrollment and regeneration fail
+ * closed (`MFA_MISCONFIGURED`) and no new-format code can be verified.
+ * `critical` for the same reason as the TOTP key check.
+ */
+export function checkMfaRecoveryPepperConfigured(
+  env: NodeJS.ProcessEnv = process.env
+): SecurityCheckResult {
+  const name =
+    "MFA recovery-code pepper ring is configured when MFA is enabled";
+  const severity: CheckSeverity = "critical";
+
+  if (env.AUTH_MFA_ENABLED !== "true") {
+    return {
+      name,
+      severity: "info",
+      status: "pass",
+      evidence: `AUTH_MFA_ENABLED is not "true" — MFA enrollment is disabled by design, so its recovery-code pepper is not a live risk (not checked).`
+    };
+  }
+
+  const resolved = resolveRecoveryPepperRing(env);
+
+  if (!resolved.ok) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `AUTH_MFA_ENABLED=true but the recovery-code pepper ring is unusable: ${resolved.reason} There is no default pepper, so MFA enrollment and recovery-code regeneration fail closed.`
+    };
+  }
+
+  return {
+    name,
+    severity,
+    status: "pass",
+    evidence: `AUTH_MFA_ENABLED=true and AUTH_MFA_RECOVERY_PEPPER_KEYS holds ${resolved.ring.keys.length} valid 32-byte key(s), distinct from AUTH_MFA_SECRET_ENCRYPTION_KEY.`
   };
 }
 
@@ -15513,6 +15716,7 @@ export const EVERY_PINNED_TRIGGER_FAMILY: Readonly<
   LEGAL_HOLD_GUARD_TRIGGERS,
   MEDIA_REGISTRY_RETENTION_TRIGGERS,
   OMES_ENROLLMENT_SCHEME_TRIGGERS,
+  REPORTING_EXPORT_RUNS_EXPIRY_TRIGGERS,
   SOCIAL_DISPATCH_TRIGGERS,
   SOCIAL_TERMINAL_STAMP_TRIGGERS,
   SOCIAL_TOKEN_INSERT_TRIGGERS,
@@ -17233,6 +17437,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkPayrollAddendumOnRecord(),
     checkSyncHmacSecretNotDefault(),
     checkMfaEncryptionKeyConfigured(),
+    checkMfaRecoveryPepperConfigured(),
     checkSsoCredentialEncryptionKeyConfigured(),
     checkCommentsSecretsConfigured(),
     checkEdgeCacheConfigured(),
