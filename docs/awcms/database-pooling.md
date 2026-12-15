@@ -182,8 +182,9 @@ withTenant(sql, tenantId, fn, {
 The flow:
 
 1. Check `circuitBreaker.tryAcquire(now)` — if `false`, go straight to
-   `503 DATABASE_BUSY` + `Retry-After: 30` (skipping the queue entirely,
-   fail-fast).
+   `503 DATABASE_BUSY` + `Retry-After: 30` + `Cache-Control: no-store`
+   (skipping the queue entirely, fail-fast). Every `DATABASE_BUSY` answer
+   carries `Cache-Control: no-store`, so a CDN or shared cache never stores it.
 2. `acquireWorkClassSlot(workClass, queueTimeoutMs)`:
    - The queue is already full (see §2 above) → reject immediately
      with `WorkClassQueueFullError`; record `database.pool.rejected`
