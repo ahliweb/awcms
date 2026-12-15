@@ -519,9 +519,11 @@ lintas modul dan mesin lifecycle (retensi/partisi/arsip/legal
 hold/purge aman) — relevan untuk data finance/transaksi ERP yang bervolume
 tinggi dan punya kewajiban retensi/audit jangka panjang.
 
-| Var                                | Wajib | Default                        | Sensitif | Fungsi                                                                     |
-| ---------------------------------- | ----- | ------------------------------ | -------- | -------------------------------------------------------------------------- |
-| `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` | –     | `./var/data-lifecycle-archive` | –        | Root filesystem tempat local/offline archive adapter menulis artefak arsip |
+| Var                                | Wajib | Default                        | Sensitif    | Fungsi                                                                                                                                                                      |
+| ---------------------------------- | ----- | ------------------------------ | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` | –     | `./var/data-lifecycle-archive` | –           | Root filesystem tempat local/offline archive adapter menulis artefak arsip                                                                                                  |
+| `WORKFLOW_PURGE_DATABASE_URL`      | –     | kosong                         | Ya (secret) | Login `workflow:purge` sebagai role `awcms_workflow_purge` (`sql/792`, `sql/947`); TANPA fallback dan tanpa login bersama di sampingnya; khusus job (Issue #1818, ADR-0185) |
+| `WORKFLOW_PURGE_ENABLED`           | –     | `false`                        | –           | Kunci kedua purge workflow: job menghapus hanya dengan `--commit` DAN nilai ini tepat `true`; `--commit` tanpanya ditolak (Issue #1818)                                     |
 
 ### ERP & integrasi bisnis — placeholder
 

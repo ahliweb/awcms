@@ -148,12 +148,31 @@ off.
 | `visitor-analytics:purge`, `data-lifecycle:archive-purge`, media registry purge (step of `news-media:reconcile`)               | All (was `active` only before Issue #1939)                               |
 | `data-lifecycle:retention-anonymization-propose`, `data-lifecycle:retained-profile-anonymization`, `crm-leads:retention-sweep` | All                                                                      |
 | `sync:retention:purge`, `domain-event-*:purge`, `crm-follow-up:retention-purge`, social/telegram/whatsapp queue purges         | All (own `SELECT id FROM awcms_tenants`)                                 |
+| `workflow:purge` (dedicated role `awcms_workflow_purge`, off until the owner enables it)                                       | All (`fetchRetentionTenants`)                                            |
 | `edge-cache:purge`, the OAuth state sweep of `channel-accounts`                                                                | `active` only, on purpose: delivery or handshake state, no personal data |
 
 `tests/retention-tenant-coverage.test.ts` classifies every purge, retention,
 anonymisation and sweep entrypoint under `scripts/`: a new one that is not
 listed there, or one that reads only `active` tenants without a written reason,
 fails the suite.
+
+### Workflow approval records (Issue #1818, ADR-0185)
+
+`awcms_workflow_*` rows are kept 24 months after the instance completes (longer
+for a governed resource type) and are then removed WHOLE, never table by table,
+by `awcms_workflow_purge_instance`, a definer function bound to a NOLOGIN owner
+role; the generic engine cannot express "this whole tree or none" nor the
+referencers an instance still has. The scheduled caller is `workflow:purge`
+(`scripts/workflow-purge.ts`): it connects as its own role, walks every tenant,
+takes the tenant's shared retention lock before each purge so a legal hold
+created meanwhile is honoured, purges one instance per transaction through a
+keyset cursor and writes one audit row per batch. **It ships off**: a dry run
+unless `--commit` and `WORKFLOW_PURGE_ENABLED=true` are both present, and its
+crontab line is commented out. The owner enables it per environment after
+reading a dry-run report; until then the retention ledger entries of the six
+workflow tables stay where they are. See
+`src/modules/workflow-approval/README.md` for the slices (S3 shipped here, S4
+delegations and S5 enablement remain).
 
 ## Legal hold
 

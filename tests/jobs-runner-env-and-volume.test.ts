@@ -51,7 +51,9 @@ const DEDICATED_ROLE_JOBS = new Set([
   "social-publishing:token-exchange",
   // ADR-0174 slice S3: the token refresh runs as the same role.
   "social-publishing:token-refresh",
-  "telegram-engagement:dispatch"
+  "telegram-engagement:dispatch",
+  // Issue #1818, ADR-0185 S3: the workflow purge runs as awcms_workflow_purge.
+  "workflow:purge"
 ]);
 
 const RUNNER = "ops/run-job.sh";

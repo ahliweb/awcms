@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-194 target menjalankan berkas di `scripts/`; 78 di antaranya
+195 target menjalankan berkas di `scripts/`; 78 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -227,6 +227,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `whatsapp:meta:preflight`                           | `whatsapp-meta-preflight.ts`                        | —    |
 | `whatsapp:queue:purge`                              | `whatsapp-queue-purge.ts`                           | —    |
 | `workflow:escalations:dispatch`                     | `workflow-escalations-dispatch.ts`                  | —    |
+| `workflow:purge`                                    | `workflow-purge.ts`                                 | —    |
 
 <!-- END GENERATED: script-inventory -->
 

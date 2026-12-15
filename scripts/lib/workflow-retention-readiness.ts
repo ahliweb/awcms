@@ -33,6 +33,7 @@ import type {
   PinnedPolicy,
   PinnedTrigger
 } from "../security-readiness";
+import { findDedicatedRoleTimeoutFindings } from "./dedicated-role-timeouts";
 import { skipProbe } from "./readiness-probe-skips";
 
 export const WORKFLOW_PURGE_OWNER_ROLE = "awcms_workflow_purge_owner";
@@ -79,7 +80,7 @@ export const WORKFLOW_RETENTION_FUNCTIONS: readonly PinnedPlainFunction[] = [
     returns: "boolean",
     searchPath: "pg_catalog, public, pg_temp",
     executors: [WORKFLOW_PURGE_OWNER_ROLE],
-    body: "SELECT COALESCE(( SELECT i.status IN ('approved', 'rejected', 'cancelled') AND COALESCE(i.completed_at, i.updated_at) < now() - make_interval( months => GREATEST( 24, COALESCE( (SELECT r.min_retention_months FROM public.awcms_workflow_resource_retention r WHERE r.resource_type = i.resource_type), 24 ) ) ) AND NOT public.awcms_workflow_instance_referenced(i.tenant_id, i.id) AND NOT EXISTS ( SELECT 1 FROM public.awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = i.tenant_id AND h.status = 'active' AND h.starts_at <= now() AND (h.ends_at IS NULL OR h.ends_at > now()) AND (h.descriptor_key IS NULL OR h.descriptor_key LIKE 'workflow.%') ) FROM public.awcms_workflow_instances i WHERE i.tenant_id = p_tenant_id AND i.id = p_instance_id ), false)"
+    body: "SELECT COALESCE(( SELECT i.status IN ('approved', 'rejected', 'cancelled') AND COALESCE(i.completed_at, i.updated_at) < now() - make_interval( months => GREATEST( 24, COALESCE( (SELECT r.min_retention_months FROM public.awcms_workflow_resource_retention r WHERE r.resource_type = i.resource_type), 24 ) ) ) AND NOT public.awcms_workflow_instance_referenced(i.tenant_id, i.id) AND NOT EXISTS ( SELECT 1 FROM public.awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = i.tenant_id AND h.status = 'active' AND h.starts_at <= clock_timestamp() AND (h.ends_at IS NULL OR h.ends_at > now()) AND (h.descriptor_key IS NULL OR h.descriptor_key LIKE 'workflow.%') ) FROM public.awcms_workflow_instances i WHERE i.tenant_id = p_tenant_id AND i.id = p_instance_id ), false)"
   }
 ];
 
@@ -471,12 +472,13 @@ export async function pinWorkflowRetentionExpand(
  */
 export const WORKFLOW_PURGE_FUNCTIONS: readonly PinnedDefinerFunction[] = [
   {
-    signature: "awcms_workflow_purge_candidates(uuid,integer)",
+    signature:
+      "awcms_workflow_purge_candidates(uuid,integer,timestamp with time zone,uuid)",
     owner: WORKFLOW_PURGE_OWNER_ROLE,
     executors: [WORKFLOW_PURGE_JOB_ROLE],
     searchPath: "public, pg_temp",
     returns: "set",
-    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not an -- empty answer that reads as \"nothing is due\". IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'workflow purge candidates are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; RETURN QUERY SELECT i.id, COALESCE(i.completed_at, i.updated_at) FROM awcms_workflow_instances i WHERE i.tenant_id = p_tenant_id AND i.status IN ('approved', 'rejected', 'cancelled') AND char_length(i.resource_type) BETWEEN 1 AND 100 AND char_length(i.resource_id) BETWEEN 1 AND 200 AND COALESCE(i.completed_at, i.updated_at) < now() - interval '24 months' AND awcms_workflow_instance_purge_eligible(i.tenant_id, i.id) ORDER BY COALESCE(i.completed_at, i.updated_at), i.id LIMIT p_limit; END;"
+    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not an -- empty answer that reads as \"nothing is due\". IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'workflow purge candidates are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; -- A cursor is both halves or neither: half of one would restart the scan -- silently from the wrong place. IF (p_after_completed_at IS NULL) <> (p_after_id IS NULL) THEN RAISE EXCEPTION 'a workflow purge cursor is a completion instant and an id together' USING ERRCODE = '22023'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; IF p_after_completed_at IS NULL THEN RETURN QUERY SELECT i.id, COALESCE(i.completed_at, i.updated_at) FROM awcms_workflow_instances i WHERE i.tenant_id = p_tenant_id AND i.status IN ('approved', 'rejected', 'cancelled') AND char_length(i.resource_type) BETWEEN 1 AND 100 AND char_length(i.resource_id) BETWEEN 1 AND 200 AND COALESCE(i.completed_at, i.updated_at) < now() - interval '24 months' AND awcms_workflow_instance_purge_eligible(i.tenant_id, i.id) ORDER BY COALESCE(i.completed_at, i.updated_at), i.id LIMIT p_limit; ELSE RETURN QUERY SELECT i.id, COALESCE(i.completed_at, i.updated_at) FROM awcms_workflow_instances i WHERE i.tenant_id = p_tenant_id AND i.status IN ('approved', 'rejected', 'cancelled') AND (COALESCE(i.completed_at, i.updated_at), i.id) > (p_after_completed_at, p_after_id) AND char_length(i.resource_type) BETWEEN 1 AND 100 AND char_length(i.resource_id) BETWEEN 1 AND 200 AND COALESCE(i.completed_at, i.updated_at) < now() - interval '24 months' AND awcms_workflow_instance_purge_eligible(i.tenant_id, i.id) ORDER BY COALESCE(i.completed_at, i.updated_at), i.id LIMIT p_limit; END IF; END;"
   },
   {
     signature: "awcms_workflow_purge_instance(uuid,uuid)",
@@ -659,6 +661,57 @@ export const WORKFLOW_PURGE_OWNER_TABLE_DELETES: readonly string[] = [
   "awcms_workflow_tasks"
 ];
 
+/**
+ * sql/947: every privilege the job role `awcms_workflow_purge` holds besides
+ * EXECUTE on the purge functions, EXACTLY: the one column of `awcms_tenants` it
+ * walks (every tenant, whatever its status) and the twelve columns of the audit
+ * INSERT its RESTRICTIVE policy bounds. Nothing on a workflow table, the legal
+ * holds or the tombstones.
+ */
+export const WORKFLOW_PURGE_JOB_COLUMN_GRANTS: Readonly<
+  Record<
+    string,
+    Readonly<Record<"SELECT" | "INSERT" | "UPDATE", readonly string[]>>
+  >
+> = {
+  awcms_audit_events: {
+    SELECT: [],
+    INSERT: [
+      "action",
+      "actor_tenant_id",
+      "actor_tenant_user_id",
+      "attributes",
+      "correlation_id",
+      "delegated_grant_id",
+      "message",
+      "module_key",
+      "resource_id",
+      "resource_type",
+      "severity",
+      "tenant_id"
+    ],
+    UPDATE: []
+  },
+  awcms_tenants: {
+    SELECT: ["id"],
+    INSERT: [],
+    UPDATE: []
+  }
+};
+
+/** sql/947: the job role's audit INSERT is bounded to its own module, action, constant message and counters. */
+export const WORKFLOW_PURGE_JOB_POLICIES: readonly PinnedPolicy[] = [
+  {
+    table: "awcms_audit_events",
+    policy: "awcms_audit_events_workflow_purge_insert",
+    role: WORKFLOW_PURGE_JOB_ROLE,
+    command: "a",
+    expression: "",
+    withCheck:
+      "((module_key = 'workflow'::text) AND (action = 'purge'::text) AND (resource_type = 'workflow_purge'::text) AND (resource_id IS NULL) AND (severity = 'info'::text) AND (message = 'Workflow retention purge of a tenant batch.'::text) AND (actor_tenant_user_id IS NULL) AND (actor_tenant_id IS NULL) AND (delegated_grant_id IS NULL) AND (jsonb_typeof(attributes) = 'object'::text) AND ((attributes - ARRAY['instancesPurged'::text, 'decisionsDeleted'::text, 'assignmentsDeleted'::text, 'joinArrivalsDeleted'::text, 'tasksDeleted'::text, 'instancesSkipped'::text, 'passes'::text]) = '{}'::jsonb))"
+  }
+];
+
 /** The tables whose row policies reach the purge owner, with the one PERMISSIVE policy each may carry. */
 const OWNER_REACHED_TABLES: Readonly<Record<string, string>> = {
   awcms_data_lifecycle_legal_holds: TENANT_ISOLATION,
@@ -681,7 +734,8 @@ const OWNER_REACHED_TABLES: Readonly<Record<string, string>> = {
  *   - neither role is a superuser, bypasses RLS, creates roles or databases, or
  *     belongs to (or has) a member; the owner cannot log in;
  *   - the owner holds EXACTLY the reviewed column privileges and table-level
- *     DELETEs, and the job role holds NO table or column privilege;
+ *     DELETEs, and the job role holds EXACTLY the reviewed column privileges
+ *     (the tenant ids it walks, its own audit INSERT) and no workflow table;
  *   - the owner owns exactly the two reviewed functions and no relation;
  *   - on every table whose rows the owner reads, the only PERMISSIVE policy that
  *     reaches it is that table's tenant isolation, EXACTLY, and the only
@@ -795,19 +849,64 @@ export async function pinWorkflowPurgeRoles(db: Bun.SQL): Promise<string[]> {
     }
   }
 
-  // The job role holds no table or column privilege at all.
-  const jobHeld = (await db`
-    SELECT (SELECT count(*)::int FROM information_schema.role_table_grants
-              WHERE grantee = ${WORKFLOW_PURGE_JOB_ROLE} AND table_schema = current_schema())
-         + (SELECT count(*)::int FROM information_schema.column_privileges
-              WHERE grantee = ${WORKFLOW_PURGE_JOB_ROLE} AND table_schema = current_schema()) AS n
-  `) as { n: number }[];
+  // The job role holds EXACTLY the reviewed column privileges (sql/947) and no
+  // table-level one: the tenants it walks, and its own audit rows. No privilege
+  // on any workflow table, the legal holds or the tombstones.
+  const jobTables = (await db`
+    SELECT table_name, privilege_type
+    FROM information_schema.role_table_grants
+    WHERE grantee = ${WORKFLOW_PURGE_JOB_ROLE} AND table_schema = current_schema()
+  `) as { table_name: string; privilege_type: string }[];
+  const jobColumns = (await db`
+    SELECT table_name, column_name, privilege_type
+    FROM information_schema.column_privileges
+    WHERE grantee = ${WORKFLOW_PURGE_JOB_ROLE} AND table_schema = current_schema()
+  `) as { table_name: string; column_name: string; privilege_type: string }[];
+  const jobExpected = new Set<string>();
 
-  if (Number(jobHeld[0]?.n ?? 0) > 0) {
+  for (const [table, grants] of Object.entries(
+    WORKFLOW_PURGE_JOB_COLUMN_GRANTS
+  )) {
+    for (const [privilege, list] of Object.entries(grants)) {
+      for (const column of list)
+        jobExpected.add(`${privilege} ${table}.${column}`);
+    }
+  }
+
+  // A column-only grant never shows in `role_table_grants` (it lists a table
+  // privilege only when it covers the whole table), so ANY row here is a
+  // table-level privilege.
+  for (const row of jobTables) {
     findings.push(
-      `${WORKFLOW_PURGE_JOB_ROLE} holds table or column privileges; it may only execute the two functions`
+      `${WORKFLOW_PURGE_JOB_ROLE} holds ${row.privilege_type} on ${row.table_name} at table level; it may hold only the reviewed column privileges and EXECUTE on the purge functions`
     );
   }
+
+  const jobActual = new Set(
+    jobColumns.map(
+      (row) => `${row.privilege_type} ${row.table_name}.${row.column_name}`
+    )
+  );
+
+  for (const grant of jobActual) {
+    if (!jobExpected.has(grant)) {
+      findings.push(
+        `${WORKFLOW_PURGE_JOB_ROLE} holds ${grant}, which is not a reviewed privilege (it may hold only the reviewed column privileges and EXECUTE on the purge functions)`
+      );
+    }
+  }
+  for (const grant of jobExpected) {
+    if (!jobActual.has(grant)) {
+      findings.push(
+        `${WORKFLOW_PURGE_JOB_ROLE} lost the reviewed privilege ${grant}`
+      );
+    }
+  }
+
+  // Session bounds (sql/947, the sql/428 convention).
+  findings.push(
+    ...(await findDedicatedRoleTimeoutFindings(db, WORKFLOW_PURGE_JOB_ROLE))
+  );
 
   // What the owner owns.
   const ownedFunctions = (await db`

@@ -542,8 +542,9 @@ describe("sweeps whose hold check lives inside a SQL function", () => {
    * (sql/881) read the legal holds themselves, in the same statement as their
    * writes. A statement is one READ COMMITTED snapshot, so the TypeScript
    * wrapper must take the tenant's SHARED retention lock first, in the same
-   * transaction. The purge functions of sql/795 have no TypeScript caller yet:
-   * the day one is added it must take the lock too, and this test names it.
+   * transaction. The two purge functions of sql/795 and sql/947 have exactly
+   * one TypeScript caller, the workflow purge (Issue #1818, ADR-0185 S3), and
+   * both of its wrappers are named below.
    */
   const SQL_FUNCTION_WRAPPERS: [string, string, string][] = [
     [
@@ -560,6 +561,16 @@ describe("sweeps whose hold check lives inside a SQL function", () => {
       "src/modules/data-lifecycle/application/retention-anonymization.ts",
       "isStillDueForRetentionAnonymization",
       "awcms_retention_anonymization_eligible("
+    ],
+    [
+      "src/modules/workflow-approval/application/workflow-retention-purge.ts",
+      "purgeWorkflowInstance",
+      "awcms_workflow_purge_instance("
+    ],
+    [
+      "src/modules/workflow-approval/application/workflow-retention-purge.ts",
+      "listWorkflowPurgeCandidates",
+      "awcms_workflow_purge_candidates("
     ]
   ];
 

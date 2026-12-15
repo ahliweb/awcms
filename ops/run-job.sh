@@ -430,7 +430,7 @@ esac
 # Source: dedicatedRoleTargets() in scripts/jobs-env-allowlist.ts, derived from each
 # target's import closure. Do not edit between the markers; regenerate.
 case "$JOB" in
-  email:senders:verify | payroll:catalog-boundary:job | social-publishing:dispatch | social-publishing:token-exchange | social-publishing:token-refresh | telegram-engagement:dispatch)
+  email:senders:verify | payroll:catalog-boundary:job | social-publishing:dispatch | social-publishing:token-exchange | social-publishing:token-refresh | telegram-engagement:dispatch | workflow:purge)
     WITHHOLD_ALL_DATABASE_URLS=1
     ;;
   *)
