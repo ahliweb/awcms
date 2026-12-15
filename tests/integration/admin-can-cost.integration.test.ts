@@ -190,47 +190,66 @@ suite("admin can() cost (Issue #1965)", () => {
     expect(rows.filter((row) => !row.allowed)).toHaveLength(PROBES.length);
   });
 
-  test("N probes issue at most one module-availability query per module", async () => {
-    let moduleReads = 0;
+  test("before/after: the plain path costs N+1 of each, the screen path costs one of each", async () => {
+    const measure = async (optimised: boolean) => {
+      let moduleReads = 0;
 
-    await withTenantOrThrow(
-      getRuntimeSql(),
-      TENANT,
-      async (tx) => {
-        const counting = new Proxy(tx, {
-          apply(target, thisArg, args) {
-            const text = Array.isArray(args[0]) ? args[0].join("?") : "";
-            if (text.includes("awcms_tenant_modules")) moduleReads += 1;
+      await withTenantOrThrow(
+        getRuntimeSql(),
+        TENANT,
+        async (tx) => {
+          const counting = new Proxy(tx, {
+            apply(target, thisArg, args) {
+              const text = Array.isArray(args[0]) ? args[0].join("?") : "";
+              if (text.includes("awcms_tenant_modules")) moduleReads += 1;
 
-            return Reflect.apply(
-              target as unknown as (...a: unknown[]) => unknown,
-              thisArg,
-              args
+              return Reflect.apply(
+                target as unknown as (...a: unknown[]) => unknown,
+                thisArg,
+                args
+              );
+            },
+            get(target, prop, receiver) {
+              return Reflect.get(target as object, prop, receiver);
+            }
+          }) as unknown as Bun.TransactionSQL;
+
+          const readCache = optimised
+            ? createAuthorizationReadCache()
+            : undefined;
+          const now = new Date();
+
+          // The entry decision never passes the quiet flag, only the probes do.
+          for (const [index, guard] of [ENTRY, ...PROBES].entries()) {
+            await authorizeInTransaction(
+              counting,
+              TENANT,
+              hashSessionToken(ownerToken),
+              now,
+              guard,
+              optimised
+                ? { readCache, ...(index > 0 ? { recordDecision: false } : {}) }
+                : undefined
             );
-          },
-          get(target, prop, receiver) {
-            return Reflect.get(target as object, prop, receiver);
           }
-        }) as unknown as Bun.TransactionSQL;
+        },
+        { workClass: "interactive" }
+      );
 
-        const readCache = createAuthorizationReadCache();
-        const now = new Date();
+      const rows = await decisionRows();
+      await getAdminSql()`DELETE FROM awcms_abac_decision_logs WHERE tenant_id = ${TENANT}`;
 
-        for (const guard of [ENTRY, ...PROBES]) {
-          await authorizeInTransaction(
-            counting,
-            TENANT,
-            hashSessionToken(ownerToken),
-            now,
-            guard,
-            { readCache, recordDecision: false }
-          );
-        }
-      },
-      { workClass: "interactive" }
-    );
+      return { moduleReads, rows: rows.length };
+    };
 
-    expect(moduleReads).toBe(1);
+    const before = await measure(false);
+    const after = await measure(true);
+
+    expect(before).toEqual({
+      moduleReads: PROBES.length + 1,
+      rows: PROBES.length + 1
+    });
+    expect(after).toEqual({ moduleReads: 1, rows: 1 });
   });
 
   test("memoised and quiet outcomes equal the plain path decision by decision", async () => {

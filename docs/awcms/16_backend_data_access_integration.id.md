@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](16_backend_data_access_integration.md)
 
-<!-- i18n-source-hash: sha256:35793771524b9a3ccfd5034b1a6842966f61311e5f7a59a416c77556d2f43b45 -->
+<!-- i18n-source-hash: sha256:6d12c0e2914680f6b736dcf9d16dbf05eb50bc54ade1ba24f12883d8a14eb479 -->
 
 # Bagian 16 — Backend Data Access dan Integrasi Database
 
@@ -332,6 +332,7 @@ Satu layar admin membuat satu keputusan masuk ditambah beberapa probe `can()` ya
 
 - **Ketersediaan modul dimemoisasi per render.** `authorizeInTransaction` membaca ketersediaan modul dan entitlement lewat `AuthorizationReadCache` yang diberikan pemanggil, berkunci tenant, modul, entitlement yang diwajibkan, dan satu jam render. `loadAdminScreen` membuat cache itu per render di dalam satu transaksi baca-saja, sehingga tidak pernah dipakai bersama lintas request, tenant, atau principal; pemanggil yang tidak memberi cache (setiap route handler) tetap membaca data segar. N probe pada satu modul memakai satu query ketersediaan.
 - **Probe kapabilitas `can()` tidak mencatat ALLOW.** Ia mengirim `recordDecision: false`, karena ia memutuskan proyeksi, bukan akses ke sumber daya. DENY, penolakan MFA, dan blokir SoD selalu dicatat (`quietAllow && outcome.allowed` adalah satu-satunya yang dilewati), keputusan masuk dan setiap endpoint di balik tombol tetap mencatat seperti biasa, dan allow yang bertumpu pada ownership grant tetap dicatat. Daftar izin berkas yang boleh mengirim `recordDecision: false` (`tests/decision-log-quiet-allow.test.ts`) bertambah tepat satu berkas, `src/lib/auth/admin-screen.ts`; endpoint API dan pembacaan sumber daya tidak boleh memakai opsi itu.
+- **Anggaran per halaman.** Setiap panggilan `can(` adalah satu keputusan penuh, sehingga `tests/admin-can-call-budget.test.ts` membatasi jumlah panggilan nyata (komentar tidak dihitung) per berkas di `src/pages/admin` pada maksimum hari ini, 12 (`procurement.astro`), tanpa kelonggaran. Untuk menaikkannya, ubah `DEFAULT_BUDGET` atau tambahkan entri `PER_FILE_BUDGET` di tes itu dengan alasan di diff; menggabungkan probe lebih disarankan.
 
 ## Repository dan mapper
 
