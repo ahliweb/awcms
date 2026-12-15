@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deployment-profiles.md)
 
-<!-- i18n-source-hash: sha256:3cfd8337a1317048a083ce2f387cc84757df450f4febb23710018a01a940c8c9 -->
+<!-- i18n-source-hash: sha256:faad900699591a2766309d3b7b7c806db8e08ca80c7fe157e8fc2e06e7a55834 -->
 
 # Deployment Profiles
 
@@ -290,7 +290,7 @@ tahap migrasi.**
 
 | model                                                | job                                                                                                                                                                                                                                                                                                            | mekanisme                                                                                                                                |
 | ---------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------- |
-| **`runJob`** — advisory lock per nama job            | `domain-events:dispatch`, `workflow:escalations:dispatch`, `logs:audit:purge`, `reporting:projections:refresh`, `reporting:exports:dispatch`, `data-lifecycle:archive-purge`, `analytics:rollup`, `analytics:purge`, `news-media:reconcile`, `blog:publish:scheduled`, `identity-access:business-scope:expiry` | satu instance sekali jalan; cocok untuk sapuan seluruh tenant yang tak punya klaim per-baris                                             |
+| **`runJob`** — advisory lock per nama job            | `domain-events:dispatch`, `workflow:escalations:dispatch`, `logs:audit:purge`, `reporting:projections:refresh`, `reporting:exports:dispatch`, `data-lifecycle:archive-purge`, `analytics:rollup`, `analytics:purge`, `news-media:reconcile`, `blog:publish:scheduled`, `identity-access:business-scope:expiry` | satu instance sekali jalan (hanya koneksi langsung ke PostgreSQL); cocok untuk sapuan seluruh tenant yang tak punya klaim per-baris      |
 | **claim-lease per baris** (`FOR UPDATE SKIP LOCKED`) | `email:dispatch`, `sync:objects:dispatch`, `edge-cache:purge`                                                                                                                                                                                                                                                  | aman dijalankan paralel — lihat §Catatan operasional di atas; antrean baris-per-baris tak butuh kunci selebar job                        |
 | **belum bermigrasi — tanpa kunci lintas-instance**   | `comments:retention`, `form-drafts:purge`, `site-search:reconcile`, `tenant-domain:dns:sync`                                                                                                                                                                                                                   | jadwalkan dari **satu** entri cron saja; adopsi `runJob` untuk keempatnya dilacak di [#291](https://github.com/ahliweb/awcms/issues/291) |
 
@@ -303,7 +303,7 @@ operasional berbeda (yang satu justru MENGIZINKAN worker paralel).
 
 `runJob` menyediakan:
 
-- **Advisory lock per nama job** (`pg_try_advisory_lock`, non-blocking, session-level, reserved connection terpisah dari handler) — mencegah dua instance job yang sama berjalan tumpang tindih.
+- **Advisory lock per nama job** (`pg_try_advisory_lock`, non-blocking, session-level, reserved connection terpisah dari handler) — mencegah dua instance job yang sama berjalan tumpang tindih. Lock tingkat sesi hanya benar pada koneksi langsung ke PostgreSQL, sehingga `runJob` **menolak berjalan** (status `failed`, `not_retryable`, exit code 1) bila koneksi worker lewat PgBouncer transaction pooling, dan `config:validate` gagal untuk konfigurasi itu. Worker wajib memakai `WORKER_DATABASE_URL` yang menunjuk langsung ke PostgreSQL; hanya role web yang boleh memakai PgBouncer ([`database-pooling.id.md`](database-pooling.id.md) §State sesi).
 - **Bounded batching per tenant/entitas** (`iterateTenantsInBatches`/`runBoundedBatches`) dengan safety bound (`maxPasses`).
 - **Klasifikasi error** (`classifyError`): `retryable` vs `not_retryable` vs `unknown` — diagnostik, bukan retry-with-backoff otomatis.
 - **Redaksi** — seluruh error di `JobResult.error` melalui `sanitizeErrorForLog` sebelum dicetak/disimpan.

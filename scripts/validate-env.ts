@@ -25,6 +25,7 @@ import { listModules } from "../src/modules";
 import { eventRetentionBoundProblems } from "../src/modules/visitor-analytics/domain/session-retention-windows";
 import { parsePositiveInt as parseVisitorAnalyticsInt } from "../src/modules/visitor-analytics/domain/visitor-analytics-settings";
 import { BOOL_VALUES, RULES, type Rule } from "./lib/env-rules";
+import { looksLikePoolerUrl } from "../src/lib/database/worker-pooler-guard";
 import { descriptorEnvironmentRules } from "./lib/module-environment";
 import { evaluatePrivateMediaReadiness } from "../src/modules/media-library/domain/private-media-readiness";
 import { resolvePasskeyRpConfig } from "../src/modules/identity-access/domain/passkey-rp-config";
@@ -597,6 +598,45 @@ export function telegramDispatchLoginProblems(env: EnvBag): string[] {
     (name) =>
       `TELEGRAM_ENGAGEMENT_DATABASE_URL memakai user yang sama dengan ${name}; dispatcher pelanggan Telegram wajib login sebagai role-nya sendiri (awcms_telegram_engagement_dispatch).`
   );
+}
+
+/**
+ * Issue #1973: the worker connection must be direct to PostgreSQL. `runJob`
+ * holds a session-level advisory lock, which is unsafe behind PgBouncer
+ * transaction pooling, so `runJob` refuses at run time; this reports the same
+ * condition at configuration time. The detection rule (web through PgBouncer
+ * stays valid when `WORKER_DATABASE_URL` is direct) lives in
+ * `src/lib/database/worker-pooler-guard.ts`. No URL is echoed.
+ */
+export function workerPoolerViolationForEnv(env: EnvBag): string | null {
+  const workerUrl = (env.WORKER_DATABASE_URL ?? "").trim();
+
+  // A configured worker URL is judged on its own; the global
+  // `DATABASE_PGBOUNCER` flag describes the web role and is ignored.
+  if (workerUrl !== "") {
+    return looksLikePoolerUrl(workerUrl)
+      ? "WORKER_DATABASE_URL points at a PgBouncer endpoint"
+      : null;
+  }
+
+  // No worker URL: workers fall back to the web connection.
+  if (env.DATABASE_PGBOUNCER?.trim() === "true") {
+    return "DATABASE_PGBOUNCER=true and WORKER_DATABASE_URL is not set, so workers would use the pooled DATABASE_URL";
+  }
+
+  return looksLikePoolerUrl((env.DATABASE_URL ?? "").trim())
+    ? "WORKER_DATABASE_URL is not set and DATABASE_URL points at a PgBouncer endpoint"
+    : null;
+}
+
+export function workerPoolerProblems(env: EnvBag): string[] {
+  const reason = workerPoolerViolationForEnv(env);
+
+  return reason
+    ? [
+        `${reason}: scheduled jobs (runJob) use session-level advisory locks that are unsafe behind PgBouncer transaction pooling. Set WORKER_DATABASE_URL to a direct PostgreSQL URL (the web role may keep using PgBouncer).`
+      ]
+    : [];
 }
 
 /**
@@ -1280,6 +1320,7 @@ export function validateEnv(
   // ADR-0174 slice S2: the app secret never in this environment, the token
   // job's own login, and the Facebook exchange switch.
   problems.push(...socialAppSecretPlacementProblems(env));
+  problems.push(...workerPoolerProblems(env));
   problems.push(...socialTokenExchangeProblems(env));
   problems.push(...socialInstagramConnectorProblems(env));
   problems.push(...privateMediaConfigProblems(env));
