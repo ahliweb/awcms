@@ -338,21 +338,21 @@ suite("hr_workforce closed-week group aggregate cache (Issue #1990)", () => {
               INSERT INTO awcms_hr_employment_terms
                 (tenant_id, employment_id, office_id, employment_type, status,
                  effective_from)
-              VALUES (${tenantId}, ${id}, ${officeIds[0]!}, 'permanent',
+              VALUES (${tenantId}, ${id}, ${officeIds[1]!}, 'permanent',
                       'active', DATE '2026-11-10')
             `;
           });
         }
       },
       {
-        name: "a termination inside the week",
+        name: "a termination dated before the week (the employment leaves it)",
         apply: async (tenantId) => {
           const id = await fixtureEmploymentId(tenantId, 5);
 
           await maintenance(
             (tx) => tx`
               UPDATE awcms_hr_employments
-              SET terminated_on = DATE '2026-11-02', updated_at = now()
+              SET terminated_on = DATE '2026-11-01', updated_at = now()
               WHERE tenant_id = ${tenantId} AND id = ${id}
             `
           );
@@ -420,7 +420,7 @@ suite("hr_workforce closed-week group aggregate cache (Issue #1990)", () => {
 
       await getAdminSql()`
         UPDATE awcms_hr_workforce_group_aggregates
-        SET source_fingerprint = regexp_replace(source_fingerprint, 'g\d+\|', 'g0|')
+        SET source_fingerprint = regexp_replace(source_fingerprint, 'g[0-9]+[|]', 'g0|')
         WHERE tenant_id = ${tenantId}
       `;
 
@@ -442,7 +442,7 @@ suite("hr_workforce closed-week group aggregate cache (Issue #1990)", () => {
       await cached(tenantId);
       await getAdminSql()`
         UPDATE awcms_hr_workforce_group_aggregates
-        SET source_fingerprint = regexp_replace(source_fingerprint, '^v\d+', 'v0'),
+        SET source_fingerprint = regexp_replace(source_fingerprint, '^v[0-9]+', 'v0'),
             groups = '[]'::jsonb
         WHERE tenant_id = ${tenantId}
       `;
