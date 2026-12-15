@@ -628,7 +628,7 @@ paths:
         Issue #1943: a new rule, or an existing one being switched ON, must name a website source
         that exists for the caller's tenant (not deleted, not revoked), otherwise `422
         WEBSITE_SOURCE_NOT_FOUND`, the same answer for an unknown id and another tenant's id;
-        switching an existing rule OFF never needs the source, so a rule left behind by a deleted
+        when `website_engagement` is off or not entitled for the tenant no source can be verified, so creating or enabling a rule is refused the same way (fail closed); switching an existing rule OFF never needs the source, so a rule left behind by a deleted
         source can always be cleaned up. Turning a rule ON, or changing its `legalBasis`, requires
         an ENROLLED MFA factor (`403 MFA_ENROLMENT_REQUIRED`, with `details.reason` one of
         `not_enrolled`, `enrolment_unavailable`; the audited refusal is

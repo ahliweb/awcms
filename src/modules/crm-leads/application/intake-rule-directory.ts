@@ -120,9 +120,26 @@ export function intakeRuleMfaTrigger(
  * otherwise the refusal to answer when the write needs the factor).
  */
 export type UpsertIntakeRuleDeps = {
-  websiteSources: WebsiteSourcePort;
+  /**
+   * `null` when `website_engagement` is unavailable for the tenant (the
+   * capability is optional: the lead module works without it). Fails closed:
+   * with no port, no source can be shown to exist.
+   */
+  websiteSources: WebsiteSourcePort | null;
   mfaRefused: boolean;
 };
+
+/** Fail closed: an absent port (website_engagement unavailable) verifies nothing. */
+export async function websiteSourceVerified(
+  port: WebsiteSourcePort | null,
+  tx: Sql,
+  tenantId: string,
+  sourceId: string
+): Promise<boolean> {
+  if (port === null) return false;
+
+  return port.websiteSourceExists(tx, { tenantId, sourceId });
+}
 
 export async function upsertIntakeRule(
   tx: Sql,
@@ -170,10 +187,12 @@ export async function upsertIntakeRule(
 
   if (
     sourceMustExist &&
-    !(await deps.websiteSources.websiteSourceExists(tx, {
+    !(await websiteSourceVerified(
+      deps.websiteSources,
+      tx,
       tenantId,
-      sourceId: input.sourceRef
-    }))
+      input.sourceRef
+    ))
   ) {
     return { outcome: "source_not_found" };
   }

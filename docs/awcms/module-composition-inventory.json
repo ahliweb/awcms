@@ -167,7 +167,7 @@
         {
           "capability": "website_source",
           "providedBy": "website_engagement",
-          "optional": false
+          "optional": true
         }
       ],
       "permissionCount": 20,

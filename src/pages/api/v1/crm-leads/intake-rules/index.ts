@@ -1,5 +1,7 @@
 import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
+import { resolveModuleAvailability } from "../../../../../modules/identity-access/application/auth-context";
+import { requiredEntitlementForModule } from "../../../../../modules/identity-access/domain/entitlement";
 import { permissionKey } from "../../../../../modules/identity-access/domain/access-control";
 import { checkMfaEnrolmentRequirement } from "../../../../../modules/identity-access/application/mfa-enrolment-gate";
 import { MFA_ENROLMENT_REQUIRED_CODE } from "../../../../../modules/identity-access/domain/mfa-enrolment-refusal";
@@ -112,13 +114,29 @@ export const PUT = defineTenantRoute<{
             viaMachineCredential: auth.context.viaMachineCredential === true
           }
         );
+        // The `website_source` capability is optional (ADR-0153 L12): with
+        // website_engagement off or unentitled for this tenant no source can
+        // be verified, so creating or enabling a rule is refused (fail closed,
+        // `422 WEBSITE_SOURCE_NOT_FOUND`); switching a rule OFF still works.
+        const { listModules } = await import("../../../../../modules/index");
+        const sourceModule = await resolveModuleAvailability(
+          tx,
+          tenantId,
+          "website_engagement",
+          requiredEntitlementForModule("website_engagement", listModules()),
+          new Date()
+        );
+        const websiteSourcesAvailable =
+          sourceModule.enabled && sourceModule.entitlementHeld;
         const result = await upsertIntakeRule(
           tx,
           tenantId,
           actor,
           prepared.input,
           {
-            websiteSources: websiteSourcePortAdapter,
+            websiteSources: websiteSourcesAvailable
+              ? websiteSourcePortAdapter
+              : null,
             mfaRefused: mfaRefusal !== null
           }
         );

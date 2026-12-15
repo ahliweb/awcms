@@ -12,7 +12,10 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
 
 import { stripComments } from "../scripts/lib/source-text";
-import { intakeRuleMfaTrigger } from "../src/modules/crm-leads/application/intake-rule-directory";
+import {
+  intakeRuleMfaTrigger,
+  websiteSourceVerified
+} from "../src/modules/crm-leads/application/intake-rule-directory";
 import { crmLeadsModule } from "../src/modules/crm-leads/module";
 import { websiteSourcePortAdapter } from "../src/modules/website-engagement/application/website-source-port-adapter";
 
@@ -36,6 +39,15 @@ describe("intakeRuleMfaTrigger", () => {
     ).toBe("legal_basis_change");
     expect(
       intakeRuleMfaTrigger(off, {
+        enabled: false,
+        legalBasis: "legitimate_interest"
+      })
+    ).toBe("legal_basis_change");
+  });
+
+  test("disabling and changing the legal basis in one request is a legal basis change", () => {
+    expect(
+      intakeRuleMfaTrigger(on, {
         enabled: false,
         legalBasis: "legitimate_interest"
       })
@@ -144,5 +156,22 @@ describe("websiteSourcePortAdapter", () => {
         sourceId: ID
       })
     ).toBe(false);
+  });
+});
+
+describe("websiteSourceVerified fails closed", () => {
+  const tx = {} as unknown as Bun.SQL;
+
+  test("with website_engagement unavailable (no port) nothing is verified", async () => {
+    expect(await websiteSourceVerified(null, tx, "t", "s")).toBe(false);
+  });
+
+  test("with a port it answers the port", async () => {
+    const port = (answer: boolean) => ({
+      websiteSourceExists: async () => answer
+    });
+
+    expect(await websiteSourceVerified(port(true), tx, "t", "s")).toBe(true);
+    expect(await websiteSourceVerified(port(false), tx, "t", "s")).toBe(false);
   });
 });
