@@ -41,24 +41,24 @@ const screen = await loadAdminScreen({
     activityCode: "user_groups",
     action: "read"
   },
-  load: async ({ tx, can }) => {
+  load: async ({ tx, can, canShow }) => {
     // One transaction, one awaited query at a time — concurrent queries on a
     // single transaction connection leak it.
     const groups = await listUserGroups(tx, ssr.tenantId);
 
     return {
       groups,
-      canCreate: await can({
+      canCreate: await canShow({
         moduleKey: "identity_access",
         activityCode: "user_groups",
         action: "create"
       }),
-      canUpdate: await can({
+      canUpdate: await canShow({
         moduleKey: "identity_access",
         activityCode: "user_groups",
         action: "update"
       }),
-      canAssign: await can({
+      canAssign: await canShow({
         moduleKey: "identity_access",
         activityCode: "user_groups",
         action: "assign"

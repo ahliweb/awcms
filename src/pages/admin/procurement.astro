@@ -240,7 +240,7 @@ const screen = await loadAdminScreen({
     { moduleKey: "procurement", activityCode: "reports", action: "read" },
     { moduleKey: "procurement", activityCode: "documents", action: "reconcile" }
   ],
-  load: async ({ tx, can, entry }) => {
+  load: async ({ tx, can, canShow, entry }) => {
     const [maySuppliers, mayDocuments, mayPolicy, mayReports, mayReconcile] =
       entry;
     const view: View = (() => {
@@ -257,17 +257,17 @@ const screen = await loadAdminScreen({
     })();
 
     // Sequential on purpose: `tx` is one reserved connection.
-    const canCreateSupplier = await can({
+    const canCreateSupplier = await canShow({
       moduleKey: "procurement",
       activityCode: "suppliers",
       action: "create"
     });
-    const canUpdateSupplier = await can({
+    const canUpdateSupplier = await canShow({
       moduleKey: "procurement",
       activityCode: "suppliers",
       action: "update"
     });
-    const canDeleteSupplier = await can({
+    const canDeleteSupplier = await canShow({
       moduleKey: "procurement",
       activityCode: "suppliers",
       action: "delete"
@@ -277,7 +277,7 @@ const screen = await loadAdminScreen({
       activityCode: "suppliers",
       action: "restore"
     });
-    const canRevealIdentifier = await can({
+    const canRevealIdentifier = await canShow({
       moduleKey: "procurement",
       activityCode: "suppliers",
       action: "reveal"
@@ -287,27 +287,27 @@ const screen = await loadAdminScreen({
       activityCode: "documents",
       action: "create"
     });
-    const canSubmitDocument = await can({
+    const canSubmitDocument = await canShow({
       moduleKey: "procurement",
       activityCode: "documents",
       action: "submit"
     });
-    const canFinaliseDocument = await can({
+    const canFinaliseDocument = await canShow({
       moduleKey: "procurement",
       activityCode: "documents",
       action: "finalise"
     });
-    const canCancelDocument = await can({
+    const canCancelDocument = await canShow({
       moduleKey: "procurement",
       activityCode: "documents",
       action: "cancel"
     });
-    const canReverseDocument = await can({
+    const canReverseDocument = await canShow({
       moduleKey: "procurement",
       activityCode: "documents",
       action: "reverse"
     });
-    const canConfigurePolicy = await can({
+    const canConfigurePolicy = await canShow({
       moduleKey: "procurement",
       activityCode: "policy",
       action: "configure"

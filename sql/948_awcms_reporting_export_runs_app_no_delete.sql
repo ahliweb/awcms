@@ -1,0 +1,36 @@
+-- reporting -- `awcms_app` loses DELETE on `awcms_reporting_export_runs`
+-- (Issue #2109; companion of `sql/191` and `sql/192`, precedent `sql/991`).
+--
+-- `sql/019` granted `awcms_app` SELECT, INSERT, UPDATE and DELETE on every table
+-- in the schema and nothing narrowed this one. `sql/191` bounded the retention
+-- worker's DELETE with a RESTRICTIVE floor on `expires_at`, and `sql/192` stopped
+-- the runtime role from moving that clock backward, but the runtime role itself
+-- could still `DELETE FROM awcms_reporting_export_runs` for its own tenant at any
+-- time, whatever the clock said. The advertised retention window and the
+-- manifest/checksum trail of exports were therefore bounded only by application
+-- code, not by the database.
+--
+-- Writer inventory (call sites, not definitions), as of this file:
+--
+--   INSERT  export-run-store.ts (`generateExportRun`, awcms_app; failed runs too)
+--   UPDATE  subject-data erasure severs `requested_by` (`severed_with_subject_row`,
+--           awcms_app); every other column is write-once
+--   DELETE  export-retention-purge.ts (`purgeExpiredExportRuns`, awcms_worker,
+--           bounded by the sql/191 floor). No other path in `src/` or `scripts/`.
+--
+-- Not a DELETE writer: the generic data_lifecycle purge (the descriptor is
+-- `delegated`, so the generic executor skips it), subject erasure (a severing
+-- UPDATE, never a hard delete), tenant deletion (tenants are suspended, never
+-- hard-deleted; FK cascades run with the owner's rights, not the caller's).
+--
+-- The one legitimate DELETE belongs to `awcms_worker` (`sql/191`). UPDATE stays
+-- with `awcms_app` (erasure needs it; `sql/192` guards the clock).
+-- `security:readiness` pins the end state in `RETIRED_TENANT_TABLE_PRIVILEGES`.
+--
+-- A REVOKE only removes a privilege granted BY THE SAME GRANTOR (sql/304), and
+-- `sql/019` granted it as the migration owner, which is who runs this file.
+-- The number 948 orders after `sql/191`, so the table exists when this runs.
+--
+-- No explicit BEGIN/COMMIT: the migration runner wraps each file.
+
+REVOKE DELETE ON awcms_reporting_export_runs FROM awcms_app;

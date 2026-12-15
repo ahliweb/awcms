@@ -114,7 +114,7 @@ const screen = await loadAdminScreen({
     activityCode: "messages",
     action: "read"
   },
-  load: async ({ tx, auth, can }) => {
+  load: async ({ tx, auth, can, canShow }) => {
     // Same row confinement as `GET /api/v1/whatsapp/diagnostics` (Issue #1265).
     const scopeKeys = await resolveMessageScopeKeys(
       {
@@ -132,7 +132,7 @@ const screen = await loadAdminScreen({
         action: "read"
       }
     );
-    const canCancel = await can({
+    const canCancel = await canShow({
       moduleKey: "whatsapp_delivery",
       activityCode: "messages",
       action: "cancel"
@@ -142,17 +142,17 @@ const screen = await loadAdminScreen({
       activityCode: "consents",
       action: "read"
     });
-    const canGrantConsent = await can({
+    const canGrantConsent = await canShow({
       moduleKey: "whatsapp_delivery",
       activityCode: "consents",
       action: "create"
     });
-    const canRestoreConsent = await can({
+    const canRestoreConsent = await canShow({
       moduleKey: "whatsapp_delivery",
       activityCode: "consents",
       action: "restore"
     });
-    const canWithdrawConsent = await can({
+    const canWithdrawConsent = await canShow({
       moduleKey: "whatsapp_delivery",
       activityCode: "consents",
       action: "withdraw"
@@ -162,12 +162,12 @@ const screen = await loadAdminScreen({
       activityCode: "suppressions",
       action: "read"
     });
-    const canCreateSuppression = await can({
+    const canCreateSuppression = await canShow({
       moduleKey: "whatsapp_delivery",
       activityCode: "suppressions",
       action: "create"
     });
-    const canDeleteSuppression = await can({
+    const canDeleteSuppression = await canShow({
       moduleKey: "whatsapp_delivery",
       activityCode: "suppressions",
       action: "delete"
