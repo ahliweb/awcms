@@ -39,6 +39,10 @@ import {
   type PushPayloadFormat
 } from "../domain/push-payload-format";
 import { encryptWebPushPayload } from "../domain/web-push-encryption";
+import {
+  isAllowedWebPushEndpoint,
+  resolveWebPushHostSuffixes
+} from "../domain/web-push-service-hosts";
 import { mapWebPushResponse } from "../domain/web-push-error-mapping";
 import { defaultPushHttpClient, type PushHttpClient } from "./push-http-client";
 import {
@@ -62,6 +66,12 @@ export type WebPushProviderOptions = {
   timeoutMs: number;
   ttlSeconds?: number;
   http?: PushHttpClient;
+  /**
+   * Hosts a subscription endpoint may name (see `web-push-service-hosts.ts`).
+   * Default: the known push services plus `PUSH_WEB_PUSH_ALLOWED_HOST_SUFFIXES`,
+   * enforced whenever the default HTTP client is used.
+   */
+  allowedHostSuffixes?: readonly string[];
   /** `PUSH_PAYLOAD_FORMAT` (Issue #1106). Default `legacy`. */
   payloadFormat?: PushPayloadFormat;
   /** Configured https public origin (from `APP_URL`), for declarative `navigate`. Never a request Host. */
@@ -90,6 +100,11 @@ export function createWebPushProvider(
   options: WebPushProviderOptions
 ): PushProvider {
   const http = options.http ?? defaultPushHttpClient;
+  // The host list guards the real network path. A test that injects its own
+  // `http` makes no outbound call, so it is exempt unless it passes a list.
+  const hostSuffixes =
+    options.allowedHostSuffixes ??
+    (options.http ? null : resolveWebPushHostSuffixes());
   const now = options.now ?? (() => new Date());
   const ttlSeconds = options.ttlSeconds ?? DEFAULT_TTL_SECONDS;
   const breaker = getProviderCircuitBreaker(PUSH_CIRCUIT_BREAKER_KEY);
@@ -127,6 +142,21 @@ export function createWebPushProvider(
           return {
             ok: false,
             error: "web_push target is missing p256dh/auth key material.",
+            retryable: false
+          };
+        }
+
+        // A stored endpoint outside the list is a fact about the row: refused
+        // before any DNS lookup or connection, and without feeding the circuit
+        // breaker, which tracks the health of the push services, not of one
+        // registration.
+        if (
+          hostSuffixes &&
+          !isAllowedWebPushEndpoint(target.endpoint, hostSuffixes)
+        ) {
+          return {
+            ok: false,
+            error: "web_push endpoint is not on a known push service host.",
             retryable: false
           };
         }
