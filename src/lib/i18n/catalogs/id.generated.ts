@@ -4098,6 +4098,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "You may view senders but not change the default.": ["Anda dapat melihat pengirim tetapi tidak dapat mengubah default."],
   "YouTube": ["YouTube"],
   "Your Telegram chat is linked and receives your alerts:": ["Chat Telegram Anda tertaut dan menerima notifikasi Anda:"],
+  "Your access is limited to part of the business, so the event and delivery lists are not shown. Ask someone with tenant-wide access to inspect the outbox.": ["Akses Anda terbatas pada sebagian bisnis, sehingga daftar event dan delivery tidak ditampilkan. Minta orang dengan akses seluruh-tenant untuk memeriksa outbox."],
   "Your access to this progress ended. Reload the page to see what you can still view.": ["Akses Anda ke progres ini berakhir. Muat ulang halaman untuk melihat apa yang masih dapat Anda lihat."],
   "Your clock-ins, clock-outs and breaks of the last 14 days appear here.": ["Absen masuk, absen pulang, dan istirahat Anda dalam 14 hari terakhir muncul di sini."],
   "Your commission could not be loaded right now. Please try again later.": ["Komisi Anda tidak dapat dimuat saat ini. Silakan coba lagi nanti."],

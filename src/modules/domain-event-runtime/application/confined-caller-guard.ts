@@ -12,6 +12,11 @@
  * `403 SCOPE_CONFINED` and a decision-log row; a tenant-wide holder is
  * unchanged. The redaction and the payload projections are untouched.
  *
+ * The same guard covers the replay and `consumers/{name}/pause` and `/resume`: they
+ * have the same tenant-wide effect (one brand's operator would act for every
+ * brand), and the pause answer carries every brand's counts. `GET /consumers`
+ * (counts only, by design) is not guarded.
+ *
  * ## Why a 403 is not an oracle here
  *
  * The answer is decided BEFORE anything the caller named is looked at (an id, a
@@ -70,28 +75,58 @@ export function isDomainEventScopeConfinementEnforced(
 
 type AllowedAuth = Extract<AuthorizeResult, { allowed: true }>;
 
+/** What `authorizeOutboxReader` answers: the allowed context, or the response to return. */
+export type OutboxReaderDecision =
+  { ok: true; auth: AllowedAuth } | { ok: false; response: Response };
+
 /**
- * `null` to go on for a tenant-wide caller (or with the switch OFF), else the
- * `403 SCOPE_CONFINED` for a confined one, after a decision-log row naming the
- * refusal: the chokepoint is asked whether the caller holds the route's key for
- * the TENANT scope, which a confined caller does not, so the log carries the
- * true reason (`business_scope_unresolved`) while the caller sees none of it.
- * The refusal does not depend on that answer.
+ * The permission decision of an outbox route AND its confinement refusal, in
+ * one place, so every route (and every future one) asks both questions in the
+ * same order (Issue #1820 L6 review).
  *
- * `guard` is the route's own guard (the key the caller was just allowed on);
- * `authorizeOptions` are the options the route passed to its own decision, so
- * the second question is asked the same way.
+ * Order, which is what the uniformity argument rests on:
+ *
+ * 1. The route's own decision. A caller who lacks the key hears the ordinary
+ *    refusal and nothing about confinement.
+ * 2. A CONFINED caller who holds the key is asked the chokepoint whether they
+ *    hold it for the TENANT scope, which they do not: that decision logs a deny
+ *    naming the true reason (`business_scope_unresolved`, resource type
+ *    `domain_event`), and the caller is answered `403 SCOPE_CONFINED`. Nothing
+ *    the request named has been parsed or read by then, so no id, filter,
+ *    cursor, limit or body can change what a confined caller learns (no
+ *    400-versus-403 and no 404-versus-403 difference either).
+ * 3. A tenant-wide caller goes on, unchanged.
+ *
+ * The decision log of a confined refusal holds the allow row of the route's own
+ * key (the ordinary decision of step 1) and then the deny of step 2.
+ *
+ * `guard` is the route's own guard; `authorizeOptions` the options it passed to
+ * its own decision, so the second question is asked the same way.
  */
-export async function refuseConfinedCaller(
+export async function authorizeOutboxReader(
   tx: Bun.SQL,
   tenantId: string,
   tokenHash: string,
   now: Date,
-  auth: AllowedAuth,
   guard: Pick<AccessRequest, "moduleKey" | "activityCode" | "action">,
   authorizeOptions?: Parameters<typeof authorizeInTransaction>[5]
-): Promise<Response | null> {
-  if (!isDomainEventScopeConfinementEnforced()) return null;
+): Promise<OutboxReaderDecision> {
+  const auth = await authorizeInTransaction(
+    tx,
+    tenantId,
+    tokenHash,
+    now,
+    guard,
+    authorizeOptions
+  );
+
+  if (!auth.allowed) {
+    return { ok: false, response: auth.denied };
+  }
+
+  if (!isDomainEventScopeConfinementEnforced()) {
+    return { ok: true, auth };
+  }
 
   const tenantUserId = auth.context.tenantUserId;
   const confined =
@@ -103,7 +138,9 @@ export async function refuseConfinedCaller(
       `${guard.moduleKey}.${guard.activityCode}.${guard.action}`
     ));
 
-  if (!confined) return null;
+  if (!confined) {
+    return { ok: true, auth };
+  }
 
   await authorizeInTransaction(
     tx,
@@ -124,11 +161,14 @@ export async function refuseConfinedCaller(
     { ...authorizeOptions, hierarchyPort: officeScopeHierarchyPortAdapter }
   );
 
-  return fail(
-    403,
-    SCOPE_CONFINED_ERROR_CODE,
-    "This view is available to tenant-wide holders of the permission only."
-  );
+  return {
+    ok: false,
+    response: fail(
+      403,
+      SCOPE_CONFINED_ERROR_CODE,
+      "This view is available to tenant-wide holders of the permission only."
+    )
+  };
 }
 
 /**

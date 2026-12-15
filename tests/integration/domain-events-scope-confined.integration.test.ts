@@ -56,6 +56,9 @@ import { GET as getEvent } from "../../src/pages/api/v1/domain-events/events/[id
 import { GET as listDeliveries } from "../../src/pages/api/v1/domain-events/deliveries/index";
 import { GET as getDelivery } from "../../src/pages/api/v1/domain-events/deliveries/[id]";
 import { POST as replayDelivery } from "../../src/pages/api/v1/domain-events/deliveries/[id]/replay";
+import { POST as pauseConsumer } from "../../src/pages/api/v1/domain-events/consumers/[name]/pause";
+import { POST as resumeConsumer } from "../../src/pages/api/v1/domain-events/consumers/[name]/resume";
+import { GET as listConsumers } from "../../src/pages/api/v1/domain-events/consumers/index";
 
 setDefaultTimeout(120_000);
 
@@ -66,6 +69,8 @@ const KEYS = [
   "domain_event_runtime.deliveries.read",
   "domain_event_runtime.deliveries.replay"
 ];
+const MANAGE_KEY = "domain_event_runtime.consumers.manage";
+const CONSUMER = "crm_follow_up.lead_signals";
 
 type Envelope = {
   success: boolean;
@@ -84,6 +89,11 @@ type World = {
   confFuture: Caller;
   grantOnlyA: Caller;
   keyless: Caller;
+  /** Holds only `consumers.manage`: tenant-wide, and confined by an office assignment. */
+  wideManage: Caller;
+  confManage: Caller;
+  /** Confined, holds ONLY the replay permission (not the read keys). */
+  confReplayOnly: Caller;
 };
 
 let world: World;
@@ -345,7 +355,18 @@ async function buildWorld(): Promise<World> {
     grantOnlyA: await seedCaller(tenantId, owner, "grant-a", {
       scopedGrant: { officeId: officeA }
     }),
-    keyless: await seedCaller(tenantId, owner, "keyless", {})
+    keyless: await seedCaller(tenantId, owner, "keyless", {}),
+    wideManage: await seedCaller(tenantId, owner, "wide-manage", {
+      keys: [MANAGE_KEY]
+    }),
+    confManage: await seedCaller(tenantId, owner, "conf-manage", {
+      keys: [MANAGE_KEY, "domain_event_runtime.consumers.read"],
+      assignments: [{ officeId: officeA }]
+    }),
+    confReplayOnly: await seedCaller(tenantId, owner, "conf-replay", {
+      keys: ["domain_event_runtime.deliveries.replay"],
+      assignments: [{ officeId: officeA }]
+    })
   };
 }
 
@@ -532,6 +553,23 @@ suite(
             path: `${BASE}/deliveries`,
             token,
             query: "cursor=%%%"
+          }),
+          // a status the route would reject as a 400 for a reader, a limit and a
+          // search the route would reject, and an id that is not a uuid
+          await call(listDeliveries, {
+            path: `${BASE}/deliveries`,
+            token,
+            query: "status=bogus"
+          }),
+          await call(listDeliveries, {
+            path: `${BASE}/deliveries`,
+            token,
+            query: "status=bogus&limit=0&q=%00"
+          }),
+          await call(getDelivery, {
+            path: `${BASE}/deliveries/not-a-uuid`,
+            params: { id: "not-a-uuid" },
+            token
           })
         ].map(shape);
 
@@ -547,6 +585,31 @@ suite(
           expect(each.body).toEqual(shapes[0]!.body);
           expect(each.headers).toEqual(shapes[0]!.headers);
         }
+      });
+
+      test("an invalid input answers the same as a valid one for a caller who may not read, and for no caller at all", async () => {
+        const run = (token: string, query: string) =>
+          call(listDeliveries, { path: `${BASE}/deliveries`, token, query });
+
+        // Keyless: ACCESS_DENIED whatever the status says (no 400 oracle).
+        const good = shape(await run(world.keyless.token, "status=pending"));
+        const bad = shape(await run(world.keyless.token, "status=bogus"));
+
+        expect(good.status).toBe(403);
+        expect(bad).toEqual(good);
+
+        // Not authenticated at all: the same 401 for a valid and an invalid status.
+        const noneGood = shape(await run("not-a-session", "status=pending"));
+        const noneBad = shape(await run("not-a-session", "status=bogus"));
+
+        expect(noneGood.status).toBe(401);
+        expect(noneBad).toEqual(noneGood);
+
+        // A tenant-wide reader still hears the 400 (unchanged).
+        const wide = await run(world.wide.token, "status=bogus");
+
+        expect(wide.status).toBe(400);
+        expect(wide.body.error?.code).toBe("VALIDATION_ERROR");
       });
 
       test("no total, no count and no cursor leaks: the body carries nothing but the error envelope", async () => {
@@ -579,37 +642,172 @@ suite(
     });
 
     describe("the decision log keeps the true reason", () => {
-      test("a refused confined caller writes a deny row of resource type domain_event", async () => {
-        await admin()`DELETE FROM awcms_abac_decision_logs WHERE tenant_id = ${world.tenantId}`;
+      for (const who of ["confA", "confFuture", "grantOnlyA"] as const) {
+        test(`${who}: the refusal appends ONE deny row naming the scope reason (resource type domain_event) after the key's own allow`, async () => {
+          await admin()`DELETE FROM awcms_abac_decision_logs WHERE tenant_id = ${world.tenantId}`;
 
-        const res = await call(listEvents, {
+          const res = await call(listEvents, {
+            path: `${BASE}/events`,
+            token: world[who].token
+          });
+
+          expect(res.status).toBe(403);
+          expect(res.body.error?.code).toBe("SCOPE_CONFINED");
+
+          const rows = (await admin()`
+            SELECT decision, matched_policy, resource_type
+            FROM awcms_abac_decision_logs
+            WHERE tenant_id = ${world.tenantId}
+              AND tenant_user_id = ${world[who].tenantUserId}
+            ORDER BY created_at, id
+          `) as {
+            decision: string;
+            matched_policy: string | null;
+            resource_type: string | null;
+          }[];
+          const denies = rows.filter((row) => row.decision === "deny");
+
+          expect(denies).toHaveLength(1);
+          expect(denies[0]!.resource_type).toBe("domain_event");
+          expect(denies[0]!.matched_policy).toBe("business_scope_unresolved");
+          // The only other row is the ordinary decision of the route's own key.
+          expect(rows.filter((row) => row.decision === "allow")).toHaveLength(
+            1
+          );
+          expect(JSON.stringify(res.body)).not.toMatch(
+            /scope_unresolved|policy/i
+          );
+        });
+      }
+
+      test("a keyless caller writes the one ordinary deny, and no confinement row", async () => {
+        await admin()`DELETE FROM awcms_abac_decision_logs WHERE tenant_id = ${world.tenantId}`;
+        await call(listEvents, {
           path: `${BASE}/events`,
-          token: world.confA.token
+          token: world.keyless.token
         });
 
-        expect(res.status).toBe(403);
-
         const rows = (await admin()`
-        SELECT decision, matched_policy, resource_type
-        FROM awcms_abac_decision_logs
-        WHERE tenant_id = ${world.tenantId}
-          AND tenant_user_id = ${world.confA.tenantUserId}
-        ORDER BY created_at
-      `) as {
-          decision: string;
-          matched_policy: string | null;
-          resource_type: string | null;
-        }[];
+          SELECT decision, resource_type FROM awcms_abac_decision_logs
+          WHERE tenant_id = ${world.tenantId}
+            AND tenant_user_id = ${world.keyless.tenantUserId}
+        `) as { decision: string; resource_type: string | null }[];
 
-        expect(
-          rows.some(
-            (row) =>
-              row.decision === "deny" && row.resource_type === "domain_event"
-          )
-        ).toBe(true);
-        expect(JSON.stringify(res.body)).not.toMatch(
-          /scope_unresolved|policy/i
+        expect(rows).toHaveLength(1);
+        expect(rows[0]!.decision).toBe("deny");
+        expect(rows[0]!.resource_type).not.toBe("domain_event");
+      });
+    });
+
+    describe("pause and resume (the same tenant-wide effect as a replay)", () => {
+      const act = (
+        handler: typeof pauseConsumer,
+        action: "pause" | "resume",
+        token: string,
+        name = CONSUMER
+      ) =>
+        call(handler, {
+          method: "POST",
+          path: `${BASE}/consumers/${name}/${action}`,
+          params: { name },
+          token,
+          body: { reason: "operator maintenance window" }
+        });
+
+      test("a confined caller holding consumers.manage is refused before anything is read or written", async () => {
+        for (const who of ["confManage"] as const) {
+          const pause = await act(pauseConsumer, "pause", world[who].token);
+          const resume = await act(resumeConsumer, "resume", world[who].token);
+          const unknown = await act(
+            pauseConsumer,
+            "pause",
+            world[who].token,
+            "no_such_consumer"
+          );
+          const noReason = await call(pauseConsumer, {
+            method: "POST",
+            path: `${BASE}/consumers/${CONSUMER}/pause`,
+            params: { name: CONSUMER },
+            token: world[who].token,
+            body: {}
+          });
+
+          for (const res of [pause, resume, unknown, noReason]) {
+            expect(res.status).toBe(403);
+            expect(res.body.error?.code).toBe("SCOPE_CONFINED");
+            expect(res.body.data).toBeUndefined();
+          }
+
+          expect(shape(unknown)).toEqual(shape(pause));
+          expect(shape(noReason)).toEqual(shape(pause));
+        }
+
+        // Nothing was written: no row says the consumer is paused.
+        const paused = (await admin()`
+          SELECT is_paused FROM awcms_domain_event_consumer_state
+          WHERE tenant_id = ${world.tenantId} AND consumer_name = ${CONSUMER}
+        `) as { is_paused: boolean }[];
+
+        expect(paused.every((row) => row.is_paused === false)).toBe(true);
+      });
+
+      test("a tenant-wide holder is unchanged: pause, then resume, answer 200", async () => {
+        const pause = await act(pauseConsumer, "pause", world.wideManage.token);
+
+        expect(pause.status).toBe(200);
+
+        const resume = await act(
+          resumeConsumer,
+          "resume",
+          world.wideManage.token
         );
+
+        expect(resume.status).toBe(200);
+      });
+
+      test("a caller without consumers.manage hears ACCESS_DENIED, and GET /consumers stays open to a confined reader (counts only, by design)", async () => {
+        const denied = await act(pauseConsumer, "pause", world.keyless.token);
+
+        expect(denied.status).toBe(403);
+        expect(denied.body.error?.code).toBe("ACCESS_DENIED");
+
+        const list = await call(listConsumers, {
+          path: `${BASE}/consumers`,
+          token: world.confManage.token
+        });
+
+        expect(list.status).toBe(200);
+      });
+    });
+
+    describe("a confined caller holding only the replay permission", () => {
+      test("is refused SCOPE_CONFINED on the replay, and ACCESS_DENIED on a read it does not hold", async () => {
+        const replay = await call(replayDelivery, {
+          method: "POST",
+          path: `${BASE}/deliveries/${world.eventB.deliveryId}/replay`,
+          params: { id: world.eventB.deliveryId },
+          token: world.confReplayOnly.token,
+          idempotencyKey: `de-replay-only-${crypto.randomUUID()}`,
+          body: { reason: "operator replay of a dead letter" }
+        });
+
+        expect(replay.status).toBe(403);
+        expect(replay.body.error?.code).toBe("SCOPE_CONFINED");
+
+        const read = await call(listDeliveries, {
+          path: `${BASE}/deliveries`,
+          token: world.confReplayOnly.token
+        });
+
+        expect(read.status).toBe(403);
+        expect(read.body.error?.code).toBe("ACCESS_DENIED");
+
+        const state = (await admin()`
+          SELECT status FROM awcms_domain_event_deliveries
+          WHERE id = ${world.eventB.deliveryId}
+        `) as { status: string }[];
+
+        expect(state[0]!.status).toBe("dead_letter");
       });
     });
 

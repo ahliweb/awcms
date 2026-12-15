@@ -5442,6 +5442,8 @@ Transactional, versioned domain-event outbox and dispatcher admin API — read-o
 - **operationId**: `pauseDomainEventConsumer`
 - **Security**: bearerAuth + tenantHeader
 
+A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before the consumer name or the body is read, so the answer is the same whatever was sent. It has the tenant-wide effect of a replay, and the pause answer carries every brand's counts. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged.
+
 **Parameters**
 
 | Name   | In   | Required | Type   | Description |
@@ -5464,6 +5466,8 @@ Transactional, versioned domain-event outbox and dispatcher admin API — read-o
 
 - **operationId**: `resumeDomainEventConsumer`
 - **Security**: bearerAuth + tenantHeader
+
+A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before the consumer name or the body is read, so the answer is the same whatever was sent. It has the tenant-wide effect of a replay, and the pause answer carries every brand's counts. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged.
 
 **Parameters**
 

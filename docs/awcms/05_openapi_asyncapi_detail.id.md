@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](05_openapi_asyncapi_detail.md)
 
-<!-- i18n-source-hash: sha256:17e7a8095a2175b66eba6578af4f5f6932afe7945ebced92364aa65c3d113c34 -->
+<!-- i18n-source-hash: sha256:d5421c69976adc7bf88dba15efaa9d1cb4a5dd99f8cbcf3e2d3aad472a0b9377 -->
 
 # Bagian 5 — OpenAPI dan AsyncAPI Detail
 
@@ -106,24 +106,25 @@ Default response list/detail tidak menampilkan soft-deleted record. Detail soft-
 
 ## Error code standard
 
-| Code                         | HTTP | Keterangan                                                       |
-| ---------------------------- | ---: | ---------------------------------------------------------------- |
-| `VALIDATION_ERROR`           |  400 | Data tidak valid                                                 |
-| `AUTH_REQUIRED`              |  401 | Belum login                                                      |
-| `TOKEN_EXPIRED`              |  401 | Token kadaluarsa                                                 |
-| `ACCESS_DENIED`              |  403 | Tidak punya akses                                                |
-| `TENANT_REQUIRED`            |  400 | Tenant wajib                                                     |
-| `RESOURCE_NOT_FOUND`         |  404 | Resource tidak ditemukan                                         |
-| `RESOURCE_DELETED`           |  410 | Resource sudah di-soft-delete dan butuh restore/arsip permission |
-| `IDEMPOTENCY_REQUIRED`       |  400 | Header idempotency wajib                                         |
-| `IDEMPOTENCY_CONFLICT`       |  409 | Key dipakai request berbeda                                      |
-| `WORKFLOW_APPROVAL_REQUIRED` |  409 | Perlu approval                                                   |
-| `STOCK_NOT_AVAILABLE`        |  409 | Stok tidak cukup                                                 |
-| `SYNC_CONFLICT`              |  409 | Konflik sync                                                     |
-| `PAYLOAD_TOO_LARGE`          |  413 | Body request melebihi batas ukuran                               |
-| `DATABASE_BUSY`              |  503 | Pool/DB sibuk                                                    |
-| `PROVIDER_ERROR`             |  502 | Provider eksternal gagal                                         |
-| `INTERNAL_ERROR`             |  500 | Error internal                                                   |
+| Code                         | HTTP | Keterangan                                                                       |
+| ---------------------------- | ---: | -------------------------------------------------------------------------------- |
+| `VALIDATION_ERROR`           |  400 | Data tidak valid                                                                 |
+| `AUTH_REQUIRED`              |  401 | Belum login                                                                      |
+| `TOKEN_EXPIRED`              |  401 | Token kadaluarsa                                                                 |
+| `ACCESS_DENIED`              |  403 | Tidak punya akses                                                                |
+| `SCOPE_CONFINED`             |  403 | Pemanggil terkurung pada business scope dan tampilan ini hanya untuk tenant-wide |
+| `TENANT_REQUIRED`            |  400 | Tenant wajib                                                                     |
+| `RESOURCE_NOT_FOUND`         |  404 | Resource tidak ditemukan                                                         |
+| `RESOURCE_DELETED`           |  410 | Resource sudah di-soft-delete dan butuh restore/arsip permission                 |
+| `IDEMPOTENCY_REQUIRED`       |  400 | Header idempotency wajib                                                         |
+| `IDEMPOTENCY_CONFLICT`       |  409 | Key dipakai request berbeda                                                      |
+| `WORKFLOW_APPROVAL_REQUIRED` |  409 | Perlu approval                                                                   |
+| `STOCK_NOT_AVAILABLE`        |  409 | Stok tidak cukup                                                                 |
+| `SYNC_CONFLICT`              |  409 | Konflik sync                                                                     |
+| `PAYLOAD_TOO_LARGE`          |  413 | Body request melebihi batas ukuran                                               |
+| `DATABASE_BUSY`              |  503 | Pool/DB sibuk                                                                    |
+| `PROVIDER_ERROR`             |  502 | Provider eksternal gagal                                                         |
+| `INTERNAL_ERROR`             |  500 | Error internal                                                                   |
 
 ## API endpoint summary per modul (rencana)
 

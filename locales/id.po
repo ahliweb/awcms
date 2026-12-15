@@ -7861,6 +7861,9 @@ msgstr "Ya, ini saya"
 msgid "No, this is not me"
 msgstr "Bukan, ini bukan saya"
 
+msgid "Your access is limited to part of the business, so the event and delivery lists are not shown. Ask someone with tenant-wide access to inspect the outbox."
+msgstr "Akses Anda terbatas pada sebagian bisnis, sehingga daftar event dan delivery tidak ditampilkan. Minta orang dengan akses seluruh-tenant untuk memeriksa outbox."
+
 msgid "Your Telegram chat is linked and receives your alerts:"
 msgstr "Chat Telegram Anda tertaut dan menerima notifikasi Anda:"
 

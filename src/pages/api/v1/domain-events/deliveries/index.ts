@@ -3,11 +3,8 @@ import type { APIRoute } from "astro";
 import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../../lib/database/client";
 import { withTenant } from "../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
-import { refuseConfinedCaller } from "../../../../../modules/domain-event-runtime/application/confined-caller-guard";
+import { resolveAuthInputs } from "../../../../../modules/identity-access/application/access-guard";
+import { authorizeOutboxReader } from "../../../../../modules/domain-event-runtime/application/confined-caller-guard";
 import { hashSessionToken } from "../../../../../lib/auth/session-token";
 import {
   decodeDirectionalCursor,
@@ -40,50 +37,41 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
     return fail(401, "AUTH_REQUIRED", "Authentication required.");
   }
 
-  const statusParam = url.searchParams.get("status") ?? undefined;
-
-  if (statusParam && !VALID_STATUSES.has(statusParam)) {
-    return fail(
-      400,
-      "VALIDATION_ERROR",
-      "status is not a recognized delivery status."
-    );
-  }
-
   const sql = getDatabaseClient();
   const tokenHash = hashSessionToken(token);
   const now = new Date();
 
   return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
-    }
-
     // ADR-0183 section 5 (Issue #1820 L6): the outbox is a tenant-wide operator
-    // surface. Decided before anything the caller named is looked at.
-    const confined = await refuseConfinedCaller(
+    // surface. The permission decision and the refusal of a confined caller are
+    // one step, made before anything the caller named (an id, a filter, a
+    // cursor, a limit, a body) is parsed or looked at.
+    const gate = await authorizeOutboxReader(
       tx,
       tenantId,
       tokenHash,
       now,
-      auth,
       READ_GUARD
     );
 
-    if (confined) {
-      return confined;
+    if (!gate.ok) {
+      return gate.response;
     }
 
     // Issue #1727 — validated AFTER the authorization decision (see the
-    // events list).
+    // events list). So is `status` (review of PR #2119): a caller who may not
+    // read, or who is confined, must not be able to tell a valid value from a
+    // bogus one by a 400.
+    const statusParam = url.searchParams.get("status") ?? undefined;
+
+    if (statusParam && !VALID_STATUSES.has(statusParam)) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "status is not a recognized delivery status."
+      );
+    }
+
     const search = parseSearchTerm(url.searchParams.get("q"));
     if (!search.ok) {
       return fail(

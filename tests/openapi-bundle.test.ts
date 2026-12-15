@@ -565,6 +565,10 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
           "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive)",
         "/api/v1/domain-events/deliveries/{id}/replay":
           "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive)",
+        "/api/v1/domain-events/consumers/{name}/pause":
+          "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive)",
+        "/api/v1/domain-events/consumers/{name}/resume":
+          "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive)",
         "/api/v1/profiles/{id}/identifiers":
           "#1704 added 503 IDENTIFIER_PROTECTION_UNCONFIGURED + value byte bound description (additive)"
       };

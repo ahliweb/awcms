@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:57a94317279b0ecde3cbd2589c426694d35672e700651c1c259b6900582e91e4 -->
+<!-- i18n-source-hash: sha256:3a62bc09577b04c6315a8cde47cdd8f88f626c04a51e6d55e85118837757b171 -->
 
 # Domain Event Runtime
 
@@ -140,24 +140,36 @@ menegakkan isolasi tenant di lapisan basis data.
 
 ### Permukaan baca outbox bersifat tenant-wide (Isu #1820 L6, ADR-0183 bagian 5)
 
-`GET /events`, `GET /events/{id}`, `GET /deliveries`, `GET /deliveries/{id}` dan
-replay menjawab dengan event atau delivery yang membawa id agregat (lead,
+Tujuh rute adalah permukaan operator seluruh-tenant: `GET /events`,
+`GET /events/{id}`, `GET /deliveries`, `GET /deliveries/{id}`, replay,
+`POST /consumers/{name}/pause` dan `POST /consumers/{name}/resume`. Lima yang
+pertama menjawab dengan event atau delivery yang membawa id agregat (lead,
 pipeline, stage, pemilik) dari setiap modul dan brand, dan sebagian besar tipe
-event tidak menyebut pipeline, sehingga tidak dapat dikurung baris demi baris.
+event tidak menyebut pipeline, sehingga tidak dapat dikurung baris demi baris;
+pause dan resume bekerja untuk semua brand dan jawaban pause membawa hitungan
+semua brand.
+
 Setelah pemeriksaan izin rute itu sendiri, pemanggil yang **terkurung
 business-scope** (assignment non-tenant yang aktif, yang belum dimulai, atau key
 yang dipegang hanya lewat scoped grant) ditolak `403 SCOPE_CONFINED` dan satu
-baris decision-log ditulis (`application/confined-caller-guard.ts`); pemegang
-tenant-wide tidak berubah, dan redaksi serta proyeksi payload tidak disentuh.
-Jawabannya diputuskan sebelum apa pun yang disebut pemanggil dibaca, sehingga id
-yang tak ada, id yang ada, filter, cursor rusak dan limit salah menjawab status,
-isi, dan header yang sama. Pemanggil tanpa key tetap mendengar `ACCESS_DENIED`.
-Orang terkurung yang harus memeriksa outbox diberi grant tenant-wide atas key
-itu. Halaman admin menanyakan hal yang sama untuk panel event dan delivery
-(panel consumer hanya memuat hitungan, tanpa event, sehingga tidak berubah).
-`CRM_LEADS_SCOPE_ENFORCED=false` adalah satu-satunya saklar rollback fail-open
-(keputusan pemilik 3 ADR-0183). `pause` dan `resume` tidak mengembalikan event
-atau delivery dan tidak termasuk dalam keputusan ini.
+baris decision-log ditulis (`application/confined-caller-guard.ts`,
+`authorizeOutboxReader`); pemegang tenant-wide tidak berubah, dan redaksi serta
+proyeksi payload tidak disentuh. Jawabannya diputuskan sebelum apa pun yang
+disebut pemanggil dibaca, dan setiap pemeriksaan input rute ini (status,
+pencarian, limit, cursor, alasan, id) berjalan sesudahnya, sehingga id yang tak
+ada, id yang ada, filter, cursor rusak, status asal-asalan dan limit salah
+menjawab status, isi, dan header yang sama. Pemanggil tanpa key tetap mendengar
+`ACCESS_DENIED`. Log penolakan terkurung berisi baris allow untuk key itu lalu
+satu baris deny dengan alasan scope (`business_scope_unresolved`, resource type
+`domain_event`). Orang terkurung yang harus memeriksa outbox diberi grant
+tenant-wide atas key itu. `GET /consumers` tidak dijaga (hanya hitungan,
+sengaja).
+
+Halaman admin menanyakan hal yang sama untuk panel event dan delivery serta
+tombol pause dan resume, dan menampilkan pemberitahuan singkat, bukan halaman
+kosong, saat panel ditahan (panel consumer hanya memuat hitungan tanpa event,
+sehingga tidak berubah). `CRM_LEADS_SCOPE_ENFORCED=false` adalah satu-satunya
+saklar rollback fail-open (keputusan pemilik 3 ADR-0183).
 
 ## Admin UI (`/admin/domain-events`)
 

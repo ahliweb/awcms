@@ -17,13 +17,19 @@ import { isDomainEventScopeConfinementEnforced } from "../src/modules/domain-eve
 
 const read = (path: string) => readFileSync(path, "utf8");
 
-/** Every route that returns an event or a delivery (with its event) to the caller. */
+/**
+ * Every route that returns an event or a delivery (with its event) to the
+ * caller, or that pauses or resumes a consumer for every brand (same
+ * tenant-wide effect as a replay; the pause answer carries cross-brand counts).
+ */
 const OUTBOX_ROUTES = [
   "src/pages/api/v1/domain-events/events/index.ts",
   "src/pages/api/v1/domain-events/events/[id].ts",
   "src/pages/api/v1/domain-events/deliveries/index.ts",
   "src/pages/api/v1/domain-events/deliveries/[id].ts",
-  "src/pages/api/v1/domain-events/deliveries/[id]/replay.ts"
+  "src/pages/api/v1/domain-events/deliveries/[id]/replay.ts",
+  "src/pages/api/v1/domain-events/consumers/[name]/pause.ts",
+  "src/pages/api/v1/domain-events/consumers/[name]/resume.ts"
 ];
 
 describe("the restated rollback switch", () => {
@@ -49,26 +55,45 @@ describe("the restated rollback switch", () => {
   });
 });
 
-describe("every outbox read route asks the guard", () => {
+describe("every outbox route asks the guard", () => {
   for (const path of OUTBOX_ROUTES) {
-    test(`${path}: the refusal comes right after the authorization decision and before anything the caller named is read`, () => {
+    test(`${path}: the decision and the refusal come first, and nothing the caller named is parsed or validated before them`, () => {
       const text = read(path);
-      const decision = text.indexOf("await authorizeInTransaction(");
-      const denied = text.indexOf("return auth.denied;", decision);
-      const guard = text.indexOf("await refuseConfinedCaller(", denied);
+      const handler = text.search(/export const (GET|POST)\b/);
+      const gate = text.indexOf("await authorizeOutboxReader(", handler);
 
-      expect(decision).toBeGreaterThan(-1);
-      expect(denied).toBeGreaterThan(decision);
-      expect(guard).toBeGreaterThan(denied);
+      expect(handler).toBeGreaterThan(-1);
+      expect(gate).toBeGreaterThan(handler);
+      // The route no longer decides by hand: a hand-written decision would not
+      // be refused for a confined caller, nor write the one deny row.
+      expect(text).not.toContain("authorizeInTransaction(");
+      expect(text).toContain("if (!gate.ok)");
 
-      // Nothing the caller named is looked at, parsed or validated first: the
-      // first use of `url.searchParams`, a cursor, a limit or the id lookup
-      // comes AFTER the guard (the id is only read from `params` above it).
-      const after = text.slice(denied, guard);
+      // Before the guard only the protocol and presence checks may run: tenant
+      // header, route-param presence, bearer presence, the body-size ceiling
+      // and the raw header/body reads. A parse, a validation, a lookup or a
+      // value check there would let a caller who is confined, or who may not
+      // read, tell a good input from a bad one by the status (400 versus 403).
+      const before = text.slice(handler, gate);
 
-      expect(after).not.toMatch(
-        /searchParams|decodeSequenceCursor|decodeDirectionalCursor|parseSearchTerm|fetchDomainEvent|listDomainEvent|findIdempotencyRecord/
+      expect(before).not.toMatch(
+        /searchParams|VALID_[A-Z_]+|decodeSequenceCursor|decodeDirectionalCursor|parseSearchTerm|Number\(|Number\.is|fetchDomainEvent|listDomainEvent|findIdempotencyRecord|\.length\s*(===|>|<)|\.has\(/
       );
+
+      // The only 400s allowed above the guard are the ones about the REQUEST
+      // ITSELF being incomplete (no tenant header, no route param), which a
+      // caller learns identically whoever they are.
+      for (const match of before.matchAll(/fail\(\s*400,\s*"([A-Z_]+)"/g)) {
+        expect(["TENANT_REQUIRED", "VALIDATION_ERROR"]).toContain(match[1]!);
+      }
+
+      const validations = [
+        ...before.matchAll(/fail\(\s*400,\s*"VALIDATION_ERROR",\s*"([^"]+)"/g)
+      ].map((match) => match[1]!);
+
+      for (const message of validations) {
+        expect(message, `${path}: ${message}`).toMatch(/ is required\.$/);
+      }
     });
   }
 
