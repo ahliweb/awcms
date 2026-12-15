@@ -51,7 +51,7 @@ export const loggingModule = defineModule({
         backlog: "bounded"
       },
       purpose:
-        "Delete awcms_audit_events rows past retention (AUDIT_LOG_RETENTION_DAYS, default 730 days) for every active tenant, in bounded batches, recording each purge as its own audit event.",
+        "Delete awcms_audit_events rows past retention (AUDIT_LOG_RETENTION_DAYS, default 730 days) for every tenant (active, suspended or inactive), in bounded batches, recording each purge as its own audit event.",
       recommendedSchedule:
         "Daily, off-peak (e.g. 03:00) via cron/systemd timer. Run with --dry-run first on a database that has never been purged — the first real run's backlog is every event ever written past the cutoff.",
       environmentNotes:

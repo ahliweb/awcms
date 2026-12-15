@@ -2960,6 +2960,12 @@
       "rationale": "Scheduled projection export generation (reporting:exports:dispatch, Issue #753), recommended every 15 minutes — same tolerant-of-delay, never-latency-sensitive profile as audit-log-purge/data-lifecycle-archive-purge; a delayed export run has no operational urgency."
     },
     {
+      "path": "scripts/reporting-exports-purge.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled retention purge (reporting:exports:purge, Issue #1969) — same tolerant-of-delay profile as sync:retention:purge; purgeExpiredExportRuns and previewExpiredExportRuns pass workClass: \"maintenance\" explicitly."
+    },
+    {
       "path": "scripts/reporting-projections-refresh.ts",
       "workClass": "maintenance",
       "source": "registry",

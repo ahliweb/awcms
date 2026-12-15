@@ -2102,6 +2102,12 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "500":
+          description: The recovery-code pepper ring (AUTH_MFA_RECOVERY_PEPPER_KEYS) is missing or invalid (misconfigured); nothing changed and the existing recovery codes still work.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/auth/mfa/status:
     get:
       operationId: getAuthMfaStatus

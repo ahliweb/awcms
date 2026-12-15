@@ -584,7 +584,94 @@ while IFS='=' read -r name value; do
   esac
 done < "$ENVFILE"
 
-log "$JOB $* (image=$IMAGE app=$APP env=$COPIED vars data=$DATA_DIR)"
-docker run --rm --network "$NETWORK" --env-file "$ENVFILE" \
+# HARD TIME LIMIT (Issue #2002). Every cron line wraps this script in `flock -n`,
+# so a job that hangs holds its lock forever and every later tick is skipped.
+# The limit is `AWCMS_JOB_MAX_SECONDS` when the operator sets it, otherwise twice
+# the job's cron interval (never below `AWCMS_JOB_MIN_MAX_SECONDS`, 300s): the crontab generator knows the interval (it lives in
+# the descriptor's schedule) and passes it as `AWCMS_JOB_INTERVAL_SECONDS` on the
+# line. A run by hand has neither, and gets `AWCMS_JOB_DEFAULT_MAX_SECONDS`.
+JOB_DEFAULT_MAX="${AWCMS_JOB_DEFAULT_MAX_SECONDS:-21600}"
+JOB_INTERVAL="${AWCMS_JOB_INTERVAL_SECONDS:-}"
+JOB_MAX="${AWCMS_JOB_MAX_SECONDS:-}"
+case "$JOB_MAX" in
+  "") ;;
+  *[!0-9]* | 0)
+    log "AWCMS_JOB_MAX_SECONDS=$JOB_MAX is not a positive integer; ignoring it" >&2
+    JOB_MAX=""
+    ;;
+esac
+case "$JOB_INTERVAL" in
+  "") ;;
+  *[!0-9]* | 0)
+    log "AWCMS_JOB_INTERVAL_SECONDS=$JOB_INTERVAL is not a positive integer; ignoring it" >&2
+    JOB_INTERVAL=""
+    ;;
+esac
+case "$JOB_DEFAULT_MAX" in
+  "" | *[!0-9]* | 0) JOB_DEFAULT_MAX=21600 ;;
+esac
+JOB_MIN_MAX="${AWCMS_JOB_MIN_MAX_SECONDS:-300}"
+case "$JOB_MIN_MAX" in
+  "" | *[!0-9]* | 0) JOB_MIN_MAX=300 ;;
+esac
+if [ -z "$JOB_MAX" ]; then
+  if [ -n "$JOB_INTERVAL" ]; then
+    JOB_MAX=$((JOB_INTERVAL * 2))
+    # A per-minute job would otherwise get 120s, which kills a run that today just
+    # makes `flock -n` skip a tick or two. The floor only lifts the DERIVED value;
+    # an explicit AWCMS_JOB_MAX_SECONDS is taken as written.
+    if [ "$JOB_MAX" -lt "$JOB_MIN_MAX" ]; then
+      JOB_MAX="$JOB_MIN_MAX"
+    fi
+  else
+    JOB_MAX="$JOB_DEFAULT_MAX"
+  fi
+fi
+JOB_KILL_AFTER=30
+
+# A name so that a container which outlives the TERM can be told apart from every
+# other container on the host and removed. The pid makes it ours alone: nothing
+# else is ever removed by this script.
+CONTAINER_NAME="awcms-job-${JOB//:/-}-$(date +%s)-$$"
+
+# Where the last success of each job is recorded (read by `synthetic-check.sh`).
+# It is on the HOST, beside this script by default, and deliberately not under
+# `$DATA_DIR`, which is mounted into the job container.
+STATE_DIR="${AWCMS_JOB_STATE:-$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)/state}"
+
+record_success() {
+  local stamp="$STATE_DIR/${JOB//:/-}.last-success" tmp
+  if ! mkdir -p "$STATE_DIR" 2>/dev/null; then
+    log "cannot create $STATE_DIR; the last-success age of $JOB will not be recorded" >&2
+    return 0
+  fi
+  tmp="$stamp.$$"
+  if printf '%s %s\n' "$(date +%s)" "${JOB_INTERVAL:-0}" > "$tmp" 2>/dev/null && mv -f "$tmp" "$stamp" 2>/dev/null; then
+    return 0
+  fi
+  rm -f "$tmp"
+  log "cannot write $stamp; the last-success age of $JOB will not be recorded" >&2
+}
+
+log "$JOB $* (image=$IMAGE app=$APP env=$COPIED vars data=$DATA_DIR limit=${JOB_MAX}s name=$CONTAINER_NAME)"
+set +e
+timeout --signal=TERM --kill-after="${JOB_KILL_AFTER}s" "${JOB_MAX}s" \
+  docker run --rm --name "$CONTAINER_NAME" --network "$NETWORK" --env-file "$ENVFILE" \
   -v "$DATA_DIR:$CONTAINER_WORKDIR/var" \
   "$IMAGE" bun run "$JOB" "$@"
+STATUS=$?
+set -e
+
+case "$STATUS" in
+  0)
+    record_success
+    ;;
+  124 | 137)
+    # `timeout` sent TERM (124) or had to KILL (137). It killed the docker CLIENT;
+    # the container may still be running and holding the job's connections.
+    log "TIMEOUT: $JOB exceeded ${JOB_MAX}s and was stopped (exit $STATUS); removing container $CONTAINER_NAME" >&2
+    docker rm -f "$CONTAINER_NAME" >/dev/null 2>&1 || true
+    ;;
+esac
+
+exit "$STATUS"

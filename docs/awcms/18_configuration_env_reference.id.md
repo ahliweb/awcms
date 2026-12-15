@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:5ea7dedf6484e4268fa28cfa9bdf2eff27c0fde9d884b8203301ea6fc4509658 -->
+<!-- i18n-source-hash: sha256:70a3da099aa8b4e6cd9837d496f4a653f32e9a06e58af1bd9a4960d545656112 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -276,6 +276,7 @@ horizontal.
 | `AUTH_PASSKEY_EXTRA_ORIGINS`                | –              | –                                        | –        | Origin tambahan yang diizinkan, dipisah koma, masing-masing persis `https://host[:port]`; setiap host harus sama dengan host `APP_URL` atau subdomain batas-titiknya. Origin `APP_URL` selalu diizinkan. Uji public-suffix hanya daftar bawaan pendek, bukan Public Suffix List penuh; RP ID host persis adalah pertahanan sebenarnya                                                      |
 | `AUTH_MFA_ENABLED`                          | –              | `false`                                  | –        | MFA/TOTP login challenge                                                                                                                                                                                                                                                                                                                                                                   |
 | `AUTH_MFA_SECRET_ENCRYPTION_KEY`            | bila MFA       | –                                        | Ya       | Key AES-256-GCM (base64, 32 byte) untuk enkripsi-at-rest TOTP secret                                                                                                                                                                                                                                                                                                                       |
+| `AUTH_MFA_RECOVERY_PEPPER_KEYS`             | bila MFA       | –                                        | Ya       | Cincin kunci pepper (`keyId:base64,…`, pertama menulis, semua memverifikasi, masing-masing 32 byte) untuk hash berkunci recovery code MFA; tidak boleh berbagi kunci dengan `AUTH_MFA_SECRET_ENCRYPTION_KEY`; lihat `mfa-totp-step-up.id.md` §2a                                                                                                                                           |
 | `AUTH_MFA_TOTP_ISSUER`                      | –              | `AWCMS`                                  | –        | Nama issuer yang tampil di aplikasi authenticator                                                                                                                                                                                                                                                                                                                                          |
 | `AUTH_MFA_TOTP_PERIOD_SEC`                  | –              | `30`                                     | –        | Panjang time-step TOTP (detik)                                                                                                                                                                                                                                                                                                                                                             |
 | `AUTH_MFA_TOTP_DIGITS`                      | –              | `6`                                      | –        | Jumlah digit kode TOTP (`6` atau `8`)                                                                                                                                                                                                                                                                                                                                                      |
@@ -326,7 +327,7 @@ online-only ini.
   identity**, bukan mandatory tenant-wide. TOTP secret dienkripsi at rest
   (AES-256-GCM, `AUTH_MFA_SECRET_ENCRYPTION_KEY`) — satu-satunya secret
   aplikasi yang dienkripsi reversibel, bukan di-hash, karena harus bisa
-  dihitung ulang untuk verifikasi kode. Recovery code disimpan hash-only.
+  dihitung ulang untuk verifikasi kode. Recovery code berukuran 80 bit dan disimpan sebagai HMAC di bawah cincin pepper sisi server (`AUTH_MFA_RECOVERY_PEPPER_KEYS`).
   Reset password TIDAK menonaktifkan MFA.
 - **Google OIDC login** — provider account ditautkan via `sub` (subject
   OIDC), TIDAK PERNAH via email — auto-link by email hanya terjadi bila

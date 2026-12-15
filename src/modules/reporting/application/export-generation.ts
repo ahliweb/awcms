@@ -29,7 +29,7 @@ import {
 
 const DEFAULT_EXPORT_RETENTION_DAYS = 7;
 
-function resolveExportRootPath(env: NodeJS.ProcessEnv): string {
+export function resolveExportRootPath(env: NodeJS.ProcessEnv): string {
   return env.REPORTING_EXPORT_ROOT_PATH ?? "./var/reporting-exports";
 }
 
