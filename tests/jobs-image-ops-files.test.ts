@@ -307,7 +307,9 @@ esac
     const call = source.indexOf("\nverify_image_ops\n");
     expect(call).toBeGreaterThan(source.indexOf("app container not running"));
     expect(call).toBeLessThan(
-      source.indexOf('docker run --rm --network "$NETWORK"')
+      source.indexOf(
+        'docker run --rm --name "$CONTAINER_NAME" --network "$NETWORK"'
+      )
     );
   });
 });

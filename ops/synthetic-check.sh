@@ -24,6 +24,10 @@
 #      termination and it LEAKED into every feed entry. Cloudflare rewrites
 #      `href` attributes but not element text, so this probe sees the truth.
 #   6. blog index 200  — one real content route end to end.
+#   7. job freshness   — the age of each cron job's last SUCCESS (Issue #2002).
+#      `run-job.sh` stamps `<job>.last-success` only when the job exits 0, so a
+#      job that fails, hangs or is skipped behind a stuck lock stops refreshing
+#      its stamp and goes red here once it is older than three intervals.
 #
 # Probes 4 and 5 are the point. They are cheap, they are specific, and each
 # corresponds to an outage that lasted until a human went looking.
@@ -46,6 +50,9 @@ STATE="${AWCMS_SYNTHETIC_STATE:-${HOME}/awcms-jobs/.synthetic-state}"
 # The one CSP hash this app is allowed to carry — the theme-init script body.
 THEME_HASH="${AWCMS_THEME_HASH:-sha256-lOc2GAiS/8scFxSOam/Qp0WAZJ9iWtVPpAe0h4d3eDE=}"
 CURL="curl -sS --max-time 20"
+# Where `run-job.sh` stamps each job's last success; the crontab sets the same
+# `AWCMS_JOB_STATE` for the runner.
+JOB_STATE="${AWCMS_JOB_STATE:-/opt/awcms-jobs/state}"
 
 # Optional alert hook: set AWCMS_NOTIFY_LIB to a script that defines notify_telegram.
 NOTIFY_LIB="${AWCMS_NOTIFY_LIB:-}"
@@ -171,6 +178,33 @@ elif ! printf '%s' "$FINAL" | grep -qE "/(en|id)/blog/${TENANT}([/?#]|$)"; then
   fail "blog index served an UNPREFIXED URL (${FINAL}) — ADR-0098 regression"
 else
   ok "blog index 200 at its locale-prefixed URL (${FINAL})"
+fi
+
+# --- 7. last success per job (Issue #2002) -----------------------------------
+#
+# Each stamp is `<epoch> <interval-seconds>`. A job is stale when its last success
+# is older than three of its own intervals: two missed ticks are noise (a slow run
+# makes `flock -n` skip one), three is a job that is stuck or failing. A stamp
+# with interval 0 is a job that was run by hand or has no schedule; its age is
+# reported but never alarms. A job that has NEVER succeeded has no stamp and
+# cannot be seen from here; that is the limit of this probe.
+if [ -d "$JOB_STATE" ]; then
+  NOW=$(date +%s)
+  for STAMP in "$JOB_STATE"/*.last-success; do
+    [ -f "$STAMP" ] || continue
+    NAME=$(basename "$STAMP" .last-success)
+    read -r WHEN INTERVAL < "$STAMP" || true
+    case "${WHEN:-}" in "" | *[!0-9]*) fail "job ${NAME}: unreadable last-success stamp"; continue ;; esac
+    case "${INTERVAL:-0}" in *[!0-9]*) INTERVAL=0 ;; esac
+    AGE=$((NOW - WHEN))
+    if [ "${INTERVAL:-0}" -gt 0 ] && [ "$AGE" -gt $((INTERVAL * 3)) ]; then
+      fail "job ${NAME}: last success ${AGE}s ago, more than 3 intervals of ${INTERVAL}s"
+    else
+      ok "job ${NAME}: last success ${AGE}s ago"
+    fi
+  done
+else
+  log "no job state directory at ${JOB_STATE}; job freshness not checked"
 fi
 
 # --- verdict + alert discipline ----------------------------------------------
