@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](database-pooling.md)
 
-<!-- i18n-source-hash: sha256:d2c1770a41c212e4ac7ce617e22e2acc88e0a497376c7861fd6979669ad8ca22 -->
+<!-- i18n-source-hash: sha256:27fccf23ed45f924eeade434ac177144bc3f426f0e4b2876cec7d59d33347e1a -->
 
 # Database Connection Pooling and Backpressure
 
@@ -170,8 +170,10 @@ withTenant(sql, tenantId, fn, {
 Alur:
 
 1. Cek `circuitBreaker.tryAcquire(now)` — jika `false`, langsung
-   `503 DATABASE_BUSY` + `Retry-After: 30` (skip antrean sepenuhnya,
-   fail-fast).
+   `503 DATABASE_BUSY` + `Retry-After: 30` + `Cache-Control: no-store` (skip
+   antrean sepenuhnya, fail-fast). Setiap jawaban `DATABASE_BUSY` membawa
+   `Cache-Control: no-store`, sehingga CDN atau cache bersama tidak pernah
+   menyimpannya.
 2. `acquireWorkClassSlot(workClass, queueTimeoutMs)`:
    - Antrean sudah penuh (lihat §2 di atas) → tolak seketika
      dengan `WorkClassQueueFullError`; catat `database.pool.rejected`
