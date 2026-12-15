@@ -634,6 +634,29 @@ describe("password reset applies the policy after the account is known", () => {
 describe("own-password change applies the policy after the current password is proven", () => {
   const CURRENT = "correct horse battery";
 
+  /**
+   * `changeOwnPassword` is two passes with argon2id between them (Issue #1962):
+   * the first returns the work, the second settles its proof. The staged rules
+   * answer both passes.
+   */
+  async function changeBothPasses(
+    tx: Bun.SQL,
+    input: { currentPassword: string; newPassword: string }
+  ) {
+    const first = await changeOwnPassword(tx, TENANT, "token-hash", input, NOW);
+
+    if (first.outcome !== "work_required") return first;
+
+    return changeOwnPassword(
+      tx,
+      TENANT,
+      "token-hash",
+      input,
+      NOW,
+      await first.work.run(undefined)
+    );
+  }
+
   async function stage(mfa: boolean) {
     const hash = await hashPassword(CURRENT);
     const rules: Array<[RegExp, unknown[]]> = [
@@ -671,13 +694,10 @@ describe("own-password change applies the policy after the current password is p
 
   test("an 8-character new password is refused without MFA and nothing is replaced", async () => {
     const { tx, calls } = await stage(false);
-    const result = await changeOwnPassword(
-      tx,
-      TENANT,
-      "token-hash",
-      { currentPassword: CURRENT, newPassword: EIGHT_CHARACTERS },
-      NOW
-    );
+    const result = await changeBothPasses(tx, {
+      currentPassword: CURRENT,
+      newPassword: EIGHT_CHARACTERS
+    });
 
     expect(result).toMatchObject({
       outcome: "password_rejected",
@@ -693,32 +713,20 @@ describe("own-password change applies the policy after the current password is p
 
   test("a wrong current password still answers invalid_credentials, so the policy is no oracle", async () => {
     const { tx } = await stage(false);
-    const result = await changeOwnPassword(
-      tx,
-      TENANT,
-      "token-hash",
-      {
-        currentPassword: NOT_THE_CURRENT_PASSWORD,
-        newPassword: EIGHT_CHARACTERS
-      },
-      NOW
-    );
+    const result = await changeBothPasses(tx, {
+      currentPassword: NOT_THE_CURRENT_PASSWORD,
+      newPassword: EIGHT_CHARACTERS
+    });
 
     expect(result.outcome).toBe("invalid_credentials");
   });
 
   test("the new password may not be the account's login identifier", async () => {
     const { tx } = await stage(false);
-    const result = await changeOwnPassword(
-      tx,
-      TENANT,
-      "token-hash",
-      {
-        currentPassword: CURRENT,
-        newPassword: STAGED_LOGIN_IDENTIFIER.toUpperCase()
-      },
-      NOW
-    );
+    const result = await changeBothPasses(tx, {
+      currentPassword: CURRENT,
+      newPassword: STAGED_LOGIN_IDENTIFIER.toUpperCase()
+    });
 
     expect(result).toMatchObject({
       outcome: "password_rejected",
@@ -728,13 +736,10 @@ describe("own-password change applies the policy after the current password is p
 
   test("a listed password is refused", async () => {
     const { tx } = await stage(false);
-    const result = await changeOwnPassword(
-      tx,
-      TENANT,
-      "token-hash",
-      { currentPassword: CURRENT, newPassword: listedPassword() },
-      NOW
-    );
+    const result = await changeBothPasses(tx, {
+      currentPassword: CURRENT,
+      newPassword: listedPassword()
+    });
 
     expect(result).toMatchObject({
       outcome: "password_rejected",

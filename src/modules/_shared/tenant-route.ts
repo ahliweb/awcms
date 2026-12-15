@@ -6,6 +6,10 @@ import { resolveClientIp } from "../../lib/security/rate-limit";
 import { fail } from "./api-response";
 import type { BusinessScopeHierarchyPort } from "./ports/business-scope-hierarchy-port";
 import type { SoDRuleDescriptor } from "./module-contract";
+import {
+  runWithOutsideWork,
+  type OutsideTransactionWork
+} from "../../lib/auth/outside-transaction-work";
 import { hashSessionToken } from "../../lib/auth/session-token";
 import { getDatabaseClient } from "../../lib/database/client";
 import { withTenant } from "../../lib/database/tenant-context";
@@ -114,7 +118,31 @@ export type TenantRouteRequestContext = {
 /** The `allowed: true` half of {@link AuthorizeResult}, so `auth.context.tenantUserId` reads exactly as in a hand-written route. */
 export type AuthorizedAccess = Extract<AuthorizeResult, { allowed: true }>;
 
-export type TenantRouteHandlerContext<TPrepared> = TenantRouteRequestContext & {
+/**
+ * Issue #1962 — what a handler may return: the `Response`, or a request to run
+ * work OUTSIDE any transaction (argon2id) and be called again.
+ *
+ * Returning an {@link OutsideTransactionWork} ends (and COMMITs) the first
+ * transaction; the factory runs the work with no transaction open, then opens a
+ * second one and calls the handler again with the work's result as `proof`. The
+ * handler therefore runs up to twice, and its first pass must not write
+ * anything it cannot afford to commit; the second pass must re-read what it
+ * decides on and treat `proof` as a claim about the state the first pass saw.
+ * A saturated `auth_hash` gate answers `503 AUTH_BUSY` before the handler's
+ * second pass. See `lib/auth/outside-transaction-work.ts`.
+ */
+export type TenantRouteHandlerResult<TProof> =
+  Response | OutsideTransactionWork<TProof>;
+
+export type TenantRouteHandlerContext<
+  TPrepared,
+  TProof = undefined
+> = TenantRouteRequestContext & {
+  /**
+   * `undefined` in the first pass; in the second, what the outside work
+   * returned (which may itself be `null`).
+   */
+  proof: TProof | undefined;
   /**
    * The tenant transaction, with `app.current_tenant_id` already set.
    *
@@ -142,7 +170,7 @@ export type TenantRouteHandlerContext<TPrepared> = TenantRouteRequestContext & {
   prepared: TPrepared;
 };
 
-export type TenantRouteConfig<TPrepared> = {
+export type TenantRouteConfig<TPrepared, TProof = undefined> = {
   /**
    * REQUIRED — no default. See this file's header: the whole point is that an
    * implicit `"interactive"` becomes a written, reviewable classification.
@@ -242,10 +270,17 @@ export type TenantRouteConfig<TPrepared> = {
   prepare?: (
     context: TenantRouteRequestContext
   ) => TPrepared | Response | Promise<TPrepared | Response>;
-  /** Runs inside the tenant transaction, only when access was ALLOWED. */
+  /**
+   * Runs inside the tenant transaction, only when access was ALLOWED. May
+   * return outside work (`TenantRouteHandlerResult`): the authorization then
+   * runs again in the second transaction and writes its decision-log row a
+   * second time.
+   */
   handler: (
-    context: TenantRouteHandlerContext<TPrepared>
-  ) => Response | Promise<Response>;
+    context: TenantRouteHandlerContext<TPrepared, TProof>
+  ) =>
+    | TenantRouteHandlerResult<TProof>
+    | Promise<TenantRouteHandlerResult<TProof>>;
 };
 
 /**
@@ -271,7 +306,10 @@ export type TenantRouteConfig<TPrepared> = {
  * requirements (one response shape for several different failures) that a
  * shared default would quietly flatten.
  */
-export type SelfServiceTenantRouteConfig<TPrepared = undefined> = {
+export type SelfServiceTenantRouteConfig<
+  TPrepared = undefined,
+  TProof = undefined
+> = {
   /**
    * ADR-0073 — WHY this route stays reachable while the tenant is suspended.
    *
@@ -330,8 +368,12 @@ export type SelfServiceTenantRouteConfig<TPrepared = undefined> = {
       tokenHash: string;
       /** Whatever `prepare` returned (`undefined` when there is no `prepare`). */
       prepared: TPrepared;
+      /** See {@link TenantRouteHandlerContext.proof}. */
+      proof: TProof | undefined;
     }
-  ) => Response | Promise<Response>;
+  ) =>
+    | TenantRouteHandlerResult<TProof>
+    | Promise<TenantRouteHandlerResult<TProof>>;
 };
 
 /**
@@ -383,9 +425,10 @@ async function refuseIfTenantSuspended(
   return fail(403, "TENANT_SUSPENDED", "Tenant is suspended.");
 }
 
-export function defineSelfServiceTenantRoute<TPrepared = undefined>(
-  config: SelfServiceTenantRouteConfig<TPrepared>
-): APIRoute {
+export function defineSelfServiceTenantRoute<
+  TPrepared = undefined,
+  TProof = undefined
+>(config: SelfServiceTenantRouteConfig<TPrepared, TProof>): APIRoute {
   return async ({ request, cookies, url, params, locals, clientAddress }) => {
     const { tenantId, token } = resolveAuthInputs(request, cookies);
 
@@ -422,30 +465,38 @@ export function defineSelfServiceTenantRoute<TPrepared = undefined>(
       prepared = prepareResult;
     }
 
-    return withTenant<Response>(
-      sqlClientForRoute(),
-      tenantId,
-      async (tx) => {
-        const suspended = await refuseIfTenantSuspended(
-          tx,
+    // Issue #1962: `runWithOutsideWork` runs the handler's argon2id between two
+    // transactions when it asks for that; for every other handler it is one
+    // `withTenant`, exactly as before.
+    return runWithOutsideWork<TProof>(
+      (proof) =>
+        withTenant<Response | OutsideTransactionWork<TProof>>(
+          sqlClientForRoute(),
           tenantId,
-          config.allowedWhileTenantSuspended
-        );
+          async (tx) => {
+            const suspended = await refuseIfTenantSuspended(
+              tx,
+              tenantId,
+              config.allowedWhileTenantSuspended
+            );
 
-        if (suspended) return suspended;
+            if (suspended) return suspended;
 
-        return config.handler({
-          ...requestContext,
-          tx,
-          token,
-          tokenHash: hashSessionToken(token),
-          prepared
-        });
-      },
-      {
-        workClass: config.workClass,
-        queueTimeoutMs: config.queueTimeoutMs
-      }
+            return config.handler({
+              ...requestContext,
+              tx,
+              token,
+              tokenHash: hashSessionToken(token),
+              prepared,
+              proof
+            });
+          },
+          {
+            workClass: config.workClass,
+            queueTimeoutMs: config.queueTimeoutMs
+          }
+        ),
+      request.signal
     );
   };
 }
@@ -866,8 +917,8 @@ export function assertOwnershipGrantIsReadOnly(
   }
 }
 
-export function defineTenantRoute<TPrepared = undefined>(
-  config: TenantRouteConfig<TPrepared>
+export function defineTenantRoute<TPrepared = undefined, TProof = undefined>(
+  config: TenantRouteConfig<TPrepared, TProof>
 ): APIRoute {
   if (config.ownershipGrant) {
     assertOwnershipGrantIsReadOnly(config.authorize);
@@ -966,102 +1017,111 @@ export function defineTenantRoute<TPrepared = undefined>(
     // returns its 503 `DATABASE_BUSY` cast to `T` on breaker-open / queue-full,
     // so `T = Response` is the assumption that makes that correct. Stated here
     // so a future edit has to break it on purpose.
-    return withTenant<Response>(
-      sql,
-      tenantId,
-      async (tx) => {
-        // Array form: any ONE of these allowed is enough to reach `handler` —
-        // see `authorize`'s own doc comment. Every candidate still goes through
-        // `authorizeInTransaction` (never a separate, ad-hoc check), and a
-        // shared read cache means the session/tenant-state reads happen once
-        // regardless of how many candidates there are (the same memo
-        // `loadAdminScreen` uses for its own any-of form, `authorization-read-
-        // cache.ts`).
-        //
-        // Unlike `loadAdminScreen`, this STOPS at the first allow rather than
-        // evaluating every candidate: a route's `handler` has no `entry`-style
-        // per-candidate readout to fill (nothing here reads "which of the N did
-        // this caller hold" the way a multi-panel screen does), so evaluating a
-        // permission the caller was never asked about would only write an extra
-        // decision-log row that reads as "adjudicate_rights was checked and
-        // denied" for a request that never needed it. The route's `handler`
-        // still makes its OWN body-shape-specific `authorizeInTransaction` calls
-        // afterwards — this loop only answers "is it worth opening the handler
-        // at all".
-        const requests: readonly AccessRequest[] = Array.isArray(guard)
-          ? guard
-          : [guard];
+    //
+    // Issue #1962: a handler may return outside work (argon2id); the factory
+    // then runs it between this transaction and a second one, which repeats the
+    // authorization (and its decision-log row) before the handler's second pass.
+    return runWithOutsideWork<TProof>(
+      (proof) =>
+        withTenant<Response | OutsideTransactionWork<TProof>>(
+          sql,
+          tenantId,
+          async (tx) => {
+            // Array form: any ONE of these allowed is enough to reach `handler` —
+            // see `authorize`'s own doc comment. Every candidate still goes through
+            // `authorizeInTransaction` (never a separate, ad-hoc check), and a
+            // shared read cache means the session/tenant-state reads happen once
+            // regardless of how many candidates there are (the same memo
+            // `loadAdminScreen` uses for its own any-of form, `authorization-read-
+            // cache.ts`).
+            //
+            // Unlike `loadAdminScreen`, this STOPS at the first allow rather than
+            // evaluating every candidate: a route's `handler` has no `entry`-style
+            // per-candidate readout to fill (nothing here reads "which of the N did
+            // this caller hold" the way a multi-panel screen does), so evaluating a
+            // permission the caller was never asked about would only write an extra
+            // decision-log row that reads as "adjudicate_rights was checked and
+            // denied" for a request that never needed it. The route's `handler`
+            // still makes its OWN body-shape-specific `authorizeInTransaction` calls
+            // afterwards — this loop only answers "is it worth opening the handler
+            // at all".
+            const requests: readonly AccessRequest[] = Array.isArray(guard)
+              ? guard
+              : [guard];
 
-        let ownershipGrant: OwnershipGrant | undefined;
+            let ownershipGrant: OwnershipGrant | undefined;
 
-        if (config.ownershipGrant && !heldPrepareRefusal) {
-          const principal = await resolveTenantContext(
-            tx,
-            tenantId,
-            tokenHash,
-            requestContext.now
-          );
-
-          ownershipGrant = principal
-            ? await config.ownershipGrant({
-                ...requestContext,
+            if (config.ownershipGrant && !heldPrepareRefusal) {
+              const principal = await resolveTenantContext(
                 tx,
+                tenantId,
                 tokenHash,
-                tenantUserId: principal.tenantUserId,
-                prepared
-              })
-            : undefined;
-        }
+                requestContext.now
+              );
 
-        const authorizeOptions = {
-          ...config.authorizeOptions,
-          ...(ownershipGrant ? { ownershipGrant } : {}),
-          clientIp: resolveClientIp(request, clientAddress),
-          readCache: createAuthorizationReadCache()
-        };
+              ownershipGrant = principal
+                ? await config.ownershipGrant({
+                    ...requestContext,
+                    tx,
+                    tokenHash,
+                    tenantUserId: principal.tenantUserId,
+                    prepared
+                  })
+                : undefined;
+            }
 
-        const results: AuthorizeResult[] = [];
+            const authorizeOptions = {
+              ...config.authorizeOptions,
+              ...(ownershipGrant ? { ownershipGrant } : {}),
+              clientIp: resolveClientIp(request, clientAddress),
+              readCache: createAuthorizationReadCache()
+            };
 
-        for (const request of requests) {
-          const result = await authorizeInTransaction(
-            tx,
-            tenantId,
-            tokenHash,
-            requestContext.now,
-            request,
-            authorizeOptions
-          );
+            const results: AuthorizeResult[] = [];
 
-          results.push(result);
+            for (const request of requests) {
+              const result = await authorizeInTransaction(
+                tx,
+                tenantId,
+                tokenHash,
+                requestContext.now,
+                request,
+                authorizeOptions
+              );
 
-          if (result.allowed) break;
-        }
+              results.push(result);
 
-        const auth = selectAnyAllowed(results);
+              if (result.allowed) break;
+            }
 
-        if (!auth.allowed) {
-          return auth.denied;
-        }
+            const auth = selectAnyAllowed(results);
 
-        // Allowed — so the caller is entitled to be told what is wrong with
-        // their input, and the decision log now carries the row saying they
-        // were here.
-        if (heldPrepareRefusal) {
-          return heldPrepareRefusal;
-        }
+            if (!auth.allowed) {
+              return auth.denied;
+            }
 
-        return config.handler({
-          ...requestContext,
-          tx,
-          auth,
-          tokenHash,
-          prepared
-        });
-      },
-      {
-        workClass: config.workClass,
-        queueTimeoutMs: config.queueTimeoutMs
-      }
+            // Allowed — so the caller is entitled to be told what is wrong with
+            // their input, and the decision log now carries the row saying they
+            // were here.
+            if (heldPrepareRefusal) {
+              return heldPrepareRefusal;
+            }
+
+            return config.handler({
+              ...requestContext,
+              tx,
+              auth,
+              tokenHash,
+              prepared,
+              proof
+            });
+          },
+          {
+            workClass: config.workClass,
+            queueTimeoutMs: config.queueTimeoutMs
+          }
+        ),
+      request.signal
     );
   };
 }

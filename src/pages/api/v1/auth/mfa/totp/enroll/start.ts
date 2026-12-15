@@ -12,6 +12,12 @@ import {
   startTotpEnrollment
 } from "../../../../../../../modules/identity-access/application/mfa";
 import {
+  currentPasswordWork,
+  type CurrentPasswordProof
+} from "../../../../../../../modules/identity-access/application/current-password";
+import { runWithOutsideWork } from "../../../../../../../lib/auth/outside-transaction-work";
+import type { OutsideTransactionWork } from "../../../../../../../lib/auth/outside-transaction-work";
+import {
   reauthenticateForEnrollment,
   reauthenticateGrantForEnrollment,
   type EnrollmentReauthResult
@@ -57,7 +63,10 @@ function tooManyAttempts(retryAfterSec: number): Response {
 }
 
 function reauthFailure(
-  result: Exclude<EnrollmentReauthResult, { outcome: "ok" }>
+  result: Exclude<
+    EnrollmentReauthResult,
+    { outcome: "ok" } | { outcome: "verify_required" }
+  >
 ): Response {
   switch (result.outcome) {
     case "unauthenticated":
@@ -209,97 +218,129 @@ export const POST: APIRoute = async ({
     userAgent: summarizeUserAgent(request)
   };
 
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await resolveEnrollAuth(
-      tx,
-      tenantId,
-      sessionTokenHash,
-      enrollmentToken,
-      now
-    );
+  // Issue #1962 — argon2id runs between two transactions, never inside one. The
+  // first pass authenticates the bearer and decides everything that does not
+  // need the password check; when it does, it returns the verify as outside
+  // work, and the second pass re-resolves the bearer, takes the principal lock
+  // and settles the proof. The source rate-limit bucket is spent once, in the
+  // first pass.
+  let sourceLimitSpent = false;
 
-    if (!auth) {
-      return fail(401, "AUTH_REQUIRED", "Session is invalid or expired.");
-    }
-
-    if (auth.requiresReauthentication) {
-      // The source bucket, spent only now that the credential is valid (L2).
-      const sourceLimit = await checkSharedRateLimit(
-        `auth-mfa-enroll:${rateLimitKeyForIp(clientIp)}`,
-        RATE_LIMIT
-      );
-
-      if (!sourceLimit.allowed)
-        return tooManyAttempts(sourceLimit.retryAfterSec);
-
-      // A session re-authenticates itself; a grant minted by a tenant SWITCH
-      // has no session behind it and re-authenticates by password alone.
-      const reauth =
-        !auth.viaEnrollment && sessionTokenHash
-          ? await reauthenticateForEnrollment(
-              tx,
-              tenantId,
-              sessionTokenHash,
-              currentPassword,
-              now
-            )
-          : await reauthenticateGrantForEnrollment(
-              tx,
-              tenantId,
-              auth.identityId,
-              currentPassword,
-              now
-            );
-
-      if (reauth.outcome !== "ok") {
-        // Audited from INSIDE the transaction, which commits. A session that
-        // tries to start enrolment without the credential behind it is the
-        // signal this control exists to produce.
-        if (reauth.outcome !== "unauthenticated") {
-          await recordAuditEvent(tx, {
+  return runWithOutsideWork<CurrentPasswordProof>(
+    (proof) =>
+      withTenant<Response | OutsideTransactionWork<CurrentPasswordProof>>(
+        sql,
+        tenantId,
+        async (tx) => {
+          const auth = await resolveEnrollAuth(
+            tx,
             tenantId,
-            moduleKey: "identity_access",
-            action: "mfa_enroll_reauth_failed",
-            resourceType: "identity",
-            resourceId: auth.identityId,
-            severity: "warning",
-            message: `TOTP enrolment start refused: ${reauth.outcome}.`,
-            attributes: { outcome: reauth.outcome, ...source },
-            correlationId: locals.correlationId
+            sessionTokenHash,
+            enrollmentToken,
+            now
+          );
+
+          if (!auth) {
+            return fail(401, "AUTH_REQUIRED", "Session is invalid or expired.");
+          }
+
+          if (auth.requiresReauthentication) {
+            // The source bucket, spent only now that the credential is valid (L2).
+            if (!sourceLimitSpent) {
+              const sourceLimit = await checkSharedRateLimit(
+                `auth-mfa-enroll:${rateLimitKeyForIp(clientIp)}`,
+                RATE_LIMIT
+              );
+
+              if (!sourceLimit.allowed)
+                return tooManyAttempts(sourceLimit.retryAfterSec);
+
+              sourceLimitSpent = true;
+            }
+
+            // A session re-authenticates itself; a grant minted by a tenant SWITCH
+            // has no session behind it and re-authenticates by password alone.
+            const reauth =
+              !auth.viaEnrollment && sessionTokenHash
+                ? await reauthenticateForEnrollment(
+                    tx,
+                    tenantId,
+                    sessionTokenHash,
+                    currentPassword,
+                    now,
+                    proof
+                  )
+                : await reauthenticateGrantForEnrollment(
+                    tx,
+                    tenantId,
+                    auth.identityId,
+                    currentPassword,
+                    now,
+                    proof
+                  );
+
+            if (reauth.outcome === "verify_required") {
+              return currentPasswordWork(
+                currentPassword!,
+                reauth.credentialHash
+              );
+            }
+
+            if (reauth.outcome !== "ok") {
+              // Audited from INSIDE the transaction, which commits. A session that
+              // tries to start enrolment without the credential behind it is the
+              // signal this control exists to produce.
+              if (reauth.outcome !== "unauthenticated") {
+                await recordAuditEvent(tx, {
+                  tenantId,
+                  moduleKey: "identity_access",
+                  action: "mfa_enroll_reauth_failed",
+                  resourceType: "identity",
+                  resourceId: auth.identityId,
+                  severity: "warning",
+                  message: `TOTP enrolment start refused: ${reauth.outcome}.`,
+                  attributes: { outcome: reauth.outcome, ...source },
+                  correlationId: locals.correlationId
+                });
+              }
+
+              return reauthFailure(reauth);
+            }
+          }
+
+          const identityRows = (await tx`
+            SELECT login_identifier FROM awcms_identities WHERE id = ${auth.identityId}
+          `) as { login_identifier: string }[];
+          const loginIdentifier = identityRows[0]?.login_identifier ?? "user";
+
+          const result = await startTotpEnrollment(
+            tx,
+            tenantId,
+            auth.identityId,
+            loginIdentifier,
+            process.env,
+            now,
+            auth.bindingHash
+          );
+
+          if (!result.ok) {
+            const status = result.code === "MFA_ALREADY_ACTIVE" ? 409 : 500;
+
+            return fail(
+              status,
+              result.code,
+              result.code === "MFA_ALREADY_ACTIVE"
+                ? "Multi-factor authentication is already active for this account."
+                : "Multi-factor authentication is misconfigured on this server."
+            );
+          }
+
+          return ok({
+            secret: result.secretBase32,
+            otpauthUri: result.otpauthUri
           });
         }
-
-        return reauthFailure(reauth);
-      }
-    }
-
-    const identityRows = (await tx`
-      SELECT login_identifier FROM awcms_identities WHERE id = ${auth.identityId}
-    `) as { login_identifier: string }[];
-    const loginIdentifier = identityRows[0]?.login_identifier ?? "user";
-
-    const result = await startTotpEnrollment(
-      tx,
-      tenantId,
-      auth.identityId,
-      loginIdentifier,
-      process.env,
-      now,
-      auth.bindingHash
-    );
-
-    if (!result.ok) {
-      const status = result.code === "MFA_ALREADY_ACTIVE" ? 409 : 500;
-
-      return fail(
-        status,
-        result.code,
-        result.code === "MFA_ALREADY_ACTIVE"
-          ? "Multi-factor authentication is already active for this account."
-          : "Multi-factor authentication is misconfigured on this server."
-      );
-    }
-
-    return ok({ secret: result.secretBase32, otpauthUri: result.otpauthUri });
-  });
+      ),
+    request.signal
+  );
 };
