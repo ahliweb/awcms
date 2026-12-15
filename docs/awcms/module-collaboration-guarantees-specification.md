@@ -73,7 +73,7 @@ Stated precisely so no blanket claim survives.
 
 The ordering row of section 2 holds only under a precondition on producers, because `event_sequence` is assigned at INSERT and becomes visible at commit (B6; `sql/009`; `sql/970` and ADR-0077 state that insertion order is not commit order). The dispatcher picks the head of each `order_key` among committed rows only, so two transactions that append for the same `order_key` can commit in the opposite order of their sequences, and a consumer can then see a later event first.
 
-**Requirement (WAJIB for new and changed producers).** A producer that can append more than one event for the same `order_key` from different transactions MUST serialise those transactions on the aggregate before it calls `appendDomainEvent`, with a lock that is held until commit. Any one of these satisfies it:
+**Requirement (REQUIRED for new and changed producers).** A producer that can append more than one event for the same `order_key` from different transactions MUST serialise those transactions on the aggregate before it calls `appendDomainEvent`, with a lock that is held until commit. Any one of these satisfies it:
 
 - `SELECT ... FOR UPDATE` (or `FOR SHARE` or `FOR NO KEY UPDATE`) on the aggregate row, or a transaction-scoped advisory lock keyed on the aggregate (code `L` when it is in the same file, `C` when the caller holds it).
 - A write (`INSERT` or `UPDATE`) to the aggregate row earlier in the same transaction, because its row lock is held until commit (code `W`).
