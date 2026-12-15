@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:413ab8aca06392a9da3a643ea2ca344842565d75e398066b2354c58ff5d8df63 -->
+<!-- i18n-source-hash: sha256:10ea96e35838668443aad6ca9cbfd1ec9635af04f751f684f54fc223b8de09fc -->
 
 # Management Reporting
 
@@ -307,6 +307,19 @@ di `application/export-retention-purge.ts`), harian pukul 03:16.
   Berkas artefak tidak ikut backup database, jadi database yang dipulihkan
   menghidupkan kembali baris yang berkasnya sudah hilang; purge berikutnya
   menghapusnya lagi.
+- **Role runtime tidak bisa menghapus run (`sql/948`, Issue #2109).** `sql/019`
+  meninggalkan `DELETE` pada tabel ini di `awcms_app`, sehingga lantai `sql/191`
+  hanya mengikat worker sementara role runtime (setiap jalur request) dapat
+  menghapus run tenantnya sendiri kapan saja. Inventaris penulis, per titik
+  panggil: `INSERT` hanya `generateExportRun` (`awcms_app`); `UPDATE` hanya
+  penghapusan data subjek yang memutus `requested_by`; `DELETE` hanya
+  `purgeExpiredExportRuns` (`awcms_worker`, di dalam lantai). Purge generik
+  data-lifecycle melewati tabel ini (descriptor `delegated`), erasure tidak
+  pernah menghapus barisnya, dan tenant tidak pernah dihapus permanen.
+  Maka `sql/948` mencabut `DELETE` dari `awcms_app`; `security:readiness`
+  mengunci kondisi akhir (`SELECT`, `INSERT`, `UPDATE`) di
+  `RETIRED_TENANT_TABLE_PRIVILEGES`, sehingga grant yang dilebarkan lagi membuat
+  pemeriksaan grant role runtime merah.
 - **Run pertama.** Artefak yang lewat masa berlakunya sudah menjawab `410`, jadi
   tak ada yang bisa mengambil apa yang dihapus run pertama; jalankan
   `bun run reporting:exports:purge --dry-run` untuk melihat jumlah run yang jatuh

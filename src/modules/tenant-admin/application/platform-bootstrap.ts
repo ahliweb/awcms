@@ -2,7 +2,7 @@ import { assertUuid } from "../../../lib/database/tenant-context";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { OWNER_GRANT_EXCLUDED_PERMISSION_KEYS } from "../../_shared/owner-grant-exclusions";
 import { linkIdentityToPrincipal } from "../../identity-access/application/principal-store";
-import { hashPassword } from "../../../lib/auth/password";
+import { hashPasswordInTransactionUngated } from "../../../lib/auth/password";
 import type { SetupInitializeInput } from "../domain/setup-validation";
 
 export type PlatformBootstrapResult =
@@ -85,7 +85,9 @@ export async function createTenantWithOwner(
   `;
   const profileId = profileRows[0]!.id as string;
 
-  const passwordHash = await hashPassword(input.ownerPassword);
+  const passwordHash = await hashPasswordInTransactionUngated(
+    input.ownerPassword
+  );
   const identityRows = await tx`
     INSERT INTO awcms_identities (tenant_id, profile_id, login_identifier, password_hash)
     VALUES (${tenantId}, ${profileId}, ${input.ownerLoginIdentifier}, ${passwordHash})

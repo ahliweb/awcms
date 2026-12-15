@@ -32,7 +32,7 @@
  *    (`isMailableLoginIdentifier`).
  */
 import { setPrincipalCredentialForIdentity } from "./principal-store";
-import { hashPassword } from "../../../lib/auth/password";
+import type { HashedPassword } from "../../../lib/auth/password";
 import {
   validateNewPassword,
   type PasswordViolation
@@ -191,25 +191,53 @@ export type CompletePasswordResetResult =
       minLength: number;
     };
 
-export async function completePasswordReset(
+/**
+ * What the read phase found: either a final answer, or a link that is live for
+ * a password that passes the policy, so the caller may spend argon2id on it.
+ */
+export type PasswordResetPreconditions =
+  | Exclude<CompletePasswordResetResult, { outcome: "success" }>
+  | { outcome: "ready"; tokenId: string; identityId: string };
+
+/**
+ * Every refusal `completePasswordReset` has ever made, in the order it made
+ * them, without writing anything. Shared by the two phases of Issue #1962 so
+ * the read phase and the write phase cannot disagree about what a live link
+ * is: the write phase runs it again with the token row locked and acts only on
+ * what it finds then.
+ */
+async function checkPasswordResetPreconditions(
   tx: Bun.SQL,
   tenantId: string,
   rawToken: string,
   newPassword: string,
-  now: Date
-): Promise<CompletePasswordResetResult> {
-  // `FOR UPDATE` makes redemption single-use under concurrency, not just in
-  // sequence: two requests carrying the same link would otherwise both read
-  // `used_at IS NULL`, both pass the evaluation, and both reset the password.
-  // The row lock serializes them so the second one sees `used_at` set and is
-  // rejected as `already_used`. Same read-modify-write hazard the MFA replay
-  // counter had to close at the database rather than in JS.
-  const tokenRows = (await tx`
-    SELECT id, identity_id, expires_at, used_at
-    FROM awcms_password_reset_tokens
-    WHERE tenant_id = ${tenantId} AND token_hash = ${hashResetToken(rawToken)}
-    FOR UPDATE
-  `) as {
+  now: Date,
+  options: { lockToken: boolean }
+): Promise<PasswordResetPreconditions> {
+  const tokenHash = hashResetToken(rawToken);
+
+  // `FOR UPDATE` (write phase only) makes redemption single-use under
+  // concurrency, not just in sequence: two requests carrying the same link
+  // would otherwise both read `used_at IS NULL`, both pass the evaluation, and
+  // both reset the password. The row lock serializes them so the second one
+  // sees `used_at` set and is rejected as `already_used`. Same
+  // read-modify-write hazard the MFA replay counter had to close at the
+  // database rather than in JS. The read phase takes no lock: it decides
+  // nothing that the write phase does not decide again.
+  const tokenRows = (
+    options.lockToken
+      ? await tx`
+          SELECT id, identity_id, expires_at, used_at
+          FROM awcms_password_reset_tokens
+          WHERE tenant_id = ${tenantId} AND token_hash = ${tokenHash}
+          FOR UPDATE
+        `
+      : await tx`
+          SELECT id, identity_id, expires_at, used_at
+          FROM awcms_password_reset_tokens
+          WHERE tenant_id = ${tenantId} AND token_hash = ${tokenHash}
+        `
+  ) as {
     id: string;
     identity_id: string;
     expires_at: Date;
@@ -269,18 +297,68 @@ export async function completePasswordReset(
     };
   }
 
-  const passwordHash = await hashPassword(newPassword);
+  return { outcome: "ready", tokenId: tokenRow!.id, identityId: identity.id };
+}
 
-  // Clearing the lockout state is intentional: whoever holds this link proved
-  // control of the account's mailbox, which is a stronger signal than the
-  // failed-attempt counter that locked it.
-  await tx`
-    UPDATE awcms_identities
-    SET password_hash = ${passwordHash}, failed_login_count = 0,
-        locked_until = NULL, updated_at = ${now}
-    WHERE tenant_id = ${tenantId} AND id = ${identity.id}
-  `;
+/**
+ * Phase 1 of a reset (Issue #1962): a short transaction that answers every
+ * refusal and otherwise says the link may proceed. It writes nothing and holds
+ * no lock, so the argon2id hash that follows runs with no transaction open.
+ */
+export function preparePasswordReset(
+  tx: Bun.SQL,
+  tenantId: string,
+  rawToken: string,
+  newPassword: string,
+  now: Date
+): Promise<PasswordResetPreconditions> {
+  return checkPasswordResetPreconditions(
+    tx,
+    tenantId,
+    rawToken,
+    newPassword,
+    now,
+    { lockToken: false }
+  );
+}
 
+/**
+ * Phase 3 of a reset (Issue #1962): takes the token row lock, re-checks every
+ * precondition against the state it finds NOW (the token may have been spent,
+ * the identity deactivated, the tenant switched to SSO-only, or MFA turned off
+ * while the hash ran), and only then writes `newPassword.hash`.
+ *
+ * `newPassword` comes from `hashNewPassword`, which binds the hash to the
+ * plaintext it was made from; the policy is re-validated on that plaintext, so
+ * the hash written is always the hash of the password that passed it.
+ */
+export async function completePasswordReset(
+  tx: Bun.SQL,
+  tenantId: string,
+  rawToken: string,
+  newPassword: HashedPassword,
+  now: Date
+): Promise<CompletePasswordResetResult> {
+  const checked = await checkPasswordResetPreconditions(
+    tx,
+    tenantId,
+    rawToken,
+    newPassword.plaintext,
+    now,
+    { lockToken: true }
+  );
+
+  if (checked.outcome !== "ready") return checked;
+
+  const identity = { id: checked.identityId };
+  const tokenRow = { id: checked.tokenId };
+  const passwordHash = newPassword.hash;
+
+  // Lock order (Issue #1962): principal first, then the identity row. The login
+  // write phase locks the principal row before it touches the identity
+  // (`lockPrincipalByEmail`, then `last_login_at`), so a reset that took the
+  // identity row first would deadlock with a login that is completing for the
+  // same person.
   // ADR-0086 — the LIVE lockout is on the principal, so clearing only the
   // identity's copy would leave the person locked out with a reset link that
   // appeared to work. This is the half of "move the writer" that is easiest to
@@ -302,10 +380,20 @@ export async function completePasswordReset(
   // request, without this transaction ever writing outside its own tenant.
   await setPrincipalCredentialForIdentity(tx, identity.id, passwordHash);
 
+  // Clearing the lockout state is intentional: whoever holds this link proved
+  // control of the account's mailbox, which is a stronger signal than the
+  // failed-attempt counter that locked it.
+  await tx`
+    UPDATE awcms_identities
+    SET password_hash = ${passwordHash}, failed_login_count = 0,
+        locked_until = NULL, updated_at = ${now}
+    WHERE tenant_id = ${tenantId} AND id = ${identity.id}
+  `;
+
   await tx`
     UPDATE awcms_password_reset_tokens
     SET used_at = ${now}
-    WHERE tenant_id = ${tenantId} AND id = ${tokenRow!.id}
+    WHERE tenant_id = ${tenantId} AND id = ${tokenRow.id}
   `;
 
   await revokeAllSessionsForIdentity(tx, tenantId, identity.id, now);
