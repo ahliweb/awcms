@@ -19,6 +19,7 @@ import {
 } from "../../../../../../modules/blog-content/application/blog-page-directory";
 import { canPurgePage } from "../../../../../../modules/blog-content/domain/page-status";
 import { BLOG_PAGES_LIFECYCLE_KEY } from "../../../../../../modules/blog-content/domain/blog-lifecycle-keys";
+import { isBlogResourceId } from "../../../../../../modules/blog-content/domain/blog-resource-id";
 import { refuseManualPurgeUnderLegalHold } from "../../../../../../lib/retention/manual-purge-legal-hold";
 
 /**
@@ -75,8 +76,8 @@ export const POST = defineTenantRoute<Prepared>({
   handler: async ({ tx, auth, prepared, params, tenantId, locals }) => {
     const pageId = params.id;
 
-    if (!pageId) {
-      return fail(400, "VALIDATION_ERROR", "Page id is required.");
+    if (!isBlogResourceId(pageId)) {
+      return fail(400, "VALIDATION_ERROR", "Page id must be a uuid.");
     }
 
     const correlationId = locals.correlationId;

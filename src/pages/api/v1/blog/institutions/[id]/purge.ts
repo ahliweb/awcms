@@ -14,6 +14,7 @@ import {
 } from "../../../../../../modules/_shared/idempotency";
 import { purgeInstitution } from "../../../../../../modules/blog-content/application/institution-directory";
 import { BLOG_INSTITUTIONS_LIFECYCLE_KEY } from "../../../../../../modules/blog-content/domain/blog-lifecycle-keys";
+import { isBlogResourceId } from "../../../../../../modules/blog-content/domain/blog-resource-id";
 import { refuseManualPurgeUnderLegalHold } from "../../../../../../lib/retention/manual-purge-legal-hold";
 
 const IDEMPOTENCY_SCOPE = "blog_institution_purge";
@@ -80,8 +81,8 @@ export const POST = defineTenantRoute<Prepared>({
   handler: async ({ tx, tenantId, auth, params, prepared, locals }) => {
     const institutionId = params.id;
 
-    if (!institutionId) {
-      return fail(400, "VALIDATION_ERROR", "Institution id is required.");
+    if (!isBlogResourceId(institutionId)) {
+      return fail(400, "VALIDATION_ERROR", "Institution id must be a uuid.");
     }
 
     const correlationId = locals.correlationId;

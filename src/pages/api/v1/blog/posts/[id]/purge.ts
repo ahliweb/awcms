@@ -27,6 +27,7 @@ import {
 } from "../../../../../../modules/blog-content/application/blog-post-directory";
 import { canPurgePost } from "../../../../../../modules/blog-content/domain/post-status";
 import { BLOG_POSTS_LIFECYCLE_KEY } from "../../../../../../modules/blog-content/domain/blog-lifecycle-keys";
+import { isBlogResourceId } from "../../../../../../modules/blog-content/domain/blog-resource-id";
 import { refuseManualPurgeUnderLegalHold } from "../../../../../../lib/retention/manual-purge-legal-hold";
 
 const PURGE_GUARD = {
@@ -59,8 +60,8 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
     return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
   }
 
-  if (!postId) {
-    return fail(400, "VALIDATION_ERROR", "Post id is required.");
+  if (!isBlogResourceId(postId)) {
+    return fail(400, "VALIDATION_ERROR", "Post id must be a uuid.");
   }
 
   if (!token) {

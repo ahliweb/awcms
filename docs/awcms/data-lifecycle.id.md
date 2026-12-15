@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:b213cee84dc3c0ac2c4ec33751135f9afa4f58047e252e02f5731645be733a2a -->
+<!-- i18n-source-hash: sha256:65ef8adf0a564058e0ef5862f86c293689c113b95e28385d8ef0cd55a8285d51 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -223,7 +223,7 @@ Sapuan terjadwal bukan satu-satunya jalur penghapusan tak terpulihkan. Empat end
 - **Penolakan tidak disimpan untuk replay idempoten.** Hold bisa dilepas, sehingga percobaan ulang dengan `Idempotency-Key` yang sama dievaluasi ulang, bukan memutar ulang penolakan usang.
 - **Descriptor yang ditanyakan tiap endpoint.** Institusi: `blog_content.blog_institutions`. Media: `media_library.news_media_objects`. Keduanya terdaftar, sehingga hold bisa dicakup ke descriptor itu atau ke seluruh tenant. Post dan halaman: `blog_content.blog_posts` dan `blog_content.blog_pages`, yang **belum menjadi descriptor terdaftar** (masih di ledger legacy gerbang cakupan), dan API pembuatan hold hanya menerima kunci terdaftar, sehingga **saat ini hanya hold tenant-wide** (`descriptorKey: null`) yang melindungi post atau halaman. Konstantanya ada di `src/modules/blog-content/domain/blog-lifecycle-keys.ts`, jadi hold bercakupan descriptor akan cocok begitu descriptor didaftarkan, tanpa mengubah route.
 - **Hold yang ter-commit bersamaan dihormati.** Purge yang mulai saat pembuat hold memegang lock EXCLUSIVE menunggu pembuat itu commit, lalu membaca hold dan ditolak. Purge yang lebih dulu memegang lock shared selesai sebelum hold bisa dibuat, persis seperti batch sapuan.
-- **Media: byte objek.** Endpoint hanya menghapus baris registry (ADR-0056 bagian B) dan tidak memanggil API penyimpanan, sehingga penolakan membiarkan baris dan objek utuh. Langkah R2 dari `news-media:reconcile` punya pemeriksaan hold sendiri.
+- **Media: byte objek.** Endpoint hanya menghapus baris registry (ADR-0056 bagian B) dan tidak memanggil API penyimpanan, sehingga penolakan membiarkan baris dan objek utuh. `news-media:reconcile` hanya meneruskan guard hold ke langkah purge registry-nya; langkah R2-nya tidak punya pemeriksaan hold sendiri dan hanya terlindungi secara tidak langsung: baris yang di-hold masih ada, sehingga objeknya bukan orphan-in-R2.
 
 Fungsi kelayakan purge instance workflow (`sql/759`) adalah bagian lain dari audit yang sama dan ditangani bersama pemanggil pertamanya, bukan di sini.
 

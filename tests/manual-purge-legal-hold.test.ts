@@ -22,6 +22,8 @@ import {
   BLOG_POSTS_LIFECYCLE_KEY
 } from "../src/modules/blog-content/domain/blog-lifecycle-keys";
 import { listModules } from "../src/modules";
+import { isBlogResourceId } from "../src/modules/blog-content/domain/blog-resource-id";
+import { POST as postPurgeRoute } from "../src/pages/api/v1/blog/posts/[id]/purge";
 
 const ROOT = join(import.meta.dir, "..");
 const TENANT = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
@@ -255,4 +257,60 @@ describe("every manual purge route runs the guard before its delete", () => {
       expect(block, path).toContain("LEGAL_HOLD_ACTIVE");
     }
   });
+});
+
+describe("the blog purge routes validate the id before the guard", () => {
+  test("isBlogResourceId accepts only a uuid", () => {
+    expect(isBlogResourceId("0be7ed0c-e9c1-4bbe-ad45-a318d5dc12d2")).toBe(true);
+    expect(isBlogResourceId("0BE7ED0C-E9C1-4BBE-AD45-A318D5DC12D2")).toBe(true);
+
+    for (const bad of [
+      undefined,
+      "",
+      "not-a-uuid",
+      "list",
+      `${"a".repeat(5000)}`,
+      "0be7ed0c-e9c1-4bbe-ad45-a318d5dc12d2 ",
+      "0be7ed0c-e9c1-4bbe-ad45-a318d5dc12d2'; --"
+    ]) {
+      expect(isBlogResourceId(bad), String(bad).slice(0, 20)).toBe(false);
+    }
+  });
+
+  test("POST posts/{id}/purge answers 400 VALIDATION_ERROR for a non-uuid id, before authentication and any database work", async () => {
+    const response = await postPurgeRoute({
+      request: new Request("http://test.local/api/v1/blog/posts/x/purge", {
+        method: "POST",
+        headers: { "x-awcms-tenant-id": TENANT }
+      }),
+      params: { id: "x".repeat(2000) },
+      cookies: { get: () => undefined },
+      locals: {}
+    } as unknown as Parameters<typeof postPurgeRoute>[0]);
+
+    expect(response.status).toBe(400);
+
+    const body = (await response.json()) as { error: { code: string } };
+
+    expect(body.error.code).toBe("VALIDATION_ERROR");
+  });
+
+  for (const [path, param] of [
+    ["src/pages/api/v1/blog/posts/[id]/purge.ts", "postId"],
+    ["src/pages/api/v1/blog/pages/[id]/purge.ts", "pageId"],
+    ["src/pages/api/v1/blog/institutions/[id]/purge.ts", "institutionId"]
+  ] as const) {
+    test(`${path}: the uuid check precedes the guard and mirrors the media route's error`, () => {
+      const source = read(path);
+      const check = source.indexOf(`!isBlogResourceId(${param})`);
+      const guard = source.indexOf("await refuseManualPurgeUnderLegalHold(");
+
+      expect(check).toBeGreaterThan(-1);
+      expect(check).toBeLessThan(guard);
+      expect(source).toMatch(
+        /fail\(\s*400,\s*"VALIDATION_ERROR",\s*"\w+ id must be a uuid\."/
+      );
+      expect(source).not.toContain("id is required");
+    });
+  }
 });
