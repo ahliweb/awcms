@@ -110,7 +110,7 @@ const screen = await loadAdminScreen({
     { moduleKey: "reporting", activityCode: "projections", action: "read" },
     { moduleKey: "reporting", activityCode: "exports", action: "read" }
   ],
-  load: async ({ tx, can, entry }) => {
+  load: async ({ tx, can, canShow, entry }) => {
     const [
       readDashboard = false,
       readProjections = false,
@@ -155,22 +155,22 @@ const screen = await loadAdminScreen({
         ? await listScheduledExports(tx, ssr.tenantId)
         : [],
       exportRuns: readExports ? await listExportRuns(tx, ssr.tenantId) : [],
-      canRebuild: await can({
+      canRebuild: await canShow({
         moduleKey: "reporting",
         activityCode: "projections",
         action: "rebuild"
       }),
-      canReconcile: await can({
+      canReconcile: await canShow({
         moduleKey: "reporting",
         activityCode: "projections",
         action: "analyze"
       }),
-      canConfigureExports: await can({
+      canConfigureExports: await canShow({
         moduleKey: "reporting",
         activityCode: "exports",
         action: "configure"
       }),
-      canTriggerExport: await can({
+      canTriggerExport: await canShow({
         moduleKey: "reporting",
         activityCode: "exports",
         action: "export"

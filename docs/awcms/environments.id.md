@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](environments.md)
 
-<!-- i18n-source-hash: sha256:4f3aac93f9d0c822a84ed0e1b5b6060060d1216c2d1d456023bcd2b474a4903d -->
+<!-- i18n-source-hash: sha256:e3ce291d349c610e3e2a161b7a7f38b392074849ab30c65164dff7a7fd02dea6 -->
 
 # Environment awcms — satu deployment, dan kontrak isolasi bila ada environment kedua
 
@@ -393,7 +393,7 @@ docker run --rm --network container:<pg-container> \
   -v "$PWD":/app -w /app \
   -e DATABASE_URL='postgres://awcms:<pw>@127.0.0.1:5432/awcms' \
   -e APP_ENV=development -e APP_URL=http://localhost:4321 \
-  oven/bun:1 bun scripts/db-migrate.ts
+  oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b bun scripts/db-migrate.ts
 ```
 
 Catat `127.0.0.1:5432` — di dalam namespace itu, port yang di-publish ke host
@@ -637,7 +637,7 @@ git clone --depth 1 --branch v7.0.1 https://github.com/ahliweb/awcms.git /tmp/aw
 docker run --rm --network container:<container-db> \
   -v /tmp/awcms-migrate:/app -w /app \
   -e DATABASE_URL="postgres://<owner>:<pw>@127.0.0.1:5432/<db>" \
-  oven/bun:1.4.5-alpine \
+  oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b \
   sh -c "bun install --frozen-lockfile --production && bun run db:migrate"
 ```
 

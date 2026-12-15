@@ -84,7 +84,7 @@ const screen = await loadAdminScreen({
   ssr,
   workClass: "interactive",
   authorize: OMES_GUARDS.jobs.read,
-  load: async ({ tx, can }) => {
+  load: async ({ tx, can, canShow }) => {
     const page = await fetchJobs(tx, ssr.tenantId, {
       state: stateFilter,
       serverId: serverIdFilter,
@@ -94,8 +94,8 @@ const screen = await loadAdminScreen({
     return {
       jobs: page.jobs,
       nextCursor: page.nextCursor,
-      canApprove: await can(OMES_GUARDS.jobs.approve),
-      canCancel: await can(OMES_GUARDS.jobs.cancel)
+      canApprove: await canShow(OMES_GUARDS.jobs.approve),
+      canCancel: await canShow(OMES_GUARDS.jobs.cancel)
     };
   },
   onError: (error) => {

@@ -302,6 +302,18 @@ the legacy retention ledger. The purge is `bun run reporting:exports:purge`
   clock is written once, with the row. The artifact files are not in a database
   backup, so a restored database revives rows whose file is gone; the next purge
   deletes them again.
+- **The runtime role cannot delete a run (`sql/948`, Issue #2109).** `sql/019`
+  had left `awcms_app` with `DELETE` on the table, so the floor of `sql/191`
+  bound only the worker while the runtime role (every request path) could erase
+  its own tenant's runs at any time. Writer inventory, by call site:
+  `INSERT` is `generateExportRun` (`awcms_app`); `UPDATE` is the subject-data
+  erasure severing `requested_by`; `DELETE` is only `purgeExpiredExportRuns`
+  (`awcms_worker`, inside the floor). The generic data-lifecycle purge skips the
+  table (the descriptor is `delegated`), erasure never hard-deletes it, and
+  tenants are never hard-deleted. `sql/948` therefore revokes `DELETE` from
+  `awcms_app`; `security:readiness` pins the end state (`SELECT`, `INSERT`,
+  `UPDATE`) in `RETIRED_TENANT_TABLE_PRIVILEGES`, so a re-widened grant turns
+  the runtime-role grants check red.
 - **First run.** Artifacts past their expiry already answer `410`, so nobody can
   fetch what the first run deletes; run `bun run reporting:exports:purge --dry-run`
   to see the number of due runs per tenant first.

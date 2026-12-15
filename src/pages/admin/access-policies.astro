@@ -57,14 +57,14 @@ const screen = await loadAdminScreen({
     activityCode: "abac_policies",
     action: "read"
   },
-  load: async ({ tx, can }) => ({
+  load: async ({ tx, can, canShow }) => ({
     // One awaited query at a time: concurrent queries on a single transaction
     // connection leak it.
     policies: await listAbacPolicies(tx, ssr.tenantId),
     // `analyze` is its OWN action, held separately from `read` by design
     // (`sql/032`): previewing decision logic can be granted or withheld
     // independently of reading the stored rules.
-    canAnalyze: await can({
+    canAnalyze: await canShow({
       moduleKey: "identity_access",
       activityCode: "abac_policies",
       action: "analyze"

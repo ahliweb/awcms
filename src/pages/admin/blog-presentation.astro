@@ -129,7 +129,7 @@ const screen = await loadAdminScreen({
     { moduleKey: "blog_content", activityCode: "widgets", action: "read" },
     { moduleKey: "blog_content", activityCode: "theme", action: "read" }
   ],
-  load: async ({ tx, can, entry }) => {
+  load: async ({ tx, can, canShow, entry }) => {
     const [
       readTemplates = false,
       readMenus = false,
@@ -172,22 +172,22 @@ const screen = await loadAdminScreen({
         active === "theme"
           ? await fetchBlogThemeSettings(tx, ssr.tenantId)
           : null,
-      canConfigureTemplates: await can({
+      canConfigureTemplates: await canShow({
         moduleKey: "blog_content",
         activityCode: "templates",
         action: "configure"
       }),
-      canConfigureMenus: await can({
+      canConfigureMenus: await canShow({
         moduleKey: "blog_content",
         activityCode: "menus",
         action: "configure"
       }),
-      canConfigureWidgets: await can({
+      canConfigureWidgets: await canShow({
         moduleKey: "blog_content",
         activityCode: "widgets",
         action: "configure"
       }),
-      canConfigureTheme: await can({
+      canConfigureTheme: await canShow({
         moduleKey: "blog_content",
         activityCode: "theme",
         action: "configure"

@@ -319,6 +319,7 @@ describe("who may consult the legal hold guard", () => {
    */
   const GUARD_CALLERS = [
     "src/lib/edge-cache/purge-queue.ts",
+    "src/lib/retention/manual-purge-legal-hold.ts",
     "src/modules/comments/application/comment-retention.ts",
     "src/modules/crm-follow-up/application/crm-follow-up-retention-purge.ts",
     "src/modules/domain-event-runtime/application/delivery-retention-purge.ts",

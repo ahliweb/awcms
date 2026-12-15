@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](dependency-governance.md)
 
-<!-- i18n-source-hash: sha256:0f9be1ad85b4a31b06a845122b474237e63aa4c175b69e4207c2b222015f3e5b -->
+<!-- i18n-source-hash: sha256:e5a640643ad03677eefc31659809e651e3f7b3f7ddd8382d338c3f870da245e6 -->
 
 # Tata kelola dependensi — audit kesegaran dan upgrade atomik
 
@@ -34,25 +34,36 @@
 5. **Pin berarti deterministik.** Versi produksi dipin: versi Bun di
    `packageManager`, langkah `setup-bun`, dan image (`oven/bun:<x.y.z>`; stage `runtime`
    adalah `oven/bun:<x.y.z>-distroless` yang dipin dengan digest indeks pada baris
-   `FROM`-nya, yang lain mencatat digest di komentar — `Dockerfile.production`); `bun
-install --frozen-lockfile` di mana-mana. Tidak ada `latest` mengambang di
+   `FROM`-nya), **setiap referensi image** berbentuk `nama:tag@sha256:<digest indeks>` —
+   baris `FROM`, `image:` Compose, container layanan workflow, baris `docker run`
+   cron, dan perintah operator di dokumen (Issue #2001).
+   `tests/image-digest-pins.test.ts` gagal pada referensi tanpa digest. `bun
+install --frozen-lockfile` di mana-mana.
+
+   `apt-get upgrade` di stage `base` **dipertahankan** (ditinjau di Issue #2001).
+   Digest membuat image dasar reprodusibel; lapisan upgrade di atasnya sengaja
+   menjadi bagian yang tidak, karena `base` adalah toolchain build dan image
+   `jobs` (yang menerima rahasia job), tempat pembaruan keamanan Debian yang bisa
+   diperbaiki lebih penting daripada build identik bit demi bit. Image aplikasi
+   tidak punya apt dan reprodusibel dari digest-nya. Alasan dan opsi yang tidak
+   diambil: komentar di `Dockerfile.production`. Tidak ada `latest` mengambang di
    jalur menuju produksi.
 
 ## Apa yang diaudit, oleh apa
 
-| Permukaan                                                                                          | Dicakup oleh                                                                                                                         | Ritme                             |
-| -------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------- |
-| Dependensi langsung (terpasang vs terbaru)                                                         | `bun run deps:freshness` (`bun outdated`)                                                                                            | mingguan, sesuai kebutuhan        |
-| Advisory, termasuk transitif                                                                       | `bun run deps:audit:check` (memblokir `high`/`critical`, ada di setiap `bun run check`) dan bagian `bun audit` pada `deps:freshness` | setiap PR; mingguan               |
-| Pin runtime Bun vs terbaru di npm                                                                  | `deps:freshness`                                                                                                                     | mingguan                          |
-| Image dasar (`Dockerfile.production`, image runner cron dan backup di `deploy/cron/awcms.crontab`) | `deps:freshness` — tag terbaru sebentuk di Docker Hub, dan apakah digest yang dicatat di Dockerfile masih cocok dengan tag-nya       | mingguan                          |
-| GitHub Actions (dipin dengan SHA)                                                                  | Dependabot `github-actions`                                                                                                          | mingguan (Sen 09:30 Asia/Jakarta) |
-| Dependensi npm, usulan PR                                                                          | Dependabot `bun` (maksimum 5 PR terbuka)                                                                                             | mingguan (Sen 09:00 Asia/Jakarta) |
-| Analisis statis                                                                                    | OpenGrep di `keamanan.yml` (ADR-0173; `ERROR` baru di luar baseline menggagalkan)                                                    | setiap PR                         |
-| Lisensi dan SBOM pohon dependensi                                                                  | `bun run deps:license:check` (di setiap `bun run check`; menulis SBOM CycloneDX dengan `--out-sbom`)                                 | setiap PR; mingguan               |
-| Changelog API provider                                                                             | `bun run deps:provider-changelog:check` (di setiap `bun run check`) terhadap `scripts/provider-api-register.ts`                      | setiap PR; mingguan               |
-| SBOM image rilis                                                                                   | `release.yml` (`anchore/sbom-action`)                                                                                                | per rilis                         |
-| Versi yang ditahan                                                                                 | `scripts/dependency-held-back.ts` + `tests/dependency-held-back.test.ts`                                                             | berkelanjutan (test)              |
+| Permukaan                                                                                                          | Dicakup oleh                                                                                                                                                                                                                 | Ritme                             |
+| ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| Dependensi langsung (terpasang vs terbaru)                                                                         | `bun run deps:freshness` (`bun outdated`)                                                                                                                                                                                    | mingguan, sesuai kebutuhan        |
+| Advisory, termasuk transitif                                                                                       | `bun run deps:audit:check` (memblokir `high`/`critical`, ada di setiap `bun run check`) dan bagian `bun audit` pada `deps:freshness`                                                                                         | setiap PR; mingguan               |
+| Pin runtime Bun vs terbaru di npm                                                                                  | `deps:freshness`                                                                                                                                                                                                             | mingguan                          |
+| Image kontainer (setiap `FROM`, `image:` Compose, container layanan workflow, dan `docker run` cron; dipin digest) | `deps:freshness` — tag terbaru sebentuk di Docker Hub, dan apakah digest `@sha256:` tiap referensi masih cocok dengan tag-nya; Dependabot `docker` / `docker-compose` untuk Dockerfile dan berkas Compose (bukan `oven/bun`) | mingguan                          |
+| GitHub Actions (dipin dengan SHA)                                                                                  | Dependabot `github-actions`                                                                                                                                                                                                  | mingguan (Sen 09:30 Asia/Jakarta) |
+| Dependensi npm, usulan PR                                                                                          | Dependabot `bun` (maksimum 5 PR terbuka)                                                                                                                                                                                     | mingguan (Sen 09:00 Asia/Jakarta) |
+| Analisis statis                                                                                                    | OpenGrep di `keamanan.yml` (ADR-0173; `ERROR` baru di luar baseline menggagalkan)                                                                                                                                            | setiap PR                         |
+| Lisensi dan SBOM pohon dependensi                                                                                  | `bun run deps:license:check` (di setiap `bun run check`; menulis SBOM CycloneDX dengan `--out-sbom`)                                                                                                                         | setiap PR; mingguan               |
+| Changelog API provider                                                                                             | `bun run deps:provider-changelog:check` (di setiap `bun run check`) terhadap `scripts/provider-api-register.ts`                                                                                                              | setiap PR; mingguan               |
+| SBOM image rilis                                                                                                   | `release.yml` (`anchore/sbom-action`)                                                                                                                                                                                        | per rilis                         |
+| Versi yang ditahan                                                                                                 | `scripts/dependency-held-back.ts` + `tests/dependency-held-back.test.ts`                                                                                                                                                     | berkelanjutan (test)              |
 
 Belum dicakup, dan dikatakan terus terang alih-alih disiratkan: tipe API OMES
 Control Center (dilacak bersama pekerjaannya). Changelog API provider WhatsApp,
@@ -104,8 +115,10 @@ Versi Bun dipin di beberapa tempat yang harus bergerak bersama; #1102 (1.4.2 ->
 1.4.3) dan #1176 (1.4.3 -> 1.4.4) adalah presedennya. Dalam satu PR:
 `packageManager` dan `@types/bun` di `package.json`; langkah `setup-bun` pin-saat-ini
 di `ci.yml`, `changesets.yml`, `release.yml`, dan `dependency-freshness.yml`;
-`Dockerfile.production` (tag image, beserta digest indeks di komentarnya); image
-runner cron di `deploy/cron/awcms.crontab`; `CI_BUN_CURRENT` di
+`Dockerfile.production` (tag image dan digest indeks, bersamaan); image
+runner cron di `deploy/cron/awcms.crontab` dan perintah `oven/bun` di dokumen
+(`docs/awcms/deploy-coolify.md`, `environments.md`), masing-masing dengan digest
+`@sha256:`-nya sendiri; `CI_BUN_CURRENT` di
 `scripts/ci-local.ts` beserta test paritasnya; `awcms-family-compatibility.yaml`;
 dokumen yang menyebut pin (family compatibility, ci-local, implementation
 blueprint, ADR-0032); `bun.lock` dibuat ulang lewat Bun yang baru. Lantai
@@ -149,8 +162,8 @@ versi yang ditahan. **Tidak ada satu pun yang ditulis balik ke repositori.**
 Exit code: drift saja tidak pernah menggagalkan (hampir tiap minggu ada, dan
 laporan yang selalu merah tidak dibuka). Dengan `--strict` ia exit 1 bila ada
 bagian `UNKNOWN`, advisory `high`/`critical` yang belum tertangani, entri
-versi-ditahan yang kedaluwarsa atau usang, atau digest image tercatat yang tak lagi
-cocok dengan tag-nya.
+versi-ditahan yang kedaluwarsa atau usang, atau image yang digest `@sha256:`-nya tak
+lagi cocok dengan yang ditunjuk tag-nya (tag diterbitkan ulang).
 
 Workflow terjadwal `.github/workflows/dependency-freshness.yml` menjalankannya tiap
 Senin 02:00 UTC (09:00 Asia/Jakarta) dan lewat `workflow_dispatch`, hanya dengan

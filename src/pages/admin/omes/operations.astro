@@ -84,7 +84,7 @@ const screen = await loadAdminScreen({
   // dedicated `operations.*` activity (see `operations/index.ts`'s own
   // comment on the GET route).
   authorize: OMES_GUARDS.deployments.read,
-  load: async ({ tx, can }) => {
+  load: async ({ tx, can, canShow }) => {
     const page = await fetchOperationRequests(tx, ssr.tenantId, {
       serverId: serverIdFilter,
       status: statusFilter,
@@ -94,8 +94,8 @@ const screen = await loadAdminScreen({
     return {
       operationRequests: page.operationRequests,
       nextCursor: page.nextCursor,
-      canOperate: await can(OMES_GUARDS.deployments.operate),
-      canRollback: await can(OMES_GUARDS.backups.rollback)
+      canOperate: await canShow(OMES_GUARDS.deployments.operate),
+      canRollback: await canShow(OMES_GUARDS.backups.rollback)
     };
   },
   onError: (error) => {
