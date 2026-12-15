@@ -39,6 +39,24 @@ function etagFor(css: ResolvedThemeCss): string {
   return `"${hasher.digest("hex").slice(0, 32)}"`;
 }
 
+const TENANT_THEME_CACHE_CONTROL =
+  "public, max-age=300, s-maxage=300, stale-while-revalidate=600";
+
+/**
+ * Short, non-revalidating TTL for every response that falls back to the default
+ * theme (unknown code, theming disabled, no active theme). The three cases stay
+ * indistinguishable by header (no enumeration oracle), and a shared cache can
+ * only hold arbitrary `tenantCode` keys for a minute.
+ */
+const DEFAULT_THEME_CACHE_CONTROL = "public, max-age=60, s-maxage=60";
+
+/** Cache policy for a resolved stylesheet: short TTL for the default fallback. */
+export function themeCssCacheControl(css: ResolvedThemeCss): string {
+  return css.fingerprint === defaultThemeCss().fingerprint
+    ? DEFAULT_THEME_CACHE_CONTROL
+    : TENANT_THEME_CACHE_CONTROL;
+}
+
 function cssResponse(css: ResolvedThemeCss, status = 200): Response {
   return new Response(css.css, {
     status,
@@ -46,8 +64,7 @@ function cssResponse(css: ResolvedThemeCss, status = 200): Response {
       "content-type": "text/css; charset=utf-8",
       etag: etagFor(css),
       // Public, tenant-first (tenantCode determines tenant), safe to cache/CDN.
-      "cache-control":
-        "public, max-age=300, s-maxage=300, stale-while-revalidate=600"
+      "cache-control": themeCssCacheControl(css)
     }
   });
 }
@@ -57,8 +74,7 @@ function notModified(css: ResolvedThemeCss): Response {
     status: 304,
     headers: {
       etag: etagFor(css),
-      "cache-control":
-        "public, max-age=300, s-maxage=300, stale-while-revalidate=600"
+      "cache-control": themeCssCacheControl(css)
     }
   });
 }
