@@ -877,6 +877,16 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/profile-link/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/profile-link/revoke.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-leads/leads/[id]/restore.ts",
       "workClass": "interactive",
       "source": "factory"

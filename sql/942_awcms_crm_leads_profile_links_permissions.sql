@@ -16,7 +16,7 @@
 INSERT INTO awcms_permissions (module_key, activity_code, action, description)
 VALUES
   ('crm_leads', 'profile_links', 'read',
-   'Read which canonical profile a lead is linked to, with the evidence method and who linked it'),
+   'Read which canonical profile a lead is linked to, with the evidence method and who linked it (ids only, never a profile name)'),
   ('crm_leads', 'profile_links', 'create',
    'Link a lead to a canonical profile after human verification, backed by a live contact link evidence row of the same lead (high-risk, audited at warning)'),
   ('crm_leads', 'profile_links', 'revoke',
