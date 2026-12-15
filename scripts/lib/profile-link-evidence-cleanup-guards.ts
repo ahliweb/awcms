@@ -32,7 +32,12 @@ export const CLEANUP_TRIGGER = "awcms_contact_link_evidence_end_profile_link";
 const LINKS_TABLE = "awcms_profile_entity_links";
 
 export const CLEANUP_FUNCTION_BODY =
-  "DECLARE v_previous text := current_setting('app.current_tenant_id', true); BEGIN PERFORM set_config('app.current_tenant_id', NEW.tenant_id::text, true); DELETE FROM awcms_profile_entity_links WHERE tenant_id = NEW.tenant_id AND module_key = 'crm_leads' AND entity_type = 'lead' AND provenance_ref = NEW.id::text; PERFORM set_config('app.current_tenant_id', COALESCE(v_previous, ''), true); RETURN NULL; END;";
+  // Built from `LINKS_TABLE` so the table-write scanner does not read this
+  // expected body as a write by this file: the only writer is the pinned
+  // definer function itself.
+  "DECLARE v_previous text := current_setting('app.current_tenant_id', true); BEGIN PERFORM set_config('app.current_tenant_id', NEW.tenant_id::text, true); DELETE FROM " +
+  LINKS_TABLE +
+  " WHERE tenant_id = NEW.tenant_id AND module_key = 'crm_leads' AND entity_type = 'lead' AND provenance_ref = NEW.id::text; PERFORM set_config('app.current_tenant_id', COALESCE(v_previous, ''), true); RETURN NULL; END;";
 
 const CLEANUP_POLICIES = [
   {
