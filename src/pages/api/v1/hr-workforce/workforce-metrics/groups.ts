@@ -2,7 +2,7 @@ import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { recordSensitiveRead } from "../../../../../modules/logging/application/sensitive-read-audit";
 import { authorizeInTransaction } from "../../../../../modules/identity-access/application/access-guard";
-import { listGroupFigures } from "../../../../../modules/hr-workforce/application/hr-workforce-metrics-directory";
+import { listGroupFiguresCached } from "../../../../../modules/hr-workforce/application/hr-workforce-metrics-directory";
 import { HR_WORKFORCE_GUARDS } from "../../../../../modules/hr-workforce/domain/hr-workforce-permissions";
 import {
   MIN_CONTRIBUTION_MINUTES,
@@ -34,7 +34,12 @@ import {
  * #1083, L2): an `.analyze`-only caller must not learn which offices exist and
  * which are under the threshold. Suppressed groups are listed after the shown
  * ones, all alike, so neither the office nor its sort position is revealed. No
- * composite score. Never cached.
+ * composite score. The response is never
+ * cached by a browser or proxy (`private, no-store`); on the server a CLOSED,
+ * SETTLED week's figures are stored per (tenant, week) and served again only
+ * while a fingerprint of the rows under them is unchanged (Issue #1990), so a
+ * correction or a late event is always reflected and an open week is always
+ * computed live.
  *
  * The read is recorded as a sensitive read (`sensitive_read.workforce_metrics`,
  * the group count and no ids: an aggregate names no person), because this route
@@ -56,7 +61,7 @@ export const GET = defineTenantRoute<
     HR_WORKFORCE_GUARDS.workforceMetrics.read
   ],
   handler: async ({ tx, tenantId, prepared, now, auth, locals, tokenHash }) => {
-    const result = await listGroupFigures(tx, tenantId, prepared, now);
+    const result = await listGroupFiguresCached(tx, tenantId, prepared, now);
 
     if (result.tooLarge) {
       return fail(

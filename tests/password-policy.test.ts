@@ -26,7 +26,10 @@ import {
 } from "../src/lib/auth/password-requirements";
 import { acceptInvitation } from "../src/modules/identity-access/application/invitation-acceptance";
 import { changeOwnPassword } from "../src/modules/identity-access/application/password-change";
-import { completePasswordReset } from "../src/modules/identity-access/application/password-reset";
+import {
+  completePasswordReset,
+  preparePasswordReset
+} from "../src/modules/identity-access/application/password-reset";
 import { validateCompleteResetInput } from "../src/modules/identity-access/domain/password-reset-validation";
 import { hashInviteToken } from "../src/lib/auth/invitation-token";
 import { hashResetToken } from "../src/lib/auth/reset-token";
@@ -434,6 +437,9 @@ function fakeTx(rules: Array<[RegExp, unknown[]]>) {
 }
 
 const NOW = new Date("2026-12-12T10:00:00.000Z");
+/** Not a real argon2id hash: the reset writer stores what it is handed. */
+const FAKE_HASH = "$argon2id$v=19$m=65536,t=2,p=1$fake$fake";
+const hashed = (plaintext: string) => ({ plaintext, hash: FAKE_HASH });
 const TENANT = "tenant-1";
 const writes = (calls: string[]) =>
   calls.filter((sql) => /^\s*(UPDATE|INSERT|DELETE)\b/.test(sql));
@@ -464,7 +470,7 @@ describe("password reset applies the policy after the account is known", () => {
 
   test("an 8-character password is refused without MFA, writes nothing and spends nothing", async () => {
     const { tx, calls } = fakeTx(baseRules(false));
-    const result = await completePasswordReset(
+    const result = await preparePasswordReset(
       tx,
       TENANT,
       "raw",
@@ -483,11 +489,17 @@ describe("password reset applies the policy after the account is known", () => {
 
   test("the same 8-character password is accepted for an account with MFA", async () => {
     const { tx } = fakeTx(baseRules(true));
+
+    expect(
+      (await preparePasswordReset(tx, TENANT, "raw", EIGHT_CHARACTERS, NOW))
+        .outcome
+    ).toBe("ready");
+
     const result = await completePasswordReset(
       tx,
       TENANT,
       "raw",
-      EIGHT_CHARACTERS,
+      hashed(EIGHT_CHARACTERS),
       NOW
     );
 
@@ -496,7 +508,7 @@ describe("password reset applies the policy after the account is known", () => {
 
   test("the account's own login identifier is refused", async () => {
     const { tx, calls } = fakeTx(baseRules(true));
-    const result = await completePasswordReset(
+    const result = await preparePasswordReset(
       tx,
       TENANT,
       "raw",
@@ -513,7 +525,7 @@ describe("password reset applies the policy after the account is known", () => {
 
   test("a listed password is refused", async () => {
     const { tx } = fakeTx(baseRules(false));
-    const result = await completePasswordReset(
+    const result = await preparePasswordReset(
       tx,
       TENANT,
       "raw",
@@ -529,16 +541,85 @@ describe("password reset applies the policy after the account is known", () => {
 
   test("a reasonable long password is accepted without MFA", async () => {
     const { tx } = fakeTx(baseRules(false));
-    const result = await completePasswordReset(tx, TENANT, "raw", STRONG, NOW);
+    const result = await completePasswordReset(
+      tx,
+      TENANT,
+      "raw",
+      hashed(STRONG),
+      NOW
+    );
 
     expect(result).toEqual({ outcome: "success", identityId: "i1" });
   });
 
+  // Issue #1962: the hash is made between the two transactions, so the write
+  // phase re-validates the policy against what it finds THEN. MFA switched
+  // off while the hash ran raises the minimum, and the 8-character password
+  // that phase 1 accepted is refused here with nothing written.
+  test("the write phase re-validates the policy against the state it finds", async () => {
+    const before = fakeTx(baseRules(true));
+    expect(
+      (
+        await preparePasswordReset(
+          before.tx,
+          TENANT,
+          "raw",
+          EIGHT_CHARACTERS,
+          NOW
+        )
+      ).outcome
+    ).toBe("ready");
+
+    const after = fakeTx(baseRules(false));
+    const result = await completePasswordReset(
+      after.tx,
+      TENANT,
+      "raw",
+      hashed(EIGHT_CHARACTERS),
+      NOW
+    );
+
+    expect(result).toMatchObject({
+      outcome: "password_rejected",
+      violation: "too_short"
+    });
+    expect(writes(after.calls)).toEqual([]);
+  });
+
+  test("only the write phase locks the token row", async () => {
+    const read = fakeTx(baseRules(false));
+    await preparePasswordReset(read.tx, TENANT, "raw", STRONG, NOW);
+    expect(read.calls.some((sql) => /FOR UPDATE/.test(sql))).toBe(false);
+
+    const write = fakeTx(baseRules(false));
+    await completePasswordReset(write.tx, TENANT, "raw", hashed(STRONG), NOW);
+    expect(write.calls.some((sql) => /FOR UPDATE/.test(sql))).toBe(true);
+  });
+
+  test("the write phase stores exactly the hash it was handed", async () => {
+    const { tx, calls } = fakeTx(baseRules(false));
+    const values: unknown[] = [];
+    const recording = ((strings: TemplateStringsArray, ...args: unknown[]) => {
+      values.push(...args);
+      return (tx as unknown as (s: TemplateStringsArray) => unknown)(strings);
+    }) as unknown as Bun.SQL;
+
+    await completePasswordReset(recording, TENANT, "raw", hashed(STRONG), NOW);
+
+    expect(values).toContain(FAKE_HASH);
+    expect(values).not.toContain(STRONG);
+    expect(calls.length).toBeGreaterThan(0);
+  });
+
   test("an unknown token is answered as before, whatever the password", async () => {
     const { tx } = fakeTx([]);
-    const result = await completePasswordReset(tx, TENANT, "raw", "x", NOW);
-
-    expect(result).toEqual({ outcome: "invalid", reason: "not_found" });
+    expect(await preparePasswordReset(tx, TENANT, "raw", "x", NOW)).toEqual({
+      outcome: "invalid",
+      reason: "not_found"
+    });
+    expect(
+      await completePasswordReset(tx, TENANT, "raw", hashed("x"), NOW)
+    ).toEqual({ outcome: "invalid", reason: "not_found" });
   });
 
   test("the route-level validator rejects 129 characters before any query", () => {
