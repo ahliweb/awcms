@@ -19,7 +19,14 @@ const ALLOWED = new Set([
   // per office would flood the decision log on every page view, while a DENY is
   // still recorded by the chokepoint.
   "src/modules/channel-accounts/application/registration-screen.ts",
-  "src/pages/admin/channel-accounts.astro"
+  "src/pages/admin/channel-accounts.astro",
+  // Issue #1965: the `can()` capability probe handed to admin screens decides
+  // only whether a button/section is shown (a projection, not resource
+  // access). Its ALLOW rows flooded the decision log (one per probe, per
+  // render); a DENY is still recorded, and the screen's entry decision and
+  // every endpoint remain logged. API endpoints and resource reads may NOT use
+  // the quiet option: this is the only addition, and it is pinned to one file.
+  "src/lib/auth/admin-screen.ts"
 ]);
 
 function walk(dir: string, out: string[] = []): string[] {
@@ -44,11 +51,59 @@ describe("recordDecision: false allow-list", () => {
     expect(offenders).toEqual([]);
   });
 
+  test("admin-screen.ts uses the quiet option only inside the can() probe", () => {
+    const source = readFileSync("src/lib/auth/admin-screen.ts", "utf8").replace(
+      /\/\*[\s\S]*?\*\/|\/\/.*$/gm,
+      ""
+    );
+    expect(source.match(/recordDecision:\s*false/g)).toHaveLength(1);
+    const canStart = source.indexOf("const can = async");
+    const canEnd = source.indexOf("const data = await config.load");
+    const at = source.indexOf("recordDecision: false");
+    expect(at).toBeGreaterThan(canStart);
+    expect(at).toBeLessThan(canEnd);
+  });
+
   test("the chokepoint only skips an ALLOW", () => {
     const source = readFileSync(
       "src/modules/identity-access/application/access-guard.ts",
       "utf8"
     );
     expect(source).toContain("quietAllow && outcome.allowed");
+  });
+});
+
+describe("module availability is memoised per render, not shared", () => {
+  const guard = readFileSync(
+    "src/modules/identity-access/application/access-guard.ts",
+    "utf8"
+  );
+
+  test("the availability read goes through the caller-supplied read cache, keyed by tenant and module", () => {
+    expect(guard).toMatch(
+      /cachedRead\(\s*readCache,\s*`module-availability:\$\{tenantId\}:\$\{guard\.moduleKey\}:/
+    );
+  });
+
+  test("the cache is created per render inside loadAdminScreen, never at module scope", () => {
+    const screen = readFileSync("src/lib/auth/admin-screen.ts", "utf8");
+    expect(screen.match(/createAuthorizationReadCache\(\)/g)).toHaveLength(1);
+    // Inside the transaction callback, i.e. after withTenantOrThrow starts.
+    expect(screen.indexOf("createAuthorizationReadCache()")).toBeGreaterThan(
+      screen.indexOf("withTenantOrThrow(")
+    );
+  });
+});
+
+describe("the can() probe keeps recording denies and grant-backed allows", () => {
+  test("an ownership grant re-enables recording, and no deny path is touched", () => {
+    const screen = readFileSync("src/lib/auth/admin-screen.ts", "utf8");
+    expect(screen).toContain("recordDecision: true");
+    // The skip lives only on the allow branch of the chokepoint.
+    const guard = readFileSync(
+      "src/modules/identity-access/application/access-guard.ts",
+      "utf8"
+    );
+    expect(guard).toContain("quietAllow && outcome.allowed");
   });
 });

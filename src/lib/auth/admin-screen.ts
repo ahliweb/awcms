@@ -311,8 +311,23 @@ export async function loadAdminScreen<TData>(
             now,
             request,
             options?.ownershipGrant
-              ? { ...authorizeOptions, ownershipGrant: options.ownershipGrant }
-              : authorizeOptions
+              ? {
+                  ...authorizeOptions,
+                  ownershipGrant: options.ownershipGrant,
+                  // An ownership grant WIDENS access, so an allow that rests
+                  // on one stays on the record.
+                  recordDecision: true
+                }
+              : // Issue #1965: `can()` only decides whether an affordance
+                // (button, section) is shown; it is a projection, never the
+                // resource access. The entry decision above and the endpoint
+                // behind every button are made WITHOUT this flag and still
+                // log. Only a repeated ALLOW is skipped: the chokepoint logs
+                // every deny, MFA refusal and SoD block regardless
+                // (`quietAllow && outcome.allowed`). The allow-list test
+                // `tests/decision-log-quiet-allow.test.ts` keeps this the only
+                // non-scope-probe file that may say so.
+                { ...authorizeOptions, recordDecision: false }
           );
 
           return secondary.allowed;

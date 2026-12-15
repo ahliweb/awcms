@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](16_backend_data_access_integration.md)
 
-<!-- i18n-source-hash: sha256:5ab0a5cd65bd068c3affec67da56370141ee7cf844088f75995997435379be8b -->
+<!-- i18n-source-hash: sha256:35793771524b9a3ccfd5034b1a6842966f61311e5f7a59a416c77556d2f43b45 -->
 
 # Bagian 16 — Backend Data Access dan Integrasi Database
 
@@ -325,6 +325,13 @@ flowchart TD
 - Alur direncanakan mengikuti skill `awcms-idempotency` (dokumen coding standard, saat ditulis). Retention 7–30 hari (dokumen ERD, saat ditulis).
 - Race concurrent-request dengan `Idempotency-Key` yang SAMA (dua request paralel lolos cek awal bareng di bawah READ COMMITTED) ditangani di satu titik: `saveIdempotencyRecord` (`src/modules/_shared/idempotency.ts`) memakai `INSERT ... ON CONFLICT (tenant_id, request_scope, idempotency_key) DO NOTHING RETURNING id`. Kalau kalah race, ia `SELECT` ulang row pemenang (dijamin sudah committed) dan membandingkan `request_hash`-nya — hash sama (payload identik) → melempar `IdempotencyRaceLostError` membawa response pemenang untuk di-replay; hash beda (genuine conflict) → tanpa payload replay. `withTenant` (`src/lib/database/tenant-context.ts`) menangkapnya di satu titik: rollback transaksi loser (mutation-nya tidak pernah persist), skip circuit breaker (bukan infra failure), log `idempotency.race_lost` (key di-hash SHA-256, bukan raw), lalu **replay response pemenang** kalau hash sama — menegakkan aturan "hash sama → replay" bahkan saat kalah race — atau `409 IDEMPOTENCY_CONFLICT` bersih kalau hash beda, bukan raw constraint error. Berlaku otomatis untuk semua endpoint idempotent tanpa perlu ubah routenya masing-masing.
 - Prinsip generalisasi yang harus dipertahankan sejak awal (dipelajari dari pengalaman awcms-mini): `withTenant` skip `circuitBreaker.recordFailure()` untuk **semua** `Bun.SQL.PostgresError` SQLSTATE kelas `23` (integrity constraint violation — FK/unique/check violation), bukan cuma kasus idempotency race. `INSERT`/`UPDATE` apa pun yang gagal karena FK/unique constraint (mis. `tenantId` caller-supplied yang tak valid) tidak boleh ikut menghitung sebagai kegagalan infra dan membuka circuit breaker aplikasi-lebar dari beberapa request ber-input invalid saja. Pengecualian yang sama berlaku untuk SQLSTATE kelas `22` (data exception, mis. `22P02` string bukan-UUID yang dibandingkan ke kolom `uuid`) — kelas bug struktural yang sama, harus ditutup sejak desain awal, bukan menyusul setelah insiden produksi.
+
+## Biaya otorisasi render layar admin (Issue #1965)
+
+Satu layar admin membuat satu keputusan masuk ditambah beberapa probe `can()` yang hanya menentukan apakah sebuah tombol atau bagian ditampilkan. Dua aturan menjaganya murah tanpa mengubah hasil apa pun:
+
+- **Ketersediaan modul dimemoisasi per render.** `authorizeInTransaction` membaca ketersediaan modul dan entitlement lewat `AuthorizationReadCache` yang diberikan pemanggil, berkunci tenant, modul, entitlement yang diwajibkan, dan satu jam render. `loadAdminScreen` membuat cache itu per render di dalam satu transaksi baca-saja, sehingga tidak pernah dipakai bersama lintas request, tenant, atau principal; pemanggil yang tidak memberi cache (setiap route handler) tetap membaca data segar. N probe pada satu modul memakai satu query ketersediaan.
+- **Probe kapabilitas `can()` tidak mencatat ALLOW.** Ia mengirim `recordDecision: false`, karena ia memutuskan proyeksi, bukan akses ke sumber daya. DENY, penolakan MFA, dan blokir SoD selalu dicatat (`quietAllow && outcome.allowed` adalah satu-satunya yang dilewati), keputusan masuk dan setiap endpoint di balik tombol tetap mencatat seperti biasa, dan allow yang bertumpu pada ownership grant tetap dicatat. Daftar izin berkas yang boleh mengirim `recordDecision: false` (`tests/decision-log-quiet-allow.test.ts`) bertambah tepat satu berkas, `src/lib/auth/admin-screen.ts`; endpoint API dan pembacaan sumber daya tidak boleh memakai opsi itu.
 
 ## Repository dan mapper
 
