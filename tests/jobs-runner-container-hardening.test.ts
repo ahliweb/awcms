@@ -20,6 +20,7 @@ import {
   readFileSync,
   rmSync,
   statSync,
+  symlinkSync,
   writeFileSync
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -228,10 +229,23 @@ describe("run-job.sh job container flags", () => {
     ["JOB_MEMORY", "512mb"],
     ["JOB_MEMORY_EMAIL_DISPATCH", "m512"],
     ["JOB_CPUS", "0"],
+    ["JOB_CPUS", "00"],
+    ["JOB_CPUS", "0.0"],
+    ["JOB_CPUS_EMAIL_DISPATCH", "0"],
+    ["JOB_MEMORY", "0"],
+    ["JOB_MEMORY", "00"],
+    ["JOB_MEMORY", "0m"],
+    ["JOB_MEMORY_EMAIL_DISPATCH", "0g"],
     ["JOB_CPUS", "1.2.3"],
     ["JOB_CPUS_EMAIL_DISPATCH", "fast"],
     ["JOB_USER", "root"],
     ["JOB_USER", "0:0"],
+    ["JOB_USER", "0"],
+    ["JOB_USER", "00"],
+    ["JOB_USER", "000:0"],
+    ["JOB_USER", "00:1000"],
+    ["JOB_USER", "1000:0"],
+    ["JOB_USER", "1000:root"],
     ["JOB_USER", "1000:1000:7"],
     ["JOB_USER", "a b"]
   ])(
@@ -283,6 +297,26 @@ describe("run-job.sh data directory ownership pre-flight", () => {
     }
   });
 
+  test("a symlinked data directory is judged by its target, not the link", () => {
+    const box = sandbox();
+    try {
+      const target = path.join(box.dir, "real-data");
+      mkdirSync(target, { mode: 0o755 });
+      symlinkSync(target, box.data);
+      // An lstat of the link would report the link's owner and mode (0777), and
+      // let this through.
+      const r = run(box, { JOB_USER: stranger }, WRITER);
+      expect(r.exitCode).toBe(1);
+      expect(r.stderr).toContain("not writable by JOB_USER");
+      expect(jobStarted(box)).toBe(false);
+      // Owned by the job user through the link: allowed.
+      const ok = run(box, { JOB_USER: `${uid}:${gid}` }, WRITER);
+      expect(ok.exitCode).toBe(0);
+    } finally {
+      rmSync(box.dir, { recursive: true, force: true });
+    }
+  });
+
   test("a job that never writes the volume only warns and still runs", () => {
     const box = sandbox();
     try {
@@ -325,18 +359,19 @@ const DOCKER_RUN_EXCEPTIONS: ReadonlyArray<{
     file: "deploy/cron/awcms.crontab",
     contains: "AWCMS_RUN=",
     reason:
-      "legacy MANIFEST (applied by hand, nothing reads it): bind-mounts the host source tree at /app and shares the database container's network namespace; the job image of run-job.sh supersedes it"
+      "hand-applied legacy manifest (not installed by the runner; dependency-freshness only reads its image tags): runs as container root on a bind-mounted source tree owned by the deploy user, so --cap-drop ALL (no DAC_OVERRIDE) would break its writes unless the operator also picks a --user; run-job.sh supersedes it"
   },
   {
     file: "deploy/cron/awcms.crontab",
     contains: "AWCMS_RUN_EMAIL_RING=",
-    reason: "same legacy manifest as AWCMS_RUN, plus the email-ring env file"
+    reason:
+      "same hand-applied legacy manifest and the same bind-mount ownership reason as AWCMS_RUN, plus the email-ring env file"
   },
   {
     file: "deploy/cron/awcms.crontab",
     contains: "AWCMS_PGRUN=",
     reason:
-      "legacy manifest; runs pg_dump as the postgres image's own user, which must write the root-owned /var/backups/awcms backup volume"
+      "hand-applied legacy manifest; runs pg_dump as container root writing the root-owned /var/backups/awcms backup volume, so --cap-drop ALL would break the write without a matching --user"
   }
 ];
 

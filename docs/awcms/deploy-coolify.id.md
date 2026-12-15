@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:ec033927122ccd7a275d45de6bf10804826fc03fb28e48b0fa8b26c05cd770df -->
+<!-- i18n-source-hash: sha256:1d5e0d6dd11b62a054b0aff44562e0a97c1af1bf9cc342bc686af48069521846 -->
 
 # Deploy Coolify
 
@@ -479,8 +479,10 @@ Probe checksum image dari Issue #1131 (`--network none --entrypoint sha256sum`)
 membawa flag yang sama (`--pids-limit 64 --memory 64m`). `docker run` yang tidak
 dikeraskan menggagalkan tes kecuali ia pengecualian tertulis
 (`tests/jobs-runner-container-hardening.test.ts`; satu-satunya pengecualian
-adalah tiga baris lama di `deploy/cron/awcms.crontab`, manifest yang tidak
-dibaca apa pun).
+adalah tiga baris lama di `deploy/cron/awcms.crontab`, manifest yang diterapkan
+operator dengan tangan dan tidak dipasang oleh `run-job.sh`; barisnya berjalan
+sebagai root container pada bind mount milik user lain, sehingga `--cap-drop ALL`
+akan merusak penulisannya kecuali operator juga memilih `--user`).
 
 **Path yang dapat ditulis.** Dengan root read-only, job hanya dapat menulis ke
 `/tmp` (tmpfs) dan ke volume data yang di-mount (`$AWCMS_JOBS_DATA_DIR` di
@@ -508,7 +510,7 @@ host (environment cron): `JOB_MEMORY` dan `JOB_CPUS` untuk semua job, serta
 target dalam huruf besar dan setiap karakter di luar `A-Z0-9` diganti `_`
 (`JOB_MEMORY_REPORTING_EXPORTS_DISPATCH=2g` untuk
 `reporting:exports:dispatch`). Memori berbentuk `<angka>[b|k|m|g]`, CPU berupa
-bilangan positif. Nilai yang salah bentuk, atau `JOB_USER` yang root,
+bilangan positif. Nilai yang salah bentuk, batas nol (Docker membaca `0`, `00`, `0.0` sebagai tanpa batas), atau `JOB_USER` yang root dalam ejaan apa pun (`0`, `00`, `000:0`, `root`; user atau grup),
 **menolak run (exit 1)** alih-alih jatuh ke nilai bawaan. Job yang dimatikan
 karena melebihi memori keluar dengan `137` jauh sebelum batas waktunya; runner
 lalu mencatat `KILLED: ... likely out of memory` dengan nama variabel yang perlu

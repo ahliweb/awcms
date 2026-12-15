@@ -473,7 +473,10 @@ The image checksum probe of Issue #1131 (`--network none --entrypoint sha256sum`
 carries the same flags (`--pids-limit 64 --memory 64m`). A `docker run` that is
 not hardened is a test failure unless it is a written exception
 (`tests/jobs-runner-container-hardening.test.ts`; the only exceptions are the
-three legacy lines of `deploy/cron/awcms.crontab`, a manifest nothing reads).
+three legacy lines of `deploy/cron/awcms.crontab`, a manifest an operator applies
+by hand and `run-job.sh` does not install; they run as container root against
+bind mounts owned by other users, so `--cap-drop ALL` would break their writes
+unless the operator also chooses a `--user`).
 
 **Writable paths.** With a read-only root a job can write only to `/tmp` (tmpfs)
 and to the mounted data volume (`$AWCMS_JOBS_DATA_DIR` at
@@ -500,8 +503,8 @@ host (the cron environment): `JOB_MEMORY` and `JOB_CPUS` for all jobs, and
 `JOB_MEMORY_<JOB>` / `JOB_CPUS_<JOB>` for one job, where `<JOB>` is the target
 upper-cased with every character outside `A-Z0-9` turned into `_`
 (`JOB_MEMORY_REPORTING_EXPORTS_DISPATCH=2g` for `reporting:exports:dispatch`).
-Memory is `<digits>[b|k|m|g]`, CPUs a positive number. A malformed value, or a
-`JOB_USER` that is root, **refuses the run (exit 1)** instead of falling back to
+Memory is `<digits>[b|k|m|g]`, CPUs a positive number. A malformed value, a zero limit (Docker reads `0`, `00`, `0.0` as unlimited), or a
+`JOB_USER` that is root in any spelling (`0`, `00`, `000:0`, `root`; user or group), **refuses the run (exit 1)** instead of falling back to
 the default. A job killed for exceeding its memory exits `137` well before its
 time limit; the runner then logs `KILLED: ... likely out of memory` naming the
 variable to raise, instead of the misleading `TIMEOUT`.

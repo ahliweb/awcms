@@ -158,25 +158,49 @@ case "$JOB_MEMORY_LIMIT" in
     exit 1
     ;;
 esac
+# Docker reads a zero limit (`0`, `00`, `0m`) as UNLIMITED, which is the opposite
+# of the request.
+JOB_MEMORY_DIGITS="${JOB_MEMORY_LIMIT%[bkmgBKMG]}"
+if [ -z "${JOB_MEMORY_DIGITS//0/}" ]; then
+  log "memory limit '$JOB_MEMORY_LIMIT' for $JOB is zero, which Docker treats as unlimited; refusing" >&2
+  exit 1
+fi
 case "$JOB_CPUS_LIMIT" in
-  "" | *[!0-9.]* | *.*.* | .* | *. | 0 | 0.0*)
+  "" | *[!0-9.]* | *.*.* | .* | *.)
     log "cpu limit '$JOB_CPUS_LIMIT' for $JOB is not a positive number (e.g. 1 or 0.5); refusing" >&2
     exit 1
     ;;
 esac
+# Same for CPUs: `0`, `00`, `0.0` mean unlimited to Docker.
+if [ -z "${JOB_CPUS_LIMIT//[0.]/}" ]; then
+  log "cpu limit '$JOB_CPUS_LIMIT' for $JOB is zero, which Docker treats as unlimited; refusing" >&2
+  exit 1
+fi
 # root is refused: the point of the flags above is that a compromised job is not
 # root inside its container. A name or `uid[:gid]` is accepted; the ownership
-# pre-flight below can only check the numeric form.
+# pre-flight below can only check the numeric form. Every spelling of uid 0 (`0`,
+# `00`, `000:0`) and of the name `root` is refused, in the user AND the group part.
 case "$JOB_RUN_USER" in
-  0 | 0:* | root | root:*)
-    log "JOB_USER=$JOB_RUN_USER is root; job containers never run as root; refusing" >&2
-    exit 1
-    ;;
   "" | *[!A-Za-z0-9_.:-]* | *:*:* | :* | *:)
     log "JOB_USER='$JOB_RUN_USER' is not <uid|name>[:<gid|group>]; refusing" >&2
     exit 1
     ;;
 esac
+for part in "${JOB_RUN_USER%%:*}" "${JOB_RUN_USER#*:}"; do
+  case "$part" in
+    root)
+      log "JOB_USER=$JOB_RUN_USER is root; job containers never run as root; refusing" >&2
+      exit 1
+      ;;
+    *[!0-9]*) ;;
+    *)
+      if [ -z "${part//0/}" ]; then
+        log "JOB_USER=$JOB_RUN_USER is root (uid or gid 0); job containers never run as root; refusing" >&2
+        exit 1
+      fi
+      ;;
+  esac
+done
 
 # Compare the host copies of this script and the two env files with the ones
 # baked into $IMAGE (Issue #1131, L5). One `docker run` prints the image's
@@ -640,7 +664,7 @@ data_dir_writable_by_job_user() {
     *) gid="$uid" ;;
   esac
   case "$gid" in "" | *[!0-9]*) return 0 ;; esac
-  read -r owner_uid owner_gid mode < <(stat -c '%u %g %a' "$DATA_DIR" 2>/dev/null) || return 0
+  read -r owner_uid owner_gid mode < <(stat -L -c '%u %g %a' "$DATA_DIR" 2>/dev/null) || return 0
   [ -n "${mode:-}" ] || return 0
   [ "$owner_uid" = "$uid" ] && return 0
   [ "$owner_gid" = "$gid" ] && [ $(((8#$mode) & 8#020)) -ne 0 ] && return 0
@@ -648,7 +672,7 @@ data_dir_writable_by_job_user() {
   return 1
 }
 if ! data_dir_writable_by_job_user; then
-  log "$DATA_DIR is not writable by JOB_USER=$JOB_RUN_USER (owner $(stat -c '%u:%g' "$DATA_DIR" 2>/dev/null || echo '?'))" >&2
+  log "$DATA_DIR is not writable by JOB_USER=$JOB_RUN_USER (owner $(stat -L -c '%u:%g' "$DATA_DIR" 2>/dev/null || echo '?'))" >&2
   log "  Job containers run as that user with a read-only root filesystem. Fix once:" >&2
   log "    chown -R $JOB_RUN_USER $DATA_DIR      # or set JOB_USER to the directory's owner" >&2
   case "$JOB" in
