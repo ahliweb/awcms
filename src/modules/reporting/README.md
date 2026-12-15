@@ -260,9 +260,15 @@ the legacy retention ledger. The purge is `bun run reporting:exports:purge`
 - **File first, then row.** The row holds the only pointer to the file. Deleting
   the row first and dying before the file would orphan an artifact nobody can
   find; file first leaves a row pointing at a missing file, which the next pass
-  finishes (a missing file counts as removed). The file is deleted outside any
-  transaction, so a pass is: read the due rows, delete the files, then delete the
-  rows whose file is gone, with the predicate and the legal hold asserted again.
+  finishes (a missing file counts as removed). Since Issue #1938 a pass is
+  ONE transaction: the legal hold is asked (taking the tenant's shared retention
+  lock), the due rows are read, their files are deleted, and the rows whose file
+  is gone are deleted, so a hold created meanwhile waits for the batch and no hold
+  can commit between the check and the irreversible file removal. The file loop
+  stops taking new files after a 10 s budget (the worker role's idle-in-transaction
+  timeout is 30 s). If the transaction rolls back after files were removed, the
+  rows of those already expired runs survive pointing at missing files (a download
+  is refused after expiry anyway) and the next pass deletes them.
 - **A file that cannot be removed keeps its row**, is logged by error class only,
   and makes the run `partial` (non-zero exit). The path must resolve strictly
   under `<REPORTING_EXPORT_ROOT_PATH>/<tenantId>/`, deletion is never recursive,

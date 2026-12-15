@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:b47947251cd0b2db3b9edefba288ed8533c0a7109e3ef15b488d1a6fd42d6eda -->
+<!-- i18n-source-hash: sha256:413ab8aca06392a9da3a643ea2ca344842565d75e398066b2354c58ff5d8df63 -->
 
 # Management Reporting
 
@@ -262,9 +262,16 @@ di `application/export-retention-purge.ts`), harian pukul 03:16.
   Menghapus baris lebih dulu lalu mati sebelum berkas akan menyisakan artefak yang
   tidak bisa ditemukan siapa pun; berkas dulu menyisakan baris yang menunjuk
   berkas yang hilang, yang diselesaikan pass berikutnya (berkas yang sudah tidak
-  ada dihitung terhapus). Berkas dihapus di luar transaksi mana pun, jadi satu
-  pass adalah: baca baris yang jatuh tempo, hapus berkasnya, lalu hapus baris yang
-  berkasnya sudah hilang, dengan predikat dan legal hold ditegaskan ulang.
+  ada dihitung terhapus). Sejak Issue #1938 satu pass adalah
+  SATU transaksi: legal hold ditanyakan (mengambil lock retensi shared tenant),
+  baris yang jatuh tempo dibaca, berkasnya dihapus, dan baris yang berkasnya sudah
+  hilang dihapus, sehingga hold yang dibuat pada saat itu menunggu batch dan tidak
+  ada hold yang bisa di-commit di antara pemeriksaan dan penghapusan berkas yang
+  tidak bisa dibatalkan. Loop berkas berhenti mengambil berkas baru setelah
+  anggaran 10 dtk (idle-in-transaction timeout role worker 30 dtk). Bila transaksi
+  di-rollback setelah berkas dihapus, baris run yang sudah kedaluwarsa itu tetap
+  ada dan menunjuk berkas yang hilang (unduhan memang ditolak setelah kedaluwarsa)
+  dan pass berikutnya menghapusnya.
 - **Berkas yang tidak bisa dihapus mempertahankan barisnya**, dicatat hanya
   dengan kelas galat, dan membuat run `partial` (exit non-nol). Path harus
   teresolusi tepat di bawah `<REPORTING_EXPORT_ROOT_PATH>/<tenantId>/`, penghapusan

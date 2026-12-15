@@ -31,6 +31,7 @@
  * Order, for the foreign keys: attempts, then messages, then bindings (a binding
  * is deleted only once nothing references it), then link codes.
  */
+import { lockTenantRetentionShared } from "../../../lib/database/tenant-retention-lock";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import type { LegalHoldGuardPort } from "../../_shared/ports/legal-hold-guard-port";
@@ -115,6 +116,13 @@ export async function purgeTelegramQueue(
         purgedBindings: 0,
         purgedLinkCodes: 0
       };
+
+      // Issue #1938: the SHARED tenant retention lock goes FIRST in this
+      // transaction, before the expiry statement below takes any row lock. The
+      // legal-hold checks further down are only trustworthy under it (see
+      // `legalHoldGuardPortAdapter`), and acquiring it ahead of every row lock
+      // keeps the lock order the same in every sweep: retention lock, then rows.
+      await lockTenantRetentionShared(tx, tenantId);
 
       // Not legal-hold gated: this changes a row's state, it deletes nothing.
       const expired = (await tx`

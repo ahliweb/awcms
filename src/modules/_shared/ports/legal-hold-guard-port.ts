@@ -48,6 +48,14 @@ export type LegalHoldGuardPort = {
    * for the exact precedence rule this wraps. `tx` must already be
    * tenant-scoped (via `withTenant`) — this reads
    * `awcms_data_lifecycle_legal_holds`, itself `FORCE ROW LEVEL SECURITY`'d.
+   *
+   * Issue #1938: the concrete adapter takes the tenant's SHARED retention lock
+   * (`src/lib/database/tenant-retention-lock.ts`) for the rest of `tx` before it
+   * reads the holds, because `createLegalHold` takes the EXCLUSIVE form and so
+   * cannot commit a hold between this answer and the caller's mutation. The
+   * caller's half of the contract: run the mutating DELETE/UPDATE in the SAME
+   * transaction `tx`, after this call, and keep that transaction one short
+   * batch. A "not held" answer is only trustworthy inside that transaction.
    */
   isDescriptorHeld(
     tx: Bun.SQL,

@@ -16452,6 +16452,17 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`LEGAL_HOLD_RETENTION_BUSY`: creating a hold waits for the tenant's in-flight retention sweep batches (Issue #1938), and the wait outlasted the statement timeout. The hold was NOT created and nothing was recorded; retry after `Retry-After` seconds with the same Idempotency-Key."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema:
+                type: integer
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/data-lifecycle/legal-holds/{id}/release:
     post:
       tags:

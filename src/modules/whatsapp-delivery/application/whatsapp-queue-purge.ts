@@ -26,6 +26,7 @@
  * NOT purged: they are privacy decisions, and deleting a suppression would
  * silently resume sending to someone who asked to stop.
  */
+import { lockTenantRetentionShared } from "../../../lib/database/tenant-retention-lock";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { WHATSAPP_MESSAGE_EXPIRED_EVENT_TYPE } from "../domain/whatsapp-events";
@@ -113,6 +114,13 @@ export async function purgeWhatsappQueue(
         purgedServiceWindows: 0,
         purgedWebhookReceipts: 0
       };
+
+      // Issue #1938: the SHARED tenant retention lock goes FIRST in this
+      // transaction, before the expiry statement below takes any row lock. The
+      // legal-hold checks further down are only trustworthy under it (see
+      // `legalHoldGuardPortAdapter`), and acquiring it ahead of every row lock
+      // keeps the lock order the same in every sweep: retention lock, then rows.
+      await lockTenantRetentionShared(tx, tenantId);
 
       // Not legal-hold gated: this changes a row's state and clears a secret, it
       // deletes nothing.
