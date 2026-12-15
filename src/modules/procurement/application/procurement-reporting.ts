@@ -13,6 +13,7 @@ import {
   keysetCursorCreatedAtSql,
   type KeysetCursor
 } from "../../_shared/keyset-pagination";
+import type { ReconciliationScope } from "./procurement-reconciliation-range";
 import { canonicalDecimal } from "./procurement-rows";
 
 export const REPORT_PAGE_SIZE = 100;
@@ -42,6 +43,11 @@ export type ReconciliationReport = {
    * line is linked to — stock that moved with no document behind it.
    */
   unlinkedLedgerMovements: number;
+  /**
+   * The finalisation-date range that was scanned (inclusive, UTC), or `null`
+   * for a single-document lookup without a range (Issue #1989).
+   */
+  range: { from: string; to: string } | null;
 };
 
 const PROCUREMENT_SOURCE_TYPES = [
@@ -63,14 +69,19 @@ const PROCUREMENT_SOURCE_TYPES = [
  * wrong location, or an extra movement all surface as a discrepancy — as does a
  * ledger row under a procurement source identity that nothing links.
  *
- * Optionally scoped to one document. The scan is NOT bounded by design (it is
- * the proof, like inventory's reconciliation); the OUTPUT is bounded.
+ * Scoped by `scope` (Issue #1989): documents finalised inside the date range
+ * (sargable on `awcms_procurement_documents_finalised_idx`), and/or one
+ * document. A single-document lookup without a range is not bounded by date.
+ * The OUTPUT is bounded as well (200 discrepancies).
  */
 export async function reconcileDocuments(
   tx: Bun.SQL,
   tenantId: string,
-  documentId: string | null
+  scope: ReconciliationScope
 ): Promise<ReconciliationReport> {
+  const { documentId, range } = scope;
+  const fromTimestamp = range ? range.fromTimestamp : null;
+  const toExclusiveTimestamp = range ? range.toExclusiveTimestamp : null;
   const sourceTypeList = PROCUREMENT_SOURCE_TYPES.map(
     (type) => `'${type}'`
   ).join(", ");
@@ -88,6 +99,10 @@ export async function reconcileDocuments(
         AND d.status IN ('finalised', 'reversed')
         AND (ops.operation = 'post' OR d.status = 'reversed')
         AND (${documentId}::uuid IS NULL OR d.id = ${documentId})
+        AND (${fromTimestamp}::timestamptz IS NULL
+          OR d.finalised_at >= ${fromTimestamp}::timestamptz)
+        AND (${toExclusiveTimestamp}::timestamptz IS NULL
+          OR d.finalised_at < ${toExclusiveTimestamp}::timestamptz)
     ),
     linked AS (
       SELECT e.document_id, e.line_no, e.operation,
@@ -167,6 +182,10 @@ export async function reconcileDocuments(
     WHERE im.tenant_id = ${tenantId}
       AND im.source_type IN (${tx.unsafe(sourceTypeList)})
       AND (${documentId}::text IS NULL OR im.source_id = ${documentId})
+      AND (${fromTimestamp}::timestamptz IS NULL
+        OR im.created_at >= ${fromTimestamp}::timestamptz)
+      AND (${toExclusiveTimestamp}::timestamptz IS NULL
+        OR im.created_at < ${toExclusiveTimestamp}::timestamptz)
       AND NOT EXISTS (
         SELECT 1 FROM awcms_procurement_document_movements m
         WHERE m.tenant_id = im.tenant_id AND m.movement_id = im.id)
@@ -188,7 +207,8 @@ export async function reconcileDocuments(
         matchingMovements: row.matching_movements
       })),
     discrepanciesTruncated: broken.length > RECONCILIATION_DISCREPANCY_LIMIT,
-    unlinkedLedgerMovements: unlinkedCount
+    unlinkedLedgerMovements: unlinkedCount,
+    range: range ? { from: range.from, to: range.to } : null
   };
 }
 

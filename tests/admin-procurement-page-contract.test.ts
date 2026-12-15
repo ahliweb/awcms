@@ -259,3 +259,14 @@ describe("review follow-ups (Issue #905)", () => {
     expect(page).not.toMatch(/\{mayLocations \? \(\s*<label for="document-/);
   });
 });
+
+describe("the reconciliation screen shows the scanned window (Issue #1989)", () => {
+  test("the range of the report is rendered, and only when there is one", async () => {
+    const page = await readFile(PAGE, "utf8");
+
+    expect(page).toContain("data.reconciliation.range && (");
+    expect(page).toContain("Checked documents finalised from {from} to {to}.");
+    expect(page).toContain("data.reconciliation.range.from");
+    expect(page).toContain("data.reconciliation.range.to");
+  });
+});

@@ -54,13 +54,13 @@ const screen = await loadAdminScreen({
     activityCode: "partner_access",
     action: "read"
   },
-  load: async ({ tx, can }) => {
+  load: async ({ tx, can, canShow }) => {
     // One transaction, one awaited query at a time — concurrent queries on a
     // single transaction connection leak it.
     const engagements = await listPartnerEngagements(tx, ssr.tenantId);
     const grants = await listDelegatedGrants(tx, ssr.tenantId);
 
-    const canConfigure = await can({
+    const canConfigure = await canShow({
       moduleKey: "identity_access",
       activityCode: "partner_access",
       action: "configure"

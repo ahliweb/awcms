@@ -237,7 +237,7 @@ const screen = await loadAdminScreen({
     { moduleKey: "idn_admin_regions", activityCode: "dataset", action: "read" },
     { moduleKey: "idn_admin_regions", activityCode: "region", action: "read" }
   ],
-  load: async ({ tx, can, entry }) => {
+  load: async ({ tx, can, canShow, entry }) => {
     const canReadDatasets = entry[0]!;
     const canReadRegions = entry[1]!;
 
@@ -365,12 +365,12 @@ const screen = await loadAdminScreen({
       compare,
       compareFromCode,
       compareToCode,
-      canActivate: await can({
+      canActivate: await canShow({
         moduleKey: "idn_admin_regions",
         activityCode: "dataset",
         action: "configure"
       }),
-      canRollback: await can({
+      canRollback: await canShow({
         moduleKey: "idn_admin_regions",
         activityCode: "dataset",
         action: "restore"

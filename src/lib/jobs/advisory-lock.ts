@@ -37,6 +37,11 @@
  * global lock that would make unrelated jobs block each other) and this
  * namespace can never collide with the migration lock's key space.
  *
+ * `src/lib/database/tenant-retention-lock.ts` (Issue #1938) uses the same
+ * two-`int4` form with ITS OWN namespace (`TENANT_RETENTION_LOCK_NAMESPACE`,
+ * a different constant, pinned by `tests/legal-hold-sweep-serialization.test.ts`),
+ * so a job lock and a tenant retention lock are never the same lock.
+ *
  * Because a session-level advisory lock is automatically released by
  * PostgreSQL the moment the session/connection that holds it ends, even a
  * process that skips `AdvisoryLockHandle.release()` entirely does not leave
@@ -75,6 +80,17 @@
  * cost of slightly more keepalive traffic. Flagged as a suggested follow-up,
  * not a requirement of this fix.
  *
+ * **Direct connection only (Issue #1973).** This lock is session-level on one
+ * reserved connection, which is correct ONLY when that connection is one
+ * PostgreSQL backend for its whole life. Behind PgBouncer transaction pooling
+ * it is not (lock leaked on one backend, unlock sent to another), so
+ * `acquireAdvisoryLock` refuses to run when the worker connection is pooled
+ * (`../database/worker-pooler-guard.ts`, which documents the detection rule).
+ * The deliberate exceptions to "no session advisory lock" are this function
+ * and `scripts/db-migrate.ts` (the migration runner connects directly as the
+ * owner role, never through PgBouncer); everything else must use
+ * `pg_advisory_xact_lock`/`SKIP LOCKED`/CAS.
+ *
  * **Minimum pool size**: `acquireAdvisoryLock` reserves ONE connection
  * (`sql.reserve()`) from the SAME pool (`sql`) the job's own handler
  * typically draws from (e.g. via `withTenant`). Not an issue at this
@@ -86,6 +102,8 @@
  * using `runJob` need a pool size of at least 2.
  */
 import { createHash } from "node:crypto";
+
+import { assertWorkerConnectionNotPooled } from "../database/worker-pooler-guard";
 
 /** Distinct from `scripts/db-migrate.ts`'s own single-bigint lock key (975_202_601_372) — different key space entirely (two-int4 vs one-bigint), so no collision is even possible. */
 export const JOB_LOCK_NAMESPACE = 890_417_233;
@@ -135,6 +153,11 @@ export async function acquireAdvisoryLock(
   sql: Bun.SQL,
   jobName: string
 ): Promise<AdvisoryLockHandle | null> {
+  // Fail closed BEFORE reserving a connection (Issue #1973): a session lock is
+  // only correct on a direct PostgreSQL connection. Throws
+  // `WorkerPoolerModeError`, which `classifyError` maps to `not_retryable`.
+  assertWorkerConnectionNotPooled(sql);
+
   const reserved = await sql.reserve();
   const lockKey = hashJobNameToInt32(jobName);
 

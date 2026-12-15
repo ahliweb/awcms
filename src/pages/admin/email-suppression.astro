@@ -69,15 +69,15 @@ const screen = await loadAdminScreen({
     activityCode: "suppression",
     action: "read"
   },
-  load: async ({ tx, can }) => ({
+  load: async ({ tx, can, canShow }) => ({
     // One transaction, one awaited query at a time.
     entries: await listSuppressions(tx, ssr.tenantId),
-    canCreate: await can({
+    canCreate: await canShow({
       moduleKey: "email",
       activityCode: "suppression",
       action: "create"
     }),
-    canDelete: await can({
+    canDelete: await canShow({
       moduleKey: "email",
       activityCode: "suppression",
       action: "delete"
