@@ -55,7 +55,8 @@
  *      Operational notes: one address is dialled (IPv4 preferred), so there is
  *      no connect-time failover to the other records; and behind an HTTP(S)
  *      proxy that `fetch` honors from the environment, the proxy receives the
- *      IP, not the name (this repo configures no egress proxy).
+ *      IP, not the name, so a `NO_PROXY` entry written as a hostname no longer
+ *      matches a pinned request (this repo configures no egress proxy).
  */
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
