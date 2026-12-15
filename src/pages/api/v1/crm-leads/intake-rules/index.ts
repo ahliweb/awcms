@@ -1,5 +1,11 @@
 import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
+import { resolveModuleAvailability } from "../../../../../modules/identity-access/application/auth-context";
+import { requiredEntitlementForModule } from "../../../../../modules/identity-access/domain/entitlement";
+import { permissionKey } from "../../../../../modules/identity-access/domain/access-control";
+import { checkMfaEnrolmentRequirement } from "../../../../../modules/identity-access/application/mfa-enrolment-gate";
+import { MFA_ENROLMENT_REQUIRED_CODE } from "../../../../../modules/identity-access/domain/mfa-enrolment-refusal";
+import { websiteSourcePortAdapter } from "../../../../../modules/website-engagement/application/website-source-port-adapter";
 import {
   listIntakeRules,
   upsertIntakeRule
@@ -83,14 +89,92 @@ export const PUT = defineTenantRoute<{
       actor,
       prepared.input,
       async () => {
+        // Issue #1943 (owner decision 2026-12-10): turning a rule ON, or
+        // changing its legal basis, needs an enrolled MFA factor, the mechanism
+        // `anonymize` uses (`checkMfaEnrolmentRequirement`, the chokepoint's own
+        // decision) applied CONDITIONALLY: the permission itself is not flagged,
+        // because every other edit stays available. The key is forced into the
+        // required set for this one check, so the refusal text, the machine
+        // credential rule and the "enrolment unavailable" fail-closed case are
+        // exactly the chokepoint's. Whether THIS write needs it is decided in
+        // the writer, under the row lock.
+        const guard = CRM_LEADS_GUARDS.configurePipelines;
+        const key = permissionKey(
+          guard.moduleKey,
+          guard.activityCode,
+          guard.action
+        );
+        const mfaRefusal = await checkMfaEnrolmentRequirement(
+          tx,
+          tenantId,
+          auth.context,
+          key,
+          {
+            requiredKeys: new Set([key]),
+            viaMachineCredential: auth.context.viaMachineCredential === true
+          }
+        );
+        // The `website_source` capability is optional (ADR-0153 L12): with
+        // website_engagement off or unentitled for this tenant no source can
+        // be verified, so creating or enabling a rule is refused (fail closed,
+        // `422 WEBSITE_SOURCE_NOT_FOUND`); switching a rule OFF still works.
+        const { listModules } = await import("../../../../../modules/index");
+        const sourceModule = await resolveModuleAvailability(
+          tx,
+          tenantId,
+          "website_engagement",
+          requiredEntitlementForModule("website_engagement", listModules()),
+          new Date()
+        );
+        const websiteSourcesAvailable =
+          sourceModule.enabled && sourceModule.entitlementHeld;
         const result = await upsertIntakeRule(
           tx,
           tenantId,
           actor,
-          prepared.input
+          prepared.input,
+          {
+            websiteSources: websiteSourcesAvailable
+              ? websiteSourcePortAdapter
+              : null,
+            mfaRefused: mfaRefusal !== null
+          }
         );
 
         switch (result.outcome) {
+          case "source_not_found":
+            return fail(
+              422,
+              "WEBSITE_SOURCE_NOT_FOUND",
+              "Website source not found."
+            );
+          case "mfa_required": {
+            // The refusal is a security event of its own: the audit row names
+            // the source and why the factor was needed, never a value.
+            await auditCrmLeads(context, {
+              action: "crm_leads.intake_rule.mfa_refused",
+              resourceType: "crm_leads_intake_rule",
+              resourceId: null,
+              severity: "warning",
+              message:
+                "Website intake rule change refused: an enrolled MFA factor is required.",
+              attributes: {
+                sourceKind: prepared.input.sourceKind,
+                sourceRef: prepared.input.sourceRef,
+                trigger: result.trigger,
+                reason: mfaRefusal?.reason ?? null
+              }
+            });
+
+            return fail(
+              403,
+              MFA_ENROLMENT_REQUIRED_CODE,
+              mfaRefusal?.message ??
+                "This action requires an enrolled multi-factor authentication factor.",
+              {},
+              { reason: mfaRefusal?.reason ?? "not_enrolled" }
+            );
+          }
           case "pipeline_not_found":
             return fail(422, "PIPELINE_NOT_FOUND", "Pipeline not found.");
           case "pipeline_archived":

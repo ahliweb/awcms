@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](database-pooling.md)
 
-<!-- i18n-source-hash: sha256:d2c1770a41c212e4ac7ce617e22e2acc88e0a497376c7861fd6979669ad8ca22 -->
+<!-- i18n-source-hash: sha256:739de8a80b4e901d0932b31c72370f4d182487b93fccde7e609965c8797a7407 -->
 
 # Database Connection Pooling and Backpressure
 
@@ -106,6 +106,20 @@ kebutuhan modul ERP (mis. endpoint posting jurnal/payroll) tetapi **belum
 dipakai oleh endpoint manapun** karena belum ada modul ERP yang
 diimplementasikan — begitu modul finance/HR-payroll pertama ada, endpoint
 posting-nya diharapkan mengklasifikasikan diri ke `critical_transaction`.
+
+### Kerja berat-CPU tidak boleh berada di dalam slot (Issue #1962)
+
+Slot work-class ditahan dari `BEGIN` sampai `COMMIT`, sehingga apa pun yang
+lambat di dalam transaksi ikut menahan satu koneksi pool dan satu slot.
+argon2id (64 MiB, puluhan sampai ratusan milidetik per operasi) dulu berjalan
+di dalam transaksi login, yang membatasi satu proses pada sekitar delapan login
+yang sedang berjalan dan membuat ledakan login mendorong permintaan
+`interactive` lain ke `503 DATABASE_BUSY`. Login dan reset kata sandi kini
+melakukan verify dan hash **di antara** dua transaksi singkat, dan argon2id
+punya gerbangnya sendiri, `auth_hash` (`src/lib/auth/password-hash-gate.ts`),
+yang ukurannya ditentukan CPU, bukan pool: vCPU / `APP_PROCESS_COUNT` operasi
+serentak, antrean berbatas 4× itu, batas tunggu antrean 2 dtk, dan
+`503 AUTH_BUSY` + `Retry-After: 2` + `Cache-Control: no-store` saat penuh. Gerbang ini berlingkup proses, bukan per tenant atau per sumber, sehingga mengandalkan pembatas laju login per IP dan per tenant di depannya untuk keadilan. Beberapa titik yang masih melakukan hash di dalam transaksi memakai `hashPasswordInTransactionUngated` / `verifyPasswordInTransactionUngated` tanpa gerbang, sehingga tidak pernah mengantre sambil menahan koneksi dan slot (sebuah tes daftar mengikatnya).
 
 ## 3. Circuit breaker
 
@@ -353,9 +367,11 @@ sehingga hanya aktif bila diminta eksplisit.
 
 Contoh Compose dengan image ber-pin (hanya PgBouncer, tanpa PostgreSQL) ada di
 [`../../deploy/pgbouncer/docker-compose.yml`](../../deploy/pgbouncer/docker-compose.yml).
-Aplikasi bergabung ke jaringannya dan `DATABASE_URL` (serta
-`WORKER_DATABASE_URL` / `SETUP_DATABASE_URL` bila dipakai) menunjuk ke
-PgBouncer.
+Aplikasi bergabung ke jaringannya dan `DATABASE_URL` role WEB menunjuk ke
+PgBouncer. `WORKER_DATABASE_URL` TIDAK boleh: job terjadwal (`runJob`) memegang
+advisory lock tingkat sesi dan menolak berjalan lewat PgBouncer (lihat butir
+`State sesi` di bawah). `SETUP_DATABASE_URL` adalah koneksi bootstrap sekali
+pakai dan sebaiknya juga tetap langsung.
 
 ### Batas transaksi role utama (`sql/190`)
 
@@ -400,7 +416,7 @@ _Kolom:_ Perihal — Perilaku
 - **Prepared statement:** `prepare: false` diset otomatis. Bun lalu mengirim statement tak bernama yang bisa dirutekan PgBouncer per transaction; query berparameter (`` sql`... ${value}` ``) berjalan. Prepared statement bernama tidak dipakai, jadi `max_prepared_statements` PgBouncer tetap `0`.
 - **`SET LOCAL app.current_tenant_id` (GUC tenant untuk RLS):** Aman. `withTenant` menjalankan `sql.begin(...)`, sehingga `BEGIN`, `SET LOCAL`, semua query dan `COMMIT` tetap di SATU koneksi backend (PgBouncer menahan satu server selama transaction) dan `SET LOCAL` kembali saat `COMMIT`/`ROLLBACK`. 200 transaction berselang-seling untuk dua tenant di 5 koneksi backend melihat 0 baris asing dan 0 nilai GUC asing; di luar transaction GUC adalah default fail-closed role dan tidak ada baris yang terlihat.
 - **`statement_timeout`:** **Berubah.** Tanpa PgBouncer ia adalah parameter startup koneksi. PgBouncer menolaknya (`unsupported startup parameter: statement_timeout`) dan pool tidak pernah terbuka, sehingga di bawah `DATABASE_PGBOUNCER=true` ia tidak dikirim saat connect dan `withTenant` menjalankan `SET LOCAL statement_timeout` di setiap transaction (nilai `DATABASE_STATEMENT_TIMEOUT_MS`, default 15 detik). Query di luar `withTenant` tidak punya timeout dari app; sejak `sql/190` default role sudah dikirimkan (60 detik untuk `awcms_app`, 300 detik untuk `awcms_worker`) sebagai LANTAI bagi sesi yang tidak menyetel sendiri, bukan sebagai anggaran per-statement — naikkan atau turunkan per deployment dengan `ALTER ROLE awcms_app SET statement_timeout = ...` bila 60 detik tidak pas. Jangan memakai `ignore_startup_parameters = statement_timeout`: timeout-nya hilang diam-diam.
-- **State sesi:** Tidak tersedia di transaction mode. Kode aplikasi tidak boleh memakai `SET` biasa, advisory lock tingkat sesi, langganan `LISTEN`/`NOTIFY`, atau cursor `WITH HOLD` pada profil ini. `withTenant` dan lock job runner yang berscope transaction kompatibel.
+- **State sesi:** Tidak tersedia di transaction mode. Kode aplikasi tidak boleh memakai `SET` biasa, advisory lock tingkat sesi, langganan `LISTEN`/`NOTIFY`, atau cursor `WITH HOLD` pada profil ini. `withTenant` kompatibel. Lock job runner TIDAK berscope transaction: `runJob`/`acquireAdvisoryLock` (`src/lib/jobs/advisory-lock.ts`) memegang `pg_try_advisory_lock` TINGKAT SESI pada satu koneksi tercadang selama seluruh run, yang benar hanya pada koneksi langsung ke PostgreSQL. Di balik transaction pooling lock bisa bocor di satu backend sementara unlock jatuh ke backend lain (run ganda, atau semua run berikutnya terlewati), tanpa suara. Sejak Issue #1973 `runJob` karena itu **gagal tertutup (fail closed)**: ia menolak berjalan (status `failed`, diklasifikasi `not_retryable`, exit code 1, tanpa pekerjaan database) bila koneksi worker lewat pooler, dan `bun run config:validate` gagal untuk konfigurasi yang sama. **Worker wajib memakai `WORKER_DATABASE_URL` yang menunjuk langsung ke PostgreSQL; role web boleh tetap memakai PgBouncer.** Deteksi: bila `WORKER_DATABASE_URL` terisi, worker dianggap lewat pooler hanya jika URL itu menunjuk ke port 6432 atau host `pgbouncer*` (flag `DATABASE_PGBOUNCER` yang berlaku seluruh proses menggambarkan role web dan diabaikan); bila tidak terisi, worker jatuh balik ke `DATABASE_URL` dan dianggap lewat pooler bila `DATABASE_PGBOUNCER=true` atau URL itu tampak seperti PgBouncer. Aturan dan alasan: `src/lib/database/worker-pooler-guard.ts`. Job role-app: tiga job terjadwal (`hr-commission:intents:post`, `omnichannel-inbox:sla`, `channel-accounts:oauth-state:sweep`) sengaja memakai klien app, bukan klien worker (ADR-0147/0160/0148; role worker tidak punya grant mereka dan dua di antaranya berjalan dengan connection string worker ditahan), sehingga lock job diambil pada koneksi app. `client.ts` menandai pool app sebagai pooled di bawah `DATABASE_PGBOUNCER=true`, jadi job-job ini ditolak pada topologi itu di mana pun pooler mendengarkan. Prosesnya butuh `DATABASE_URL` role-app yang langsung dengan `DATABASE_PGBOUNCER` mati. Mekanisme yang memberi job ini koneksi app-role langsung ditunda ke [#2102](https://github.com/ahliweb/awcms/issues/2102); mekanisme itu butuh perubahan `ops/run-job.sh`, dan memindahkan lock mereka ke koneksi worker akan butuh URL worker yang sengaja ditahan dari job tersebut. Pemanggilan lock tingkat sesi yang tersisa adalah pengecualian beralasan: `acquireAdvisoryLock` sendiri (dijaga) dan `scripts/db-migrate.ts` (runner migrasi terhubung langsung sebagai role owner).
 - **Deployment langsung (`DATABASE_PGBOUNCER` kosong/`false`):** Tidak berubah: prepared statement aktif, `statement_timeout` dikirim saat connect, tanpa statement tambahan per transaction.
 
 Belum diverifikasi: suite integrasi penuh berbasis Postgres

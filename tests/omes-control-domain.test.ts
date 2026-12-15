@@ -32,6 +32,7 @@ describe("OMES_OPERATION_CODES / isSupportedOmesOperation", () => {
     // (ahliweb/omes) — see this module's own header for why it must never drift.
     expect(OMES_OPERATION_CODES).toEqual([
       "status",
+      "health_resources",
       "preflight",
       "start",
       "stop",

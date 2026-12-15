@@ -225,7 +225,7 @@ const screen = await loadAdminScreen({
     { moduleKey: "tax", activityCode: "snapshots", action: "read" },
     { moduleKey: "tax", activityCode: "reports", action: "read" }
   ],
-  load: async ({ tx, can, entry }) => {
+  load: async ({ tx, can, canShow, entry }) => {
     const [mayRules, maySnapshots, mayReports] = entry;
     const allowed: Record<View, boolean> = {
       rules: Boolean(mayRules),
@@ -239,12 +239,12 @@ const screen = await loadAdminScreen({
       VIEWS.find((candidate) => allowed[candidate]) ??
       "rules";
 
-    const canConfigure = await can({
+    const canConfigure = await canShow({
       moduleKey: "tax",
       activityCode: "rules",
       action: "configure"
     });
-    const canPublish = await can({
+    const canPublish = await canShow({
       moduleKey: "tax",
       activityCode: "rules",
       action: "publish"

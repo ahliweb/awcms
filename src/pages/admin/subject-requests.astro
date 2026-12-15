@@ -113,19 +113,19 @@ const screen = await loadAdminScreen({
     activityCode: "subject_request",
     action: "read"
   },
-  load: async ({ tx, can }) => ({
+  load: async ({ tx, can, canShow }) => ({
     requests: await listSubjectRequests(tx, ssr.tenantId, { limit: 50 }),
-    canExport: await can({
+    canExport: await canShow({
       moduleKey: "data_lifecycle",
       activityCode: "subject_request",
       action: "export"
     }),
-    canRequestErasure: await can({
+    canRequestErasure: await canShow({
       moduleKey: "data_lifecycle",
       activityCode: "subject_erasure",
       action: "create"
     }),
-    canDecide: await can({
+    canDecide: await canShow({
       moduleKey: "data_lifecycle",
       activityCode: "subject_erasure",
       action: "approve"

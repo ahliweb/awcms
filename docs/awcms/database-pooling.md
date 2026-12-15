@@ -106,6 +106,19 @@ endpoints) but are **not used by any endpoint yet** because no ERP module is
 implemented — once the first finance/HR-payroll module exists, its posting
 endpoint is expected to classify itself as `critical_transaction`.
 
+### CPU-bound work does not belong inside a slot (Issue #1962)
+
+A work-class slot is held from `BEGIN` to `COMMIT`, so anything slow that runs
+inside the transaction holds a pool connection and a slot with it. argon2id
+(64 MiB, tens to hundreds of milliseconds per operation) used to run inside the
+login transaction, which capped a process at about eight logins in flight and
+let a login burst push other `interactive` requests into `503 DATABASE_BUSY`.
+Login and password reset now verify and hash **between** two short
+transactions, and argon2id has its own gate, `auth_hash`
+(`src/lib/auth/password-hash-gate.ts`), sized by CPU rather than by the pool:
+vCPUs / `APP_PROCESS_COUNT` concurrent operations, a bounded queue of 4× that,
+2 s queue timeout, and `503 AUTH_BUSY` + `Retry-After: 2` + `Cache-Control: no-store` when it is full. The gate is process-wide, not per tenant or per source, so it relies on the per-IP and per-tenant login rate limits in front of it for fairness. The few sites that still hash inside a transaction call the ungated `hashPasswordInTransactionUngated` / `verifyPasswordInTransactionUngated` instead, so they never queue while holding a connection and a slot (a ledger test pins them).
+
 ## 3. Circuit breaker
 
 `src/lib/database/circuit-breaker.ts` is a standard 3-state breaker
@@ -352,8 +365,11 @@ is only active when explicitly requested.
 
 A pinned-image Compose example (PgBouncer only, no PostgreSQL) is at
 [`../../deploy/pgbouncer/docker-compose.yml`](../../deploy/pgbouncer/docker-compose.yml).
-The application joins its network and `DATABASE_URL` (and
-`WORKER_DATABASE_URL` / `SETUP_DATABASE_URL` when used) points at PgBouncer.
+The application joins its network and the WEB role's `DATABASE_URL` points at
+PgBouncer. `WORKER_DATABASE_URL` must NOT: scheduled jobs (`runJob`) hold a
+session-level advisory lock and refuse to run through PgBouncer (see the
+`Session state` bullet below). `SETUP_DATABASE_URL` is a one-time bootstrap
+connection and is better kept direct as well.
 
 ### Transaction bounds of the primary roles (`sql/190`)
 
@@ -398,7 +414,7 @@ _Columns:_ Concern — Behaviour
 - **Prepared statements:** `prepare: false` is set automatically. Bun then sends unnamed statements, which PgBouncer can route per transaction; parameterized queries (`` sql`... ${value}` ``) work. Named prepared statements are not used, so PgBouncer's `max_prepared_statements` stays `0`.
 - **`SET LOCAL app.current_tenant_id` (the RLS tenant GUC):** Safe. `withTenant` runs `sql.begin(...)`, so `BEGIN`, the `SET LOCAL`, every query and `COMMIT` stay on ONE backend connection (PgBouncer pins a server for the whole transaction) and `SET LOCAL` reverts at `COMMIT`/`ROLLBACK`. 200 interleaved transactions for two tenants on 5 backend connections saw 0 foreign rows and 0 foreign GUC values; outside a transaction the GUC is the role's fail-closed default and no rows are visible.
 - **`statement_timeout`:** **Changed.** Without PgBouncer it is a connection startup parameter. PgBouncer rejects it (`unsupported startup parameter: statement_timeout`) and the pool never opens, so under `DATABASE_PGBOUNCER=true` it is not sent at connect time and `withTenant` runs `SET LOCAL statement_timeout` in each transaction instead (value of `DATABASE_STATEMENT_TIMEOUT_MS`, default 15 s). A query run outside `withTenant` has no timeout from the app; since `sql/190` the role default is shipped (60 s for `awcms_app`, 300 s for `awcms_worker`) as a FLOOR for sessions that set none of their own, not as the per-statement budget — raise or lower it per deployment with `ALTER ROLE awcms_app SET statement_timeout = ...` if 60 s is wrong for yours. Do not use `ignore_startup_parameters = statement_timeout`: it silently drops the timeout.
-- **Session state:** Not available in transaction mode. Application code must not use a plain `SET`, session-level advisory locks, `LISTEN`/`NOTIFY` subscriptions or `WITH HOLD` cursors on this profile. `withTenant` and the job runner's transaction-scoped locks are compatible.
+- **Session state:** Not available in transaction mode. Application code must not use a plain `SET`, session-level advisory locks, `LISTEN`/`NOTIFY` subscriptions or `WITH HOLD` cursors on this profile. `withTenant` is compatible. The job runner's lock is NOT transaction-scoped: `runJob`/`acquireAdvisoryLock` (`src/lib/jobs/advisory-lock.ts`) hold a SESSION-level `pg_try_advisory_lock` on one reserved connection for the whole run, which is correct only on a direct PostgreSQL connection. Behind transaction pooling the lock can leak on one backend while the unlock lands on another (duplicate runs, or every later run skipped), silently. Since Issue #1973 `runJob` therefore **fails closed**: it refuses to run (status `failed`, classified `not_retryable`, exit code 1, no database work) when the worker connection is pooled, and `bun run config:validate` fails for the same configuration. **Workers must use `WORKER_DATABASE_URL` pointing directly at PostgreSQL; the web role may keep using PgBouncer.** Detection: when `WORKER_DATABASE_URL` is set, the worker is pooled only if that URL targets port 6432 or a `pgbouncer*` host (the process-global `DATABASE_PGBOUNCER` flag describes the web role and is ignored); when it is not set, the worker falls back to `DATABASE_URL` and is pooled if `DATABASE_PGBOUNCER=true` or that URL looks like PgBouncer. Rule and rationale: `src/lib/database/worker-pooler-guard.ts`. App-role jobs: three scheduled jobs (`hr-commission:intents:post`, `omnichannel-inbox:sla`, `channel-accounts:oauth-state:sweep`) deliberately use the app client, not the worker client (ADR-0147/0160/0148; the worker role lacks their grants and two of them run with the worker connection string withheld), so they take the job lock on the app connection. `client.ts` marks the app pool as pooled under `DATABASE_PGBOUNCER=true`, hence these jobs are refused in that topology wherever the pooler listens. Their process needs a direct app-role `DATABASE_URL` with `DATABASE_PGBOUNCER` off. A mechanism that gives these jobs a direct app-role connection is deferred to [#2102](https://github.com/ahliweb/awcms/issues/2102); it needs a change to `ops/run-job.sh`, and moving their lock to the worker connection would need the worker URL those jobs deliberately withhold. The remaining session-level lock call sites are justified exceptions: `acquireAdvisoryLock` itself (guarded) and `scripts/db-migrate.ts` (the migration runner connects directly as the owner role).
 - **Direct deployments (`DATABASE_PGBOUNCER` unset/`false`):** Unchanged: prepared statements on, `statement_timeout` sent at connect time, no extra statement per transaction.
 
 Not verified: the full Postgres-backed integration suite

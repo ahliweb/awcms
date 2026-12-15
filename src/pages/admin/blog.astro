@@ -243,7 +243,7 @@ const screen = await loadAdminScreen({
     activityCode: "posts",
     action: "read"
   },
-  load: async ({ tx, can }) => {
+  load: async ({ tx, can, canShow }) => {
     // One transaction, one awaited query at a time. Concurrent queries on a
     // single transaction connection leak it, so nothing here runs in parallel.
     const listing = await listBlogPostsForAdmin(tx, ssr.tenantId, {
@@ -278,12 +278,12 @@ const screen = await loadAdminScreen({
         selectedPostId && canReadRevisions
           ? await listBlogRevisions(tx, ssr.tenantId, "post", selectedPostId)
           : [],
-      canRestoreRevisions: await can({
+      canRestoreRevisions: await canShow({
         moduleKey: "blog_content",
         activityCode: "revisions",
         action: "restore"
       }),
-      canCreate: await can({
+      canCreate: await canShow({
         moduleKey: "blog_content",
         activityCode: "posts",
         action: "create"
@@ -308,32 +308,32 @@ const screen = await loadAdminScreen({
         editingPostId && canUpdate
           ? await fetchBlogPostById(tx, ssr.tenantId, editingPostId)
           : null,
-      canPublish: await can({
+      canPublish: await canShow({
         moduleKey: "blog_content",
         activityCode: "posts",
         action: "publish"
       }),
-      canSchedule: await can({
+      canSchedule: await canShow({
         moduleKey: "blog_content",
         activityCode: "posts",
         action: "schedule"
       }),
-      canArchive: await can({
+      canArchive: await canShow({
         moduleKey: "blog_content",
         activityCode: "posts",
         action: "archive"
       }),
-      canDelete: await can({
+      canDelete: await canShow({
         moduleKey: "blog_content",
         activityCode: "posts",
         action: "delete"
       }),
-      canRestore: await can({
+      canRestore: await canShow({
         moduleKey: "blog_content",
         activityCode: "posts",
         action: "restore"
       }),
-      canPurge: await can({
+      canPurge: await canShow({
         moduleKey: "blog_content",
         activityCode: "posts",
         action: "purge"

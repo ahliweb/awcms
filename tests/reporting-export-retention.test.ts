@@ -47,6 +47,7 @@ import {
 import { TABLES_PREDATING_THE_RULE } from "../scripts/data-lifecycle-table-coverage-check";
 import {
   REPORTING_EXPORT_RETENTION_FLOOR_POLICIES,
+  RETIRED_TENANT_TABLE_PRIVILEGES,
   WORKER_ROLE_GRANTS
 } from "../scripts/security-readiness";
 
@@ -276,7 +277,7 @@ describe("removeLocalExportArtifact", () => {
  */
 function harness(due: { id: string; storage_path: string | null }[]) {
   const events: string[] = [];
-  const state = { deleteThrows: false, deleted: [] as string[] };
+  const state = { deleteThrows: false, deleted: [] as string[], begins: 0 };
 
   const tx = ((strings: TemplateStringsArray, ...values: unknown[]) => {
     const text = strings.join("?");
@@ -309,8 +310,11 @@ function harness(due: { id: string; storage_path: string | null }[]) {
   (tx as unknown as { array: unknown }).array = (values: unknown[]) => values;
 
   const sql = {
-    begin: async (callback: (t: Bun.TransactionSQL) => Promise<unknown>) =>
-      callback(tx)
+    begin: async (callback: (t: Bun.TransactionSQL) => Promise<unknown>) => {
+      state.begins += 1;
+
+      return callback(tx);
+    }
   } as unknown as Bun.SQL;
 
   return { sql, events, state };
@@ -444,10 +448,9 @@ describe("purgeExpiredExportRuns", () => {
     expect(events).toEqual([]);
   });
 
-  test("a hold taken after the files were chosen still keeps every row", async () => {
-    const { sql, events } = harness(rows);
+  test("a whole pass is ONE transaction: hold check, select, files, delete (Issue #1938)", async () => {
+    const { sql, events, state } = harness(rows);
     const asked: string[] = [];
-    let calls = 0;
 
     const result = await purgeExpiredExportRuns(
       sql,
@@ -455,20 +458,44 @@ describe("purgeExpiredExportRuns", () => {
       {
         isDescriptorHeld: async (_tx, _tenant, key) => {
           asked.push(key);
-          calls += 1;
+          events.push("hold-check");
 
-          return calls > 1;
+          return false;
         }
       },
-      { rootPath: "/x", removeArtifact: async () => "removed" }
+      {
+        rootPath: "/x",
+        removeArtifact: async (_t, path) => {
+          events.push(`remove:${path}`);
+
+          return "removed";
+        }
+      }
     );
 
-    expect(asked).toEqual([
-      REPORTING_EXPORT_RUNS_LIFECYCLE_KEY,
-      REPORTING_EXPORT_RUNS_LIFECYCLE_KEY
+    // The shared retention lock the guard takes lives only as long as the
+    // transaction, so the check and the irreversible file removal must share it.
+    expect(state.begins).toBe(1);
+    expect(asked).toEqual([REPORTING_EXPORT_RUNS_LIFECYCLE_KEY]);
+    expect(events.slice(0, 5)).toEqual([
+      "hold-check",
+      "select",
+      "remove:/x/a.csv",
+      "remove:/x/b.json",
+      "delete"
     ]);
-    expect(events).not.toContain("delete");
-    expect(result.purgedRows).toBe(0);
+    expect(result.purgedRows).toBe(3);
+  });
+
+  test("a file already gone (ENOENT) is a success: the next pass finishes a rolled-back batch", async () => {
+    const { sql, state } = harness(rows);
+
+    await purgeExpiredExportRuns(sql, TENANT, notHeld, {
+      rootPath: "/x",
+      removeArtifact: async () => "already_gone"
+    });
+
+    expect(state.deleted).toEqual(["a", "b", "c"]);
   });
 
   test("the dry run counts, asks the same hold question, and changes nothing", async () => {
@@ -487,5 +514,47 @@ describe("purgeExpiredExportRuns", () => {
       skippedForLegalHold: true
     });
     expect(events).toEqual(["count"]);
+  });
+});
+
+describe("sql/948: the runtime role loses DELETE on the export runs (Issue #2109)", () => {
+  test("the migration revokes only DELETE from awcms_app on this table", () => {
+    const text = readFileSync(
+      "sql/948_awcms_reporting_export_runs_app_no_delete.sql",
+      "utf8"
+    );
+    const code = text
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("--"))
+      .join("\n");
+
+    expect(code).toContain(
+      "REVOKE DELETE ON awcms_reporting_export_runs FROM awcms_app;"
+    );
+    expect(code).not.toMatch(/REVOKE\s+(ALL|SELECT|INSERT|UPDATE)/i);
+  });
+
+  test("the readiness matrix pins SELECT, INSERT, UPDATE and no DELETE for awcms_app", () => {
+    expect(RETIRED_TENANT_TABLE_PRIVILEGES.awcms_reporting_export_runs).toEqual(
+      ["SELECT", "INSERT", "UPDATE"]
+    );
+  });
+
+  test("the only DELETE writer in src/ and scripts/ is the retention purge", () => {
+    const writers: string[] = [];
+
+    for (const root of ["src", "scripts"]) {
+      for (const file of new Bun.Glob("**/*.ts").scanSync(root)) {
+        const text = readFileSync(join(root, file), "utf8");
+
+        if (/DELETE\s+FROM\s+awcms_reporting_export_runs/i.test(text)) {
+          writers.push(join(root, file));
+        }
+      }
+    }
+
+    expect(writers).toEqual([
+      "src/modules/reporting/application/export-retention-purge.ts"
+    ]);
   });
 });
