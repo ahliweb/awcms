@@ -104,17 +104,17 @@ vars because their effective value always comes from the DB per tenant.
 
 ### Database & pool
 
-| Var                             | Required | Default                           | Sensitive | Purpose                                                                                                                     |
-| ------------------------------- | -------- | --------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                  | Yes      | –                                 | Yes       | Runtime PostgreSQL connection; point it at the `awcms_app` role (see §Database role model)                                  |
-| `AWCMS_APP_DB_PASSWORD`         | –        | –                                 | Yes       | Password of the `awcms_app` role used by the container init script; must match the password in `DATABASE_URL`               |
-| `DATABASE_POOL_MAX`             | –        | `20`                              | –         | Max pool connections (kind `app`; also the default for `worker`/`setup` unless overridden)                                  |
-| `DATABASE_POOL_MAX_WORKER`      | –        | falls back to `DATABASE_POOL_MAX` | –         | Override for max pool connections of kind `worker`                                                                          |
-| `DATABASE_POOL_MAX_SETUP`       | –        | falls back to `DATABASE_POOL_MAX` | –         | Override for max pool connections of kind `setup`                                                                           |
-| `DATABASE_STATEMENT_TIMEOUT_MS` | –        | `15000`                           | –         | Statement timeout                                                                                                           |
-| `DATABASE_PGBOUNCER`            | –        | `false`                           | –         | PgBouncer mode (transaction)                                                                                                |
-| `WORKER_DATABASE_URL`           | –        | falls back to `DATABASE_URL`      | Yes       | Separate connection + pool for background jobs/cron. Opt-in to the `awcms_worker` role (sql/022) — see §Database role model |
-| `SETUP_DATABASE_URL`            | –        | falls back to `DATABASE_URL`      | Yes       | Separate connection + pool for `POST /api/v1/setup/initialize`. Opt-in to the `awcms_setup` role (sql/022)                  |
+| Var                             | Required | Default                           | Sensitive | Purpose                                                                                                                                                                       |
+| ------------------------------- | -------- | --------------------------------- | --------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                  | Yes      | –                                 | Yes       | Runtime PostgreSQL connection; point it at the `awcms_app` role (see §Database role model)                                                                                    |
+| `AWCMS_APP_DB_PASSWORD`         | –        | –                                 | Yes       | Password of the `awcms_app` role used by the container init script; must match the password in `DATABASE_URL`                                                                 |
+| `DATABASE_POOL_MAX`             | –        | `20`                              | –         | Max pool connections (kind `app`; also the default for `worker`/`setup` unless overridden)                                                                                    |
+| `DATABASE_POOL_MAX_WORKER`      | –        | falls back to `DATABASE_POOL_MAX` | –         | Override for max pool connections of kind `worker`                                                                                                                            |
+| `DATABASE_POOL_MAX_SETUP`       | –        | falls back to `DATABASE_POOL_MAX` | –         | Override for max pool connections of kind `setup`                                                                                                                             |
+| `DATABASE_STATEMENT_TIMEOUT_MS` | –        | `15000`                           | –         | Statement timeout                                                                                                                                                             |
+| `DATABASE_PGBOUNCER`            | –        | `false`                           | –         | PgBouncer mode (transaction) for the web role; workers then need a direct `WORKER_DATABASE_URL` (`runJob` and `config:validate` fail otherwise)                               |
+| `WORKER_DATABASE_URL`           | –        | falls back to `DATABASE_URL`      | Yes       | Separate connection + pool for background jobs/cron; must be a DIRECT PostgreSQL URL, never PgBouncer. Opt-in to the `awcms_worker` role (sql/022) — see §Database role model |
+| `SETUP_DATABASE_URL`            | –        | falls back to `DATABASE_URL`      | Yes       | Separate connection + pool for `POST /api/v1/setup/initialize`. Opt-in to the `awcms_setup` role (sql/022)                                                                    |
 
 #### Database role model
 

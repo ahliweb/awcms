@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:70a3da099aa8b4e6cd9837d496f4a653f32e9a06e58af1bd9a4960d545656112 -->
+<!-- i18n-source-hash: sha256:a298942d6143f6f94a487adc19328689944e3bc512380ae008761f07c5a14568 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -104,17 +104,17 @@ var karena nilai efektifnya selalu berasal dari DB per tenant.
 
 ### Database & pool
 
-| Var                             | Wajib | Default                         | Sensitif | Fungsi                                                                                                            |
-| ------------------------------- | ----- | ------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                  | Ya    | –                               | Ya       | Koneksi PostgreSQL runtime; arahkan ke role `awcms_app` (lihat §Model role database)                              |
-| `AWCMS_APP_DB_PASSWORD`         | –     | –                               | Ya       | Password role `awcms_app` dipakai script init container; harus sama dengan password di `DATABASE_URL`             |
-| `DATABASE_POOL_MAX`             | –     | `20`                            | –        | Maks koneksi pool (kind `app`; default untuk `worker`/`setup` juga, kecuali di-override)                          |
-| `DATABASE_POOL_MAX_WORKER`      | –     | fallback ke `DATABASE_POOL_MAX` | –        | Override maks koneksi pool khusus kind `worker`                                                                   |
-| `DATABASE_POOL_MAX_SETUP`       | –     | fallback ke `DATABASE_POOL_MAX` | –        | Override maks koneksi pool khusus kind `setup`                                                                    |
-| `DATABASE_STATEMENT_TIMEOUT_MS` | –     | `15000`                         | –        | Timeout statement                                                                                                 |
-| `DATABASE_PGBOUNCER`            | –     | `false`                         | –        | Mode PgBouncer (transaction)                                                                                      |
-| `WORKER_DATABASE_URL`           | –     | fallback ke `DATABASE_URL`      | Ya       | Koneksi + pool terpisah background job/cron. Opt-in ke role `awcms_worker` (sql/022) — lihat §Model role database |
-| `SETUP_DATABASE_URL`            | –     | fallback ke `DATABASE_URL`      | Ya       | Koneksi + pool terpisah `POST /api/v1/setup/initialize`. Opt-in ke role `awcms_setup` (sql/022)                   |
+| Var                             | Wajib | Default                         | Sensitif | Fungsi                                                                                                                                                            |
+| ------------------------------- | ----- | ------------------------------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                  | Ya    | –                               | Ya       | Koneksi PostgreSQL runtime; arahkan ke role `awcms_app` (lihat §Model role database)                                                                              |
+| `AWCMS_APP_DB_PASSWORD`         | –     | –                               | Ya       | Password role `awcms_app` dipakai script init container; harus sama dengan password di `DATABASE_URL`                                                             |
+| `DATABASE_POOL_MAX`             | –     | `20`                            | –        | Maks koneksi pool (kind `app`; default untuk `worker`/`setup` juga, kecuali di-override)                                                                          |
+| `DATABASE_POOL_MAX_WORKER`      | –     | fallback ke `DATABASE_POOL_MAX` | –        | Override maks koneksi pool khusus kind `worker`                                                                                                                   |
+| `DATABASE_POOL_MAX_SETUP`       | –     | fallback ke `DATABASE_POOL_MAX` | –        | Override maks koneksi pool khusus kind `setup`                                                                                                                    |
+| `DATABASE_STATEMENT_TIMEOUT_MS` | –     | `15000`                         | –        | Timeout statement                                                                                                                                                 |
+| `DATABASE_PGBOUNCER`            | –     | `false`                         | –        | Mode PgBouncer (transaction) untuk role web; worker lalu butuh `WORKER_DATABASE_URL` langsung (`runJob` dan `config:validate` gagal bila tidak)                   |
+| `WORKER_DATABASE_URL`           | –     | fallback ke `DATABASE_URL`      | Ya       | Koneksi + pool terpisah background job/cron; wajib URL PostgreSQL LANGSUNG, bukan PgBouncer. Opt-in ke role `awcms_worker` (sql/022) — lihat §Model role database |
+| `SETUP_DATABASE_URL`            | –     | fallback ke `DATABASE_URL`      | Ya       | Koneksi + pool terpisah `POST /api/v1/setup/initialize`. Opt-in ke role `awcms_setup` (sql/022)                                                                   |
 
 #### Model role database
 
