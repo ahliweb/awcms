@@ -21,6 +21,7 @@ import {
   restoreCrmEnv,
   useCrmEnv
 } from "./crm-leads-fixture";
+import { prepareErasureSession } from "./erasure-session";
 import {
   GET as listRules,
   PUT as putRule
@@ -30,9 +31,16 @@ const fx = createCrmFixture("rules-1674");
 const { call } = fx;
 const SOURCE = "7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5a6b";
 const OTHER_SOURCE = "7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5a6c";
+const MFA_SOURCE = "7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5a71";
+const RESTART_SOURCE = "7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5a72";
+const FOREIGN_SOURCE = "7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5a6d";
+const FOREIGN_TENANT = "7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5a99";
+let savedMfa: string | undefined;
 
 type World = Awaited<ReturnType<typeof fx.buildBase>> & {
   reader: { token: string; tenantUserId: string };
+  /** Holds `pipelines.configure` but NO enrolled MFA factor. */
+  unenrolled: { token: string; tenantUserId: string };
 };
 
 let world: World;
@@ -62,6 +70,9 @@ suite("crm_leads intake rules API (Issue #1674)", () => {
     if (!ready) return;
 
     useCrmEnv();
+    // Enrolment is only satisfiable with the feature on (ADR-0141 section 3).
+    savedMfa = process.env.AUTH_MFA_ENABLED;
+    process.env.AUTH_MFA_ENABLED = "true";
     await resetHandlerDatabase();
 
     const base = await fx.buildBase("rules-1674");
@@ -70,12 +81,39 @@ suite("crm_leads intake rules API (Issue #1674)", () => {
       ...base,
       reader: await base.mk("reader", {
         tenantWideKeys: ["crm_leads.leads.read"]
+      }),
+      unenrolled: await base.mk("unenrolled", {
+        tenantWideKeys: ["crm_leads.pipelines.configure"]
       })
     };
+
+    // The owner enrols a factor; `unenrolled` deliberately does not.
+    await prepareErasureSession(world.owner.token);
+
+    await fx.admin()`
+      INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+      VALUES (${FOREIGN_TENANT}, 'foreign-1943', 'foreign-1943')
+    `;
+
+    for (const [id, tenant, code] of [
+      [SOURCE, world.tenantId, "web-a"],
+      [OTHER_SOURCE, world.tenantId, "web-b"],
+      [MFA_SOURCE, world.tenantId, "web-c"],
+      [RESTART_SOURCE, world.tenantId, "web-d"],
+      [FOREIGN_SOURCE, FOREIGN_TENANT, "web-x"]
+    ] as const) {
+      await fx.admin()`
+        INSERT INTO awcms_engagement_sources
+          (id, tenant_id, code, name, consent_copy_version, token_hash, token_prefix)
+        VALUES (${id}, ${tenant}, ${code}, ${code}, 'v1', ${`h1:${"b".repeat(64)}`}, ${id.slice(0, 6)})
+      `;
+    }
   });
 
   afterAll(async () => {
     restoreCrmEnv();
+    if (savedMfa === undefined) delete process.env.AUTH_MFA_ENABLED;
+    else process.env.AUTH_MFA_ENABLED = savedMfa;
     await teardownHandlerDatabase();
   });
 
@@ -215,5 +253,196 @@ suite("crm_leads intake rules API (Issue #1674)", () => {
       legalBasis: "legitimate_interest",
       enabled: false
     });
+  });
+  test("an unknown source and another tenant's source are 422 WEBSITE_SOURCE_NOT_FOUND, indistinguishably, and nothing is stored (Issue #1943)", async () => {
+    const unknown = "7a1d5c20-3b44-4e8f-9a0b-1c2d3e4f5aff";
+
+    for (const sourceRef of [unknown, FOREIGN_SOURCE]) {
+      const res = await put(world.owner.token, rule({ sourceRef }));
+
+      expect(res.status, sourceRef).toBe(422);
+      expect(res.body.error!.code).toBe("WEBSITE_SOURCE_NOT_FOUND");
+      expect(
+        (
+          await fx.admin()`
+            SELECT count(*)::int AS n FROM awcms_crm_lead_intake_rules
+            WHERE source_ref = ${sourceRef}
+          `
+        )[0].n
+      ).toBe(0);
+    }
+  });
+
+  test("enabling needs an enrolled MFA factor; a holder without one is refused and the refusal is audited (Issue #1943)", async () => {
+    const created = await put(
+      world.unenrolled.token,
+      rule({ sourceRef: MFA_SOURCE })
+    );
+
+    // A new rule that stays OFF changes nothing in force: no factor needed.
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+
+    const refused = await put(
+      world.unenrolled.token,
+      rule({ sourceRef: MFA_SOURCE, enabled: true, expectedVersion: 1 })
+    );
+
+    expect(refused.status, JSON.stringify(refused.body)).toBe(403);
+    expect(refused.body.error!.code).toBe("MFA_ENROLMENT_REQUIRED");
+
+    const stored = (await fx.admin()`
+      SELECT enabled, version FROM awcms_crm_lead_intake_rules
+      WHERE tenant_id = ${world.tenantId} AND source_ref = ${MFA_SOURCE}
+    `) as { enabled: boolean; version: number }[];
+
+    expect(stored[0]).toMatchObject({ enabled: false, version: 1 });
+
+    const audit = (await fx.admin()`
+      SELECT severity, attributes FROM awcms_audit_events
+      WHERE action = 'crm_leads.intake_rule.mfa_refused'
+    `) as { severity: string; attributes: Record<string, unknown> }[];
+
+    expect(audit.length).toBeGreaterThan(0);
+    expect(audit[0]!.severity).toBe("warning");
+    expect(audit[0]!.attributes).toMatchObject({
+      trigger: "enable",
+      sourceRef: MFA_SOURCE
+    });
+
+    const enabled = await put(
+      world.owner.token,
+      rule({ sourceRef: MFA_SOURCE, enabled: true, expectedVersion: 1 })
+    );
+
+    expect(enabled.status, JSON.stringify(enabled.body)).toBe(200);
+  });
+
+  test("a legal basis change needs the factor, but other edits and switching OFF do not (Issue #1943)", async () => {
+    // The rule is ON (the owner enabled it above), so these edits are the ones
+    // a holder without a factor may still make, and the one it may not.
+    const basis = await put(
+      world.unenrolled.token,
+      rule({
+        sourceRef: MFA_SOURCE,
+        legalBasis: "consent",
+        enabled: true,
+        expectedVersion: 2
+      })
+    );
+
+    expect(basis.status).toBe(403);
+    expect(basis.body.error!.code).toBe("MFA_ENROLMENT_REQUIRED");
+
+    const kinds = await put(
+      world.unenrolled.token,
+      rule({
+        sourceRef: MFA_SOURCE,
+        kinds: ["lead", "contact"],
+        enabled: true,
+        expectedVersion: 2
+      })
+    );
+
+    expect(kinds.status, JSON.stringify(kinds.body)).toBe(200);
+
+    const off = await put(
+      world.unenrolled.token,
+      rule({
+        sourceRef: MFA_SOURCE,
+        kinds: ["lead", "contact"],
+        enabled: false,
+        expectedVersion: 3
+      })
+    );
+
+    expect(off.status, JSON.stringify(off.body)).toBe(200);
+
+    const enrolledBasis = await put(
+      world.owner.token,
+      rule({
+        sourceRef: MFA_SOURCE,
+        legalBasis: "consent",
+        kinds: ["lead", "contact"],
+        expectedVersion: 4
+      })
+    );
+
+    expect(enrolledBasis.status, JSON.stringify(enrolledBasis.body)).toBe(200);
+  });
+
+  test("enabled_at restarts when the legal basis, the kinds or the pipeline of an ENABLED rule change, and only then (Issue #1943)", async () => {
+    const enabledAt = async () =>
+      (
+        (await fx.admin()`
+          SELECT enabled_at FROM awcms_crm_lead_intake_rules
+          WHERE tenant_id = ${world.tenantId} AND source_ref = ${RESTART_SOURCE}
+        `) as { enabled_at: Date }[]
+      )[0]!.enabled_at.getTime();
+    const version = async () =>
+      Number(
+        (
+          (await fx.admin()`
+            SELECT version FROM awcms_crm_lead_intake_rules
+            WHERE tenant_id = ${world.tenantId} AND source_ref = ${RESTART_SOURCE}
+          `) as { version: number }[]
+        )[0]!.version
+      );
+    const write = async (patch: Record<string, unknown>) => {
+      const res = await put(
+        world.owner.token,
+        rule({
+          sourceRef: RESTART_SOURCE,
+          legalBasis: "legitimate_interest",
+          kinds: ["lead", "contact"],
+          enabled: true,
+          expectedVersion: await version(),
+          ...patch
+        })
+      );
+
+      expect(res.status, JSON.stringify(res.body)).toBe(200);
+    };
+
+    const created = await put(
+      world.owner.token,
+      rule({
+        sourceRef: RESTART_SOURCE,
+        legalBasis: "legitimate_interest",
+        kinds: ["lead", "contact"]
+      })
+    );
+
+    expect(created.status, JSON.stringify(created.body)).toBe(201);
+
+    // OFF -> ON stamps `enabled_at` (the transition the trigger already handled).
+    await write({});
+    const first = await enabledAt();
+
+    // Same values again: the stamp is kept.
+    await new Promise((r) => setTimeout(r, 20));
+    await write({});
+    expect(await enabledAt()).toBe(first);
+
+    // Kinds in another order are the same set: the stamp is kept.
+    await write({ kinds: ["contact", "lead"] });
+    expect(await enabledAt()).toBe(first);
+
+    await new Promise((r) => setTimeout(r, 20));
+    await write({ kinds: ["lead"] });
+    const afterKinds = await enabledAt();
+    expect(afterKinds).toBeGreaterThan(first);
+
+    await new Promise((r) => setTimeout(r, 20));
+    await write({ kinds: ["lead"], legalBasis: "consent" });
+    const afterBasis = await enabledAt();
+    expect(afterBasis).toBeGreaterThan(afterKinds);
+
+    await new Promise((r) => setTimeout(r, 20));
+    await write({
+      kinds: ["lead"],
+      legalBasis: "consent",
+      pipelineId: world.pipe.a
+    });
+    expect(await enabledAt()).toBeGreaterThan(afterBasis);
   });
 });

@@ -13958,7 +13958,7 @@ paths:
       tags:
         - CRM Leads
       summary: Create or change the intake rule of one website source
-      description: "Issue #1674 (O8). A rule says that submissions of ONE website source (`sourceRef`: the `website_engagement` source id) become leads in `pipelineId`, for the `kinds` named (`lead`, `contact`; never `interaction`), under the `legalBasis` the controller states. A new rule is OFF unless the body says `enabled: true`, and an enabled rule must state a legal basis other than `not_stated` (`400`; the database CHECKs it as well). With no enabled rule a submission creates no lead; the lead itself is made by the event consumer through one database function that reads this rule (the pipeline and the legal basis come from it, never from the event). Changing an existing rule needs its `expectedVersion` (`409 VERSION_CONFLICT`); a new one must not carry one. A rule is switched off, never deleted. High-risk: requires `crm_leads.pipelines.configure`, `Idempotency-Key`, audited at warning; a signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential) and a caller confined by business scope is `403 ACCESS_DENIED` (configuration is tenant-wide). An unknown pipeline is `422 PIPELINE_NOT_FOUND`, an archived one `409 PIPELINE_ARCHIVED`."
+      description: "Issue #1674 (O8). A rule says that submissions of ONE website source (`sourceRef`: the `website_engagement` source id) become leads in `pipelineId`, for the `kinds` named (`lead`, `contact`; never `interaction`), under the `legalBasis` the controller states. A new rule is OFF unless the body says `enabled: true`, and an enabled rule must state a legal basis other than `not_stated` (`400`; the database CHECKs it as well). With no enabled rule a submission creates no lead; the lead itself is made by the event consumer through one database function that reads this rule (the pipeline and the legal basis come from it, never from the event). Changing an existing rule needs its `expectedVersion` (`409 VERSION_CONFLICT`); a new one must not carry one. A rule is switched off, never deleted. High-risk: requires `crm_leads.pipelines.configure`, `Idempotency-Key`, audited at warning; a signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential) and a caller confined by business scope is `403 ACCESS_DENIED` (configuration is tenant-wide). An unknown pipeline is `422 PIPELINE_NOT_FOUND`, an archived one `409 PIPELINE_ARCHIVED`. Issue #1943: a new rule, or an existing one being switched ON, must name a website source that exists for the caller's tenant (not deleted, not revoked), otherwise `422 WEBSITE_SOURCE_NOT_FOUND`, the same answer for an unknown id and another tenant's id; when `website_engagement` is off or not entitled for the tenant no source can be verified, so creating or enabling a rule is refused the same way (fail closed); switching an existing rule OFF never needs the source, so a rule left behind by a deleted source can always be cleaned up. Turning a rule ON, or changing its `legalBasis`, requires an ENROLLED MFA factor (`403 MFA_ENROLMENT_REQUIRED`, with `details.reason` one of `not_enrolled`, `enrolment_unavailable`; the audited refusal is `crm_leads.intake_rule.mfa_refused` at warning): the same mechanism as the lead anonymise action, applied to those two changes only, so every other edit (kinds, pipeline, switching OFF, a new rule that stays OFF) is unchanged. No second approver. When the legal basis, the kinds (as a set) or the pipeline of an ENABLED rule change, the database restarts the rule's activation instant (`enabled_at`): only submissions received after the change become leads, never the ones already received under the previous values."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -14034,7 +14034,11 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: "`ACCESS_DENIED`, `INTERACTIVE_SESSION_REQUIRED` (machine credential) or `MFA_ENROLMENT_REQUIRED` (turning the rule ON or changing its legal basis without an enrolled MFA factor, Issue #1943)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "409":
           description: "`VERSION_CONFLICT`, `PIPELINE_ARCHIVED`, `IDEMPOTENCY_CONFLICT`."
           content:
@@ -14042,7 +14046,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "422":
-          description: "`PIPELINE_NOT_FOUND`."
+          description: "`PIPELINE_NOT_FOUND` or `WEBSITE_SOURCE_NOT_FOUND` (Issue #1943)."
           content:
             application/json:
               schema:
@@ -16444,6 +16448,17 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           description: The Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`LEGAL_HOLD_RETENTION_BUSY`: creating a hold waits for the tenant's in-flight retention sweep batches (Issue #1938), and the wait outlasted the statement timeout. The hold was NOT created and nothing was recorded; retry after `Retry-After` seconds with the same Idempotency-Key."
+          headers:
+            Retry-After:
+              description: Seconds to wait before retrying.
+              schema:
+                type: integer
           content:
             application/json:
               schema:
@@ -27472,7 +27487,7 @@ paths:
       tags:
         - OMES Control Center
       summary: Submit a safe OMES operation
-      description: 'Guarded per-operation: status/preflight require deployments.read; start/stop/restart/update/backup require deployments.operate; rollback requires backups.rollback. operation is a closed enum copied verbatim from the OMES contract operation-request.schema.json. Destructive operations (stop, rollback) route through the canonical workflow-approval engine — refused with 409 APPROVAL_WORKFLOW_NOT_CONFIGURED if the tenant has not published an active workflow under key "omes_control.destructive_operation". Rate-limited per actor, requires Idempotency-Key, audited.'
+      description: 'Guarded per-operation: status/health_resources/preflight require deployments.read; start/stop/restart/update/backup require deployments.operate; rollback requires backups.rollback. operation is a closed enum copied verbatim from the OMES contract operation-request.schema.json. Destructive operations (stop, rollback) route through the canonical workflow-approval engine — refused with 409 APPROVAL_WORKFLOW_NOT_CONFIGURED if the tenant has not published an active workflow under key "omes_control.destructive_operation". Rate-limited per actor, requires Idempotency-Key, audited.'
       operationId: omesSubmitOperation
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -27495,6 +27510,7 @@ paths:
                   type: string
                   enum:
                     - status
+                    - health_resources
                     - preflight
                     - start
                     - stop
@@ -29863,7 +29879,7 @@ paths:
       tags:
         - Procurement
       summary: Reconcile finalised documents against the inventory ledger
-      description: Gated by `procurement.documents.reconcile`. Read-only. Proves per (document, line, operation) that the ledger recorded exactly the documented movements — number, type, location, quantity and source identity — and that no ledger row carries a procurement source identity without a document line behind it. `?documentId=` scopes it to one document. The scan is the proof and is not bounded; the discrepancy list is (200).
+      description: Gated by `procurement.documents.reconcile`. Read-only. Proves per (document, line, operation) that the ledger recorded exactly the documented movements — number, type, location, quantity and source identity — and that no ledger row carries a procurement source identity without a document line behind it. The scan is bounded by finalisation date, `from`/`to` (UTC calendar dates, both inclusive) default to the last 31 days and may span at most 92 days; a wider or inverted range is a 400 VALIDATION_ERROR. `?documentId=` scopes it to one document and, without a range, is not bounded by date. The discrepancy list is capped (200).
       parameters:
         - name: documentId
           in: query
@@ -29871,6 +29887,20 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: from
+          in: query
+          required: false
+          description: First finalisation day, inclusive. Defaults to 30 days before `to` (31 days in all).
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          description: Last finalisation day, inclusive. Defaults to today (UTC).
+          schema:
+            type: string
+            format: date
         - *a1
       responses:
         "200":
@@ -29889,7 +29919,11 @@ paths:
                   meta:
                     type: object
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: VALIDATION_ERROR, a malformed `documentId`, `from` or `to`, `from` after `to`, or a range over 92 days.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -52875,6 +52909,17 @@ components:
           type: boolean
         unlinkedLedgerMovements:
           type: integer
+        range:
+          nullable: true
+          description: The finalisation-date range scanned (inclusive, UTC); null for a single-document lookup without a range.
+          type: object
+          properties:
+            from:
+              type: string
+              format: date
+            to:
+              type: string
+              format: date
     ProcurementRevealedIdentifier:
       description: The one shape that carries an identifier value — returned only by the audited reveal operation.
       type: object

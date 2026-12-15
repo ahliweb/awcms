@@ -76,34 +76,34 @@ const screen = await loadAdminScreen({
     activityCode: "institutions",
     action: "read"
   },
-  load: async ({ tx, can }) => ({
+  load: async ({ tx, can, canShow }) => ({
     // One transaction, one awaited query at a time. Concurrent queries on a
     // single transaction connection leak it, so nothing here runs in parallel.
     institutions: await listInstitutions(tx, ssr.tenantId, {
       branch: branchFilter,
       deleted: showDeleted
     }),
-    canCreate: await can({
+    canCreate: await canShow({
       moduleKey: "blog_content",
       activityCode: "institutions",
       action: "create"
     }),
-    canUpdate: await can({
+    canUpdate: await canShow({
       moduleKey: "blog_content",
       activityCode: "institutions",
       action: "update"
     }),
-    canDelete: await can({
+    canDelete: await canShow({
       moduleKey: "blog_content",
       activityCode: "institutions",
       action: "delete"
     }),
-    canRestore: await can({
+    canRestore: await canShow({
       moduleKey: "blog_content",
       activityCode: "institutions",
       action: "restore"
     }),
-    canPurge: await can({
+    canPurge: await canShow({
       moduleKey: "blog_content",
       activityCode: "institutions",
       action: "purge"

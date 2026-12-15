@@ -554,6 +554,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "Check what will be recorded, then confirm.": ["Periksa apa yang akan dicatat, lalu konfirmasi."],
   "Check-in time": ["Jam check-in"],
   "Check-out time": ["Jam check-out"],
+  "Checked documents finalised from {from} to {to}.": ["Dokumen yang difinalisasi dari {from} sampai {to} telah diperiksa."],
   "Checked in": ["Sudah check-in"],
   "Checked {when}": ["Diperiksa {when}"],
   "Checking available actions…": ["Memeriksa aksi yang tersedia…"],

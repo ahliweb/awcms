@@ -182,7 +182,7 @@ const screen = await loadAdminScreen({
       action: "read"
     }
   ],
-  load: async ({ tx, can, entry, auth }) => {
+  load: async ({ tx, canShow, entry, auth }) => {
     const [
       entryEvents = false,
       entryDeliveries = false,
@@ -217,7 +217,7 @@ const screen = await loadAdminScreen({
     // Pause and resume have the same tenant-wide effect as a replay, so the
     // endpoints refuse a confined caller; the screen does not offer the buttons.
     const canManageConsumers =
-      (await can({
+      (await canShow({
         moduleKey: "domain_event_runtime",
         activityCode: "consumers",
         action: "manage"
@@ -265,7 +265,7 @@ const screen = await loadAdminScreen({
             limit: query.limit
           })
         : EMPTY_EVENTS,
-      canReplay: await can({
+      canReplay: await canShow({
         moduleKey: "domain_event_runtime",
         activityCode: "deliveries",
         action: "replay"

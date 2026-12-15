@@ -4,8 +4,9 @@
  *
  * Lists submitted operation requests (`fetchOperationRequests`) and lets an
  * operator submit a new one against the fixed, OMES-owned safe-operation
- * allowlist (`OMES_OPERATION_CODES` — `status`, `preflight`, `start`,
- * `stop`, `restart`, `update`, `backup`, `rollback`; nothing else is
+ * allowlist (`OMES_OPERATION_CODES` — `status`, `health_resources`,
+ * `preflight`, `start`, `stop`, `restart`, `update`, `backup`, `rollback`;
+ * nothing else is
  * offered, matching issue #200's "only capabilities backed by OMES
  * evidence"). `stop` and `rollback` are destructive
  * (`isDestructiveOmesOperation`) and are routed through the canonical
@@ -83,7 +84,7 @@ const screen = await loadAdminScreen({
   // dedicated `operations.*` activity (see `operations/index.ts`'s own
   // comment on the GET route).
   authorize: OMES_GUARDS.deployments.read,
-  load: async ({ tx, can }) => {
+  load: async ({ tx, can, canShow }) => {
     const page = await fetchOperationRequests(tx, ssr.tenantId, {
       serverId: serverIdFilter,
       status: statusFilter,
@@ -93,8 +94,8 @@ const screen = await loadAdminScreen({
     return {
       operationRequests: page.operationRequests,
       nextCursor: page.nextCursor,
-      canOperate: await can(OMES_GUARDS.deployments.operate),
-      canRollback: await can(OMES_GUARDS.backups.rollback)
+      canOperate: await canShow(OMES_GUARDS.deployments.operate),
+      canRollback: await canShow(OMES_GUARDS.backups.rollback)
     };
   },
   onError: (error) => {

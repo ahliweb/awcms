@@ -22,28 +22,56 @@
  * `already_gone` (a success, not an error) and deletes the row. Nothing is
  * ever lost twice and nothing needs a repair step.
  *
- * ## Why three steps and not one transaction
+ * ## One transaction per batch (Issue #1938)
  *
- * File deletion is I/O outside the database, so it never runs inside a
- * transaction (same rule as the provider boundary the writer follows). Pass:
+ * A file cannot be un-deleted, so the legal hold has to be certain BEFORE the
+ * first file goes, and a hold can only be certain if no hold can commit between
+ * the check and the removal. One bounded batch therefore runs in ONE
+ * transaction that:
  *
- *   1. transaction: legal-hold check, then SELECT the due rows (bounded,
- *      oldest first);
- *   2. no transaction: delete each file;
- *   3. transaction: DELETE exactly the rows whose file is gone, re-asserting
- *      the predicate and the legal hold, then one audit event.
+ *   1. asks the legal hold guard, which takes the tenant's SHARED retention
+ *      lock for the rest of the transaction (`createLegalHold` takes the
+ *      EXCLUSIVE form, so it waits for this batch to commit and every later
+ *      batch sees the hold);
+ *   2. SELECTs the due rows (bounded, oldest first). No `FOR UPDATE`: the
+ *      worker role holds SELECT, INSERT and DELETE on the table and no UPDATE
+ *      (`FOR UPDATE` needs it), and a row lock buys nothing here, because only this job
+ *      deletes these rows (one run per job at a time) and the DELETE below
+ *      re-asserts the predicate;
+ *   3. deletes each file (I/O inside the transaction, deliberately: it is the
+ *      only way the hold check and the irreversible step can be atomic with
+ *      respect to a hold; this is local disk, not a provider call);
+ *   4. DELETEs exactly the rows whose file is gone, then one audit event, and
+ *      commits.
+ *
+ * The file order (file first, row second) is unchanged and is why the inverse
+ * failure is harmless: the row holds the ONLY pointer to the file, so deleting
+ * the row first and dying before the file would orphan an artifact nobody can
+ * find again.
+ *
+ * **Accepted edge.** If the transaction rolls back after files were removed (a
+ * connection loss, a timeout, the audit insert failing), those rows SURVIVE
+ * pointing at missing files. They are already expired, and a download of an
+ * expired run is refused, so nothing readable is lost or exposed. The next pass
+ * selects the same rows, `removeLocalExportArtifact` answers `already_gone`
+ * (ENOENT), which is a success, and deletes the rows. Nothing needs a repair
+ * step.
  *
  * A row whose file could NOT be removed (a refused path, a directory, a
  * permission error) is left in place and counted, never dropped: deleting it
  * would orphan the file. The job reports it and exits `partial`.
  *
- * ## A legal hold placed between steps 1 and 3
- *
- * Step 3 asks again, so the row survives a hold taken after step 1. The file
- * of that pass is already gone by then: the hold is checked milliseconds before
- * the file is removed, not atomically with it, and no transaction can span the
- * filesystem. The row (the manifest and checksum evidence) is what the hold
- * keeps.
+ * **Worst-case time the transaction (and a waiting hold creator) lasts.** One
+ * batch is at most `EXPORT_RETENTION_PURGE_BATCH_LIMIT` (1000) unlinks plus two
+ * statements. The role's `idle_in_transaction_session_timeout` is 30 s
+ * (`sql/190`) and the file loop is idle time from the database's point of
+ * view, so the loop stops taking NEW files once `EXPORT_RETENTION_FILE_BUDGET_MS`
+ * (10 s) has passed (the rows of the files already removed are still deleted;
+ * the rest wait for the next pass). A hold creator therefore waits at most about
+ * that budget plus the statements; if the wait exceeds its statement timeout
+ * the hold is NOT created and the failure is visible (retry). A single unlink
+ * that blocks for the whole idle timeout (a dead network mount) ends the
+ * session and rolls the batch back, which is the accepted edge above.
  *
  * ## Clock
  *
@@ -77,6 +105,15 @@ import { REPORTING_EXPORT_RUNS_LIFECYCLE_KEY } from "../module";
  */
 export const EXPORT_RETENTION_GRACE_DAYS = 1;
 export const EXPORT_RETENTION_PURGE_BATCH_LIMIT = 1000;
+
+/**
+ * How long one batch keeps taking NEW files inside its transaction (Issue
+ * #1938). The role's `idle_in_transaction_session_timeout` is 30 s, and file
+ * removal is idle time to the database; the budget stays well under it. Measured
+ * with a timer signal, not a clock read, so the "database clock only" rule for
+ * ages is untouched.
+ */
+export const EXPORT_RETENTION_FILE_BUDGET_MS = 10_000;
 
 const MODULE_KEY = "reporting";
 
@@ -130,11 +167,13 @@ export async function purgeExpiredExportRuns(
     ((tenant, storagePath) =>
       removeLocalExportArtifact(options.rootPath, tenant, storagePath));
 
-  // 1. Which rows are due. Read-only; the hold is asked in the same transaction.
-  const due = await withTenantOrThrow(
+  return withTenantOrThrow(
     sql,
     tenantId,
-    async (tx) => {
+    async (tx): Promise<PurgeExpiredExportsResult> => {
+      // 1. The hold, under the tenant's SHARED retention lock (the guard takes
+      // it). Everything below, the irreversible file removal included, is in
+      // THIS transaction, so no hold can commit between this answer and it.
       if (
         await legalHoldGuard.isDescriptorHeld(
           tx,
@@ -142,10 +181,16 @@ export async function purgeExpiredExportRuns(
           REPORTING_EXPORT_RUNS_LIFECYCLE_KEY
         )
       ) {
-        return null;
+        return {
+          purgedRows: 0,
+          artifactsRemoved: 0,
+          artifactFailures: 0,
+          skippedForLegalHold: true
+        };
       }
 
-      return (await tx`
+      // 2. Which rows are due.
+      const due = (await tx`
         SELECT id, storage_path
         FROM awcms_reporting_export_runs
         WHERE tenant_id = ${tenantId}
@@ -153,73 +198,51 @@ export async function purgeExpiredExportRuns(
         ORDER BY expires_at ASC
         LIMIT ${batchLimit}
       `) as DueRow[];
-    },
-    { workClass: "maintenance" }
-  );
 
-  if (due === null) {
-    return {
-      purgedRows: 0,
-      artifactsRemoved: 0,
-      artifactFailures: 0,
-      skippedForLegalHold: true
-    };
-  }
+      // 3. The files. A row leaves this loop in `goneIds` only when its file is
+      // certainly not there any more (removed, or already gone: ENOENT).
+      const goneIds: string[] = [];
+      const budget = AbortSignal.timeout(EXPORT_RETENTION_FILE_BUDGET_MS);
+      let artifactsRemoved = 0;
+      let artifactFailures = 0;
 
-  // 2. The files, outside any transaction. A row leaves this loop in
-  // `goneIds` only when its file is certainly not there any more.
-  const goneIds: string[] = [];
-  let artifactsRemoved = 0;
-  let artifactFailures = 0;
+      for (const row of due) {
+        // Out of budget: the rest of the batch waits for the next pass.
+        if (budget.aborted) break;
 
-  for (const row of due) {
-    if (!row.storage_path) {
-      goneIds.push(row.id);
-      continue;
-    }
+        if (!row.storage_path) {
+          goneIds.push(row.id);
+          continue;
+        }
 
-    try {
-      const outcome = await removeArtifact(tenantId, row.storage_path);
+        try {
+          const outcome = await removeArtifact(tenantId, row.storage_path);
 
-      if (outcome === "removed") artifactsRemoved += 1;
-      goneIds.push(row.id);
-    } catch (error) {
-      // The row stays: deleting it would orphan the file. Class only, never
-      // the message (it carries the path).
-      artifactFailures += 1;
-      log("error", "reporting.export_purge.artifact_failed", {
-        moduleKey: MODULE_KEY,
-        tenantId,
-        exportRunId: row.id,
-        errorClass: errorClassOf(error)
-      });
-    }
-  }
-
-  if (goneIds.length === 0) {
-    return {
-      purgedRows: 0,
-      artifactsRemoved,
-      artifactFailures,
-      skippedForLegalHold: false
-    };
-  }
-
-  // 3. The rows whose file is gone, predicate and hold asserted again.
-  const purgedRows = await withTenantOrThrow(
-    sql,
-    tenantId,
-    async (tx) => {
-      if (
-        await legalHoldGuard.isDescriptorHeld(
-          tx,
-          tenantId,
-          REPORTING_EXPORT_RUNS_LIFECYCLE_KEY
-        )
-      ) {
-        return 0;
+          if (outcome === "removed") artifactsRemoved += 1;
+          goneIds.push(row.id);
+        } catch (error) {
+          // The row stays: deleting it would orphan the file. Class only, never
+          // the message (it carries the path).
+          artifactFailures += 1;
+          log("error", "reporting.export_purge.artifact_failed", {
+            moduleKey: MODULE_KEY,
+            tenantId,
+            exportRunId: row.id,
+            errorClass: errorClassOf(error)
+          });
+        }
       }
 
+      if (goneIds.length === 0) {
+        return {
+          purgedRows: 0,
+          artifactsRemoved,
+          artifactFailures,
+          skippedForLegalHold: false
+        };
+      }
+
+      // 4. The rows whose file is gone, predicate asserted again.
       const deleted = (await tx`
         DELETE FROM awcms_reporting_export_runs
         WHERE tenant_id = ${tenantId}
@@ -248,17 +271,15 @@ export async function purgeExpiredExportRuns(
         });
       }
 
-      return deleted.length;
+      return {
+        purgedRows: deleted.length,
+        artifactsRemoved,
+        artifactFailures,
+        skippedForLegalHold: false
+      };
     },
     { workClass: "maintenance" }
   );
-
-  return {
-    purgedRows,
-    artifactsRemoved,
-    artifactFailures,
-    skippedForLegalHold: false
-  };
 }
 
 /**
