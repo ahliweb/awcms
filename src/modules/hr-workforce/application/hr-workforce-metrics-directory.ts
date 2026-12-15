@@ -638,17 +638,13 @@ export async function listGroupFiguresCached(
   const weekStart = window.from.toISOString().slice(0, 10);
   const fingerprint = await aggregateFingerprint(tx, tenantId, window);
   const stored = (await tx`
-    SELECT source_fingerprint, groups
+    SELECT source_digest, groups
     FROM awcms_hr_workforce_group_aggregates
     WHERE tenant_id = ${tenantId} AND week_start = ${weekStart}::date
-  `) as { source_fingerprint: string; groups: unknown }[];
+  `) as { source_digest: string; groups: unknown }[];
   const hit = stored[0];
 
-  if (
-    hit &&
-    hit.source_fingerprint === fingerprint &&
-    isStoredGroups(hit.groups)
-  ) {
+  if (hit && hit.source_digest === fingerprint && isStoredGroups(hit.groups)) {
     return { tooLarge: false, groups: hit.groups, cache: "hit" };
   }
 
@@ -658,10 +654,10 @@ export async function listGroupFiguresCached(
 
   await tx`
     INSERT INTO awcms_hr_workforce_group_aggregates
-      (tenant_id, week_start, source_fingerprint, groups)
+      (tenant_id, week_start, source_digest, groups)
     VALUES (${tenantId}, ${weekStart}::date, ${fingerprint}, ${groups}::jsonb)
     ON CONFLICT (tenant_id, week_start) DO UPDATE
-      SET source_fingerprint = EXCLUDED.source_fingerprint,
+      SET source_digest = EXCLUDED.source_digest,
           groups = EXCLUDED.groups,
           computed_at = clock_timestamp()
   `;

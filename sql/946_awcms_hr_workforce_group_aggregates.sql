@@ -9,7 +9,7 @@
 -- week does not change unless the data under it does, so the figures of one
 -- (tenant, week) are stored here and served again while the data is the same.
 --
--- The cache is VALIDATED, not trusted: every row stores `source_fingerprint`, a
+-- The cache is VALIDATED, not trusted: every row stores `source_digest`, a
 -- digest of the rows the figures were computed from (the attendance events that
 -- reach the week, its published shifts, the employments employed in it with
 -- their current office), taken BEFORE the figures were computed. A read
@@ -43,7 +43,7 @@ CREATE TABLE IF NOT EXISTS awcms_hr_workforce_group_aggregates (
   week_start date NOT NULL,
   -- Digest of the definition (contract version and thresholds) and of the source
   -- rows. Compared as a whole; never parsed.
-  source_fingerprint text NOT NULL,
+  source_digest text NOT NULL,
   -- The per-office figures, already suppressed: an array of group figures.
   groups jsonb NOT NULL,
   -- The database clock; the retention cursor.
@@ -52,8 +52,8 @@ CREATE TABLE IF NOT EXISTS awcms_hr_workforce_group_aggregates (
     UNIQUE (tenant_id, week_start),
   CONSTRAINT awcms_hr_workforce_group_aggregates_monday_check
     CHECK (extract(isodow FROM week_start) = 1),
-  CONSTRAINT awcms_hr_workforce_group_aggregates_fingerprint_check
-    CHECK (char_length(source_fingerprint) BETWEEN 1 AND 512),
+  CONSTRAINT awcms_hr_workforce_group_aggregates_digest_check
+    CHECK (char_length(source_digest) BETWEEN 1 AND 512),
   CONSTRAINT awcms_hr_workforce_group_aggregates_groups_check
     CHECK (jsonb_typeof(groups) = 'array')
 );

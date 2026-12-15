@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](workforce-metrics.md)
 
-<!-- i18n-source-hash: sha256:f5baeeef4f49dba80e36606dbb8b3bf07fb865536c476c34b6747f242ada90e0 -->
+<!-- i18n-source-hash: sha256:e63f36f5d2a394629fcd2f330ef44e863b4d5d4e89109248177163c226db2da7 -->
 
 # Metrik tenaga kerja — fakta kehadiran, jam kerja, cakupan shift, dan produktivitas
 
@@ -355,7 +355,7 @@ berubah bila data di bawahnya berubah, jadi disimpan dan disajikan ulang,
 `awcms_hr_workforce_group_aggregates` (`sql/946`; RLS ENABLE dan FORCE, kebijakan
 tenant): grup **setelah** supresi grup kecil (grup tersupresi tidak memuat angka
 maupun id kantor: disimpan dengan `officeId: null`), hari Senin minggu itu, `computed_at`
-dari jam database, dan `source_fingerprint`. Isinya hanya angka agregat: tanpa
+dari jam database, dan `source_digest`. Isinya hanya angka agregat: tanpa
 orang, tanpa id employment, tanpa event.
 
 **Kapan sebuah minggu layak.** Hanya bila sudah berakhir **dan mengendap**:
@@ -370,7 +370,7 @@ lokal yang bisa keliru.
 
 **Koreksi dan catatan terlambat: validasi, bukan hook invalidasi.** Hook yang
 harus dipanggil setiap penulis bisa terlupa, dan agregat basi yang menyembunyikan
-koreksi adalah bug. Maka setiap pembacaan menghitung ulang `source_fingerprint`
+koreksi adalah bug. Maka setiap pembacaan menghitung ulang `source_digest`
 (tiga ekspresi agregat dalam satu statement; tidak ada baris yang keluar dari
 database) dan menyajikan angka tersimpan hanya bila sama:
 

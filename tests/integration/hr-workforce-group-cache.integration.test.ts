@@ -420,7 +420,7 @@ suite("hr_workforce closed-week group aggregate cache (Issue #1990)", () => {
 
       await getAdminSql()`
         UPDATE awcms_hr_workforce_group_aggregates
-        SET source_fingerprint = regexp_replace(source_fingerprint, 'g[0-9]+[|]', 'g0|')
+        SET source_digest = regexp_replace(source_digest, 'g[0-9]+[|]', 'g0|')
         WHERE tenant_id = ${tenantId}
       `;
 
@@ -442,7 +442,7 @@ suite("hr_workforce closed-week group aggregate cache (Issue #1990)", () => {
       await cached(tenantId);
       await getAdminSql()`
         UPDATE awcms_hr_workforce_group_aggregates
-        SET source_fingerprint = regexp_replace(source_fingerprint, '^v[0-9]+', 'v0'),
+        SET source_digest = regexp_replace(source_digest, '^v[0-9]+', 'v0'),
             groups = '[]'::jsonb
         WHERE tenant_id = ${tenantId}
       `;
@@ -556,7 +556,7 @@ suite("hr_workforce closed-week group aggregate cache (Issue #1990)", () => {
         a,
         (tx) => tx`
           INSERT INTO awcms_hr_workforce_group_aggregates
-            (tenant_id, week_start, source_fingerprint, groups)
+            (tenant_id, week_start, source_digest, groups)
           VALUES (${b}, DATE '2026-10-26', 'x', '[]'::jsonb)
         `
       );

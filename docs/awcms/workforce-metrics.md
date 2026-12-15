@@ -341,7 +341,7 @@ again, **validated on every read**.
 `awcms_hr_workforce_group_aggregates` (`sql/946`; RLS ENABLE and FORCE, tenant
 policy): the groups **after** small-group suppression (a suppressed group holds
 no number and no office id: it is stored with `officeId: null`), the Monday of the week, the
-database-clock `computed_at`, and `source_fingerprint`. It holds aggregate
+database-clock `computed_at`, and `source_digest`. It holds aggregate
 figures only: no person, no employment id, no event.
 
 **When a week is eligible.** Only when it has ended **and settled**:
@@ -355,7 +355,7 @@ stored either. The week boundary is UTC, exactly as the route already requires
 
 **Correction and late records: validation, not invalidation hooks.** A hook that
 must be called by every writer can be forgotten, and a stale aggregate that hides
-a correction is a bug. Instead, every read recomputes `source_fingerprint` (three
+a correction is a bug. Instead, every read recomputes `source_digest` (three
 aggregate expressions in one statement; no row leaves the database) and serves
 the stored figures only when it is equal:
 
