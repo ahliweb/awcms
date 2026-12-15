@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](workforce-metrics.md)
 
-<!-- i18n-source-hash: sha256:8756f89682144ebcfe149c683c2f747f9bcbc4c69279ce92d867dffbeb00cefa -->
+<!-- i18n-source-hash: sha256:e63f36f5d2a394629fcd2f330ef44e863b4d5d4e89109248177163c226db2da7 -->
 
 # Metrik tenaga kerja — fakta kehadiran, jam kerja, cakupan shift, dan produktivitas
 
@@ -308,8 +308,9 @@ adalah keputusan pemberi kerja (ADR-0132 bagian 13.2).
   agregat hanya menerima satu minggu ISO penuh yang sudah tutup
   (bagian 6).
 - Tenant di atas 10.000 employment mendapat `422 WORKFORCE_METRICS_SCOPE_TOO_LARGE`
-  di endpoint agregat (diputuskan dari COUNT sebelum halaman apa pun dibaca); agregat yang dipecah atau dihitung-di-muka adalah tindak
-  lanjut.
+  di endpoint agregat (diputuskan dari COUNT sebelum halaman apa pun dibaca;
+  penolakan itu dievaluasi pada setiap permintaan, sebelum cache agregat di
+  bagian 10). Agregat yang dipecah atau dihitung oleh job tetap tindak lanjut.
 - **Audit pembacaan (Issue #1083, M3, M-2).** Pembacaan SELURUH karyawan atas
   fakta tingkat-orang (`employees` tanpa `mine` maupun `reports`) DAN pembacaan
   `reports` lewat rantai manajer (hingga sepuluh tingkat pada daftar kehadiran,
@@ -341,3 +342,70 @@ adalah keputusan pemberi kerja (ADR-0132 bagian 13.2).
 - Tenant yang sudah ada harus diberi dua izin baru
   (`bun run identity-access:permissions:backfill`), seperti setiap migrasi seed
   izin.
+
+## 10. Cache agregat minggu tertutup (Issue #1990)
+
+Agregat per kantor (bagian 6) dulu dihitung ulang pada setiap permintaan: pada
+batas 10.000 employment itu 152 statement dan setiap event serta shift minggu itu
+dipindahkan ke aplikasi untuk dilipat. Angka minggu yang **sudah tutup** hanya
+berubah bila data di bawahnya berubah, jadi disimpan dan disajikan ulang,
+**divalidasi pada setiap pembacaan**.
+
+**Yang disimpan.** Satu baris per (tenant, minggu ISO UTC) di
+`awcms_hr_workforce_group_aggregates` (`sql/946`; RLS ENABLE dan FORCE, kebijakan
+tenant): grup **setelah** supresi grup kecil (grup tersupresi tidak memuat angka
+maupun id kantor: disimpan dengan `officeId: null`), hari Senin minggu itu, `computed_at`
+dari jam database, dan `source_digest`. Isinya hanya angka agregat: tanpa
+orang, tanpa id employment, tanpa event.
+
+**Kapan sebuah minggu layak.** Hanya bila sudah berakhir **dan mengendap**:
+`now >= to + 25 jam` (`AGGREGATE_CACHE_SETTLE_MINUTES`: sesi terpanjang, 24 jam,
+ditambah satu). Sebelum itu angka masih bergantung pada jam (shift yang belum
+selesai belum menjadi waktu terjadwal; clock-in tanpa clock-out belum menjadi
+sesi tak lengkap), sehingga minggu yang masih berjalan atau baru saja tutup
+dihitung langsung dan **tidak ada yang disimpan**. Jendela yang bukan satu minggu
+ISO UTC penuh juga tidak pernah disimpan. Batas minggu adalah UTC, persis seperti
+yang sudah diwajibkan route (`from` adalah Senin 00:00Z); tidak ada batas waktu
+lokal yang bisa keliru.
+
+**Koreksi dan catatan terlambat: validasi, bukan hook invalidasi.** Hook yang
+harus dipanggil setiap penulis bisa terlupa, dan agregat basi yang menyembunyikan
+koreksi adalah bug. Maka setiap pembacaan menghitung ulang `source_digest`
+(tiga ekspresi agregat dalam satu statement; tidak ada baris yang keluar dari
+database) dan menyajikan angka tersimpan hanya bila sama:
+
+| Masukan                                                                                                  | Isi fingerprint                                                               |
+| -------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| Event kehadiran yang menjangkau minggu itu (`[from - 2 jam, to + 24 jam)`)                               | jumlah dan total `recorded_at` (jam database; tabelnya append-only)           |
+| Shift kerja terbit yang mulai dalam minggu itu                                                           | jumlah dan total `updated_at`                                                 |
+| Employment yang bekerja dalam minggu itu, dengan kantor **saat ini**, tanggal masuk dan tanggal berhenti | digest persis, berurutan menurut id                                           |
+| Definisinya: versi kontrak, ambang supresi, lantai kontributor, konstanta toleransi dan pencocokan       | sebuah tag, sehingga mengubah salah satunya membatalkan semua baris sekaligus |
+
+Koreksi yang disetujui menambah event pengganti, replay offline yang terlambat
+menambah event, shift yang dibatalkan keluar dari himpunan terbit, pemindahan
+kantor menutup satu term dan membuka yang lain, pemberhentian atau soft delete
+mengubah himpunan employment: masing-masing mengubah fingerprint, sehingga
+pembacaan berikutnya adalah **miss** yang sama dengan hitungan langsung dan
+mengganti barisnya. Fingerprint diambil **sebelum** angka dihitung, sehingga
+penulisan yang masuk di antaranya hanya bisa membuat baris tersimpan tampak
+basi (dihitung ulang pada pembacaan berikutnya), tidak pernah tampak segar.
+
+**Cakupan dan akses.** Jalur agregat tidak punya cakupan per pemanggil (`.analyze`
+dan `.read` melihat setiap kantor), sehingga cache bersifat per (tenant, minggu)
+dan tidak membawa principal. Route mengotorisasi setiap permintaan, dan mencatat
+pembacaan sensitif, sebelum menyentuh cache; jadi sebuah hit membuka persis apa
+yang dibuka hitungan langsung, dan pemanggil tanpa izin tidak pernah sampai ke
+sana. Penolakan `tooLarge` dievaluasi pada setiap panggilan. Baris diisolasi
+antartenant oleh RLS FORCE.
+
+**Retensi.** Baris itu cache: mesin retensi generik menghapusnya (30 sampai 365
+hari, bawaan 90, hard delete; `awcms_worker` hanya memegang `DELETE` dan `SELECT
+(id, tenant_id, computed_at)` per kolom), dan role request tidak memegang
+`DELETE`. Baris yang dihapus atau dipulihkan dari backup cukup dihitung ulang
+atau divalidasi ulang.
+
+**Terukur (Issue #1990, fixture integrasi, PostgreSQL 18.7).** Hitungan langsung
+pada 10.000 employment: 152 statement, sekitar 1,5 sampai 1,8 detik yang
+sebagian besar untuk memindahkan 20.000 event dan 10.000 shift ke aplikasi. Lewat
+cache, sebuah hit tepat tiga statement (hitung, fingerprint, baca) berapa pun
+ukuran tenant; uji menegaskannya pada 200 dan 2.000 employment.
