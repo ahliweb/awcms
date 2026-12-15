@@ -125,6 +125,7 @@ describe("fetchModuleJobs", () => {
         "bun run idn-regions:activate",
         "bun run idn-regions:import",
         "bun run idn-regions:rollback",
+        "bun run inventory:balances:reconcile",
         "bun run logs:audit:purge",
         "bun run news-media:reconcile",
         "bun run omes:repository-progress:poll",

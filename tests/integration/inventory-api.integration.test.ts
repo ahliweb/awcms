@@ -70,6 +70,7 @@ import { POST as postTransfer } from "../../src/pages/api/v1/inventory/transfers
 import { GET as listBalances } from "../../src/pages/api/v1/inventory/balances/index";
 import { PUT as putThreshold } from "../../src/pages/api/v1/inventory/balances/threshold";
 import { GET as getReconciliation } from "../../src/pages/api/v1/inventory/balances/reconciliation";
+import { GET as getReconciliationVerdicts } from "../../src/pages/api/v1/inventory/balances/reconciliation/verdicts";
 import { POST as postRebuild } from "../../src/pages/api/v1/inventory/balances/rebuild";
 
 const OWNER_PASSWORD = "Inventory-Owner-Passw0rd!";
@@ -384,6 +385,10 @@ suite("inventory HTTP surface (Issue #887)", () => {
       }),
       call(getReconciliation, {
         path: "/api/v1/inventory/balances/reconciliation",
+        token: NO_ROLE_TOKEN
+      }),
+      call(getReconciliationVerdicts, {
+        path: "/api/v1/inventory/balances/reconciliation/verdicts",
         token: NO_ROLE_TOKEN
       }),
       call(putPolicy, {
@@ -906,6 +911,92 @@ suite("inventory HTTP surface (Issue #887)", () => {
     expect(audit.map((a) => a.severity)).toEqual(["critical"]);
   });
 
+  test("stored reconciliation verdicts: never_verified until the job runs, then the stored result with its age", async () => {
+    if (!handlerReady) return;
+    const locationId = await newLocation("main");
+    await call(postMovement, {
+      method: "POST",
+      path: "/api/v1/inventory/movements",
+      body: movementBody(locationId, "receive", "10", "seed-verdict")
+    });
+
+    type Verdicts = {
+      summary: {
+        locationsTotal: number;
+        locationsNeverVerified: number;
+        locationsWithDrift: number;
+        oldestAgeSeconds: number | null;
+        allVerifiedAndConsistent: boolean;
+      };
+      locations: {
+        locationId: string;
+        locationCode: string;
+        status: string;
+        checkedAt: string | null;
+        ageSeconds: number | null;
+        driftCount: number | null;
+        driftExamples: { itemRef: string; balanceOnHand: string | null }[];
+      }[];
+      truncated: boolean;
+    };
+    const read = () =>
+      call<Verdicts>(getReconciliationVerdicts, {
+        path: "/api/v1/inventory/balances/reconciliation/verdicts"
+      });
+
+    // Nothing has run: a location with no verdict is NOT consistent.
+    const before = await read();
+    expect(before.status).toBe(200);
+    expect(before.body.data!.summary).toMatchObject({
+      locationsTotal: 1,
+      locationsNeverVerified: 1,
+      oldestAgeSeconds: null,
+      allVerifiedAndConsistent: false
+    });
+    expect(before.body.data!.locations[0]).toMatchObject({
+      locationCode: "main",
+      status: "never_verified",
+      checkedAt: null,
+      ageSeconds: null
+    });
+
+    // The job writes through its SECURITY DEFINER function as the worker; the
+    // fixture calls the same function as the table owner under the tenant
+    // context, which is exactly what the function requires of any caller.
+    await getHandlerAdminSql().begin(async (tx) => {
+      await tx`SELECT set_config('app.current_tenant_id', ${env.tenantId}, true)`;
+      await tx`
+        UPDATE awcms_inventory_balances SET on_hand = 777
+        WHERE tenant_id = ${env.tenantId} AND location_id = ${locationId}
+      `;
+      await tx`
+        SELECT * FROM awcms_inventory_reconcile_location(
+          ${env.tenantId}::uuid, ${locationId}::uuid, true)
+      `;
+    });
+
+    const after = await read();
+    const entry = after.body.data!.locations[0]!;
+
+    expect(entry).toMatchObject({
+      locationId,
+      status: "drift",
+      driftCount: 1
+    });
+    expect(entry.driftExamples[0]).toMatchObject({
+      itemRef: "sku-1",
+      balanceOnHand: "777"
+    });
+    expect(entry.checkedAt).not.toBeNull();
+    expect(entry.ageSeconds).toBeGreaterThanOrEqual(0);
+    expect(after.body.data!.summary).toMatchObject({
+      locationsNeverVerified: 0,
+      locationsWithDrift: 1,
+      allVerifiedAndConsistent: false
+    });
+    expect(after.body.data!.summary.oldestAgeSeconds).toBeGreaterThanOrEqual(0);
+  });
+
   test("policy: implicit default is forbid; PUT changes it (audited); a location override is separate", async () => {
     if (!handlerReady) return;
     const locationId = await newLocation("main");
@@ -1079,6 +1170,10 @@ suite("inventory HTTP surface (Issue #887)", () => {
       }),
       call(getReconciliation, {
         path: "/api/v1/inventory/balances/reconciliation",
+        token: cashier.token
+      }),
+      call(getReconciliationVerdicts, {
+        path: "/api/v1/inventory/balances/reconciliation/verdicts",
         token: cashier.token
       }),
       call(putThreshold, {

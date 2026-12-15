@@ -11445,13 +11445,14 @@ Gated by `inventory.balances.rebuild` (HIGH-RISK). Recomputes each drifted balan
 - **Security**: bearerAuth + tenantHeader
 
 Gated by `inventory.balances.reconcile`. Read-only. `consistent: true` is the invariant the whole module rests on; `drift` lists every (location, item) where the balance disagrees with the ledger, including a key that has movements but no balance row. `negativeUnderForbid` counts balances that are negative although their location's policy forbids it — ledger and balance can agree perfectly and still describe a state the policy rules out. Bounded per call (`truncated`).
+Scope (Issue #2098). `locationId` proves ONE stock location with a single index-only statement whose cost is the size of that location, not the age of the tenant; this is the cheap, always-current form. Without it the call keeps working and returns the whole tenant, now computed as a sequence of those per-location statements (same response, same ordering, same 500-key cap). Every statement is bounded by the database statement timeout, so a single location whose own ledger is too large to prove in that time still cannot be proven here; the scheduled job stores a verdict per location instead (see `GET /api/v1/inventory/balances/reconciliation/verdicts`).
 
 **Parameters**
 
-| Name               | In     | Required | Type          | Description |
-| ------------------ | ------ | -------- | ------------- | ----------- |
-| `locationId`       | query  | no       | string (uuid) |             |
-| `X-Correlation-ID` | header | no       | string        |             |
+| Name               | In     | Required | Type          | Description                                                                                         |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------- |
+| `locationId`       | query  | no       | string (uuid) | Prove only this stock location (a UUID). Omit it to prove the whole tenant, one location at a time. |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                     |
 
 **Responses**
 
@@ -11459,6 +11460,27 @@ Gated by `inventory.balances.reconcile`. Read-only. `consistent: true` is the in
 | ------ | --------------------------- | -------------------------------------- |
 | 200    | The reconciliation report.  | object                                 |
 | 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/inventory/balances/reconciliation/verdicts` — The stored result of the scheduled, sliced reconciliation
+
+- **operationId**: `inventoryBalancesReconciliationVerdicts`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `inventory.balances.reconcile` (the same permission as the live reconciliation). Read-only. Returns the LATEST verdict of the scheduled `inventory:balances:reconcile` job for every stock location of the tenant, stalest first (Issue #2098). A verdict is "as of the last run", not "now": every entry carries `checkedAt` and `ageSeconds` (measured on the database clock), the age is never hidden or rounded away, and there is no threshold that turns an old verdict into "unknown". A location the job has not reached is `never_verified`, never `consistent`. `summary` covers ALL locations even when `locations` is `truncated`. Examples of drifted keys are capped at 25 per location; `driftCount` is the number. For a fresh answer about one location call `GET /api/v1/inventory/balances/reconciliation?locationId=`; the repair is `POST /api/v1/inventory/balances/rebuild`.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                 | Schema                                 |
+| ------ | --------------------------- | -------------------------------------- |
+| 200    | The stored verdicts.        | object                                 |
 | 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
 | 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
 

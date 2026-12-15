@@ -1038,6 +1038,10 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // balance row is the lock target for "the last unit", and deleting one under
   // a waiting poster would let two rows for the same key exist.
   awcms_inventory_balances: ["SELECT", "INSERT", "UPDATE"],
+  // Issue #2098 / `sql/950`. The runtime role only READS the stored verdicts
+  // (the verdict endpoint); they are written solely by the two SECURITY DEFINER
+  // functions the scheduled job calls as `awcms_worker`.
+  awcms_inventory_reconciliation_verdicts: ["SELECT"],
   // ADR-0128 / `sql/174`. NOT retired — procurement documents and suppliers are
   // never DELETEd (cancel/reverse/soft-delete instead); a trigger refuses
   // DELETE as the second layer. The link and event tables are append-only.
@@ -12687,6 +12691,11 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   "awcms_hr_commission_lifecycle_counter",
   "awcms_hr_workforce_lifecycle_counter",
   "awcms_inventory_lifecycle_counter",
+  // sql/950 (Issue #2098): owns the two functions of the sliced stock-ledger
+  // reconciliation job; column SELECT on the columns of the ledger, balances,
+  // locations and settings those statements read, INSERT/UPDATE on the verdict
+  // table, nothing else.
+  "awcms_inventory_reconciler",
   "awcms_partner_view",
   "awcms_principal_ensure",
   "awcms_principal_reach",

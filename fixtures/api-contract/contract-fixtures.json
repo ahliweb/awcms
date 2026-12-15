@@ -1,12 +1,12 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "7b128ee8346960489f0ca9b5d2cc57c5fb737fe9915fad1079c4a431e025f316",
-  "contentSha256": "0ce5449ac73b4ab1abc2bed7f4c7a2b6ec2235829efc86f4f1d4f0896d23d60a",
+  "contractSha256": "e0769128e716352e5b118a5d21c16bd751f42113c1826ed8c006d2a1b358cc70",
+  "contentSha256": "7eedb5955bac594bc1362b5a076d2853325458f69323d042217ede94c81150bf",
   "summary": {
-    "operations": 783,
-    "fixtures": 1930,
-    "declared": 63,
+    "operations": 784,
+    "fixtures": 1931,
+    "declared": 64,
     "generated": 1867,
     "skipped": 7
   },
@@ -27005,6 +27005,72 @@
         }
       },
       "operationId": "inventoryBalancesReconcile"
+    },
+    "GET /api/v1/inventory/balances/reconciliation/verdicts": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "summary": {
+                "locationsTotal": 2,
+                "locationsNeverVerified": 1,
+                "locationsConsistent": 0,
+                "locationsWithDrift": 1,
+                "oldestAgeSeconds": 7215,
+                "allVerifiedAndConsistent": false
+              },
+              "locations": [
+                {
+                  "locationId": "7d3c6f0e-4f0a-4c1e-9f55-0a4a5d0c9a11",
+                  "locationCode": "warehouse-2",
+                  "status": "never_verified",
+                  "checkedAt": null,
+                  "ageSeconds": null,
+                  "checkedKeys": null,
+                  "driftCount": null,
+                  "driftTruncated": null,
+                  "driftExamples": [],
+                  "negativeUnderForbid": null,
+                  "durationMs": null
+                },
+                {
+                  "locationId": "2b8f1c52-9a77-4b1d-8c3e-6f1d2e9b7a02",
+                  "locationCode": "main",
+                  "status": "drift",
+                  "checkedAt": "2026-12-16T02:50:41.000Z",
+                  "ageSeconds": 7215,
+                  "checkedKeys": 1200,
+                  "driftCount": 1,
+                  "driftTruncated": false,
+                  "driftExamples": [
+                    {
+                      "itemType": "commerce.variant",
+                      "itemRef": "sku-1",
+                      "ledgerOnHand": "10",
+                      "ledgerMovementCount": 3,
+                      "balanceOnHand": "9",
+                      "balanceMovementCount": 3
+                    }
+                  ],
+                  "negativeUnderForbid": 0,
+                  "durationMs": 41
+                }
+              ],
+              "truncated": false
+            }
+          }
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        }
+      },
+      "operationId": "inventoryBalancesReconciliationVerdicts"
     },
     "PUT /api/v1/inventory/balances/threshold": {
       "responses": {

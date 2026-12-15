@@ -106,6 +106,11 @@ export const BOUNDED_BY_DESIGN: readonly {
       "ADR-0185 section 7 / Issue #1818 (sql/757, sql/795). One row per workflow instance the retention purge destroyed, written only by the purge definer function and never updated or deleted (a privilege the runtime lacks and a trigger that refuses it for every role): the ceiling is the number of approvals a tenant ever finished and had purged, at most a few per day, never a function of traffic. It holds no free text and no person (a resource binding, a status, a clock, counts and a SHA-256 digest of identifiers). It must NOT be purged by age: the tombstone is the one provable statement left after the destruction (owner decision of 7 December 2026: kept without a time limit)."
   },
   {
+    table: "awcms_inventory_reconciliation_verdicts",
+    reason:
+      "Issue #2098 / sql/950. At most ONE row per (tenant, stock location), by primary key, overwritten in place by every run of the sliced inventory:balances:reconcile job: the ceiling is the number of stock locations a tenant names (an administrator authors them; a location is deactivated, never deleted), never a function of traffic or of how often the job runs. It is derived data and holds a clock, counts and at most 25 example keys, so an age-based purge would be pointless (the next run rewrites the row) and actively wrong (deleting it would turn a stored verdict into 'never verified')."
+  },
+  {
     table: "awcms_channel_accounts",
     reason:
       "ADR-0148 / Issue #1140. Every row is AUTHORED by an administrator registering an external account the tenant really operates (a page, a number, a bot), never accumulated by traffic: the ceiling is the number of accounts a business connects, and an account is soft-deleted (terminal) when it is retired. Nothing in a request path or a job inserts one."
