@@ -26,6 +26,8 @@ import {
   purgeBlogPost
 } from "../../../../../../modules/blog-content/application/blog-post-directory";
 import { canPurgePost } from "../../../../../../modules/blog-content/domain/post-status";
+import { BLOG_POSTS_LIFECYCLE_KEY } from "../../../../../../modules/blog-content/domain/blog-lifecycle-keys";
+import { refuseManualPurgeUnderLegalHold } from "../../../../../../lib/retention/manual-purge-legal-hold";
 
 const PURGE_GUARD = {
   moduleKey: "blog_content",
@@ -43,6 +45,11 @@ const IDEMPOTENCY_SCOPE = "blog_post_purge";
  * not a raw constraint error. Hard `DELETE`; the post's
  * `awcms_blog_post_terms` rows are cleaned up by
  * `purgeBlogPost` itself. High-risk mutation: requires `Idempotency-Key`.
+ *
+ * Legal hold (Issue #2107): an active hold (tenant-wide or scoped to `blog_content.blog_posts`)
+ * refuses the purge with `409 LEGAL_HOLD_ACTIVE`, deletes nothing, and audits
+ * the refusal at `warning`. The check runs in this transaction after the
+ * tenant's shared retention lock, so a hold committed concurrently is honored.
  */
 export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
   const { tenantId, token } = resolveAuthInputs(request, cookies);
@@ -111,6 +118,28 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
       return jsonResponse(existingIdempotency.responseBody, {
         status: existingIdempotency.responseStatus
       });
+    }
+
+    // Issue #2107: an active legal hold overrides a manual purge. The guard runs
+    // in THIS transaction, takes the tenant's shared retention lock, and so
+    // precedes the DELETE below; a refusal deletes nothing and is not stored for
+    // idempotent replay (a hold can be released later).
+    const legalHoldRefusal = await refuseManualPurgeUnderLegalHold(
+      tx,
+      tenantId,
+      auth.context.tenantUserId,
+      {
+        descriptorKey: BLOG_POSTS_LIFECYCLE_KEY,
+        moduleKey: "blog_content",
+        resourceType: "blog_post",
+        resourceId: postId,
+        auditAction: "blog.post.purge_refused_legal_hold"
+      },
+      correlationId
+    );
+
+    if (legalHoldRefusal) {
+      return legalHoldRefusal;
     }
 
     const post = await fetchBlogPostById(tx, tenantId, postId, {

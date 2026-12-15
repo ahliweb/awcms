@@ -214,6 +214,18 @@ Beyond that, PostgreSQL queues lock requests, so once a creator is waiting, new 
 
 **Not covered.** The database does not enforce a hold by itself: the `NOT EXISTS (...legal_holds...)` clauses in the `sql/940`, `sql/981` and `sql/881` functions read the committed state of their own statement and do not take this lock, so a caller that skips the lock (a hand-run `SELECT awcms_crm_lead_retention_sweep(...)`) is still exposed to the window. Enforcing the hold at the database level for every writer is recorded as a separate limitation.
 
+### Manual purge endpoints honor a hold too (Issue #2107)
+
+The scheduled sweeps are not the only irreversible delete paths. Four operator-triggered endpoints hard-delete a row: `POST /api/v1/blog/posts/{id}/purge`, `.../blog/pages/{id}/purge`, `.../blog/institutions/{id}/purge` and `.../media/objects/{id}/purge`. Each now goes through the same guard, in the **same transaction as the delete**, after the guard has taken the tenant's SHARED retention lock (`src/lib/retention/manual-purge-legal-hold.ts`, `refuseManualPurgeUnderLegalHold`). The order inside the route is: authorize, `Idempotency-Key`, replay lookup, **legal-hold guard**, eligibility checks, delete.
+
+- **A held resource answers `409 LEGAL_HOLD_ACTIVE`** and nothing is deleted. The refusal writes one audit row at `warning` severity (`blog.post.purge_refused_legal_hold`, `blog.page.purge_refused_legal_hold`, `blog.institution.purge_refused_legal_hold`, `news_media.object.purge_refused_legal_hold`) carrying only the resource id, the descriptor key and the acting tenant user id: no title, slug, body or object key, and no hold id.
+- **The refusal is not stored for idempotent replay.** A hold can be released, so a retry with the same `Idempotency-Key` re-evaluates instead of replaying a stale refusal.
+- **Which descriptor each endpoint asks about.** Institutions: `blog_content.blog_institutions`. Media: `media_library.news_media_objects`. Both are registered, so a hold can be scoped to them or cover the whole tenant. Posts and pages: `blog_content.blog_posts` and `blog_content.blog_pages`, which are **not registered descriptors yet** (they sit on the coverage gate's legacy ledger), and the hold-creation API only accepts registered keys, so **today only a tenant-wide hold** (`descriptorKey: null`) protects a post or a page. The constants are in `src/modules/blog-content/domain/blog-lifecycle-keys.ts`, so a scoped hold will match them the day the descriptors are registered, with no route change.
+- **A hold committed concurrently is honored.** A purge that starts while a hold creator holds the EXCLUSIVE lock waits for the creator to commit, then reads the hold and is refused. A purge that holds the shared lock first finishes before the hold can be created, exactly as for a sweep batch.
+- **Media: the bytes.** The endpoint only deletes the registry row (ADR-0056 section B) and calls no storage API, so a refusal leaves the row and the object untouched. The R2 step of `news-media:reconcile` has its own hold check.
+
+The workflow-instance purge-eligibility function (`sql/759`) is a separate part of the same audit and is handled with its first caller, not here.
+
 ## Dry-run lifecycle planning
 
 `GET /api/v1/data-lifecycle/registry` (descriptor list) →

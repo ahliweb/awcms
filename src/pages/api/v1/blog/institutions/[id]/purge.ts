@@ -13,6 +13,8 @@ import {
   userIdempotencyActor
 } from "../../../../../../modules/_shared/idempotency";
 import { purgeInstitution } from "../../../../../../modules/blog-content/application/institution-directory";
+import { BLOG_INSTITUTIONS_LIFECYCLE_KEY } from "../../../../../../modules/blog-content/domain/blog-lifecycle-keys";
+import { refuseManualPurgeUnderLegalHold } from "../../../../../../lib/retention/manual-purge-legal-hold";
 
 const IDEMPOTENCY_SCOPE = "blog_institution_purge";
 
@@ -49,6 +51,11 @@ type Prepared = { idempotencyKey: string };
  * from "somebody else purged a different institution and this id never
  * existed" — and the two deserve different answers. The recorded response is
  * what keeps a retried network call from reading as a 404 mystery.
+ *
+ * Legal hold (Issue #2107): an active hold (tenant-wide or scoped to `blog_content.blog_institutions`)
+ * refuses the purge with `409 LEGAL_HOLD_ACTIVE`, deletes nothing, and audits
+ * the refusal at `warning`. The check runs in this transaction after the
+ * tenant's shared retention lock, so a hold committed concurrently is honored.
  */
 export const POST = defineTenantRoute<Prepared>({
   workClass: "interactive",
@@ -99,6 +106,28 @@ export const POST = defineTenantRoute<Prepared>({
       return jsonResponse(existing.responseBody, {
         status: existing.responseStatus
       });
+    }
+
+    // Issue #2107: an active legal hold overrides a manual purge. The guard runs
+    // in THIS transaction, takes the tenant's shared retention lock, and so
+    // precedes the DELETE below; a refusal deletes nothing and is not stored for
+    // idempotent replay (a hold can be released later).
+    const legalHoldRefusal = await refuseManualPurgeUnderLegalHold(
+      tx,
+      tenantId,
+      auth.context.tenantUserId,
+      {
+        descriptorKey: BLOG_INSTITUTIONS_LIFECYCLE_KEY,
+        moduleKey: "blog_content",
+        resourceType: "blog_institution",
+        resourceId: institutionId,
+        auditAction: "blog.institution.purge_refused_legal_hold"
+      },
+      correlationId
+    );
+
+    if (legalHoldRefusal) {
+      return legalHoldRefusal;
     }
 
     const result = await purgeInstitution(tx, tenantId, institutionId);

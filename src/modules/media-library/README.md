@@ -220,6 +220,8 @@ Accepted, stated cost: a window where the R2 object outlives its registry row,
 closed by the next reconciliation tick, which sees a key with no row and treats
 it as an orphan-in-R2.
 
+**`purge` honors a legal hold (Issue #2107).** The endpoint asks the legal-hold guard for `media_library.news_media_objects` in the same transaction as the delete, after the tenant's shared retention lock. An active hold (scoped to that descriptor or tenant-wide) answers `409 LEGAL_HOLD_ACTIVE`, deletes nothing, and audits the refusal at `warning` without the object key; the refusal is not stored for idempotent replay. No storage call is involved, so the bytes are untouched either way.
+
 **Retention: the row follows its object, except 180 days after a soft delete (Issues #1691 and #1819, owner decisions of 6 and 7 Dec 2026).**
 `awcms_news_media_objects`, copyright metadata included (`credit_line`,
 `source_name`, `rights_notes`, `original_filename`), has no clock of its own
