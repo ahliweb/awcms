@@ -386,7 +386,7 @@ describe("the job is a dedicated-role job with the right plumbing", () => {
     const crontab = readFileSync("ops/awcms-jobs.crontab", "utf8");
 
     expect(crontab).toMatch(
-      /^17 3 \* \* \* \S*flock -n \$AWCMS_LOCK\/payroll-catalog-boundary-job\.lock \$AWCMS_RUN_JOB payroll:catalog-boundary:job /m
+      /^17 3 \* \* \* AWCMS_JOB_INTERVAL_SECONDS=\d+ \S*flock -n -E \d+ \$AWCMS_LOCK\/payroll-catalog-boundary-job\.lock \$AWCMS_RUN_JOB payroll:catalog-boundary:job /m
     );
   });
 
