@@ -8,16 +8,37 @@
  * no separate/divergent scheduled-only code path.
  */
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
-import { fetchActiveTenants } from "../../../lib/jobs/batching";
+import { errorClassOf, fetchActiveTenants } from "../../../lib/jobs/batching";
+import { log } from "../../../lib/logging/logger";
 import { generateProjectionExport } from "./export-generation";
 import { findProjectionDescriptor } from "./projection-directory";
 import { listDueScheduledExports } from "./scheduled-export-store";
 
 export type ScheduledExportDispatchResult = {
+  /** `partial` when any export or tenant failed (Issue #1970); the job exits non-zero. */
+  status: "success" | "partial";
   tenantsChecked: number;
+  /** Tenants whose due-export lookup or an export itself THREW; the other tenants were still served. */
+  tenantsFailed: number;
   exportsAttempted: number;
   exportsFailed: number;
+  /** Error CLASS only, never the message (it can carry personal data or paths). */
+  failures: { tenantId: string; errorClass: string }[];
 };
+
+type ExportOutcome<T> =
+  | { readonly ok: true; readonly value: T }
+  | { readonly ok: false; readonly error: unknown };
+
+async function settleExport<T>(
+  run: () => Promise<T>
+): Promise<ExportOutcome<T>> {
+  try {
+    return { ok: true, value: await run() };
+  } catch (error) {
+    return { ok: false, error };
+  }
+}
 
 export async function dispatchDueScheduledExports(
   sql: Bun.SQL,
@@ -26,14 +47,38 @@ export async function dispatchDueScheduledExports(
   const tenants = await fetchActiveTenants(sql);
   let exportsAttempted = 0;
   let exportsFailed = 0;
+  const failures: ScheduledExportDispatchResult["failures"] = [];
+  const failedTenantIds = new Set<string>();
+
+  // Issue #1970: one tenant's database error (or a 503 `DATABASE_BUSY`) must
+  // not stop the tenants after it. The class is recorded and the loop goes on,
+  // like `iterateTenantsInBatches` does for the other jobs.
+  const recordFailure = (tenantId: string, error: unknown): void => {
+    const errorClass = errorClassOf(error);
+
+    failures.push({ tenantId, errorClass });
+    failedTenantIds.add(tenantId);
+    log("error", "reporting.scheduled_export_dispatch_failed", {
+      moduleKey: "reporting",
+      tenantId,
+      errorClass
+    });
+  };
 
   for (const tenant of tenants) {
-    const due = await withTenantOrThrow(
-      sql,
-      tenant.id,
-      (tx) => listDueScheduledExports(tx, tenant.id, now),
-      { workClass: "maintenance" }
-    );
+    let due: Awaited<ReturnType<typeof listDueScheduledExports>>;
+
+    try {
+      due = await withTenantOrThrow(
+        sql,
+        tenant.id,
+        (tx) => listDueScheduledExports(tx, tenant.id, now),
+        { workClass: "maintenance" }
+      );
+    } catch (error) {
+      recordFailure(tenant.id, error);
+      continue;
+    }
 
     for (const config of due) {
       const descriptor = findProjectionDescriptor(config.projectionKey);
@@ -45,18 +90,36 @@ export async function dispatchDueScheduledExports(
       }
 
       exportsAttempted += 1;
-      const result = await generateProjectionExport(sql, {
-        tenantId: tenant.id,
-        descriptor,
-        format: config.format,
-        scheduledExportId: config.id,
-        requestedBy: null
-      });
-      if (result.status === "failed") {
+
+      // The catch lives in `settleExport`, away from the pool handle: this
+      // call opens its own tenant transaction, so a failure here never
+      // leaves an enclosing transaction aborted.
+      const outcome = await settleExport(() =>
+        generateProjectionExport(sql, {
+          tenantId: tenant.id,
+          descriptor,
+          format: config.format,
+          scheduledExportId: config.id,
+          requestedBy: null
+        })
+      );
+
+      if (!outcome.ok) {
+        exportsFailed += 1;
+        recordFailure(tenant.id, outcome.error);
+      } else if (outcome.value.status === "failed") {
         exportsFailed += 1;
       }
     }
   }
 
-  return { tenantsChecked: tenants.length, exportsAttempted, exportsFailed };
+  return {
+    status:
+      exportsFailed > 0 || failedTenantIds.size > 0 ? "partial" : "success",
+    tenantsChecked: tenants.length,
+    tenantsFailed: failedTenantIds.size,
+    exportsAttempted,
+    exportsFailed,
+    failures
+  };
 }

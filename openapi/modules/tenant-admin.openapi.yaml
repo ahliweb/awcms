@@ -72,6 +72,9 @@ paths:
                   type: string
                 officeName:
                   type: string
+                  maxLength: 200
+                  description: >-
+                    Measured in characters after control, bidirectional and other invisible characters are removed, so a value may be longer than this before cleaning. A raw value over 1024 characters is refused outright rather than cut. A value that is entirely shaped like an email address is refused; an `@` inside an ordinary name is kept.
                 officeType:
                   type: string
                   enum:
@@ -165,6 +168,9 @@ paths:
               properties:
                 officeName:
                   type: string
+                  maxLength: 200
+                  description: >-
+                    Measured in characters after control, bidirectional and other invisible characters are removed, so a value may be longer than this before cleaning. A raw value over 1024 characters is refused outright rather than cut. A value that is entirely shaped like an email address is refused; an `@` inside an ordinary name is kept.
                 officeType:
                   type: string
                   enum:
@@ -350,8 +356,14 @@ paths:
               properties:
                 tenantName:
                   type: string
+                  maxLength: 200
+                  description: >-
+                    Measured in characters after control, bidirectional and other invisible characters are removed, so a value may be longer than this before cleaning. A raw value over 1024 characters is refused outright rather than cut. A value that is entirely shaped like an email address is refused; an `@` inside an ordinary name is kept.
                 legalName:
                   type: string
+                  maxLength: 200
+                  description: >-
+                    Measured in characters after control, bidirectional and other invisible characters are removed, so a value may be longer than this before cleaning. A raw value over 1024 characters is refused outright rather than cut. A value that is entirely shaped like an email address is refused; an `@` inside an ordinary name is kept.
                   nullable: true
                 defaultLocale:
                   type: string
@@ -416,17 +428,39 @@ paths:
                   type: string
                 tenantName:
                   type: string
+                  maxLength: 200
+                  description: >-
+                    Measured in characters after control, bidirectional and other invisible characters are removed, so a value may be longer than this before cleaning. A raw value over 1024 characters is refused outright rather than cut. A value that is entirely shaped like an email address is refused; an `@` inside an ordinary name is kept.
                 officeCode:
                   type: string
                 officeName:
                   type: string
+                  maxLength: 200
+                  description: >-
+                    Measured in characters after control, bidirectional and other invisible characters are removed, so a value may be longer than this before cleaning. A raw value over 1024 characters is refused outright rather than cut. A value that is entirely shaped like an email address is refused; an `@` inside an ordinary name is kept.
                 ownerLoginIdentifier:
                   type: string
                 ownerPassword:
                   type: string
                   minLength: 8
+                  maxLength: 128
+                  description: >-
+                    Issue #1961 — the server requires 12 to 128 characters here (the first owner has no
+                    multi-factor authentication yet, so the stricter minimum applies). `minLength` stays at
+                    the frozen pre-migration value of 8 because this path's contract admits added keys only,
+                    never a changed one; read this description for the rule the server enforces. Also
+                    refused: a password equal to `ownerLoginIdentifier` (case-insensitive) and one in the
+                    bundled list of common passwords (local, no external lookup). A refusal answers
+                    `400 VALIDATION_ERROR` with a `details` entry for `ownerPassword` and never echoes the
+                    value.
                 ownerDisplayName:
                   type: string
+                  maxLength: 200
+                  description: >-
+                    Issue #1940 — control, bidirectional and other invisible characters are removed, at
+                    least one visible character must remain, and a value shaped like an email address
+                    (also with a Unicode lookalike of `@`) is rejected with `400 VALIDATION_ERROR` (one
+                    fixed message, the value is never echoed). An `@` elsewhere is accepted.
                 turnstileToken:
                   type: string
                   description: >-
@@ -688,17 +722,36 @@ paths:
                   type: string
                 tenantName:
                   type: string
+                  maxLength: 200
+                  description: >-
+                    Measured in characters after control, bidirectional and other invisible characters are removed, so a value may be longer than this before cleaning. A raw value over 1024 characters is refused outright rather than cut. A value that is entirely shaped like an email address is refused; an `@` inside an ordinary name is kept.
                 officeCode:
                   type: string
                 officeName:
                   type: string
+                  maxLength: 200
+                  description: >-
+                    Measured in characters after control, bidirectional and other invisible characters are removed, so a value may be longer than this before cleaning. A raw value over 1024 characters is refused outright rather than cut. A value that is entirely shaped like an email address is refused; an `@` inside an ordinary name is kept.
                 ownerLoginIdentifier:
                   type: string
                 ownerPassword:
                   type: string
-                  minLength: 8
+                  minLength: 12
+                  maxLength: 128
+                  description: >-
+                    Issue #1961 — 12 to 128 characters (the first owner has no multi-factor authentication yet, so
+                    the stricter minimum applies). Also refused: a password equal to `ownerLoginIdentifier`
+                    (case-insensitive) and one in the bundled list of common passwords (local, no external lookup).
+                    A refusal answers `400 VALIDATION_ERROR` with a `details` entry for `ownerPassword` and never
+                    echoes the value.
                 ownerDisplayName:
                   type: string
+                  maxLength: 200
+                  description: >-
+                    Issue #1940 — control, bidirectional and other invisible characters are removed, at
+                    least one visible character must remain, and a value shaped like an email address
+                    (also with a Unicode lookalike of `@`) is rejected with `400 VALIDATION_ERROR` (one
+                    fixed message, the value is never echoed). An `@` elsewhere is accepted.
       responses:
         "200":
           description: The provisioned tenant.

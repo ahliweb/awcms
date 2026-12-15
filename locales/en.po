@@ -9045,6 +9045,12 @@ msgstr ""
 msgid "Next"
 msgstr ""
 
+msgid "Search covers the last {days} days."
+msgstr ""
+
+msgid "Event search covers the last {days} days."
+msgstr ""
+
 msgid "Search: {value}"
 msgstr ""
 
@@ -10631,7 +10637,7 @@ msgid "New password"
 msgstr ""
 
 msgctxt "recovery"
-msgid "At least {count} characters."
+msgid "At least {count} characters, or {mfaCount} if two-factor authentication is on for your account."
 msgstr ""
 
 msgctxt "recovery"
@@ -10647,7 +10653,7 @@ msgid "Sign in with your new password"
 msgstr ""
 
 msgctxt "recovery"
-msgid "Password must be at least {count} characters."
+msgid "This link may be invalid or expired, or the password was not accepted. Choose a longer password that is not commonly used, or request a new link."
 msgstr ""
 
 msgctxt "recovery"

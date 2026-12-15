@@ -110,7 +110,8 @@ export async function enqueueDirectAddressEmail(
   const suppressedHashes = await fetchSuppressedRecipientHashes(
     tx,
     tenantId,
-    purposeForEmailCategory(templateKey)
+    purposeForEmailCategory(templateKey),
+    hashes.all
   );
   if (matchesAnyRecipientForm(suppressedHashes, hashes)) {
     return { enqueued: false };

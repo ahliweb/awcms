@@ -161,10 +161,11 @@ export function resolveLoginPolicyConfig(): LoginPolicyConfig {
  * and nothing is audited as suspicious.
  *
  * Hardcoded rather than computed at boot so the parameters can never drift
- * from the ones a stored hash actually uses (`Bun.password.hash` defaults:
- * argon2id, v=19, m=65536, t=2, p=1 — identical to what `hashPassword` in
- * `src/lib/auth/password.ts` produces for a real credential, which is what
- * makes the two paths cost the same). Publishing this value in a public repo
+ * from the ones a stored hash actually uses (`PASSWORD_HASH_OPTIONS` in
+ * `src/lib/auth/password.ts`: argon2id, v=19, m=65536, t=2, p=1 — identical to
+ * what `hashPassword` produces for a real credential, which is what makes the
+ * two paths cost the same; `tests/password-hash-parameters.test.ts` fails when
+ * they drift). Publishing this value in a public repo
  * is harmless by construction: it is a hash of a fixed string, guards no
  * account, and the whole point is that verifying against it always fails.
  */

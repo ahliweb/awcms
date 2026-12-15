@@ -52,6 +52,8 @@ export const RULES: readonly Rule[] = [
 
   { name: "DATABASE_URL", required: true, type: "url-postgres" },
   { name: "DATABASE_POOL_MAX", required: false, type: "int", min: 1 },
+  // Set by ops/run-job.sh for job containers only (Issue #1733); floor 2.
+  { name: "AWCMS_JOB_POOL_MAX", required: false, type: "int", min: 2 },
   {
     name: "DATABASE_STATEMENT_TIMEOUT_MS",
     required: false,
@@ -177,6 +179,12 @@ export const RULES: readonly Rule[] = [
     type: "int",
     min: 1
   },
+
+  // Passkeys (ADR-0168). Off by default. The RP ID is always the exact APP_URL
+  // host (Q2, no override); the extra origins are cross-checked against it by
+  // `passkeyRpConfigProblemsFromEnv` in validate-env.ts.
+  { name: "AUTH_PASSKEY_ENABLED", required: false, type: "bool" },
+  { name: "AUTH_PASSKEY_EXTRA_ORIGINS", required: false, type: "string" },
 
   { name: "AUTH_SSO_ENABLED", required: false, type: "bool" },
   {
@@ -466,6 +474,13 @@ export const RULES: readonly Rule[] = [
     secret: true
   },
   { name: "PUSH_VAPID_SUBJECT", required: false, type: "string" },
+  // Host suffixes ADDED to the built-in Web Push service list (see
+  // `web-push-service-hosts.ts`); a comma-separated list of DNS names.
+  {
+    name: "PUSH_WEB_PUSH_ALLOWED_HOST_SUFFIXES",
+    required: false,
+    type: "string"
+  },
 
   // whatsapp_delivery (ADR-0133, Issue #963). Off by default; off means enqueue
   // answers `refused: DISABLED` and the dispatcher claims nothing. Credentials

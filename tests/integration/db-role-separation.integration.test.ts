@@ -49,6 +49,7 @@ import {
 import {
   APP_ROLE_NAME,
   appRoleActivated,
+  appRoleUrlForDatabase,
   assertRejected,
   assertRejectedInSavepoint,
   getAdminSql,
@@ -60,6 +61,11 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import {
+  APP_ROLE_SESSION_TIMEOUTS,
+  WORKER_ROLE_SESSION_TIMEOUTS
+} from "../../scripts/lib/dedicated-role-timeouts";
+import { checkPrimaryRoleTransactionTimeouts } from "../../scripts/security-readiness";
 
 const TENANT_A = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
 const TENANT_B = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
@@ -528,6 +534,147 @@ suite(
           await getOwnerSql().unsafe(
             `DROP TABLE IF EXISTS awcms_default_privileges_probe`
           );
+        }
+      });
+    });
+
+    /**
+     * sql/190 (Issue #1975): a hanging transaction of the two primary roles is
+     * bounded by the database, not only per statement.
+     *
+     * The reviewed bounds are 30s idle and 120s per transaction for the app,
+     * so a test that waited for the real cut would add half a minute to a
+     * shard. Instead: prove the values really reach a session that LOGS IN as
+     * the role (which is the migration's whole claim -- `ALTER ROLE ... SET` is
+     * read at login, not on `SET ROLE`), then prove the CUT with a bound
+     * lowered to one second. The override is `IN DATABASE current_database()`
+     * so it cannot leak into another shard's sessions through the shared
+     * cluster role, and it is reset in `finally`.
+     */
+    describe("the app and worker roles bound their own transactions (sql/190)", () => {
+      /** `'120s'` as stored by `ALTER ROLE`, in the milliseconds `pg_settings` reports. */
+      const milliseconds = (value: string) =>
+        Number(value.replace(/s$/, "")) * 1000;
+
+      test("a session that logs in as the role carries the reviewed values", async () => {
+        if (!appRoleActivated) return;
+
+        // Read from `pg_settings`, not `current_setting`: PostgreSQL CANONICALISES
+        // a timeout when it reports it as text, so the session answers "2min"
+        // for the `'120s'` the migration wrote. Comparing the raw strings
+        // would be comparing spellings, not values.
+        const rows = (await getAppRoleSql()`
+          SELECT (SELECT setting::bigint FROM pg_settings
+                  WHERE name = 'idle_in_transaction_session_timeout') AS idle_ms,
+                 (SELECT setting::bigint FROM pg_settings
+                  WHERE name = 'transaction_timeout') AS txn_ms
+        `) as { idle_ms: number | string; txn_ms: number | string }[];
+
+        // `statement_timeout` is deliberately NOT asserted here: the pooled
+        // client sets its own as a startup parameter, which wins over the
+        // role-wide floor. The floor itself is pinned by readiness below.
+        expect(Number(rows[0]!.idle_ms)).toBe(
+          milliseconds(
+            APP_ROLE_SESSION_TIMEOUTS.idle_in_transaction_session_timeout!
+          )
+        );
+        expect(Number(rows[0]!.txn_ms)).toBe(
+          milliseconds(APP_ROLE_SESSION_TIMEOUTS.transaction_timeout!)
+        );
+      });
+
+      test("an idle transaction past the bound is ended, and the bound is restored", async () => {
+        if (!appRoleActivated) return;
+
+        const database = (
+          (await getAdminSql()`SELECT current_database() AS name`) as {
+            name: string;
+          }[]
+        )[0]!.name;
+        // `getAdminSql()`, not `getOwnerSql()`: altering a role needs CREATEROLE
+        // and the ADMIN option on it, and the harness owner is a demoted
+        // non-superuser ("permission denied to alter role").
+        const scoped = (statement: string) =>
+          getAdminSql().unsafe(
+            `ALTER ROLE ${APP_ROLE_NAME} IN DATABASE "${database}" ${statement}`
+          );
+
+        await scoped("SET idle_in_transaction_session_timeout = '1s'");
+
+        const holder = new Bun.SQL(appRoleUrlForDatabase(database), { max: 1 });
+
+        try {
+          // `reserve()`, as the dispatch-role test does: on a pool, a query
+          // after the server killed the backend can quietly open a NEW
+          // connection and succeed, so the kill would read as "not ended".
+          const reserved = await holder.reserve();
+
+          await reserved.unsafe("BEGIN");
+          await reserved`SELECT 1`;
+          // ... and now the session just sits inside the transaction.
+          await Bun.sleep(2_500);
+
+          let ended = false;
+
+          try {
+            await reserved`SELECT 1`;
+          } catch {
+            ended = true;
+          }
+
+          expect(ended).toBe(true);
+        } finally {
+          await holder.close({ timeout: 1 }).catch(() => undefined);
+          await scoped("RESET idle_in_transaction_session_timeout");
+        }
+
+        // The override is gone: read it back from THIS database, which is the
+        // one it was set on. Readiness cannot answer for it (it connects to the
+        // handler database), and a leaked override would silently weaken every
+        // later test here.
+        const left = (await getAdminSql()`
+          SELECT count(*)::int AS n
+          FROM pg_db_role_setting s
+          WHERE s.setrole = to_regrole(${APP_ROLE_NAME})
+            AND s.setdatabase = (SELECT oid FROM pg_database
+                                 WHERE datname = current_database())
+        `) as { n: number }[];
+
+        expect(left[0]!.n).toBe(0);
+      });
+
+      /**
+       * Readiness runs through `getDatabaseClient()` -- the DATABASE_URL
+       * HANDLER database -- while this suite's admin, owner and app
+       * connections are the ephemeral WORLD-1 database (see the harness
+       * header). So this asserts only what is reachable: the check passes on
+       * the migrated handler database.
+       *
+       * The per-database-override branch is NOT tested here on purpose. An
+       * override set on the WORLD-1 database is invisible to the readiness
+       * connection, so a test for it here would have asserted against the
+       * wrong database and proved nothing. `tests/dedicated-role-timeouts.test.ts`
+       * covers that branch against the pure evaluator.
+       */
+      test("readiness passes on the migrated handler database", async () => {
+        const result = await checkPrimaryRoleTransactionTimeouts();
+
+        expect(result.status, result.evidence).toBe("pass");
+      });
+
+      test("the worker role, where provisioned, carries its wider bounds", async () => {
+        const rows = (await getAdminSql()`
+          SELECT s.setconfig::text[] AS config
+          FROM pg_db_role_setting s
+          WHERE s.setrole = to_regrole('awcms_worker') AND s.setdatabase = 0
+        `) as { config: string[] | null }[];
+
+        if (rows.length === 0) return;
+
+        for (const [key, value] of Object.entries(
+          WORKER_ROLE_SESSION_TIMEOUTS
+        )) {
+          expect(rows[0]!.config ?? []).toContain(`${key}=${value}`);
         }
       });
     });

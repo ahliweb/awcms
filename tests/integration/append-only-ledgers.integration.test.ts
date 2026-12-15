@@ -64,8 +64,13 @@ type Ledger = {
   insert: (tx: Bun.TransactionSQL, tenant: string) => Promise<unknown>;
   /** A column an UPDATE can target. */
   column: string;
-  /** Whether the worker role legitimately DELETEs here (retention). */
-  workerDeletes: boolean;
+  /**
+   * Whether the worker role legitimately DELETEs here (retention). `"floor"`:
+   * it holds the verb but a RESTRICTIVE policy hides every row this fixture can
+   * make (a fresh one), so the statement succeeds and deletes nothing
+   * (`awcms_domain_events`, `sql/993`, Issue #1694).
+   */
+  workerDeletes: boolean | "floor";
   workerInserts: boolean;
 };
 
@@ -109,7 +114,7 @@ const LEDGERS: Ledger[] = [
   {
     table: "awcms_domain_events",
     column: "producer_module",
-    workerDeletes: false,
+    workerDeletes: "floor",
     workerInserts: true,
     insert: (tx, tenant) =>
       tx`
@@ -188,7 +193,7 @@ describeOrSkip(
           app_upd: false,
           app_del: false,
           app_trunc: false,
-          worker_del: ledger.workerDeletes,
+          worker_del: ledger.workerDeletes !== false,
           worker_upd: false,
           worker_ins: ledger.workerInserts
         });
@@ -257,7 +262,11 @@ describeOrSkip(
       });
 
       test(`${ledger.table} as awcms_worker: UPDATE and TRUNCATE are refused; DELETE is ${
-        ledger.workerDeletes ? "kept (retention)" : "refused"
+        ledger.workerDeletes === "floor"
+          ? "kept but bounded by the retention floor"
+          : ledger.workerDeletes
+            ? "kept (retention)"
+            : "refused"
       }`, async () => {
         if (!roleAvailable(workerRoleActivated, "awcms_worker")) return;
         await seed();
@@ -288,7 +297,23 @@ describeOrSkip(
           );
         }
 
-        if (ledger.workerDeletes) {
+        if (ledger.workerDeletes === "floor") {
+          // The verb is held, the rows are not: a fresh event is below the
+          // 120-day floor, so the policy hides it from the worker's DELETE.
+          // Nothing is deleted in either tenant and nothing raises.
+          await withTenantOrThrow(
+            worker,
+            TENANT_A,
+            (tx) =>
+              tx.unsafe(
+                `DELETE FROM ${ledger.table}`
+              ) as unknown as Promise<unknown>
+          );
+          const left = (await getAdminSql().unsafe(
+            `SELECT tenant_id FROM ${ledger.table} ORDER BY tenant_id`
+          )) as { tenant_id: string }[];
+          expect(left.map((r) => r.tenant_id)).toEqual([TENANT_A, TENANT_B]);
+        } else if (ledger.workerDeletes) {
           // Retention keeps working, and stays tenant-scoped by RLS: tenant B's
           // row is not reachable from tenant A's context.
           await withTenantOrThrow(

@@ -61,6 +61,10 @@ import {
   sanitizeSearchTerm
 } from "../../modules/_shared/keyset-search";
 import {
+  SEARCH_DEFAULT_WINDOW_DAYS,
+  defaultSearchWindowStart
+} from "../../modules/_shared/search-window";
+import {
   listAuditEventsPage,
   type AuditEventRecord,
   type AuditEventsPage
@@ -116,6 +120,10 @@ const screen = await loadAdminScreen({
       resourceType: resourceTypeFilter || undefined,
       severity: severityFilter,
       q: searchTerm,
+      // Issue #1966 — a search reads every row of its window: the screen has no
+      // date input, so it searches the last SEARCH_DEFAULT_WINDOW_DAYS days and
+      // says so below the toolbar.
+      createdFrom: searchTerm === null ? null : defaultSearchWindowStart(),
       cursor: pageCursor,
       limit: query.limit
     }),
@@ -231,6 +239,14 @@ function severityVariant(severity: string): string {
         chipsLabel={t("Active filters")}
         removeLabel={(label) => t("Remove filter: {label}", { label })}
       />
+
+      {searchTerm !== null && (
+        <p class="cell-muted" id="audit-trail-search-window">
+          {t("Search covers the last {days} days.", {
+            days: SEARCH_DEFAULT_WINDOW_DAYS
+          })}
+        </p>
+      )}
 
       <section class="admin-section fade-in-up" id="audit-trail-events">
         <h2 class="admin-section-title">

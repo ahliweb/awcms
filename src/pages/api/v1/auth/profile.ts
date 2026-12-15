@@ -35,7 +35,8 @@ import { fail, jsonResponse } from "../../../../modules/_shared/api-response";
 import { defineSelfServiceTenantRoute } from "../../../../modules/_shared/tenant-route";
 import {
   checkSharedRateLimit,
-  resolveClientIp
+  resolveClientIp,
+  rateLimitKeyForIp
 } from "../../../../lib/security/rate-limit";
 import { normalizeOwnDisplayName } from "../../../../modules/identity-access/domain/sso-display-name";
 import { resolveActiveSession } from "../../../../modules/identity-access/application/session-lookup";
@@ -155,7 +156,7 @@ export const PATCH = defineSelfServiceTenantRoute<{
     reason === "tenant" ? tenantRequired() : authRequired(),
   beforeTransaction: async ({ request, clientAddress }) => {
     const limit = await checkSharedRateLimit(
-      `auth-profile:${resolveClientIp(request, clientAddress)}`,
+      `auth-profile:${rateLimitKeyForIp(resolveClientIp(request, clientAddress))}`,
       RATE_LIMIT
     );
 

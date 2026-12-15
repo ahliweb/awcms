@@ -16,6 +16,7 @@ import { readFileSync } from "node:fs";
 import { changeOwnPassword } from "../src/modules/identity-access/application/password-change";
 import { validateCredentialChangeInput } from "../src/modules/identity-access/domain/credential-change-validation";
 import { hashPassword } from "../src/lib/auth/password";
+import { MAX_PASSWORD_LENGTH } from "../src/lib/auth/password-requirements";
 import { SESSION_EPOCH_FRAGMENT_MARKER } from "../src/modules/identity-access/application/session-credential-epoch";
 
 type Call = { sql: string; values: unknown[] };
@@ -124,24 +125,24 @@ describe("input validation refuses before anything is hashed", () => {
     expect(result.errors.map((error) => error.field)).toContain("newPassword");
   });
 
-  test("the length floor is the reset path's, imported rather than restated", async () => {
-    const { MIN_PASSWORD_LENGTH } =
-      await import("../src/modules/identity-access/domain/password-reset-validation");
+  test("the length rules come from the shared password policy, not from this file", () => {
     const source = readFileSync(
       "src/modules/identity-access/domain/credential-change-validation.ts",
       "utf8"
     );
 
-    expect(source).toContain("MIN_PASSWORD_LENGTH");
+    expect(source).toContain("checkPasswordBounds");
     // Two constants that must agree are two constants that eventually will not.
-    expect(source).not.toMatch(/newPassword\.length\s*<\s*\d/);
+    expect(source).not.toMatch(/newPassword\.length\s*[<>]\s*\d/);
 
-    const result = validateCredentialChangeInput({
+    // The context-free bound is enforced here; the minimum depends on MFA and
+    // is applied by `changeOwnPassword`.
+    const tooLong = validateCredentialChangeInput({
       currentPassword: CURRENT,
-      newPassword: "x".repeat(MIN_PASSWORD_LENGTH - 1)
+      newPassword: "x".repeat(MAX_PASSWORD_LENGTH + 1)
     });
 
-    expect(result.valid).toBe(false);
+    expect(tooLong.valid).toBe(false);
   });
 
   test("both fields are required", () => {
@@ -383,7 +384,9 @@ describe("the route is self-service and leaks no password anywhere", () => {
     // An identifier-keyed bucket would let anyone who can reach the endpoint
     // hold one person's own password change hostage — the same objection
     // already recorded against an identifier-keyed login bucket.
-    expect(source).toContain("auth-password-change:${clientIp}");
+    expect(source).toContain(
+      "auth-password-change:${rateLimitKeyForIp(clientIp)}"
+    );
     expect(source).toContain("isMachineCredentialToken");
   });
 

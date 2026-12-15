@@ -1616,7 +1616,10 @@ paths:
         revoked. Every rejection — unknown token, expired, already used, the
         identity deactivated since issue, or password login disabled for it —
         returns the same `PASSWORD_RESET_INVALID` error, so the endpoint cannot
-        be used to fingerprint the state of a token.
+        be used to fingerprint the state of a token. A live token whose new
+        password breaks the password policy (Issue #1961) answers
+        `400 VALIDATION_ERROR` instead and is NOT spent, so the same link can be
+        retried; that answer is only reachable by someone who holds a live token.
       security: []
       parameters:
         - name: X-AWCMS-Tenant-ID
@@ -1641,6 +1644,16 @@ paths:
                 newPassword:
                   type: string
                   minLength: 8
+                  maxLength: 128
+                  description: >-
+                    Issue #1961 — at most 128 characters, refused before anything is hashed. The minimum
+                    is 12 characters unless the account has multi-factor authentication enrolled, in which
+                    case it is 8; the account is known only once the token is redeemed, so the schema
+                    states the lower bound and the server applies the one that fits. Also refused: a
+                    password equal to the account's login identifier (case-insensitive) and one in the
+                    bundled list of common passwords (local, no external lookup). A refusal answers
+                    `400 VALIDATION_ERROR` with a `details` entry for `newPassword`, never echoes the
+                    value, and does NOT spend the token.
                 turnstileToken:
                   type: string
                   description: >-
@@ -1747,7 +1760,16 @@ paths:
                 newPassword:
                   type: string
                   minLength: 8
-                  description: Must differ from currentPassword — an unchanged password is refused as a validation error, never answered as a no-op success.
+                  maxLength: 128
+                  description: >-
+                    Must differ from currentPassword — an unchanged password is refused as a validation error, never
+                    answered as a no-op success. Issue #1961 — at most 128 characters. The minimum is 12 characters unless
+                    the account has multi-factor authentication enrolled, in which case it is 8, so the schema states the
+                    lower bound and the server applies the one that fits. Also refused: a password equal to the account's
+                    login identifier (case-insensitive) and one in the bundled list of common passwords (local, no
+                    external lookup). The policy is applied after `currentPassword` is verified; a refusal answers
+                    `400 VALIDATION_ERROR` with a `details` entry for `newPassword`, never echoes the value, and replaces
+                    nothing.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       responses:
@@ -5376,7 +5398,14 @@ paths:
               properties:
                 password:
                   type: string
-                  minLength: 8
+                  minLength: 12
+                  maxLength: 128
+                  description: >-
+                    Issue #1961 — 12 to 128 characters (the new account has no multi-factor authentication yet, so
+                    the stricter minimum applies). Also refused: a password equal to the invited login identifier
+                    (case-insensitive) and one in the bundled list of common passwords (local, no external lookup).
+                    A refusal answers `400 VALIDATION_ERROR` with a `details` entry for `password`, never echoes the
+                    value, and does NOT spend the invitation.
                 displayName:
                   type: string
                   maxLength: 120
@@ -7050,6 +7079,12 @@ components:
         displayName:
           type: string
           maxLength: 160
+          description: >-
+            Issue #1940 — control, bidirectional and other invisible characters
+            are removed, at least one visible character must remain, and a
+            value shaped like an email address (also with a Unicode lookalike
+            of `@`) is a `400 VALIDATION_ERROR` with one fixed message that
+            never echoes the value. An `@` elsewhere is accepted.
     ManagedTenant:
       type: object
       description: >-

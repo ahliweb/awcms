@@ -32,7 +32,7 @@ _Columns:_ # — Statement — Evidence
   - Statement: A consumer's side effect is wrapped by the registry in a ledger keyed `(tenant, consumer name, event id)`. The key is the event id, not a business key. A consumer that owns its own idempotency must declare `self_managed` with a rationale. A gate forbids calling the ledger helper anywhere else.
   - Evidence: `application/consumer-effect.ts:29-43`; `infrastructure/consumer-registry.ts:48,83`; `scripts/domain-event-consumers-check.ts:1-30`
 - **B6**
-  - Statement: Ordering is per `order_key`: the head is the oldest PENDING delivery by `event_sequence` (`DISTINCT ON (order_key)`), chosen before the backoff filter, so a backing-off head stalls only its own key. `event_sequence` is an identity assigned at insert and visible only at commit. Rows in `dead_letter` or `skipped` are not `pending`, so they are not heads.
+  - Statement: Ordering is per `order_key`: the head is the oldest PENDING delivery by `event_sequence`, i.e. a pending delivery with no earlier pending delivery of the same `order_key` (`NOT EXISTS`), chosen before the backoff filter, so a backing-off head stalls only its own key. `event_sequence` is an identity assigned at insert and visible only at commit. Rows in `dead_letter` or `skipped` are not `pending`, so they are not heads.
   - Evidence: `dispatch-domain-events.ts:100-125`; `sql/009:21-26`, `:200-203`; [ADR-0077](../adr/0077-one-outbox-sync-pull-reads-domain-events.md)
 - **B7**
   - Statement: The producer input has no caller-supplied deduplication key. Two publishes of the same business fact produce two events with different ids.

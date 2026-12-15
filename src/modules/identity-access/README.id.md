@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:b9eadadfe8eddee079c3871a816ad9a87087a558a43ed352c28c43a97403b823 -->
+<!-- i18n-source-hash: sha256:a4566b4edcaa7fe42ad5ac77024990eecffef7c276c51a39291ebd900ce8efce -->
 
 # Identity & Access
 
@@ -91,6 +91,8 @@ action ter-seed:
   `assignRole`/`unassignRole`) — assign/unassign role↔user. Gate **`assign`**.
   Assign idempotent di unique index `(tenant_id, tenant_user_id, role_id)`
   (23505→409); target tak ada → 404 sebelum tulis (anti existence-oracle).
+  Menetapkan peran ke tenant user yang sedang bertindak ditolak lebih dulu,
+  sebelum query apa pun: 409 `SELF_ASSIGN_DENIED`.
 
 Klien admin memakai helper `sendJson(method, url, body?)`
 (`src/lib/ui/admin-form-client.ts`) untuk PATCH/DELETE — script eksternal
@@ -241,13 +243,66 @@ Diport dari awcms-mini (Issue #590/#591), diadaptasi + dikeraskan. Feature switc
 - **Account linking eksplisit + step-up** — `POST /sso/{providerKey}/link` & `unlink` butuh sesi valid **dan** `requireStepUp` (#184). Identity diambil server-side dari sesi ter-step-up. Tak auto-link hanya karena email sama.
 - **Auto-link & JIT default OFF** — auto-link butuh master switch tenant + email verified + domain provider (dan domain policy bila diset). JIT membuat identity baru pada **privilege minimum** (tanpa role).
 - **JIT menamai profil dari IdP, tak pernah dari email (Issue #1901).** `jitProvisionIdentity` dulu menulis email login sebagai `display_name`, kolom yang dirender dan dicari layar direktori (`/admin/profiles` ILIKE), padahal identifier di-mask di tempat lain. Kini ia memakai `name` token terverifikasi (atau `given_name` + `family_name`) setelah dinormalisasi `domain/sso-display-name.ts` (karakter kontrol menjadi spasi; semua karakter format seperti override bidirectional, soft hyphen, dan tag bahasa, combining grapheme joiner, dan filler Hangul dibuang, hanya ZWNJ dan ZWJ dipertahankan; spasi dirapatkan; paling banyak 200 karakter; minimal satu huruf atau angka harus tersisa), dan klaim yang memuat `@` ditolak mentah-mentah, diperiksa pada salinan terlipat NFKC sehingga mirip-@ fullwidth dan small ikut terhitung (nilai tersimpan tetap NFC); tanpa klaim yang layak, profil bernama konstanta placeholder `SSO user`. Profil yang tertulis sebelum perbaikan diperbaiki `bun run identity-access:sso-jit-display-name:backfill` (dry-run secara default, `--commit` untuk menulis, `--tenant <kode>` untuk bertahap; berjalan sebagai `awcms_app` di bawah RLS). Ia hanya menulis ulang profil hidup (tidak soft-delete) yang namanya masih sama dengan login identifier-nya (case-fold, trim), tidak pernah diedit (`updated_at = created_at`), akunnya punya tautan SSO yang dibuat dalam 10 menit dari pembuatan akun, dan akunnya TIDAK punya jejak jalur pembuatan lain: tanpa undangan (status apa pun) dan tanpa permintaan self-registration untuk identifier yang sama, dan tanpa permintaan yang menyebut identity yang dibuatnya. Hanya tenant `active` yang dikunjungi kecuali `--include-suspended` diberikan. Tenant yang gagal dilaporkan dengan kelas error dan SQLSTATE-nya, tak pernah pesan. Residual: baris undangan dan registrasi dihapus oleh purge data-lifecycle, jadi untuk akun yang jejaknya sudah hilang jendela 10 menit adalah satu-satunya penjaga. Satu baris audit per penulisan (`sso_jit_profile.display_name_neutralised`) tanpa nilai apa pun, dan job idempoten. Penulisannya sendiri ada di `profile_identity` (`neutraliseLoginIdentifierDisplayNames`, yang menegaskan ulang jaga nama dan belum-diedit di dalam `UPDATE`). **Keputusan terbuka:** placeholder berupa satu konstanta bersama, bukan per pengguna, karena sufiks apa pun harus diturunkan dari alamat atau subject IdP; dan nama IdP asli tak dapat dipulihkan untuk baris lama (hanya ada di token hidup), jadi pengguna mengganti namanya sendiri dari profilnya.
-- **Satu normalizer nama tampilan untuk penulis yang tercantum di sini (Issue #1922).** Aturan murninya pindah ke `src/modules/_shared/display-name-normalizer.ts` (agar `profile_identity`, yang tidak boleh mengimpor modul ini, dapat memakainya; `domain/sso-display-name.ts` me-re-export nama lama). Tercakup: JIT SSO dan akses terdelegasi (#1901/#1908), rename mandiri, `PATCH`/`POST /api/v1/profiles` administratif (hanya `displayName`), `displayName` undangan (saat dibuat, dan koreksi invitee saat menerima), dan `displayName` registrasi mandiri PUBLIK (`POST /api/v1/auth/register`); batas 120 pada dua yang terakhir tetap berlaku di atasnya. Aturannya: karakter tak terlihat dan bidi dibuang (termasuk U+2800 dan filler Hangul; ZWJ/ZWNJ dipertahankan), wajib ada huruf atau angka, `@` dan tiruannya ditolak, nilai mentah di atas 1024 unit UTF-16 DITOLAK, bukan dipotong (untuk klaim IdP artinya placeholder), dan `400 VALIDATION_ERROR` dengan pesan tetap yang tidak menggemakan nilai. **Tidak tercakup** (tindak lanjut terpisah): `legalName` di `party-validation.ts`, `ownerDisplayName` bootstrap tenant, dan `partner-registration.ts`. **Batas yang disengaja:** nama profil organisasi juga nama tampilan, sehingga `Cafe@Work` ditolak; baris lama yang sudah memuat `@` tidak dimigrasi, dan `PATCH` yang mengirim ulang nama lama itu mendapat `400` sampai nama diubah. Byline PUBLIK (`validatePublicBylineName`, ADR-0109) adalah satu-satunya varian yang disengaja, atas keputusan pemilik: seluruh karakter kontrol (kategori `Cc` penuh: C0, DEL, dan C1) ditolak, karakter bidi dan tak terlihat lainnya DIBUANG, dan hasilnya tetap harus memuat satu karakter dasar yang terlihat (nilai yang hanya berisi joiner, variation selector, tanda gabung, U+2800, atau filler ditolak, bukan dibaca sebagai "tanpa byline"; joiner dan variation selector dipertahankan di dalam nama sungguhan karena aksara, emoji, dan urutan variasi CJK membutuhkannya); nilai berbentuk alamat email (huruf, angka, atau `._%+-` tepat sebelum `@`, lalu domain bertitik, dicek setelah NFKC dan U+3002/U+FF61 dihitung sebagai titik) ditolak, sedangkan handle (`@budi`, `@budi.id`, `Budi (@budi.bsky.social)`) tetap boleh dan ejaan yang disamarkan (`nama (at) domain`) sengaja tidak ditangkap. `null` atau string kosong tetap berarti "tanpa byline"; batas 120 tidak berubah.
+- **Satu normalizer nama tampilan untuk penulis yang tercantum di sini (Issue #1922).** Aturan murninya pindah ke `src/modules/_shared/display-name-normalizer.ts` (agar `profile_identity`, yang tidak boleh mengimpor modul ini, dapat memakainya; `domain/sso-display-name.ts` me-re-export nama lama). Tercakup: JIT SSO dan akses terdelegasi (#1901/#1908), rename mandiri, `PATCH`/`POST /api/v1/profiles` administratif (hanya `displayName`), `displayName` undangan (saat dibuat, dan koreksi invitee saat menerima), dan `displayName` registrasi mandiri PUBLIK (`POST /api/v1/auth/register`); batas 120 pada dua yang terakhir tetap berlaku di atasnya. Aturannya: karakter tak terlihat dan bidi dibuang (termasuk U+2800 dan filler Hangul; ZWJ/ZWNJ dipertahankan), wajib ada huruf atau angka, `@` dan tiruannya ditolak, nilai mentah di atas 1024 unit UTF-16 DITOLAK, bukan dipotong (untuk klaim IdP artinya placeholder), dan `400 VALIDATION_ERROR` dengan pesan tetap yang tidak menggemakan nilai. **Diperluas oleh Issue #1940** ke `legalName` (`party-validation.ts`), `ownerDisplayName` bootstrap tenant, dan `displayName` registri partner (`domain/partner-registration.ts`, batas 160), lewat `normalizeNameAllowingAt`: pembuangan karakter kontrol, bidi, dan tak terlihat yang sama, tetapi hanya nilai berbentuk alamat email yang ditolak dan `@` di tempat lain (nama merek) diterima. **Batas yang disengaja:** nama profil organisasi juga nama tampilan, sehingga `Cafe@Work` ditolak; baris lama yang sudah memuat `@` tidak dimigrasi, dan `PATCH` yang mengirim ulang nama lama itu mendapat `400` sampai nama diubah. Byline PUBLIK (`validatePublicBylineName`, ADR-0109) adalah satu-satunya varian yang disengaja, atas keputusan pemilik: seluruh karakter kontrol (kategori `Cc` penuh: C0, DEL, dan C1) ditolak, karakter bidi dan tak terlihat lainnya DIBUANG, dan hasilnya tetap harus memuat satu karakter dasar yang terlihat (nilai yang hanya berisi joiner, variation selector, tanda gabung, U+2800, atau filler ditolak, bukan dibaca sebagai "tanpa byline"; joiner dan variation selector dipertahankan di dalam nama sungguhan karena aksara, emoji, dan urutan variasi CJK membutuhkannya); nilai berbentuk alamat email (huruf, angka, atau `._%+-` tepat sebelum `@`, lalu domain bertitik, dicek setelah NFKC dan U+3002/U+FF61 dihitung sebagai titik) ditolak, sedangkan handle (`@budi`, `@budi.id`, `Budi (@budi.bsky.social)`) tetap boleh dan ejaan yang disamarkan (`nama (at) domain`) sengaja tidak ditangkap. `null` atau string kosong tetap berarti "tanpa byline"; batas 120 tidak berubah.
 - **Akses terdelegasi dan rename mandiri mengikuti aturan yang sama (Issue #1908).** `redeemDelegatedAccess` dulu mengirim `displayName: principal.emailNormalized` ke `materializeMembership`, sehingga partner yang menebus kode tampil, dan bisa dicari, di direktori pelanggan dengan alamatnya. Kini ia menyimpan placeholder bersama `SSO_PLACEHOLDER_DISPLAY_NAME` (`SSO user`): baris principal global tak punya nama, dan menyalin nama profil tenant partner melintasi batas tenant adalah pengungkapan lintas-tenant yang belum diputuskan ADR mana pun. Job backfill mendapat sumber kedua, dipilih dengan `--source sso-jit | delegated | all` (default `all`): profil terdelegasi dipilih lewat `awcms_tenant_users.principal_kind = 'delegated'` sebagai ganti tautan SSO, dengan semua jaga lain sumber SSO tak berubah (profil person hidup, nama sama dengan login identifier, tidak pernah diedit, tanpa jejak undangan atau registrasi) dan aksi audit tanpa nilai `delegated_profile.display_name_neutralised`; baris grant tak diwajibkan karena purge lifecycle menghapusnya seiring waktu. `PATCH /api/v1/auth/profile` kini melewatkan nama lewat `normalizeOwnDisplayName` (normalizer SSO: karakter kontrol dan tak terlihat dibuang, minimal satu huruf atau angka, tanpa `@` atau mirip-@, paling banyak 200 karakter) dan menjawab `400 VALIDATION_ERROR` dengan satu pesan tetap tanpa menggemakan nilainya, sehingga orang tak bisa lagi mengetik alamatnya kembali ke kolom itu. **Keputusan terbuka:** placeholder terbaca `SSO user` juga untuk partner terdelegasi (satu konstanta bersama sesuai keputusan; label khusus adalah perubahan satu baris).
 - **Break-glass** — di-enforce saat SAVE policy (`saveTenantAuthPolicy`): `sso_required`/`password_login_disabled` butuh ≥1 owner break-glass aktif, else `409 BREAK_GLASS_REQUIRED`. Login-time `isPasswordLoginDisabledForIdentity` (digerbangi `isSsoEnabled`, dijalankan **sebelum** cabang MFA) menolak password-login non-break-glass. Outage IdP tak memblok break-glass.
 - **Break-glass, sisi kedua (drift setelah save).** Jaminan di atas adalah jaminan **saat simpan**, dan eligibility bukan properti policy — ia properti `awcms_identities`/`awcms_tenant_users`. Menonaktifkan identity itu lewat `PATCH /api/v1/users/{id}` (atau mencabut membership-nya) membuat policy yang tersimpan menjadi salah **tanpa policy-nya pernah disentuh**, lewat aksi administrasi user biasa yang tak terlihat berkaitan dengan SSO. `scripts/security-readiness.ts` `checkSsoBreakGlassReady` (critical) menutup itu: menurunkan ULANG eligibility tiap tenant aktif dengan `fetchEligibleBreakGlassIdentityIds` + `evaluateBreakGlassRequirement` yang **sama** (bukan salinan aturan), satu `withTenant` per tenant karena tabel policy FORCE RLS, tanpa cap. Terbukti lewat mutasi: mengganti hitungan eligible dengan `breakGlassIdentityIds.length` memerahkan 4 test integrasi. Lihat [`docs/awcms/oidc-sso.md`](../../../docs/awcms/oidc-sso.md) §4.
 - **Admin & audit** — provider CRUD (`sso_providers.{read,create,update,delete}`) & policy (`sso_policy.{read,update}`), soft delete, audit high severity (link/unlink/provider/policy/JIT/login outcome) tanpa token/claim/secret mentah.
 
 Detail lengkap (auth flow, setup provider, break-glass SOP, privacy mapping, threat model): [`docs/awcms/oidc-sso.md`](../../../docs/awcms/oidc-sso.md) dan [ADR-0028](../../../docs/adr/0028-oidc-sso-tenant-aware-account-linking-break-glass.md).
+
+## Kebijakan kata sandi (Issue #1961, A-SEC-09)
+
+Satu validator bersama, `validateNewPassword` di `src/lib/auth/password-policy.ts`,
+memegang aturan untuk setiap jalur yang membuat atau mengganti kata sandi. Tidak
+ada rute yang mengulang angkanya. Angkanya ada di
+`src/lib/auth/password-requirements.ts` (`MIN_PASSWORD_LENGTH`, satu-satunya
+definisi di bawah `src`, dan `MAX_PASSWORD_LENGTH`), yang boleh diimpor skrip
+peramban tanpa ikut membundel daftar blokir.
+
+- **Panjang** (keputusan pemilik 2026-12-12, mengacu NIST SP 800-63B-4): minimal
+  **12** karakter untuk akun **tanpa** MFA, minimal **8** untuk akun **dengan**
+  faktor MFA aktif, maksimal **128** untuk semua. Panjang dihitung dalam code point
+  Unicode. Maksimum diperiksa pertama dan tanpa mengiterasi input, dan
+  `hashPassword` sendiri menolak input di atas maksimum, sehingga argon2id tidak
+  pernah menerima kata sandi berukuran berlebih.
+- **Minimum mana yang berlaku** ditentukan status MFA akun, yang dinyatakan
+  pemanggil secara eksplisit (`mfaEnrolled` adalah field wajib, tanpa nilai
+  bawaan). Jalur yang tidak bisa menunjukkan faktor terdaftar memakai 12:
+  setup tenant pertama dan pembuatan tenant platform
+  (`validateSetupInitializeInput`), serta penerimaan undangan (akunnya belum ada;
+  faktor MFA lintas-tenant milik orang yang sudah punya akun di tempat lain
+  sengaja tidak ditanyakan). Reset kata sandi dan ganti kata sandi sendiri
+  membaca `getMfaStatus` untuk akun yang teridentifikasi.
+- **Ditolak juga**: kata sandi yang sama dengan identifier login akun
+  (case-insensitive, setelah trim) dan kata sandi umum. Pemeriksaan kata sandi
+  umum memakai daftar yang dibundel lokal (`src/lib/auth/password-blocklist.ts`,
+  `Set` yang dibangun sekali saat dimuat, pencarian O(1), **tanpa panggilan
+  jaringan**) ditambah aturan struktural: satu karakter berulang, deret berurutan
+  (`12345678`, `abcdefgh`), blok pendek yang berulang (`abcabcabc`), baris
+  keyboard, dan kata dasar dalam daftar yang hanya diikuti angka atau tanda baca
+  (`dragon2024!`). Daftarnya adalah set awal tulisan tangan, bukan daftar top-N
+  terbitan siapa pun; menggantinya hanya perubahan data.
+- **Di mana tiap jalur menerapkannya**: setup dan pembuatan tenant di dalam
+  `validateSetupInitializeInput` yang murni; reset di `completePasswordReset`,
+  setelah token menyebut akunnya dan sebelum apa pun di-hash atau ditulis, jadi
+  kata sandi yang ditolak tidak menghabiskan tautan; ganti kata sandi sendiri di
+  `changeOwnPassword`, setelah kata sandi saat ini terbukti (teks penolakan
+  menyebut minimumnya, jadi menjalankannya lebih awal akan membuat pemegang sesi
+  yang tidak tahu kata sandinya bisa mengetahui apakah MFA aktif); penerimaan
+  undangan di `acceptInvitation`, tempat pertama yang tahu identifier login yang
+  diundang. Validator rute (`validateCompleteResetInput`,
+  `validateCredentialChangeInput`, rute accept) hanya menjalankan
+  `checkPasswordBounds` yang bebas-konteks (ada, paling banyak 128).
+- **Satu bentuk galat**: setiap penolakan adalah `400 VALIDATION_ERROR` dengan
+  entri `details` `{ field, message }` untuk field kata sandi, satu redaksi per
+  alasan di semua jalur, tidak pernah menggemakan nilainya. Reset atau undangan
+  yang tokennya hidup dan kata sandinya ditolak menjawab `VALIDATION_ERROR`,
+  bukan galat tautan-tidak-valid yang generik, sehingga pembedaan itu terlihat
+  oleh pemegang token yang hidup; halaman publik tidak membaca apa pun dari
+  body dan menampilkan satu kalimat tetap yang benar untuk keduanya.
+- **Registrasi** tidak punya kata sandi (akun dibuat dengan kata sandi yang tak
+  bisa dipakai dan tautan reset dikirim), jadi tercakup lewat jalur reset.
 
 ## Password reset lewat email (Gelombang 2 delta auth)
 

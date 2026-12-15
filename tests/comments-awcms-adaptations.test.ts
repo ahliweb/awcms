@@ -196,8 +196,26 @@ describe("worker grant matrix covers every comments table sql/066 grants", () =>
     }
 
     // And nothing in the matrix claims a comments grant the migration never made.
+    // `awcms_comments_reports` is the one table sql/066 did NOT grant the worker:
+    // its report retention (Issue #1933) arrived with sql/985, which grants
+    // DELETE at table level and the SELECT/UPDATE columns pinned in
+    // WORKER_COLUMN_GRANTS. Both halves are asserted against that migration.
+    const grantedByLaterMigration = new Set(["awcms_comments_reports"]);
+    const reportRetention = await Bun.file(
+      "sql/985_awcms_comments_reports_retention.sql"
+    ).text();
+
     for (const table of Object.keys(WORKER_ROLE_GRANTS)) {
       if (!table.startsWith("awcms_comments_")) continue;
+      if (grantedByLaterMigration.has(table)) {
+        expect(reportRetention).toContain(
+          `GRANT DELETE ON ${table} TO awcms_worker;`
+        );
+        expect(WORKER_ROLE_GRANTS[table]).toEqual(["DELETE"]);
+        expect(WORKER_COLUMN_GRANTS[table]?.SELECT).toBeDefined();
+        expect(WORKER_COLUMN_GRANTS[table]?.UPDATE).toBeDefined();
+        continue;
+      }
       expect(
         granted.has(table),
         `${table} is in WORKER_ROLE_GRANTS but sql/066 grants it nothing`

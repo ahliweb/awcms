@@ -679,16 +679,20 @@ suite("crm_leads admin screens (#1166, ADR-0153)", () => {
       contactPoints: [{ kind: "email", value: "erased@example.test" }]
     });
 
-    await admin()`
-      UPDATE awcms_crm_leads
-      SET status = 'merged', merged_into_lead_id = ${survivor.id}
-      WHERE tenant_id = ${tenantId} AND id = ${absorbed.id}
-    `;
-    await admin()`
-      UPDATE awcms_crm_leads
-      SET status = 'anonymized', anonymized_at = now(), display_name = NULL
-      WHERE tenant_id = ${tenantId} AND id = ${anon.id}
-    `;
+    // The deferred consistency guard runs under RLS (sql/721): set the tenant.
+    await admin().begin(async (tx) => {
+      await tx`SELECT set_config('app.current_tenant_id', ${tenantId}, true)`;
+      await tx`
+        UPDATE awcms_crm_leads
+        SET status = 'merged', merged_into_lead_id = ${survivor.id}
+        WHERE tenant_id = ${tenantId} AND id = ${absorbed.id}
+      `;
+      await tx`
+        UPDATE awcms_crm_leads
+        SET status = 'anonymized', anonymized_at = now(), display_name = NULL
+        WHERE tenant_id = ${tenantId} AND id = ${anon.id}
+      `;
+    });
     // A customer reference is only legal beside a live conversion; the guard is
     // bypassed for this fixture so the detail has a value it must not return.
     await admin().begin(async (tx) => {
