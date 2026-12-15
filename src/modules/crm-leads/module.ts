@@ -125,8 +125,19 @@ export const crmLeadsModule = defineModule({
     provides: ["crm_lead"],
     // The optional lead-to-profile link (Issue #1678, ADR-0153 N2): written only
     // through `profile_identity`'s own port, never a profile table.
+    //
+    // Issue #1943: an intake rule may only name a website source that exists
+    // for the caller's tenant, asked through `WebsiteSourcePort`. Composed by
+    // the intake-rule route, so `crm_leads` imports nothing from
+    // `website_engagement`. Optional (ADR-0153 L12): without it, creating or
+    // enabling a rule is refused (fail closed).
     consumes: [
-      { capability: "profile_entity_link", providedBy: "profile_identity" }
+      { capability: "profile_entity_link", providedBy: "profile_identity" },
+      {
+        capability: "website_source",
+        providedBy: "website_engagement",
+        optional: true
+      }
     ]
   },
   domainEventConsumers: [

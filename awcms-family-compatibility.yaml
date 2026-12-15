@@ -346,6 +346,11 @@ contracts:
     # module links one of its own records to a canonical profile. First
     # assigned number.
     profile_entity_link: "1.0.0"
+    # website_source is owned (provided) by the base `website_engagement` module
+    # (#1943), port `_shared/ports/website-source-port.ts`: whether a website
+    # source exists for a tenant, consumed by `crm_leads`' intake-rule writer.
+    # First assigned number.
+    website_source: "1.0.0"
   apiResponseEnvelopeVersion: "1.0.0"
   restApiInfoVersion: "0.1.0"
   eventApiInfoVersion: "0.1.0"
@@ -376,10 +381,10 @@ stack:
       declared: "1.3.0"
       source: .github/workflows/ci.yml minimum-supported job setup-bun (== engines floor)
   astro:
-    declared: "^7.4.14"
+    declared: "^7.5.0"
     source: package.json dependencies.astro
   astroNode:
-    declared: "^11.1.15"
+    declared: "^11.2.0"
     source: package.json dependencies["@astrojs/node"]
   typescript:
     declared: "^7.0.2"

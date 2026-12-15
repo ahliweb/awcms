@@ -50,6 +50,10 @@ import {
   finaliseDocument,
   reverseDocument
 } from "../../src/modules/procurement/application/procurement-posting";
+import {
+  resolveReconciliationScope,
+  type ReconciliationScope
+} from "../../src/modules/procurement/application/procurement-reconciliation-range";
 import { reconcileDocuments } from "../../src/modules/procurement/application/procurement-reporting";
 import { createSupplier } from "../../src/modules/procurement/application/procurement-supplier-directory";
 import type { CreateDocumentInput } from "../../src/modules/procurement/domain/procurement-validation";
@@ -313,6 +317,31 @@ async function receivedDocument(
     return id;
   });
 }
+
+function scopeOf(input: {
+  documentId?: string | null;
+  from?: string | null;
+  to?: string | null;
+}): ReconciliationScope {
+  const resolved = resolveReconciliationScope(
+    {
+      documentId: input.documentId ?? null,
+      from: input.from ?? null,
+      to: input.to ?? null
+    },
+    new Date()
+  );
+
+  if (!resolved.ok) {
+    throw new Error(resolved.message);
+  }
+
+  return resolved.scope;
+}
+
+/** The default window: documents finalised in the last 31 days. */
+const WINDOW = scopeOf({});
+const forDocument = (id: string) => scopeOf({ documentId: id });
 
 const suite = integrationEnabled ? describe : describe.skip;
 
@@ -1326,6 +1355,61 @@ suite("procurement database invariants (Issue #888, ADR-0128)", () => {
   });
 
   describe("reconciliation against the ledger", () => {
+    test("the finalisation range bounds the scan; a single document ignores the default window (Issue #1989)", async () => {
+      const id = await receivedDocument(
+        TENANT_A,
+        receive(supA, locA, [["rg-1", "5", "2"]])
+      );
+
+      expect(
+        await inTenant(TENANT_A, (tx) =>
+          reconcileDocuments(tx, TENANT_A, WINDOW)
+        )
+      ).toMatchObject({ documentsChecked: 1, linesChecked: 1 });
+
+      // A range that ends before the document was finalised sees nothing.
+      expect(
+        await inTenant(TENANT_A, (tx) =>
+          reconcileDocuments(
+            tx,
+            TENANT_A,
+            scopeOf({ from: "2020-01-01", to: "2020-01-31" })
+          )
+        )
+      ).toMatchObject({
+        reconciled: true,
+        documentsChecked: 0,
+        linesChecked: 0,
+        range: { from: "2020-01-01", to: "2020-01-31" }
+      });
+
+      // Age the document past the default window (operator-level edit; the
+      // update guard would refuse it for the application role).
+      const admin = getAdminSql();
+
+      await admin`ALTER TABLE awcms_procurement_documents
+                  DISABLE TRIGGER awcms_procurement_documents_update_guard`;
+      try {
+        await admin`UPDATE awcms_procurement_documents
+                    SET finalised_at = now() - interval '200 days'
+                    WHERE tenant_id = ${TENANT_A} AND id = ${id}`;
+      } finally {
+        await admin`ALTER TABLE awcms_procurement_documents
+                    ENABLE TRIGGER awcms_procurement_documents_update_guard`;
+      }
+
+      expect(
+        await inTenant(TENANT_A, (tx) =>
+          reconcileDocuments(tx, TENANT_A, WINDOW)
+        )
+      ).toMatchObject({ documentsChecked: 0 });
+      expect(
+        await inTenant(TENANT_A, (tx) =>
+          reconcileDocuments(tx, TENANT_A, forDocument(id))
+        )
+      ).toMatchObject({ documentsChecked: 1, linesChecked: 1, range: null });
+    });
+
     test("a clean ledger reconciles; a movement posted outside procurement under a procurement identity is reported", async () => {
       const id = await receivedDocument(
         TENANT_A,
@@ -1333,7 +1417,7 @@ suite("procurement database invariants (Issue #888, ADR-0128)", () => {
       );
 
       const clean = await inTenant(TENANT_A, (tx) =>
-        reconcileDocuments(tx, TENANT_A, null)
+        reconcileDocuments(tx, TENANT_A, WINDOW)
       );
       expect(clean).toMatchObject({
         reconciled: true,
@@ -1354,7 +1438,7 @@ suite("procurement database invariants (Issue #888, ADR-0128)", () => {
       );
 
       const drifted = await inTenant(TENANT_A, (tx) =>
-        reconcileDocuments(tx, TENANT_A, null)
+        reconcileDocuments(tx, TENANT_A, WINDOW)
       );
       expect(drifted.reconciled).toBe(false);
       expect(drifted.unlinkedLedgerMovements).toBe(1);
@@ -1384,7 +1468,7 @@ suite("procurement database invariants (Issue #888, ADR-0128)", () => {
       }
 
       const report = await inTenant(TENANT_A, (tx) =>
-        reconcileDocuments(tx, TENANT_A, id)
+        reconcileDocuments(tx, TENANT_A, forDocument(id))
       );
 
       expect(report.reconciled).toBe(false);
@@ -1445,7 +1529,7 @@ suite("procurement database invariants (Issue #888, ADR-0128)", () => {
       }
 
       const report = await inTenant(TENANT_A, (tx) =>
-        reconcileDocuments(tx, TENANT_A, null)
+        reconcileDocuments(tx, TENANT_A, WINDOW)
       );
       expect(report).toMatchObject({
         reconciled: true,
@@ -1463,7 +1547,7 @@ suite("procurement database invariants (Issue #888, ADR-0128)", () => {
       );
 
       const other = await inTenant(TENANT_B, (tx) =>
-        reconcileDocuments(tx, TENANT_B, null)
+        reconcileDocuments(tx, TENANT_B, WINDOW)
       );
 
       expect(other).toMatchObject({

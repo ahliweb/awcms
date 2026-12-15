@@ -216,5 +216,10 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // module links one of its own records to a canonical profile (method,
     // provenance, who, when), consumed by `crm_leads` for the optional lead
     // link. First assigned number.
-    profile_entity_link: "1.0.0"
+    profile_entity_link: "1.0.0",
+    // website_source is provided by `website_engagement` (Issue #1943), port
+    // `_shared/ports/website-source-port.ts`: whether a website source exists for
+    // a tenant (not deleted, not revoked), a boolean out. Consumed by
+    // `crm_leads`' intake-rule writer. First assigned number.
+    website_source: "1.0.0"
   });

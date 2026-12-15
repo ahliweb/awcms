@@ -430,7 +430,7 @@ describe("/admin/media private objects (ADR-0186 slice S4)", () => {
 
     // Decided by the chokepoint, like every other flag on this screen.
     expect(source).toMatch(
-      /canDownload: await can\(\{\s*moduleKey: "media_library",\s*activityCode: "media",\s*action: "download"\s*\}\)/
+      /canDownload: await canShow\(\{\s*moduleKey: "media_library",\s*activityCode: "media",\s*action: "download"\s*\}\)/
     );
     expect(source).toContain(
       "const showDownload = canDownload && privateAvailable;"
@@ -592,8 +592,12 @@ describe("/admin/media uploader gating", () => {
     const page = await readFile(PAGE, "utf8");
 
     // One flag per step, each resolved through the chokepoint.
-    expect(page).toMatch(/canVerify:\s*await can\(\{[^}]*action:\s*"verify"/);
-    expect(page).toMatch(/canCancel:\s*await can\(\{[^}]*action:\s*"cancel"/);
+    expect(page).toMatch(
+      /canVerify:\s*await canShow\(\{[^}]*action:\s*"verify"/
+    );
+    expect(page).toMatch(
+      /canCancel:\s*await canShow\(\{[^}]*action:\s*"cancel"/
+    );
     expect(page).toContain(
       "const uploadEnabled = canCreate && canVerify && canCancel && uploadAvailable;"
     );

@@ -168,6 +168,11 @@
           "capability": "profile_entity_link",
           "providedBy": "profile_identity",
           "optional": false
+        },
+        {
+          "capability": "website_source",
+          "providedBy": "website_engagement",
+          "optional": true
         }
       ],
       "permissionCount": 23,
@@ -822,7 +827,7 @@
         "domain_event_runtime",
         "profile_identity"
       ],
-      "capabilitiesProvided": [],
+      "capabilitiesProvided": ["website_source"],
       "capabilitiesConsumed": [],
       "permissionCount": 5,
       "navigationCount": 2,

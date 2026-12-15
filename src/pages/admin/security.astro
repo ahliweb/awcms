@@ -101,7 +101,7 @@ const screen = await loadAdminScreen({
       action: "read"
     }
   ],
-  load: async ({ tx, can, entry }) => {
+  load: async ({ tx, can, canShow, entry }) => {
     const [readPolicy = false, readMfa = false, readProviders = false] = entry;
 
     // Each read is gated on its OWN permission, so a caller holding only one of
@@ -124,7 +124,7 @@ const screen = await loadAdminScreen({
         : [],
       mfaPolicy: readMfa ? await getTenantMfaPolicy(tx, ssr.tenantId) : null,
       providers: readProviders ? await listAuthProviders(tx, ssr.tenantId) : [],
-      canConfigureMfa: await can({
+      canConfigureMfa: await canShow({
         moduleKey: "identity_access",
         activityCode: "mfa_admin",
         action: "configure"

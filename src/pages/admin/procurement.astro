@@ -76,6 +76,7 @@ import {
   listSuppliers,
   parseSupplierCursor
 } from "../../modules/procurement/application/procurement-supplier-directory";
+import { resolveReconciliationScope } from "../../modules/procurement/application/procurement-reconciliation-range";
 import {
   parseReportCursor,
   receivingSummaryReport,
@@ -239,7 +240,7 @@ const screen = await loadAdminScreen({
     { moduleKey: "procurement", activityCode: "reports", action: "read" },
     { moduleKey: "procurement", activityCode: "documents", action: "reconcile" }
   ],
-  load: async ({ tx, can, entry }) => {
+  load: async ({ tx, can, canShow, entry }) => {
     const [maySuppliers, mayDocuments, mayPolicy, mayReports, mayReconcile] =
       entry;
     const view: View = (() => {
@@ -256,17 +257,17 @@ const screen = await loadAdminScreen({
     })();
 
     // Sequential on purpose: `tx` is one reserved connection.
-    const canCreateSupplier = await can({
+    const canCreateSupplier = await canShow({
       moduleKey: "procurement",
       activityCode: "suppliers",
       action: "create"
     });
-    const canUpdateSupplier = await can({
+    const canUpdateSupplier = await canShow({
       moduleKey: "procurement",
       activityCode: "suppliers",
       action: "update"
     });
-    const canDeleteSupplier = await can({
+    const canDeleteSupplier = await canShow({
       moduleKey: "procurement",
       activityCode: "suppliers",
       action: "delete"
@@ -276,7 +277,7 @@ const screen = await loadAdminScreen({
       activityCode: "suppliers",
       action: "restore"
     });
-    const canRevealIdentifier = await can({
+    const canRevealIdentifier = await canShow({
       moduleKey: "procurement",
       activityCode: "suppliers",
       action: "reveal"
@@ -286,27 +287,27 @@ const screen = await loadAdminScreen({
       activityCode: "documents",
       action: "create"
     });
-    const canSubmitDocument = await can({
+    const canSubmitDocument = await canShow({
       moduleKey: "procurement",
       activityCode: "documents",
       action: "submit"
     });
-    const canFinaliseDocument = await can({
+    const canFinaliseDocument = await canShow({
       moduleKey: "procurement",
       activityCode: "documents",
       action: "finalise"
     });
-    const canCancelDocument = await can({
+    const canCancelDocument = await canShow({
       moduleKey: "procurement",
       activityCode: "documents",
       action: "cancel"
     });
-    const canReverseDocument = await can({
+    const canReverseDocument = await canShow({
       moduleKey: "procurement",
       activityCode: "documents",
       action: "reverse"
     });
-    const canConfigurePolicy = await can({
+    const canConfigurePolicy = await canShow({
       moduleKey: "procurement",
       activityCode: "policy",
       action: "configure"
@@ -448,11 +449,20 @@ const screen = await loadAdminScreen({
     }
 
     if (view === "reconciliation" && wantsReconcile) {
-      reconciliation = await reconcileDocuments(
-        tx,
-        ssr.tenantId,
-        documentId || null
+      // The screen offers no range input: a document lookup is unbounded by
+      // date, a full run covers the default recent window (Issue #1989).
+      const scope = resolveReconciliationScope(
+        { documentId: documentId || null, from: null, to: null },
+        new Date()
       );
+
+      if (scope.ok) {
+        reconciliation = await reconcileDocuments(
+          tx,
+          ssr.tenantId,
+          scope.scope
+        );
+      }
     }
 
     return {
@@ -2077,6 +2087,14 @@ const today = new Date().toISOString().slice(0, 10);
                       }
                     )}
               </p>
+              {data.reconciliation.range && (
+                <p id="procurement-reconcile-range">
+                  {t("Checked documents finalised from {from} to {to}.", {
+                    from: data.reconciliation.range.from,
+                    to: data.reconciliation.range.to
+                  })}
+                </p>
+              )}
               {data.reconciliation.unlinkedLedgerMovements > 0 && (
                 <p>
                   {t(

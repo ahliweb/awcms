@@ -7007,6 +7007,9 @@ msgstr ""
 msgid "Rule versions"
 msgstr ""
 
+msgid "Checked documents finalised from {from} to {to}."
+msgstr ""
+
 msgid "Run reconciliation"
 msgstr ""
 
