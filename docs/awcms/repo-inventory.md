@@ -12,7 +12,7 @@
 | `awcms_*` tables                    | 296   |
 | Tables with `FORCE` RLS             | 274   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1241  |
+| Test files                          | 1250  |
 | Route files                         | 742   |
 | ADR                                 | 384   |
 
@@ -39,7 +39,7 @@
 | `seo_distribution`     | 0.2.0   | active       | domain | no   | `tenant_admin`, `identity_access`, `module_management`                                                                         |
 | `form_drafts`          | 0.1.0   | active       | system | no   | `identity_access`                                                                                                              |
 | `site_search`          | 0.1.0   | active       | domain | no   | `tenant_admin`, `identity_access`, `module_management`                                                                         |
-| `newsletter`           | 0.1.0   | active       | domain | no   | `tenant_admin`, `identity_access`, `module_management`, `email`, `profile_identity`                                            |
+| `newsletter`           | 0.1.0   | active       | domain | no   | `tenant_admin`, `identity_access`, `module_management`, `email`, `tenant_domain`, `profile_identity`                           |
 | `site_profile`         | 0.1.0   | active       | domain | no   | `tenant_admin`, `identity_access`, `media_library`, `seo_distribution`                                                         |
 | `tax`                  | 0.1.0   | active       | domain | no   | `tenant_admin`, `identity_access`, `module_management`, `domain_event_runtime`, `reporting`, `logging`                         |
 | `comments`             | 0.1.0   | active       | domain | no   | `tenant_admin`, `identity_access`, `module_management`, `profile_identity`, `domain_event_runtime`                             |
@@ -781,7 +781,7 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 877        |
+| `(root)`      | 886        |
 | `e2e`         | 35         |
 | `integration` | 327        |
 | `unit`        | 2          |

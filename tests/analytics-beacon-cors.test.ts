@@ -19,7 +19,10 @@
 import { afterEach, beforeEach, describe, expect, test } from "bun:test";
 import type { APIRoute } from "astro";
 
-import { OPTIONS as collectOPTIONS } from "../src/pages/api/v1/analytics/collect";
+import {
+  OPTIONS as collectOPTIONS,
+  POST as collectPOST
+} from "../src/pages/api/v1/analytics/collect";
 import {
   isCrossOriginRequest,
   parseRequestOrigin
@@ -28,10 +31,13 @@ import {
   BEACON_PREFLIGHT_MAX_AGE_SECONDS,
   beaconCorsDeniedHeaders,
   beaconCorsResponseHeaders,
+  beaconOriginBindingAllows,
   beaconPreflightHeaders,
+  classifyBeaconOrigin,
   resolveVisitorCookieSameSite
 } from "../src/modules/visitor-analytics/domain/beacon-cors";
 import { resetRateLimitForTests } from "../src/lib/security/rate-limit";
+import { resolveVisitorAnalyticsConfig } from "../src/modules/visitor-analytics/domain/visitor-analytics-config";
 
 const ENDPOINT = "https://cms.example/api/v1/analytics/collect";
 
@@ -259,5 +265,162 @@ describe("OPTIONS /api/v1/analytics/collect", () => {
 
     expect(response.status).toBe(204);
     expect(response.headers.get("access-control-allow-origin")).toBeNull();
+  });
+});
+
+describe("beacon origin binding (VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING)", () => {
+  test("is off unless the variable is exactly `true`", () => {
+    expect(resolveVisitorAnalyticsConfig({}).beaconOriginBinding).toBe(false);
+    expect(
+      resolveVisitorAnalyticsConfig({
+        VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING: "false"
+      }).beaconOriginBinding
+    ).toBe(false);
+    expect(
+      resolveVisitorAnalyticsConfig({
+        VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING: "1"
+      }).beaconOriginBinding
+    ).toBe(false);
+    expect(
+      resolveVisitorAnalyticsConfig({
+        VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING: "true"
+      }).beaconOriginBinding
+    ).toBe(true);
+  });
+
+  test("classifyBeaconOrigin separates absent, same, cross and opaque origins", () => {
+    const classify = (header: string | null) => {
+      const parsedOrigin = parseRequestOrigin(header);
+
+      return classifyBeaconOrigin({
+        originHeader: header,
+        parsedOrigin,
+        crossOrigin: isCrossOriginRequest(parsedOrigin, ENDPOINT)
+      });
+    };
+
+    expect(classify(null)).toBe("none");
+    expect(classify("  ")).toBe("none");
+    expect(classify("https://cms.example")).toBe("same");
+    expect(classify("https://news.example")).toBe("cross");
+    expect(classify("null")).toBe("opaque");
+    expect(classify("chrome-extension://abcdefghijklmnop")).toBe("opaque");
+  });
+
+  test("with the binding off nothing is ever declined", () => {
+    for (const originKind of ["none", "same", "cross", "opaque"] as const) {
+      expect(
+        beaconOriginBindingAllows({
+          bindingEnabled: false,
+          originKind,
+          originTenantCode: null,
+          bodyTenantCode: "beacon-a"
+        })
+      ).toBe(true);
+    }
+  });
+
+  test("with the binding on, a cross-origin beacon needs its Origin tenant to equal the body's", () => {
+    const base = { bindingEnabled: true, originKind: "cross" } as const;
+
+    expect(
+      beaconOriginBindingAllows({
+        ...base,
+        originTenantCode: "beacon-a",
+        bodyTenantCode: "beacon-a"
+      })
+    ).toBe(true);
+    expect(
+      beaconOriginBindingAllows({
+        ...base,
+        originTenantCode: "beacon-a",
+        bodyTenantCode: "beacon-b"
+      })
+    ).toBe(false);
+    // An Origin that is not an active tenant domain resolves to nothing.
+    expect(
+      beaconOriginBindingAllows({
+        ...base,
+        originTenantCode: null,
+        bodyTenantCode: "beacon-a"
+      })
+    ).toBe(false);
+    // Tenant codes are compared exactly, as the lookup itself does.
+    expect(
+      beaconOriginBindingAllows({
+        ...base,
+        originTenantCode: "Beacon-A",
+        bodyTenantCode: "beacon-a"
+      })
+    ).toBe(false);
+  });
+
+  test("with the binding on, a missing or same-origin Origin is unchanged and an opaque one is declined", () => {
+    for (const originKind of ["none", "same"] as const) {
+      expect(
+        beaconOriginBindingAllows({
+          bindingEnabled: true,
+          originKind,
+          originTenantCode: null,
+          bodyTenantCode: "beacon-a"
+        })
+      ).toBe(true);
+    }
+
+    expect(
+      beaconOriginBindingAllows({
+        bindingEnabled: true,
+        originKind: "opaque",
+        originTenantCode: null,
+        bodyTenantCode: "beacon-a"
+      })
+    ).toBe(false);
+  });
+});
+
+describe("POST /api/v1/analytics/collect with the origin binding on", () => {
+  let previous: Record<string, string | undefined> = {};
+  const KEYS = [
+    "VISITOR_ANALYTICS_ENABLED",
+    "VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING"
+  ];
+
+  beforeEach(() => {
+    resetRateLimitForTests();
+    previous = Object.fromEntries(KEYS.map((key) => [key, process.env[key]]));
+    process.env.VISITOR_ANALYTICS_ENABLED = "true";
+    process.env.VISITOR_ANALYTICS_BEACON_ORIGIN_BINDING = "true";
+  });
+
+  afterEach(() => {
+    for (const key of KEYS) {
+      if (previous[key] === undefined) {
+        delete process.env[key];
+      } else {
+        process.env[key] = previous[key];
+      }
+    }
+    resetRateLimitForTests();
+  });
+
+  test("an opaque Origin is answered 202 before any database work", async () => {
+    // This path never reaches the rate limiter's database or the tenant lookup,
+    // so it runs without PostgreSQL: a declined beacon costs nothing.
+    const cookies = fakeCookies();
+    const response = (await (collectPOST as APIRoute)({
+      request: new Request(ENDPOINT, {
+        method: "POST",
+        headers: { origin: "null", "content-type": "application/json" },
+        body: JSON.stringify({ tenantCode: "beacon-a", path: "/berita/x" })
+      }),
+      cookies,
+      clientAddress: "203.0.113.9",
+      locals: { correlationId: "test-corr" }
+    } as never)) as Response;
+
+    expect(response.status).toBe(202);
+    expect(response.headers.get("access-control-allow-origin")).toBeNull();
+    expect(response.headers.get("vary")).toBe("Origin");
+    expect(cookies.has("awcms_visitor_key")).toBe(false);
   });
 });

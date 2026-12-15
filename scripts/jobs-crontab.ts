@@ -40,6 +40,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import path from "node:path";
 import { listModules } from "../src/modules";
 import type { ModuleJobSchedule } from "../src/modules/_shared/module-contract";
+import { minimumIntervalSeconds } from "./lib/jobs-cron-interval";
 import {
   budgetProblems,
   DEFAULT_JOB_POOL_MAX,
@@ -51,6 +52,14 @@ import {
 const ROOT = path.resolve(import.meta.dirname, "..");
 const OUTPUT = "ops/awcms-jobs.crontab";
 const CHECK_ONLY = process.argv.includes("--check");
+
+/**
+ * Exit code `flock -E` returns when the lock is held. `flock -n` alone exits 1
+ * for a held lock AND for a wrapped command that itself exits 1, so a skip could
+ * not be told from a failure. Neither `run-job.sh` (0, 1, 124, 137) nor a job
+ * produces this value.
+ */
+export const FLOCK_SKIP_EXIT = 111;
 
 export type ScheduledJob = {
   moduleKey: string;
@@ -181,6 +190,7 @@ export function renderCrontab(jobs: ScheduledJob[]): string {
     "AWCMS_RUN_JOB=/opt/awcms-jobs/run-job.sh",
     "AWCMS_JOB_LOG=/opt/awcms-jobs/logs",
     "AWCMS_LOCK=/opt/awcms-jobs/locks",
+    "AWCMS_JOB_STATE=/opt/awcms-jobs/state",
     "",
     "# Every line is wrapped in `flock -n`, matching the convention already used by",
     "# the other services on this host. The job runner takes an advisory lock in",
@@ -190,6 +200,17 @@ export function renderCrontab(jobs: ScheduledJob[]): string {
     "# host feels it. `-n` means a tick that finds the lock held simply does not run,",
     "# which is the correct behaviour for every job here: they are all resumable and",
     "# the next tick is at most a few minutes away.",
+    "#",
+    "# Three things ride on each line (Issue #2002):",
+    "#   - AWCMS_JOB_INTERVAL_SECONDS is the job's shortest gap between starts. The",
+    "#     runner kills a job after twice that (never under 300s; override with",
+    "#     AWCMS_JOB_MAX_SECONDS), so a hung job cannot hold its lock and skip",
+    "#     every later tick forever.",
+    "#   - `flock -E 111` gives a held lock its own exit code, and the trailing",
+    "#     `||` writes a timestamped SKIPPED line to the job's log. A job that fails",
+    "#     with exit 1 is NOT mistaken for a skip.",
+    "#   - On success the runner stamps $AWCMS_JOB_STATE/<job>.last-success, which",
+    "#     `synthetic-check.sh` reads to report the age of each job's last success.",
     "",
     "# ===========================================================================",
     "# ACTIVE — the first run costs no more than any later run.",
@@ -199,9 +220,7 @@ export function renderCrontab(jobs: ScheduledJob[]): string {
   for (const job of active) {
     out.push("");
     out.push(...commentWrap(`${job.moduleKey} — ${job.purpose}`, "# "));
-    out.push(
-      `${job.schedule.expression} /usr/bin/flock -n $AWCMS_LOCK/${logName(job.target)}.lock $AWCMS_RUN_JOB ${job.target} >> $AWCMS_JOB_LOG/${logName(job.target)}.log 2>&1`
-    );
+    out.push(renderJobLine(job.schedule.expression, job.target));
   }
 
   out.push(
@@ -219,9 +238,7 @@ export function renderCrontab(jobs: ScheduledJob[]): string {
     out.push("");
     out.push(...commentWrap(`${job.moduleKey} — ${job.purpose}`, "# "));
     out.push(...commentWrap(`FIRST RUN: ${job.schedule.backlogNote}`, "#   "));
-    out.push(
-      `# ${job.schedule.expression} /usr/bin/flock -n $AWCMS_LOCK/${logName(job.target)}.lock $AWCMS_RUN_JOB ${job.target} >> $AWCMS_JOB_LOG/${logName(job.target)}.log 2>&1`
-    );
+    out.push(renderJobLine(job.schedule.expression, job.target, true));
   }
 
   out.push(
@@ -245,6 +262,26 @@ export function renderCrontab(jobs: ScheduledJob[]): string {
 
   out.push("");
   return out.join("\n");
+}
+
+/**
+ * One cron line (Issue #2002). The interval is passed so `run-job.sh` can derive
+ * its hard time limit; a held lock leaves a timestamped line in the job's own
+ * log instead of silence.
+ */
+export function renderJobLine(
+  expression: string,
+  target: string,
+  commented = false
+): string {
+  const name = logName(target);
+  const log = `$AWCMS_JOB_LOG/${name}.log`;
+  const interval = minimumIntervalSeconds(expression);
+  return (
+    `${commented ? "# " : ""}${expression} AWCMS_JOB_INTERVAL_SECONDS=${interval} ` +
+    `/usr/bin/flock -n -E ${FLOCK_SKIP_EXIT} $AWCMS_LOCK/${name}.lock $AWCMS_RUN_JOB ${target} >> ${log} 2>&1 ` +
+    `|| { s=$?; if [ $s -eq ${FLOCK_SKIP_EXIT} ]; then echo "$(date -Is) run-job: SKIPPED ${target}: the previous run still holds the lock" >> ${log}; else exit $s; fi; }`
+  );
 }
 
 /** `email:dispatch` -> `email-dispatch` */
