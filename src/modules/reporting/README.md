@@ -260,9 +260,15 @@ the legacy retention ledger. The purge is `bun run reporting:exports:purge`
 - **File first, then row.** The row holds the only pointer to the file. Deleting
   the row first and dying before the file would orphan an artifact nobody can
   find; file first leaves a row pointing at a missing file, which the next pass
-  finishes (a missing file counts as removed). The file is deleted outside any
-  transaction, so a pass is: read the due rows, delete the files, then delete the
-  rows whose file is gone, with the predicate and the legal hold asserted again.
+  finishes (a missing file counts as removed). Since Issue #1938 a pass is
+  ONE transaction: the legal hold is asked (taking the tenant's shared retention
+  lock), the due rows are read, their files are deleted, and the rows whose file
+  is gone are deleted, so a hold created meanwhile waits for the batch and no hold
+  can commit between the check and the irreversible file removal. The file loop
+  stops taking new files after a 10 s budget (the worker role's idle-in-transaction
+  timeout is 30 s). If the transaction rolls back after files were removed, the
+  rows of those already expired runs survive pointing at missing files (a download
+  is refused after expiry anyway) and the next pass deletes them.
 - **A file that cannot be removed keeps its row**, is logged by error class only,
   and makes the run `partial` (non-zero exit). The path must resolve strictly
   under `<REPORTING_EXPORT_ROOT_PATH>/<tenantId>/`, deletion is never recursive,
@@ -279,12 +285,23 @@ the legacy retention ledger. The purge is `bun run reporting:exports:purge`
   predicate removes less, never more. `awcms_worker` already held `SELECT` and
   `INSERT` (it writes the runs); `sql/191` adds `DELETE` only, and
   `security:readiness` pins the grant and the policy expression.
-- **Not covered.** `awcms_app` still holds `UPDATE` on the table (the subject-data
-  erasure path severs `requested_by`) and could move `expires_at` backwards, which
-  would make that tenant's own rows due earlier; closing it would need a guard
-  trigger like `sql/998` and is not done here. The artifact files are not in a
-  database backup, so a restored database revives rows whose file is gone; the
-  next purge deletes them again.
+- **The clock cannot be moved back by the runtime role (`sql/192`, Issue #2091).**
+  `awcms_app` still holds `UPDATE` on the table (the subject-data erasure path
+  severs `requested_by`), so it could have moved `expires_at` backwards and made
+  its own tenant's rows due earlier than advertised. A guard trigger
+  (`awcms_reporting_export_runs_expiry_guard`, `BEFORE UPDATE OF expires_at`, the
+  pattern of `sql/998`, keyed on `awcms_app` and its members, superusers and the
+  table owner aside) now refuses, with `23514`: a move to an earlier value, and
+  clearing a stamped clock to NULL (a NULL clock is never due under the floor, so
+  clearing it would keep the file and the row past the window). A failed run has
+  a NULL clock; it may be stamped with a value that is not in the past, never with
+  a past one (which would make it due at once). Moving forward, an unchanged
+  value, and any statement that does not name `expires_at` (the erasure path)
+  pass. `security:readiness` pins the trigger (body, `UPDATE OF expires_at`, no
+  `WHEN`, the closed trigger set of the table). `INSERT` is not guarded: the
+  clock is written once, with the row. The artifact files are not in a database
+  backup, so a restored database revives rows whose file is gone; the next purge
+  deletes them again.
 - **First run.** Artifacts past their expiry already answer `410`, so nobody can
   fetch what the first run deletes; run `bun run reporting:exports:purge --dry-run`
   to see the number of due runs per tenant first.

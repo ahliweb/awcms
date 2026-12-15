@@ -89,7 +89,7 @@ const screen = await loadAdminScreen({
     activityCode: "subscribers",
     action: "read"
   },
-  load: async ({ tx, can }) => ({
+  load: async ({ tx, can, canShow }) => ({
     // One transaction, one awaited query at a time — concurrent queries on a
     // single transaction connection leak it.
     page: await listSubscribers(
@@ -99,7 +99,7 @@ const screen = await loadAdminScreen({
       cursor ?? undefined
     ),
     counts: await countSubscribersByStatus(tx, ssr.tenantId),
-    canConfigure: await can({
+    canConfigure: await canShow({
       moduleKey: "newsletter",
       activityCode: "subscribers",
       action: "configure"

@@ -191,7 +191,7 @@ function retained(input: {
     ],
     batchLimit: 5000,
     backupRestoreNotes:
-      "Included in ordinary full-database backup/restore. After a restore, run GET /api/v1/procurement/documents/reconciliation (and the inventory reconciliation): documents and ledger must come back from the same point in time.",
+      "Included in ordinary full-database backup/restore. After a restore, run GET /api/v1/procurement/documents/reconciliation (and the inventory reconciliation): documents and ledger must come back from the same point in time. The procurement check covers only a finalisation-date window (default the last 31 days, at most 92), so run consecutive from/to ranges, or a documentId check, to cover the period of interest.",
     executionMode: "delegated",
     existingAdopter: {
       purgeFunctionRef:

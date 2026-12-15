@@ -76,7 +76,7 @@ const screen = await loadAdminScreen({
     activityCode: "reservations",
     action: "read"
   },
-  load: async ({ tx, can }) => {
+  load: async ({ tx, can, canShow }) => {
     // Names for the resource ids a reservation references. Only a viewer who may
     // read resources gets names; anyone else sees a neutral dash.
     const canSeeResources = await can({
@@ -109,7 +109,7 @@ const screen = await loadAdminScreen({
           activityCode: "reservations",
           action: "cancel"
         }),
-        checkIn: await can({
+        checkIn: await canShow({
           moduleKey: "booking",
           activityCode: "reservations",
           action: "check_in"
@@ -119,7 +119,7 @@ const screen = await loadAdminScreen({
           activityCode: "reservations",
           action: "complete"
         }),
-        noShow: await can({
+        noShow: await canShow({
           moduleKey: "booking",
           activityCode: "reservations",
           action: "no_show"

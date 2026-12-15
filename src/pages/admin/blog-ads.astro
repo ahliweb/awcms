@@ -77,7 +77,7 @@ const screen = await loadAdminScreen({
     activityCode: "ad_placements",
     action: "read"
   },
-  load: async ({ tx, can }) => ({
+  load: async ({ tx, can, canShow }) => ({
     // One transaction, one awaited query at a time. Concurrent queries on a
     // single transaction connection leak it, so nothing here runs in parallel.
     placements: await listAdPlacements(tx, ssr.tenantId),
@@ -87,7 +87,7 @@ const screen = await loadAdminScreen({
         pageSize: REFERENCE_POST_PAGE_SIZE
       })
     ).items,
-    canConfigure: await can({
+    canConfigure: await canShow({
       moduleKey: "blog_content",
       activityCode: "ad_placements",
       action: "configure"

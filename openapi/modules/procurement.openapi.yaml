@@ -693,8 +693,10 @@ paths:
         Gated by `procurement.documents.reconcile`. Read-only. Proves per (document, line,
         operation) that the ledger recorded exactly the documented movements — number, type, location,
         quantity and source identity — and that no ledger row carries a procurement source identity without
-        a document line behind it. `?documentId=` scopes it to one document. The scan is the proof and
-        is not bounded; the discrepancy list is (200).
+        a document line behind it. The scan is bounded by finalisation date,
+        `from`/`to` (UTC calendar dates, both inclusive) default to the last 31 days and may span at
+        most 92 days; a wider or inverted range is a 400 VALIDATION_ERROR. `?documentId=` scopes it to
+        one document and, without a range, is not bounded by date. The discrepancy list is capped (200).
       parameters:
         - name: documentId
           in: query
@@ -702,10 +704,28 @@ paths:
           schema:
             type: string
             format: uuid
+        - name: from
+          in: query
+          required: false
+          description: First finalisation day, inclusive. Defaults to 30 days before `to` (31 days in all).
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          description: Last finalisation day, inclusive. Defaults to today (UTC).
+          schema:
+            type: string
+            format: date
         - *id001
       responses:
         "400":
-          $ref: "#/components/responses/BadRequest"
+          description: VALIDATION_ERROR, a malformed `documentId`, `from` or `to`, `from` after `to`, or a range over 92 days.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1722,6 +1742,17 @@ components:
           type: boolean
         unlinkedLedgerMovements:
           type: integer
+        range:
+          nullable: true
+          description: The finalisation-date range scanned (inclusive, UTC); null for a single-document lookup without a range.
+          type: object
+          properties:
+            from:
+              type: string
+              format: date
+            to:
+              type: string
+              format: date
     ProcurementSupplierActivity:
       type: object
       properties:
