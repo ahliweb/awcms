@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:45073268c80e2cc20e5a72dbb8c02b0fde0440a5678da6674aa47a3dabe4c73e -->
+<!-- i18n-source-hash: sha256:59ee1b6f4575fa6a42b0a07696bc6518b9fdf286cc7563854cd383c8a51f8327 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -127,6 +127,33 @@ Gerbang cakupan tabel (`bun run data-lifecycle:table-coverage:check`) menyimpan 
 2. **Sisanya bertahap, modul demi modul**, saat tiap modul berikutnya dikerjakan.
 
 Aturan yang tidak berubah: ledger hanya boleh menyusut; tidak ada gerbang baru untuk ini; tabel yang sudah ditinjau mendapat descriptor dengan alasan tertulis, atau entri bounded-by-design atau pengecualian yang terdokumentasi, di PR yang sama yang menghapusnya dari ledger. Peninjauan memutuskan retensi dan tidak menghapus data produksi. Catatan ini prioritas, bukan klaim kepatuhan. Dilacak oleh epik #1397.
+
+## Tenant mana yang dilewati job retensi (Issue #1939)
+
+Kebijakan retensi pemilik (epik #1397, keputusan 10 Desember 2026) tidak punya
+pengecualian status tenant: tenant yang disuspend atau nonaktif tetap menyimpan
+data pribadi, dan data itu melewati jendela retensinya seperti data tenant lain.
+Job retensi karena itu menyapu **semua** tenant, apa pun `status`-nya, lewat
+`fetchRetentionTenants` (`src/lib/jobs/batching.ts`) atau
+`SELECT id FROM awcms_tenants` polos. Yang membatasi sapuan adalah predikat
+retensinya sendiri, lantai retensi di database, dan penjaga legal hold (tenant
+atau descriptor yang ditahan tetap dilewati), bukan status tenant. Offboarding
+dan penghapusan tenant tetap jalur terpisah. Job dispatch, kedaluwarsa, dan
+rekonsiliasi tetap memakai `fetchActiveTenants`: tidak ada yang perlu dikirim
+untuk tenant yang mati.
+
+| Job                                                                                                                            | Tenant                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `audit-log:purge`, `comments:retention`, `email:queue:purge`, `form-drafts:purge`, `sync:objects:purge`, `push:queue:purge`    | Semua (sebelum Issue #1939 hanya `active`)                                     |
+| `visitor-analytics:purge`, `data-lifecycle:archive-purge`, purge registri media (langkah `news-media:reconcile`)               | Semua (sebelum Issue #1939 hanya `active`)                                     |
+| `data-lifecycle:retention-anonymization-propose`, `data-lifecycle:retained-profile-anonymization`, `crm-leads:retention-sweep` | Semua                                                                          |
+| `sync:retention:purge`, `domain-event-*:purge`, `crm-follow-up:retention-purge`, purge antrean social/telegram/whatsapp        | Semua (`SELECT id FROM awcms_tenants` sendiri)                                 |
+| `edge-cache:purge`, sapuan state OAuth `channel-accounts`                                                                      | Hanya `active`, disengaja: state pengiriman atau handshake, bukan data pribadi |
+
+`tests/retention-tenant-coverage.test.ts` mengklasifikasikan setiap entrypoint
+purge, retensi, anonimisasi, dan sapuan di `scripts/`: entrypoint baru yang tidak
+terdaftar di sana, atau yang hanya membaca tenant `active` tanpa alasan tertulis,
+menggagalkan suite.
 
 ## Legal hold
 

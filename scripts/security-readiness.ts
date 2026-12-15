@@ -144,6 +144,7 @@ import {
   resolveWebsiteEngagementLegacyHashKeysUnchecked
 } from "../src/modules/website-engagement/domain/engagement-config";
 import { hashPassword } from "../src/lib/auth/password";
+import { resolveRecoveryPepperRing } from "../src/lib/auth/mfa-recovery-code";
 import { listModules } from "../src/modules";
 import {
   realExpectedPrivilegeFacts,
@@ -1920,7 +1921,10 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   awcms_reporting_projection_state: ["INSERT", "UPDATE", "SELECT"],
   awcms_reporting_rebuild_runs: ["SELECT", "UPDATE"],
   awcms_reporting_scheduled_exports: ["SELECT"],
-  awcms_reporting_export_runs: ["SELECT", "INSERT"],
+  // sql/191 (Issue #1969): DELETE for reporting:exports:purge, bounded per row by
+  // a RESTRICTIVE floor (REPORTING_EXPORT_RETENTION_FLOOR_POLICIES). Still no
+  // UPDATE: `expires_at`, the clock the floor rests on, is not the worker's to move.
+  awcms_reporting_export_runs: ["SELECT", "INSERT", "DELETE"],
   // ADR-0072 — DELETE added by sql/091 so the generic data_lifecycle purge,
   // which runs as `awcms_worker`, can actually delete. Without it the purge ran,
   // reported success, and removed nothing.
@@ -3769,6 +3773,22 @@ export const SYNC_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] = [
       "((status = 'resolved'::text) AND (resolved_at < (now() - '90 days'::interval)))"
   }
 ];
+
+/**
+ * sql/191 (Issue #1969): the worker's DELETE of an export run, one day after
+ * `expires_at`, pinned to its EXACT canonical expression. A NULL `expires_at`
+ * (a failed run) is never true here, which is what keeps it out of reach.
+ */
+export const REPORTING_EXPORT_RETENTION_FLOOR_POLICIES: readonly PinnedPolicy[] =
+  [
+    {
+      table: "awcms_reporting_export_runs",
+      policy: "awcms_reporting_export_runs_worker_retention_floor",
+      role: WORKER_ROLE,
+      command: "d",
+      expression: "(expires_at < (now() - '1 day'::interval))"
+    }
+  ];
 
 /**
  * sql/998 (Issue #1695, audit M-1 of PR #1951): the BEFORE UPDATE guard that
@@ -11126,6 +11146,16 @@ export async function checkWorkerSetupRoleGrants(
         if (finding) findings.push(finding);
       }
 
+      // sql/191 (Issue #1969): the worker's DELETE floor on export runs. The
+      // behaviour is proved by
+      // tests/integration/reporting-export-retention.integration.test.ts, as the
+      // worker, with a mutation of the predicate.
+      for (const pin of REPORTING_EXPORT_RETENTION_FLOOR_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
       for (const pin of COMMENTS_REPORTS_RETENTION_TRIGGERS) {
         const finding = await pinTriggerFunction(sql, pin);
 
@@ -13138,6 +13168,49 @@ export function checkMfaEncryptionKeyConfigured(
     status: "pass",
     evidence:
       "AUTH_MFA_ENABLED=true and AUTH_MFA_SECRET_ENCRYPTION_KEY is a valid 32-byte AES-256 key."
+  };
+}
+
+/**
+ * Issue #1960 — when `AUTH_MFA_ENABLED=true`, the recovery-code pepper ring MUST
+ * be configured. A recovery code bypasses the second factor, and its stored
+ * hash is keyed by this ring so a copy of the database cannot be used to test
+ * guesses offline. With no usable ring, enrollment and regeneration fail
+ * closed (`MFA_MISCONFIGURED`) and no new-format code can be verified.
+ * `critical` for the same reason as the TOTP key check.
+ */
+export function checkMfaRecoveryPepperConfigured(
+  env: NodeJS.ProcessEnv = process.env
+): SecurityCheckResult {
+  const name =
+    "MFA recovery-code pepper ring is configured when MFA is enabled";
+  const severity: CheckSeverity = "critical";
+
+  if (env.AUTH_MFA_ENABLED !== "true") {
+    return {
+      name,
+      severity: "info",
+      status: "pass",
+      evidence: `AUTH_MFA_ENABLED is not "true" — MFA enrollment is disabled by design, so its recovery-code pepper is not a live risk (not checked).`
+    };
+  }
+
+  const resolved = resolveRecoveryPepperRing(env);
+
+  if (!resolved.ok) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `AUTH_MFA_ENABLED=true but the recovery-code pepper ring is unusable: ${resolved.reason} There is no default pepper, so MFA enrollment and recovery-code regeneration fail closed.`
+    };
+  }
+
+  return {
+    name,
+    severity,
+    status: "pass",
+    evidence: `AUTH_MFA_ENABLED=true and AUTH_MFA_RECOVERY_PEPPER_KEYS holds ${resolved.ring.keys.length} valid 32-byte key(s), distinct from AUTH_MFA_SECRET_ENCRYPTION_KEY.`
   };
 }
 
@@ -17233,6 +17306,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkPayrollAddendumOnRecord(),
     checkSyncHmacSecretNotDefault(),
     checkMfaEncryptionKeyConfigured(),
+    checkMfaRecoveryPepperConfigured(),
     checkSsoCredentialEncryptionKeyConfigured(),
     checkCommentsSecretsConfigured(),
     checkEdgeCacheConfigured(),

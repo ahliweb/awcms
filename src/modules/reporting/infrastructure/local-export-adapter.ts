@@ -18,8 +18,9 @@
  * call — consistent with treating any I/O-bound external write the same
  * way regardless of provider.
  */
-import { mkdir } from "node:fs/promises";
+import { mkdir, unlink } from "node:fs/promises";
 import { createHash } from "node:crypto";
+import { resolve, sep } from "node:path";
 
 import { csvCellForWrite } from "../../../lib/security/csv-formula";
 
@@ -101,4 +102,57 @@ export async function readLocalExportArtifact(
 /** SHA-256 of `content` — same algorithm `writeLocalExportArtifact` used to compute the manifest's stored checksum, exposed for the download route to REVERIFY against the manifest value rather than trusting it blindly (defense-in-depth against on-disk tampering, security-auditor finding PR #781 — same "verified checksums" posture `data_lifecycle`'s own `ArchivePort.verify` already established). */
 export function computeExportArtifactChecksum(content: string): string {
   return createHash("sha256").update(content).digest("hex");
+}
+
+/** The stored `storage_path` is not an artifact this tenant's export root could have produced. */
+export class ExportArtifactPathError extends Error {
+  constructor() {
+    super(
+      "Export artifact path is outside the tenant's export root; refusing to touch it."
+    );
+    this.name = "ExportArtifactPathError";
+  }
+}
+
+export type RemoveLocalExportArtifactResult = "removed" | "already_gone";
+
+/**
+ * Deletes ONE artifact file (Issue #1969). Three rules, because the input is a
+ * path read back from a database column:
+ *
+ * - the resolved path must sit strictly under `<rootPath>/<tenantId>/`, the only
+ *   place `writeLocalExportArtifact` ever writes for that tenant; anything else
+ *   throws `ExportArtifactPathError` and nothing is touched (a tampered row, or
+ *   a root path that changed since the file was written, never reaches an
+ *   unrelated file);
+ * - `unlink`, never a recursive remove: a directory at that path fails instead
+ *   of being emptied;
+ * - a file that is already gone is a success (`already_gone`), not an error: it
+ *   is the state a previous pass leaves when it died after the file and before
+ *   the row, and the retry must be able to finish the row.
+ *
+ * Empty tenant/projection directories are left in place.
+ */
+export async function removeLocalExportArtifact(
+  rootPath: string,
+  tenantId: string,
+  storagePath: string
+): Promise<RemoveLocalExportArtifactResult> {
+  const tenantRoot = resolve(rootPath, tenantId) + sep;
+  const target = resolve(storagePath);
+
+  if (!target.startsWith(tenantRoot)) {
+    throw new ExportArtifactPathError();
+  }
+
+  try {
+    await unlink(target);
+    return "removed";
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") {
+      return "already_gone";
+    }
+
+    throw error;
+  }
 }

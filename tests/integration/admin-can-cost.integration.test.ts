@@ -127,7 +127,7 @@ async function seed(): Promise<void> {
 
 async function decisionRows(): Promise<{ allowed: boolean; action: string }[]> {
   return (await getAdminSql()`
-    SELECT allowed, action FROM awcms_abac_decision_logs
+    SELECT (decision = 'allow') AS allowed, action FROM awcms_abac_decision_logs
     WHERE tenant_id = ${TENANT} ORDER BY created_at
   `) as { allowed: boolean; action: string }[];
 }
