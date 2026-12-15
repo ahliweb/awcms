@@ -538,7 +538,7 @@ jobs:
     # cell is needed for them (see ADR-0032 §Konsekuensi). The family-conformance
     # gate itself asserts CI runs EXACTLY {current, minimum} Bun versions, so
     # deleting this job turns that gate RED.
-    name: Minimum-supported versions (Bun 1.4.0 floor)
+    name: Minimum-supported versions (Bun floor)
     runs-on: ubuntu-latest
     permissions:
       contents: read

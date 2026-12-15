@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0192-the-minimum-supported-bun-is-1-4-0-because-the-address-pin-needs-fetch-to-verify-certificates-against-tls-servername.md)
 
-<!-- i18n-source-hash: sha256:e10dc32a4411e5d3826683f9556039fd8186c0523689d175ecd2d3df5c6430e5 -->
+<!-- i18n-source-hash: sha256:194b92d3d33f8fd7675068d566fd56af7bc2cbf0a8446647d73cd784f80fa94d -->
 
 # ADR-0192 — Bun minimum yang didukung adalah 1.4.0, karena pin alamat membutuhkan `fetch` yang memverifikasi sertifikat terhadap `tls.serverName`
 
@@ -28,7 +28,7 @@ Tidak ada bisection di dalam lini 1.3.x, jadi rilis persis yang memperbaikinya t
 Kami memutuskan untuk **menaikkan Bun minimum yang didukung dari 1.3.0 ke 1.4.0**.
 
 - `engines.bun` di `package.json` menjadi `>=1.4.0`.
-- Job CI `minimum-supported` memasang Bun `1.4.0` (nama job `Minimum-supported versions (Bun 1.4.0 floor)`), dan `awcms-family-compatibility.yaml` mendeklarasikan `engines` `>=1.4.0` dan `ciMinimum` `1.4.0`. Gerbang family-conformance tetap menegaskan bahwa CI menjalankan persis {pin saat ini, lantai}.
+- Job CI `minimum-supported` memasang Bun `1.4.0` (nama job `Minimum-supported versions (Bun floor)`, yang tidak lagi memuat versi sehingga kenaikan lantai berikutnya tidak mengganti nama check wajib), dan `awcms-family-compatibility.yaml` mendeklarasikan `engines` `>=1.4.0` dan `ciMinimum` `1.4.0`. Gerbang family-conformance tetap menegaskan bahwa CI menjalankan persis {pin saat ini, lantai}.
 - `tests/ssrf-pin-tls.test.ts` menguji kontrak yang menjadi dasar pin: ia mengirim target terpatok milik guard sendiri (`pinnedTarget`) ke server TLS lokal sungguhan, dengan sertifikat yang dibuat `openssl` saat tes berjalan (tanpa material kunci di repo). Nama benar harus berhasil dan nama salah harus gagal dengan `ERR_TLS_CERT_ALTNAME_INVALID`. Job lantai menjalankannya (`bun run test:ssrf-pin-tls`, dengan `REQUIRE_SSRF_PIN_TLS_TEST=1` agar `openssl` yang hilang menggagalkan, bukan melewati), sehingga runtime yang mengabaikan `serverName` tidak bisa lagi dinyatakan didukung.
 - Pin tetap bawaan untuk setiap pemanggil; tidak ada fallback per-runtime ke koneksi tanpa pin, karena menjatuhkan pin secara diam-diam di runtime lama akan membuka kembali jendela DNS-rebinding yang ditutup perubahan ini.
 - Entri `bun` di `scripts/dependency-held-back.ts` (register penahanan yang disengaja, dengan versi tertahan = lantai) pindah ke 1.4.0.
@@ -37,7 +37,7 @@ Kami memutuskan untuk **menaikkan Bun minimum yang didukung dari 1.3.0 ke 1.4.0*
 
 - **Positif:** pin alamat terverifikasi ujung ke ujung pada runtime tertua yang diklaim repo, bukan hanya pada yang dipatok; regresi runtime di masa depan pada `tls.serverName` menggagalkan job lantai.
 - **Negatif / trade-off:** operator yang menjalankan template ini di Bun 1.3.x wajib upgrade ke 1.4.0 atau lebih baru sebelum mengambil perubahan ini. Di 1.3.x guard tidak gagal-terbuka: setiap panggilan HTTPS terpatok gagal pada pemeriksaan sertifikat, sehingga egress OIDC, email, push, social, Telegram, dan WhatsApp ditolak sampai runtime di-upgrade.
-- **Negatif / trade-off:** status check wajib dinamai menurut job lantai. Mengganti namanya menjadi `Minimum-supported versions (Bun 1.4.0 floor)` berarti ruleset repositori harus mencantumkan nama baru; sampai pemilik memperbaruinya, check wajib yang lama tidak pernah melapor.
+- **Negatif / trade-off:** status check wajib dinamai menurut job lantai. Mengganti namanya sekali menjadi `Minimum-supported versions (Bun floor)` yang bebas versi (keputusan pemilik, 2026-12-15) berarti ruleset repositori harus mencantumkan nama baru; sampai pemilik memperbaruinya, check wajib yang lama tidak pernah melapor. Kenaikan lantai berikutnya mempertahankan nama itu.
 - **Netral:** tes passkey dan WebAuthn tetap berjalan di lantai dengan `AWCMS_BUN_FLOOR=1`. Dokumen yang mencatat pengukuran di Bun 1.3.0 atau keputusan masa lalu (ADR-0032, bukti gerbang passkey, dasar performa) mempertahankan sejarahnya dan tidak ditulis ulang.
 - **Netral:** menaikkan lantai adalah perubahan kontrak dukungan, bukan perubahan API publik, kontrak, atau skema, sehingga changeset-nya `minor` menurut kebijakan SemVer repositori (dokumen 09).
 

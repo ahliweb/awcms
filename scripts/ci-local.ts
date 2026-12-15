@@ -1620,7 +1620,7 @@ echo "OK: tidak ada berkas .env yang ter-track."`
     aliases: [],
     workflow: WORKFLOW_CI,
     workflowJob: "minimum-supported",
-    title: `Minimum-supported versions (Bun ${CI_BUN_MINIMUM} floor)`,
+    title: "Minimum-supported versions (Bun floor)",
     needsDatabase: false,
     async preflight(run) {
       const provisioned = await provisionMinimumBun(CI_BUN_MINIMUM);
