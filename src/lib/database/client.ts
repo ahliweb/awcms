@@ -269,7 +269,13 @@ function getNamedDatabaseClient(kind: ClientKind): Bun.SQL {
   // connection, which under `DATABASE_PGBOUNCER=true` is pooled. Record that so
   // `runJob` can refuse (`worker-pooler-guard.ts`); a worker with its own
   // direct `WORKER_DATABASE_URL` is NOT marked, whatever the global flag says.
-  if (kind === "worker" && !ownUrl && isPgBouncerMode()) {
+  //
+  // The APP client is marked too: three scheduled `runJob` jobs are app-role by
+  // ADR (`hr-commission:intents:post`, `omnichannel-inbox:sla`,
+  // `channel-accounts:oauth-state:sweep`) and take their lock on it. Under
+  // `DATABASE_PGBOUNCER=true` it is pooled by definition, wherever the pooler
+  // listens (the host/port heuristic cannot see a non-default endpoint).
+  if (isPgBouncerMode() && (kind === "app" || (kind === "worker" && !ownUrl))) {
     markClientPooled(client);
   }
 

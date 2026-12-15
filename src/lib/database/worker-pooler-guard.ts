@@ -25,7 +25,9 @@
  *  1. The client targets port 6432 (the PgBouncer default) or a host whose
  *     first label starts with `pgbouncer`: pooled, refuse.
  *  2. `client.ts` marked the pool as pooled
- *     (`pooled-client-registry.ts`): the shared worker pool found no
+ *     (`pooled-client-registry.ts`; checked FIRST, so it holds even for an
+ *     unreadable endpoint): the app pool under `DATABASE_PGBOUNCER=true` (three
+ *     app-role jobs lock on it), or the shared worker pool, which found no
  *     `WORKER_DATABASE_URL` and fell back to the web connection while
  *     `DATABASE_PGBOUNCER=true` (`isPgBouncerMode()`). Refuse.
  *  3. Otherwise (a direct `WORKER_DATABASE_URL`, with or without the global
@@ -37,6 +39,16 @@
  * guard; that residual case is covered by the runbook and by
  * `database:pgbouncer:verify`. `scripts/validate-env.ts` applies the same
  * rule to an environment (`workerPoolerViolationForEnv`).
+ *
+ * Why the lock is NOT moved to a direct worker connection for the app-role
+ * jobs: two of them (`omnichannel-inbox:sla`, `channel-accounts:oauth-state:sweep`)
+ * run with the worker connection string deliberately withheld
+ * (`ops/run-job.sh`, `scripts/jobs-env-allowlist.ts`), and the third
+ * (`hr-commission:intents:post`) never opens the worker client; the worker role
+ * also lacks their grants and must not be widened. So under
+ * `DATABASE_PGBOUNCER=true` these jobs are refused until their process gets a
+ * direct app-role connection (flag off and a direct app URL in the job
+ * environment); the refusal is loud and not_retryable, never a silent lock.
  *
  * Messages name variables only, never a URL, host, or credential.
  */
@@ -84,16 +96,15 @@ function clientEndpoint(sql: Bun.SQL): { host: string; port: string } | null {
 
 /** The reason this worker client is pooled, or `null` when it is direct. See the module comment for the rule. */
 export function workerPoolerViolation(sql: Bun.SQL): string | null {
-  const endpoint = clientEndpoint(sql);
-
-  if (!endpoint) return null;
-
-  if (looksLikePoolerEndpoint(endpoint.host, endpoint.port)) {
-    return "the worker connection targets a PgBouncer endpoint (port 6432 or a pgbouncer host)";
+  // The mark first: it must hold even when the endpoint cannot be read.
+  if (isClientPooled(sql)) {
+    return "DATABASE_PGBOUNCER=true and the job's connection is the pooled web connection (the worker has no direct connection string, or an app-role job runs with a pooled app connection)";
   }
 
-  if (isClientPooled(sql)) {
-    return "DATABASE_PGBOUNCER=true and the worker connection is the pooled web connection (no direct worker connection string is configured)";
+  const endpoint = clientEndpoint(sql);
+
+  if (endpoint && looksLikePoolerEndpoint(endpoint.host, endpoint.port)) {
+    return "the job's connection targets a PgBouncer endpoint (port 6432 or a pgbouncer host)";
   }
 
   return null;

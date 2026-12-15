@@ -5,6 +5,7 @@ import {
   getDatabaseClient,
   getWorkerDatabaseClient
 } from "../src/lib/database/client";
+import { markClientPooled } from "../src/lib/database/pooled-client-registry";
 import { validateEnv } from "../scripts/validate-env";
 import {
   WorkerPoolerModeError,
@@ -83,6 +84,37 @@ describe("workerPoolerViolation (Issue #1973)", () => {
     await withEnv({ DATABASE_URL: DIRECT }, () => {
       expect(workerPoolerViolation(getWorkerDatabaseClient())).toBeNull();
     });
+  });
+
+  test("an app-client job: pooled DATABASE_URL on a non-default endpoint is refused when marked", async () => {
+    await withEnv(
+      {
+        DATABASE_PGBOUNCER: "true",
+        DATABASE_URL: "postgres://awcms_app:pw@pool.internal:7000/awcms",
+        WORKER_DATABASE_URL: DIRECT
+      },
+      () => {
+        expect(workerPoolerViolation(getDatabaseClient())).toContain(
+          "pooled web connection"
+        );
+        // The direct worker connection of the same process still runs.
+        expect(workerPoolerViolation(getWorkerDatabaseClient())).toBeNull();
+      }
+    );
+  });
+
+  test("an app-client job on a direct DATABASE_URL without the flag runs", async () => {
+    await withEnv({ DATABASE_URL: DIRECT }, () => {
+      expect(workerPoolerViolation(getDatabaseClient())).toBeNull();
+    });
+  });
+
+  test("the pooled mark holds even when the endpoint cannot be read", () => {
+    const unreadable = { options: {} } as unknown as Bun.SQL;
+
+    expect(workerPoolerViolation(unreadable)).toBeNull();
+    markClientPooled(unreadable);
+    expect(workerPoolerViolation(unreadable)).not.toBeNull();
   });
 
   test("a worker connection on a PgBouncer endpoint is a violation even without the flag", () => {
