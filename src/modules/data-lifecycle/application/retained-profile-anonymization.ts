@@ -19,6 +19,8 @@
  * job, its dry run and the anonymiser itself, so the three cannot disagree.
  */
 
+import { lockTenantRetentionShared } from "../../../lib/database/tenant-retention-lock";
+
 /** Documentation constant: the interval itself lives in sql/940, the only place it is applied. */
 export const RETAINED_PROFILE_ANONYMIZATION_AFTER_DAYS = 90;
 
@@ -33,6 +35,12 @@ export async function anonymizeRetainedProfiles(
   tenantId: string,
   limit: number
 ): Promise<RetainedProfileAnonymizationCounts> {
+  // Issue #1938: the legal-hold check lives inside `awcms_anonymize_retained_profiles`
+  // (sql/940). Take the tenant's SHARED retention lock first so a hold created
+  // while this pass runs waits for it (`createLegalHold` takes the EXCLUSIVE
+  // form) and every later pass sees the hold.
+  await lockTenantRetentionShared(tx, tenantId);
+
   const rows = (await tx`
     SELECT profiles_anonymized, identifiers_anonymized
     FROM awcms_anonymize_retained_profiles(${tenantId}, ${limit})

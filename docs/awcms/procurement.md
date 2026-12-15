@@ -186,7 +186,18 @@ a supplier name, identifier, note or reason.
 - **Reconciliation** (`GET /procurement/documents/reconciliation`): per
   finalised/reversed line, the ledger holds exactly the linked movements; lists
   missing links, procurement-identity movements posted outside the module, and
-  disagreeing quantity/location. Read-only; tenant-scoped.
+  disagreeing quantity/location. Read-only; tenant-scoped. **Bounded by
+  finalisation date** (Issue #1989): `?from=&to=` (`YYYY-MM-DD`, UTC, both
+  inclusive) default to the last 31 days and may span at most 92 days; a wider
+  or inverted range is a `400 VALIDATION_ERROR`. `?documentId=` alone is a
+  single-document lookup with no date bound; with a range it is bounded too. The
+  unlinked-ledger-movement count uses the same range on the ledger row's
+  `created_at`. The report echoes the scanned `range` (`null` for an unbounded
+  single-document lookup). To prove a longer history, run consecutive ranges.
+  `sql/201_awcms_procurement_documents_finalised_idx.sql` makes the predicate an
+  index seek. The admin screen runs the default window (or one document). The
+  inventory balance reconciliation is not ranged: a balance is the sum of the
+  whole ledger, so a date window cannot prove it (tracked as a follow-up).
 - **Projections** `procurement.receiving` (6 counters) and `procurement.suppliers`
   (3 counters) over the append-only events table; every metric is monotonic.
 - **Tests:** `tests/procurement-validation.test.ts` (pure),
@@ -203,7 +214,10 @@ Forward-only like every migration here. To stop using the module: stop calling
 it and (optionally) disable it per tenant; the tables are inert and the ledger
 stays valid by itself. Dropping them is a restore-class decision. After any
 restore run the procurement **and** inventory reconciliations: documents and
-ledger must come back from the same point in time. Nothing purges these tables
+ledger must come back from the same point in time. The procurement check covers
+only a finalisation-date window (default the last 31 days, at most 92), so run
+consecutive `from`/`to` ranges, or a `documentId` check, to cover the period of
+interest. Nothing purges these tables
 (ADR §7); growth is bounded by documents, not traffic. To give an existing
 tenant the new permissions run `bun run identity-access:permissions:backfill`.
 

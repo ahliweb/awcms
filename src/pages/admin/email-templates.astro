@@ -40,11 +40,11 @@ const screen = await loadAdminScreen({
   ssr,
   workClass: "interactive",
   authorize: { moduleKey: "email", activityCode: "template", action: "read" },
-  load: async ({ tx, can }) => ({
+  load: async ({ tx, can, canShow }) => ({
     templates: (await listEmailTemplates(tx, ssr.tenantId, {
       includeInactive: true
     })) as TemplateRow[],
-    canCreate: await can({
+    canCreate: await canShow({
       moduleKey: "email",
       activityCode: "template",
       action: "create"

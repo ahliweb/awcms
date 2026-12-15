@@ -36,7 +36,7 @@ not as a maintained list.
 **What was found.** `package.json` at this commit declares **2 runtime
 dependencies** and **9 development dependencies**:
 
-- runtime: `astro ^7.4.14`, `@astrojs/node ^11.1.15`
+- runtime: `astro ^7.5.0`, `@astrojs/node ^11.2.0`
 - development: `typescript`, `prettier`, `prettier-plugin-astro`,
   `@playwright/test`, `@axe-core/playwright`, `@changesets/cli`, `ajv`, `yaml`,
   `@types/bun`

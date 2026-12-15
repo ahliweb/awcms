@@ -257,16 +257,24 @@ export async function authorizeInTransaction(
     /**
      * `false` suppresses the `awcms_abac_decision_logs` row of THIS call only,
      * and ONLY when the decision is an ALLOW: a deny, MFA refusal or SoD block
-     * is logged regardless (#1363 audit). Only scope probes may pass it (the
-     * progress-SSE streams, and the covered-scope list of `crm_leads`,
-     * Issue #1820); `tests/decision-log-quiet-allow.test.ts` pins the allow-list
-     * of source files. (Issue #1171 audit M-1). For a caller that asks the same chokepoint many
-     * auxiliary questions on a timer — "which of these business scopes does the
-     * caller cover", once per candidate scope per stream tick — each of which
-     * would otherwise append an allow/deny row to the ledger. The decision
-     * itself is unchanged (RBAC, ABAC deny-overrides-allow, MFA, SoD all run);
-     * only the append is skipped. The primary, resource-access decision of the
-     * request is made WITHOUT this flag and still logs. Default: log.
+     * is logged regardless (#1363 audit).
+     *
+     * Only two kinds of caller may pass it, and
+     * `tests/decision-log-quiet-allow.test.ts` pins the allow-list of source
+     * files:
+     * - scope probes (the progress-SSE streams and the covered-scope list of
+     *   `crm_leads`, Issue #1820); and
+     * - the `canShow` probe of `loadAdminScreen` in
+     *   `src/lib/auth/admin-screen.ts` (Issue #1965), whose boolean only
+     *   decides whether a button or section is SHOWN. Its call sites must
+     *   never let the result lead to a query; those use the logging `can`.
+     *
+     * (Issue #1171 audit M-1.) It exists for a caller that asks the same
+     * chokepoint many auxiliary questions, each of which would otherwise
+     * append an allow row to the ledger. The decision itself is unchanged
+     * (RBAC, ABAC deny-overrides-allow, MFA, SoD all run); only the append is
+     * skipped. The primary, resource-access decision of the request is made
+     * WITHOUT this flag and still logs. Default: log.
      */
     recordDecision?: boolean;
   }
@@ -477,12 +485,23 @@ export async function authorizeInTransaction(
     listModules()
   );
 
-  const availability = await resolveModuleAvailability(
-    tx,
-    tenantId,
-    guard.moduleKey,
-    requiredEntitlementKey,
-    now
+  // Memoised per render only when the caller opted into a read cache (Issue
+  // #1965). The answer is a function of exactly (tenant, module, required
+  // entitlement, request clock) and the cache is created per screen render,
+  // inside one read-only transaction, so it cannot cross requests, tenants or
+  // principals. Every part of the key is in the key, and a caller without a
+  // cache still reads fresh.
+  const availability = await cachedRead(
+    readCache,
+    `module-availability:${tenantId}:${guard.moduleKey}:${requiredEntitlementKey ?? "-"}:${now.getTime()}`,
+    () =>
+      resolveModuleAvailability(
+        tx,
+        tenantId,
+        guard.moduleKey,
+        requiredEntitlementKey,
+        now
+      )
   );
 
   if (!availability.enabled) {

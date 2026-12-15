@@ -181,7 +181,7 @@ const screen = await loadAdminScreen({
       action: "read"
     }
   ],
-  load: async ({ tx, can, entry }) => {
+  load: async ({ tx, can, canShow, entry }) => {
     const [readEvents = false, readDeliveries = false, readConsumers = false] =
       entry;
 
@@ -218,14 +218,14 @@ const screen = await loadAdminScreen({
             limit: query.limit
           })
         : EMPTY_EVENTS,
-      canReplay: await can({
+      canReplay: await canShow({
         moduleKey: "domain_event_runtime",
         activityCode: "deliveries",
         action: "replay"
       }),
       // One permission covers pause AND resume. `consumers.pause`/
       // `consumers.resume` read better and are seeded nowhere.
-      canManageConsumers: await can({
+      canManageConsumers: await canShow({
         moduleKey: "domain_event_runtime",
         activityCode: "consumers",
         action: "manage"

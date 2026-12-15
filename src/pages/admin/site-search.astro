@@ -70,7 +70,7 @@ const screen = await loadAdminScreen({
     { moduleKey: "site_search", activityCode: "settings", action: "read" },
     { moduleKey: "site_search", activityCode: "diagnostics", action: "read" }
   ],
-  load: async ({ tx, can, entry }) => {
+  load: async ({ tx, can, canShow, entry }) => {
     const [readIndex = false, readSettings = false, readDiagnostics = false] =
       entry;
 
@@ -86,17 +86,17 @@ const screen = await loadAdminScreen({
       config: readSettings
         ? await fetchSiteSearchSettings(tx, ssr.tenantId)
         : null,
-      canReconcile: await can({
+      canReconcile: await canShow({
         moduleKey: "site_search",
         activityCode: "index",
         action: "reconcile"
       }),
-      canRebuild: await can({
+      canRebuild: await canShow({
         moduleKey: "site_search",
         activityCode: "index",
         action: "rebuild"
       }),
-      canUpdateSettings: await can({
+      canUpdateSettings: await canShow({
         moduleKey: "site_search",
         activityCode: "settings",
         action: "update"

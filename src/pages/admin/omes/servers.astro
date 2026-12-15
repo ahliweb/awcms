@@ -87,7 +87,7 @@ const screen = await loadAdminScreen({
   ssr,
   workClass: "interactive",
   authorize: OMES_GUARDS.servers.read,
-  load: async ({ tx, can }) => {
+  load: async ({ tx, can, canShow }) => {
     const now = new Date();
     const page = await fetchServers(tx, ssr.tenantId, now, {
       status: statusFilter,
@@ -101,8 +101,8 @@ const screen = await loadAdminScreen({
       servers: page.servers,
       nextCursor: page.nextCursor,
       selected,
-      canRegister: await can(OMES_GUARDS.servers.register),
-      canDelete: await can(OMES_GUARDS.servers.delete)
+      canRegister: await canShow(OMES_GUARDS.servers.register),
+      canDelete: await canShow(OMES_GUARDS.servers.delete)
     };
   },
   onError: (error) => {
