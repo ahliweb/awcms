@@ -186,7 +186,7 @@ ignored. Set it on the app and on `push:dispatch`.
   breaker), so a row registered before this list existed is not delivered to a
   host nobody listed.
 - **Outbound requests** of the push module do not follow redirects and connect
-  to the address the SSRF guard validated (`pinResolvedAddress`), keeping the
+  to the address the SSRF guard validated (`pinResolvedAddress`, the guard's default since Issue #2048), keeping the
   original name for the `Host` header and the TLS server name, so a second DNS
   answer cannot move the connection.
 

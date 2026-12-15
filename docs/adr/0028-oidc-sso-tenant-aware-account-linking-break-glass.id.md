@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0028-oidc-sso-tenant-aware-account-linking-break-glass.md)
 
-<!-- i18n-source-hash: sha256:0bd28c36323b5dc1226c407522f1a20ad8171b4bfcce4ee7f1f145cbf2ffe114 -->
+<!-- i18n-source-hash: sha256:7e42d2ebc6c1e632f0ea04f7c5a6cc2ea2d8b198bbb3a66475ff0c900298b2f3 -->
 
 # ADR-0028 — OIDC/SSO tenant-aware, account linking fail-closed, dan break-glass
 
@@ -46,3 +46,12 @@ Kami memutuskan **mem-port framework OIDC generik dari mini dan mengeraskannya**
 - **SAML / SCIM penuh** — out of scope issue.
 - **ID token sebagai session** — ditolak; authorization tetap lewat RBAC/ABAC AWCMS atas opaque session.
 - **Menambah dependency `jose`/`jsonwebtoken`** — ditolak (Bun-only); WebCrypto native cukup untuk RS256/ES256.
+
+## Adendum 2026-12-15 — jendela DNS-rebinding sisa ditutup secara bawaan (Issue #2048)
+
+Bagian Konsekuensi di atas menyatakan jendela DNS-rebinding antara validasi dan connect "tak bisa ditutup tanpa pin socket connect-time, yang tidak diekspos `fetch` Bun". Itu keadaan saat ADR ini diterima; teks keputusannya dibiarkan apa adanya. Dua perubahan kemudian menggugurkan premisnya, bukan keputusannya:
+
+- PR #2029 menambah `pinResolvedAddress` pada `ssrfSafeFetch`: permintaan dikirim ke IP yang sudah divalidasi, `Host` membawa authority asli, dan `tls.serverName` menjaga SNI serta verifikasi sertifikat tetap pada nama asli (Bun memverifikasi sertifikat terhadap `serverName` walau host URL berupa IP).
+- Issue #2048 menjadikan pin itu **bawaan** untuk semua pemanggil. `pinResolvedAddress: false` satu-satunya jalan keluar dan wajib disertai komentar `Opt-out reason:` di sampingnya (`tests/ssrf-pin-opt-out-guard.test.ts`). Saat ini tidak ada pemanggil yang memakainya.
+
+Yang tetap berlaku: host IP literal dan host `AUTH_SSO_ALLOW_INSECURE_HOSTS` diambil apa adanya (keduanya sudah menjadi alamat yang dihubungi); satu alamat dihubungi per hop (IPv4 diutamakan, tanpa failover connect-time ke record lain); di belakang proxy HTTP(S) yang dihormati `fetch` dari environment, proxy menerima IP, bukan nama (repo ini tidak mengonfigurasi egress proxy). Negative-cache 30 detik dan circuit breaker per-`${tenant}:${provider}` tetap membatasi probing target yang terus gagal.

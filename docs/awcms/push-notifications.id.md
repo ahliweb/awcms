@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](push-notifications.md)
 
-<!-- i18n-source-hash: sha256:f78b607f94443cd600ee8380ddb683a0fe4d113a9c27223ee9a77ece6a33f271 -->
+<!-- i18n-source-hash: sha256:f0acca36055ef63b5280cb9d81672f82acfd839bb85206db96e6e6c598fdd600 -->
 
 # Notifikasi Push — Rahasia Auth Saat Disimpan dan Runbook Rollout
 
@@ -192,7 +192,7 @@ diabaikan. Setel pada aplikasi dan pada `push:dispatch`.
   push), sehingga baris yang didaftarkan sebelum daftar ini ada tidak dikirimi
   ke host yang tidak terdaftar.
 - **Permintaan keluar** modul push tidak mengikuti pengalihan dan tersambung ke
-  alamat yang sudah divalidasi pelindung SSRF (`pinResolvedAddress`), dengan nama
+  alamat yang sudah divalidasi pelindung SSRF (`pinResolvedAddress`, bawaan pelindung sejak Issue #2048), dengan nama
   asli tetap dipakai untuk header `Host` dan nama server TLS, sehingga jawaban
   DNS kedua tidak dapat memindahkan koneksi.
 

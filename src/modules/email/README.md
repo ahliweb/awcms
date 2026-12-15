@@ -60,8 +60,10 @@ once per distinct `template_key` per pass, not once per message.
   through `ssrfSafeFetch` (Issue #1987) with `maxRedirects: 0` (the form body
   carries the token), a 64 KiB response cap and a total timeout that aborts the
   connection; a private or loopback `EMAIL_MAILKETING_API_BASE_URL` is refused.
-  `tests/outbound-fetch-gate.test.ts` fails on a new bare `fetch(` under
-  `src/modules/**` and `scripts/**`.
+  The connection is pinned to the address the guard validated (the guard's
+  default since Issue #2048; `Host` and the TLS certificate check keep
+  `api.mailketing.co.id`). `tests/outbound-fetch-gate.test.ts` fails on a new bare
+  `fetch(` under `src/modules/**` and `scripts/**`.
 - `infrastructure/mailketing-v2-provider.ts` — **optional** Mailketing REST
   API **v2** adapter (Issue #1159, ADR-0151 §1), selected only by
   `EMAIL_MAILKETING_API_VERSION=v2`. `POST /api/v2/send` as JSON; the token is

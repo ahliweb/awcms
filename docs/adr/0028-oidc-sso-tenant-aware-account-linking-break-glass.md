@@ -44,3 +44,12 @@ We decided to **port the generic OIDC framework from mini and harden it** for th
 - **Full SAML / SCIM** — out of the issue's scope.
 - **The ID token as the session** — rejected; authorization stays with AWCMS RBAC/ABAC over an opaque session.
 - **Adding a `jose`/`jsonwebtoken` dependency** — rejected (Bun-only); native WebCrypto is enough for RS256/ES256.
+
+## Addendum 2026-12-15 — the residual DNS-rebinding window is closed by default (Issue #2048)
+
+The Consequences above say the DNS-rebinding window between validation and connect "cannot be closed without a connect-time socket pin, which Bun's `fetch` does not expose". That was the state when this ADR was accepted; the decision text is left as written. Two later changes superseded the premise, not the decision:
+
+- PR #2029 added `pinResolvedAddress` to `ssrfSafeFetch`: the request is sent to the validated IP, `Host` carries the original authority and `tls.serverName` keeps SNI and certificate verification on the original name (Bun verifies the certificate against `serverName` even when the URL host is an IP).
+- Issue #2048 made the pin the **default** for every caller. `pinResolvedAddress: false` is the only way out and needs an `Opt-out reason:` comment beside it (`tests/ssrf-pin-opt-out-guard.test.ts`). At the time of writing no caller opts out.
+
+What remains true: an IP-literal host and a `AUTH_SSO_ALLOW_INSECURE_HOSTS` host are fetched as given (they already are the address that is dialled); one address is dialled per hop (IPv4 preferred, no connect-time failover to other records); behind an HTTP(S) proxy that `fetch` honors from the environment the proxy receives the IP, not the name (this repo configures no egress proxy). The 30-second negative cache and the per-`${tenant}:${provider}` circuit breaker still bound probing of a target that keeps failing.
