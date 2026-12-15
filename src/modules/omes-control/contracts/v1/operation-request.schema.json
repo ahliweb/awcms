@@ -2,7 +2,7 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "contracts/control-center/v1/operation-request.schema.json",
   "title": "operation-request",
-  "description": "The Control Center-facing shape of a safe operation request (issue #91), carrying the RBAC/ABAC permission decision that AWCMS made BEFORE the request reaches OMES. `operation` is a closed enum limited to the read/lifecycle operations issue #91 exposes to tenant-scoped screens (status, preflight, start, stop, restart, update, backup, rollback) - a subset of `deployment.request`'s broader operation enum (which also allows `install`/`configure`/`restore` for direct job-runner use). additionalProperties=false everywhere means neither a free-form command nor a smuggled second tenant scope can ride along with this request.",
+  "description": "The Control Center-facing shape of a safe operation request (issue #91), carrying the RBAC/ABAC permission decision that AWCMS made BEFORE the request reaches OMES. `operation` is a closed enum limited to the read/lifecycle operations issue #91 exposes to tenant-scoped screens (status, health_resources, preflight, start, stop, restart, update, backup, rollback; `health_resources` is the read-only capacity snapshot of issue #404 and produces a health-resources.snapshot document) - a subset of `deployment.request`'s broader operation enum (which also allows `install`/`configure`/`restore` for direct job-runner use). additionalProperties=false everywhere means neither a free-form command nor a smuggled second tenant scope can ride along with this request.",
   "type": "object",
   "required": [
     "tenant_id",
@@ -46,6 +46,7 @@
       "type": "string",
       "enum": [
         "status",
+        "health_resources",
         "preflight",
         "start",
         "stop",
@@ -101,6 +102,21 @@
     },
     "parameters": {
       "type": "object"
+    },
+    "causation_id": {
+      "type": "string",
+      "description": "Optional opaque id of the event that caused this job (correlation-envelope event_id shape). Evidence for correlation only; never authority.",
+      "pattern": "^[A-Za-z0-9_.:-]{8,128}$"
+    },
+    "trace_id": {
+      "type": "string",
+      "description": "Optional W3C Trace Context trace-id: 32 lowercase hex, not all zeros.",
+      "pattern": "^(?!0{32}$)[0-9a-f]{32}$"
+    },
+    "span_id": {
+      "type": "string",
+      "description": "Optional W3C Trace Context span-id: 16 lowercase hex, not all zeros.",
+      "pattern": "^(?!0{16}$)[0-9a-f]{16}$"
     }
   }
 }
