@@ -11465,13 +11465,14 @@ Gated by `inventory.balances.rebuild` (HIGH-RISK). Recomputes each drifted balan
 - **Security**: bearerAuth + tenantHeader
 
 Gated by `inventory.balances.reconcile`. Read-only. `consistent: true` is the invariant the whole module rests on; `drift` lists every (location, item) where the balance disagrees with the ledger, including a key that has movements but no balance row. `negativeUnderForbid` counts balances that are negative although their location's policy forbids it — ledger and balance can agree perfectly and still describe a state the policy rules out. Bounded per call (`truncated`).
+Scope (Issue #2098). `locationId` proves ONE stock location with a single index-only statement whose cost is the size of that location, not the age of the tenant; this is the cheap, always-current form. Without it the call keeps working and returns the whole tenant, now computed as a sequence of those per-location statements (same response, same ordering, same 500-key cap). Every statement is bounded by the database statement timeout, so a single location whose own ledger is too large to prove in that time still cannot be proven here; the scheduled job stores a verdict per location instead (see `GET /api/v1/inventory/balances/reconciliation/verdicts`).
 
 **Parameters**
 
-| Name               | In     | Required | Type          | Description |
-| ------------------ | ------ | -------- | ------------- | ----------- |
-| `locationId`       | query  | no       | string (uuid) |             |
-| `X-Correlation-ID` | header | no       | string        |             |
+| Name               | In     | Required | Type          | Description                                                                                         |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------- |
+| `locationId`       | query  | no       | string (uuid) | Prove only this stock location (a UUID). Omit it to prove the whole tenant, one location at a time. |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                     |
 
 **Responses**
 
@@ -11479,6 +11480,27 @@ Gated by `inventory.balances.reconcile`. Read-only. `consistent: true` is the in
 | ------ | --------------------------- | -------------------------------------- |
 | 200    | The reconciliation report.  | object                                 |
 | 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
+
+### `GET /api/v1/inventory/balances/reconciliation/verdicts` — The stored result of the scheduled, sliced reconciliation
+
+- **operationId**: `inventoryBalancesReconciliationVerdicts`
+- **Security**: bearerAuth + tenantHeader
+
+Gated by `inventory.balances.reconcile` (the same permission as the live reconciliation). Read-only. Returns the LATEST verdict of the scheduled `inventory:balances:reconcile` job for every stock location of the tenant, stalest first (Issue #2098). A verdict is "as of the last run", not "now": every entry carries `checkedAt` and `ageSeconds` (measured on the database clock), the age is never hidden or rounded away, and there is no threshold that turns an old verdict into "unknown". A location the job has not reached is `never_verified`, never `consistent`. `summary` covers ALL locations even when `locations` is `truncated`. Examples of drifted keys are capped at 25 per location; `driftCount` is the number. For a fresh answer about one location call `GET /api/v1/inventory/balances/reconciliation?locationId=`; the repair is `POST /api/v1/inventory/balances/rebuild`.
+
+**Parameters**
+
+| Name               | In     | Required | Type   | Description |
+| ------------------ | ------ | -------- | ------ | ----------- |
+| `X-Correlation-ID` | header | no       | string |             |
+
+**Responses**
+
+| Status | Description                 | Schema                                 |
+| ------ | --------------------------- | -------------------------------------- |
+| 200    | The stored verdicts.        | object                                 |
 | 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
 | 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
 
@@ -18516,6 +18538,90 @@ Issue #1677. The text is removed for good (there is no restore) and a tombstone 
 | 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`.                                      | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/crm-leads/leads/{id}/profile-link` — Read the canonical profile a lead is linked to
+
+- **operationId**: `getCrmLeadProfileLink`
+- **Security**: bearerAuth + tenantHeader
+
+Returns the link of one lead (`link` is `null` when there is none): ids, the evidence method and who linked it, NEVER a profile name or identifier (Issue #1678, ADR-0153 section 5 and N2). A lead outside the caller's business scope answers like a missing one (ADR-0181). Requires `crm_leads.profile_links.read`.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description |
+| ------------------ | ------ | -------- | ------------- | ----------- |
+| `X-Correlation-ID` | header | no       | string        |             |
+| `id`               | path   | yes      | string (uuid) |             |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The link of the lead, or null.                                              | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/crm-leads/leads/{id}/profile-link` — Link a lead to a canonical profile after human verification
+
+- **operationId**: `linkCrmLeadToProfile`
+- **Security**: bearerAuth + tenantHeader
+
+Links the lead to a profile through `profile_identity`'s port (owner decision O6, ADR-0153 N2). The body names the profile and a LIVE (not revoked, not erased) contact link evidence row of THIS lead; the evidence id becomes the link's provenance and its method the link's method (no new method). A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). A missing lead, a missing or foreign evidence row and a missing, deleted, merged or other-tenant profile all answer the SAME `404`. `409 LEAD_ALREADY_LINKED` when the lead is linked to another profile, `409 LEAD_MERGED` for an absorbed lead, `409 CRM_LEADS_TENANT_DISABLED` when the tenant switch is off; the same link replays as `200` with `duplicate: true`. High-risk, audited at warning with ids and the method code. Requires `crm_leads.profile_links.create`. A replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`CrmLinkLeadProfileRequest`](#schema-crmlinkleadprofilerequest)
+
+**Responses**
+
+| Status | Description                                                                                          | Schema                                 |
+| ------ | ---------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The same link already existed (idempotent).                                                          | object                                 |
+| 201    | The link was recorded.                                                                               | object                                 |
+| 400    | Validation error.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                          | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                          | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `LEAD_ALREADY_LINKED`, `LEAD_MERGED`, `CRM_LEADS_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`. | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).                          | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/crm-leads/leads/{id}/profile-link/revoke` — Remove the link between a lead and its canonical profile
+
+- **operationId**: `revokeCrmLeadProfileLink`
+- **Security**: bearerAuth + tenantHeader
+
+Removes the link with a CLOSED reason code. The link row is DELETED (a kept row would hold the profile out of its own 90-day anonymisation, `sql/941`); the facts live in the audit row. Not gated by the tenant switch (removing is the safe direction) and allowed for a deleted or anonymised lead. A lead with no link answers `404`. High-risk, audited at warning. Requires `crm_leads.profile_links.revoke`. A signed-in person only; `Idempotency-Key` required (a replay answers the stored response). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A lead outside the caller's business scope answers `404` (ADR-0181).
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`CrmRemoveLeadProfileLinkRequest`](#schema-crmremoveleadprofilelinkrequest)
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The link was removed.                                                       | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `IDEMPOTENCY_CONFLICT`.                                           | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
 ### `POST /api/v1/crm-leads/leads/{id}/restore` — Restore a soft-deleted lead
 
 - **operationId**: `restoreCrmLead`
@@ -21327,6 +21433,22 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
 }
 ```
 
+### Schema: CrmLinkLeadProfileRequest
+
+| Field        | Type          | Required | Nullable | Description |
+| ------------ | ------------- | -------- | -------- | ----------- |
+| `profileId`  | string (uuid) | yes      | no       |             |
+| `evidenceId` | string (uuid) | yes      | no       |             |
+
+**Example**
+
+```json
+{
+  "profileId": "00000000-0000-0000-0000-000000000000",
+  "evidenceId": "00000000-0000-0000-0000-000000000000"
+}
+```
+
 ### Schema: CrmMachineIntakeRequest
 
 | Field           | Type                                                            | Required | Nullable | Description |
@@ -21546,6 +21668,20 @@ The source of a machine intake. There is no `kind`: the route fixes it to `api`.
   "method": "first_party_form",
   "provenanceRef": "string",
   "occurredAt": "2026-01-01T00:00:00.000Z"
+}
+```
+
+### Schema: CrmRemoveLeadProfileLinkRequest
+
+| Field    | Type                                                        | Required | Nullable | Description |
+| -------- | ----------------------------------------------------------- | -------- | -------- | ----------- |
+| `reason` | enum(`wrong_person`, `customer_request`, `no_longer_valid`) | yes      | no       |             |
+
+**Example**
+
+```json
+{
+  "reason": "wrong_person"
 }
 ```
 

@@ -340,6 +340,12 @@ contracts:
     # the current opt-out state of a contact from the consent ledger. First
     # assigned number.
     consent_state: "1.0.0"
+    # profile_entity_link is owned (provided) by the base `profile_identity`
+    # module (#1678, ADR-0153 section 5 and N2), port
+    # `_shared/ports/profile-entity-link-port.ts`: the one door through which a
+    # module links one of its own records to a canonical profile. First
+    # assigned number.
+    profile_entity_link: "1.0.0"
     # website_source is owned (provided) by the base `website_engagement` module
     # (#1943), port `_shared/ports/website-source-port.ts`: whether a website
     # source exists for a tenant, consumed by `crm_leads`' intake-rule writer.

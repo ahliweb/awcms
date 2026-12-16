@@ -106,6 +106,11 @@ export const BOUNDED_BY_DESIGN: readonly {
       "ADR-0185 section 7 / Issue #1818 (sql/757, sql/795). One row per workflow instance the retention purge destroyed, written only by the purge definer function and never updated or deleted (a privilege the runtime lacks and a trigger that refuses it for every role): the ceiling is the number of approvals a tenant ever finished and had purged, at most a few per day, never a function of traffic. It holds no free text and no person (a resource binding, a status, a clock, counts and a SHA-256 digest of identifiers). It must NOT be purged by age: the tombstone is the one provable statement left after the destruction (owner decision of 7 December 2026: kept without a time limit)."
   },
   {
+    table: "awcms_inventory_reconciliation_verdicts",
+    reason:
+      "Issue #2098 / sql/950. At most ONE row per (tenant, stock location), by primary key, overwritten in place by every run of the sliced inventory:balances:reconcile job: the ceiling is the number of stock locations a tenant names (an administrator authors them; a location is deactivated, never deleted), never a function of traffic or of how often the job runs. It is derived data and holds a clock, counts and at most 25 example keys, so an age-based purge would be pointless (the next run rewrites the row) and actively wrong (deleting it would turn a stored verdict into 'never verified')."
+  },
+  {
     table: "awcms_channel_accounts",
     reason:
       "ADR-0148 / Issue #1140. Every row is AUTHORED by an administrator registering an external account the tenant really operates (a page, a number, a bot), never accumulated by traffic: the ceiling is the number of accounts a business connects, and an account is soft-deleted (terminal) when it is retired. Nothing in a request path or a job inserts one."
@@ -344,11 +349,6 @@ export const BOUNDED_BY_DESIGN: readonly {
     table: "awcms_sensitive_read_windows",
     reason:
       "Issue #978 / hr-payroll.md PS-18. At most ONE row per (tenant, actor, module, kind), by primary key, and a later window OVERWRITES the row in place rather than adding one: the ceiling is actors x registered sensitive-read kinds (a handful), never a function of how many reads happen. It is a working counter, not evidence - the evidence is the audit row the same call writes to `awcms_audit_events`, which has its own retention - and it holds no amount, no name and no record id, only a count. An age-based purge would be actively WRONG rather than merely unnecessary: `executionMode: 'generic'` deletes by age with no status predicate, so it would delete the counter of an actor who is reading RIGHT NOW, the next read would see no window and write a fresh opening audit row, and the coalescing that stops the log flooding would break exactly for the heaviest readers. The application role holds no DELETE on it (sql/224)."
-  },
-  {
-    table: "awcms_profile_entity_links",
-    reason:
-      "Issue #1688, class 'Identitas & akun' (owner decision 2026-12-06). NOTHING in src/ or scripts/ inserts, updates or deletes a row today (the module only reads it, identifier-directory.ts), so the table cannot grow at runtime and a module-level refusal is impossible because no module code writes it. It is a reserved association map, one row per (tenant, module, entity type, entity) by unique index, so if a writer is added the ceiling is the number of linked business entities, never traffic. Policy: kept while the profile exists and removed with it; a subject erasure hard-deletes the rows of the profile (ADR-0094), including the approved 90-day anonymisation of an account's profile (Issue #1834). The row holds an association, no name and no identifier. When a writer is added it must declare its own removal path."
   }
 ];
 

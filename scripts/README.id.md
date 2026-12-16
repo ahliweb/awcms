@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c77fb3ce16428a7714623cb9eb820d6196c2bef7ca1aef5eac77022a6a9de7fa -->
+<!-- i18n-source-hash: sha256:7c23aa767161bd636ab48cc4abbc57d57f305735b3a14ff7da2f5c84f8bade58 -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-197 target menjalankan berkas di `scripts/`; 79 di antaranya
+198 target menjalankan berkas di `scripts/`; 79 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -159,6 +159,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `idn-regions:activate`                              | `idn-regions-activate.ts`                           | —    |
 | `idn-regions:import`                                | `idn-regions-import.ts`                             | —    |
 | `idn-regions:rollback`                              | `idn-regions-rollback.ts`                           | —    |
+| `inventory:balances:reconcile`                      | `inventory-balances-reconcile.ts`                   | —    |
 | `jobs:crontab:check`                                | `jobs-crontab.ts`                                   | ✅   |
 | `jobs:crontab:generate`                             | `jobs-crontab.ts`                                   | —    |
 | `jobs:env-allowlist:check`                          | `jobs-env-allowlist.ts`                             | ✅   |
