@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:7c23aa767161bd636ab48cc4abbc57d57f305735b3a14ff7da2f5c84f8bade58 -->
+<!-- i18n-source-hash: sha256:12a71005b1821be797808aa7ffb8cb666102a3b316ffe3efbc3a017969399a1f -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-198 target menjalankan berkas di `scripts/`; 79 di antaranya
+199 target menjalankan berkas di `scripts/`; 79 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -231,6 +231,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `whatsapp:meta:preflight`                           | `whatsapp-meta-preflight.ts`                        | —    |
 | `whatsapp:queue:purge`                              | `whatsapp-queue-purge.ts`                           | —    |
 | `workflow:escalations:dispatch`                     | `workflow-escalations-dispatch.ts`                  | —    |
+| `workflow:purge`                                    | `workflow-purge.ts`                                 | —    |
 
 <!-- END GENERATED: script-inventory -->
 

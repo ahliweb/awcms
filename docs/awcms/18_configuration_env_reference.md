@@ -525,9 +525,11 @@ high-volume tables and a lifecycle engine (retention/partitioning/archive/legal
 hold/safe purge) — relevant for high-volume ERP finance/transaction data with
 long-term retention/audit obligations.
 
-| Var                                | Required | Default                        | Sensitive | Purpose                                                                      |
-| ---------------------------------- | -------- | ------------------------------ | --------- | ---------------------------------------------------------------------------- |
-| `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` | –        | `./var/data-lifecycle-archive` | –         | Filesystem root where the local/offline archive adapter writes its artifacts |
+| Var                                | Required | Default                        | Sensitive    | Purpose                                                                                                                                                         |
+| ---------------------------------- | -------- | ------------------------------ | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` | –        | `./var/data-lifecycle-archive` | –            | Filesystem root where the local/offline archive adapter writes its artifacts                                                                                    |
+| `WORKFLOW_PURGE_DATABASE_URL`      | –        | unset                          | Yes (secret) | Login of `workflow:purge` as role `awcms_workflow_purge` (`sql/792`, `sql/947`); NO fallback and no shared login next to it; job-scoped (Issue #1818, ADR-0185) |
+| `WORKFLOW_PURGE_ENABLED`           | –        | `false`                        | –            | The second key of the workflow purge: the job deletes only with `--commit` AND this exactly `true`; `--commit` without it is refused (Issue #1818)              |
 
 ### ERP & business integrations — placeholder
 

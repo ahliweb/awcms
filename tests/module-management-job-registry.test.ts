@@ -156,7 +156,8 @@ describe("fetchModuleJobs", () => {
         "bun run whatsapp:dispatch",
         "bun run whatsapp:meta:preflight",
         "bun run whatsapp:queue:purge",
-        "bun run workflow:escalations:dispatch"
+        "bun run workflow:escalations:dispatch",
+        "bun run workflow:purge"
       ].sort()
     );
   });

@@ -514,7 +514,8 @@ export const DEDICATED_ROLE_CLIENT_FILES: Readonly<Record<string, string>> = {
   "src/lib/database/payroll-catalog-audit-client.ts":
     "PAYROLL_CATALOG_AUDIT_DATABASE_URL",
   "src/lib/database/email-senders-verify-client.ts":
-    "EMAIL_SENDERS_VERIFY_DATABASE_URL"
+    "EMAIL_SENDERS_VERIFY_DATABASE_URL",
+  "src/lib/database/workflow-purge-client.ts": "WORKFLOW_PURGE_DATABASE_URL"
 };
 
 /** The shared-role client calls a dedicated-role job must not reach. */
@@ -1060,6 +1061,18 @@ export const CENTRAL_JOB_SCOPED: readonly JobScopedSecret[] = [
         target: "email:senders:verify",
         reason:
           "its only database connection, with no fallback to DATABASE_URL or WORKER_DATABASE_URL (#1479, ADR-0162 O1)"
+      }
+    ]
+  },
+  {
+    name: "WORKFLOW_PURGE_DATABASE_URL",
+    reason:
+      "the login of the awcms_workflow_purge role (sql/792, sql/947); whoever holds it can call the two purge functions of ADR-0185 (candidates, purge one instance) for the tenant it sets in a transaction, which irreversibly removes a finished approval that the database says is old enough, unheld and unreferenced, list the tenant ids, and write its own bounded audit rows; it holds no privilege on any workflow table, so it can neither read nor delete a decision, a task or an instance by itself (Issue #1818)",
+    jobs: [
+      {
+        target: "workflow:purge",
+        reason:
+          "its only database connection, with no fallback to another one (#1818, ADR-0185 section 2); the runner withholds DATABASE_URL, WORKER_DATABASE_URL and SETUP_DATABASE_URL from it unconditionally (dedicatedRoleTargets)"
       }
     ]
   },
