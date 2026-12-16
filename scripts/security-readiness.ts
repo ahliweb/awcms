@@ -1563,6 +1563,7 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     CRM_LEAD_RETAINER_COLUMN_GRANTS,
     WORKFLOW_PURGE_OWNER_COLUMN_GRANTS,
     CRM_LEAD_INTAKER_COLUMN_GRANTS,
+    CRM_LEAD_INBOUND_INTAKER_COLUMN_GRANTS,
     CRM_LEAD_CONSISTENCY_COLUMN_GRANTS,
     CHANNEL_SUBJECT_BINDER_COLUMN_GRANTS,
     INVENTORY_RECONCILER_COLUMN_GRANTS
@@ -2607,12 +2608,18 @@ import {
   CRM_LEAD_CONSISTENCY_COLUMN_GRANTS,
   CRM_LEAD_CONSISTENCY_FUNCTION,
   CRM_LEAD_INTAKE_RULES_ENABLED_AT_TRIGGER,
+  CRM_LEAD_INBOUND_INTAKE_FUNCTION,
+  CRM_LEAD_INBOUND_INTAKER_COLUMN_GRANTS,
+  CRM_LEAD_INBOUND_INTAKER_FLOOR_POLICIES,
+  CRM_LEAD_INBOUND_INTAKER_ROLE,
   CRM_LEAD_INTAKER_COLUMN_GRANTS,
   CRM_LEAD_INTAKER_FLOOR_POLICIES,
   CRM_LEAD_INTAKER_ROLE,
   CRM_LEAD_INTAKE_FUNCTION,
   checkCrmLeadConsistencyRole,
+  checkCrmLeadIntakeRuleChecks,
   checkCrmLeadIntakerPrivileges,
+  probeCrmLeadInboundIntake,
   probeCrmLeadWebsiteIntake
 } from "./lib/crm-lead-intake-readiness";
 
@@ -16072,17 +16079,18 @@ export async function checkRetainedProfileAnonymization(): Promise<SecurityCheck
  * a positive control.
  */
 /**
- * sql/720 (Issue #1674): the website-form intake writer as a check of its OWN
- * (its rolled-back probe seeds a tenant and calls the function). The function is
- * pinned exactly, the six RESTRICTIVE floors to their canonical expressions, the
- * owner role to its reviewed column privileges, and the whole behaviour is
- * PROBED with positive controls.
+ * sql/720 and sql/945 (Issue #1674): the two lead intake writers (website form,
+ * inbound message) as a check of their OWN (each rolled-back probe seeds a tenant
+ * and calls its function). Both functions are pinned exactly, the six
+ * RESTRICTIVE floors to their canonical expressions (shared by the two, so they
+ * name both source kinds), the owner role to its reviewed column privileges, and
+ * the whole behaviour is PROBED with positive controls.
  */
 export async function checkCrmLeadWebsiteIntake(
   database?: Bun.SQL
 ): Promise<SecurityCheckResult> {
   const name =
-    "Website-form lead intake: pinned function, floors and owner-role privileges, behaviour probed";
+    "Lead intake writers (website form, inbound message): pinned functions, floors and owner-role privileges, behaviour probed";
   const severity: CheckSeverity = "critical";
 
   try {
@@ -16099,6 +16107,13 @@ export async function checkCrmLeadWebsiteIntake(
 
     if (finding) findings.push(finding);
 
+    const inbound = await pinDefinerFunction(sql, {
+      ...CRM_LEAD_INBOUND_INTAKE_FUNCTION,
+      executors: [WORKER_ROLE]
+    });
+
+    if (inbound) findings.push(inbound);
+
     const guard = await pinDefinerFunction(sql, {
       ...CRM_LEAD_CONSISTENCY_FUNCTION,
       executors: []
@@ -16114,8 +16129,14 @@ export async function checkCrmLeadWebsiteIntake(
     if (stamp) findings.push(stamp);
 
     findings.push(...(await checkCrmLeadConsistencyRole(sql)));
+    findings.push(
+      ...(await checkCrmLeadIntakeRuleChecks(sql, normalizePolicyExpression))
+    );
 
-    for (const pin of CRM_LEAD_INTAKER_FLOOR_POLICIES) {
+    for (const pin of [
+      ...CRM_LEAD_INTAKER_FLOOR_POLICIES,
+      ...CRM_LEAD_INBOUND_INTAKER_FLOOR_POLICIES
+    ]) {
       const policy = await pinPolicyExpression(sql, pin);
 
       if (policy) findings.push(policy);
@@ -16129,12 +16150,16 @@ export async function checkCrmLeadWebsiteIntake(
 
     if (probe.finding) findings.push(probe.finding);
 
+    const inboundProbe = await probeCrmLeadInboundIntake(sql);
+
+    if (inboundProbe.finding) findings.push(inboundProbe.finding);
+
     return findings.length === 0
       ? {
           name,
           severity,
           status: "pass",
-          evidence: `awcms_crm_lead_website_intake and ${CRM_LEAD_INTAKER_FLOOR_POLICIES.length} floors match their pins, ${CRM_LEAD_INTAKER_ROLE} holds exactly its reviewed privileges, ${WORKER_ROLE} holds EXECUTE only${probe.ran ? ", and the behaviour probe passed (function outcomes, worker and owner-role denials, positive controls)" : "; the behaviour probe was skipped (the connection is not a superuser)"}.`
+          evidence: `awcms_crm_lead_website_intake, awcms_crm_lead_inbound_intake and ${CRM_LEAD_INTAKER_FLOOR_POLICIES.length + CRM_LEAD_INBOUND_INTAKER_FLOOR_POLICIES.length} floors match their pins, ${CRM_LEAD_INTAKER_ROLE} and ${CRM_LEAD_INBOUND_INTAKER_ROLE} hold exactly their reviewed privileges, ${WORKER_ROLE} holds EXECUTE only${probe.ran && inboundProbe.ran ? ", and the behaviour probes passed (function outcomes, worker and owner-role denials, positive controls)" : "; the behaviour probes were skipped (the connection is not a superuser)"}.`
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {

@@ -168,6 +168,11 @@
           "capability": "website_source",
           "providedBy": "website_engagement",
           "optional": true
+        },
+        {
+          "capability": "telegram_bot_source",
+          "providedBy": "telegram_engagement",
+          "optional": true
         }
       ],
       "permissionCount": 20,
@@ -722,7 +727,7 @@
         "domain_event_runtime",
         "channel_accounts"
       ],
-      "capabilitiesProvided": ["consent_state"],
+      "capabilitiesProvided": ["consent_state", "telegram_bot_source"],
       "capabilitiesConsumed": [],
       "permissionCount": 5,
       "navigationCount": 0,

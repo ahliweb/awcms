@@ -27,6 +27,7 @@ import { createEmployment } from "../../src/modules/hr-workforce/application/hr-
 import { validateCreateAttendanceEvent } from "../../src/modules/hr-workforce/domain/hr-attendance-validation";
 import { validateCreateEmployment } from "../../src/modules/hr-workforce/domain/hr-workforce-validation";
 import { createParty } from "../../src/modules/profile-identity/application/party-directory";
+import { hashPassword } from "../../src/lib/auth/password";
 import { createTenantWithOwner } from "../../src/modules/tenant-admin/application/platform-bootstrap";
 import {
   createReservation,
@@ -114,6 +115,10 @@ async function seedStructure(
   app: Sql,
   tag: string
 ): Promise<Omit<TenantFixture, "employmentIds">> {
+  // A throwaway: this database is created for the drill and dropped after it.
+  const ownerPassword = `drill-owner-${crypto.randomUUID()}`;
+  // Hashed before the transaction opens (Issue #1962).
+  const ownerPasswordHash = await hashPassword(ownerPassword);
   const created = (await admin.begin((tx) =>
     createTenantWithOwner(
       tx as unknown as Sql,
@@ -123,11 +128,10 @@ async function seedStructure(
         officeCode: "HQ",
         officeName: `Drill HQ ${tag}`,
         ownerLoginIdentifier: `drill-${tag}@example.com`,
-        // A throwaway: this database is created for the drill and dropped after it.
-        ownerPassword: `drill-owner-${crypto.randomUUID()}`,
+        ownerPassword,
         ownerDisplayName: `Drill owner ${tag}`
       },
-      { grantPlatformScope: false }
+      { grantPlatformScope: false, ownerPasswordHash }
     )
   )) as Awaited<ReturnType<typeof createTenantWithOwner>>;
   const tenantId = created.tenantId;

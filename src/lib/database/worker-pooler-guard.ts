@@ -45,10 +45,12 @@
  * run with the worker connection string deliberately withheld
  * (`ops/run-job.sh`, `scripts/jobs-env-allowlist.ts`), and the third
  * (`hr-commission:intents:post`) never opens the worker client; the worker role
- * also lacks their grants and must not be widened. So under
- * `DATABASE_PGBOUNCER=true` these jobs are refused until their process gets a
- * direct app-role connection (flag off and a direct app URL in the job
- * environment); the refusal is loud and not_retryable, never a silent lock.
+ * also lacks their grants and must not be widened. Under
+ * `DATABASE_PGBOUNCER=true` these jobs therefore open
+ * `getJobAppDatabaseClient()` (`client.ts`), which uses the direct app-role
+ * `APP_DIRECT_DATABASE_URL` (Issue #2102). Without it they are refused until
+ * the job process gets one; the refusal is loud and not_retryable, never a
+ * silent lock.
  *
  * Messages name variables only, never a URL, host, or credential.
  */
@@ -98,7 +100,7 @@ function clientEndpoint(sql: Bun.SQL): { host: string; port: string } | null {
 export function workerPoolerViolation(sql: Bun.SQL): string | null {
   // The mark first: it must hold even when the endpoint cannot be read.
   if (isClientPooled(sql)) {
-    return "DATABASE_PGBOUNCER=true and the job's connection is the pooled web connection (the worker has no direct connection string, or an app-role job runs with a pooled app connection)";
+    return "DATABASE_PGBOUNCER=true and the job's connection is the pooled web connection (the worker has no direct connection string, or an app-role job has no APP_DIRECT_DATABASE_URL)";
   }
 
   const endpoint = clientEndpoint(sql);

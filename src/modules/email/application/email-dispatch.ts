@@ -198,6 +198,13 @@ export type DispatchEmailQueueResult = {
    * configuration is fixed; a configuration error never fails a message.
    */
   misconfigured: number;
+  /**
+   * Issue #1159 — messages whose delivery failed because the provider rejected
+   * the API credential (Mailketing v2 HTTP 401). A subset of `failed`/`retried`
+   * as the provider result dictates (terminal for v2); counted separately
+   * because only an operator can fix it.
+   */
+  credentialRejected: number;
   /** The DEPLOYMENT sender's breaker (unchanged meaning). A tenant sender's breaker is per Mailketing account and reported in `senderLanesSkipped`. */
   breakerOpen: boolean;
   /** Issue #1160: tenant-sender lanes this pass looked at. */
@@ -774,6 +781,7 @@ export async function dispatchEmailQueue(
     deferred: 0,
     uncertain: 0,
     misconfigured: 0,
+    credentialRejected: 0,
     breakerOpen,
     senderLanes: 0,
     senderLanesSkipped: 0,
@@ -1114,6 +1122,20 @@ export async function dispatchEmailQueue(
 
       result.deferred += 1;
       return;
+    }
+
+    if (deliveryResult.credentialRejected) {
+      // Owner decision 2026-12-16: terminal for the message, loud for the
+      // operator (the same flag-and-non-zero-exit shape as `misconfigured`).
+      log("error", "email.dispatch.credential_rejected", {
+        correlationId: messageCorrelationId,
+        tenantId,
+        moduleKey: MODULE_KEY,
+        category: entry.category,
+        error: safeError,
+        ...senderLogField(entry)
+      });
+      result.credentialRejected += 1;
     }
 
     await recordDeliveryAttempt(

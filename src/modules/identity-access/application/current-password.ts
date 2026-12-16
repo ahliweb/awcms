@@ -30,15 +30,37 @@
  * The enrolment-GRANT path has no session (`budget: null`): its failures are
  * bounded by the grant's lifetime and the route's per-source rate limit only.
  * Recorded as an open decision.
+ *
+ * ## Two passes, argon2id in between (Issue #1962)
+ *
+ * The verify runs under the `auth_hash` gate with NO transaction open, so this
+ * function is called twice by a handler that runs through
+ * `runWithOutsideWork` (`lib/auth/outside-transaction-work.ts`):
+ *
+ * - pass 1 (`proof` omitted): resolves the credential the person signs in with
+ *   and, when there is one to verify against, answers `verify_required` with
+ *   the hash to verify. It writes nothing.
+ * - pass 2 (`proof` given): takes the principal row lock FIRST (the lock order
+ *   of login and reset; identity row second), re-resolves the credential, and
+ *   counts the proof only if the credential is STILL the one that was verified.
+ *   A password replaced while the verify ran (a reset, or a change from another
+ *   tenant) makes the proof stale; it is then refused and charged like a wrong
+ *   password, as `login.ts` does, because the one thing a stale proof must
+ *   never do is authenticate against the new credential. The lock holds to
+ *   COMMIT, so the credential cannot change between this comparison and the
+ *   caller's write (own-password change writes the new hash under it).
  */
-import { verifyPasswordInTransactionUngated } from "../../../lib/auth/password";
+import { verifyPassword } from "../../../lib/auth/password";
+import { OutsideTransactionWork } from "../../../lib/auth/outside-transaction-work";
 import { log } from "../../../lib/logging/logger";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import {
   advancePrincipalCredentialEpoch,
   findPrincipalByEmail,
   findPrincipalById,
-  loadPrincipalSecret
+  loadPrincipalSecret,
+  lockPrincipalByEmail,
+  lockPrincipalById
 } from "./principal-store";
 
 export const REAUTH_FAILURE_BUDGET_ENV = "AUTH_REAUTH_MAX_FAILURES_PER_SESSION";
@@ -80,48 +102,117 @@ export type CurrentPasswordResult =
   /** The principal is locked out; nothing was verified. */
   | { outcome: "locked"; principalId: string }
   /** No credential exists to verify against, or the identity is gone/inactive. */
-  | { outcome: "no_credential" };
+  | { outcome: "no_credential" }
+  /**
+   * Pass 1 only: there is a credential to verify the password against, and the
+   * caller must do that OUTSIDE its transaction (`currentPasswordWork`) and call
+   * again with the proof. Nothing was written.
+   */
+  | {
+      outcome: "verify_required";
+      credentialHash: string;
+      loginIdentifier: string;
+    };
 
-export async function verifyCurrentPassword(
+/**
+ * What the outside verify established: the password matched (or not) THIS
+ * stored hash. `null` when pass 1 found nothing to verify against. A claim, not
+ * an authentication: pass 2 decides what it is worth.
+ */
+export type CurrentPasswordProof = {
+  credentialHash: string;
+  matched: boolean;
+} | null;
+
+/** The verify, to run with no transaction open (gated by `auth_hash`). */
+export function currentPasswordWork(
+  password: string,
+  credentialHash: string
+): OutsideTransactionWork<CurrentPasswordProof> {
+  return new OutsideTransactionWork(async (signal) => ({
+    credentialHash,
+    matched: await verifyPassword(password, credentialHash, { signal })
+  }));
+}
+
+type CredentialState =
+  | { kind: "no_credential" }
+  | { kind: "locked"; principalId: string }
+  | {
+      kind: "ready";
+      principalId: string | null;
+      loginIdentifier: string;
+      credentialHash: string;
+    };
+
+type IdentityCredentialRow = {
+  password_hash: string;
+  principal_id: string | null;
+  login_identifier: string;
+};
+
+/**
+ * The credential the person signs in with right now, resolved by ONE rule for
+ * both passes (the comparison in pass 2 is meaningless otherwise). `lock: true`
+ * takes the principal row lock first and reads the identity AFTER it, so no
+ * writer that follows the principal-first order can change either between this
+ * read and COMMIT; an identity with no principal at all is locked itself.
+ */
+async function resolveCredentialState(
   tx: Bun.SQL,
-  input: {
-    tenantId: string;
-    identityId: string;
-    password: string;
-    now: Date;
-    /**
-     * The session presenting the password, whose failure budget a wrong one
-     * charges; `null` only for the enrolment-grant path, which has no session.
-     */
-    budget: { tokenHash: string } | null;
-  }
-): Promise<CurrentPasswordResult> {
-  const rows = (await tx`
-    SELECT password_hash, principal_id, login_identifier FROM awcms_identities
-    WHERE tenant_id = ${input.tenantId} AND id = ${input.identityId}
-      AND status = 'active'
-  `) as {
-    password_hash: string;
-    principal_id: string | null;
-    login_identifier: string;
-  }[];
-  const identity = rows[0];
+  input: { tenantId: string; identityId: string; now: Date },
+  lock: boolean
+): Promise<CredentialState> {
+  const readIdentity = async (
+    forUpdate: boolean
+  ): Promise<IdentityCredentialRow | undefined> => {
+    const rows = (
+      forUpdate
+        ? await tx`
+            SELECT password_hash, principal_id, login_identifier FROM awcms_identities
+            WHERE tenant_id = ${input.tenantId} AND id = ${input.identityId}
+              AND status = 'active'
+            FOR NO KEY UPDATE
+          `
+        : await tx`
+            SELECT password_hash, principal_id, login_identifier FROM awcms_identities
+            WHERE tenant_id = ${input.tenantId} AND id = ${input.identityId}
+              AND status = 'active'
+          `
+    ) as IdentityCredentialRow[];
 
-  if (!identity) return { outcome: "no_credential" };
+    return rows[0];
+  };
+
+  let identity = await readIdentity(false);
+
+  if (!identity) return { kind: "no_credential" };
 
   // Exactly how `login.ts` finds the person: by ADDRESS, not by the identity's
   // link. An identity that was never linked (ADR-0085's missed-writer case) must
   // still be verified against the credential the person signs in with, or this
   // check and the login would disagree for it (#1004 re-audit L2).
   const principal = identity.principal_id
-    ? await findPrincipalById(tx, identity.principal_id)
-    : await findPrincipalByEmail(tx, identity.login_identifier);
+    ? lock
+      ? await lockPrincipalById(tx, identity.principal_id)
+      : await findPrincipalById(tx, identity.principal_id)
+    : lock
+      ? await lockPrincipalByEmail(tx, identity.login_identifier)
+      : await findPrincipalByEmail(tx, identity.login_identifier);
+
+  if (lock) {
+    // After the principal lock (or, with no principal, under the identity's
+    // own): the hash and status compared below are the ones that stay true.
+    identity = await readIdentity(!principal);
+
+    if (!identity) return { kind: "no_credential" };
+  }
 
   if (
     principal?.lockedUntil &&
     new Date(principal.lockedUntil).getTime() > input.now.getTime()
   ) {
-    return { outcome: "locked", principalId: principal.id };
+    return { kind: "locked", principalId: principal.id };
   }
 
   // The login rule: the principal's credential once promoted, else the
@@ -130,11 +221,55 @@ export async function verifyCurrentPassword(
     ? ((await loadPrincipalSecret(tx, principal.id))?.passwordHash ?? undefined)
     : identity.password_hash;
 
-  if (!credentialHash) return { outcome: "no_credential" };
+  if (!credentialHash) return { kind: "no_credential" };
 
-  if (
-    await verifyPasswordInTransactionUngated(input.password, credentialHash)
-  ) {
+  return {
+    kind: "ready",
+    principalId: principal?.id ?? null,
+    loginIdentifier: identity.login_identifier,
+    credentialHash
+  };
+}
+
+export async function verifyCurrentPassword(
+  tx: Bun.SQL,
+  input: {
+    tenantId: string;
+    identityId: string;
+    now: Date;
+    /**
+     * The session presenting the password, whose failure budget a wrong one
+     * charges; `null` only for the enrolment-grant path, which has no session.
+     */
+    budget: { tokenHash: string } | null;
+  },
+  /** Omitted in pass 1; the outside verify's result in pass 2. */
+  proof?: CurrentPasswordProof
+): Promise<CurrentPasswordResult> {
+  const state = await resolveCredentialState(tx, input, proof !== undefined);
+
+  if (state.kind === "no_credential") return { outcome: "no_credential" };
+  if (state.kind === "locked") {
+    return { outcome: "locked", principalId: state.principalId };
+  }
+
+  if (proof === undefined) {
+    return {
+      outcome: "verify_required",
+      credentialHash: state.credentialHash,
+      loginIdentifier: state.loginIdentifier
+    };
+  }
+
+  // The proof counts only against the credential that is STILL current. A
+  // password replaced while the verify ran leaves `matched` true for a hash
+  // that no longer signs anyone in; it is refused like a wrong password.
+  const matched =
+    proof !== null &&
+    proof.matched &&
+    proof.credentialHash === state.credentialHash;
+
+  if (matched) {
     if (input.budget) {
       await tx`
         UPDATE awcms_sessions SET reauth_failed_count = 0
@@ -146,12 +281,12 @@ export async function verifyCurrentPassword(
 
     return {
       outcome: "ok",
-      principalId: principal?.id ?? null,
-      loginIdentifier: identity.login_identifier
+      principalId: state.principalId,
+      loginIdentifier: state.loginIdentifier
     };
   }
 
-  const principalId = principal?.id ?? null;
+  const principalId = state.principalId;
 
   if (!input.budget) return { outcome: "invalid", principalId };
 

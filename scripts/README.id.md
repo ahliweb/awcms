@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:fdf9a9c8f66cfe1c56e4823e1056e47215ae525cec6ee091058c18a56bca6ec4 -->
+<!-- i18n-source-hash: sha256:37dfb305e440d203103359d30d30508525f5c525ca06db5960ef1b453fc92758 -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-195 target menjalankan berkas di `scripts/`; 78 di antaranya
+197 target menjalankan berkas di `scripts/`; 79 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -39,6 +39,8 @@ terjadwal, atau oleh workflow CI tertentu.
 | `access:grant-readers:check`                        | `access-grant-readers-check.ts`                     | ✅   |
 | `access:permissions:enforcement:check`              | `permission-enforcement-check.ts`                   | ✅   |
 | `admin:screen-coverage:check`                       | `admin-screen-coverage-check.ts`                    | ✅   |
+| `admin:ux-rules:audit`                              | `admin-ux-rules-audit.ts`                           | —    |
+| `admin:ux-rules:check`                              | `admin-ux-rules-audit.ts`                           | ✅   |
 | `analytics:purge`                                   | `visitor-analytics-purge.ts`                        | —    |
 | `analytics:rollup`                                  | `visitor-analytics-rollup.ts`                       | —    |
 | `api:body-limit:check`                              | `request-body-limit-check.ts`                       | ✅   |

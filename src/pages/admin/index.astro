@@ -337,7 +337,7 @@ const ICON_MODULES =
           <h2>{t("Module Usage")}</h2>
         </header>
         <div class="table-scroll">
-          <table>
+          <table class="data-table--stack">
             <thead>
               <tr>
                 <th scope="col">{t("Module")}</th>
@@ -350,9 +350,11 @@ const ICON_MODULES =
             <tbody>
               {dashboard.moduleUsage.map((entry) => (
                 <tr>
-                  <td>{entry.moduleName}</td>
-                  <td>{entry.metricLabel}</td>
-                  <td class="num">{entry.recordCount}</td>
+                  <td data-label={t("Module")}>{entry.moduleName}</td>
+                  <td data-label={t("Metric")}>{entry.metricLabel}</td>
+                  <td data-label={t("Count")} class="num">
+                    {entry.recordCount}
+                  </td>
                 </tr>
               ))}
             </tbody>

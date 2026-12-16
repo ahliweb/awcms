@@ -104,24 +104,25 @@ The default list/detail response does not show soft-deleted records. Detail of a
 
 ## Error code standard
 
-| Code                         | HTTP | Description                                                           |
-| ---------------------------- | ---: | --------------------------------------------------------------------- |
-| `VALIDATION_ERROR`           |  400 | Invalid data                                                          |
-| `AUTH_REQUIRED`              |  401 | Not logged in                                                         |
-| `TOKEN_EXPIRED`              |  401 | Token expired                                                         |
-| `ACCESS_DENIED`              |  403 | No access                                                             |
-| `TENANT_REQUIRED`            |  400 | Tenant required                                                       |
-| `RESOURCE_NOT_FOUND`         |  404 | Resource not found                                                    |
-| `RESOURCE_DELETED`           |  410 | Resource is already soft-deleted and needs restore/archive permission |
-| `IDEMPOTENCY_REQUIRED`       |  400 | Idempotency header required                                           |
-| `IDEMPOTENCY_CONFLICT`       |  409 | Key used by a different request                                       |
-| `WORKFLOW_APPROVAL_REQUIRED` |  409 | Approval needed                                                       |
-| `STOCK_NOT_AVAILABLE`        |  409 | Not enough stock                                                      |
-| `SYNC_CONFLICT`              |  409 | Sync conflict                                                         |
-| `PAYLOAD_TOO_LARGE`          |  413 | Request body exceeds the size limit                                   |
-| `DATABASE_BUSY`              |  503 | Pool/DB busy                                                          |
-| `PROVIDER_ERROR`             |  502 | External provider failed                                              |
-| `INTERNAL_ERROR`             |  500 | Internal error                                                        |
+| Code                         | HTTP | Description                                                                            |
+| ---------------------------- | ---: | -------------------------------------------------------------------------------------- |
+| `VALIDATION_ERROR`           |  400 | Invalid data                                                                           |
+| `AUTH_REQUIRED`              |  401 | Not logged in                                                                          |
+| `TOKEN_EXPIRED`              |  401 | Token expired                                                                          |
+| `ACCESS_DENIED`              |  403 | No access                                                                              |
+| `TENANT_REQUIRED`            |  400 | Tenant required                                                                        |
+| `RESOURCE_NOT_FOUND`         |  404 | Resource not found                                                                     |
+| `RESOURCE_DELETED`           |  410 | Resource is already soft-deleted and needs restore/archive permission                  |
+| `IDEMPOTENCY_REQUIRED`       |  400 | Idempotency header required                                                            |
+| `IDEMPOTENCY_CONFLICT`       |  409 | Key used by a different request                                                        |
+| `WORKFLOW_APPROVAL_REQUIRED` |  409 | Approval needed                                                                        |
+| `STOCK_NOT_AVAILABLE`        |  409 | Not enough stock                                                                       |
+| `SYNC_CONFLICT`              |  409 | Sync conflict                                                                          |
+| `PAYLOAD_TOO_LARGE`          |  413 | Request body exceeds the size limit                                                    |
+| `DATABASE_BUSY`              |  503 | Pool/DB busy                                                                           |
+| `AUTH_BUSY`                  |  503 | Password-hashing gate full; answered before any password is checked (`Retry-After: 2`) |
+| `PROVIDER_ERROR`             |  502 | External provider failed                                                               |
+| `INTERNAL_ERROR`             |  500 | Internal error                                                                         |
 
 ## API endpoint summary per module (planned)
 

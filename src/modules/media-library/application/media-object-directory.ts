@@ -791,6 +791,12 @@ export async function markNewsMediaObjectFailed(
  * `scripts/news-media-r2-reconcile.ts`'s header for the full DB-claim-first,
  * R2-delete-second rationale and its self-healing relationship with
  * "orphan-in-R2" detection).
+ *
+ * Deliberately NOT gated by the legal-hold guard (Issue #2127). A `failed`
+ * upload past its TTL never became content: nothing published, referenced or
+ * subject to retention. Holding it would only leave a dead row and an orphan
+ * R2 object that no operator can use, forever. The manual purge of a REAL
+ * (soft-deleted) object, `purgeNewsMediaObject`, does ask the guard (#2107).
  */
 export async function purgeExpiredPendingNewsMediaObject(
   tx: Bun.SQL,

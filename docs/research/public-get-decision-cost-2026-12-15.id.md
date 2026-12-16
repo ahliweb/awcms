@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](public-get-decision-cost-2026-12-15.md)
 
-<!-- i18n-source-hash: sha256:4f321dc2e639a6dae16fac24de49958fe3607b168d0296cbfbba46fcba6ee025 -->
+<!-- i18n-source-hash: sha256:dcccfb721d0d6b993f3a1074252cf897f48ca871b6ca80e187a0fce04ca8d253 -->
 
 # Biaya keputusan GET publik — pengukuran untuk #1963 dan #1983
 
@@ -25,16 +25,16 @@ Angka adalah batas bawah: `BEGIN` dan `COMMIT` tiap `sql.begin` adalah round tri
 
 ## 3. Hasil (statement terhitung; +2 round trip per transaksi tenant)
 
-| Kasus                                                                        | Statement | Transaksi tenant | Yang berjalan                                                                  |
-| ---------------------------------------------------------------------------- | --------: | ---------------: | ------------------------------------------------------------------------------ |
-| Domain kustom, path tanpa aturan (juga path 404 acak)                        |         5 |                1 | lookup host, `SET LOCAL`, entri modul SEO, himpunan domain, lookup aturan      |
-| Sama, dengan 40 aturan                                                       |         5 |                1 | biaya tidak tumbuh mengikuti jumlah aturan                                     |
-| Sama, dengan `?cb=1`, `?cb=2`, `?cb=3`                                       |   5, 5, 5 |                1 | query string bukan bagian keputusan; tiap varian membayar penuh                |
-| Path dengan aturan cocok (redirect)                                          |         6 |                1 | lima ditambah lookup rantai kedua; +3 round trip untuk savepoint hit           |
-| `Host` tak dikenal (bot, pemindai, IP mentah), tanpa tenant bawaan           |         2 |                0 | lookup host, fallback setup-state; tanpa transaksi, tanpa kerja tenant di pool |
-| Tanpa pemetaan host, tenant bawaan lewat kode (`PUBLIC_DEFAULT_TENANT_CODE`) |         5 |                1 | lookup tenant bawaan menggantikan lookup host                                  |
-| Path `/news/**` yang dipensiunkan pada domain kustom                         |        10 |                2 | strategi 2 (5), lalu strategi 1 meresolusi tenant yang sama lagi (5)           |
-| Penulisan observasi 404 setelah respons 404 (terpisah, pasca-render)         |         2 |                1 | `SET LOCAL` dan satu `INSERT ... ON CONFLICT`; dibatasi laju per IP            |
+| Kasus                                                                        |            Statement |    Transaksi tenant | Yang berjalan                                                                                           |
+| ---------------------------------------------------------------------------- | -------------------: | ------------------: | ------------------------------------------------------------------------------------------------------- |
+| Domain kustom, path tanpa aturan (juga path 404 acak)                        |                    5 |                   1 | lookup host, `SET LOCAL`, entri modul SEO, himpunan domain, lookup aturan                               |
+| Sama, dengan 40 aturan                                                       |                    5 |                   1 | biaya tidak tumbuh mengikuti jumlah aturan                                                              |
+| Sama, dengan `?cb=1`, `?cb=2`, `?cb=3`                                       |              5, 5, 5 |                   1 | query string bukan bagian keputusan; tiap varian membayar penuh                                         |
+| Path dengan aturan cocok (redirect)                                          |                    6 |                   1 | lima ditambah lookup rantai kedua; +3 round trip untuk savepoint hit                                    |
+| `Host` tak dikenal (bot, pemindai, IP mentah), tanpa tenant bawaan           |                    2 |                   0 | lookup host, fallback setup-state; tanpa transaksi, tanpa kerja tenant di pool                          |
+| Tanpa pemetaan host, tenant bawaan lewat kode (`PUBLIC_DEFAULT_TENANT_CODE`) |                    5 |                   1 | lookup tenant bawaan menggantikan lookup host                                                           |
+| Path `/news/**` yang dipensiunkan pada domain kustom                         | 10 (7 setelah #2114) | 2 (1 setelah #2114) | strategi 2 (5), lalu strategi 1 meresolusi tenant yang sama lagi (5); sejak #2114 satu resolusi bersama |
+| Penulisan observasi 404 setelah respons 404 (terpisah, pasca-render)         |                    2 |                   1 | `SET LOCAL` dan satu `INSERT ... ON CONFLICT`; dibatasi laju per IP                                     |
 
 Dalam round trip, kasus umum (domain kustom, tanpa aturan) adalah 5 + 2 = 7 per GET yang memenuhi syarat, ditahan pada satu koneksi pool selama transaksi.
 
@@ -42,7 +42,7 @@ Dalam round trip, kasus umum (domain kustom, tanpa aturan) adalah 5 + 2 = 7 per 
 
 Dituntaskan:
 
-- "4-6 query dan satu transaksi" pada isu akurat untuk middleware: 5 statement dan satu transaksi (7 round trip) pada kasus umum, 2 statement tanpa transaksi untuk host tak dikenal, 10 statement dan dua transaksi untuk URL `/news/**` yang dipensiunkan.
+- "4-6 query dan satu transaksi" pada isu akurat untuk middleware: 5 statement dan satu transaksi (7 round trip) pada kasus umum, 2 statement tanpa transaksi untuk host tak dikenal, 10 statement dan dua transaksi untuk URL `/news/**` yang dipensiunkan (7 dan satu sejak #2114).
 - Biaya per request, bukan per aturan, dan tidak bergantung pada query string, sehingga request cache-buster dan 404 acak masing-masing membayar rantai penuh.
 - "Sekitar 15 query per tampilan artikel" di #1983 bukan middleware. Bagian middleware adalah 5 di atas; sisanya adalah resolusi tenant-by-code dan pembacaan milik rute blog, di luar cakupan middleware kedua isu.
 - Path yang tidak memenuhi syarat redirect (aset, `/api`, `/admin`) tidak membayar apa pun di sini.

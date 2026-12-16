@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "e0769128e716352e5b118a5d21c16bd751f42113c1826ed8c006d2a1b358cc70",
-  "contentSha256": "7eedb5955bac594bc1362b5a076d2853325458f69323d042217ede94c81150bf",
+  "contractSha256": "9c907a49983a024e452915f7c50295e9190815d1da5454ef5d90dccafed7a15f",
+  "contentSha256": "e851306eecf4c93003cb042a46ef67d488d995f022b7af49ccb18b672beaaf2d",
   "summary": {
     "operations": 784,
-    "fixtures": 1931,
-    "declared": 64,
-    "generated": 1867,
+    "fixtures": 1937,
+    "declared": 66,
+    "generated": 1871,
     "skipped": 7
   },
   "sharedResponses": {
@@ -1825,6 +1825,21 @@
               "requestId": "example"
             }
           }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "postAuthInvitationAccept",
@@ -2295,6 +2310,21 @@
               "requestId": "example"
             }
           }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "postAuthMfaEnrollStart",
@@ -2500,6 +2530,21 @@
           }
         },
         "429": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
           "contentType": "application/json",
           "source": "generated",
           "value": {
@@ -3233,6 +3278,21 @@
           }
         },
         "429": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
           "contentType": "application/json",
           "source": "generated",
           "value": {
@@ -16294,16 +16354,15 @@
         },
         "422": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
+              "code": "TELEGRAM_BOT_NOT_FOUND",
+              "message": "Telegram bot not found."
             },
             "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "correlationId": "example-correlation-err"
             }
           }
         },
@@ -16326,17 +16385,16 @@
       "operationId": "upsertCrmIntakeRule",
       "request": {
         "contentType": "application/json",
-        "source": "generated",
+        "source": "declared",
         "value": {
-          "sourceKind": "website_form",
-          "sourceRef": "00000000-0000-4000-8000-000000000000",
-          "pipelineId": "00000000-0000-4000-8000-000000000000",
+          "sourceKind": "inbound_message",
+          "sourceRef": "5d2e8f10-6a47-4c39-8b1e-0f9a3c7d2b64",
+          "pipelineId": "9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d",
           "kinds": [
-            "lead"
+            "message"
           ],
-          "legalBasis": "consent",
-          "enabled": true,
-          "expectedVersion": 1
+          "legalBasis": "legitimate_interest",
+          "enabled": false
         }
       }
     },
@@ -37336,6 +37394,21 @@
         },
         "429": {
           "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "postSetupInitialize",
@@ -42833,6 +42906,21 @@
           "$ref": "#/sharedResponses/Forbidden"
         },
         "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
           "contentType": "application/json",
           "source": "generated",
           "value": {
