@@ -52,6 +52,14 @@ describe("crm-leads:scope:check on the real tree", () => {
     expect("pipelines/[id]/revisions.ts#POST" in SCOPE_EXEMPTIONS).toBe(false);
   });
 
+  test("creating a pipeline decides the caller's scope and is never exempt (Issue #2153)", async () => {
+    const handlers = await collectHandlers();
+    const create = handlers.find((h) => h.id === "pipelines/index.ts#POST");
+
+    expect(create?.covered).toBe(true);
+    expect("pipelines/index.ts#POST" in SCOPE_EXEMPTIONS).toBe(false);
+  });
+
   test("the lead routes and the loaders it must cover are all discovered (not a hand-written list)", async () => {
     const ids = (await collectHandlers()).map((h) => h.id);
 

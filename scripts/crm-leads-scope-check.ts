@@ -83,6 +83,9 @@ export const ROUTE_SCOPE_HELPERS: readonly string[] = [
   // Tenant-wide-only routes (the milestone-type and extension-field writes,
   // audit M3): they hold no lead, and the helper refuses a confined caller.
   "refuseUnlessTenantWide",
+  // Creating a pipeline names a scope that does not exist yet (Issue #2153): a
+  // confined caller may only create inside a scope it covers.
+  "refuseUnlessPipelineCreateAllowed",
   "coveredPipelineIds",
   "scopedStageCounts",
   "leadVisible",
@@ -127,8 +130,6 @@ export const SCOPE_EXEMPTIONS: Readonly<Record<string, string>> = {
     "the tenant's own on/off switch and merge window: tenant configuration, no lead.",
   "pipelines/index.ts#GET":
     "the pipeline CATALOGUE (names, codes, scope): configuration read by anyone who may read leads; it carries no lead. Narrowing it by scope is a separate decision (ADR-0181 section 8).",
-  "pipelines/index.ts#POST":
-    "creates a pipeline (`pipelines.configure`), which holds no lead yet. It refuses a scope the hierarchy port cannot resolve.",
   "pipelines/[id]/index.ts#GET":
     "one pipeline's catalogue: configuration, no lead.",
   "intake-rules/index.ts#GET":
