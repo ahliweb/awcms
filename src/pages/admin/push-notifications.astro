@@ -465,7 +465,7 @@ const messageColumns = canCancel ? 8 : 7;
         </form>
 
         <div class="table-scroll">
-          <table class="admin-table">
+          <table class="admin-table data-table--stack">
             <thead>
               <tr>
                 <th scope="col">{t("Category")}</th>
@@ -488,25 +488,29 @@ const messageColumns = canCancel ? 8 : 7;
               )}
               {messages.map((message) => (
                 <tr>
-                  <td>
+                  <td data-label={t("Category")}>
                     <code>{message.category}</code>
                   </td>
-                  <td data-status={message.status}>
+                  <td data-label={t("Status")} data-status={message.status}>
                     <span
                       class={`status-pill status-${STATUS_VARIANT[message.status] ?? "muted"}`}
                     >
                       {MESSAGE_STATUS_LABEL[message.status]}
                     </span>
                   </td>
-                  <td>{message.title}</td>
-                  <td>
+                  <td data-label={t("Title")}>{message.title}</td>
+                  <td data-label={t("Device")}>
                     <code>{message.endpointMasked}</code>
                   </td>
-                  <td>{message.retryCount}</td>
-                  <td>{message.lastError ?? "—"}</td>
-                  <td>{formatTimestamp(message.createdAt)}</td>
+                  <td data-label={t("Retries")}>{message.retryCount}</td>
+                  <td data-label={t("Last error")}>
+                    {message.lastError ?? "—"}
+                  </td>
+                  <td data-label={t("Queued")}>
+                    {formatTimestamp(message.createdAt)}
+                  </td>
                   {canCancel && (
-                    <td>
+                    <td data-label={t("Action")}>
                       {(message.status === "queued" ||
                         message.status === "retry_wait") && (
                         <button
@@ -543,7 +547,7 @@ const messageColumns = canCancel ? 8 : 7;
         </p>
 
         <div class="table-scroll">
-          <table class="admin-table">
+          <table class="admin-table data-table--stack">
             <thead>
               <tr>
                 <th scope="col">{t("When")}</th>
@@ -563,17 +567,19 @@ const messageColumns = canCancel ? 8 : 7;
               )}
               {attempts.map((attempt) => (
                 <tr>
-                  <td>{formatTimestamp(attempt.createdAt)}</td>
-                  <td>{attempt.attemptNo}</td>
-                  <td data-outcome={attempt.outcome}>
+                  <td data-label={t("When")}>
+                    {formatTimestamp(attempt.createdAt)}
+                  </td>
+                  <td data-label={t("Attempt")}>{attempt.attemptNo}</td>
+                  <td data-label={t("Outcome")} data-outcome={attempt.outcome}>
                     <span
                       class={`status-pill status-${attempt.outcome === "success" ? "success" : "danger"}`}
                     >
                       {OUTCOME_LABEL[attempt.outcome]}
                     </span>
                   </td>
-                  <td>{attempt.providerName}</td>
-                  <td>
+                  <td data-label={t("Provider")}>{attempt.providerName}</td>
+                  <td data-label={t("Reply")}>
                     {attempt.errorMessage ??
                       attempt.providerResponseSnippet ??
                       "—"}
@@ -596,7 +602,7 @@ const messageColumns = canCancel ? 8 : 7;
         </h2>
 
         <div class="table-scroll">
-          <table class="admin-table">
+          <table class="admin-table data-table--stack">
             <thead>
               <tr>
                 <th scope="col">{t("Endpoint")}</th>
@@ -617,22 +623,34 @@ const messageColumns = canCancel ? 8 : 7;
               )}
               {subscriptions.map((subscription) => (
                 <tr>
-                  <td>
+                  <td data-label={t("Endpoint")}>
                     <code>{subscription.endpointMasked}</code>
                   </td>
-                  <td data-transport={subscription.transport}>
+                  <td
+                    data-label={t("Transport")}
+                    data-transport={subscription.transport}
+                  >
                     {TRANSPORT_LABEL[subscription.transport]}
                   </td>
-                  <td data-status={subscription.status}>
+                  <td
+                    data-label={t("Status")}
+                    data-status={subscription.status}
+                  >
                     <span
                       class={`status-pill status-${subscription.status === "active" ? "success" : "muted"}`}
                     >
                       {SUBSCRIPTION_STATUS_LABEL[subscription.status]}
                     </span>
                   </td>
-                  <td>{subscription.disabledReason ?? "—"}</td>
-                  <td>{formatTimestamp(subscription.lastSuccessAt)}</td>
-                  <td>{formatTimestamp(subscription.createdAt)}</td>
+                  <td data-label={t("Why disabled")}>
+                    {subscription.disabledReason ?? "—"}
+                  </td>
+                  <td data-label={t("Last delivered")}>
+                    {formatTimestamp(subscription.lastSuccessAt)}
+                  </td>
+                  <td data-label={t("Registered")}>
+                    {formatTimestamp(subscription.createdAt)}
+                  </td>
                 </tr>
               ))}
             </tbody>
