@@ -2692,10 +2692,14 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
         ["confB", world.confB, world.office.b],
         ["grantOnlyA", world.grantOnlyA, world.office.a]
       ] as const) {
-        const created = await create(person.token, `create-positive-${name}`, {
-          type: "office",
-          id: officeId
-        });
+        const created = await create(
+          person.token,
+          `create-positive-${name.toLowerCase()}`,
+          {
+            type: "office",
+            id: officeId
+          }
+        );
 
         expect(created.status, name).toBe(201);
       }
@@ -2708,7 +2712,7 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
         ["confFuture", world.confFuture],
         ["grantOnlyA", world.grantOnlyA]
       ] as const) {
-        const code = `create-wide-${name}`;
+        const code = `create-wide-${name.toLowerCase()}`;
 
         await clearDecisionLog();
 
