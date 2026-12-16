@@ -90,6 +90,11 @@ export const JOB_WORK_CLASS_REGISTRY: Readonly<
     rationale:
       'Scheduled hold-expiry sweep (booking:holds:expire, Issue #939, ADR-0131), every minute — housekeeping, not the gate: the allocator reclaims an elapsed hold on the units it claims, so a late pass costs stale `held` rows and never a double booking. The sweep runs through the narrow SECURITY DEFINER function awcms_booking_expire_due_holds (sql/200) and both its pass and its --dry-run count pass workClass: "maintenance" explicitly.'
   },
+  "scripts/inventory-balances-reconcile.ts": {
+    workClass: "maintenance",
+    rationale:
+      'Scheduled, sliced stock-ledger verification (inventory:balances:reconcile, Issue #2098, ADR-0126), daily off-peak — read-only against the ledger, so a late or skipped pass only leaves the stored verdicts older (their age is shown, never hidden) and never changes stock. Each stock location is its own short tenant transaction and its own bounded statement through the narrow SECURITY DEFINER functions of sql/950, and every pick and every proof passes workClass: "maintenance" explicitly, including under --dry-run.'
+  },
   "scripts/booking-reminders-dispatch.ts": {
     workClass: "maintenance",
     rationale:

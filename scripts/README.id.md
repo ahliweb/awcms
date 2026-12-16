@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:8c3b9b1a1e9c95e22552450c479b35ff86dc2fca4c3fc3467f5da57fe0ebcadf -->
+<!-- i18n-source-hash: sha256:12a71005b1821be797808aa7ffb8cb666102a3b316ffe3efbc3a017969399a1f -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-197 target menjalankan berkas di `scripts/`; 79 di antaranya
+199 target menjalankan berkas di `scripts/`; 79 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -91,6 +91,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `contracts:omes:sync:check`                         | `sync-omes-contracts.ts`                            | ✅   |
 | `crm-follow-up:dispatch`                            | `crm-follow-up-dispatch.ts`                         | —    |
 | `crm-follow-up:retention:purge`                     | `crm-follow-up-retention-purge.ts`                  | —    |
+| `crm-follow-up:scope-impact:report`                 | `crm-follow-up-scope-impact-report.ts`              | —    |
 | `crm-follow-up:scope:check`                         | `crm-follow-up-scope-check.ts`                      | ✅   |
 | `crm-leads:retention:sweep`                         | `crm-leads-retention-sweep.ts`                      | —    |
 | `crm-leads:scope-impact:report`                     | `crm-leads-scope-impact-report.ts`                  | —    |
@@ -158,6 +159,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `idn-regions:activate`                              | `idn-regions-activate.ts`                           | —    |
 | `idn-regions:import`                                | `idn-regions-import.ts`                             | —    |
 | `idn-regions:rollback`                              | `idn-regions-rollback.ts`                           | —    |
+| `inventory:balances:reconcile`                      | `inventory-balances-reconcile.ts`                   | —    |
 | `jobs:crontab:check`                                | `jobs-crontab.ts`                                   | ✅   |
 | `jobs:crontab:generate`                             | `jobs-crontab.ts`                                   | —    |
 | `jobs:env-allowlist:check`                          | `jobs-env-allowlist.ts`                             | ✅   |
