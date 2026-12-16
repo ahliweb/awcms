@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 427   |
+| Migrations                          | 428   |
 | `awcms_*` tables                    | 300   |
 | Tables with `FORCE` RLS             | 278   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1305  |
-| Route files                         | 747   |
+| Test files                          | 1308  |
+| Route files                         | 748   |
 | ADR                                 | 388   |
 
 ### Modules
@@ -475,23 +475,24 @@
 | 408 | `sql/952_awcms_crm_leads_export_permission.sql`                        |
 | 409 | `sql/953_awcms_crm_lead_funnel_projection.sql`                         |
 | 410 | `sql/954_awcms_crm_lead_contact_rekey_role.sql`                        |
-| 411 | `sql/960_awcms_crm_leads_anonymize_permission.sql`                     |
-| 412 | `sql/970_awcms_crm_follow_up_contact_reply_stop.sql`                   |
-| 413 | `sql/971_awcms_crm_follow_up_consent_stop.sql`                         |
-| 414 | `sql/972_awcms_crm_follow_up_consent_hold.sql`                         |
-| 415 | `sql/980_awcms_crm_leads_retention_clocks.sql`                         |
-| 416 | `sql/981_awcms_crm_leads_retention_sweep.sql`                          |
-| 417 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
-| 418 | `sql/983_awcms_domain_event_deliveries_pending_due_idx.sql`            |
-| 419 | `sql/985_awcms_comments_reports_retention.sql`                         |
-| 420 | `sql/990_awcms_sync_retention.sql`                                     |
-| 421 | `sql/991_awcms_sync_retention_app_no_delete.sql`                       |
-| 422 | `sql/993_awcms_domain_events_retention_floor.sql`                      |
-| 423 | `sql/997_awcms_sync_inbox_app_no_update.sql`                           |
-| 424 | `sql/998_awcms_sync_conflicts_resolve_guard.sql`                       |
-| 425 | `sql/999_awcms_channel_connection_subject_binding.sql`                 |
-| 426 | `sql/1000_awcms_crm_lead_intake_rule_activation_restart.sql`           |
-| 427 | `sql/1001_awcms_tenants_app_column_update.sql`                         |
+| 411 | `sql/955_awcms_crm_leads_subject_export_permission.sql`                |
+| 412 | `sql/960_awcms_crm_leads_anonymize_permission.sql`                     |
+| 413 | `sql/970_awcms_crm_follow_up_contact_reply_stop.sql`                   |
+| 414 | `sql/971_awcms_crm_follow_up_consent_stop.sql`                         |
+| 415 | `sql/972_awcms_crm_follow_up_consent_hold.sql`                         |
+| 416 | `sql/980_awcms_crm_leads_retention_clocks.sql`                         |
+| 417 | `sql/981_awcms_crm_leads_retention_sweep.sql`                          |
+| 418 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
+| 419 | `sql/983_awcms_domain_event_deliveries_pending_due_idx.sql`            |
+| 420 | `sql/985_awcms_comments_reports_retention.sql`                         |
+| 421 | `sql/990_awcms_sync_retention.sql`                                     |
+| 422 | `sql/991_awcms_sync_retention_app_no_delete.sql`                       |
+| 423 | `sql/993_awcms_domain_events_retention_floor.sql`                      |
+| 424 | `sql/997_awcms_sync_inbox_app_no_update.sql`                           |
+| 425 | `sql/998_awcms_sync_conflicts_resolve_guard.sql`                       |
+| 426 | `sql/999_awcms_channel_connection_subject_binding.sql`                 |
+| 427 | `sql/1000_awcms_crm_lead_intake_rule_activation_restart.sql`           |
+| 428 | `sql/1001_awcms_tenants_app_column_update.sql`                         |
 
 ### Tables & Row-Level Security
 
@@ -802,16 +803,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 914        |
+| `(root)`      | 915        |
 | `e2e`         | 35         |
-| `integration` | 354        |
+| `integration` | 356        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 607   |
+| `/api/v1/**`    | 608   |
 | `/admin/**`     | 109   |
 | publik / anonim | 31    |
 
