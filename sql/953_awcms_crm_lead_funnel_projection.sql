@@ -53,7 +53,7 @@
 INSERT INTO awcms_permissions (module_key, activity_code, action, description)
 VALUES
   ('crm_leads', 'reports', 'read',
-   'Read the lead funnel report: transition counts per day, pipeline revision, kind and target category, with the definition version (aggregates only; a caller confined by business scope sees only its own pipelines)')
+   'Read the lead funnel report: transition counts per day, pipeline revision, kind and target category, with the definition version (aggregates only; a caller confined by business scope sees only the pipelines it covers)')
 ON CONFLICT (module_key, activity_code, action) DO NOTHING;
 
 -- The refresh asks the transition table for "everything recorded after the
