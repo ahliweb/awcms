@@ -1913,6 +1913,64 @@ export function validateListLeadsQuery(
       };
 }
 
+export type ExportLeadsQuery = {
+  pipelineId: string | null;
+  stageCategory: StageCategory | null;
+  ownerTenantUserId: string | null;
+  unassigned: boolean;
+  sourceKind: SourceKind | null;
+};
+
+const EXPORT_KEYS = [
+  "pipelineId",
+  "stageCategory",
+  "ownerTenantUserId",
+  "unassigned",
+  "sourceKind"
+];
+
+/**
+ * The query of `GET /leads/export` (Issue #1675): the list's filters and
+ * nothing else. There is no cursor, no limit (the cap is a constant of the
+ * module) and no `includeDeleted` (a soft-deleted lead is never exported).
+ * Unknown parameters are rejected, never ignored, so a caller who thinks a
+ * filter narrowed the file is told that it did not.
+ */
+export function validateExportLeadsQuery(
+  params: URLSearchParams
+): Validated<ExportLeadsQuery> {
+  const errors: FieldError[] = [];
+
+  for (const key of params.keys()) {
+    if (!EXPORT_KEYS.includes(key)) {
+      errors.push({ field: key, message: "Unknown query parameter." });
+    }
+  }
+
+  const filters = readLeadFilters(params, errors);
+  const stageCategory = params.get("stageCategory");
+
+  if (
+    stageCategory !== null &&
+    !STAGE_CATEGORIES.includes(stageCategory as StageCategory)
+  ) {
+    errors.push({
+      field: "stageCategory",
+      message: `stageCategory must be one of: ${STAGE_CATEGORIES.join(", ")}.`
+    });
+  }
+
+  return errors.length > 0
+    ? { valid: false, errors }
+    : {
+        valid: true,
+        value: {
+          ...filters,
+          stageCategory: (stageCategory as StageCategory | null) ?? null
+        }
+      };
+}
+
 export type StageCountsQuery = {
   pipelineId: string | null;
   ownerTenantUserId: string | null;
