@@ -3,6 +3,7 @@
  * #1683, sql/954, ADR-0182 section 9): the role `awcms_crm_lead_rekey`, its
  * column privileges, the RESTRICTIVE floors that bound it, and the body of the
  * contact-point guard trigger that carries its one value-bounded exception.
+ * Its audit INSERT (one bounded row per tenant run) is pinned here too.
  *
  * Read-only: nothing here writes a table. The behaviour is proved by a
  * login-as-the-role integration test
@@ -47,6 +48,24 @@ export const CRM_LEAD_REKEY_COLUMN_GRANTS: Readonly<
     INSERT: [],
     UPDATE: ["value_encrypted", "value_hash"]
   },
+  awcms_audit_events: {
+    SELECT: [],
+    INSERT: [
+      "action",
+      "actor_tenant_id",
+      "actor_tenant_user_id",
+      "attributes",
+      "correlation_id",
+      "delegated_grant_id",
+      "message",
+      "module_key",
+      "resource_id",
+      "resource_type",
+      "severity",
+      "tenant_id"
+    ],
+    UPDATE: []
+  },
   awcms_tenants: {
     SELECT: ["id"],
     INSERT: [],
@@ -54,7 +73,27 @@ export const CRM_LEAD_REKEY_COLUMN_GRANTS: Readonly<
   }
 };
 
-/** sql/954: the two RESTRICTIVE floors that bound the role to a live row. */
+/** The seven counters of the audit row, in the order of the policy. */
+export const CRM_LEAD_REKEY_AUDIT_COUNTERS = [
+  "rekeyed",
+  "undecryptable",
+  "hashMismatch",
+  "blockedDuplicates",
+  "raced",
+  "offActiveEncryption",
+  "offActiveHash"
+] as const;
+
+const AUDIT_ARRAY = `ARRAY[${CRM_LEAD_REKEY_AUDIT_COUNTERS.map((key) => `'${key}'::text`).join(", ")}]`;
+
+/** The canonical deparse of the audit policy's WITH CHECK (whitespace-normalised). */
+const AUDIT_WITH_CHECK = `((module_key = 'crm_leads'::text) AND (action = 'contact_points_rekey'::text) AND (resource_type = 'crm_lead_contact_points'::text) AND (resource_id IS NULL) AND (severity = 'info'::text) AND (message = 'Contact-point rekey of a tenant run.'::text) AND (actor_tenant_user_id IS NULL) AND (actor_tenant_id IS NULL) AND (delegated_grant_id IS NULL) AND ((correlation_id IS NULL) OR (correlation_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text)) AND (jsonb_typeof(attributes) = 'object'::text) AND ((attributes - ${AUDIT_ARRAY}) = '{}'::jsonb) AND (attributes ?& ${AUDIT_ARRAY})${CRM_LEAD_REKEY_AUDIT_COUNTERS.map((key) => ` AND (jsonb_typeof((attributes -> '${key}'::text)) = 'number'::text)`).join("")}${CRM_LEAD_REKEY_AUDIT_COUNTERS.map((key) => ` AND ((attributes ->> '${key}'::text) ~ '^(0|[1-9][0-9]{0,8})$'::text)`).join("")})`;
+
+/**
+ * sql/954: the two RESTRICTIVE floors that bound the role to a live row, and the
+ * RESTRICTIVE policy that bounds its audit INSERT to its own module, action,
+ * constant message and exactly seven integer counters (shape, not truthfulness).
+ */
 export const CRM_LEAD_REKEY_FLOOR_POLICIES: readonly PinnedPolicy[] = [
   {
     table: CRM_LEAD_CONTACT_POINTS_TABLE,
@@ -71,6 +110,14 @@ export const CRM_LEAD_REKEY_FLOOR_POLICIES: readonly PinnedPolicy[] = [
     expression: "(erased_at IS NULL)",
     withCheck:
       "((erased_at IS NULL) AND (value_encrypted IS NOT NULL) AND (value_hash IS NOT NULL) AND (value_masked IS NOT NULL))"
+  },
+  {
+    table: "awcms_audit_events",
+    policy: "awcms_audit_events_crm_lead_rekey_insert",
+    role: CRM_LEAD_REKEY_ROLE,
+    command: "a",
+    expression: "",
+    withCheck: AUDIT_WITH_CHECK
   }
 ];
 
@@ -210,7 +257,7 @@ export async function checkCrmLeadRekeyRole(db: Bun.SQL): Promise<string[]> {
   for (const policy of named) {
     if (policy.permissive || !floors.has(policy.policy)) {
       findings.push(
-        `${policy.table_name} policy ${policy.policy} names ${role} and is ${policy.permissive ? "PERMISSIVE" : "not a reviewed floor"} (the reviewed floors are the two RESTRICTIVE policies of sql/954)`
+        `${policy.table_name} policy ${policy.policy} names ${role} and is ${policy.permissive ? "PERMISSIVE" : "not a reviewed floor"} (the reviewed policies are the two floors and the audit insert bound of sql/954, all RESTRICTIVE)`
       );
     }
   }

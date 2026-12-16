@@ -36,20 +36,44 @@
 -- the job activates LOGIN with a secret). It holds:
 --
 --   * SELECT (id) of `awcms_tenants`: the tenants it walks;
+--   * INSERT of the twelve audit columns of `awcms_audit_events`, bounded by a
+--     RESTRICTIVE policy (below): one row per tenant run, counts only;
 --   * SELECT of nine columns of `awcms_crm_lead_contact_points` (the two value
 --     columns, and id, tenant_id, lead_id, kind, platform, revoked_at and
 --     erased_at, which the hash domain, the duplicate check and the filters
 --     need), and UPDATE of exactly `value_encrypted` and `value_hash`.
 --
--- It holds NO privilege on any other table (no lead, no audit table, no
--- settings, no event, no outbox), no INSERT or DELETE anywhere, and EXECUTE on
--- nothing it was not granted.
+-- It holds NO privilege on any other table (no lead, no settings, no event, no
+-- outbox), no INSERT on the contact points, no DELETE anywhere, no SELECT or
+-- UPDATE on the audit table, and EXECUTE on nothing it was not granted.
 --
 -- ## The floors
 --
 -- RESTRICTIVE policies narrow what tenant isolation allows: the role sees and
 -- changes only a LIVE contact point (`erased_at IS NULL`), and an UPDATE must
 -- leave it live with all three values present. They bind only this role.
+--
+-- ## The audit row (ADR-0153, AGENTS.md: high-risk actions are audited)
+--
+-- Rewriting every contact point of every tenant is a high-risk action, so the
+-- job writes ONE audit row per tenant run (a real run that found something due;
+-- a dry run writes nothing): the counts of what it rewrote, what it left
+-- untouched by class, and how many live rows remain off the active key of each
+-- ring. The shape is the established one of every dedicated-role job
+-- (sql/947, `workflow:purge`): an INSERT of the audit columns bounded by a
+-- RESTRICTIVE policy that fixes the module, the action, the resource type, a
+-- constant message, no actor, no resource id, a correlation id that is NULL or
+-- a UUID, and an attribute object holding EXACTLY the seven counters named
+-- below, each a JSON number that is a non-negative integer of at most nine
+-- digits. No person, no contact value, no key id, no free text can be written.
+-- HONESTLY: the policy bounds the SHAPE and the size of a row, not its
+-- TRUTHFULNESS or the tenant it names. The role sets the tenant context itself,
+-- so a compromised job could write a well-formed rekey audit row for a tenant
+-- it can name, with counts that are not the real ones; it can already rewrite
+-- that tenant's contact points by design. What it cannot do is write forged
+-- content, bulky text, another module's vocabulary, or read or change any
+-- existing audit row (no SELECT, no UPDATE). The row is evidence of what an
+-- honest run did, not proof against a dishonest one.
 --
 -- ## The guard trigger
 --
@@ -89,6 +113,12 @@ GRANT USAGE ON SCHEMA public TO awcms_crm_lead_rekey;
 
 GRANT SELECT (id) ON awcms_tenants TO awcms_crm_lead_rekey;
 
+GRANT INSERT (
+  tenant_id, actor_tenant_user_id, actor_tenant_id, delegated_grant_id,
+  module_key, action, resource_type, resource_id, severity, message,
+  attributes, correlation_id
+) ON awcms_audit_events TO awcms_crm_lead_rekey;
+
 GRANT SELECT (id, tenant_id, lead_id, kind, platform, value_encrypted,
               value_hash, revoked_at, erased_at)
   ON awcms_crm_lead_contact_points TO awcms_crm_lead_rekey;
@@ -114,6 +144,51 @@ CREATE POLICY awcms_crm_lead_contact_points_rekey_floor_update
     AND value_encrypted IS NOT NULL
     AND value_hash IS NOT NULL
     AND value_masked IS NOT NULL
+  );
+
+DROP POLICY IF EXISTS awcms_audit_events_crm_lead_rekey_insert
+  ON awcms_audit_events;
+
+CREATE POLICY awcms_audit_events_crm_lead_rekey_insert
+  ON awcms_audit_events
+  AS RESTRICTIVE
+  FOR INSERT
+  TO awcms_crm_lead_rekey
+  WITH CHECK (
+    module_key = 'crm_leads'
+    AND action = 'contact_points_rekey'
+    AND resource_type = 'crm_lead_contact_points'
+    AND resource_id IS NULL
+    AND severity = 'info'
+    AND message = 'Contact-point rekey of a tenant run.'
+    AND actor_tenant_user_id IS NULL
+    AND actor_tenant_id IS NULL
+    AND delegated_grant_id IS NULL
+    AND (correlation_id IS NULL
+         OR correlation_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$')
+    AND jsonb_typeof(attributes) = 'object'
+    AND (attributes - ARRAY[
+      'rekeyed', 'undecryptable', 'hashMismatch', 'blockedDuplicates', 'raced',
+      'offActiveEncryption', 'offActiveHash'
+    ]) = '{}'::jsonb
+    AND attributes ?& ARRAY[
+      'rekeyed', 'undecryptable', 'hashMismatch', 'blockedDuplicates', 'raced',
+      'offActiveEncryption', 'offActiveHash'
+    ]
+    AND jsonb_typeof(attributes -> 'rekeyed') = 'number'
+    AND jsonb_typeof(attributes -> 'undecryptable') = 'number'
+    AND jsonb_typeof(attributes -> 'hashMismatch') = 'number'
+    AND jsonb_typeof(attributes -> 'blockedDuplicates') = 'number'
+    AND jsonb_typeof(attributes -> 'raced') = 'number'
+    AND jsonb_typeof(attributes -> 'offActiveEncryption') = 'number'
+    AND jsonb_typeof(attributes -> 'offActiveHash') = 'number'
+    AND (attributes ->> 'rekeyed') ~ '^(0|[1-9][0-9]{0,8})$'
+    AND (attributes ->> 'undecryptable') ~ '^(0|[1-9][0-9]{0,8})$'
+    AND (attributes ->> 'hashMismatch') ~ '^(0|[1-9][0-9]{0,8})$'
+    AND (attributes ->> 'blockedDuplicates') ~ '^(0|[1-9][0-9]{0,8})$'
+    AND (attributes ->> 'raced') ~ '^(0|[1-9][0-9]{0,8})$'
+    AND (attributes ->> 'offActiveEncryption') ~ '^(0|[1-9][0-9]{0,8})$'
+    AND (attributes ->> 'offActiveHash') ~ '^(0|[1-9][0-9]{0,8})$'
   );
 
 -- The guard: the old rule for every role, plus the one value-bounded exception.
@@ -171,7 +246,7 @@ COMMENT ON FUNCTION awcms_crm_lead_contact_points_guard() IS
   'Issue #1683 (sql/954; replaces sql/344). A contact point is never removed; its tenant, id, lead, kind, platform and creation instant never change; an erased point stays erased; a live point''s value is never edited by anyone, EXCEPT that the role awcms_crm_lead_rekey may replace value_encrypted and value_hash together (value_masked unchanged, both present, the ciphertext a v2 envelope) to move them onto the active keys of the two rings.';
 
 COMMENT ON ROLE awcms_crm_lead_rekey IS
-  'Issue #1683 (sql/954). The login of `bun run crm-leads:contacts:rekey` ONLY: reads the live contact points of every tenant column by column and rewrites value_encrypted and value_hash onto the active keys. NOLOGIN until a deployment activates it; no other privilege.';
+  'Issue #1683 (sql/954). The login of `bun run crm-leads:contacts:rekey` ONLY: reads the live contact points of every tenant column by column and rewrites value_encrypted and value_hash onto the active keys, and writes its own bounded audit rows. NOLOGIN until a deployment activates it; no other privilege.';
 
 -- Session bounds of the dedicated role (sql/428 convention).
 ALTER ROLE awcms_crm_lead_rekey SET idle_in_transaction_session_timeout = '15s';

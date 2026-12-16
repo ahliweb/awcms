@@ -1080,7 +1080,7 @@ export const CENTRAL_JOB_SCOPED: readonly JobScopedSecret[] = [
   {
     name: "CRM_LEADS_REKEY_DATABASE_URL",
     reason:
-      "the login of the awcms_crm_lead_rekey role (sql/954); whoever holds it can read the ciphertext, keyed hash, kind and lead of every live lead contact point of every tenant and rewrite exactly the ciphertext and hash columns of a live one (the guard trigger bounds the shape, not the content), and list the tenant ids; it holds no privilege on any other table (Issue #1683)",
+      "the login of the awcms_crm_lead_rekey role (sql/954); whoever holds it can read the ciphertext, keyed hash, kind and lead of every live lead contact point of every tenant and rewrite exactly the ciphertext and hash columns of a live one (the guard trigger bounds the shape, not the content), list the tenant ids, and write its own bounded audit rows (one per tenant run: a fixed action and seven integer counters); it holds no privilege on any other table (Issue #1683)",
     jobs: [
       {
         target: "crm-leads:contacts:rekey",

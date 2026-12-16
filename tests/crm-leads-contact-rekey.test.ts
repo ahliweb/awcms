@@ -37,6 +37,8 @@ import {
   hashKeyId,
   planContactPointRekey,
   rekeyContactPointsInTransaction,
+  rekeyRunStatus,
+  rowsOffActiveKey,
   type ContactPointRekeyRow
 } from "../src/modules/crm-leads/application/contact-point-rekey";
 import type { CrmLeadsRings } from "../src/modules/crm-leads/domain/crm-leads-config";
@@ -328,6 +330,84 @@ describe("one batch", () => {
   });
 });
 
+const CLEAN = {
+  dryRun: false,
+  failedTenants: 0,
+  unfinishedTenants: 0,
+  auditFailures: 0,
+  aborted: false,
+  totals: { undecryptable: 0, hashMismatch: 0, blockedDuplicates: 0, raced: 0 },
+  offActiveEncryption: 0,
+  offActiveHash: 0
+};
+
+describe("the exit status: an operator retires an old key on a green exit", () => {
+  test("a real run that left nothing off the active key and nothing for a person is green", () => {
+    expect(rekeyRunStatus(CLEAN)).toBe("success");
+  });
+
+  test("a real run with live rows still off the active key of EITHER ring is not green", () => {
+    expect(rekeyRunStatus({ ...CLEAN, offActiveEncryption: 1 })).toBe(
+      "partial"
+    );
+    expect(rekeyRunStatus({ ...CLEAN, offActiveHash: 3 })).toBe("partial");
+  });
+
+  test("a lost race is not green, even when the counts left over happen to be 0", () => {
+    expect(
+      rekeyRunStatus({ ...CLEAN, totals: { ...CLEAN.totals, raced: 1 } })
+    ).toBe("partial");
+  });
+
+  test("every other leftover is not green: a person's rows, a failed, unfinished or cancelled tenant, a lost audit row", () => {
+    for (const key of [
+      "undecryptable",
+      "hashMismatch",
+      "blockedDuplicates"
+    ] as const) {
+      expect(
+        rekeyRunStatus({ ...CLEAN, totals: { ...CLEAN.totals, [key]: 2 } })
+      ).toBe("partial");
+    }
+
+    expect(rekeyRunStatus({ ...CLEAN, failedTenants: 1 })).toBe("partial");
+    expect(rekeyRunStatus({ ...CLEAN, unfinishedTenants: 1 })).toBe("partial");
+    expect(rekeyRunStatus({ ...CLEAN, aborted: true })).toBe("partial");
+    expect(rekeyRunStatus({ ...CLEAN, auditFailures: 1 })).toBe("partial");
+  });
+
+  test("a dry run leaves rows on the old key by definition: green unless work is unfinished or needs a person", () => {
+    expect(
+      rekeyRunStatus({
+        ...CLEAN,
+        dryRun: true,
+        offActiveEncryption: 9,
+        offActiveHash: 9,
+        totals: { ...CLEAN.totals, raced: 1 }
+      })
+    ).toBe("success");
+    expect(
+      rekeyRunStatus({
+        ...CLEAN,
+        dryRun: true,
+        totals: { ...CLEAN.totals, undecryptable: 1 }
+      })
+    ).toBe("partial");
+  });
+
+  test("a value with no recognizable key id counts as off the active key", () => {
+    expect(rowsOffActiveKey({ k2: 4, k1: 2, "?": 1 }, "k2")).toBe(3);
+    expect(rowsOffActiveKey({}, "k2")).toBe(0);
+  });
+
+  test("the entrypoint takes its status from rekeyRunStatus, not from a local rule", () => {
+    const script = stripComments(read("scripts/crm-leads-contacts-rekey.ts"));
+
+    expect(script).toContain("rekeyRunStatus({");
+    expect(script).toMatch(/return \{\s*status,/);
+  });
+});
+
 describe("the job holds no login but its own", () => {
   // Tests here set the shared logins; restore them so later DB-gated test
   // files in the same process do not see a fake DATABASE_URL.
@@ -417,6 +497,9 @@ describe("what the job can write, by source", () => {
       "UPDATE awcms_crm_lead_contact_points"
     ]);
     expect(application).not.toMatch(/\bSET\s+value_masked\b/);
+    // The audit row goes through the shared writer, with the one action the
+    // policy of sql/954 admits and counters only.
+    expect(application).toContain('action: "contact_points_rekey"');
     expect(script).not.toMatch(/\b(INSERT INTO|DELETE FROM|UPDATE)\b/);
   });
 
@@ -491,7 +574,8 @@ describe("the pins are held to the migration text", () => {
     );
     expect(CRM_LEAD_REKEY_FLOOR_POLICIES.map((pin) => pin.command)).toEqual([
       "r",
-      "w"
+      "w",
+      "a"
     ]);
   });
 

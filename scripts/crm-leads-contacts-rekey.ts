@@ -22,12 +22,14 @@
  * `--dry-run`: decrypts and checks every row that is due, counts what a real run
  * would rewrite, per kind of outcome, and writes nothing.
  *
- * Exit codes (the job runner's): 0 when every due row was rewritten and nothing
- * needs a person; non-zero ("partial") when a tenant failed or did not finish,
- * or when rows could not be decrypted under the rings, whose stored hash does
- * not match their ciphertext, or that collide with another live copy of the same
- * value on the same lead. Never prints key material, ciphertext, a hash or a
- * contact value.
+ * Exit codes (the job runner's): 0 only when a real run left NO live row off the
+ * active key of either ring and nothing needs a person (an operator retires an
+ * old key on a green exit); non-zero ("partial") when a tenant failed or did not
+ * finish, a row was lost to a race, an audit row could not be written, or when
+ * rows could not be decrypted under the rings, whose stored hash does not match
+ * their ciphertext, or that collide with another live copy of the same value on
+ * the same lead. A dry run is green unless work is unfinished or needs a person.
+ * Never prints key material, ciphertext, a hash or a contact value.
  */
 import {
   assertConnectedAsCrmLeadRekeyRole,
@@ -49,7 +51,10 @@ import { log } from "../src/lib/logging/logger";
 import {
   countContactPointKeyIds,
   mergeKeyIdCounts,
-  rekeyContactPointsForTenant
+  recordContactPointRekeyAudit,
+  rekeyContactPointsForTenant,
+  rekeyRunStatus,
+  rowsOffActiveKey
 } from "../src/modules/crm-leads/application/contact-point-rekey";
 import {
   resolveCrmLeadsRings,
@@ -85,16 +90,6 @@ function formatKeyIds(counts: Record<string, number>): string {
     : entries.map(([keyId, rows]) => `${keyId}=${rows}`).join(",");
 }
 
-function rowsOffActiveKey(
-  counts: Record<string, number>,
-  activeKeyId: string
-): number {
-  return Object.entries(counts).reduce(
-    (sum, [keyId, rows]) => (keyId === activeKeyId ? sum : sum + rows),
-    0
-  );
-}
-
 async function main() {
   const resolved = resolveCrmLeadsRings();
 
@@ -125,6 +120,7 @@ async function main() {
             SELECT id FROM awcms_tenants ORDER BY id
           `) as { id: string }[];
           const failedTenants: string[] = [];
+          const auditFailures: string[] = [];
           const unfinishedTenants: string[] = [];
           const encryptionKeyIds: Record<string, number> = {};
           const hashKeyIds: Record<string, number> = {};
@@ -160,6 +156,49 @@ async function main() {
               mergeKeyIdCounts(encryptionKeyIds, counts.encryption);
               mergeKeyIdCounts(hashKeyIds, counts.hash);
 
+              // One audit row per tenant run that found something due (a dry
+              // run writes nothing). Its own transaction, after the rewrites
+              // committed: a failure is reported, never undone.
+              if (!ctx.dryRun && outcome.scanned > 0) {
+                try {
+                  await recordContactPointRekeyAudit(
+                    sql,
+                    tenant.id,
+                    {
+                      rekeyed: outcome.converted,
+                      undecryptable: outcome.undecryptable,
+                      hashMismatch: outcome.hashMismatch,
+                      blockedDuplicates: outcome.blockedDuplicates,
+                      raced: outcome.raced,
+                      offActiveEncryption: rowsOffActiveKey(
+                        counts.encryption,
+                        rings.encryption.keys[0]!.id
+                      ),
+                      offActiveHash: rowsOffActiveKey(
+                        counts.hash,
+                        rings.hash.keys[0]!.id
+                      )
+                    },
+                    ctx.correlationId
+                  );
+                } catch (error) {
+                  // tx-swallow-ok: `sql` here is the pooled job client, not a
+                  // transaction; the audit insert ran in its own transaction,
+                  // which has rolled back, and the rewrites it describes
+                  // committed earlier.
+                  auditFailures.push(tenant.id);
+                  log("error", "crm_leads.contact_points.rekey_audit_failed", {
+                    tenantId: tenant.id,
+                    moduleKey: CRM_LEADS_MODULE_KEY,
+                    errorClass:
+                      error instanceof Error
+                        ? error.constructor.name
+                        : "unknown",
+                    correlationId: ctx.correlationId
+                  });
+                }
+              }
+
               totals.converted += outcome.converted;
               totals.undecryptable += outcome.undecryptable;
               totals.hashMismatch += outcome.hashMismatch;
@@ -193,6 +232,16 @@ async function main() {
             totals.undecryptable > 0 ||
             totals.hashMismatch > 0 ||
             totals.blockedDuplicates > 0;
+          const status = rekeyRunStatus({
+            dryRun: ctx.dryRun,
+            failedTenants: failedTenants.length,
+            unfinishedTenants: unfinishedTenants.length,
+            auditFailures: auditFailures.length,
+            aborted,
+            totals,
+            offActiveEncryption,
+            offActiveHash
+          });
 
           console.log(
             `crm-leads:contacts:rekey complete — correlationId=${ctx.correlationId} ` +
@@ -207,13 +256,7 @@ async function main() {
           );
 
           return {
-            status:
-              failedTenants.length > 0 ||
-              unfinishedTenants.length > 0 ||
-              aborted ||
-              needsAPerson
-                ? "partial"
-                : "success",
+            status,
             itemCounts: {
               tenantsChecked,
               [ctx.dryRun ? "wouldRekey" : "rekeyed"]: totals.converted,
@@ -223,6 +266,7 @@ async function main() {
               raced: totals.raced,
               failedTenants: failedTenants.length,
               unfinishedTenants: unfinishedTenants.length,
+              auditFailures: auditFailures.length,
               liveRowsOffActiveEncryptionKey: offActiveEncryption,
               liveRowsOffActiveHashKey: offActiveHash
             },
@@ -235,7 +279,11 @@ async function main() {
                     ? "Cancelled before every tenant was visited."
                     : needsAPerson
                       ? "Some rows were left untouched (undecryptable under the rings, a stored hash that does not match its ciphertext, or a duplicate live copy on one lead); an old key cannot be retired until a person has dealt with them."
-                      : undefined
+                      : status === "partial"
+                        ? auditFailures.length > 0
+                          ? `The audit row could not be written for: ${auditFailures.join(", ")} (the rewrites committed)`
+                          : "Live rows remain off the active key (a row changed under the job, or a batch lost a race): run it again; do not retire an old key until liveRowsOffActive* are 0."
+                        : undefined
           };
         }
       },

@@ -56,6 +56,7 @@ import {
 } from "../../../lib/security/field-encryption";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import { log } from "../../../lib/logging/logger";
+import { recordAuditEvent } from "../../logging/application/audit-log";
 import {
   CONTACT_POINT_AAD_PURPOSE,
   CRM_LEADS_MODULE_KEY,
@@ -462,4 +463,102 @@ export function mergeKeyIdCounts(
   for (const [keyId, rows] of Object.entries(from)) {
     into[keyId] = (into[keyId] ?? 0) + rows;
   }
+}
+
+/** Live rows whose key id is not `activeKeyId` (a value with no recognizable key id counts as off it). */
+export function rowsOffActiveKey(
+  counts: Record<string, number>,
+  activeKeyId: string
+): number {
+  return Object.entries(counts).reduce(
+    (sum, [keyId, rows]) => (keyId === activeKeyId ? sum : sum + rows),
+    0
+  );
+}
+
+/** The counters of one tenant run, as the audit row and the run status read them. */
+export type ContactPointRekeyRunCounts = {
+  rekeyed: number;
+  undecryptable: number;
+  hashMismatch: number;
+  blockedDuplicates: number;
+  raced: number;
+  offActiveEncryption: number;
+  offActiveHash: number;
+};
+
+/**
+ * Whether the whole run may exit 0. A real run is `success` ONLY when nothing is
+ * left that a person must look at AND no live row remains off the active key of
+ * either ring: an operator retires an old key on a green exit, so a row left on
+ * it (a lost race, a batch bound that stopped a tenant, a failed tenant) must
+ * never read as green. A dry run leaves rows on the old key by definition, so
+ * for it only the unfinished work and the rows that need a person count.
+ */
+export function rekeyRunStatus(input: {
+  dryRun: boolean;
+  failedTenants: number;
+  unfinishedTenants: number;
+  auditFailures: number;
+  aborted: boolean;
+  totals: Pick<
+    ContactPointRekeyRunCounts,
+    "undecryptable" | "hashMismatch" | "blockedDuplicates" | "raced"
+  >;
+  offActiveEncryption: number;
+  offActiveHash: number;
+}): "success" | "partial" {
+  const needsAPerson =
+    input.totals.undecryptable > 0 ||
+    input.totals.hashMismatch > 0 ||
+    input.totals.blockedDuplicates > 0;
+
+  if (
+    input.failedTenants > 0 ||
+    input.unfinishedTenants > 0 ||
+    input.aborted ||
+    needsAPerson
+  ) {
+    return "partial";
+  }
+
+  if (input.dryRun) return "success";
+
+  return input.auditFailures > 0 ||
+    input.totals.raced > 0 ||
+    input.offActiveEncryption > 0 ||
+    input.offActiveHash > 0
+    ? "partial"
+    : "success";
+}
+
+/**
+ * The audit row of one tenant run: counts only, no person, no resource id, no
+ * key id, no free text (the `sql/954` policy refuses any other shape). Written in
+ * its own transaction AFTER the rewrites committed, so a failing audit insert
+ * cannot undo them; the caller counts it and the run exits non-zero.
+ */
+export async function recordContactPointRekeyAudit(
+  sql: Bun.SQL,
+  tenantId: string,
+  counts: ContactPointRekeyRunCounts,
+  correlationId: string | undefined
+): Promise<void> {
+  await withTenantOrThrow(
+    sql,
+    tenantId,
+    async (tx) => {
+      await recordAuditEvent(tx, {
+        tenantId,
+        moduleKey: CRM_LEADS_MODULE_KEY,
+        action: "contact_points_rekey",
+        resourceType: "crm_lead_contact_points",
+        severity: "info",
+        message: "Contact-point rekey of a tenant run.",
+        attributes: { ...counts },
+        correlationId
+      });
+    },
+    { workClass: "maintenance" }
+  );
 }

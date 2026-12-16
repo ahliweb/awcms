@@ -4,7 +4,8 @@
  * reads the live contact points of every tenant column by column and may rewrite
  * exactly `value_encrypted` and `value_hash` of a live row (floored by
  * RESTRICTIVE policies and by the value-bounded exception in the guard trigger).
- * It holds no privilege on any other table.
+ * It holds no privilege on any other table except the bounded INSERT of its own
+ * audit rows (one per tenant run, counts only, `sql/954`).
  *
  * `CRM_LEADS_REKEY_DATABASE_URL` has NO fallback, unlike the worker and setup
  * seams: falling back to the app or worker connection would run the job as a

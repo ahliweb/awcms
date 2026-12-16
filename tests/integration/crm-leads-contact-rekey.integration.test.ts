@@ -20,6 +20,10 @@
  * - the selection dropped -> "is idempotent and resumable"; the
  *   compare-and-swap dropped -> tests/crm-leads-contact-rekey.test.ts.
  * - the tenant predicate dropped from the batch -> "one tenant per transaction".
+ * - the audit policy of sql/954 widened or removed -> "the audit insert is
+ *   bound".
+ * - the lock dropped from the batch SELECT (or the compare-and-swap) -> "a
+ *   revoke or erase that waits on the batch's lock".
  *
  * Gated on `DATABASE_URL` (harness section Gating).
  */
@@ -58,7 +62,8 @@ import {
 import {
   countContactPointKeyIds,
   rekeyContactPointsBatch,
-  rekeyContactPointsForTenant
+  rekeyContactPointsForTenant,
+  rekeyContactPointsInTransaction
 } from "../../src/modules/crm-leads/application/contact-point-rekey";
 import { lookupByContact } from "../../src/modules/crm-leads/application/lead-directory";
 import type { CrmLeadsRings } from "../../src/modules/crm-leads/domain/crm-leads-config";
@@ -269,6 +274,43 @@ async function connectAs(role: string): Promise<{ sql: Bun.SQL; url: string }> {
 
   return { sql: new Bun.SQL(url.toString(), { max: 4 }), url: url.toString() };
 }
+
+/** Run `work` as the job role in `tenant`, in a committed transaction. */
+function asJobInTenant<T>(
+  tenant: string,
+  work: (tx: Bun.TransactionSQL) => Promise<T>
+): Promise<T> {
+  return sql().begin(async (tx) => {
+    await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
+
+    return work(tx);
+  }) as Promise<T>;
+}
+
+type AuditRow = {
+  module_key: string;
+  action: string;
+  resource_type: string;
+  resource_id: string | null;
+  severity: string;
+  message: string;
+  actor_tenant_user_id: string | null;
+  attributes: Record<string, number>;
+  correlation_id: string | null;
+};
+
+async function auditRows(tenant: string): Promise<AuditRow[]> {
+  return (await getAdminSql()`
+    SELECT module_key, action, resource_type, resource_id, severity, message,
+           actor_tenant_user_id, attributes, correlation_id
+    FROM awcms_audit_events
+    WHERE tenant_id = ${tenant} AND module_key = 'crm_leads'
+      AND action = 'contact_points_rekey'
+    ORDER BY created_at, id
+  `) as AuditRow[];
+}
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
 async function rejected(promise: Promise<unknown>, expected: RegExp) {
   const error = await assertRejected(promise, String(expected));
@@ -767,10 +809,38 @@ suite("crm-leads:contacts:rekey (Issue #1683, sql/954)", () => {
       }
     }
 
+    // One audit row for the tenant run, counts only, written by the role itself.
+    const audit = await auditRows(T1);
+
+    expect(audit).toHaveLength(1);
+    expect(audit[0]).toMatchObject({
+      module_key: "crm_leads",
+      action: "contact_points_rekey",
+      resource_type: "crm_lead_contact_points",
+      resource_id: null,
+      severity: "info",
+      actor_tenant_user_id: null,
+      attributes: {
+        rekeyed: 2,
+        undecryptable: 0,
+        hashMismatch: 0,
+        blockedDuplicates: 0,
+        raced: 0,
+        offActiveEncryption: 0,
+        offActiveHash: 0
+      }
+    });
+    expect(audit[0]!.correlation_id).toMatch(/^[0-9a-f-]{36}$/);
+    expect(JSON.stringify(audit)).not.toContain("example.test");
+    // The dry run wrote none (one row exists, from the real run).
+    expect(await auditRows(T2)).toEqual([]);
+
     const second = await runScript([]);
 
     expect(second.code).toBe(0);
     expect(second.stdout).toContain("rekeyed=0");
+    // Nothing was due: no second row.
+    expect(await auditRows(T1)).toHaveLength(1);
   });
 
   test("the entrypoint refuses without both rings, with a shared login beside it, or as another role", async () => {
@@ -833,6 +903,244 @@ suite("crm-leads:contacts:rekey (Issue #1683, sql/954)", () => {
         NEW.hash
       )
     ).toHaveLength(2);
+  });
+
+  test("a real run exits non-zero while a row is left that a person must look at, and says which tenant counted it in the audit row", async () => {
+    await seedPoint({
+      lead: await seedLead(T1, "ok"),
+      value: "ok@example.test"
+    });
+    await seedPoint({
+      lead: await seedLead(T1, "lost"),
+      value: "lost@example.test",
+      rings: { encryption: ring([["k9", 19]]), hash: OLD.hash }
+    });
+
+    const run = await runScript([]);
+
+    expect(run.code).not.toBe(0);
+    expect(run.stdout).toContain("rekeyed=1 undecryptable=1");
+
+    const audit = await auditRows(T1);
+
+    expect(audit).toHaveLength(1);
+    expect(audit[0]!.attributes).toMatchObject({
+      rekeyed: 1,
+      undecryptable: 1,
+      offActiveEncryption: 1,
+      offActiveHash: 1
+    });
+
+    // A dry run over the same data is read-only and writes no audit row.
+    const dry = await runScript(["--dry-run"]);
+
+    expect(dry.code).not.toBe(0);
+    expect(await auditRows(T1)).toHaveLength(1);
+  });
+
+  test("the audit insert is bound: only the one action, the seven counters as non-negative integers, no actor, no resource id", async () => {
+    const GOOD = {
+      rekeyed: 3,
+      undecryptable: 0,
+      hashMismatch: 0,
+      blockedDuplicates: 0,
+      raced: 0,
+      offActiveEncryption: 0,
+      offActiveHash: 0
+    };
+    const insert = (
+      over: Partial<{
+        tenant: string;
+        module: string;
+        action: string;
+        resourceType: string;
+        resourceId: string | null;
+        severity: string;
+        message: string;
+        actor: string | null;
+        attributes: unknown;
+        correlation: string | null;
+      }> = {}
+    ) =>
+      asJobInTenant(T1, async (tx) => {
+        const v = {
+          tenant: T1,
+          module: "crm_leads",
+          action: "contact_points_rekey",
+          resourceType: "crm_lead_contact_points",
+          resourceId: null,
+          severity: "info",
+          message: "Contact-point rekey of a tenant run.",
+          actor: null,
+          attributes: GOOD as unknown,
+          correlation: crypto.randomUUID() as string | null,
+          ...over
+        };
+
+        await tx`
+          INSERT INTO awcms_audit_events
+            (tenant_id, module_key, action, resource_type, resource_id, severity,
+             message, actor_tenant_user_id, attributes, correlation_id)
+          VALUES (${v.tenant}, ${v.module}, ${v.action}, ${v.resourceType},
+                  ${v.resourceId}, ${v.severity}, ${v.message}, ${v.actor},
+                  ${v.attributes as never}::jsonb, ${v.correlation})
+        `;
+      });
+    const POLICY =
+      /awcms_audit_events_crm_lead_rekey_insert|row-level security/;
+
+    // Positive control: a well-formed row, and one with a NULL correlation id.
+    await insert();
+    await insert({ correlation: null });
+    expect(await auditRows(T1)).toHaveLength(2);
+
+    const bad: [string, Parameters<typeof insert>[0]][] = [
+      ["another module", { module: "logging" }],
+      ["another action", { action: "purge" }],
+      ["another resource type", { resourceType: "workflow_purge" }],
+      ["a resource id", { resourceId: "x" }],
+      ["a warning severity", { severity: "warning" }],
+      [
+        "another message",
+        { message: "a free sentence about ada@example.test" }
+      ],
+      ["an actor", { actor: crypto.randomUUID() }],
+      ["a non-UUID correlation id", { correlation: "ada@example.test" }],
+      ["an extra key", { attributes: { ...GOOD, email: "ada@example.test" } }],
+      [
+        "a missing key",
+        { attributes: { ...GOOD, raced: undefined, offActiveHash: undefined } }
+      ],
+      ["a string counter", { attributes: { ...GOOD, rekeyed: "3" } }],
+      ["a negative counter", { attributes: { ...GOOD, rekeyed: -1 } }],
+      ["a fractional counter", { attributes: { ...GOOD, rekeyed: 1.5 } }],
+      ["a ten-digit counter", { attributes: { ...GOOD, rekeyed: 1234567890 } }],
+      ["an array", { attributes: [GOOD] }],
+      ["a nested object", { attributes: { ...GOOD, raced: { n: 1 } } }]
+    ];
+
+    for (const [label, over] of bad) {
+      try {
+        await insert(over);
+        throw new Error(`the audit policy accepted ${label}`);
+      } catch (error) {
+        resetDatabaseCircuitBreakerForTests();
+        expect(String((error as Error).message), label).toMatch(POLICY);
+      }
+    }
+
+    // Another tenant's audit stream is not writable from this tenant's context.
+    await rejected(insert({ tenant: T2 }), /row-level security/);
+    // Existing audit rows can be neither read nor changed by the role.
+    await rejected(
+      asJobInTenant(T1, (tx) =>
+        tx`SELECT id FROM awcms_audit_events LIMIT 1`.then()
+      ),
+      /permission denied/
+    );
+    await rejected(
+      asJobInTenant(T1, (tx) =>
+        tx`UPDATE awcms_audit_events SET message = 'x' WHERE tenant_id = ${T1}`.then()
+      ),
+      /permission denied/
+    );
+    expect(await auditRows(T1)).toHaveLength(2);
+  });
+
+  test("a revoke or erase that waits on the batch's row lock lands after it, with no lost update and no stale write", async () => {
+    const revokedId = await seedPoint({
+      lead: await seedLead(T1, "revoke"),
+      value: "revoke@example.test"
+    });
+    const erasedId = await seedPoint({
+      lead: await seedLead(T1, "erase"),
+      value: "erase@example.test"
+    });
+    const untouchedId = await seedPoint({
+      lead: await seedLead(T1, "plain"),
+      value: "plain@example.test"
+    });
+    // The batch's SELECT ... FOR UPDATE has returned (the rows are locked); the
+    // gate holds the transaction open until the concurrent writers are queued.
+    let locked!: () => void;
+    let release!: () => void;
+    const lockTaken = new Promise<void>((resolve) => (locked = resolve));
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    let first = true;
+    const gatedTx = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+      const result = (txRef as never as (...a: unknown[]) => Promise<unknown>)(
+        strings,
+        ...values
+      );
+
+      if (!first) return result;
+
+      first = false;
+
+      return result.then(async (rows) => {
+        locked();
+        await gate;
+
+        return rows;
+      });
+    }) as unknown as Bun.SQL;
+    let txRef: Bun.TransactionSQL;
+    const batch = sql().begin(async (tx) => {
+      txRef = tx;
+      await tx`SELECT set_config('app.current_tenant_id', ${T1}, true)`;
+
+      return rekeyContactPointsInTransaction(gatedTx, T1, NEW);
+    });
+
+    await lockTaken;
+
+    // What the web process does meanwhile: a staff revoke, and an erasure.
+    const settled = { revoke: false, erase: false };
+    const revoke = getAdminSql()`
+      UPDATE awcms_crm_lead_contact_points SET revoked_at = now() WHERE id = ${revokedId}
+    `.then(() => (settled.revoke = true));
+    const erase = getAdminSql()`
+      UPDATE awcms_crm_lead_contact_points
+      SET value_encrypted = NULL, value_hash = NULL, value_masked = NULL, erased_at = now()
+      WHERE id = ${erasedId}
+    `.then(() => (settled.erase = true));
+
+    await sleep(600);
+    // Both WAIT on the batch's lock: neither has landed, nothing was lost yet.
+    expect(settled).toEqual({ revoke: false, erase: false });
+
+    release();
+
+    const outcome = await batch;
+
+    await Promise.all([revoke, erase]);
+
+    // The batch rewrote all three rows it had locked (no stale CAS miss: it held
+    // the locks, nobody changed them under it)...
+    expect(outcome).toMatchObject({ converted: 3, raced: 0 });
+
+    // ...then each writer landed on the NEW row version, losing nothing.
+    const revoked = await point(revokedId);
+
+    expect(revoked.revoked_at).not.toBeNull();
+    expect(revoked.value_hash!.startsWith("h2:")).toBe(true);
+    expect(plaintextOf(revoked, T1, NEW)).toBe("revoke@example.test");
+
+    const erased = await point(erasedId);
+
+    expect(erased.erased_at).not.toBeNull();
+    expect(erased.value_encrypted).toBeNull();
+    expect(erased.value_hash).toBeNull();
+    expect(erased.value_masked).toBeNull();
+
+    const plain = await point(untouchedId);
+
+    expect(plain.value_hash!.startsWith("h2:")).toBe(true);
+    // And the erased row is not resurrected by a later run.
+    expect(await rekeyContactPointsForTenant(sql(), T1, NEW)).toMatchObject({
+      converted: 0,
+      scanned: 0
+    });
   });
 
   test("security:readiness pins the role: nothing on the shipped state, a finding for each loosening", async () => {

@@ -16512,7 +16512,7 @@ export async function checkCrmLeadContactRekeyRole(): Promise<SecurityCheckResul
           name,
           severity,
           status: "pass",
-          evidence: `${CRM_LEAD_REKEY_ROLE} holds exactly its reviewed column privileges (the tenant ids and the contact-point columns, UPDATE of the two value columns alone), is reached only by the two RESTRICTIVE floors of sql/954, owns nothing, has no membership and carries the dedicated-role session bounds; the contact-point guard trigger matches its pin.`
+          evidence: `${CRM_LEAD_REKEY_ROLE} holds exactly its reviewed column privileges (the tenant ids, the contact-point columns with UPDATE of the two value columns alone, and the audit INSERT), is reached only by the two RESTRICTIVE floors and audit bound of sql/954, owns nothing, has no membership and carries the dedicated-role session bounds; the contact-point guard trigger matches its pin.`
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {
