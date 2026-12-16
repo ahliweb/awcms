@@ -129,6 +129,37 @@ All endpoints are tenant-scoped, guarded by default-deny ABAC
 (`authorizeInTransaction`), and run inside `withTenant` so RLS enforces
 tenant isolation at the database layer.
 
+### The outbox surface is tenant-wide (Issue #1820 L6, ADR-0183 section 5)
+
+Seven routes are a tenant-wide operator surface: `GET /events`,
+`GET /events/{id}`, `GET /deliveries`, `GET /deliveries/{id}`, the replay,
+`POST /consumers/{name}/pause` and `POST /consumers/{name}/resume`. The first
+five answer with events or deliveries that carry aggregate ids (a lead, a
+pipeline, a stage, an owner) of every module and brand, and most event types
+name no pipeline, so they cannot be confined row by row; pause and resume act
+for every brand and the pause answer carries every brand's counts.
+
+After the route's own permission check, a **business-scope-confined** caller (an
+active non-tenant assignment, one that has not started yet, or the key held only
+through a scoped grant) is refused `403 SCOPE_CONFINED` and a decision-log row is
+written (`application/confined-caller-guard.ts`, `authorizeOutboxReader`); a
+tenant-wide holder is unchanged, and the redaction and payload projections are
+untouched. The answer is decided before anything the caller named is read, and
+every input check of these routes (status, search, limit, cursor, reason, id)
+runs after it, so a missing id, an existing id, a filter, a malformed cursor, a
+bogus status and a bad limit all answer the same status, body and headers. A
+caller without the key still hears `ACCESS_DENIED`. The log of a confined refusal
+holds the key's own allow row and then one deny row naming the scope reason
+(`business_scope_unresolved`, resource type `domain_event`). A confined person
+who must inspect the outbox is given a tenant-wide grant of the key.
+`GET /consumers` is not guarded (counts only, by design).
+
+The admin page asks the same question for its events and deliveries panels and
+for the pause and resume buttons, and shows a short notice instead of a blank
+page when it withholds panels (the consumers panel carries counts and no event,
+so it is unchanged). `CRM_LEADS_SCOPE_ENFORCED=false` is the one fail-open
+rollback switch (ADR-0183 Owner decision 3).
+
 ## Admin UI (`/admin/domain-events`)
 
 `src/pages/admin/domain-events.astro` (ADR-0051) — the operator console for
