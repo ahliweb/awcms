@@ -22,6 +22,7 @@ export const PROFILE_LINKS_ACTIVITY_CODE = "profile_links";
 export const NOTES_ACTIVITY_CODE = "notes";
 export const MILESTONES_ACTIVITY_CODE = "milestones";
 export const EXTENSIONS_ACTIVITY_CODE = "extensions";
+export const REPORTS_ACTIVITY_CODE = "reports";
 
 /**
  * The permission a person must hold, TENANT-WIDE, to be handed a lead as its
@@ -137,6 +138,12 @@ export const CRM_LEADS_GUARDS = {
     moduleKey: CRM_LEADS_MODULE_KEY,
     activityCode: CONTACT_LINKS_ACTIVITY_CODE,
     action: "revoke" as const
+  },
+  /** The funnel report (Issue #1681, ADR-0194): aggregates only, narrowed by business scope for a confined caller. */
+  readReports: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: REPORTS_ACTIVITY_CODE,
+    action: "read" as const
   },
   readProfileLinks: {
     moduleKey: CRM_LEADS_MODULE_KEY,

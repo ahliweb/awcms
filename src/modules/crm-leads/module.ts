@@ -16,6 +16,7 @@ import {
   MILESTONES_ACTIVITY_CODE,
   NOTES_ACTIVITY_CODE,
   PIPELINES_ACTIVITY_CODE,
+  REPORTS_ACTIVITY_CODE,
   STAGES_ACTIVITY_CODE
 } from "./domain/crm-leads-constants";
 
@@ -94,10 +95,16 @@ export const crmLeadsModule = defineModule({
   // confirm dialog). Measured on a clean build (2026-12-07): with the allowance
   // as it was the app total was 300 B over the effective budget, so +440 B
   // (300 B over + 140 B margin).
+  // Issue #1670: the pipeline editor's script (stage and edge rows, the
+  // key-dependent selects, the migration rows and the idempotent POST), shared
+  // by both editor screens. Measured on a clean build: 6,370 B over the budget,
+  // so +6,510 B (6,370 B over + 140 B margin): 3,371 + 6,510. Then +200 B
+  // (measured 36 B over + margin) when the row clone moved from innerHTML to a
+  // DOM clone of `template.content` (OpenGrep insecure-innerhtml, PR #2152).
   clientAssetAllowance: {
-    appBytes: 3_371,
+    appBytes: 10_081,
     reason:
-      "Lead screen's eligible-owner picker (#1672), the data-subject erasure screen's script (#1671) and the staff-notes section's add and erase handlers (#1677)."
+      "Lead screen's eligible-owner picker (#1672), the data-subject erasure screen's script (#1671), the staff-notes section's add and erase handlers (#1677) and the pipeline editor's script (#1670)."
   },
   description:
     "The reusable lead/prospect pipeline (Issue #1166, ADR-0153): a PRE-CUSTOMER context that never owns the customer, the identity or the consent. A tenant defines pipelines whose stage catalog is VERSIONED (a published revision, its stages and its allowed edges are immutable by database trigger; changing a pipeline publishes a new revision and moves leads out of removed stages only through an explicit, audited stage migration), with a CLOSED platform category per stage (new, working, qualified, converted, lost, disqualified) so reports never depend on tenant stage names, and declarative edge guards from a closed set (owner assigned, contact point present, reason required; no expression language). Lead intake (manual, import, api) is idempotent on the source key (kind, channel account, external event id) as well as on the Idempotency-Key; the first source touch is immutable and later touches are appended. Contact points are ciphertext plus a per-tenant, per-kind keyed hash plus a masked form; identity CANDIDATES are exact hash matches inside one tenant and never a merge; a merge is human-verified, concurrency-checked, idempotent, audited and undoable within the tenant's window. Every stage change is an append-only transition row naming the revision it happened under, decided under a row lock with optimistic concurrency. A conversion is RECORDED from the customer authority's confirmation (an opaque external customer reference, never a customer) or a flagged manual path, and reversed by event, never by editing history. Outbox events carry opaque ids and attribution references only. Soft delete, restore and anonymising erasure that keeps funnel counts. A CrmLeadPort lets a downstream authority read lead state and confirm or reverse a conversion. Contact link evidence (Issue #1500, ADR-0148 section 6) is the ONE audited path by which a platform contact is linked to a lead: a method from a CLOSED deterministic list, opaque references only, soft revocation, no deletion.",
@@ -309,6 +316,12 @@ export const crmLeadsModule = defineModule({
         "Remove the link between a lead and a canonical profile (high-risk, audited at warning)"
     },
     {
+      activityCode: REPORTS_ACTIVITY_CODE,
+      action: "read",
+      description:
+        "Read the lead funnel report: transition counts per day, pipeline revision, kind and target category, with the definition version (aggregates only; a caller confined by business scope sees only the pipelines it covers)"
+    },
+    {
       activityCode: EXTENSIONS_ACTIVITY_CODE,
       action: "configure",
       description:
@@ -363,6 +376,14 @@ export const crmLeadsModule = defineModule({
       path: "/admin/crm-leads/deleted",
       order: 89,
       requiredPermission: "crm_leads.leads.restore"
+    },
+    {
+      // Issue #1670: the editor of a pipeline's revisions (`/settings/{id}`) is
+      // reached from the settings screen, like `/{id}` from the list.
+      labelKey: "admin.layout.nav_crm_leads_pipeline_new",
+      path: "/admin/crm-leads/settings/pipelines/new",
+      order: 90,
+      requiredPermission: "crm_leads.pipelines.configure"
     }
   ],
   // Issue #1471: the narrowed `awcms_app` privileges, moved verbatim from the
@@ -682,6 +703,21 @@ export const crmLeadsModule = defineModule({
     })
   ],
   jobs: [
+    {
+      command: "bun run crm-leads:funnel:refresh",
+      schedule: {
+        mode: "cron",
+        expression: "*/15 * * * *",
+        backlog: "bounded"
+      },
+      purpose:
+        "Refreshes the lead funnel reporting projection (Issue #1681, ADR-0194, test T-R1) for every active tenant: counts of the append-only lead transitions per pipeline revision, business-zone day, kind and target category, stamped with the definition version. Incremental from a watermark with a one hour overlap; a first run, a changed definition version or `--rebuild` recomputes the tenant from the transition table and deletes every row of an older version. Aggregates only; nothing personal is read or written.",
+      recommendedSchedule:
+        "Every 15 minutes via cron/systemd timer. `--dry-run` performs the refresh and rolls it back, printing the mode and bucket count per run.",
+      environmentNotes:
+        "Database-only operation, no external network dependency. The work happens inside awcms_crm_lead_funnel_refresh (sql/953), a narrow SECURITY DEFINER function owned by the NOLOGIN role awcms_crm_lead_funnel_builder: awcms_worker holds EXECUTE on it and no privilege on the projection or transition tables. Safe to run alongside request traffic (one advisory lock per tenant, maintenance work class); the first run of a large tenant is one full aggregate pass over its transitions.",
+      safeInOfflineLan: true
+    },
     {
       command: "bun run crm-leads:contacts:rekey",
       schedule: {
