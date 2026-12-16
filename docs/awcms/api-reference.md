@@ -18651,6 +18651,35 @@ High-risk, audited at warning. Requires `crm_leads.leads.restore`. A signed-in p
 | 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `VERSION_CONFLICT`, `LEAD_NOT_DELETED`.                        | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
 
+### `POST /api/v1/crm-leads/leads/{id}/subject-export` — A data subject's access export of one lead
+
+- **operationId**: `exportCrmLeadSubjectData`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1684, ADR-0153 section 7 and T-P1 (owner decision of 16 December 2026). Answers a data subject's ACCESS request about ONE prospect as JSON. A prospect is not a tenant member, so the per-member subject registry (ADR-0094) cannot reach them: as with the erasure (`/anonymize`) the controller verifies the person out of band, finds the lead (`POST /leads/lookup`) and exports THAT lead; one lead per call, and the leads related by merge are listed in `relatedLeads` so each can be answered. Carries the lead's name and stage facts, its contact points in their stored MASKED form (never decrypted), source attribution, stage history WITHOUT the free-text reasons, milestones WITHOUT evidence references, typed extension values, conversion facts WITHOUT notes, whether a consent reference exists, the canonical profile link (ids only) and the contact-link evidence facts. Staff notes are METADATA only (id, time, erased); the text of a note, every staff identifier, every free-text reason and every decrypted contact value are withheld, and `withheld` names each omission and why. A soft-deleted, merged or anonymised lead is still answered (an anonymised one holds nothing personal). Requires `crm_leads.leads.subject_export` (high-risk; it requires an ENROLLED MFA factor: a holder with none is refused `403 MFA_ENROLMENT_REQUIRED` by the access chokepoint before the lead id is looked up) and a FRESH step-up for an enrolled person (`403 STEP_UP_REQUIRED`, decided before the id is looked up and before the idempotency record is read). A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). Required: `Idempotency-Key` and a `reason` (8 to 500 characters), which is never stored: the audit row keeps its length only. A lead outside the caller's business scope for this key is the uniform `404` (ADR-0181), also on a replay. NO response body is stored for a replay (the idempotency record outlives an erasure): the same key re-reads the lead and is audited again; a different request with it is `409 IDEMPOTENCY_CONFLICT`. Audited at critical with counts only (`crm_leads.lead.subject_export`). The tenant switch does not apply. `Cache-Control: no-store`.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `id`               | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`CrmLeadSubjectExportRequest`](#schema-crmleadsubjectexportrequest)
+
+**Responses**
+
+| Status | Description                                                                                                                                                                                            | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 200    | The lead's own data.                                                                                                                                                                                   | object                                 |
+| 400    | Validation error.                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 403    | `ACCESS_DENIED`, `MFA_ENROLMENT_REQUIRED` (the holder has no enrolled factor), `INTERACTIVE_SESSION_REQUIRED` (machine credential) or `STEP_UP_REQUIRED` (an enrolled person without a fresh step-up). | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `IDEMPOTENCY_CONFLICT`.                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+
 ### `POST /api/v1/crm-leads/leads/{id}/touches` — Append a later source touch
 
 - **operationId**: `addCrmLeadTouch`
@@ -21459,6 +21488,20 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
 {
   "enabled": false,
   "mergeUndoHours": 1
+}
+```
+
+### Schema: CrmLeadSubjectExportRequest
+
+| Field    | Type   | Required | Nullable | Description                                                                                |
+| -------- | ------ | -------- | -------- | ------------------------------------------------------------------------------------------ |
+| `reason` | string | yes      | no       | Why the disclosure is made. Free text, never stored (the audit row keeps its length only). |
+
+**Example**
+
+```json
+{
+  "reason": "string"
 }
 ```
 
