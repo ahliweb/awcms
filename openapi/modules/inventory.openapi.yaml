@@ -926,10 +926,24 @@ paths:
         balances that are negative although their location's policy forbids it —
         ledger and balance can agree perfectly and still describe a state the
         policy rules out. Bounded per call (`truncated`).
+
+        Scope (Issue #2098). `locationId` proves ONE stock location with a
+        single index-only statement whose cost is the size of that location, not
+        the age of the tenant; this is the cheap, always-current form. Without
+        it the call keeps working and returns the whole tenant, now computed as
+        a sequence of those per-location statements (same response, same
+        ordering, same 500-key cap). Every statement is bounded by the
+        database statement timeout, so a single location whose own ledger is
+        too large to prove in that time still cannot be proven here; the
+        scheduled job stores a verdict per location instead (see
+        `GET /api/v1/inventory/balances/reconciliation/verdicts`).
       parameters:
         - name: locationId
           in: query
           required: false
+          description: >-
+            Prove only this stock location (a UUID). Omit it to prove the whole
+            tenant, one location at a time.
           schema:
             type: string
             format: uuid
@@ -949,6 +963,86 @@ paths:
                     $ref: "#/components/schemas/InventoryReconciliation"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/inventory/balances/reconciliation/verdicts:
+    get:
+      operationId: inventoryBalancesReconciliationVerdicts
+      tags:
+        - Inventory
+      summary: The stored result of the scheduled, sliced reconciliation
+      description: >-
+        Gated by `inventory.balances.reconcile` (the same permission as the live
+        reconciliation). Read-only. Returns the LATEST verdict of the scheduled
+        `inventory:balances:reconcile` job for every stock location of the
+        tenant, stalest first (Issue #2098). A verdict is "as of the last run",
+        not "now": every entry carries `checkedAt` and `ageSeconds` (measured on
+        the database clock), the age is never hidden or rounded away, and there
+        is no threshold that turns an old verdict into "unknown". A location the
+        job has not reached is `never_verified`, never `consistent`. `summary`
+        covers ALL locations even when `locations` is `truncated`. Examples of
+        drifted keys are capped at 25 per location; `driftCount` is the number.
+        For a fresh answer about one location call
+        `GET /api/v1/inventory/balances/reconciliation?locationId=`; the repair
+        is `POST /api/v1/inventory/balances/rebuild`.
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The stored verdicts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [success, data]
+                properties:
+                  success:
+                    type: boolean
+                    enum: [true]
+                  data:
+                    $ref: "#/components/schemas/InventoryStoredReconciliation"
+              example:
+                success: true
+                data:
+                  summary:
+                    locationsTotal: 2
+                    locationsNeverVerified: 1
+                    locationsConsistent: 0
+                    locationsWithDrift: 1
+                    oldestAgeSeconds: 7215
+                    allVerifiedAndConsistent: false
+                  locations:
+                    - locationId: 7d3c6f0e-4f0a-4c1e-9f55-0a4a5d0c9a11
+                      locationCode: warehouse-2
+                      status: never_verified
+                      checkedAt: null
+                      ageSeconds: null
+                      checkedKeys: null
+                      driftCount: null
+                      driftTruncated: null
+                      driftExamples: []
+                      negativeUnderForbid: null
+                      durationMs: null
+                    - locationId: 2b8f1c52-9a77-4b1d-8c3e-6f1d2e9b7a02
+                      locationCode: main
+                      status: drift
+                      checkedAt: "2026-12-16T02:50:41.000Z"
+                      ageSeconds: 7215
+                      checkedKeys: 1200
+                      driftCount: 1
+                      driftTruncated: false
+                      driftExamples:
+                        - itemType: commerce.variant
+                          itemRef: sku-1
+                          ledgerOnHand: "10"
+                          ledgerMovementCount: 3
+                          balanceOnHand: "9"
+                          balanceMovementCount: 3
+                      negativeUnderForbid: 0
+                      durationMs: 41
+                  truncated: false
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -1419,6 +1513,112 @@ components:
           type: boolean
         negativeUnderForbid:
           type: integer
+    InventoryStoredReconciliation:
+      type: object
+      required: [summary, locations, truncated]
+      properties:
+        summary:
+          type: object
+          required:
+            - locationsTotal
+            - locationsNeverVerified
+            - locationsConsistent
+            - locationsWithDrift
+            - oldestAgeSeconds
+            - allVerifiedAndConsistent
+          properties:
+            locationsTotal:
+              type: integer
+            locationsNeverVerified:
+              type: integer
+            locationsConsistent:
+              type: integer
+            locationsWithDrift:
+              type: integer
+            oldestAgeSeconds:
+              description: >-
+                Age of the OLDEST stored verdict in seconds (database clock);
+                null when no location has been verified yet.
+              type: [integer, "null"]
+            allVerifiedAndConsistent:
+              description: >-
+                True only when the tenant has locations, every one has a stored
+                verdict and none shows drift. It says nothing about how recent
+                the verdicts are; read `oldestAgeSeconds`.
+              type: boolean
+        locations:
+          type: array
+          items:
+            type: object
+            required:
+              - locationId
+              - locationCode
+              - status
+              - checkedAt
+              - ageSeconds
+              - checkedKeys
+              - driftCount
+              - driftTruncated
+              - driftExamples
+              - negativeUnderForbid
+              - durationMs
+            properties:
+              locationId:
+                type: string
+                format: uuid
+              locationCode:
+                type: string
+              status:
+                type: string
+                enum: [never_verified, consistent, drift]
+              checkedAt:
+                type: [string, "null"]
+                format: date-time
+              ageSeconds:
+                type: [integer, "null"]
+              checkedKeys:
+                type: [integer, "null"]
+              driftCount:
+                description: Drifted keys found, capped at 500.
+                type: [integer, "null"]
+              driftTruncated:
+                type: [boolean, "null"]
+              driftExamples:
+                type: array
+                description: >-
+                  At most 25 examples of drifted keys of this location (the
+                  location is the entry itself).
+                items:
+                  type: object
+                  required:
+                    - itemType
+                    - itemRef
+                    - ledgerOnHand
+                    - ledgerMovementCount
+                    - balanceOnHand
+                    - balanceMovementCount
+                  properties:
+                    itemType:
+                      type: string
+                    itemRef:
+                      type: string
+                    ledgerOnHand:
+                      description: SUM(quantity_delta) over the ledger — the truth.
+                      $ref: "#/components/schemas/InventoryQuantity"
+                    ledgerMovementCount:
+                      type: integer
+                    balanceOnHand:
+                      description: What the balance row says; null when the key has no balance row.
+                      type: [string, "null"]
+                    balanceMovementCount:
+                      type: [integer, "null"]
+              negativeUnderForbid:
+                type: [integer, "null"]
+              durationMs:
+                type: [integer, "null"]
+        truncated:
+          description: True when the tenant has more locations than are listed.
+          type: boolean
     InventoryRebuildReport:
       type: object
       properties:

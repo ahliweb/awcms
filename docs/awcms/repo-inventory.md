@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 418   |
-| `awcms_*` tables                    | 297   |
-| Tables with `FORCE` RLS             | 275   |
+| Migrations                          | 419   |
+| `awcms_*` tables                    | 298   |
+| Tables with `FORCE` RLS             | 276   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1284  |
-| Route files                         | 742   |
+| Test files                          | 1286  |
+| Route files                         | 743   |
 | ADR                                 | 386   |
 
 ### Modules
@@ -466,23 +466,24 @@
 | 399 | `sql/945_awcms_crm_lead_inbound_message_intake.sql`                    |
 | 400 | `sql/946_awcms_hr_workforce_group_aggregates.sql`                      |
 | 401 | `sql/948_awcms_reporting_export_runs_app_no_delete.sql`                |
-| 402 | `sql/960_awcms_crm_leads_anonymize_permission.sql`                     |
-| 403 | `sql/970_awcms_crm_follow_up_contact_reply_stop.sql`                   |
-| 404 | `sql/971_awcms_crm_follow_up_consent_stop.sql`                         |
-| 405 | `sql/972_awcms_crm_follow_up_consent_hold.sql`                         |
-| 406 | `sql/980_awcms_crm_leads_retention_clocks.sql`                         |
-| 407 | `sql/981_awcms_crm_leads_retention_sweep.sql`                          |
-| 408 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
-| 409 | `sql/983_awcms_domain_event_deliveries_pending_due_idx.sql`            |
-| 410 | `sql/985_awcms_comments_reports_retention.sql`                         |
-| 411 | `sql/990_awcms_sync_retention.sql`                                     |
-| 412 | `sql/991_awcms_sync_retention_app_no_delete.sql`                       |
-| 413 | `sql/993_awcms_domain_events_retention_floor.sql`                      |
-| 414 | `sql/997_awcms_sync_inbox_app_no_update.sql`                           |
-| 415 | `sql/998_awcms_sync_conflicts_resolve_guard.sql`                       |
-| 416 | `sql/999_awcms_channel_connection_subject_binding.sql`                 |
-| 417 | `sql/1000_awcms_crm_lead_intake_rule_activation_restart.sql`           |
-| 418 | `sql/1001_awcms_tenants_app_column_update.sql`                         |
+| 402 | `sql/950_awcms_inventory_reconciliation_verdicts.sql`                  |
+| 403 | `sql/960_awcms_crm_leads_anonymize_permission.sql`                     |
+| 404 | `sql/970_awcms_crm_follow_up_contact_reply_stop.sql`                   |
+| 405 | `sql/971_awcms_crm_follow_up_consent_stop.sql`                         |
+| 406 | `sql/972_awcms_crm_follow_up_consent_hold.sql`                         |
+| 407 | `sql/980_awcms_crm_leads_retention_clocks.sql`                         |
+| 408 | `sql/981_awcms_crm_leads_retention_sweep.sql`                          |
+| 409 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
+| 410 | `sql/983_awcms_domain_event_deliveries_pending_due_idx.sql`            |
+| 411 | `sql/985_awcms_comments_reports_retention.sql`                         |
+| 412 | `sql/990_awcms_sync_retention.sql`                                     |
+| 413 | `sql/991_awcms_sync_retention_app_no_delete.sql`                       |
+| 414 | `sql/993_awcms_domain_events_retention_floor.sql`                      |
+| 415 | `sql/997_awcms_sync_inbox_app_no_update.sql`                           |
+| 416 | `sql/998_awcms_sync_conflicts_resolve_guard.sql`                       |
+| 417 | `sql/999_awcms_channel_connection_subject_binding.sql`                 |
+| 418 | `sql/1000_awcms_crm_lead_intake_rule_activation_restart.sql`           |
+| 419 | `sql/1001_awcms_tenants_app_column_update.sql`                         |
 
 ### Tables & Row-Level Security
 
@@ -634,6 +635,7 @@
 | `awcms_inventory_locations`                    | `sql/169_awcms_inventory_schema.sql`                       | yes | yes   |
 | `awcms_inventory_low_stock_signals`            | `sql/169_awcms_inventory_schema.sql`                       | yes | yes   |
 | `awcms_inventory_movements`                    | `sql/169_awcms_inventory_schema.sql`                       | yes | yes   |
+| `awcms_inventory_reconciliation_verdicts`      | `sql/950_awcms_inventory_reconciliation_verdicts.sql`      | yes | yes   |
 | `awcms_inventory_settings`                     | `sql/169_awcms_inventory_schema.sql`                       | yes | yes   |
 | `awcms_invitation_policies`                    | `sql/106_awcms_identity_invitations_schema.sql`            | yes | yes   |
 | `awcms_invitations`                            | `sql/106_awcms_identity_invitations_schema.sql`            | yes | yes   |
@@ -790,16 +792,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 905        |
+| `(root)`      | 906        |
 | `e2e`         | 35         |
-| `integration` | 342        |
+| `integration` | 343        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 602   |
+| `/api/v1/**`    | 603   |
 | `/admin/**`     | 109   |
 | publik / anonim | 31    |
 
