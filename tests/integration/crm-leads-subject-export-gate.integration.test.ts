@@ -63,7 +63,7 @@ const exportAs = (token: string, id: string, key?: string | null, raw = true) =>
     method: "POST",
     path: `${BASE}/leads/${id}/subject-export`,
     params: { id },
-    body: { reason: REASON },
+    body: { reasonCode: "data_subject_access_request", reason: REASON },
     token,
     // These tests arrange their own sessions: the harness must not enrol or
     // freshen them.

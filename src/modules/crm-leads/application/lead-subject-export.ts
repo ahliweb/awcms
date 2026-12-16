@@ -21,7 +21,7 @@
  * Withheld, and named in `withheld` so the report never claims more than it
  * holds: the TEXT of staff notes (free text written by staff, which may name a
  * third party; the controller reviews and releases it by hand), the decrypted
- * contact values, every staff identifier (owner, author, actor stamps: other
+ * contact values, the opaque external customer reference (it points at the person's record in another system and may carry an identifier; fail-closed, like every other reference), every staff identifier (owner, author, actor stamps: other
  * people's data) and every free-text reason, note and evidence reference.
  *
  * ## No write, no replayable body
@@ -47,7 +47,8 @@ export type SubjectExportWithheld = {
     | "staff_note_text"
     | "contact_point_values"
     | "staff_identifiers"
-    | "free_text";
+    | "free_text"
+    | "external_customer_ref";
   /** How many items were held back, where the item is countable; otherwise `null`. */
   count: number | null;
   reason: string;
@@ -62,7 +63,6 @@ export type LeadSubjectExport = {
     stageEnteredAt: string;
     displayName: string | null;
     status: string;
-    externalCustomerRef: string | null;
     createdAt: string;
     updatedAt: string;
     deletedAt: string | null;
@@ -121,7 +121,6 @@ export type LeadSubjectExport = {
   conversions: {
     id: string;
     mode: string;
-    externalCustomerRef: string | null;
     occurredAt: string;
     recordedAt: string;
     reversedAt: string | null;
@@ -200,7 +199,16 @@ export function subjectExportCounts(data: LeadSubjectExport): {
 export async function readLeadSubjectExport(
   tx: Sql,
   tenantId: string,
-  leadId: string
+  leadId: string,
+  /**
+   * Whether the caller may reach ANOTHER lead (the scope decision of ADR-0181
+   * for this key). Every related lead id is filtered through it, so a confined
+   * caller never receives the id of a lead outside their scope, even if a
+   * merge could one day cross pipelines. A hidden id is dropped without a
+   * trace: no count, no marker (either would tell that it exists). The default
+   * is for a tenant-wide caller.
+   */
+  canSeeLead: (otherLeadId: string) => Promise<boolean> = async () => true
 ): Promise<LeadSubjectExport | null> {
   const view = await fetchLeadView(tx, tenantId, leadId);
 
@@ -245,8 +253,9 @@ export async function readLeadSubjectExport(
     has_reason: boolean;
   }[];
   const conversions = (await tx`
-    SELECT id, mode, external_customer_ref, occurred_at, recorded_at,
+    SELECT id, mode, occurred_at, recorded_at,
            reversed_at, reversal_occurred_at,
+           (external_customer_ref IS NOT NULL) AS has_customer_ref,
            (note IS NOT NULL) AS has_note
     FROM awcms_crm_lead_conversions
     WHERE tenant_id = ${tenantId} AND lead_id = ${leadId}
@@ -255,7 +264,7 @@ export async function readLeadSubjectExport(
   `) as {
     id: string;
     mode: string;
-    external_customer_ref: string | null;
+    has_customer_ref: boolean;
     occurred_at: Date;
     recorded_at: Date;
     reversed_at: Date | null;
@@ -304,6 +313,21 @@ export async function readLeadSubjectExport(
   const extensions = await listLeadExtensions(tx, tenantId, leadId);
   const profileLink = await fetchLeadProfileLink(tx, tenantId, leadId);
   const liveNotes = notes.filter((note) => !note.erased);
+  const visibleAbsorbed: string[] = [];
+
+  for (const row of absorbed) {
+    if (await canSeeLead(row.absorbed_lead_id)) {
+      visibleAbsorbed.push(row.absorbed_lead_id);
+    }
+  }
+
+  const visibleSurvivor =
+    view.mergedIntoLeadId && (await canSeeLead(view.mergedIntoLeadId))
+      ? view.mergedIntoLeadId
+      : null;
+  const customerRefCount =
+    (view.externalCustomerRef !== null ? 1 : 0) +
+    conversions.filter((row) => row.has_customer_ref).length;
 
   const lead = view;
 
@@ -327,6 +351,12 @@ export async function readLeadSubjectExport(
         "The owner, the authors and the actors of changes are staff members, whose data is not the subject's."
     },
     {
+      key: "external_customer_ref",
+      count: customerRefCount,
+      reason:
+        "The opaque customer reference written by the conversion authority points at the person's record in an external system and may carry a personal identifier; the controller confirms what it names and releases it by hand."
+    },
+    {
       key: "free_text",
       count: null,
       reason:
@@ -343,7 +373,6 @@ export async function readLeadSubjectExport(
       stageEnteredAt: lead.stageEnteredAt,
       displayName: lead.displayName,
       status: lead.status,
-      externalCustomerRef: lead.externalCustomerRef,
       createdAt: lead.createdAt,
       updatedAt: lead.updatedAt,
       deletedAt: lead.deletedAt,
@@ -400,7 +429,6 @@ export async function readLeadSubjectExport(
     conversions: conversions.map((row) => ({
       id: row.id,
       mode: row.mode,
-      externalCustomerRef: row.external_customer_ref,
       occurredAt: row.occurred_at.toISOString(),
       recordedAt: row.recorded_at.toISOString(),
       reversedAt: iso(row.reversed_at),
@@ -435,8 +463,8 @@ export async function readLeadSubjectExport(
       erased: row.erased
     })),
     relatedLeads: {
-      mergedIntoLeadId: lead.mergedIntoLeadId,
-      absorbedLeadIds: absorbed.map((row) => row.absorbed_lead_id)
+      mergedIntoLeadId: visibleSurvivor,
+      absorbedLeadIds: visibleAbsorbed
     },
     withheld
   };

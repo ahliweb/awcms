@@ -20,8 +20,10 @@ import { describe, expect, test } from "bun:test";
 
 import { stripComments } from "../scripts/lib/source-text";
 import {
+  SUBJECT_EXPORT_REASON_CODES,
   SUBJECT_EXPORT_REASON_MAX,
   SUBJECT_EXPORT_REASON_MIN,
+  isSubjectExportReasonCode,
   validateLeadSubjectExport
 } from "../src/modules/crm-leads/domain/lead-subject-export";
 import { CRM_LEADS_GUARDS } from "../src/modules/crm-leads/domain/crm-leads-constants";
@@ -77,6 +79,56 @@ describe("the request", () => {
     expect(result.valid && result.value.reason).toBe("access request");
     expect(validateLeadSubjectExport({ reason: "  short  " }).valid).toBe(
       false
+    );
+  });
+});
+
+describe("the reason code", () => {
+  test("the closed list is the documented one", () => {
+    expect([...SUBJECT_EXPORT_REASON_CODES]).toEqual([
+      "data_subject_access_request",
+      "legal_obligation",
+      "other"
+    ]);
+    for (const code of SUBJECT_EXPORT_REASON_CODES) {
+      expect(isSubjectExportReasonCode(code)).toBe(true);
+    }
+    for (const bad of [null, undefined, "", "OTHER", "free text", 1, {}]) {
+      expect(isSubjectExportReasonCode(bad), String(bad)).toBe(false);
+    }
+  });
+
+  test("the validator carries the code as received (the route decides 422), and refuses a non-string", () => {
+    const ok = validateLeadSubjectExport({
+      reason: "x".repeat(8),
+      reasonCode: "legal_obligation"
+    });
+    const unknown = validateLeadSubjectExport({
+      reason: "x".repeat(8),
+      reasonCode: "whatever"
+    });
+    const missing = validateLeadSubjectExport({ reason: "x".repeat(8) });
+
+    expect(ok.valid && ok.value.reasonCode).toBe("legal_obligation");
+    expect(unknown.valid && unknown.value.reasonCode).toBe("whatever");
+    expect(missing.valid && missing.value.reasonCode).toBeNull();
+    expect(
+      validateLeadSubjectExport({ reason: "x".repeat(8), reasonCode: 7 }).valid
+    ).toBe(false);
+  });
+
+  test("the route answers 422 for a missing or unknown code, and stores the code in the audit row", () => {
+    const route = source(ROUTE);
+
+    expect(route).toContain("fail(\n        422,");
+    expect(route).toContain('"REASON_CODE_INVALID"');
+    expect(route).toContain(
+      "isSubjectExportReasonCode(prepared.input.reasonCode)"
+    );
+    expect(route).toContain("reasonCode: prepared.input.reasonCode");
+    // The code is part of the request hash, so a different purpose is a conflict.
+    expect(route).toMatch(
+      /request: \{[^}]*reasonCode: prepared\.input\.reasonCode/
     );
   });
 });
@@ -231,12 +283,32 @@ describe("the reader", () => {
     expect(reader).not.toMatch(/\b(INSERT INTO|UPDATE awcms|DELETE FROM)\b/);
   });
 
+  test("the external customer reference is never selected, only its presence counted", () => {
+    expect(reader).toContain(
+      "(external_customer_ref IS NOT NULL) AS has_customer_ref"
+    );
+    expect(reader).not.toMatch(/\bexternal_customer_ref,/);
+    expect(reader).not.toMatch(/externalCustomerRef:/);
+  });
+
+  test("every related lead id goes through the caller's scope decision", () => {
+    expect(reader).toContain(
+      "canSeeLead: (otherLeadId: string) => Promise<boolean>"
+    );
+    expect(reader).toContain("await canSeeLead(row.absorbed_lead_id)");
+    expect(reader).toContain("await canSeeLead(view.mergedIntoLeadId)");
+    expect(source(ROUTE)).toMatch(
+      /leadVisible\(scopeActor, CRM_LEADS_GUARDS\.subjectExportLeads/
+    );
+  });
+
   test("every omission is named in `withheld`", () => {
     for (const key of [
       "staff_note_text",
       "contact_point_values",
       "staff_identifiers",
-      "free_text"
+      "free_text",
+      "external_customer_ref"
     ]) {
       expect(reader).toContain(`key: "${key}"`);
     }

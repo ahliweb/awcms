@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "06e5cda80fd7edec7e748a7edbc6b57d59e4c85ef03c11146180ecaf1dac839a",
-  "contentSha256": "39d8ee8c862ff12e17c65d5e73d6db25968a91719b980ba8210a584c1d21a608",
+  "contractSha256": "33af6c17b52391ac8362e0d01274447f587e4b85a342de67c25f9b0510faa014",
+  "contentSha256": "38ec6cf0ee693d0491cdbcd45408aa63f1d37327ff48fffe6b362b8e3ecb31a8",
   "summary": {
     "operations": 789,
-    "fixtures": 1955,
+    "fixtures": 1956,
     "declared": 71,
-    "generated": 1884,
+    "generated": 1885,
     "skipped": 8
   },
   "sharedResponses": {
@@ -18617,7 +18617,6 @@
                 "stageEnteredAt": "2026-12-10T03:00:00.000Z",
                 "displayName": "Alice Example",
                 "status": "open",
-                "externalCustomerRef": null,
                 "createdAt": "2026-12-01T03:00:00.000Z",
                 "updatedAt": "2026-12-10T03:00:00.000Z",
                 "deletedAt": null,
@@ -18720,6 +18719,21 @@
             }
           }
         },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -18741,6 +18755,7 @@
         "contentType": "application/json",
         "source": "generated",
         "value": {
+          "reasonCode": "data_subject_access_request",
           "reason": "examplex"
         }
       }

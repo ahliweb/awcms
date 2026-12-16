@@ -1441,11 +1441,12 @@ paths:
         Requires `crm_leads.leads.subject_export` (high-risk; it requires an ENROLLED MFA factor: a holder with none is refused
         `403 MFA_ENROLMENT_REQUIRED` by the access chokepoint before the lead id is looked up) and a FRESH step-up for an enrolled person (`403 STEP_UP_REQUIRED`,
         decided before the id is looked up and before the idempotency record is read). A signed-in person only (`403
-        INTERACTIVE_SESSION_REQUIRED` for a machine credential). Required: `Idempotency-Key` and a `reason` (8 to 500 characters), which is
+        INTERACTIVE_SESSION_REQUIRED` for a machine credential). Required: `Idempotency-Key`, a `reasonCode` from a closed list (`data_subject_access_request`, `legal_obligation`, `other`; a missing or unknown
+        code is `422 REASON_CODE_INVALID`) which is stored in the audit row, and a `reason` (8 to 500 characters), which is
         never stored: the audit row keeps its length only. A lead outside the caller's business scope for this key is the uniform `404`
         (ADR-0181), also on a replay. NO response body is stored for a replay (the idempotency record outlives an erasure): the same key
-        re-reads the lead and is audited again; a different request with it is `409 IDEMPOTENCY_CONFLICT`. Audited at critical with counts only
-        (`crm_leads.lead.subject_export`). The tenant switch does not apply. `Cache-Control: no-store`."
+        re-reads the lead and is audited again; a different request with it is `409 IDEMPOTENCY_CONFLICT`. Audited at critical with counts, the reason code and the reason's length
+        (`crm_leads.lead.subject_export`). Related lead ids are filtered through the caller's own scope (a confined caller never receives the id of a lead outside it). The opaque external customer reference is withheld. The tenant switch does not apply. `Cache-Control: no-store`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -1491,7 +1492,6 @@ paths:
                     stageEnteredAt: "2026-12-10T03:00:00.000Z"
                     displayName: Alice Example
                     status: open
-                    externalCustomerRef: null
                     createdAt: "2026-12-01T03:00:00.000Z"
                     updatedAt: "2026-12-10T03:00:00.000Z"
                     deletedAt: null
@@ -1552,6 +1552,12 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           description: "Conflict: `IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "422":
+          description: "`REASON_CODE_INVALID`: `reasonCode` is missing or not one of the listed codes."
           content:
             application/json:
               schema:
@@ -4932,8 +4938,16 @@ components:
       type: object
       additionalProperties: false
       required:
+        - reasonCode
         - reason
       properties:
+        reasonCode:
+          type: string
+          enum:
+            - data_subject_access_request
+            - legal_obligation
+            - other
+          description: Why the disclosure is made, as a closed code (the data subject's own access request, a statutory or court or regulator obligation, or anything else). Stored in the critical audit row. A missing or unknown value is `422 REASON_CODE_INVALID`.
         reason:
           type: string
           minLength: 8
@@ -4967,7 +4981,6 @@ components:
             - stageEnteredAt
             - displayName
             - status
-            - externalCustomerRef
             - createdAt
             - updatedAt
             - deletedAt
@@ -4994,8 +5007,6 @@ components:
                 - open
                 - merged
                 - anonymized
-            externalCustomerRef:
-              type: [string, "null"]
             createdAt:
               type: string
               format: date-time
@@ -5175,8 +5186,6 @@ components:
                 format: uuid
               mode:
                 type: string
-              externalCustomerRef:
-                type: [string, "null"]
               occurredAt:
                 type: string
                 format: date-time
@@ -5306,6 +5315,7 @@ components:
                   - contact_point_values
                   - staff_identifiers
                   - free_text
+                  - external_customer_ref
               count:
                 type: [integer, "null"]
               reason:

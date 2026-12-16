@@ -13,6 +13,7 @@ import {
 } from "../../../../../../modules/crm-leads/application/lead-subject-export";
 import {
   leadScopeActorFor,
+  leadVisible,
   refuseUnlessLeadVisible
 } from "../../../../../../modules/crm-leads/application/lead-scope";
 import {
@@ -28,8 +29,11 @@ import {
   CRM_LEADS_MODULE_KEY
 } from "../../../../../../modules/crm-leads/domain/crm-leads-constants";
 import {
+  SUBJECT_EXPORT_REASON_CODES,
+  isSubjectExportReasonCode,
   validateLeadSubjectExport,
-  type LeadSubjectExportInput
+  type LeadSubjectExportInput,
+  type SubjectExportReasonCode
 } from "../../../../../../modules/crm-leads/domain/lead-subject-export";
 
 const IDEMPOTENCY_SCOPE = "crm_leads_lead_subject_export";
@@ -41,7 +45,8 @@ const IDEMPOTENCY_SCOPE = "crm_leads_lead_subject_export";
  * per-member subject registry (ADR-0094) cannot reach them; as with the
  * erasure (`/anonymize`), the controller verifies the person out of band, finds
  * the lead (`POST /leads/lookup`) and exports THAT lead. One lead per call; the
- * leads related by merge are listed so the controller can answer each.
+ * leads related by merge are listed (only those the caller may see) so the
+ * controller can answer each.
  *
  * Contents and what is withheld are in `lead-subject-export.ts`: contact points
  * in their stored MASKED form only (never decrypted), staff notes as metadata
@@ -56,8 +61,10 @@ const IDEMPOTENCY_SCOPE = "crm_leads_lead_subject_export";
  * not depend on the id (the uniform `404` of ADR-0181 has no oracle) and a
  * replayed key never answers to a stale session.
  *
- * - `Idempotency-Key` and a `reason` (8 to 500 characters) are required. A
- *   machine credential is refused (a disclosure is an accountable act of a
+ * - `Idempotency-Key`, a `reasonCode` from a closed list (`422
+ *   REASON_CODE_INVALID` when missing or unknown; the code is stored in the
+ *   audit row) and a `reason` (8 to 500 characters, never stored) are
+ *   required. A machine credential is refused (a disclosure is an accountable act of a
  *   person).
  * - The lead must be one the caller may see for THIS key (ADR-0181); any other
  *   lead is the uniform `404`. The tenant switch does not apply (a request stays
@@ -67,16 +74,45 @@ const IDEMPOTENCY_SCOPE = "crm_leads_lead_subject_export";
  *   replay re-reads the lead (it may have been erased since) and is audited as
  *   a disclosure again.
  * - **Audit at critical with counts only** (`crm_leads.lead.subject_export`):
- *   no name, contact value, reason or note; the reason's length is recorded, not
- *   its text. The audit is written in the same transaction as the read, so if it
+ *   no name, contact value, reason or note; the reason CODE and the reason's
+ *   length are recorded, not its text. The audit is written in the same transaction as the read, so if it
  *   fails nothing is returned.
  */
 export const POST = defineTenantRoute<{
   idempotencyKey: string;
-  input: LeadSubjectExportInput;
+  input: LeadSubjectExportInput & { reasonCode: SubjectExportReasonCode };
 }>({
   workClass: "interactive",
-  prepare: ({ request }) => prepareMutation(request, validateLeadSubjectExport),
+  prepare: async ({ request }) => {
+    const prepared = await prepareMutation(request, validateLeadSubjectExport);
+
+    if (prepared instanceof Response) return prepared;
+
+    // A missing or unknown code is a `422`, not the `400` of a malformed body:
+    // the request is well formed but does not state a recognised purpose.
+    if (!isSubjectExportReasonCode(prepared.input.reasonCode)) {
+      return fail(
+        422,
+        "REASON_CODE_INVALID",
+        "reasonCode is required and must be one of the listed codes.",
+        {},
+        [
+          {
+            field: "reasonCode",
+            message: `reasonCode must be one of: ${SUBJECT_EXPORT_REASON_CODES.join(", ")}.`
+          }
+        ]
+      );
+    }
+
+    return {
+      idempotencyKey: prepared.idempotencyKey,
+      input: {
+        reason: prepared.input.reason,
+        reasonCode: prepared.input.reasonCode
+      }
+    };
+  },
   authorize: CRM_LEADS_GUARDS.subjectExportLeads,
   handler: async (context) => {
     const refused = mutationRefusal(context.auth);
@@ -103,7 +139,11 @@ export const POST = defineTenantRoute<{
     const actor = auth.context.tenantUserId;
     const requestHash = computeRequestHash({
       actor,
-      request: { id, reason: prepared.input.reason }
+      request: {
+        id,
+        reason: prepared.input.reason,
+        reasonCode: prepared.input.reasonCode
+      }
     });
     const idempotencyActor = userIdempotencyActor(actor);
     const existing = await findIdempotencyRecord(
@@ -122,7 +162,12 @@ export const POST = defineTenantRoute<{
       );
     }
 
-    const data = await readLeadSubjectExport(tx, tenantId, id);
+    const scopeActor = leadScopeActorFor(context);
+    // Every related lead id is filtered through the SAME scope decision: a
+    // confined caller never receives the id of a lead outside their scope.
+    const data = await readLeadSubjectExport(tx, tenantId, id, (otherId) =>
+      leadVisible(scopeActor, CRM_LEADS_GUARDS.subjectExportLeads, otherId)
+    );
 
     if (!data) return notFound("Lead");
 
@@ -138,6 +183,8 @@ export const POST = defineTenantRoute<{
         "A lead's data was exported for a data subject's access request.",
       attributes: {
         ...subjectExportCounts(data),
+        // A fixed code from a closed list, never free text.
+        reasonCode: prepared.input.reasonCode,
         reasonLength: prepared.input.reason.length,
         replayed: existing !== null
       },

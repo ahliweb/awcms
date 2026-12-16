@@ -44,6 +44,7 @@ import { POST as exportSubject } from "../../src/pages/api/v1/crm-leads/leads/[i
 import { POST as anonymizeLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/anonymize";
 import { DELETE as deleteLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/index";
 import { POST as moveLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/move";
+import { POST as convertLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/conversions";
 import { POST as mergeLeads } from "../../src/pages/api/v1/crm-leads/leads/merge";
 import { POST as addNote } from "../../src/pages/api/v1/crm-leads/leads/[id]/notes/index";
 import { POST as recordMilestone } from "../../src/pages/api/v1/crm-leads/leads/[id]/milestones";
@@ -60,6 +61,8 @@ const NOTE_TEXT = "Spoke to her husband Bernard Thirdparty about pricing";
 const LOSS_REASON = "Chose the rival offered by Carol Thirdparty";
 const EVIDENCE = "doc:secret-evidence-77";
 const REQUEST_REASON = "Subject access request received by post on 2026-12-16";
+const CODE = "data_subject_access_request";
+const BODY = { reasonCode: CODE, reason: REQUEST_REASON };
 const SECRETS = [
   RAW_EMAIL,
   NOTE_TEXT,
@@ -79,7 +82,7 @@ const lead: Record<string, any> = {};
 const exportLead = (
   token: string,
   id: string,
-  body: unknown = { reason: REQUEST_REASON },
+  body: unknown = BODY,
   key?: string | null
 ) =>
   call(exportSubject, {
@@ -302,6 +305,7 @@ suite("crm_leads subject export (Issue #1684)", () => {
 
       expect(keys).toEqual([
         "contact_point_values",
+        "external_customer_ref",
         "free_text",
         "staff_identifiers",
         "staff_note_text"
@@ -389,7 +393,7 @@ suite("crm_leads subject export (Issue #1684)", () => {
         method: "POST",
         path: `${BASE}/leads/${lead.full.id}/subject-export`,
         params: { id: lead.full.id },
-        body: { reason: REQUEST_REASON },
+        body: BODY,
         token: world.exporter.token,
         headers: { "x-awcms-tenant-id": otherTenant }
       });
@@ -404,8 +408,9 @@ suite("crm_leads subject export (Issue #1684)", () => {
     test("a body without a reason of 8 characters, an unknown field and a missing key are refused", async () => {
       for (const body of [
         {},
-        { reason: "short" },
-        { reason: REQUEST_REASON, extra: 1 }
+        { reasonCode: CODE, reason: "short" },
+        { ...BODY, extra: 1 },
+        { ...BODY, reasonCode: 7 }
       ]) {
         const res = await exportLead(world.exporter.token, lead.full.id, body);
 
@@ -415,7 +420,7 @@ suite("crm_leads subject export (Issue #1684)", () => {
       const noKey = await exportLead(
         world.exporter.token,
         lead.full.id,
-        { reason: REQUEST_REASON },
+        BODY,
         null
       );
 
@@ -424,6 +429,336 @@ suite("crm_leads subject export (Issue #1684)", () => {
       expect(
         (await exportLead(world.exporter.token, "not-a-uuid")).status
       ).toBe(400);
+    });
+
+    test("a missing or unknown reason code is a 422, and nothing is disclosed, stored or audited", async () => {
+      const before = (await auditRows(lead.full.id)).length;
+
+      for (const body of [
+        { reason: REQUEST_REASON },
+        { reason: REQUEST_REASON, reasonCode: "whatever" },
+        { reason: REQUEST_REASON, reasonCode: "" },
+        { reason: REQUEST_REASON, reasonCode: "OTHER" },
+        { reason: REQUEST_REASON, reasonCode: REQUEST_REASON }
+      ]) {
+        const key = `code-${crypto.randomUUID()}`;
+        const res = await exportLead(
+          world.exporter.token,
+          lead.full.id,
+          body,
+          key
+        );
+
+        expect(res.status, JSON.stringify(body)).toBe(422);
+        expect(res.body.error?.code).toBe("REASON_CODE_INVALID");
+        expect(JSON.stringify(res.body)).not.toContain(NAME);
+        expect(
+          (await admin()`
+            SELECT 1 FROM awcms_idempotency_keys WHERE idempotency_key = ${key}
+          `) as unknown[]
+        ).toHaveLength(0);
+      }
+
+      expect(await auditRows(lead.full.id)).toHaveLength(before);
+    });
+
+    test("every listed code is accepted, and it is the code that reaches the audit row", async () => {
+      for (const code of [
+        "data_subject_access_request",
+        "legal_obligation",
+        "other"
+      ]) {
+        const subject = await fx.lead(
+          world.owner.token,
+          world.pipe.a,
+          `Code ${code}`,
+          null
+        );
+        const res = await exportLead(world.exporter.token, subject.id, {
+          reasonCode: code,
+          reason: REQUEST_REASON
+        });
+
+        expect(res.status, code).toBe(200);
+
+        const rows = await auditRows(subject.id);
+
+        expect(rows).toHaveLength(1);
+        expect(JSON.parse(rows[0]!.attributes).reasonCode).toBe(code);
+      }
+    });
+
+    test("a different purpose under the same Idempotency-Key is a conflict", async () => {
+      const key = `purpose-${crypto.randomUUID()}`;
+
+      expect(
+        (await exportLead(world.exporter.token, lead.full.id, BODY, key)).status
+      ).toBe(200);
+
+      const other = await exportLead(
+        world.exporter.token,
+        lead.full.id,
+        { ...BODY, reasonCode: "legal_obligation" },
+        key
+      );
+
+      expect(other.status).toBe(409);
+    });
+  });
+
+  describe("the answer is an allow-list", () => {
+    const keys = (value: object) => Object.keys(value).sort();
+
+    test("a newly mapped column cannot leak: every object has exactly the documented keys", async () => {
+      // A converted lead with a customer reference, an evidence reference and a
+      // note, so the conversion and the withheld counts are exercised too.
+      const conv = await fx.lead(world.owner.token, world.pipe.a, "Conv", null);
+      const moved = await call(moveLead, {
+        method: "POST",
+        path: `${BASE}/leads/${conv.id}/move`,
+        params: { id: conv.id },
+        body: { expectedVersion: conv.version, toStageKey: "contacted" },
+        token: world.owner.token
+      });
+
+      expect(moved.status, JSON.stringify(moved.body)).toBe(200);
+
+      const converted = await call(convertLead, {
+        method: "POST",
+        path: `${BASE}/leads/${conv.id}/conversions`,
+        params: { id: conv.id },
+        body: {
+          mode: "authority_confirmed",
+          expectedVersion: moved.body.data.version,
+          externalCustomerRef: "cust-9",
+          evidenceRef: "invoice-77",
+          note: "Converted after talking to Dave Thirdparty"
+        },
+        token: world.owner.token
+      });
+
+      expect(converted.status, JSON.stringify(converted.body)).toBe(201);
+
+      const res = await exportLead(world.exporter.token, conv.id);
+      const data = res.body.data!;
+
+      expect(res.status).toBe(200);
+      expect(keys(data)).toEqual([
+        "consent",
+        "contactLinkEvidence",
+        "contactPoints",
+        "conversions",
+        "extensions",
+        "lead",
+        "milestones",
+        "notes",
+        "profileLink",
+        "relatedLeads",
+        "sourceTouches",
+        "transitions",
+        "withheld"
+      ]);
+      expect(keys(data.lead)).toEqual([
+        "anonymizedAt",
+        "createdAt",
+        "deletedAt",
+        "displayName",
+        "id",
+        "pipelineId",
+        "stageCategory",
+        "stageEnteredAt",
+        "stageKey",
+        "status",
+        "updatedAt"
+      ]);
+      expect(data.conversions).toHaveLength(1);
+      expect(keys(data.conversions[0])).toEqual([
+        "id",
+        "mode",
+        "noteWithheld",
+        "occurredAt",
+        "recordedAt",
+        "reversalOccurredAt",
+        "reversedAt"
+      ]);
+      expect(data.conversions[0].noteWithheld).toBe(true);
+      expect(keys(data.sourceTouches[0])).toEqual([
+        "campaignRef",
+        "landingPath",
+        "legalBasis",
+        "occurredAt",
+        "recordedAt",
+        "referrerHost",
+        "sourceKind",
+        "touchNumber",
+        "utmCampaign",
+        "utmMedium",
+        "utmSource"
+      ]);
+      expect(keys(data.transitions[0])).toEqual([
+        "fromCategory",
+        "fromStageKey",
+        "kind",
+        "occurredAt",
+        "reasonWithheld",
+        "sequence",
+        "toCategory",
+        "toStageKey"
+      ]);
+      expect(keys(data.consent)).toEqual(["referencePresent"]);
+      expect(keys(data.relatedLeads)).toEqual([
+        "absorbedLeadIds",
+        "mergedIntoLeadId"
+      ]);
+      expect(keys(data.notes)).toEqual(["erasedCount", "items", "liveCount"]);
+      for (const entry of data.withheld) {
+        expect(keys(entry)).toEqual(["count", "key", "reason"]);
+      }
+
+      // The customer reference, the evidence reference and the note never leave;
+      // the reference is withheld and counted (the lead's own and the conversion's).
+      const text = JSON.stringify(res.body);
+
+      for (const secret of ["cust-9", "invoice-77", "Thirdparty"]) {
+        expect(text, secret).not.toContain(secret);
+      }
+
+      expect(
+        data.withheld.find((e: any) => e.key === "external_customer_ref").count
+      ).toBe(2);
+
+      // The fully populated lead: contacts, milestone, extension, note.
+      const full = (await exportLead(world.exporter.token, lead.full.id)).body
+        .data!;
+
+      expect(keys(full.contactPoints[0])).toEqual([
+        "createdAt",
+        "erased",
+        "id",
+        "kind",
+        "masked",
+        "platform",
+        "revokedAt"
+      ]);
+      expect(keys(full.milestones[0])).toEqual([
+        "evidenceRefWithheld",
+        "id",
+        "occurredAt",
+        "recordedAt",
+        "typeCode",
+        "typeLabel"
+      ]);
+      expect(keys(full.extensions[0])).toEqual([
+        "archived",
+        "key",
+        "label",
+        "type",
+        "updatedAt",
+        "value"
+      ]);
+      expect(keys(full.notes.items[0])).toEqual(["createdAt", "erased", "id"]);
+    });
+  });
+
+  describe("related leads are filtered through the caller's scope", () => {
+    /** Moves a lead to another pipeline behind the application's back (a merge is pipeline-bound today, so only the database can make this state). */
+    const moveBehindTheScenes = (leadId: string, pipelineId: string) =>
+      admin().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`UPDATE awcms_crm_leads SET pipeline_id = ${pipelineId} WHERE id = ${leadId}`;
+      });
+    const mergePair = async (name: string) => {
+      const survivor = await fx.lead(
+        world.owner.token,
+        world.pipe.a,
+        `${name} S`,
+        null
+      );
+      const absorbed = await fx.lead(
+        world.owner.token,
+        world.pipe.a,
+        `${name} A`,
+        null
+      );
+      const merged = await call(mergeLeads, {
+        method: "POST",
+        path: `${BASE}/leads/merge`,
+        body: {
+          survivorLeadId: survivor.id,
+          absorbedLeadId: absorbed.id,
+          survivorVersion: survivor.version,
+          absorbedVersion: absorbed.version,
+          note: "scope merge"
+        },
+        token: world.owner.token
+      });
+
+      expect(merged.status, JSON.stringify(merged.body)).toBe(201);
+
+      return { survivor, absorbed };
+    };
+
+    test("an absorbed lead outside the caller's scope is not listed; a tenant-wide caller still sees it", async () => {
+      const pair = await mergePair("Abs");
+
+      await moveBehindTheScenes(pair.absorbed.id, world.pipe.b);
+
+      const wide = await exportLead(world.exporter.token, pair.survivor.id);
+      const confined = await exportLead(world.confA.token, pair.survivor.id);
+
+      expect(wide.body.data!.relatedLeads.absorbedLeadIds).toEqual([
+        pair.absorbed.id
+      ]);
+      expect(confined.status).toBe(200);
+      expect(confined.body.data!.relatedLeads).toEqual({
+        mergedIntoLeadId: null,
+        absorbedLeadIds: []
+      });
+      // No count, no marker: nothing tells that the hidden lead exists.
+      expect(JSON.stringify(confined.body)).not.toContain(pair.absorbed.id);
+      expect(
+        (await auditRows(pair.survivor.id)).map(
+          (r) => JSON.parse(r.attributes).relatedLeadCount
+        )
+      ).toEqual([1, 0]);
+    });
+
+    test("a survivor outside the caller's scope is not named on the absorbed lead", async () => {
+      const pair = await mergePair("Sur");
+
+      await moveBehindTheScenes(pair.survivor.id, world.pipe.b);
+
+      const wide = await exportLead(world.exporter.token, pair.absorbed.id);
+      const confined = await exportLead(world.confA.token, pair.absorbed.id);
+
+      expect(wide.body.data!.relatedLeads.mergedIntoLeadId).toBe(
+        pair.survivor.id
+      );
+      expect(confined.body.data!.relatedLeads.mergedIntoLeadId).toBeNull();
+      expect(JSON.stringify(confined.body)).not.toContain(pair.survivor.id);
+    });
+
+    test("the reader applies the decision it is given to every id", async () => {
+      const pair = await mergePair("Dec");
+      const seen: string[] = [];
+      const data = await withTenantOrThrow(
+        getHandlerDatabaseClient(),
+        world.tenantId,
+        (tx) =>
+          readLeadSubjectExport(
+            tx,
+            world.tenantId,
+            pair.survivor.id,
+            async (otherId) => {
+              seen.push(otherId);
+
+              return false;
+            }
+          )
+      );
+
+      expect(seen).toEqual([pair.absorbed.id]);
+      expect(data!.relatedLeads.absorbedLeadIds).toEqual([]);
     });
   });
 
@@ -453,7 +788,8 @@ suite("crm_leads subject export (Issue #1684)", () => {
         noteCount: 0,
         contactLinkCount: 0,
         relatedLeadCount: 0,
-        withheldCount: 4,
+        withheldCount: 5,
+        reasonCode: CODE,
         reasonLength: REQUEST_REASON.length,
         replayed: false
       });
@@ -484,12 +820,7 @@ suite("crm_leads subject export (Issue #1684)", () => {
         "replay.subject@example.com"
       );
       const key = `replay-${crypto.randomUUID()}`;
-      const first = await exportLead(
-        world.eraser.token,
-        subject.id,
-        { reason: REQUEST_REASON },
-        key
-      );
+      const first = await exportLead(world.eraser.token, subject.id, BODY, key);
 
       expect(first.status).toBe(200);
       expect(first.body.data!.lead.displayName).toBe("Replay Subject");
@@ -520,7 +851,7 @@ suite("crm_leads subject export (Issue #1684)", () => {
       const replay = await exportLead(
         world.eraser.token,
         subject.id,
-        { reason: REQUEST_REASON },
+        BODY,
         key
       );
 
@@ -544,19 +875,19 @@ suite("crm_leads subject export (Issue #1684)", () => {
       const first = await exportLead(
         world.exporter.token,
         lead.full.id,
-        { reason: REQUEST_REASON },
+        BODY,
         key
       );
       const otherReason = await exportLead(
         world.exporter.token,
         lead.full.id,
-        { reason: "A different, equally long reason" },
+        { ...BODY, reason: "A different, equally long reason" },
         key
       );
       const otherLead = await exportLead(
         world.exporter.token,
         lead.survivor.id,
-        { reason: REQUEST_REASON },
+        BODY,
         key
       );
 

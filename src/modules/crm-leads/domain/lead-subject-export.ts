@@ -9,12 +9,49 @@
  */
 import type { FieldError, Validated } from "./crm-leads-validation";
 
+/**
+ * Why a disclosure is made, as a CLOSED code (owner decision on Issue #1684).
+ * The code goes into the critical audit row (a fixed code, never free text), so
+ * a reviewer can tell an answered access request from any other disclosure
+ * without reading a person's words. The free-text `reason` stays unstored.
+ *
+ * - `data_subject_access_request`: the data subject's own request (UU PDP right
+ *   of access); the normal case.
+ * - `legal_obligation`: a statutory duty or an order of a court or regulator.
+ * - `other`: anything else; the controller keeps the justification in its own
+ *   request file.
+ */
+export const SUBJECT_EXPORT_REASON_CODES = [
+  "data_subject_access_request",
+  "legal_obligation",
+  "other"
+] as const;
+export type SubjectExportReasonCode =
+  (typeof SUBJECT_EXPORT_REASON_CODES)[number];
+
+export function isSubjectExportReasonCode(
+  value: unknown
+): value is SubjectExportReasonCode {
+  return (
+    typeof value === "string" &&
+    (SUBJECT_EXPORT_REASON_CODES as readonly string[]).includes(value)
+  );
+}
+
 /** The shortest reason a requester may give (the issue's own floor). */
 export const SUBJECT_EXPORT_REASON_MIN = 8;
 /** The longest reason accepted: it is a sentence, not a document. */
 export const SUBJECT_EXPORT_REASON_MAX = 500;
 
-export type LeadSubjectExportInput = { reason: string };
+/**
+ * `reasonCode` is carried as received (`null` when absent): the route answers a
+ * missing or unknown code `422 REASON_CODE_INVALID`, not the `400` of a
+ * malformed body, so the validator only fixes its SHAPE.
+ */
+export type LeadSubjectExportInput = {
+  reason: string;
+  reasonCode: string | null;
+};
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -33,7 +70,7 @@ export function validateLeadSubjectExport(
   const errors: FieldError[] = [];
 
   for (const key of Object.keys(raw)) {
-    if (key !== "reason") {
+    if (key !== "reason" && key !== "reasonCode") {
       errors.push({ field: key, message: "Unknown field." });
     }
   }
@@ -51,7 +88,20 @@ export function validateLeadSubjectExport(
     });
   }
 
+  if (raw.reasonCode !== undefined && typeof raw.reasonCode !== "string") {
+    errors.push({
+      field: "reasonCode",
+      message: "reasonCode must be a string."
+    });
+  }
+
   return errors.length > 0
     ? { valid: false, errors }
-    : { valid: true, value: { reason } };
+    : {
+        valid: true,
+        value: {
+          reason,
+          reasonCode: typeof raw.reasonCode === "string" ? raw.reasonCode : null
+        }
+      };
 }
