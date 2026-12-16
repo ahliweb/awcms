@@ -108,6 +108,11 @@ export const NO_SUBJECT_DATA: readonly { table: string; reason: string }[] = [
       "ADR-0126 / Issue #887. A derived read model of stock quantities: tenant, location, an OPAQUE consumer item reference, a unit, a decimal and a threshold. No column can be traced to a person — there is no actor stamp on the row at all (the actor is on the immutable movement that changed it, which is answered by its own descriptor). The one residual risk is the consumer's choice of `item_ref`: ADR-0126 §8 requires it to be an opaque catalogue key, never a person's name or an identifier of one, and the validators bound its alphabet but cannot read its meaning."
   },
   {
+    table: "awcms_inventory_reconciliation_verdicts",
+    reason:
+      "ADR-0126 / Issue #2098 (sql/950). The latest stored result of the sliced stock-ledger reconciliation, one row per (tenant, location): counts, a flag, a clock and at most 25 examples of drifted keys (opaque consumer item reference and two decimals). No actor, no free text and no column that can be traced to a person; it is written only by the job's SECURITY DEFINER functions, which compute every figure from the ledger. The one residual risk is the consumer's choice of `item_ref`, bounded by ADR-0126 section 8 exactly as on the balance row."
+  },
+  {
     table: "awcms_inventory_low_stock_signals",
     reason:
       "ADR-0126 / Issue #887. An append-only log of a balance crossing its low-stock line: tenant, location, opaque item reference, a kind and two decimals. No actor, no free text, nothing about a person — it records what happened to goods. Immutable by trigger, so there is also nothing an erasure could rewrite."

@@ -6,7 +6,6 @@
  * ip/email hashes) — those live only on the admin surface.
  */
 import {
-  hashIdentifierValue,
   maskIdentifierValue,
   normalizeIdentifierValue
 } from "../../profile-identity/domain/identifier";
@@ -236,11 +235,11 @@ export async function submitComment(
     }
   }
 
-  // Author identity minimization.
-  const authorKey =
-    input.authorUserId ??
-    (input.authorEmail ? input.authorEmail : input.ipHash) ??
-    "anon";
+  // Author identity minimization. The duplicate fingerprint keys on the account
+  // or the request's hashed IP, never on the typed e-mail address: that address
+  // is unverified user input, and embedding it would sit a confirmable guess of
+  // the address next to the stored body (ADR-0179 section 6, Issue #1663).
+  const authorKey = input.authorUserId ?? input.ipHash ?? "anon";
   const fingerprint = computeContentFingerprint({
     body: normalized.value,
     authorKey
@@ -249,11 +248,12 @@ export async function submitComment(
     return { accepted: false, reason: "duplicate" };
   }
 
-  let emailHash: string | null = null;
+  // Only the display mask of the address is kept. Nothing reads a commenter's
+  // address hash, so none is stored any more (ADR-0179 section 6, Issue #1663);
+  // `author_email_hash` stays NULL on every new row until the column is dropped.
   let emailMasked: string | null = null;
   if (input.authorEmail) {
     const norm = normalizeIdentifierValue("email", input.authorEmail);
-    emailHash = hashIdentifierValue(norm);
     emailMasked = maskIdentifierValue(norm, "email");
   }
 
@@ -265,13 +265,13 @@ export async function submitComment(
   const rows = (await tx`
     INSERT INTO awcms_comments_comments
       (tenant_id, thread_id, parent_id, depth, body_text, status, author_kind,
-       author_user_id, author_display_name, author_email_hash, author_email_masked,
+       author_user_id, author_display_name, author_email_masked,
        author_ip_hash, user_agent_hash, edit_deadline_at, content_fingerprint,
        published_at)
     VALUES (
       ${tenantId}, ${thread.id}, ${input.parentId}, ${depth}, ${normalized.value},
       ${policy.initialStatus}, ${input.authorKind}, ${input.authorUserId},
-      ${input.authorDisplayName}, ${emailHash}, ${emailMasked}, ${input.ipHash},
+      ${input.authorDisplayName}, ${emailMasked}, ${input.ipHash},
       ${input.userAgentHash}, ${editDeadline}, ${fingerprint},
       ${policy.initialStatus === "approved" ? new Date() : null}
     )
@@ -461,7 +461,6 @@ export async function reportComment(
   commentId: string,
   input: {
     reporterIpHash: string;
-    reporterEmailHash: string | null;
     reason: ReportReason;
     detail: string | null;
   }
@@ -477,9 +476,9 @@ export async function reportComment(
 
   await tx`
     INSERT INTO awcms_comments_reports
-      (tenant_id, comment_id, reporter_email_hash, reporter_ip_hash, reason_code, detail)
-    VALUES (${tenantId}, ${commentId}, ${input.reporterEmailHash},
-            ${input.reporterIpHash}, ${input.reason}, ${input.detail})
+      (tenant_id, comment_id, reporter_ip_hash, reason_code, detail)
+    VALUES (${tenantId}, ${commentId}, ${input.reporterIpHash},
+            ${input.reason}, ${input.detail})
     ON CONFLICT (tenant_id, comment_id, reporter_ip_hash, reason_code) DO NOTHING
   `;
   return { ok: true };

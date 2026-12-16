@@ -211,6 +211,20 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 # applies none of them and reports instead.
 30 2 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/identity-access-subscription-lifecycle.lock $AWCMS_RUN_JOB identity-access:subscription-lifecycle >> $AWCMS_JOB_LOG/identity-access-subscription-lifecycle.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED identity-access:subscription-lifecycle: the previous run still holds the lock" >> $AWCMS_JOB_LOG/identity-access-subscription-lifecycle.log; else exit $s; fi; }
 
+# inventory — Proves, one stock location at a time (least recently verified
+# first), that every balance equals the sum of its ledger movements, and
+# stores the verdict per location with its own timestamp so the whole-tenant
+# proof no longer has to fit inside one HTTP request and its statement timeout
+# (owner decision of 2026-12-16 on #2098, research note
+# docs/research/inventory-reconcile-cost-2026-12-16.md). Read-only against the
+# append-only ledger: drift is recorded (and counted in the telemetry), never
+# repaired — the repair is the audited, operator-triggered POST
+# /api/v1/inventory/balances/rebuild. The stored verdicts are read from GET
+# /api/v1/inventory/balances/reconciliation/verdicts with their age; a
+# location the job has never reached is reported as never verified, not as
+# consistent.
+50 2 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/inventory-balances-reconcile.lock $AWCMS_RUN_JOB inventory:balances:reconcile >> $AWCMS_JOB_LOG/inventory-balances-reconcile.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED inventory:balances:reconcile: the previous run still holds the lock" >> $AWCMS_JOB_LOG/inventory-balances-reconcile.log; else exit $s; fi; }
+
 # logging — Delete awcms_audit_events rows past retention
 # (AUDIT_LOG_RETENTION_DAYS, default 730 days) for every tenant (active,
 # suspended or inactive), in bounded batches, recording each purge as its own

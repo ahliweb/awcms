@@ -58,10 +58,25 @@ engine be driven from a fixture registry in tests.
    per-IP rate limits. All fail closed: with a timing floor configured, a
    missing measurement counts as too fast, so stripping the token is not a
    bypass.
-5. **Minimized PII.** Author email is stored only as a sha256 hash plus a masked
-   form, never raw. IP and user-agent are tenant-salted hashes. Subscription
-   addresses are AES-256-GCM encrypted under their own key; with no key
-   configured, an unresolvable sentinel is stored rather than plaintext.
+5. **Minimized PII.** Only the MASKED form of an author email is stored, never
+   the address and, since ADR-0179 slice 3 (Issue #1663), no hash of it either:
+   nothing ever read `author_email_hash`, so new rows leave it `NULL` (the
+   column is dropped at the v11.0.0 contract step; the retention sweep and the
+   subject erasure still null a legacy value). The duplicate fingerprint no
+   longer embeds the typed address: it keys on the account, or the hashed IP of
+   an anonymous commenter. IP and user-agent are tenant-salted hashes.
+   Subscription addresses are AES-256-GCM encrypted under their own key; with no
+   key configured, an unresolvable sentinel is stored rather than plaintext. The
+   de-duplication key of a reply subscription is an HMAC-SHA256 under the
+   `COMMENTS_EMAIL_HASH_KEYS` ring (`keyId:hex`, purpose
+   `comments.subscriber_email`, tenant-bound; the first key writes, every key
+   matches); with no usable ring NO subscription is recorded and nothing is ever
+   stored under an unkeyed hash. A subscription written before the change
+   (`sha256:...`) is still matched and is rewritten under the active key when the
+   same address subscribes again (upgrade on touch); reply subscriptions are
+   never confirmed by this repository's code and `comments:retention` deletes an
+   unconfirmed one after seven days, so legacy rows leave on their own and no
+   bulk re-hash job exists.
 6. **Tenant isolation.** All seven tables carry `ENABLE` **and** `FORCE` RLS.
    `ENABLE` alone is inert while the app connects as table owner.
    Beyond RLS, the database itself refuses a row that names another tenant's
@@ -149,8 +164,9 @@ NULL` and part of the unique dedup index, so each anonymised row gets its own
 - **The descriptor** `comments.reports` is `delegated` to this job, and the table
   left the legacy ledger (`TABLES_PREDATING_THE_RULE`) in the same change.
 
-`reporter_email_hash` is always `NULL` (the report route passes `null`) and is
-slated for removal by ADR-0179.
+`reporter_email_hash` is always `NULL` (no writer passes a value any more: the
+parameter was removed by ADR-0179 slice 3) and the column is dropped at the
+v11.0.0 contract step.
 
 ## Retention of abuse reports (decided, not yet enforced)
 
@@ -162,16 +178,22 @@ anonymises a report row, `awcms_worker` holds no grant on the table, and the
 table has no resolution timestamp to count from. The table therefore stays on
 the legacy ledger (`TABLES_PREDATING_THE_RULE`) with no `dataLifecycle`
 descriptor until Issue #1933 builds the path. `reporter_email_hash` is always
-`NULL` (the report route passes `null`) and is slated for removal by ADR-0179.
+`NULL` (no writer passes a value any more: the parameter was removed by ADR-0179
+slice 3) and the column is dropped at the v11.0.0 contract step.
 
 ## Configuration
 
-Both secrets are optional and both degrade safely, which is why
+All three secrets are optional and all degrade safely, which is why
 `security:readiness` reports them as warnings rather than critical findings —
 see `.env.example` for the full text.
 
 - `COMMENTS_SUBSCRIBER_ENCRYPTION_KEY` — 32 bytes base64. Unset means
   reply notifications cannot be sent; no plaintext address is ever written.
+- `COMMENTS_EMAIL_HASH_KEYS` — a ring of `keyId:base64` pairs, exactly 32 random
+  bytes each (`openssl rand -base64 32`; `k1:<base64>`), separate from every
+  other key. Unset means no reply subscription is recorded (fail closed); the
+  rest of the module is unaffected. A key id is retired only when no
+  `subscriber_email_hash` row (and no retained backup) still carries it.
 - `COMMENTS_TIMING_SECRET` — unset means a per-process random key, so tokens do
   not survive a restart and the visitor is asked to resubmit.
 - `COMMENTS_RETENTION_DAYS` — default 365.

@@ -15476,6 +15476,241 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/crm-leads/leads/{id}/profile-link:
+    get:
+      operationId: getCrmLeadProfileLink
+      tags:
+        - CRM Leads
+      summary: Read the canonical profile a lead is linked to
+      description: "Returns the link of one lead (`link` is `null` when there is none): ids, the evidence method and who linked it, NEVER a profile name or identifier (Issue #1678, ADR-0153 section 5 and N2). A lead outside the caller's business scope answers like a missing one (ADR-0181). Requires `crm_leads.profile_links.read`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The link of the lead, or null.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  link:
+                    id: 00000000-0000-4000-8000-000000000000
+                    leadId: 00000000-0000-4000-8000-000000000001
+                    profileId: 00000000-0000-4000-8000-000000000002
+                    method: first_party_form
+                    evidenceId: 00000000-0000-4000-8000-000000000003
+                    linkedBy: 00000000-0000-4000-8000-000000000004
+                    linkedAt: 2026-12-15T00:00:00.000Z
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadProfileLinkEnvelope"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    post:
+      operationId: linkCrmLeadToProfile
+      tags:
+        - CRM Leads
+      summary: Link a lead to a canonical profile after human verification
+      description: "Links the lead to a profile through `profile_identity`'s port (owner decision O6, ADR-0153 N2). The body names the profile and a LIVE (not revoked, not erased) contact link evidence row of THIS lead; the evidence id becomes the link's provenance and its method the link's method (no new method). A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). A missing lead, a missing or foreign evidence row and a missing, deleted, merged or other-tenant profile all answer the SAME `404`. `409 LEAD_ALREADY_LINKED` when the lead is linked to another profile, `409 LEAD_MERGED` for an absorbed lead, `409 CRM_LEADS_TENANT_DISABLED` when the tenant switch is off; the same link replays as `200` with `duplicate: true`. High-risk, audited at warning with ids and the method code. Requires `crm_leads.profile_links.create`. A replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CrmLinkLeadProfileRequest"
+      responses:
+        "200":
+          description: The same link already existed (idempotent).
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  link:
+                    id: 00000000-0000-4000-8000-000000000000
+                    leadId: 00000000-0000-4000-8000-000000000001
+                    profileId: 00000000-0000-4000-8000-000000000002
+                    method: first_party_form
+                    evidenceId: 00000000-0000-4000-8000-000000000003
+                    linkedBy: 00000000-0000-4000-8000-000000000004
+                    linkedAt: 2026-12-15T00:00:00.000Z
+                  duplicate: true
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadProfileLinkCreated"
+                  meta:
+                    type: object
+        "201":
+          description: The link was recorded.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  link:
+                    id: 00000000-0000-4000-8000-000000000000
+                    leadId: 00000000-0000-4000-8000-000000000001
+                    profileId: 00000000-0000-4000-8000-000000000002
+                    method: first_party_form
+                    evidenceId: 00000000-0000-4000-8000-000000000003
+                    linkedBy: 00000000-0000-4000-8000-000000000004
+                    linkedAt: 2026-12-15T00:00:00.000Z
+                  duplicate: false
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadProfileLinkCreated"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "Conflict: `LEAD_ALREADY_LINKED`, `LEAD_MERGED`, `CRM_LEADS_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/crm-leads/leads/{id}/profile-link/revoke:
+    post:
+      operationId: revokeCrmLeadProfileLink
+      tags:
+        - CRM Leads
+      summary: Remove the link between a lead and its canonical profile
+      description: Removes the link with a CLOSED reason code. The link row is DELETED (a kept row would hold the profile out of its own 90-day anonymisation, `sql/941`); the facts live in the audit row. Not gated by the tenant switch (removing is the safe direction) and allowed for a deleted or anonymised lead. A lead with no link answers `404`. High-risk, audited at warning. Requires `crm_leads.profile_links.revoke`. A signed-in person only; `Idempotency-Key` required (a replay answers the stored response). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A lead outside the caller's business scope answers `404` (ADR-0181).
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CrmRemoveLeadProfileLinkRequest"
+      responses:
+        "200":
+          description: The link was removed.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  leadId: 00000000-0000-4000-8000-000000000001
+                  revoked: true
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadProfileLinkRevoked"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "Conflict: `IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/crm-leads/leads/{id}/restore:
     post:
       operationId: restoreCrmLead
@@ -17032,6 +17267,7 @@ paths:
   /api/v1/domain-events/consumers/{name}/pause:
     post:
       operationId: pauseDomainEventConsumer
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before the consumer name or the body is read, so the answer is the same whatever was sent. It has the tenant-wide effect of a replay, and the pause answer carries every brand's counts. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: Pause a domain event consumer for this tenant (reason required, audited).
@@ -17082,6 +17318,7 @@ paths:
   /api/v1/domain-events/consumers/{name}/resume:
     post:
       operationId: resumeDomainEventConsumer
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before the consumer name or the body is read, so the answer is the same whatever was sent. It has the tenant-wide effect of a replay, and the pause answer carries every brand's counts. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: Resume a paused domain event consumer for this tenant (audited).
@@ -17119,6 +17356,7 @@ paths:
   /api/v1/domain-events/deliveries:
     get:
       operationId: listDomainEventDeliveries
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before anything the caller named (id, filter, cursor, limit) is read, so the answer is the same whatever was sent. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: List consumer delivery/attempt status (status=dead_letter is the DLQ view).
@@ -17213,6 +17451,7 @@ paths:
   /api/v1/domain-events/deliveries/{id}:
     get:
       operationId: getDomainEventDelivery
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before anything the caller named (id, filter, cursor, limit) is read, so the answer is the same whatever was sent. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: Fetch one delivery with its joined event (redacted payload projection). DLQ inspection view.
@@ -17251,6 +17490,7 @@ paths:
   /api/v1/domain-events/deliveries/{id}/replay:
     post:
       operationId: replayDomainEventDelivery
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before anything the caller named (id, filter, cursor, limit) is read, so the answer is the same whatever was sent. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: Replay a dead-lettered delivery (permission-gated, reason-required, idempotent, audited).
@@ -17311,6 +17551,7 @@ paths:
   /api/v1/domain-events/events:
     get:
       operationId: listDomainEvents
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before anything the caller named (id, filter, cursor, limit) is read, so the answer is the same whatever was sent. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: List domain event outbox entries (redacted payload projections only, max 200).
@@ -17387,6 +17628,7 @@ paths:
   /api/v1/domain-events/events/{id}:
     get:
       operationId: getDomainEvent
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before anything the caller named (id, filter, cursor, limit) is read, so the answer is the same whatever was sent. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: Fetch one domain event outbox entry (redacted payload projection only).
@@ -23620,11 +23862,14 @@ paths:
       tags:
         - Inventory
       summary: Prove every balance equals the sum of its movements
-      description: "Gated by `inventory.balances.reconcile`. Read-only. `consistent: true` is the invariant the whole module rests on; `drift` lists every (location, item) where the balance disagrees with the ledger, including a key that has movements but no balance row. `negativeUnderForbid` counts balances that are negative although their location's policy forbids it — ledger and balance can agree perfectly and still describe a state the policy rules out. Bounded per call (`truncated`)."
+      description: |-
+        Gated by `inventory.balances.reconcile`. Read-only. `consistent: true` is the invariant the whole module rests on; `drift` lists every (location, item) where the balance disagrees with the ledger, including a key that has movements but no balance row. `negativeUnderForbid` counts balances that are negative although their location's policy forbids it — ledger and balance can agree perfectly and still describe a state the policy rules out. Bounded per call (`truncated`).
+        Scope (Issue #2098). `locationId` proves ONE stock location with a single index-only statement whose cost is the size of that location, not the age of the tenant; this is the cheap, always-current form. Without it the call keeps working and returns the whole tenant, now computed as a sequence of those per-location statements (same response, same ordering, same 500-key cap). Every statement is bounded by the database statement timeout, so a single location whose own ledger is too large to prove in that time still cannot be proven here; the scheduled job stores a verdict per location instead (see `GET /api/v1/inventory/balances/reconciliation/verdicts`).
       parameters:
         - name: locationId
           in: query
           required: false
+          description: Prove only this stock location (a UUID). Omit it to prove the whole tenant, one location at a time.
           schema:
             type: string
             format: uuid
@@ -23645,6 +23890,76 @@ paths:
                     $ref: "#/components/schemas/InventoryReconciliation"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/inventory/balances/reconciliation/verdicts:
+    get:
+      operationId: inventoryBalancesReconciliationVerdicts
+      tags:
+        - Inventory
+      summary: The stored result of the scheduled, sliced reconciliation
+      description: 'Gated by `inventory.balances.reconcile` (the same permission as the live reconciliation). Read-only. Returns the LATEST verdict of the scheduled `inventory:balances:reconcile` job for every stock location of the tenant, stalest first (Issue #2098). A verdict is "as of the last run", not "now": every entry carries `checkedAt` and `ageSeconds` (measured on the database clock), the age is never hidden or rounded away, and there is no threshold that turns an old verdict into "unknown". A location the job has not reached is `never_verified`, never `consistent`. `summary` covers ALL locations even when `locations` is `truncated`. Examples of drifted keys are capped at 25 per location; `driftCount` is the number. For a fresh answer about one location call `GET /api/v1/inventory/balances/reconciliation?locationId=`; the repair is `POST /api/v1/inventory/balances/rebuild`.'
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The stored verdicts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/InventoryStoredReconciliation"
+              example:
+                success: true
+                data:
+                  summary:
+                    locationsTotal: 2
+                    locationsNeverVerified: 1
+                    locationsConsistent: 0
+                    locationsWithDrift: 1
+                    oldestAgeSeconds: 7215
+                    allVerifiedAndConsistent: false
+                  locations:
+                    - locationId: 7d3c6f0e-4f0a-4c1e-9f55-0a4a5d0c9a11
+                      locationCode: warehouse-2
+                      status: never_verified
+                      checkedAt: null
+                      ageSeconds: null
+                      checkedKeys: null
+                      driftCount: null
+                      driftTruncated: null
+                      driftExamples: []
+                      negativeUnderForbid: null
+                      durationMs: null
+                    - locationId: 2b8f1c52-9a77-4b1d-8c3e-6f1d2e9b7a02
+                      locationCode: main
+                      status: drift
+                      checkedAt: 2026-12-16T02:50:41.000Z
+                      ageSeconds: 7215
+                      checkedKeys: 1200
+                      driftCount: 1
+                      driftTruncated: false
+                      driftExamples:
+                        - itemType: commerce.variant
+                          itemRef: sku-1
+                          ledgerOnHand: "10"
+                          ledgerMovementCount: 3
+                          balanceOnHand: "9"
+                          balanceMovementCount: 3
+                      negativeUnderForbid: 0
+                      durationMs: 41
+                  truncated: false
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -46931,6 +47246,68 @@ components:
         createdAt:
           type: string
           format: date-time
+    CrmLeadProfileLink:
+      type: object
+      required:
+        - id
+        - leadId
+        - profileId
+        - method
+        - evidenceId
+        - linkedBy
+        - linkedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        leadId:
+          type: string
+          format: uuid
+        profileId:
+          type: string
+          format: uuid
+        method:
+          $ref: "#/components/schemas/CrmContactLinkMethod"
+        evidenceId:
+          type: string
+          format: uuid
+          description: The contact link evidence row the link rests on (opaque reference).
+        linkedBy:
+          type: string
+          format: uuid
+        linkedAt:
+          type: string
+          format: date-time
+    CrmLeadProfileLinkCreated:
+      type: object
+      required:
+        - link
+        - duplicate
+      properties:
+        link:
+          $ref: "#/components/schemas/CrmLeadProfileLink"
+        duplicate:
+          type: boolean
+    CrmLeadProfileLinkEnvelope:
+      type: object
+      required:
+        - link
+      properties:
+        link:
+          oneOf:
+            - $ref: "#/components/schemas/CrmLeadProfileLink"
+            - type: "null"
+    CrmLeadProfileLinkRevoked:
+      type: object
+      required:
+        - leadId
+        - revoked
+      properties:
+        leadId:
+          type: string
+          format: uuid
+        revoked:
+          type: boolean
     CrmLeadsSettings:
       type: object
       properties:
@@ -47023,6 +47400,19 @@ components:
           type: boolean
         changed:
           type: boolean
+    CrmLinkLeadProfileRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - profileId
+        - evidenceId
+      properties:
+        profileId:
+          type: string
+          format: uuid
+        evidenceId:
+          type: string
+          format: uuid
     CrmMachineIntakeRequest:
       type: object
       additionalProperties: false
@@ -47322,6 +47712,18 @@ components:
           type: string
           format: date-time
           description: When the customer did the thing that proves the link; not in the future (4 minutes of skew; the database CHECK allows 5).
+    CrmRemoveLeadProfileLinkRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          enum:
+            - wrong_person
+            - customer_request
+            - no_longer_valid
     CrmReverseConversionRequest:
       type: object
       additionalProperties: false
@@ -50771,6 +51173,131 @@ components:
         line:
           type: string
           maxLength: 64
+    InventoryStoredReconciliation:
+      type: object
+      required:
+        - summary
+        - locations
+        - truncated
+      properties:
+        summary:
+          type: object
+          required:
+            - locationsTotal
+            - locationsNeverVerified
+            - locationsConsistent
+            - locationsWithDrift
+            - oldestAgeSeconds
+            - allVerifiedAndConsistent
+          properties:
+            locationsTotal:
+              type: integer
+            locationsNeverVerified:
+              type: integer
+            locationsConsistent:
+              type: integer
+            locationsWithDrift:
+              type: integer
+            oldestAgeSeconds:
+              description: Age of the OLDEST stored verdict in seconds (database clock); null when no location has been verified yet.
+              type:
+                - integer
+                - "null"
+            allVerifiedAndConsistent:
+              description: True only when the tenant has locations, every one has a stored verdict and none shows drift. It says nothing about how recent the verdicts are; read `oldestAgeSeconds`.
+              type: boolean
+        locations:
+          type: array
+          items:
+            type: object
+            required:
+              - locationId
+              - locationCode
+              - status
+              - checkedAt
+              - ageSeconds
+              - checkedKeys
+              - driftCount
+              - driftTruncated
+              - driftExamples
+              - negativeUnderForbid
+              - durationMs
+            properties:
+              locationId:
+                type: string
+                format: uuid
+              locationCode:
+                type: string
+              status:
+                type: string
+                enum:
+                  - never_verified
+                  - consistent
+                  - drift
+              checkedAt:
+                type:
+                  - string
+                  - "null"
+                format: date-time
+              ageSeconds:
+                type:
+                  - integer
+                  - "null"
+              checkedKeys:
+                type:
+                  - integer
+                  - "null"
+              driftCount:
+                description: Drifted keys found, capped at 500.
+                type:
+                  - integer
+                  - "null"
+              driftTruncated:
+                type:
+                  - boolean
+                  - "null"
+              driftExamples:
+                type: array
+                description: At most 25 examples of drifted keys of this location (the location is the entry itself).
+                items:
+                  type: object
+                  required:
+                    - itemType
+                    - itemRef
+                    - ledgerOnHand
+                    - ledgerMovementCount
+                    - balanceOnHand
+                    - balanceMovementCount
+                  properties:
+                    itemType:
+                      type: string
+                    itemRef:
+                      type: string
+                    ledgerOnHand:
+                      description: SUM(quantity_delta) over the ledger — the truth.
+                      $ref: "#/components/schemas/InventoryQuantity"
+                    ledgerMovementCount:
+                      type: integer
+                    balanceOnHand:
+                      description: What the balance row says; null when the key has no balance row.
+                      type:
+                        - string
+                        - "null"
+                    balanceMovementCount:
+                      type:
+                        - integer
+                        - "null"
+              negativeUnderForbid:
+                type:
+                  - integer
+                  - "null"
+              durationMs:
+                type:
+                  - integer
+                  - "null"
+        truncated:
+          description: True when the tenant has more locations than are listed.
+          type: boolean
     InventoryThresholdInput:
       allOf:
         - $ref: "#/components/schemas/InventoryItemRef"

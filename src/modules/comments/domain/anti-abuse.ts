@@ -88,8 +88,8 @@ export function containsBlockedTerm(
 
 /**
  * A stable duplicate-detection fingerprint over the normalized body plus a
- * coarse author key (email hash, user id, or ip hash — always an already-hashed
- * or opaque value, never raw PII). The caller looks this up in
+ * coarse author key (user id or ip hash — always an already-hashed or opaque
+ * value, never raw PII and never an e-mail address, ADR-0179 section 6). The caller looks this up in
  * `awcms_comments_comments.content_fingerprint` within a recency window, using
  * the `(tenant_id, content_fingerprint, created_at)` index from `sql/066`.
  *

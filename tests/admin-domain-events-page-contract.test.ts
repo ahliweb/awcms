@@ -290,14 +290,20 @@ describe("/admin/domain-events search and paging (Issue #1727)", () => {
     }
   });
 
-  test("the endpoints validate q/cursor/limit only after the authorization decision", async () => {
+  test("the endpoints validate q/cursor/limit/status only after the authorization decision", async () => {
     for (const route of [
       "src/pages/api/v1/domain-events/events/index.ts",
       "src/pages/api/v1/domain-events/deliveries/index.ts"
     ]) {
       const source = await readFile(route, "utf8");
-      const authorized = source.indexOf("authorizeInTransaction(");
+      // The decision AND the confined refusal are one step (ADR-0183 section 5).
+      const authorized = source.indexOf("authorizeOutboxReader(");
       expect(authorized).toBeGreaterThan(-1);
+      if (source.includes("VALID_STATUSES.has(")) {
+        expect(source.indexOf("VALID_STATUSES.has(")).toBeGreaterThan(
+          authorized
+        );
+      }
       expect(source.indexOf("parseSearchTerm(")).toBeGreaterThan(authorized);
       expect(source.indexOf('searchParams.get("cursor")')).toBeGreaterThan(
         authorized

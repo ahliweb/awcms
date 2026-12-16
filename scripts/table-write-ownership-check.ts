@@ -321,7 +321,11 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
   ),
   ...toolingProbe(
     SECURITY_READINESS,
-    ["awcms_data_lifecycle_legal_holds", "awcms_profile_identifiers"],
+    [
+      "awcms_data_lifecycle_legal_holds",
+      "awcms_profile_entity_links",
+      "awcms_profile_identifiers"
+    ],
     "`scripts/security-readiness.ts` `probeRetainedProfileAnonymization` " +
       "(Issue #1843) seeds a throwaway tenant (a profile deleted 91 days ago " +
       "with one identifier, younger and live ones, one an account refers to, " +
@@ -508,9 +512,10 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "opt-in, health rows, domain events and deliveries) are expected to be " +
       "REFUSED, never succeed, and roll back with the rest."
   ),
-  // `awcms_passkey_challenges`, `awcms_abac_policy_versions` and
-  // `awcms_profile_entity_links` had tooling exceptions, but no module writes
-  // them (tooling is the sole owner), so nothing needed forgiving (#1902).
+  // `awcms_passkey_challenges` and `awcms_abac_policy_versions` had tooling
+  // exceptions, but no module writes them (tooling is the sole owner), so
+  // nothing needed forgiving (#1902). `awcms_profile_entity_links` has a module
+  // writer since #1678; its readiness probe is excused above.
   ...toolingProbe(
     "scripts/lib/email-senders-verify-readiness.ts",
     [

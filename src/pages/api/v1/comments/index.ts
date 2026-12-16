@@ -32,7 +32,7 @@ import { resolveOptionalRegisteredAuthor } from "../../../../modules/comments/ap
 import { resolvePublishedCommentableResource } from "../../../../modules/comments/application/commentable-resource-engine";
 import { submitComment } from "../../../../modules/comments/application/comment-service";
 import { getOrCreateThread } from "../../../../modules/comments/application/comment-thread-directory";
-import { createReplySubscription } from "../../../../modules/comments/application/reply-notifications";
+import { createReplySubscription } from "../../../../modules/comments/application/reply-subscription";
 import { withCommentsTenant } from "../../../../modules/comments/application/public-comments-tenant-resolution";
 import { listApprovedComments } from "../../../../modules/comments/application/comment-service";
 import { findThread } from "../../../../modules/comments/application/comment-thread-directory";
