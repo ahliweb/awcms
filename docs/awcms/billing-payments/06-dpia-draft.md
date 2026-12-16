@@ -1,0 +1,145 @@
+🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](06-dpia-draft.id.md)
+
+# 06. DPIA draft — billing and payments (first slice)
+
+> **Status: DRAFT, unsigned.** It follows
+> [`../templates/privacy-analysis-template.md`](../templates/privacy-analysis-template.md)
+> and the repo-wide [`../privacy-analysis.md`](../privacy-analysis.md). It answers
+> what the **design** collects and where the repo enforces limits. It does **not**
+> answer the legal questions that only the operator and counsel can (section 6),
+> and it is not legal advice. Nothing here has been approved by a controller, a
+> DPO or counsel.
+
+- **Issue:** `#1857` · **Date:** 2026-12-16 · **Author:** engineering agent
+- **Change class:** new module (full flow 1 to 12, ADR-0190).
+- Index: [README](README.md). Technical controls: [file 05](05-threat-model.md).
+
+## 1. What personal and financial data is new?
+
+| Data                                                             | Table (proposed, file 03)          | From whom                  | Seen by whom                                      |
+| ---------------------------------------------------------------- | ---------------------------------- | -------------------------- | ------------------------------------------------- |
+| Customer legal name, address                                     | `awcms_billing_profiles`           | the tenant's billing staff | billing operators; masked in lists                |
+| Contact e-mail and phone                                         | `awcms_billing_profiles`           | tenant staff or the payer  | billing operators; the e-mail provider for sends  |
+| **Tax id (NPWP or NIK)**                                         | `awcms_billing_profiles`           | tenant staff               | finance reviewer through an audited reveal only   |
+| Invoice lines, amounts, dates                                    | invoices and lines                 | derived                    | billing and finance roles                         |
+| Payment attempt facts: provider references, amount, state, times | attempts, allocations, settlements | provider through us        | billing and finance roles                         |
+| Provider notification metadata: hashes, request ids, verdict     | inbox                              | DOKU                       | system and finance reviewer (no raw body in APIs) |
+| **Merchant credentials** (not personal data; a secret)           | merchant accounts                  | tenant gateway admin       | nobody (write-only); the verifier at call time    |
+| Pay-link tokens (hash)                                           | pay links                          | generated                  | the system                                        |
+| IP address of a payer or caller                                  | rate-limit buckets and logs only   | the network                | rate limiter; **not stored on business rows**     |
+
+**Not collected, by design:** card number, CVV, expiry, card token, bank
+credentials, wallet PIN, payer instrument identifiers. The customer enters them
+on DOKU's hosted page. A payload that unexpectedly carries such a field has it
+dropped before storage (file 05, T-15). Whether the **payer's name and e-mail
+as typed on DOKU's page** reach us in a notification is **not verified** (the
+notification field list was not captured); if they do, they are discarded unless
+a documented purpose exists. Needs confirmation (OQ-D12).
+
+## 2. Purposes and necessity
+
+| Purpose                                   | Data needed                         | Not a purpose                        |
+| ----------------------------------------- | ----------------------------------- | ------------------------------------ |
+| Issue and keep an invoice (legal record)  | profile, lines, amounts             | marketing, profiling, resale         |
+| Collect payment through a hosted provider | amount, our reference, tenant label | storing instruments                  |
+| Receipts and payment reminders            | e-mail                              | newsletters (separate consent model) |
+| Reconcile and audit                       | references, amounts, states         | analytics on payers                  |
+| Tax invoice data (future, out of scope)   | tax id                              | not enabled in this slice            |
+
+Data minimisation: the payer page shows seller, invoice number, lines and total
+only; the profile name is shown masked. The tax id is optional unless the seller
+needs it on the invoice (a seller configuration, not a platform requirement).
+
+## 3. For how long, and what deletes it?
+
+Each new table has a `dataLifecycle` descriptor in the same migration, gated by
+`data-lifecycle:table-coverage:check`. This draft **does not copy retention
+numbers** (they go stale; see `privacy-analysis.md` section 1). The retention
+classes and the open legal question are in
+[file 03](03-erd-data-dictionary.md) section 4 and OQ-L1.
+
+- Invoices, lines, attempts, allocations and reconciliation items are financial
+  records: kept for the legal record-keeping period, **not erasable on a data
+  subject's request** while that period runs. The product must say so rather than
+  pretend otherwise.
+- Billing profile personal fields: kept while the relationship exists and then
+  for the legal minimum; the subject-data registry gets entries so an export
+  covers them; erasure of the profile **pseudonymises** the profile fields while
+  invoices keep the legally required identity data (the exact set is OQ-L1).
+- Inbox raw bodies (if stored at all): shortest period reconciliation needs,
+  redacted; hashes and ids longer.
+- Legal hold is honoured: manual purge of a held resource is refused.
+- "Forever" is not a retention class here; any row without a decided class
+  blocks the migration through the gate.
+
+## 4. Who can see it?
+
+- Tenant-scoped, RLS `FORCE`, ABAC default-deny, permissions in file 03
+  section 7. **No platform-scoped permission** and no cross-tenant read in this
+  slice.
+- Leaving the system: (a) **DOKU** receives amount, our order reference and
+  display-level order data **we choose to send**; the design sends **no payer
+  personal data beyond what DOKU's hosted page requires us to** (the minimum
+  customer fields DOKU needs, if any, are OQ-D12 and must be listed before
+  implementation); (b) the **e-mail provider** receives the payer's e-mail and
+  the message for receipts and reminders, through the existing email module and
+  its suppression list.
+- AI features: none. Provider payloads and personal data never enter AI context.
+- Customer-facing pay link shows no more than the payer already knows.
+
+## 5. Redaction and logs
+
+New key names must be covered by `REDACTION_KEYS`
+(`src/modules/_shared/redaction.ts`); a new name that matches no pattern is not
+redacted, so the implementation PR must add at least: client id and secret key,
+signature and digest, tax id, pay-link token, webhook token, e-mail and phone on
+billing rows, provider order reference only as a masked tail. Audit rows carry
+ids and masked values. The audit action `billing.profiles.reveal` records the
+reason, not the value. The reverse proxy must not log webhook and pay-link
+paths (tokens are in them).
+
+## 6. Data subject rights, and what only the operator can answer
+
+The repo has no per-subject flow yet (`privacy-analysis.md` section 4). For this
+module: export covers billing profile fields and the invoices that name the
+person; correction is possible on a draft or by a new document, never by editing
+a finalised invoice; erasure is partial for the reason in section 3.
+
+**Only the operator, controller and counsel can answer** (listed so nobody
+assumes the template answered them), OQ-L2:
+
+- the **legal basis** for each purpose and whether consent is needed for the
+  receipt e-mail (contract performance is the likely basis; not decided here);
+- the **roles** of the tenant (controller of its customers' data), the operator
+  (processor or controller for platform billing to tenants) and DOKU (its own
+  controller or processor for the payment itself), and the **processing
+  agreements** that follow;
+- **cross-border transfer**: where DOKU, the e-mail provider and the hosting
+  process data;
+- **DPO** appointment and the **breach notification** route (UU PDP timelines);
+- the **retention periods** for tax and commercial records (OQ-L1);
+- whether the tax id may be stored at all for a given seller, and on what basis.
+
+## 7. Risk register
+
+| Risk                                           | Likelihood (draft) | Impact | Mitigation                                                                                  | Residual |
+| ---------------------------------------------- | ------------------ | ------ | ------------------------------------------------------------------------------------------- | -------- |
+| Tax id disclosed through a list, log or export | low                | high   | encrypted, keyed hash, masked, audited reveal, redaction key, export excludes it by default | low      |
+| Customer data exposed across tenants           | low                | high   | RLS FORCE, composite FKs, role-bound tests                                                  | low      |
+| Pay link forwarded to a third party            | medium             | low    | link shows minimal data only; expiry; revocation                                            | low      |
+| Over-retention of financial records            | medium             | medium | descriptor per table; classes decided by counsel (OQ-L1)                                    | open     |
+| Under-retention (deleting what law requires)   | low                | high   | financial rows are not erasable by request; legal hold respected                            | low      |
+| Provider (DOKU) holds more data than we expect | unknown            | medium | send the minimum; processing terms with DOKU (operator); OQ-D12 list of fields              | open     |
+| Receipt or reminder e-mail to a wrong address  | medium             | low    | send only to the profile e-mail; no payer data in the message beyond the invoice summary    | low      |
+
+"Likelihood" values are a draft judgement without evidence, to be revisited at
+the second step-3 pass in gate 9.
+
+## 8. Sign-off
+
+This section stays empty until a human fills it: controller or DPO name,
+counsel review date, decision (approved, approved with conditions, rejected),
+conditions. **An empty sign-off is the correct state of this draft.** If the
+operator's deployment later requires a per-deployment addendum in the style of
+the payroll gate (`dpia-addenda/`), that is a separate owner decision and is
+not made here.
