@@ -922,11 +922,36 @@ export async function fetchLeadHistory(
   `) as Record<string, unknown>[];
 
   return {
-    touches: touches.map(camelize),
+    touches: touches.map(camelize).map(maskInboundTouchKey),
     transitions: transitions.map(camelize),
     assignments: assignments.map(camelize),
     conversions: conversions.map(camelize),
     merges: merges.map(camelize)
+  };
+}
+
+/**
+ * An `inbound_message` touch is keyed by the account-scoped CONTACT reference
+ * (Issue #1674, owner decision of 16 December 2026): the key stays in the table
+ * for idempotency, but the history (the API and the lead screen) returns it
+ * MASKED, never in clear, with the repository's own masking of an opaque
+ * identifier (`maskIdentifierValue`: all but the last four characters hidden). The
+ * key of every other kind (an import's event id, a website submission id) is
+ * unchanged.
+ */
+export function maskInboundTouchKey(
+  touch: Record<string, unknown>
+): Record<string, unknown> {
+  if (
+    touch.sourceKind !== "inbound_message" ||
+    typeof touch.externalEventId !== "string"
+  ) {
+    return touch;
+  }
+
+  return {
+    ...touch,
+    externalEventId: maskIdentifierValue(touch.externalEventId, "other")
   };
 }
 

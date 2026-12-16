@@ -345,6 +345,11 @@ contracts:
     # source exists for a tenant, consumed by `crm_leads`' intake-rule writer.
     # First assigned number.
     website_source: "1.0.0"
+    # telegram_bot_source is owned (provided) by the base `telegram_engagement`
+    # module (#1674), port `_shared/ports/telegram-bot-source-port.ts`: whether a
+    # channel account is a customer Telegram bot of a tenant, consumed by
+    # `crm_leads`' intake-rule writer. First assigned number.
+    telegram_bot_source: "1.0.0"
   apiResponseEnvelopeVersion: "1.0.0"
   restApiInfoVersion: "0.1.0"
   eventApiInfoVersion: "0.1.0"
