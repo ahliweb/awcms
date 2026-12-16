@@ -671,12 +671,44 @@ export function workerPoolerViolationForEnv(env: EnvBag): string | null {
 
 export function workerPoolerProblems(env: EnvBag): string[] {
   const reason = workerPoolerViolationForEnv(env);
-
-  return reason
+  const problems = reason
     ? [
         `${reason}: scheduled jobs (runJob) use session-level advisory locks that are unsafe behind PgBouncer transaction pooling. Set WORKER_DATABASE_URL to a direct PostgreSQL URL (the web role may keep using PgBouncer).`
       ]
     : [];
+
+  const appReason = appRoleJobPoolerViolationForEnv(env);
+
+  if (appReason) {
+    problems.push(
+      `${appReason}: the app-role scheduled jobs (hr-commission:intents:post, omnichannel-inbox:sla, channel-accounts:oauth-state:sweep) use session-level advisory locks that are unsafe behind PgBouncer transaction pooling. Set APP_DIRECT_DATABASE_URL to a direct awcms_app PostgreSQL URL (not PgBouncer); the web role may keep using PgBouncer.`
+    );
+  }
+
+  return problems;
+}
+
+/**
+ * Issue #2102: the three app-role `runJob` jobs open
+ * `getJobAppDatabaseClient()`, which under `DATABASE_PGBOUNCER=true` needs a
+ * direct `APP_DIRECT_DATABASE_URL`. Without the flag the variable is not used,
+ * so only a value that points at a PgBouncer endpoint is reported then. No URL
+ * is echoed.
+ */
+export function appRoleJobPoolerViolationForEnv(env: EnvBag): string | null {
+  const directUrl = (env.APP_DIRECT_DATABASE_URL ?? "").trim();
+
+  if (directUrl !== "") {
+    return looksLikePoolerUrl(directUrl)
+      ? "APP_DIRECT_DATABASE_URL points at a PgBouncer endpoint"
+      : null;
+  }
+
+  if (env.DATABASE_PGBOUNCER?.trim() === "true") {
+    return "DATABASE_PGBOUNCER=true and APP_DIRECT_DATABASE_URL is not set, so the app-role jobs would use the pooled DATABASE_URL";
+  }
+
+  return null;
 }
 
 /**

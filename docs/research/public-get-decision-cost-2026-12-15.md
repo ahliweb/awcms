@@ -23,16 +23,16 @@ Counts are floors: the `BEGIN` and `COMMIT` of each `sql.begin` are real round t
 
 ## 3. Results (statements counted; +2 round trips per tenant transaction)
 
-| Case                                                                   | Statements | Tenant transactions | What runs                                                                   |
-| ---------------------------------------------------------------------- | ---------: | ------------------: | --------------------------------------------------------------------------- |
-| Custom domain, path with no rule (also a random 404 path)              |          5 |                   1 | host lookup, `SET LOCAL`, SEO module entry, domain set, rule lookup         |
-| Same, with 40 rules seeded                                             |          5 |                   1 | cost does not grow with rule count                                          |
-| Same, with `?cb=1`, `?cb=2`, `?cb=3` appended                          |    5, 5, 5 |                   1 | the query string is not part of the decision; every variant pays in full    |
-| Path with a matching rule (redirect)                                   |          6 |                   1 | the five plus the second chain lookup; +3 round trips for the hit savepoint |
-| Unknown `Host` (bot, scanner, raw IP), no default tenant               |          2 |                   0 | host lookup, setup-state fallback; no transaction, no pool-held tenant work |
-| No host mapping, default tenant by code (`PUBLIC_DEFAULT_TENANT_CODE`) |          5 |                   1 | default-tenant lookup replaces the host lookup                              |
-| Retired `/news/**` path on a custom domain                             |         10 |                   2 | strategy 2 (5), then strategy 1 resolves the same tenant again (5)          |
-| 404 observation write after a 404 response (separate, post-render)     |          2 |                   1 | `SET LOCAL` and one `INSERT ... ON CONFLICT`; per-IP rate limited           |
+| Case                                                                   |         Statements | Tenant transactions | What runs                                                                                             |
+| ---------------------------------------------------------------------- | -----------------: | ------------------: | ----------------------------------------------------------------------------------------------------- |
+| Custom domain, path with no rule (also a random 404 path)              |                  5 |                   1 | host lookup, `SET LOCAL`, SEO module entry, domain set, rule lookup                                   |
+| Same, with 40 rules seeded                                             |                  5 |                   1 | cost does not grow with rule count                                                                    |
+| Same, with `?cb=1`, `?cb=2`, `?cb=3` appended                          |            5, 5, 5 |                   1 | the query string is not part of the decision; every variant pays in full                              |
+| Path with a matching rule (redirect)                                   |                  6 |                   1 | the five plus the second chain lookup; +3 round trips for the hit savepoint                           |
+| Unknown `Host` (bot, scanner, raw IP), no default tenant               |                  2 |                   0 | host lookup, setup-state fallback; no transaction, no pool-held tenant work                           |
+| No host mapping, default tenant by code (`PUBLIC_DEFAULT_TENANT_CODE`) |                  5 |                   1 | default-tenant lookup replaces the host lookup                                                        |
+| Retired `/news/**` path on a custom domain                             | 10 (7 after #2114) |   2 (1 after #2114) | strategy 2 (5), then strategy 1 resolves the same tenant again (5); since #2114 one shared resolution |
+| 404 observation write after a 404 response (separate, post-render)     |                  2 |                   1 | `SET LOCAL` and one `INSERT ... ON CONFLICT`; per-IP rate limited                                     |
 
 In round trips, the common case (custom domain, no rule) is 5 + 2 = 7 per eligible GET, held on one pooled connection for the duration of the transaction.
 
@@ -40,7 +40,7 @@ In round trips, the common case (custom domain, no rule) is 5 + 2 = 7 per eligib
 
 Settled:
 
-- The issues' "4-6 queries and a transaction" is accurate for the middleware: 5 statements and one transaction (7 round trips) in the common case, 2 statements and no transaction for an unknown host, 10 statements and two transactions for retired `/news/**` URLs.
+- The issues' "4-6 queries and a transaction" is accurate for the middleware: 5 statements and one transaction (7 round trips) in the common case, 2 statements and no transaction for an unknown host, 10 statements and two transactions for retired `/news/**` URLs (7 and one since #2114).
 - The cost is per request, not per rule, and is independent of the query string, so cache-busting requests and random 404s each pay the full chain.
 - The "about 15 queries per article view" in #1983 is not the middleware. The middleware share is the 5 above; the remainder is the blog route's own tenant-by-code resolution and reads, which are outside both issues' middleware scope.
 - A path that is not redirect-eligible (assets, `/api`, `/admin`) costs nothing here.

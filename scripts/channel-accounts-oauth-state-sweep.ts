@@ -9,7 +9,7 @@
  * ## It runs as `awcms_app`, on purpose
  *
  * No worker role holds any privilege on the channel tables, so it opens the APP
- * client (`getDatabaseClient()`, `DATABASE_URL`), like
+ * client (`getJobAppDatabaseClient()`: `DATABASE_URL`, or `APP_DIRECT_DATABASE_URL` behind PgBouncer), like
  * `channel-accounts:secrets:rekey`. It decrypts nothing and calls no provider:
  * it deletes expired authorisation state and the ciphertext hanging off it.
  *
@@ -17,7 +17,7 @@
  * must not freeze abandoned material in place. `--dry-run` counts what is due
  * and changes nothing.
  */
-import { getDatabaseClient } from "../src/lib/database/client";
+import { getJobAppDatabaseClient } from "../src/lib/database/client";
 import {
   applyJobExitCode,
   formatJobOutcomeLine,
@@ -30,7 +30,7 @@ import {
 import { runOAuthStateSweepJob } from "../src/modules/channel-accounts/application/oauth-state-sweep-job";
 
 async function main() {
-  const sql = getDatabaseClient();
+  const sql = getJobAppDatabaseClient(process.env.APP_DIRECT_DATABASE_URL);
   const cliOptions = parseJobCliArgs(process.argv.slice(2));
 
   try {

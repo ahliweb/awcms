@@ -50,7 +50,8 @@ import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import { log } from "../../../lib/logging/logger";
 import {
   normalizePublicHost,
-  resolvePublicTenantFromRequest
+  resolvePublicTenantFromRequest,
+  type PublicTenantResolution
 } from "../../../lib/tenant/public-host-tenant-resolver";
 import { fetchTenantModuleEntry } from "../../module-management/application/tenant-module-lifecycle";
 import { fetchEffectivePublicRouteSettings } from "../../blog-content/application/public-route-settings";
@@ -72,7 +73,10 @@ import {
   findActiveRedirectByPath,
   incrementRedirectHit
 } from "./redirect-directory";
-import { resolveTenantDomainSet } from "./tenant-allowed-hosts";
+import {
+  resolveTenantDomainSet,
+  type TenantDomainSet
+} from "./tenant-allowed-hosts";
 import { resolveSiteScheme } from "../../../lib/http/site-origin";
 
 /** Context the middleware needs to record a privacy-minimized 404 observation later. */
@@ -97,7 +101,7 @@ export type ResolveRedirectOptions = {
 };
 
 async function isSeoDistributionEnabled(
-  tx: Bun.SQL,
+  tx: Bun.TransactionSQL,
   tenantId: string
 ): Promise<boolean> {
   const entry = await fetchTenantModuleEntry(tx, tenantId, SEO_MODULE_KEY);
@@ -124,52 +128,42 @@ async function isSeoDistributionEnabled(
  * a path segment, because the retired family never carried a tenant code.
  */
 async function resolveRetiredNewsRedirect(
-  sql: Bun.SQL,
+  tx: Bun.TransactionSQL,
+  tenant: PublicTenantResolution,
+  rest: string,
   request: Request,
   options: ResolveRedirectOptions,
-  _env: NodeJS.ProcessEnv
+  domainSet: () => Promise<TenantDomainSet>
 ): Promise<RedirectResolution | null> {
-  const rest = parseRetiredNewsPath(options.pathname);
-  if (rest === null) return null;
+  const routeSettings = await fetchEffectivePublicRouteSettings(
+    tx,
+    tenant.tenantId
+  );
 
-  const config = buildPublicHostResolverConfigFromEnv(process.env);
-  const tenant = await resolvePublicTenantFromRequest(sql, request, config);
-  if (!tenant) return null;
+  // The tenant turned its public content surface off entirely. It has no
+  // `/blog/**` to send anyone to, so a 301 here would be a redirect to a
+  // certain 404 — the failure ADR-0059 §C existed to prevent and ADR-0071 §3
+  // restates. Let the 404 it already chose stand.
+  if (!routeSettings.legacyTenantRouteEnabled) return null;
 
-  return withTenantOrThrow(sql, tenant.tenantId, async (tx) => {
-    const routeSettings = await fetchEffectivePublicRouteSettings(
-      tx,
-      tenant.tenantId
-    );
+  // One read for both: the allow-list and the canonical host are the same
+  // rows (B5). Shared with strategy 2 when it already read them.
+  const { hosts: allowedHosts, primaryHost } = await domainSet();
+  if (!primaryHost) return null; // no canonical host — cannot safely redirect
 
-    // The tenant turned its public content surface off entirely. It has no
-    // `/blog/**` to send anyone to, so a 301 here would be a redirect to a
-    // certain 404 — the failure ADR-0059 §C existed to prevent and ADR-0071 §3
-    // restates. Let the 404 it already chose stand.
-    if (!routeSettings.legacyTenantRouteEnabled) return null;
+  const target = `${resolveSiteScheme(request)}://${primaryHost}${buildLegacyBlogPath(tenant.tenantCode, rest)}${options.search}`;
 
-    // One read for both: the allow-list and the canonical host are the same
-    // rows (B5).
-    const { hosts: allowedHosts, primaryHost } = await resolveTenantDomainSet(
-      tx,
-      tenant.tenantId
-    );
-    if (!primaryHost) return null; // no canonical host — cannot safely redirect
+  try {
+    assertSafeRedirectTarget(target, allowedHosts);
+  } catch {
+    return null; // fail closed — never emit an unsafe redirect
+  }
 
-    const target = `${resolveSiteScheme(request)}://${primaryHost}${buildLegacyBlogPath(tenant.tenantCode, rest)}${options.search}`;
-
-    try {
-      assertSafeRedirectTarget(target, allowedHosts);
-    } catch {
-      return null; // fail closed — never emit an unsafe redirect
-    }
-
-    return {
-      kind: "redirect",
-      status: 301 as RedirectStatusCode,
-      location: target
-    };
-  });
+  return {
+    kind: "redirect",
+    status: 301 as RedirectStatusCode,
+    location: target
+  };
 }
 
 /**
@@ -178,26 +172,20 @@ async function resolveRetiredNewsRedirect(
  * resolved but no rule fired (so the middleware can observe a subsequent 404).
  */
 async function resolveHostBasedRedirect(
-  sql: Bun.SQL,
+  tx: Bun.TransactionSQL,
+  tenant: PublicTenantResolution,
+  normalizedPath: string,
   request: Request,
   options: ResolveRedirectOptions,
-  env: NodeJS.ProcessEnv
+  domainSet: () => Promise<TenantDomainSet>
 ): Promise<RedirectResolution> {
-  const config = buildPublicHostResolverConfigFromEnv(env);
-  const tenant = await resolvePublicTenantFromRequest(sql, request, config);
-  if (!tenant) return { kind: "skip" };
-
-  const normalized = normalizeRedirectPath(options.pathname);
-  if (!normalized.ok) return { kind: "skip" };
-  const normalizedPath = normalized.path;
-
   // Server-validated served host: the request Host, but only trusted for scope /
   // 404 attribution if it is actually one of THIS tenant's verified domains.
   const rawHost = request.headers.get("host");
   const requestHost = rawHost ? normalizePublicHost(rawHost) : null;
   const now = options.now ?? new Date();
 
-  return withTenantOrThrow(sql, tenant.tenantId, async (tx) => {
+  {
     if (!(await isSeoDistributionEnabled(tx, tenant.tenantId))) {
       return { kind: "skip" };
     }
@@ -207,10 +195,7 @@ async function resolveHostBasedRedirect(
     // is only the 404-attribution fallback — and it is the SAME rows, so
     // asking twice was a round trip per eligible public request for a fact
     // already in hand (B5).
-    const { hosts: allowedHosts, primaryHost } = await resolveTenantDomainSet(
-      tx,
-      tenant.tenantId
-    );
+    const { hosts: allowedHosts, primaryHost } = await domainSet();
     const allowedLower = new Set(allowedHosts.map((h) => h.toLowerCase()));
     const scopeHost =
       requestHost && allowedLower.has(requestHost) ? requestHost : null;
@@ -282,7 +267,7 @@ async function resolveHostBasedRedirect(
     }
 
     return { kind: "redirect", status: outcome.statusCode, location };
-  });
+  }
 }
 
 /**
@@ -332,26 +317,54 @@ export async function resolvePublicRedirect(
   env: NodeJS.ProcessEnv = process.env
 ): Promise<RedirectResolution> {
   try {
-    const hostBased = await resolveHostBasedRedirect(
-      sql,
-      request,
-      options,
-      env
-    );
+    // The tenant is decided ONCE per request and both strategies use that
+    // decision. Resolving it per strategy cost a second host lookup and a
+    // second tenant transaction on every retired `/news/**` URL (#1963). This
+    // is reuse within one request, not a cache: nothing outlives the call.
+    const config = buildPublicHostResolverConfigFromEnv(env);
+    const tenant = await resolvePublicTenantFromRequest(sql, request, config);
+    if (!tenant) return { kind: "skip" };
 
-    // Short-circuit: the retired handler opens its own transaction, so asking
-    // it anything once strategy 2 has already answered is a round trip per
-    // eligible public request that cannot change the result.
-    if (hostBased.kind === "redirect") return hostBased;
+    const retiredRest = parseRetiredNewsPath(options.pathname);
+    const normalized = normalizeRedirectPath(options.pathname);
 
-    const retired = await resolveRetiredNewsRedirect(
-      sql,
-      request,
-      options,
-      env
-    );
+    // Neither strategy applies: no transaction is opened for it.
+    if (!normalized.ok && retiredRest === null) return { kind: "skip" };
 
-    return chooseRedirectOutcome(hostBased, retired);
+    return await withTenantOrThrow(sql, tenant.tenantId, async (tx) => {
+      // Read at most once per request, by whichever strategy needs it first.
+      let domainSetRead: Promise<TenantDomainSet> | null = null;
+      const domainSet = (): Promise<TenantDomainSet> =>
+        (domainSetRead ??= resolveTenantDomainSet(tx, tenant.tenantId));
+
+      const hostBased: RedirectResolution = normalized.ok
+        ? await resolveHostBasedRedirect(
+            tx,
+            tenant,
+            normalized.path,
+            request,
+            options,
+            domainSet
+          )
+        : { kind: "skip" };
+
+      // Short-circuit: once strategy 2 has answered with a redirect, the
+      // retired handler cannot change the result.
+      if (hostBased.kind === "redirect" || retiredRest === null) {
+        return hostBased;
+      }
+
+      const retired = await resolveRetiredNewsRedirect(
+        tx,
+        tenant,
+        retiredRest,
+        request,
+        options,
+        domainSet
+      );
+
+      return chooseRedirectOutcome(hostBased, retired);
+    });
   } catch (error) {
     // tx-swallow-ok: The handle here is a pooled client, not a transaction
     // (each statement autocommits), so a caught failure leaves nothing

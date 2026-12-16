@@ -619,6 +619,49 @@ describe("email dispatcher — follow-up hardening (Issue #1159)", () => {
     );
   });
 
+  test("#1159: a rejected credential (401) fails terminally without retry and is flagged for the operator", async () => {
+    const { sql, queries } = createFakeSql([messageRow()]);
+
+    const result = await dispatchEmailQueue(sql, TENANT_ID, {
+      now: NOW,
+      env: ENV,
+      resolveProvider: () =>
+        failingProvider({
+          ok: false,
+          error: "Mailketing v2 rejected the API token (HTTP 401).",
+          retryable: false,
+          credentialRejected: true
+        })
+    });
+
+    expect(result).toMatchObject({
+      failed: 1,
+      retried: 0,
+      deferred: 0,
+      credentialRejected: 1
+    });
+    expect(updateOf(queries, "failed").values).toContainEqual(
+      expect.stringContaining("HTTP 401")
+    );
+  });
+
+  test("#1159: an ordinary terminal failure is not flagged as a credential problem", async () => {
+    const { sql } = createFakeSql([messageRow()]);
+
+    const result = await dispatchEmailQueue(sql, TENANT_ID, {
+      now: NOW,
+      env: ENV,
+      resolveProvider: () =>
+        failingProvider({
+          ok: false,
+          error: "Mailketing v2 reports an unverified sender (HTTP 403).",
+          retryable: false
+        })
+    });
+
+    expect(result).toMatchObject({ failed: 1, credentialRejected: 0 });
+  });
+
   test("L1: a credit hold past the budget fails with a named reason; a young message is still held", async () => {
     const old = createFakeSql([messageRow({ created_at: OLD })]);
     const oldResult = await dispatchEmailQueue(old.sql, TENANT_ID, {
