@@ -292,11 +292,14 @@ describe("the shipped VCL agrees with the origin", () => {
   test("the compose overlay names an image that exists on Docker Hub", async () => {
     // `varnishcache/varnish` is not a Docker Hub repository; the earlier value
     // failed with `pull access denied` for anyone who tried to adopt the file.
+    // The tag may carry an `@sha256:<64 hex>` digest pin (Issue #2001).
     const compose = await Bun.file(
       "infra/varnish/docker-compose.varnish.yml"
     ).text();
 
-    expect(compose).toMatch(/^\s*image:\s*varnish:\d+\.\d+\s*$/m);
+    expect(compose).toMatch(
+      /^\s*image:\s*varnish:\d+\.\d+(?:@sha256:[0-9a-f]{64})?\s*$/m
+    );
   });
 
   test("regex metacharacters are escaped for the ban expression", () => {

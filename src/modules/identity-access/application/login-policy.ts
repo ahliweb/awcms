@@ -1,4 +1,7 @@
-import { verifyPassword } from "../../../lib/auth/password";
+import {
+  verifyPassword,
+  type PasswordHashCallOptions
+} from "../../../lib/auth/password";
 import { log } from "../../../lib/logging/logger";
 import type { LoginDenyReason } from "../domain/login-policy";
 
@@ -185,14 +188,17 @@ const DUMMY_PASSWORD_HASH =
  */
 export async function verifyPasswordOrDummy(
   password: string,
-  passwordHash: string | undefined
+  passwordHash: string | undefined,
+  options?: PasswordHashCallOptions
 ): Promise<boolean> {
+  // Both branches go through the same `auth_hash` gate (Issue #1962), so a
+  // saturated gate refuses a known and an unknown identifier alike.
   if (passwordHash === undefined) {
-    await verifyPassword(password, DUMMY_PASSWORD_HASH);
+    await verifyPassword(password, DUMMY_PASSWORD_HASH, options);
     return false;
   }
 
-  return verifyPassword(password, passwordHash);
+  return verifyPassword(password, passwordHash, options);
 }
 
 export type LoginDenyResponse = {

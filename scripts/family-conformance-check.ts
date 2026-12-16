@@ -131,7 +131,7 @@ export function extractCiBunVersions(ciYml: string): string[] {
 /** Every distinct `image: postgres:<tag>` value declared in a raw ci.yml text (deduped, in order). */
 export function extractCiPostgresVersions(ciYml: string): string[] {
   const out: string[] = [];
-  const re = /image:\s*postgres:([^\s"']+)/g;
+  const re = /image:\s*postgres:([^\s"'@]+)/g;
   let match: RegExpExecArray | null;
   while ((match = re.exec(ciYml)) !== null) {
     if (match[1] && !out.includes(match[1])) out.push(match[1]);
