@@ -615,3 +615,51 @@ jobs:
             exit 1
           fi
           echo "OK: tidak ada berkas .env yang ter-track."
+
+  # Per-commit CI evidence (Issue #2056). Owner decision 2026-12-16: the record
+  # of what ran for a commit is a JSON ARTIFACT of this hosted run, never a file
+  # committed to the repository. This job only RECORDS; it adds no required
+  # check and decides nothing about merging (the ruleset and the required
+  # checks above do). `if: always()` so a failed or cancelled job is recorded
+  # as such instead of leaving no evidence; skipped and cancelled jobs are
+  # `not_run`, never `verified`. `needs` and the run identity arrive through
+  # `env`, not interpolated into the script body.
+  evidence:
+    name: CI evidence (per-SHA JSON artifact)
+    needs:
+      [
+        quality,
+        e2e-smoke,
+        integration-shards,
+        integration-tests,
+        minimum-supported,
+        hygiene
+      ]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - name: Setup Bun
+        uses: oven-sh/setup-bun@0c5077e51419868618aeaa5fe8019c62421857d6 # v2
+        with:
+          bun-version: "1.4.5"
+
+      - name: Assemble the evidence document
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          # The head commit of a pull request, not the synthetic merge commit.
+          EVIDENCE_COMMIT_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+        run: bun scripts/ci-evidence.ts --out ci-evidence.json
+
+      - name: Upload the evidence artifact
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ci-evidence-${{ github.run_id }}-${{ github.run_attempt }}
+          path: ci-evidence.json
+          retention-days: 90
+          if-no-files-found: error
