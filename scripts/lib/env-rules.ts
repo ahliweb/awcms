@@ -629,6 +629,15 @@ export const RULES: readonly Rule[] = [
     required: false,
     type: "url-postgres"
   },
+  // The workflow retention purge job's own login (Issue #1818, ADR-0185 S3).
+  // Read by the job only, with no fallback. The switch that lets it delete
+  // (`WORKFLOW_PURGE_ENABLED`, default off) is read next to it.
+  {
+    name: "WORKFLOW_PURGE_DATABASE_URL",
+    required: false,
+    type: "url-postgres"
+  },
+  { name: "WORKFLOW_PURGE_ENABLED", required: false, type: "bool" },
   // ADR-0174 slice S2: the token-exchange job's own login (role
   // awcms_social_token). A dedicated-role login, so it stays in the central list
   // beside its siblings (SOCIAL_PUBLISHING_DATABASE_URL, ...): the dedicated-role

@@ -97,6 +97,8 @@ import {
   WORKFLOW_PURGE_EXEMPTION_TRIGGERS,
   WORKFLOW_PURGE_FLOOR_POLICIES,
   WORKFLOW_PURGE_FUNCTIONS,
+  WORKFLOW_PURGE_JOB_COLUMN_GRANTS,
+  WORKFLOW_PURGE_JOB_POLICIES,
   WORKFLOW_PURGE_OWNER_COLUMN_GRANTS,
   WORKFLOW_RETENTION_FUNCTIONS,
   WORKFLOW_RETENTION_TRIGGER_SETS,
@@ -1563,6 +1565,7 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     SESSION_CONTAINMENT_COLUMN_GRANTS,
     CRM_LEAD_RETAINER_COLUMN_GRANTS,
     WORKFLOW_PURGE_OWNER_COLUMN_GRANTS,
+    WORKFLOW_PURGE_JOB_COLUMN_GRANTS,
     CRM_LEAD_INTAKER_COLUMN_GRANTS,
     CRM_LEAD_INBOUND_INTAKER_COLUMN_GRANTS,
     CRM_LEAD_CONSISTENCY_COLUMN_GRANTS,
@@ -16505,7 +16508,10 @@ export async function checkWorkflowRetentionExpand(): Promise<SecurityCheckResul
       if (finding) findings.push(finding);
     }
 
-    for (const pin of WORKFLOW_PURGE_FLOOR_POLICIES) {
+    for (const pin of [
+      ...WORKFLOW_PURGE_FLOOR_POLICIES,
+      ...WORKFLOW_PURGE_JOB_POLICIES
+    ]) {
       const finding = await pinPolicyExpression(sql, pin);
 
       if (finding) findings.push(finding);

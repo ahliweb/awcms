@@ -77,7 +77,8 @@ const SHARED_HELPER_JOBS = [
   "src/modules/data-lifecycle/application/archive-purge-job.ts",
   "src/modules/data-lifecycle/application/retained-profile-anonymization-job.ts",
   "src/modules/data-lifecycle/application/retention-anonymization-job.ts",
-  "src/modules/media-library/application/media-registry-purge.ts"
+  "src/modules/media-library/application/media-registry-purge.ts",
+  "src/modules/workflow-approval/application/workflow-retention-purge.ts"
 ];
 
 /** Scripts that read `awcms_tenants` themselves, with no status predicate. */
@@ -101,7 +102,9 @@ const DELEGATING_ENTRYPOINTS: Record<string, string> = {
   "scripts/data-lifecycle-retained-profile-anonymization.ts":
     "src/modules/data-lifecycle/application/retained-profile-anonymization-job.ts",
   "scripts/data-lifecycle-retention-anonymization-propose.ts":
-    "src/modules/data-lifecycle/application/retention-anonymization-job.ts"
+    "src/modules/data-lifecycle/application/retention-anonymization-job.ts",
+  "scripts/workflow-purge.ts":
+    "src/modules/workflow-approval/application/workflow-retention-purge.ts"
 };
 
 /** Jobs that keep the `active` filter on purpose, each with the written reason. */

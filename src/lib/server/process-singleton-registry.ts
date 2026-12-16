@@ -108,6 +108,10 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Memoized dedicated-role pool used only by a job (a separate container, never the app process); per process by design.",
     "Pool peran khusus yang dimemo dan hanya dipakai satu job (container terpisah, bukan proses aplikasi); per proses menurut desain."
   ),
+  "src/lib/database/workflow-purge-client.ts#client": pure(
+    "Memoized dedicated-role pool used only by the workflow:purge job (a separate container, never the app process); per process by design.",
+    "Pool peran khusus yang dimemo dan hanya dipakai job workflow:purge (container terpisah, bukan proses aplikasi); per proses menurut desain."
+  ),
   "src/lib/database/work-class.ts#gates": pure(
     "Work-class gates cap THIS process's concurrency; sizes stay per process and non-tunable (ADR-0172 Decision 6).",
     "Gerbang work-class membatasi konkurensi proses INI; ukuran tetap per proses dan tak dapat disetel (ADR-0172 Keputusan 6)."

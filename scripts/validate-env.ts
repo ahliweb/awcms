@@ -728,6 +728,22 @@ export function emailSendersVerifyLoginProblems(env: EnvBag): string[] {
 }
 
 /**
+ * Issue #1818 (ADR-0185 S3): the workflow purge job's login must be its OWN role
+ * (`awcms_workflow_purge`, sql/792, sql/947). Checked only when a value is set:
+ * the job is off by default and a deployment that has not activated the role
+ * simply has no value.
+ */
+export function workflowPurgeLoginProblems(env: EnvBag): string[] {
+  return dedicatedLoginProblems(
+    env,
+    "WORKFLOW_PURGE_DATABASE_URL",
+    "WORKFLOW_PURGE_DATABASE_URL harus berupa URL postgres dengan user (role awcms_workflow_purge, sql/792).",
+    (name) =>
+      `WORKFLOW_PURGE_DATABASE_URL memakai user yang sama dengan ${name}; job purge workflow wajib login sebagai role-nya sendiri (awcms_workflow_purge).`
+  );
+}
+
+/**
  * Issue #1146 (ADR-0157 section 6): the social dispatcher's login must be its
  * OWN role, for the same reason as the Telegram one above.
  */
@@ -1401,6 +1417,11 @@ export function validateEnv(
   // app, worker or setup user (the key ring would then sit next to a broader login).
   if ((env.EMAIL_SENDERS_VERIFY_DATABASE_URL ?? "").trim() !== "") {
     problems.push(...emailSendersVerifyLoginProblems(env));
+  }
+
+  // Issue #1818: the same for the workflow purge job's login.
+  if ((env.WORKFLOW_PURGE_DATABASE_URL ?? "").trim() !== "") {
+    problems.push(...workflowPurgeLoginProblems(env));
   }
   // ADR-0174 slice S2: the app secret never in this environment, the token
   // job's own login, and the Facebook exchange switch.
