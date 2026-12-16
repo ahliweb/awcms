@@ -28,6 +28,15 @@ export interface RuleDefinition {
   manual?: string;
 }
 
+/**
+ * Rules that are at zero findings and are enforced by `bun run check`
+ * (`admin:ux-rules:check`, issue #2121). Rules 2, 3, 6 and 7 are the large
+ * families (#1723, #1726, #1727) and stay report-only until they reach zero;
+ * add a rule number here in the PR that clears it. Shrink-only: never remove
+ * a number to make a PR pass.
+ */
+export const GATED_RULES: readonly number[] = [1, 4, 5, 8, 12];
+
 export const RULES: readonly RuleDefinition[] = [
   {
     rule: 1,
@@ -411,10 +420,28 @@ export function checkHints(file: string, source: string): Finding[] {
   const out: Finding[] = [];
   const tpl = templateOnly(source);
   const ids = new Set(
-    [...tpl.matchAll(/(?:aria-)?describedby\s*=\s*["'{`]([^"'}`]+)/g)].flatMap(
+    [...tpl.matchAll(/(?:aria-)?describedby\s*=\s*["'`]([^"'`]+)/g)].flatMap(
       (m) => (m[1] as string).split(/\s+/)
     )
   );
+  // `aria-describedby={cond ? "hint-id" : undefined}`: a conditional wiring is
+  // still a wiring, so every string literal in the expression counts.
+  for (const m of tpl.matchAll(/(?:aria-)?describedby\s*=\s*\{/g)) {
+    const start = (m.index ?? 0) + m[0].length;
+    let depth = 1;
+    let end = start;
+    while (end < tpl.length && depth > 0) {
+      const c = tpl[end];
+      if (c === "{") depth += 1;
+      else if (c === "}") depth -= 1;
+      end += 1;
+    }
+    for (const lit of tpl
+      .slice(start, end - 1)
+      .matchAll(/["'`]([A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)*)["'`]/g)) {
+      for (const id of (lit[1] as string).split(/\s+/)) ids.add(id);
+    }
+  }
   for (const t of withAncestors(scanTags(tpl))) {
     if (t.closing) continue;
     if (/admin-field-hint/.test(classText(t.attrs))) {

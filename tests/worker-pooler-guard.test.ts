@@ -3,6 +3,7 @@ import { describe, expect, test } from "bun:test";
 import {
   closeDatabaseClients,
   getDatabaseClient,
+  getJobAppDatabaseClient,
   getWorkerDatabaseClient
 } from "../src/lib/database/client";
 import { markClientPooled } from "../src/lib/database/pooled-client-registry";
@@ -31,7 +32,12 @@ async function withEnv<T>(
   vars: Record<string, string | undefined>,
   run: () => T | Promise<T>
 ): Promise<T> {
-  const names = ["DATABASE_URL", "WORKER_DATABASE_URL", "DATABASE_PGBOUNCER"];
+  const names = [
+    "DATABASE_URL",
+    "WORKER_DATABASE_URL",
+    "APP_DIRECT_DATABASE_URL",
+    "DATABASE_PGBOUNCER"
+  ];
   const previous = names.map((name) => process.env[name]);
 
   for (const name of names) delete process.env[name];
@@ -204,13 +210,157 @@ describe("config:validate worker + PgBouncer (Issue #1973)", () => {
     expect(problems.some((p) => p.includes("PgBouncer"))).toBe(true);
   });
 
-  test("passes for web PgBouncer with a direct WORKER_DATABASE_URL", () => {
+  test("passes for web PgBouncer with direct WORKER_DATABASE_URL and APP_DIRECT_DATABASE_URL", () => {
     expect(
       validateEnv({
         ...base,
         DATABASE_PGBOUNCER: "true",
-        WORKER_DATABASE_URL: DIRECT
+        WORKER_DATABASE_URL: DIRECT,
+        APP_DIRECT_DATABASE_URL: DIRECT
       })
     ).toEqual([]);
+  });
+
+  test("fails (Issue #2102) when only the app-role jobs lack a direct connection", () => {
+    const problems = validateEnv({
+      ...base,
+      DATABASE_PGBOUNCER: "true",
+      WORKER_DATABASE_URL: DIRECT
+    });
+
+    expect(problems.some((p) => p.includes("APP_DIRECT_DATABASE_URL"))).toBe(
+      true
+    );
+    expect(problems.join("\n")).not.toContain("pw@");
+  });
+
+  test("fails when APP_DIRECT_DATABASE_URL points at PgBouncer", () => {
+    const problems = validateEnv({
+      ...base,
+      DATABASE_PGBOUNCER: "true",
+      WORKER_DATABASE_URL: DIRECT,
+      APP_DIRECT_DATABASE_URL: POOLED
+    });
+
+    expect(
+      problems.some((p) => p.includes("APP_DIRECT_DATABASE_URL points at"))
+    ).toBe(true);
+  });
+
+  test("without the flag APP_DIRECT_DATABASE_URL is not required", () => {
+    expect(validateEnv({ ...base })).toEqual([]);
+  });
+});
+
+describe("app-role jobs get a direct connection (Issue #2102)", () => {
+  const APP_DIRECT = "postgres://awcms_app:pw@db.internal:5432/awcms";
+
+  test("PgBouncer profile without APP_DIRECT_DATABASE_URL: refused (fail closed)", async () => {
+    await withEnv(
+      {
+        DATABASE_PGBOUNCER: "true",
+        DATABASE_URL: POOLED,
+        WORKER_DATABASE_URL: DIRECT
+      },
+      () => {
+        expect(
+          workerPoolerViolation(
+            getJobAppDatabaseClient(process.env.APP_DIRECT_DATABASE_URL)
+          )
+        ).toContain("APP_DIRECT_DATABASE_URL");
+      }
+    );
+  });
+
+  test("PgBouncer profile with a direct APP_DIRECT_DATABASE_URL: allowed, and web stays pooled", async () => {
+    await withEnv(
+      {
+        DATABASE_PGBOUNCER: "true",
+        DATABASE_URL: POOLED,
+        WORKER_DATABASE_URL: DIRECT,
+        APP_DIRECT_DATABASE_URL: APP_DIRECT
+      },
+      () => {
+        const job = getJobAppDatabaseClient(
+          process.env.APP_DIRECT_DATABASE_URL
+        );
+
+        expect(workerPoolerViolation(job)).toBeNull();
+        expect(job).not.toBe(getDatabaseClient());
+        expect(
+          getJobAppDatabaseClient(process.env.APP_DIRECT_DATABASE_URL)
+        ).toBe(job);
+        expect(workerPoolerViolation(getDatabaseClient())).not.toBeNull();
+      }
+    );
+  });
+
+  test("a blank APP_DIRECT_DATABASE_URL counts as unset", async () => {
+    await withEnv(
+      {
+        DATABASE_PGBOUNCER: "true",
+        DATABASE_URL: POOLED,
+        APP_DIRECT_DATABASE_URL: "   "
+      },
+      () => {
+        expect(
+          workerPoolerViolation(
+            getJobAppDatabaseClient(process.env.APP_DIRECT_DATABASE_URL)
+          )
+        ).not.toBeNull();
+      }
+    );
+  });
+
+  test("APP_DIRECT_DATABASE_URL on a PgBouncer endpoint is still refused", async () => {
+    await withEnv(
+      {
+        DATABASE_PGBOUNCER: "true",
+        DATABASE_URL: POOLED,
+        APP_DIRECT_DATABASE_URL: POOLED
+      },
+      () => {
+        expect(
+          workerPoolerViolation(
+            getJobAppDatabaseClient(process.env.APP_DIRECT_DATABASE_URL)
+          )
+        ).toContain("PgBouncer endpoint");
+      }
+    );
+  });
+
+  test("without the flag the job client is the ordinary app client and APP_DIRECT_DATABASE_URL is ignored", async () => {
+    await withEnv(
+      { DATABASE_URL: DIRECT, APP_DIRECT_DATABASE_URL: APP_DIRECT },
+      () => {
+        expect(
+          getJobAppDatabaseClient(process.env.APP_DIRECT_DATABASE_URL)
+        ).toBe(getDatabaseClient());
+        expect(
+          workerPoolerViolation(
+            getJobAppDatabaseClient(process.env.APP_DIRECT_DATABASE_URL)
+          )
+        ).toBeNull();
+      }
+    );
+  });
+
+  test("the three app-role job scripts open the job client, never the plain app client", async () => {
+    for (const script of [
+      "hr-commission-intents-post",
+      "omnichannel-inbox-sla",
+      "channel-accounts-oauth-state-sweep"
+    ]) {
+      const source = await Bun.file(`scripts/${script}.ts`).text();
+      const code = source
+        .split("\n")
+        .filter((line) => !/^\s*(\*|\/\/|\/\*)/.test(line))
+        .join("\n");
+
+      expect(code).toContain(
+        "getJobAppDatabaseClient(process.env.APP_DIRECT_DATABASE_URL)"
+      );
+      expect(code).not.toMatch(/\bgetDatabaseClient\b/);
+    }
   });
 });

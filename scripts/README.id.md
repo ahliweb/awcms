@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:72cb944614619f3e767f332ae43379ec7f5c40b14e0b961b792757270caddbd7 -->
+<!-- i18n-source-hash: sha256:bca3ef81b2679a574c84cc3d5813460cff9969e067be2a82d64b4fb5206b3304 -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-195 target menjalankan berkas di `scripts/`; 78 di antaranya
+196 target menjalankan berkas di `scripts/`; 79 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -40,6 +40,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `access:permissions:enforcement:check`              | `permission-enforcement-check.ts`                   | ✅   |
 | `admin:screen-coverage:check`                       | `admin-screen-coverage-check.ts`                    | ✅   |
 | `admin:ux-rules:audit`                              | `admin-ux-rules-audit.ts`                           | —    |
+| `admin:ux-rules:check`                              | `admin-ux-rules-audit.ts`                           | ✅   |
 | `analytics:purge`                                   | `visitor-analytics-purge.ts`                        | —    |
 | `analytics:rollup`                                  | `visitor-analytics-rollup.ts`                       | —    |
 | `api:body-limit:check`                              | `request-body-limit-check.ts`                       | ✅   |

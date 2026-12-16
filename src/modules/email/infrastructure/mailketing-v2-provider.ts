@@ -22,15 +22,19 @@
  * - Breaker (same key as v1, `email-mailketing`, so the dispatcher's
  *   short-circuit works for either version): counts statements about the
  *   service, the account, or a contract the adapter may have wrong — network,
- *   timeout, egress-policy denial, 5xx, 429, malformed 200, 401/402/403, and
+ *   timeout, egress-policy denial, 5xx, 429, malformed 200, 401/402, and
  *   also refusals (`success:false`, 404/422/other 4xx). The shared breaker needs
  *   5 CONSECUTIVE failures and any success resets it, so one bad recipient never
  *   trips it, but a wrong field name (every send refused while `/credits` stays
  *   green) stops claiming instead of silently failing the queue. Stopping also
  *   protects the vendor's failed-request quota per IP. Single-account model;
- *   per-connection keys are #1160.
+ *   per-connection keys are #1160. 403 (per-sender permission) is deliberately
+ *   NOT counted, and neither success nor failure is recorded for it.
  */
-import { getProviderCircuitBreaker } from "../../../lib/database/circuit-breaker";
+import {
+  getProviderCircuitBreaker,
+  type CircuitPermit
+} from "../../../lib/database/circuit-breaker";
 import { recordProviderHttpStatusClass } from "../../../lib/observability/provider-http-class";
 import { ssrfSafeFetch } from "../../../lib/auth/ssrf-guard";
 import type {
@@ -244,7 +248,9 @@ export function createMailketingV2Provider(
     async send(message: EmailMessage): Promise<EmailDeliveryResult> {
       const attemptedAt = clock();
 
-      if (!breaker.tryAcquire(attemptedAt)) {
+      const permit = breaker.tryAcquire(attemptedAt);
+
+      if (!permit) {
         return {
           ok: false,
           error: "Mailketing circuit breaker is open; no attempt was made.",
@@ -331,7 +337,7 @@ export function createMailketingV2Provider(
           };
 
         case "http":
-          return mapHttpFailure(outcome, attemptedAt);
+          return mapHttpFailure(outcome, attemptedAt, permit);
       }
     },
 
@@ -381,7 +387,8 @@ export function createMailketingV2Provider(
 
   function mapHttpFailure(
     outcome: Extract<MailketingV2Outcome, { kind: "http" }>,
-    attemptedAt: Date
+    attemptedAt: Date,
+    permit: CircuitPermit
   ): EmailDeliveryResult {
     const status = outcome.status;
 
@@ -391,7 +398,12 @@ export function createMailketingV2Provider(
         return {
           ok: false,
           error: "Mailketing v2 rejected the API token (HTTP 401).",
-          retryable: false
+          retryable: false,
+          // Owner decision 2026-12-16: terminal, no retry, and flagged for the
+          // operator. It still feeds the breaker above: a rejected token is a
+          // statement about the whole account (every send will fail the same
+          // way), so a streak must stop claiming rather than fail the queue.
+          credentialRejected: true
         };
       case "credit":
         // Not the message's fault and not burned: held without a retry spend.
@@ -405,7 +417,13 @@ export function createMailketingV2Provider(
           creditHold: true
         };
       case "sender":
-        breaker.recordFailure(attemptedAt);
+        // Owner decision 2026-12-16: 403 is a per-item permission answer (this
+        // sender / this address), so it does NOT count toward the breaker; one
+        // unverified sender must not stop claiming for every other sender that
+        // shares the account's breaker. No verdict for the breaker either way,
+        // so a half-open trial permit is released instead of held until it
+        // expires.
+        permit.release();
         return {
           ok: false,
           error: "Mailketing v2 reports an unverified sender (HTTP 403).",
