@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](input-validation-and-sanitization.md)
 
-<!-- i18n-source-hash: sha256:49bfe947f17b3bb8de8f29f3cc4ac3b6c855ec7e1c7b70ce169b80a5d5d8f1ed -->
+<!-- i18n-source-hash: sha256:3832a36b704540434dc7fd01b012bfaee9870e47d699a14f59800712b8a3110d -->
 
 # Standar Validasi dan Sanitasi Masukan
 
@@ -8,7 +8,7 @@
 - Tanggal: 2026-12-16
 - Status: salinan lokal terapan dari standar lintas-portofolio internal (DL-190); hanya dokumentasi, tanpa perubahan kode atau gerbang
 
-> Source: internal cross-portfolio standard, DL-190, version 1.0.0 (2026-12-16)
+> Source: internal cross-portfolio standard, DL-190 and DL-191, version 1.2.0 (2026-12-16)
 
 Salinan netral untuk repo ini. Rujukan ke standar lintas-portofolio internal lain ditulis dengan nomor DL; bila repo ini punya konvensi dokumen sendiri (metadata, changelog), ikuti konvensi itu saat menyimpan berkas.
 
@@ -21,7 +21,7 @@ Setiap aturan di bawah ditandai sumbernya; aturan tanpa sumber eksternal ditanda
 1. **Validasi di batas kepercayaan, di sisi server.** Validasi di peramban atau aplikasi seluler hanya kenyamanan pengguna. Lapisan layanan tepercaya WAJIB menegakkan setiap aturan (ASVS 5.0 V2.2.2, level 1). Atribut `required`, `pattern`, `maxlength`, dan `type` pada elemen `input` TIDAK BOLEH dianggap kontrol keamanan; MDN menyatakan validasi klien terlalu mudah dilewati.
 2. **Daftar putih, bukan daftar hitam.** Aturan didefinisikan sebagai apa yang diterima (nilai, pola, rentang, atau struktur dan batas logis), dan sisanya ditolak (ASVS V2.2.1, level 1; OWASP Input Validation). Untuk teks bebas, daftar putih BOLEH luas (Unicode umum) asal panjangnya dibatasi; memblokir apostrof menolak nama sah tanpa membuat kueri aman.
 3. **Validasi sintaks dan semantik.** Tipe dan format diperiksa bersama konsistensi antar-field (tanggal akhir setelah tanggal awal) dan aturan bisnis (ASVS V2.2.3, V2.1.2). Kepemilikan dan hak akses diperiksa terpisah oleh otorisasi: pengenal yang valid tidak berarti pemanggil berhak atasnya (OWASP Input Validation).
-4. **Tolak, jangan "perbaiki".** Masukan tidak valid ditolak dengan galat yang jelas dan pemrosesan tidak dilanjutkan dengan data yang setengah tervalidasi. Pembuangan karakter diam-diam (strip) TIDAK BOLEH menjadi satu-satunya pertahanan; pengecualiannya hanya sanitasi konten kaya (§7) dan pemotongan panjang teks bebas yang aturannya tertulis.
+4. **Tolak, jangan "perbaiki".** Masukan tidak valid ditolak dengan galat yang jelas dan pemrosesan tidak dilanjutkan dengan data yang setengah tervalidasi. Pembuangan karakter diam-diam (strip) TIDAK BOLEH menjadi satu-satunya pertahanan; pengecualiannya hanya sanitasi konten kaya (§7), pemotongan panjang teks bebas yang aturannya tertulis, dan pembuangan karakter tak terlihat pada paste di depan mata penulis dengan pemberitahuan yang terlihat (§7.8, DL-191).
 5. **Simpan nilai aslinya; sandikan saat keluar.** Data disimpan dalam bentuk aslinya, tidak dalam bentuk HTML-encoded atau SQL-escaped; penyandian dilakukan sedekat mungkin dengan konteks tujuan, sebagai langkah terakhir sebelum interpreter (ASVS V1.1.2, level 2; V1.2 pembukanya). Validasi dan penyandian adalah dua kontrol berbeda; salah satunya tidak menggantikan yang lain.
 6. **Pakai API aman lebih dulu.** Kueri berparameter, templat dengan auto-escape, dan API proses tanpa shell lebih utama daripada penyandian manual (ASVS V1 Control Objective; OWASP SQL Injection Prevention: escape manual "strongly discouraged").
 7. **Otorisasi tetap di backend dan basis data** (aturan kerja repo dan alur pengembangan): validasi masukan tidak mengganti RBAC, ABAC, atau RLS, dan RLS tetap otoritatif atas isolasi data.
@@ -52,7 +52,14 @@ Diagram menunjukkan urutan wajib: batas sumber daya, dekode dan normalisasi seka
 3. **NFC untuk teks bebas dan nilai tampilan** (aturan portofolio). NFC menyatukan bentuk terkomposisi dan terurai tanpa menghapus perbedaan yang bermakna. UAX #15 memperingatkan bahwa normalisasi kompatibilitas (NFKC, NFKD) dapat menghapus perbedaan yang bermakna; karena itu NFKC TIDAK BOLEH dipakai pada teks yang disimpan atau ditampilkan.
 4. **NFKC hanya untuk kunci pembanding pengenal** (aturan portofolio): nama pengguna, slug, dan alamat surel pada unggahan unik dibandingkan lewat kunci hasil NFKC dan huruf kecil, supaya varian lebar penuh atau ligatur tidak menghasilkan duplikat yang tampak sama. Nilai yang ditampilkan tetap bentuk NFC aslinya. Kebijakan yang sama WAJIB dipakai sebelum validasi, penyimpanan, dan perbandingan (OWASP Input Validation).
 5. **Pengenal yang dilihat manusia** (nama pengguna, slug, nama toko) SEBAIKNYA diperiksa dengan deteksi kebingungan karakter dan campuran skrip dari UTS #39 (bagian 4 Confusable Detection dan 5.1 Mixed-Script). Pengecualian: kolom tanpa fungsi identitas atau otoritas, seperti judul dan deskripsi. UTR #36 sudah stabil dan tidak dipelihara sejak 2014; rujukan terkini adalah UTS #39.
-6. **Karakter kontrol dan pemformat tak terlihat** (kontrol C0/C1 selain tab dan baris baru yang diizinkan, penanda arah dua arah, zero-width) ditolak pada pengenal, nama berkas, dan kolom satu baris. Pada teks bebas, aturan per kolom harus tertulis di kontrak. Ini aturan portofolio; pustaka penegaknya dipilih per repo.
+6. **Karakter kontrol dan pemformat tak terlihat** ditolak di **semua** bidang teks, termasuk teks bebas, bukan hanya pengenal, nama berkas, dan kolom satu baris (aturan portofolio; mengamandemen rumusan versi 1.0.0 yang menyerahkan teks bebas ke aturan per kolom, DL-191). Himpunannya:
+   - kontrol C0 dan C1, kecuali tab dan baris baru pada bidang multibaris;
+   - penanda arah dua arah `U+202A` sampai `U+202E` dan `U+2066` sampai `U+2069`;
+   - lebar nol `U+200B`, `U+200C`, dan `U+FEFF`;
+   - `U+200D` di luar rangkaian emoji ZWJ yang sah.
+
+   Penolakan WAJIB mengembalikan kode galat stabil, nama field, dan posisi (indeks titik kode) tanpa memuat nilainya (§4.7). Pembuangan diam-diam TIDAK BOLEH; satu-satunya pengecualian adalah paste pada §7.8. Pustaka penegaknya dipilih per repo.
+
 7. **Normalisasi bukan sanitasi.** Normalisasi TIDAK BOLEH dianggap pengganti validasi atau penyandian keluaran (OWASP Input Validation).
 
 ## 4. Validasi
@@ -63,34 +70,35 @@ Diagram menunjukkan urutan wajib: batas sumber daya, dekode dan normalisasi seka
 4. **Tipe benar, bukan hanya cocok.** Pembandingan memakai kesetaraan ketat dan tipe dipastikan eksplisit, untuk mencegah type confusion (ASVS V15.3.5, level 2). Mengubah teks menjadi bilangan hanya menetapkan tipe, bukan jumlah yang dapat diterima (OWASP Input Validation).
 5. **Ekspresi reguler** dipakai untuk field terstruktur sederhana, mencocokkan seluruh nilai (bukan sebagian), dengan panjang dibatasi sebelum pencocokan, tanpa pola yang menyebabkan backtracking berlebihan, dan batas waktu yang dianggap gagal validasi bila terlampaui (OWASP Input Validation; ASVS V1.3.12, level 3). Metakarakter ekspresi reguler pada masukan yang disisipkan ke pola WAJIB di-escape (ASVS V1.2.9, level 2).
 6. **Kombinasi dan urutan bisnis.** Hubungan antar-field dan langkah alur divalidasi di server (ASVS V2.2.3, V2.3.1).
-7. **Galat validasi** menyebut field dan aturan yang gagal tanpa menggemakan nilai mentah, tanpa jejak tumpukan, dan tanpa detail internal (ASVS V16.5.1, level 2). Kegagalan validasi menutup alur, bukan melanjutkannya (ASVS V16.5.3).
+7. **Galat validasi** menyebut field dan aturan yang gagal (untuk karakter tak terlihat, juga kode galat stabil dan posisinya, §3.6) tanpa menggemakan nilai mentah, tanpa jejak tumpukan, dan tanpa detail internal (ASVS V16.5.1, level 2). Kegagalan validasi menutup alur, bukan melanjutkannya (ASVS V16.5.3).
 8. **Sinyal penyalahgunaan.** Batas ukuran dan batas laju mengikuti standar lintas-portofolio internal tentang perlindungan endpoint publik (DL-141) dan kontrol anti-otomasi ASVS V2.4.1 (level 2).
+9. **Satu validator per jenis field** (aturan portofolio, DL-191). Repo produk WAJIB menaruh validator setiap jenis field katalog §5 di satu pustaka bersama, dan jalur formulir serta jalur API JSON atas field yang sama WAJIB memanggil validator yang sama. Rute TIDAK BOLEH menyalin aturan validasi secara lokal; selisih aturan antara dua jalur untuk field yang sama adalah cacat. Buktinya: pencarian kode atas salinan lokal dan uji yang menjalankan kedua jalur (§11.9).
 
 ## 5. Katalog tipe field
 
 Tabel merangkum aturan minimum. Detail dan pengecualian ada pada daftar di bawahnya. Batas panjang konkret ditetapkan per kontrak dan tidak diketik di sini sebagai angka baku.
 
-| Tipe field                 | Aturan validasi (server)                                                                    | Catatan keluaran                                               |
-| :------------------------- | :------------------------------------------------------------------------------------------ | :------------------------------------------------------------- |
-| Nama dan teks satu baris   | NFC, panjang dibatasi, tanpa kontrol dan baris baru; Unicode umum diterima                  | Auto-escape templat; jangan HTML-encode saat simpan            |
-| Teks panjang polos         | NFC, panjang dibatasi, baris baru boleh, tanpa kontrol lain                                 | Sandikan HTML; di log, hilangkan CR dan LF                     |
-| Surel                      | Pustaka tervalidasi, panjang dibatasi, kunci pembanding huruf kecil                         | Format valid bukan bukti kepemilikan; verifikasi tautan        |
-| Telepon                    | Terima input longgar, simpan E.164 (`+62...`), tolak selain angka dan pemisah               | Tampilkan tersamar bila pribadi                                |
-| NIK dan pengenal pribadi   | Format tetap dan panjang tepat; aturan S3 mengikuti standar privasi                         | Tidak pernah masuk log, URL, atau pesan galat                  |
-| Bilangan bulat dan desimal | Tipe, rentang min dan maks, tanpa notasi ilmiah tak diharapkan                              | Format sesuai locale hanya di lapisan tampilan                 |
-| Uang                       | Desimal tepat atau bilangan bulat satuan terkecil, bukan float; mata uang dari daftar putih | Pembulatan didefinisikan di domain                             |
-| Tanggal dan waktu          | Format ISO 8601, zona waktu eksplisit, rentang, urutan antar-field                          | Simpan UTC; tampilkan menurut zona pengguna                    |
-| URL dan tujuan alihan      | Urai dengan parser; skema dan host dari daftar putih; tolak userinfo                        | Sandikan URL per konteks; `javascript:` dan `data:` ditolak    |
-| Slug dan kunci URL         | Pola daftar putih (huruf kecil, angka, tanda hubung), panjang dibatasi                      | Aman di path; tetap perlu sandi atribut                        |
-| Nama berkas dan path       | Nama dibuat aplikasi; nama klien hanya metadata; tolak `..`, pemisah path, titik dua, NUL   | `Content-Disposition` sesuai RFC 6266                          |
-| Berkas unggahan            | Ekstensi daftar putih, byte pertama dan isi cocok, ukuran, kuota                            | Layani dari domain atau ember terpisah dengan tipe aman        |
-| Teks kaya dan Markdown     | Skema panjang; HTML disanitasi daftar putih di server                                       | Sanitasi tepat sebelum render; CSP sebagai lapis tambahan      |
-| Kueri pencarian            | Panjang dibatasi, karakter kontrol ditolak, parameter terikat                               | Sandikan saat disalin ke HTML; jangan dimasukkan ke SQL mentah |
-| Badan JSON                 | Skema ketat, batas ukuran dan kedalaman, kunci tak dikenal ditolak                          | Respons hanya field yang dibutuhkan                            |
-| Header dan kueri           | Parameter ganda ditangani eksplisit; header proksi hanya dari proksi tepercaya              | Tolak CR, LF, dan NUL pada nilai yang disalin ke header        |
-| Pengenal (UUID, ULID)      | Cocokkan pola kanonis penuh sebelum menyentuh basis data                                    | Pesan galat tidak memuat nilai                                 |
-| Enum                       | Keanggotaan persis pada himpunan yang diizinkan, termasuk nilai dari dropdown               | Tampilkan label dari katalog, bukan nilai mentah               |
-| Sort dan nama kolom        | Peta dari pilihan pengguna ke nilai tetap milik aplikasi                                    | Tidak pernah disisipkan dari masukan                           |
+| Tipe field                 | Aturan validasi (server)                                                                                                   | Catatan keluaran                                                                                                                                                      |
+| :------------------------- | :------------------------------------------------------------------------------------------------------------------------- | :-------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Nama dan teks satu baris   | NFC, panjang dibatasi, tanpa kontrol, baris baru, dan karakter tak terlihat (§3.6); Unicode umum diterima                  | Auto-escape templat; jangan HTML-encode saat simpan                                                                                                                   |
+| Teks panjang polos         | NFC, panjang dibatasi, baris baru boleh, tanpa kontrol lain dan tanpa karakter tak terlihat (§3.6)                         | Sandikan HTML; di log, hilangkan CR dan LF                                                                                                                            |
+| Surel                      | Pustaka tervalidasi, panjang dibatasi, kunci pembanding huruf kecil                                                        | Format valid bukan bukti kepemilikan; verifikasi tautan                                                                                                               |
+| Telepon                    | Terima input longgar, simpan E.164 (`+62...`), tolak selain angka dan pemisah                                              | Tampilkan tersamar bila pribadi                                                                                                                                       |
+| NIK dan pengenal pribadi   | Format tetap dan panjang tepat; aturan S3 mengikuti standar privasi                                                        | Tidak pernah masuk log, URL, atau pesan galat                                                                                                                         |
+| Bilangan bulat dan desimal | Tipe, rentang min dan maks, tanpa notasi ilmiah tak diharapkan                                                             | Format sesuai locale hanya di lapisan tampilan                                                                                                                        |
+| Uang                       | Desimal tepat atau bilangan bulat satuan terkecil, bukan float; mata uang dari daftar putih                                | Pembulatan didefinisikan di domain                                                                                                                                    |
+| Tanggal dan waktu          | Format ISO 8601, zona waktu eksplisit, rentang, urutan antar-field                                                         | Simpan UTC; tampilkan menurut zona pengguna                                                                                                                           |
+| URL dan tujuan alihan      | Urai dengan parser; skema dan host dari daftar putih; tolak userinfo                                                       | Sandikan URL per konteks; `javascript:` dan `data:` ditolak                                                                                                           |
+| Slug dan kunci URL         | Pola daftar putih (huruf kecil, angka, tanda hubung), panjang dibatasi                                                     | Aman di path; tetap perlu sandi atribut                                                                                                                               |
+| Nama berkas dan path       | Nama dibuat aplikasi; nama klien hanya metadata; tolak `..`, pemisah path, titik dua, NUL                                  | `Content-Disposition` sesuai RFC 6266                                                                                                                                 |
+| Berkas unggahan            | Ekstensi daftar putih, byte pertama dan isi cocok, ukuran, kuota                                                           | Layani dari domain atau ember terpisah dengan tipe aman                                                                                                               |
+| Teks kaya dan Markdown     | Skema panjang; kosakata tertutup yang ditolak di luar daftar, atau HTML disanitasi daftar putih di server (dua pola, §7.7) | Pola tertutup: bangun elemen dari teks ter-escape dan periksa `href` saat tulis dan saat render; pola HTML: sanitasi tepat sebelum render; CSP sebagai lapis tambahan |
+| Kueri pencarian            | Panjang dibatasi, karakter kontrol ditolak, parameter terikat                                                              | Sandikan saat disalin ke HTML; jangan dimasukkan ke SQL mentah                                                                                                        |
+| Badan JSON                 | Skema ketat, batas ukuran dan kedalaman, kunci tak dikenal ditolak                                                         | Respons hanya field yang dibutuhkan                                                                                                                                   |
+| Header dan kueri           | Parameter ganda ditangani eksplisit; header proksi hanya dari proksi tepercaya                                             | Tolak CR, LF, dan NUL pada nilai yang disalin ke header                                                                                                               |
+| Pengenal (UUID, ULID)      | Cocokkan pola kanonis penuh sebelum menyentuh basis data                                                                   | Pesan galat tidak memuat nilai                                                                                                                                        |
+| Enum                       | Keanggotaan persis pada himpunan yang diizinkan, termasuk nilai dari dropdown                                              | Tampilkan label dari katalog, bukan nilai mentah                                                                                                                      |
+| Sort dan nama kolom        | Peta dari pilihan pengguna ke nilai tetap milik aplikasi                                                                   | Tidak pernah disisipkan dari masukan                                                                                                                                  |
 
 Rincian per tipe:
 
@@ -137,12 +145,19 @@ Aturan:
 
 ## 7. Sanitasi konten kaya
 
+Butir 1 sampai 6 berlaku untuk produk yang menyimpan HTML; produk dengan kosakata tertutup mengikuti §7.7. Kedua pola sah, dan pemilihan serta syaratnya ada di §7.7.
+
 1. HTML dari editor WYSIWYG atau sumber serupa WAJIB disanitasi dengan pustaka sanitasi HTML yang dikenal baik atau fitur kerangka kerja yang setara (ASVS V1.3.1, level 1). Validasi dan ekspresi reguler tidak menggantikannya (OWASP Input Validation).
 2. Konten Markdown, BBCode, CSS, atau XSL yang dapat berskrip ikut disanitasi atau dimatikan (ASVS V1.3.5); SVG buatan pengguna hanya dengan tag dan atribut aman, tanpa skrip dan `foreignObject` (V1.3.4).
 3. Pustaka rujukan OWASP untuk sanitasi HTML adalah **DOMPurify** (OWASP XSS Prevention). Pemakaian dasar: `DOMPurify.sanitize(dirty)`; profil terbatas lewat `{ USE_PROFILES: { html: true } }`. Rilis terbaru yang dibaca 2026-12-16: 3.5.1 (2026-12-02). Pustaka sanitasi WAJIB ditambal rutin karena peramban berubah dan bypass ditemukan terus-menerus.
 4. **Di server**, DOMPurify membutuhkan DOM; README-nya menyarankan jsdom versi terbaru karena versi lama jsdom diketahui menyebabkan XSS walau DOMPurify benar, dan tidak merekomendasikan happy-dom. Runtime tanpa jsdom (Workers, edge) memerlukan solusi yang diuji tersendiri; pilihan pustaka server dan konfigurasi daftar putih tag dan atribut ditetapkan per repo lewat ADR dan tidak ditetapkan di standar ini.
 5. Sanitasi dilakukan **sesudah terakhir kali konten diubah** dan sedekat mungkin dengan render; menyimpan hasil sanitasi dan merendernya lagi tanpa sanitasi ulang TIDAK BOLEH dilakukan bila daftar putih dapat berubah. SEBAIKNYA simpan sumber asli dan sanitasi saat render. Pengecualian: kinerja terbukti terukur, dengan versi aturan sanitasi disimpan bersama hasil.
 6. Tautan di konten kaya: skema daftar putih, `rel` aman untuk tautan eksternal; gambar dan iframe hanya dari asal yang diizinkan.
+7. **Dua pola konten kaya yang sah** (aturan portofolio, DL-191). Repo produk WAJIB menyatakan di catatan keputusannya pola mana yang dipakai per jenis konten:
+   - **Pola sanitasi HTML** (butir 1 sampai 5): konten disimpan atau diterima sebagai HTML, dan sanitizer berdaftar putih di server menjadi pertahanannya. Berlaku bila produk memang menyimpan HTML dari editor atau sumber luar.
+   - **Pola kosakata tertutup**: konten disimpan sebagai struktur dengan kosakata blok, tanda, dan anotasi yang tetap (mis. Portable Text), bukan HTML mentah. Di pola ini yang berlaku adalah **penolakan, bukan sanitasi**: bagian di luar kosakata ditolak dan TIDAK BOLEH dibersihkan diam-diam; renderer membangun elemen dari teks ter-escape dan tag tetap, dan jalur `innerHTML`, `set:html`, atau setara hanya menerima keluaran renderer itu; `href` dan atribut tautan sejenis diperiksa saat tulis **dan** saat render dengan daftar putih skema, karena data lama atau jalur tulis lain dapat melewati filter tulis. Berlaku bila produk sudah atau akan memakai kosakata tertutup.
+   - Dua pola itu TIDAK BOLEH dicampur pada jenis konten yang sama; konten HTML mentah TIDAK BOLEH masuk ke pola tertutup.
+8. **Paste dari editor atau dokumen lain** (DL-191). Konten tempelan WAJIB dikonversi oleh parser inert (tanpa mengeksekusi skrip, tanpa memuat sumber daya, tanpa menyisipkan DOM mentah) ke kosakata tertutup butir 7; penyisipan HTML tempelan langsung ke dokumen TIDAK BOLEH dilakukan. Elemen dan gaya di luar kosakata dibuang pada konversi sebagai kenyamanan, dan server tetap memvalidasi hasil akhirnya menurut butir 7. Karakter tak terlihat §3.6 pada teks tempelan WAJIB dibuang dengan pemberitahuan terlihat yang menyebut jumlahnya; pembuangan tanpa pemberitahuan TIDAK BOLEH. Ini **pengecualian sempit bernama** dari prinsip 1.4 karena terjadi di depan mata penulis sebelum disimpan; server tetap menolak karakter itu pada setiap jalur lain.
 
 ## 8. Parameterisasi, perintah, dan permintaan keluar
 
@@ -210,6 +225,8 @@ Bagian ini adalah arah umum. Pemilihan pustaka skema, sanitasi, dan normalisasi 
 5. **Uji ekspresi reguler** dengan nilai sah, tidak sah, dan hampir cocok untuk mendeteksi backtracking berlebihan (OWASP Input Validation).
 6. **Hubungan dengan SAST.** Pemindai statis (OpenGrep dengan aturan terpin, gitleaks, dan pemeriksa L1 per ekosistem) mengikuti standar lintas-portofolio internal tentang leg keamanan CI (DL-098, DL-122). Pemindai membantu mendeteksi pola berisiko (mis. penggabungan string ke SQL, `innerHTML`), tetapi **tidak membuktikan** keamanan; lolos pemindai bukan bukti bahwa semua masukan tervalidasi, dan aturan lokal baru untuk pola portofolio (mis. SQL mentah tak terparameter, `set:html`) ditambah lewat prosedur standar itu.
 7. **Cakupan.** Daftar field dan hasil uji dilaporkan di PR; hasil "tidak dijalankan" dinyatakan apa adanya.
+8. **Korpus musuh bersama** (DL-191). Repo yang menerapkan standar ini WAJIB punya satu fixture korpus bersama berisi nilai sintetis: karakter tak terlihat §3.6, string markup dan skrip, URL berskema berbahaya atau berkredensial, IDN campuran skrip, urutan `</script>`, injeksi CRLF, XML tidak sah, JSON bersarang dalam, dan nilai tepat di batas panjang. Korpus WAJIB dijalankan terhadap setiap validator jenis field dan setiap konteks keluaran §6, dengan hasil yang diharapkan (tolak atau sandikan) tertulis per entri. Korpus TIDAK BOLEH memuat data pribadi nyata atau salinan data produksi.
+9. **Bukti gagal-sebelum-perbaikan dan dua jalur** (DL-191). Setiap filter baru WAJIB disertai bukti bahwa ujinya gagal terhadap kode lama (hasil merah dilampirkan di PR) lalu lulus sesudahnya. Uji WAJIB mencakup jalur formulir dan jalur API JSON atas field yang sama (§4.9).
 
 ## 12. Checklist
 
@@ -226,6 +243,9 @@ Bagian ini adalah arah umum. Pemilihan pustaka skema, sanitasi, dan normalisasi 
 - [ ] Mass assignment dibatasi daftar putih; respons hanya field yang dibutuhkan.
 - [ ] Galat generik, tanpa gema masukan; log terstruktur, CR dan LF dinetralkan, tanpa rahasia atau data pribadi.
 - [ ] Uji negatif dan uji keluaran per konteks ditambahkan; temuan lama punya regresi.
+- [ ] Karakter tak terlihat §3.6 ditolak di semua bidang teks dengan kode galat, nama field, dan posisi tanpa nilai; field baru ada di matriks field (§13.6).
+- [ ] Jalur formulir dan jalur API memakai validator bersama yang sama (§4.9); korpus musuh dan bukti gagal-sebelum-perbaikan ada di PR (§11.8, §11.9).
+- [ ] Aturan yang dapat menolak data produksi yang ada lewat mode laporan dan pengukuran hitungan saja lebih dulu (§13.5).
 - [ ] Kata kunci normatif, bahasa kode (Inggris AS), dan pemeriksa dokumen repo bersih bila dokumen ikut berubah.
 
 ### 12.2 Gerbang spesifikasi (Cross-Spec Review, Definition of Ready)
@@ -246,6 +266,9 @@ Dalam pemeriksaan kontrak API dan spesifikasi domain sebelum implementasi, yang 
 2. **Bukan gerbang otomatis.** Standar ini tidak menambah check wajib; penegakan lewat checklist review (§12), uji (§11), dan pemindai yang sudah ada. Aturan SAST baru untuk pola yang disebut di standar ini diusulkan lewat prosedur standar lintas-portofolio internal tentang leg keamanan CI (DL-098, DL-122), bukan di sini.
 3. **Pemilihan pustaka** (skema, sanitasi HTML, normalisasi, validasi surel dan telepon) per repo lewat ADR atau catatan keputusan setempat dengan penilaian trade-off; pustaka baru melewati tinjauan lisensi, versi, dan umur rilis.
 4. **Penambalan.** Pustaka sanitasi dan pemvalidasi diperlakukan sebagai dependensi keamanan: dipantau dan dinaikkan mengikuti audit kerentanan yang berlaku.
+5. **Aturan yang dapat menolak data produksi yang ada** (DL-191). Sebelum ditegakkan pada field yang sudah berisi data, aturan baru WAJIB dikirim lebih dulu dalam **mode laporan**: permintaan diterima dan pelanggaran dicatat sebagai log terstruktur berisi kode galat, nama field, dan posisi tanpa nilai. Dampak pada data tersimpan diukur dengan kueri hitung baca-saja (hanya jumlah baris per field dan per aturan; nilai atau baris TIDAK BOLEH keluar ke log, issue, atau laporan). Hasilnya WAJIB dilaporkan ke pemilik repo sebelum penegakan; penegakan atas data yang ada menunggu keputusannya. Filter TIDAK BOLEH mengubah massal data lama; pembersihannya pekerjaan terpisah lewat impor atau migrasi yang disetujui.
+6. **Matriks field sebagai bukti kepatuhan** (DL-191). Repo produk WAJIB memelihara satu dokumen matriks field dengan kolom: field, titik masuk, validator, panjang dan charset, aturan URL, konteks render, encoding, dan celah. Dokumen itu diperbarui di PR yang menambah atau mengubah field, dan menyatakan status per kelompok (belum, sedang, selesai); field yang belum selesai TIDAK BOLEH dinyatakan terlindungi.
+7. **Status penerapan jujur** (DL-191). Repo TIDAK BOLEH menyatakan standar ini terimplementasi sebelum ada bukti merge dan uji tiap tahap; penerapan bertahap (fondasi dulu, lalu satu PR per kelompok menu) dicatat di matriks field.
 
 ## Sumber
 
