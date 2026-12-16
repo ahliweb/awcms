@@ -159,7 +159,8 @@ export async function checkCrmLeadRekeyRole(db: Bun.SQL): Promise<string[]> {
 
   for (const [table, grants] of Object.entries(CRM_LEAD_REKEY_COLUMN_GRANTS)) {
     for (const [privilege, list] of Object.entries(grants)) {
-      for (const column of list) expected.add(`${privilege} ${table}.${column}`);
+      for (const column of list)
+        expected.add(`${privilege} ${table}.${column}`);
     }
   }
 
@@ -171,7 +172,9 @@ export async function checkCrmLeadRekeyRole(db: Bun.SQL): Promise<string[]> {
 
   for (const grant of actual) {
     if (!expected.has(grant)) {
-      findings.push(`${role} holds ${grant}, which is not a reviewed privilege`);
+      findings.push(
+        `${role} holds ${grant}, which is not a reviewed privilege`
+      );
     }
   }
 
@@ -200,7 +203,9 @@ export async function checkCrmLeadRekeyRole(db: Bun.SQL): Promise<string[]> {
     FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
     WHERE to_regrole(${role})::oid = ANY (p.polroles)
   `) as { table_name: string; policy: string; permissive: boolean }[];
-  const floors = new Set(CRM_LEAD_REKEY_FLOOR_POLICIES.map((pin) => pin.policy));
+  const floors = new Set(
+    CRM_LEAD_REKEY_FLOOR_POLICIES.map((pin) => pin.policy)
+  );
 
   for (const policy of named) {
     if (policy.permissive || !floors.has(policy.policy)) {

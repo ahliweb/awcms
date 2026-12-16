@@ -88,7 +88,10 @@ const NEW: CrmLeadsRings = {
 };
 
 const VALUE = "ada@example.test";
-const DOMAIN = { purpose: contactPointHashPurpose("email", null), tenantId: TENANT };
+const DOMAIN = {
+  purpose: contactPointHashPurpose("email", null),
+  tenantId: TENANT
+};
 const CONTEXT = {
   purpose: CONTACT_POINT_AAD_PURPOSE,
   tenantId: TENANT,
@@ -122,9 +125,9 @@ describe("planContactPointRekey", () => {
     expect(plan.valueEncrypted.startsWith("v2:k2:")).toBe(true);
     expect(plan.valueHash).toBe(keyedHashPrimary(VALUE, DOMAIN, NEW.hash));
     expect(plan.valueHash.startsWith("h2:")).toBe(true);
-    expect(decryptFieldToString(plan.valueEncrypted, CONTEXT, NEW.encryption)).toBe(
-      VALUE
-    );
+    expect(
+      decryptFieldToString(plan.valueEncrypted, CONTEXT, NEW.encryption)
+    ).toBe(VALUE);
     // The plan carries no plaintext and no unkeyed form of it.
     expect(JSON.stringify(plan)).not.toContain(VALUE);
   });
@@ -172,7 +175,11 @@ describe("planContactPointRekey", () => {
 
   test("a stored hash that is not the hash of its own ciphertext is not laundered under a fresh key", () => {
     const tampered = row(OLD, {
-      value_hash: keyedHash("someone-else@example.test", DOMAIN, OLD.hash.keys[0]!)
+      value_hash: keyedHash(
+        "someone-else@example.test",
+        DOMAIN,
+        OLD.hash.keys[0]!
+      )
     });
 
     expect(planContactPointRekey(tampered, TENANT, NEW).outcome).toBe(
@@ -182,7 +189,10 @@ describe("planContactPointRekey", () => {
 
   test("a hash whose key already left the ring cannot be verified and is re-derived from the authenticated ciphertext", () => {
     const retired = row(OLD, {
-      value_hash: keyedHash(VALUE, DOMAIN, { id: "h0", key: Buffer.alloc(32, 9) })
+      value_hash: keyedHash(VALUE, DOMAIN, {
+        id: "h0",
+        key: Buffer.alloc(32, 9)
+      })
     });
     const plan = planContactPointRekey(retired, TENANT, NEW);
 
@@ -210,7 +220,8 @@ function fakeTx(answers: {
 
     log.push({ text, values });
 
-    if (text.startsWith("UPDATE")) return Promise.resolve(answers.updated ?? []);
+    if (text.startsWith("UPDATE"))
+      return Promise.resolve(answers.updated ?? []);
     if (text.includes("AND id <> ?")) {
       return Promise.resolve(answers.duplicates ?? []);
     }
@@ -256,7 +267,11 @@ describe("one batch", () => {
     });
     const select = log[0]!;
 
-    expect(result).toMatchObject({ scanned: 0, complete: true, lastId: ROW_ID });
+    expect(result).toMatchObject({
+      scanned: 0,
+      complete: true,
+      lastId: ROW_ID
+    });
     expect(select.text).toContain("WHERE tenant_id = ? AND erased_at IS NULL");
     expect(select.text).toContain(
       "split_part(value_encrypted, ':', 2) <> ? OR split_part(value_hash, ':', 1) <> ?"
@@ -394,7 +409,9 @@ describe("what the job can write, by source", () => {
   const script = stripComments(read("scripts/crm-leads-contacts-rekey.ts"));
 
   test("the only write is the one UPDATE of the two value columns; no INSERT, no DELETE, no other table", () => {
-    const statements = [...application.matchAll(/\b(INSERT INTO|DELETE FROM|UPDATE)\s+(\w+)/g)];
+    const statements = [
+      ...application.matchAll(/\b(INSERT INTO|DELETE FROM|UPDATE)\s+(\w+)/g)
+    ];
 
     expect(statements.map((match) => `${match[1]} ${match[2]}`)).toEqual([
       "UPDATE awcms_crm_lead_contact_points"
@@ -415,7 +432,9 @@ describe("what the job can write, by source", () => {
   test("no log line, console line or error text can carry a contact value, ciphertext or hash", () => {
     // The only values that leave the job are counts, tenant ids and key ids.
     for (const source of [application, script]) {
-      expect(source).not.toMatch(/(console\.\w+|log)\([^)]*(plaintext|value_encrypted|value_hash|valueEncrypted|valueHash)/);
+      expect(source).not.toMatch(
+        /(console\.\w+|log)\([^)]*(plaintext|value_encrypted|value_hash|valueEncrypted|valueHash)/
+      );
     }
     expect(script).not.toMatch(/error\.message/);
   });
@@ -437,15 +456,20 @@ describe("the pins are held to the migration text", () => {
 
     const pinned = new Set<string>();
 
-    for (const [table, grants] of Object.entries(CRM_LEAD_REKEY_COLUMN_GRANTS)) {
+    for (const [table, grants] of Object.entries(
+      CRM_LEAD_REKEY_COLUMN_GRANTS
+    )) {
       for (const [privilege, columns] of Object.entries(grants)) {
-        for (const column of columns) pinned.add(`${privilege} ${table}.${column}`);
+        for (const column of columns)
+          pinned.add(`${privilege} ${table}.${column}`);
       }
     }
 
     expect([...granted].sort()).toEqual([...pinned].sort());
     // And no table-level grant, no INSERT or DELETE.
-    expect(migration).not.toMatch(/^GRANT\s+(ALL|SELECT|INSERT|UPDATE|DELETE)\s+ON\b/m);
+    expect(migration).not.toMatch(
+      /^GRANT\s+(ALL|SELECT|INSERT|UPDATE|DELETE)\s+ON\b/m
+    );
   });
 
   test("the pinned guard body is the function body of sql/954, whitespace aside", () => {
@@ -482,7 +506,9 @@ describe("the pins are held to the migration text", () => {
       "ALTER ROLE awcms_crm_lead_rekey SET transaction_timeout = '30s';"
     );
     // The role is named by the guard exactly once, and by nothing else.
-    expect(migration.match(/current_user = 'awcms_crm_lead_rekey'/g)).toHaveLength(1);
+    expect(
+      migration.match(/current_user = 'awcms_crm_lead_rekey'/g)
+    ).toHaveLength(1);
   });
 });
 
@@ -493,7 +519,7 @@ describe("the descriptor, the env scoping and the crontab", () => {
 
   test("it is declared manual: a rotation action, never on a timer", () => {
     expect(job).toBeDefined();
-    expect(job!.schedule.mode).toBe("manual");
+    expect(job!.schedule?.mode).toBe("manual");
   });
 
   test("both rings and the login reach this one job and no other", () => {

@@ -145,10 +145,7 @@ export function planContactPointRekey(
       : encryptField(plaintext, context, rings.encryption);
   const valueHash = keyedHashPrimary(plaintext, domain, rings.hash);
 
-  if (
-    valueEncrypted === row.value_encrypted &&
-    valueHash === row.value_hash
-  ) {
+  if (valueEncrypted === row.value_encrypted && valueHash === row.value_hash) {
     return { outcome: "current" };
   }
 

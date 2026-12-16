@@ -470,7 +470,11 @@ suite("crm-leads:contacts:rekey (Issue #1683, sql/954)", () => {
     });
 
     // One batch of two rows is not the end of the tenant: it must say so.
-    expect(bounded).toMatchObject({ converted: 2, complete: false, batches: 1 });
+    expect(bounded).toMatchObject({
+      converted: 2,
+      complete: false,
+      batches: 1
+    });
 
     const rest = await rekeyContactPointsForTenant(sql(), T1, NEW, {
       limit: 2
@@ -523,7 +527,10 @@ suite("crm-leads:contacts:rekey (Issue #1683, sql/954)", () => {
   });
 
   test("an erased contact point stays erased and is never selected", async () => {
-    const erased = await seedPoint({ value: "gone@example.test", erased: true });
+    const erased = await seedPoint({
+      value: "gone@example.test",
+      erased: true
+    });
     const live = await seedPoint({
       lead: await seedLead(T1, "other"),
       value: "kept@example.test"
@@ -673,9 +680,7 @@ suite("crm-leads:contacts:rekey (Issue #1683, sql/954)", () => {
       /permission denied/
     );
     await rejected(
-      inTenant((tx) =>
-        tx`SELECT id FROM awcms_crm_leads LIMIT 1`.then()
-      ),
+      inTenant((tx) => tx`SELECT id FROM awcms_crm_leads LIMIT 1`.then()),
       /permission denied/
     );
     await rejected(
@@ -794,7 +799,9 @@ suite("crm-leads:contacts:rekey (Issue #1683, sql/954)", () => {
     const missing = await runScript([], { CRM_LEADS_REKEY_DATABASE_URL: "" });
 
     expect(missing.code).toBe(1);
-    expect(missing.stderr).toContain("CRM_LEADS_REKEY_DATABASE_URL is required");
+    expect(missing.stderr).toContain(
+      "CRM_LEADS_REKEY_DATABASE_URL is required"
+    );
 
     const adminUrl = new URL(process.env.DATABASE_URL!);
     const database = (
@@ -855,15 +862,23 @@ suite("crm-leads:contacts:rekey (Issue #1683, sql/954)", () => {
 
       return findings;
     };
-    const cases: [string, (tx: Bun.TransactionSQL) => Promise<unknown>, RegExp][] = [
+    const cases: [
+      string,
+      (tx: Bun.TransactionSQL) => Promise<unknown>,
+      RegExp
+    ][] = [
       [
         "a wider UPDATE column",
-        (tx) => tx.unsafe(`GRANT UPDATE (value_masked) ON awcms_crm_lead_contact_points TO ${ROLE}`),
+        (tx) =>
+          tx.unsafe(
+            `GRANT UPDATE (value_masked) ON awcms_crm_lead_contact_points TO ${ROLE}`
+          ),
         /UPDATE awcms_crm_lead_contact_points\.value_masked/
       ],
       [
         "a table-level DELETE",
-        (tx) => tx.unsafe(`GRANT DELETE ON awcms_crm_lead_contact_points TO ${ROLE}`),
+        (tx) =>
+          tx.unsafe(`GRANT DELETE ON awcms_crm_lead_contact_points TO ${ROLE}`),
         /DELETE on awcms_crm_lead_contact_points at table level/
       ],
       [
