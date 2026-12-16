@@ -14,11 +14,15 @@
 ## Verdict
 
 **The exit criterion is not met.** Of the 108 screens under `src/pages/admin/**`
-(System and product screens share one shell, so one scan covers both), the audit
-finds failures in 9 of the 12 rules a machine can decide, and passes 3. Two
-rules (9, 11) cannot be decided from source and stay manual. The script exits 1.
-It is therefore **not** part of `bun run check`; it joins only when a rule's
-findings reach zero and the rule can fail the build from then on.
+(System and product screens share one shell, so one scan covers both), the
+first run (15 December, `main` at `81748bcb`) found failures in 9 of the 12
+rules a machine can decide. **Update, 16 December (issue #2121):** rules 1, 4,
+5, 8 and 12 are fixed and now fail `bun run check` through
+`admin:ux-rules:check` (the audit with `--gate`; the list is `GATED_RULES` in
+`scripts/lib/admin-ux-rules.ts` and only grows). Rules 2, 3, 6 and 7 still fail
+and stay report-only; the plain `admin:ux-rules:audit` still exits 1 until they
+are cleared. Two rules (9, 11) cannot be decided from source and stay manual.
+The table below shows the state after #2121.
 
 ## How to read the numbers
 
@@ -33,41 +37,65 @@ heuristic rule means only "no sign of a violation in source".
 
 | Rule | Kind      | Result | Findings (files) | What the audit looks at                                                                                                       |
 | ---- | --------- | ------ | ---------------- | ----------------------------------------------------------------------------------------------------------------------------- |
-| 1    | static    | FAIL   | 2 (2)            | A second `.btn-primary` inside the nearest form, dialog or card                                                               |
-| 2    | static    | FAIL   | 102 (46)         | `<button>` without a `btn`/`button` class                                                                                     |
+| 1    | static    | PASS   | 0                | A second `.btn-primary` inside the nearest form, dialog or card                                                               |
+| 2    | static    | FAIL   | 103 (47)         | `<button>` without a `btn`/`button` class                                                                                     |
 | 3    | static    | FAIL   | 107 (62)         | `<form>` with no card, `AdminFormCard` or dialog ancestor (GET search forms exempt)                                           |
-| 4    | static    | FAIL   | 1 (1)            | `<select multiple>` (comments ignored)                                                                                        |
-| 5    | heuristic | FAIL   | 2 (2)            | `.admin-field-hint` never referenced by `aria-describedby`/`describedby`; `page-description` inside a form or card            |
+| 4    | static    | PASS   | 0                | `<select multiple>` (comments ignored)                                                                                        |
+| 5    | heuristic | PASS   | 0                | `.admin-field-hint` never referenced by `aria-describedby`/`describedby`; `page-description` inside a form or card            |
 | 6    | heuristic | FAIL   | 123 (74)         | A screen with a `<table>` and no `DataListToolbar`/search control, or no `KeysetPager`/cursor                                 |
 | 7    | heuristic | FAIL   | 184 (91)         | A screen with a `<table>` that names no loading, empty, no-result or error state                                              |
-| 8    | static    | FAIL   | 2 (2)            | `.btn-danger` inside a table row, in a template or a script string                                                            |
+| 8    | static    | PASS   | 0                | `.btn-danger` inside a table row, in a template or a script string                                                            |
 | 9    | manual    | MANUAL | -                | See below                                                                                                                     |
 | 10   | heuristic | PASS   | 0                | A form on a screen with no `disabled`, `fieldset`, `readonly` or `can...` at all                                              |
 | 11   | manual    | MANUAL | -                | See below                                                                                                                     |
-| 12   | heuristic | FAIL   | 5 (5)            | A table with cells but no `data-label` anywhere                                                                               |
+| 12   | heuristic | PASS   | 0                | A table with cells but no `data-label` anywhere                                                                               |
 | 13   | static    | PASS   | 0                | Two navigation entries with different paths and the same resolved label (all registered modules)                              |
 | 14   | heuristic | PASS   | 0                | Literal hex/`rgb()`/`hsl()`/`oklch()` colour in a `<style>` block or `style=` attribute (a `var(--x, #fff)` fallback is fine) |
 
 Findings by rule 6 and 7 are counted per missing capability per screen; the
 number of affected files is the figure to track.
 
-## Offenders for the small rules
+## Offenders for the small rules (fixed, issue #2121)
 
-- **Rule 1:** `src/pages/admin/channel-accounts/[id].astro:929`,
-  `src/pages/admin/omnichannel-inbox/[id].astro:439`.
-- **Rule 4:** `src/pages/admin/blog-homepage.astro:537` (the category grid
-  select). Part 14 tracks this as #1724.
-- **Rule 5:** `src/pages/admin/omnichannel-inbox/settings.astro:357`,
-  `src/pages/admin/website-engagement/sources.astro:337`.
-- **Rule 8:** `src/pages/admin/account.astro:781` (session revoke),
-  `src/pages/admin/crm-leads/[id]/conversion.astro:409`.
-- **Rule 12:** `src/pages/admin/access-policies.astro:135`,
-  `account.astro:746`, `index.astro:340`, `push-notifications.astro`,
-  `sidebar-menu.astro`.
-- **Rules 2, 3, 6, 7:** too many for a list here. Run
+The small families are now at zero and gated by `bun run check`
+(`admin:ux-rules:check`, which runs the audit with `--gate`):
+
+- **Rule 1:** a two-step review/confirm flow and an assign picker each had a
+  second `.btn-primary` in the same card. The step buttons are now
+  `btn-secondary`; the end-of-flow action ("Confirm and record", "Record that
+  I answered") stays the one primary (`channel-accounts/[id].astro`,
+  `omnichannel-inbox/[id].astro`).
+- **Rule 4:** the category grid select on `blog-homepage.astro` is now a
+  `CheckboxChoiceList` (the component gained an optional `checked` flag per
+  option so an edit form can restore the saved selection; the API shape is
+  unchanged).
+- **Rule 5:** both hints were already wired, through a conditional
+  `aria-describedby={cond ? "id" : undefined}` that the scanner could not
+  read. Confirmed on the screens, and the scanner now resolves string
+  literals inside such an expression (a fixture covers it); a hint whose id
+  appears nowhere in the expression still fails.
+- **Rule 8:** session revoke on `account.astro` moved into `RowActions` (a
+  danger menu item under "More", keeping its confirmation). The conversion
+  reversal on `crm-leads/[id]/conversion.astro` is now an outlined secondary
+  submit; the destructive confirmation dialog stays the solid-red step.
+- **Rule 12:** the five tables carry `data-label` on every cell and
+  `data-table--stack` (sessions, access policies, dashboard usage, the three
+  push-notification tables, both sidebar-menu tables).
+- **Rules 2, 3, 6, 7:** unchanged and report-only. Run
   `bun run admin:ux-rules:audit -- --limit 0` for every `file:line`. They map
   to the open design issues in Part 14 (#1723 buttons, #1726 form cards, #1727
-  search and paging).
+  search and paging). Rule 2 gained one finding: the new "Sign out" menu item
+  carries `admin-row-menu-item` instead of a `btn` class, the same shape the
+  other `RowActions` menu items already have.
+
+## Known limits of the cleared rules
+
+- The conversion reversal keeps its inline evidence field in the row, so the
+  manual half of rule 8 (a destructive action behind "More", reason entered in
+  a panel) is not met there; moving it to a reason panel is a design decision
+  left open.
+- The gate reads source text. A screen that builds its rows in a client
+  script is checked only by the text-based rules.
 
 ## Manual rules and what a human checks
 
@@ -95,7 +123,6 @@ tokens (14).
 
 ## Next step
 
-Open one small PR per rule family, starting with the zero-ambiguity ones (rules
-1, 4, 5, 8: 7 files in total). When a rule's findings reach zero, add the audit
-(or a ledger-based variant, as `i18n:screens:check` does) to the `bun run check`
-chain so the rule cannot regress.
+Clear the large families one at a time (#1723, #1726, #1727). When a rule's
+findings reach zero, add its number to `GATED_RULES` in the same PR so it
+cannot regress.

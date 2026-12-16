@@ -137,7 +137,7 @@ const typeOptions = [
     {canRead && model && (
       <form id="sidebar-form">
         <div class="admin-table-wrap">
-          <table class="admin-table">
+          <table class="admin-table data-table--stack">
             <thead>
               <tr>
                 <th scope="col">{t("Link")}</th>
@@ -154,14 +154,14 @@ const typeOptions = [
 
                 return (
                   <tr data-entry-key={entry.entryKey}>
-                    <td>
+                    <td data-label={t("Link")}>
                       <code>{entry.path}</code>
                       <span class="admin-muted">
                         {resolveSidebarLabel(entry.defaultLabel)}
                       </span>
                     </td>
-                    <td>{entry.moduleName}</td>
-                    <td>
+                    <td data-label={t("Owner")}>{entry.moduleName}</td>
+                    <td data-label={t("Section")}>
                       <select
                         name="typeKey"
                         disabled={!canConfigure}
@@ -180,7 +180,7 @@ const typeOptions = [
                         ))}
                       </select>
                     </td>
-                    <td>
+                    <td data-label={t("Position")}>
                       <input
                         type="number"
                         name="position"
@@ -189,7 +189,7 @@ const typeOptions = [
                         aria-label={`Position for ${entry.path}`}
                       />
                     </td>
-                    <td>
+                    <td data-label={t("Label override")}>
                       <input
                         type="text"
                         name="labelOverride"
@@ -200,7 +200,7 @@ const typeOptions = [
                         aria-label={`Label override for ${entry.path}`}
                       />
                     </td>
-                    <td>
+                    <td data-label={t("Hidden")}>
                       <input
                         type="checkbox"
                         name="hidden"
@@ -218,7 +218,7 @@ const typeOptions = [
 
         <h2>{t("Sections")}</h2>
         <div class="admin-table-wrap">
-          <table class="admin-table">
+          <table class="admin-table data-table--stack">
             <thead>
               <tr>
                 <th scope="col">{t("Section")}</th>
@@ -233,10 +233,10 @@ const typeOptions = [
 
                 return (
                   <tr data-type-key={option.typeKey}>
-                    <td>
+                    <td data-label={t("Section")}>
                       <code>{option.typeKey}</code>
                     </td>
-                    <td>
+                    <td data-label={t("Position")}>
                       <input
                         type="number"
                         name="typePosition"
@@ -245,7 +245,7 @@ const typeOptions = [
                         aria-label={`Position for section ${option.typeKey}`}
                       />
                     </td>
-                    <td>
+                    <td data-label={t("Label override")}>
                       <input
                         type="text"
                         name="typeLabelOverride"
@@ -256,7 +256,7 @@ const typeOptions = [
                         aria-label={`Label override for section ${option.typeKey}`}
                       />
                     </td>
-                    <td>
+                    <td data-label={t("Hidden")}>
                       <input
                         type="checkbox"
                         name="typeHidden"

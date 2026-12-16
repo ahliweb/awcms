@@ -30,6 +30,7 @@
  * unavailable and leaves the others usable.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import RowActions from "../../components/RowActions.astro";
 import { loadSelfServiceScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { getTranslatorFor } from "../../lib/i18n";
@@ -743,7 +744,10 @@ const themeOptions = [
       </p>
     ) : (
       <div class="table-scroll">
-        <table class="admin-table" id="account-sessions-table">
+        <table
+          class="admin-table data-table--stack"
+          id="account-sessions-table"
+        >
           <thead>
             <tr>
               <th scope="col">{t("Device")}</th>
@@ -758,7 +762,7 @@ const themeOptions = [
           <tbody>
             {sessions.map((session) => (
               <tr>
-                <td>
+                <td data-label={t("Device")}>
                   {session.userAgentSummary ?? t("Unknown device")}
                   {session.current && (
                     <span class="admin-status-pill" data-tone="primary">
@@ -767,25 +771,33 @@ const themeOptions = [
                     </span>
                   )}
                 </td>
-                <td>
+                <td data-label={t("Signed in")}>
                   {formatDateTime(locale, session.issuedAt, DISPLAY_TIME_ZONE)}
                 </td>
-                <td>
+                <td data-label={t("Expires")}>
                   {formatDateTime(locale, session.expiresAt, DISPLAY_TIME_ZONE)}
                 </td>
-                <td>{session.originAuth}</td>
-                <td>
+                <td data-label={t("Sign-in method")}>{session.originAuth}</td>
+                <td data-label={t("Actions")}>
                   {!session.current && (
-                    <button
-                      type="button"
-                      class="btn-danger btn-small account-session-revoke"
-                      data-confirm={t(
-                        "Sign this device out? It must sign in again."
-                      )}
-                      data-session-id={session.id}
+                    <RowActions
+                      menuId={`account-session-menu-${session.id}`}
+                      label={t("More actions for {name}", {
+                        name: session.userAgentSummary ?? t("Unknown device")
+                      })}
                     >
-                      {t("Sign out")}
-                    </button>
+                      <button
+                        type="button"
+                        role="menuitem"
+                        class="admin-row-menu-item admin-row-menu-item--danger account-session-revoke"
+                        data-confirm={t(
+                          "Sign this device out? It must sign in again."
+                        )}
+                        data-session-id={session.id}
+                      >
+                        {t("Sign out")}
+                      </button>
+                    </RowActions>
                   )}
                 </td>
               </tr>
@@ -849,4 +861,7 @@ const themeOptions = [
 
 <script>
   import "../../lib/ui/admin-account-client";
+  import { initRowActions } from "../../lib/ui/row-actions-client";
+
+  initRowActions();
 </script>
