@@ -209,8 +209,8 @@ export type LeadFunnelRefreshOptions = {
 
 /**
  * One pass per ACTIVE tenant (a suspended tenant has nobody reading its
- * report; it is rebuilt on its first pass once it is active again, because its
- * watermark is old and the overlap re-reads only what it missed). The dry run
+ * report; once it is active again its first pass is an ordinary incremental
+ * one that re-reads everything recorded since its old watermark). The dry run
  * performs the same refresh and ROLLS IT BACK, so its figures are exactly what a
  * real run would write.
  */

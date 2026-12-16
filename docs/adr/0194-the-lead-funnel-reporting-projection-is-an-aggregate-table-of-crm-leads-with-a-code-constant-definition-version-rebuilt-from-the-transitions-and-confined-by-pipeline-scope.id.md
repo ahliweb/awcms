@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0194-the-lead-funnel-reporting-projection-is-an-aggregate-table-of-crm-leads-with-a-code-constant-definition-version-rebuilt-from-the-transitions-and-confined-by-pipeline-scope.md)
 
-<!-- i18n-source-hash: sha256:723e9fde8cdb3fbf9eea1b7899ee0942b05d4265a3a2bf12b2d80f9fa1484e87 -->
+<!-- i18n-source-hash: sha256:9ffe4f58804e6a63543c0ce19532d619bb359efe05d1486baef60b99b2fa526f -->
 
 # ADR-0194 — Proyeksi pelaporan funnel lead adalah tabel agregat milik `crm_leads` dengan versi definisi berupa konstanta di kode, dibangun ulang dari transisi, dan dibatasi oleh cakupan pipeline
 
@@ -58,6 +58,7 @@ Dua fakta lain membentuk rancangan:
 ## Risiko dan butir terbuka
 
 - **Transaksi yang terbuka lebih dari satu jam** yang barisnya tercatat sebelum tumpang tindih dapat terlewat oleh pass inkremental; `--rebuild` berikutnya atau perubahan versi memperbaikinya. Tumpang tindih adalah konstanta di fungsi.
+- **Jumlah kecil dapat menunjuk satu orang.** Tidak ada penekanan jumlah minimum: bucket harian bernilai 1 untuk satu pipeline, revisi, kind, dan kategori terlihat oleh siapa pun yang memegang `crm_leads.reports.read`, dan bila digabung dengan pengetahuan siapa yang bertindak hari itu dapat mengidentifikasinya. Ini risiko orang dalam yang diterima bersama desain per hari dan per revisi; penekanan berarti perubahan versi definisi.
 - **Run pertama tenant besar** adalah satu pass agregat atas transisinya (diindeks per tenant; tidak ada baris yang dikembalikan ke aplikasi).
 - **Kegagalan sisa `security:readiness` di lingkungan kosong** (rahasia, MFA, role app) bersifat lingkungan dan tidak terkait.
 - Zona tenant tidak dapat mengubah bucket setelahnya karena zona pipeline tidak pernah diubah; bila itu berubah kelak, bangun ulang diperlukan dan ADR ini harus diubah.

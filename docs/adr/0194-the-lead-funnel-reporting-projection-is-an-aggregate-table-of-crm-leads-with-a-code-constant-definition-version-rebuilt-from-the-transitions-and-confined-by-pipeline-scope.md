@@ -56,6 +56,7 @@ Two more facts shaped the design:
 ## Risks and open points
 
 - **A transaction open for more than an hour** whose rows are recorded before the overlap can be missed by an incremental pass; the next `--rebuild` or version change repairs it. The overlap is a constant in the function.
+- **Small counts can single out a person.** There is no minimum-count suppression: a day bucket of 1 for one pipeline, revision, kind and category is visible to anyone holding `crm_leads.reports.read`, and combined with knowledge of who acted that day it can identify them. This is an insider-only risk accepted with the per-day, per-revision design; suppression would be a definition-version change.
 - **First run of a large tenant** is one aggregate pass over its transitions (indexed by tenant; no row is returned to the application).
 - **`security:readiness`'s remaining failures in an empty environment** (secrets, MFA, app role) are environmental and unrelated.
 - The tenant's zone cannot change a bucket after the fact because the pipeline zone is never updated; if that ever changes, a rebuild is required and this ADR must be amended.
