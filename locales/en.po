@@ -7873,6 +7873,9 @@ msgstr ""
 msgid "No, this is not me"
 msgstr ""
 
+msgid "Your access is limited to part of the business, so the event and delivery lists are not shown. Ask someone with tenant-wide access to inspect the outbox."
+msgstr ""
+
 msgid "Your Telegram chat is linked and receives your alerts:"
 msgstr ""
 

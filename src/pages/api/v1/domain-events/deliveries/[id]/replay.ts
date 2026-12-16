@@ -7,10 +7,8 @@ import {
 } from "../../../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../../../lib/database/client";
 import { withTenant } from "../../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../modules/identity-access/application/access-guard";
+import { resolveAuthInputs } from "../../../../../../modules/identity-access/application/access-guard";
+import { authorizeOutboxReader } from "../../../../../../modules/domain-event-runtime/application/confined-caller-guard";
 import { hashSessionToken } from "../../../../../../lib/auth/session-token";
 import {
   computeRequestHash,
@@ -84,7 +82,11 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
   const correlationId = locals.correlationId;
 
   return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
+    // ADR-0183 section 5 (Issue #1820 L6): the outbox is a tenant-wide operator
+    // surface. The permission decision and the refusal of a confined caller are
+    // one step, made before anything the caller named (an id, a filter, a
+    // cursor, a limit, a body) is parsed or looked at.
+    const gate = await authorizeOutboxReader(
       tx,
       tenantId,
       tokenHash,
@@ -92,9 +94,11 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
       REPLAY_GUARD
     );
 
-    if (!auth.allowed) {
-      return auth.denied;
+    if (!gate.ok) {
+      return gate.response;
     }
+
+    const auth = gate.auth;
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.

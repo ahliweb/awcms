@@ -17267,6 +17267,7 @@ paths:
   /api/v1/domain-events/consumers/{name}/pause:
     post:
       operationId: pauseDomainEventConsumer
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before the consumer name or the body is read, so the answer is the same whatever was sent. It has the tenant-wide effect of a replay, and the pause answer carries every brand's counts. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: Pause a domain event consumer for this tenant (reason required, audited).
@@ -17317,6 +17318,7 @@ paths:
   /api/v1/domain-events/consumers/{name}/resume:
     post:
       operationId: resumeDomainEventConsumer
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before the consumer name or the body is read, so the answer is the same whatever was sent. It has the tenant-wide effect of a replay, and the pause answer carries every brand's counts. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: Resume a paused domain event consumer for this tenant (audited).
@@ -17354,6 +17356,7 @@ paths:
   /api/v1/domain-events/deliveries:
     get:
       operationId: listDomainEventDeliveries
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before anything the caller named (id, filter, cursor, limit) is read, so the answer is the same whatever was sent. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: List consumer delivery/attempt status (status=dead_letter is the DLQ view).
@@ -17448,6 +17451,7 @@ paths:
   /api/v1/domain-events/deliveries/{id}:
     get:
       operationId: getDomainEventDelivery
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before anything the caller named (id, filter, cursor, limit) is read, so the answer is the same whatever was sent. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: Fetch one delivery with its joined event (redacted payload projection). DLQ inspection view.
@@ -17486,6 +17490,7 @@ paths:
   /api/v1/domain-events/deliveries/{id}/replay:
     post:
       operationId: replayDomainEventDelivery
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before anything the caller named (id, filter, cursor, limit) is read, so the answer is the same whatever was sent. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: Replay a dead-lettered delivery (permission-gated, reason-required, idempotent, audited).
@@ -17546,6 +17551,7 @@ paths:
   /api/v1/domain-events/events:
     get:
       operationId: listDomainEvents
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before anything the caller named (id, filter, cursor, limit) is read, so the answer is the same whatever was sent. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: List domain event outbox entries (redacted payload projections only, max 200).
@@ -17622,6 +17628,7 @@ paths:
   /api/v1/domain-events/events/{id}:
     get:
       operationId: getDomainEvent
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before anything the caller named (id, filter, cursor, limit) is read, so the answer is the same whatever was sent. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: Fetch one domain event outbox entry (redacted payload projection only).

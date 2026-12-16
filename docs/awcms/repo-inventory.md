@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 421   |
+| Migrations                          | 422   |
 | `awcms_*` tables                    | 298   |
 | Tables with `FORCE` RLS             | 276   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1289  |
+| Test files                          | 1292  |
 | Route files                         | 745   |
 | ADR                                 | 386   |
 
@@ -465,27 +465,28 @@
 | 398 | `sql/940_awcms_retained_profile_anonymization.sql`                     |
 | 399 | `sql/941_awcms_profile_entity_links_evidence.sql`                      |
 | 400 | `sql/942_awcms_crm_leads_profile_links_permissions.sql`                |
-| 401 | `sql/945_awcms_crm_lead_inbound_message_intake.sql`                    |
-| 402 | `sql/946_awcms_hr_workforce_group_aggregates.sql`                      |
-| 403 | `sql/948_awcms_reporting_export_runs_app_no_delete.sql`                |
-| 404 | `sql/950_awcms_inventory_reconciliation_verdicts.sql`                  |
-| 405 | `sql/960_awcms_crm_leads_anonymize_permission.sql`                     |
-| 406 | `sql/970_awcms_crm_follow_up_contact_reply_stop.sql`                   |
-| 407 | `sql/971_awcms_crm_follow_up_consent_stop.sql`                         |
-| 408 | `sql/972_awcms_crm_follow_up_consent_hold.sql`                         |
-| 409 | `sql/980_awcms_crm_leads_retention_clocks.sql`                         |
-| 410 | `sql/981_awcms_crm_leads_retention_sweep.sql`                          |
-| 411 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
-| 412 | `sql/983_awcms_domain_event_deliveries_pending_due_idx.sql`            |
-| 413 | `sql/985_awcms_comments_reports_retention.sql`                         |
-| 414 | `sql/990_awcms_sync_retention.sql`                                     |
-| 415 | `sql/991_awcms_sync_retention_app_no_delete.sql`                       |
-| 416 | `sql/993_awcms_domain_events_retention_floor.sql`                      |
-| 417 | `sql/997_awcms_sync_inbox_app_no_update.sql`                           |
-| 418 | `sql/998_awcms_sync_conflicts_resolve_guard.sql`                       |
-| 419 | `sql/999_awcms_channel_connection_subject_binding.sql`                 |
-| 420 | `sql/1000_awcms_crm_lead_intake_rule_activation_restart.sql`           |
-| 421 | `sql/1001_awcms_tenants_app_column_update.sql`                         |
+| 401 | `sql/943_awcms_crm_follow_up_tasks_pipeline_due_idx.sql`               |
+| 402 | `sql/945_awcms_crm_lead_inbound_message_intake.sql`                    |
+| 403 | `sql/946_awcms_hr_workforce_group_aggregates.sql`                      |
+| 404 | `sql/948_awcms_reporting_export_runs_app_no_delete.sql`                |
+| 405 | `sql/950_awcms_inventory_reconciliation_verdicts.sql`                  |
+| 406 | `sql/960_awcms_crm_leads_anonymize_permission.sql`                     |
+| 407 | `sql/970_awcms_crm_follow_up_contact_reply_stop.sql`                   |
+| 408 | `sql/971_awcms_crm_follow_up_consent_stop.sql`                         |
+| 409 | `sql/972_awcms_crm_follow_up_consent_hold.sql`                         |
+| 410 | `sql/980_awcms_crm_leads_retention_clocks.sql`                         |
+| 411 | `sql/981_awcms_crm_leads_retention_sweep.sql`                          |
+| 412 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
+| 413 | `sql/983_awcms_domain_event_deliveries_pending_due_idx.sql`            |
+| 414 | `sql/985_awcms_comments_reports_retention.sql`                         |
+| 415 | `sql/990_awcms_sync_retention.sql`                                     |
+| 416 | `sql/991_awcms_sync_retention_app_no_delete.sql`                       |
+| 417 | `sql/993_awcms_domain_events_retention_floor.sql`                      |
+| 418 | `sql/997_awcms_sync_inbox_app_no_update.sql`                           |
+| 419 | `sql/998_awcms_sync_conflicts_resolve_guard.sql`                       |
+| 420 | `sql/999_awcms_channel_connection_subject_binding.sql`                 |
+| 421 | `sql/1000_awcms_crm_lead_intake_rule_activation_restart.sql`           |
+| 422 | `sql/1001_awcms_tenants_app_column_update.sql`                         |
 
 ### Tables & Row-Level Security
 
@@ -794,9 +795,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 908        |
+| `(root)`      | 909        |
 | `e2e`         | 35         |
-| `integration` | 344        |
+| `integration` | 346        |
 | `unit`        | 2          |
 
 ### Routes
