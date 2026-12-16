@@ -172,13 +172,11 @@ describe("the descriptor keys the routes ask about", () => {
     expect(keys).toContain(BLOG_INSTITUTIONS_LIFECYCLE_KEY);
   });
 
-  test("posts and pages have no registered descriptor yet: only a tenant-wide hold protects them today", () => {
+  test("posts and pages are registered descriptors, so a hold can be scoped to them (Issue #2127)", () => {
     const keys = collectAllLifecycleDescriptorKeys(listModules());
 
-    // If this starts failing, a descriptor was registered: good. Keep the
-    // constants equal to the registered keys so a scoped hold matches the routes.
-    expect(keys).not.toContain(BLOG_POSTS_LIFECYCLE_KEY);
-    expect(keys).not.toContain(BLOG_PAGES_LIFECYCLE_KEY);
+    expect(keys).toContain(BLOG_POSTS_LIFECYCLE_KEY);
+    expect(keys).toContain(BLOG_PAGES_LIFECYCLE_KEY);
   });
 });
 

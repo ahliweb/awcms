@@ -188,7 +188,7 @@ suite("public GET decision cost (#1963 / #1983 measurement)", () => {
     expect(queries).toBe(5);
   });
 
-  test("retired /news/** path pays the tenant resolution twice (both strategies)", async () => {
+  test("retired /news/** path resolves the tenant once for both strategies", async () => {
     if (!appRoleActivated) return;
     await seedPrimaryDomain();
     setProcessEnv({ PUBLIC_TENANT_RESOLUTION_MODE: "host_default" });
@@ -202,10 +202,11 @@ suite("public GET decision cost (#1963 / #1983 measurement)", () => {
       )
     );
 
-    // Strategy 2 (5), then strategy 1 resolves the same tenant AGAIN: host
-    // lookup, SET LOCAL, route settings, domain set. Two tenant transactions.
+    // One tenant transaction shared by both strategies (#2114): the tenant is
+    // resolved once and its domain set read once. Before #2114 the retired
+    // strategy resolved the same tenant again, for 10 statements.
     expect(result.kind).toBe("redirect");
-    expect(queries).toBe(10);
+    expect(queries).toBe(7);
   });
 
   test("the 404 observation write after a 404 response", async () => {

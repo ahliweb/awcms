@@ -138,13 +138,29 @@ describe("Mailketing v2 send — classification (ADR-0151 §1 table)", () => {
     expect(calls).toHaveLength(5);
   });
 
-  test("401 = invalid token: terminal, not retryable", async () => {
-    const { provider } = v2(json(401, { success: false }));
-    expect(await provider.send(MESSAGE)).toMatchObject({
+  test("401 = invalid token: terminal, not retryable, flagged for the operator", async () => {
+    const { provider, calls } = v2(json(401, { success: false }));
+    const result = await provider.send(MESSAGE);
+
+    expect(result).toMatchObject({
       ok: false,
       retryable: false,
+      credentialRejected: true,
       error: expect.stringContaining("401")
     });
+    expect(result).not.toHaveProperty("skipped");
+    expect(calls).toHaveLength(1);
+  });
+
+  test("no other status carries the credential flag", async () => {
+    for (const status of [402, 403, 404, 422, 429, 500]) {
+      resetProviderCircuitBreakersForTests();
+      const { provider } = v2(json(status, {}));
+
+      expect(await provider.send(MESSAGE)).not.toHaveProperty(
+        "credentialRejected"
+      );
+    }
   });
 
   test("402 = no credit: held without spending a retry (skipped + holdMs)", async () => {
@@ -161,12 +177,46 @@ describe("Mailketing v2 send — classification (ADR-0151 §1 table)", () => {
     );
   });
 
-  test("403 = unverified sender: terminal", async () => {
-    const { provider } = v2(json(403, {}));
+  test("403 = unverified sender: terminal, and never counted by the breaker", async () => {
+    const { provider, calls } = v2(json(403, {}));
     expect(await provider.send(MESSAGE)).toMatchObject({
       ok: false,
       retryable: false,
       error: expect.stringContaining("403")
+    });
+
+    // Far past the 5-consecutive threshold: every send is still attempted.
+    for (let i = 0; i < 10; i += 1) {
+      expect(await provider.send(MESSAGE)).not.toMatchObject({
+        skipped: true
+      });
+    }
+
+    expect(calls).toHaveLength(11);
+  });
+
+  test("403 for one sender does not stop another sender from sending on the shared breaker", async () => {
+    let status = 403;
+    const calls: number[] = [];
+    const provider = createMailketingV2Provider({
+      apiToken: TOKEN,
+      now: () => NOW,
+      transport: async () => {
+        calls.push(status);
+        return status === 200
+          ? json(200, { success: true, data: { message_id: "mk_ok" } })
+          : json(status, {});
+      }
+    });
+
+    for (let i = 0; i < 8; i += 1) {
+      await provider.send(MESSAGE);
+    }
+
+    status = 200;
+    expect(await provider.send(MESSAGE)).toEqual({
+      ok: true,
+      providerMessageId: "mk_ok"
     });
   });
 
@@ -284,7 +334,7 @@ describe("Mailketing v2 — breaker (single-account model)", () => {
     expect(calls).toHaveLength(5);
   });
 
-  test.each([401, 403, 422, 404])(
+  test.each([401, 422, 404])(
     "five consecutive HTTP %i open the breaker (account fault or wrong contract); a success in between resets it",
     async (status) => {
       const bad = v2(json(status, {}));

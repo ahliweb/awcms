@@ -50,6 +50,11 @@ import {
   releaseLegalHold
 } from "../../src/modules/data-lifecycle/application/legal-hold-service";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
+import {
+  BLOG_INSTITUTIONS_LIFECYCLE_KEY,
+  BLOG_PAGES_LIFECYCLE_KEY,
+  BLOG_POSTS_LIFECYCLE_KEY
+} from "../../src/modules/blog-content/domain/blog-lifecycle-keys";
 import { MEDIA_LIBRARY_NEWS_MEDIA_OBJECTS_LIFECYCLE_KEY } from "../../src/modules/media-library/module";
 import { POST as institutionPurge } from "../../src/pages/api/v1/blog/institutions/[id]/purge";
 import { POST as pagePurge } from "../../src/pages/api/v1/blog/pages/[id]/purge";
@@ -139,7 +144,7 @@ type Resource = {
   route: Parameters<typeof invoke>[0];
   pathFor: (id: string) => string;
   seed: () => Promise<string>;
-  /** A registered descriptor key a hold can be scoped to, or null (tenant-wide only). */
+  /** The registered descriptor key a hold can be scoped to. */
   scopedKey: string | null;
   auditAction: string;
 };
@@ -204,7 +209,7 @@ const RESOURCES: Resource[] = [
     route: postPurge,
     pathFor: (id) => `/api/v1/blog/posts/${id}/purge`,
     seed: seedPost,
-    scopedKey: null,
+    scopedKey: BLOG_POSTS_LIFECYCLE_KEY,
     auditAction: "blog.post.purge_refused_legal_hold"
   },
   {
@@ -213,7 +218,7 @@ const RESOURCES: Resource[] = [
     route: pagePurge,
     pathFor: (id) => `/api/v1/blog/pages/${id}/purge`,
     seed: seedPage,
-    scopedKey: null,
+    scopedKey: BLOG_PAGES_LIFECYCLE_KEY,
     auditAction: "blog.page.purge_refused_legal_hold"
   },
   {
@@ -222,7 +227,7 @@ const RESOURCES: Resource[] = [
     route: institutionPurge,
     pathFor: (id) => `/api/v1/blog/institutions/${id}/purge`,
     seed: seedInstitution,
-    scopedKey: "blog_content.blog_institutions",
+    scopedKey: BLOG_INSTITUTIONS_LIFECYCLE_KEY,
     auditAction: "blog.institution.purge_refused_legal_hold"
   },
   {
