@@ -109,6 +109,11 @@ export type AccessAction =
   // so it is high-risk and its permissions may declare `requiresMfaEnrolment`
   // (ADR-0141). Distinct from `delete`, which is a reversible soft delete.
   | "anonymize"
+  // Data subject ACCESS export of one record outside the per-member subject
+  // registry (Issue #1684, `crm_leads.leads.subject_export`): a disclosure of
+  // one prospect's whole record, so it is high-risk and its permission declares
+  // `requiresMfaEnrolment` (ADR-0141). Distinct from the bulk `export`.
+  | "subject_export"
   // MFA administration (Issue #184): `reset` disables another user's factor
   // (high-risk); `configure` sets the tenant MFA enforcement policy.
   | "reset"
@@ -402,6 +407,8 @@ const HIGH_RISK_ACTIONS: ReadonlySet<AccessAction> = new Set([
   "import",
   // Issue #1868: irreversible erasure of personal data.
   "anonymize",
+  // Issue #1684: a disclosure of one person's whole record.
+  "subject_export",
   "archive",
   // Data lifecycle (ADR-0037): releasing a legal hold removes a data-protection
   // safeguard — see the `AccessAction` union's own comment for `release`.

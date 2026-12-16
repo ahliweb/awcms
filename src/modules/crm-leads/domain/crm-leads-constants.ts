@@ -88,6 +88,16 @@ export const CRM_LEADS_GUARDS = {
     activityCode: LEADS_ACTIVITY_CODE,
     action: "export" as const
   },
+  /**
+   * The data subject's ACCESS export of one lead (Issue #1684, ADR-0153 section
+   * 7): a disclosure of one person's record, so it is its own permission and it
+   * requires an ENROLLED MFA factor (`requiresMfaEnrolment` on the descriptor).
+   */
+  subjectExportLeads: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: LEADS_ACTIVITY_CODE,
+    action: "subject_export" as const
+  },
   moveLeads: {
     moduleKey: CRM_LEADS_MODULE_KEY,
     activityCode: STAGES_ACTIVITY_CODE,
