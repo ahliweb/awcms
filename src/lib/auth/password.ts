@@ -1,3 +1,5 @@
+import { randomBytes } from "node:crypto";
+
 import { withPasswordHashSlot } from "./password-hash-gate";
 import { checkPasswordBounds, MAX_PASSWORD_LENGTH } from "./password-policy";
 
@@ -35,9 +37,11 @@ export type PasswordHashCallOptions = { signal?: AbortSignal };
  * They must NOT be called while a database transaction is open: a caller that
  * waits in the gate queue inside a transaction holds a pool connection and a
  * work-class slot for up to the queue timeout and then fails, which is worse
- * than not gating at all. Login and password reset are the callers, and they
- * hash between two transactions. The few sites that still hash inside one use
- * the `...InTransactionUngated` entry points below, which never queue.
+ * than not gating at all. Every caller hashes or verifies between two
+ * transactions (`outside-transaction-work.ts`), and
+ * `tests/password-hash-outside-transaction.test.ts` fails on any call that sits
+ * inside one. A credential nobody will ever know does not need a hash at all:
+ * see `generateUnusablePasswordHash`.
  */
 export function hashPassword(
   password: string,
@@ -88,38 +92,30 @@ export function verifyPassword(
 }
 
 /**
- * The ungated entry points (Issue #1962) for the call sites that still run
- * argon2id INSIDE a database transaction and are not part of this issue's
- * login/reset scope: own-password change, current-password re-authentication,
- * registration approval, membership materialization, SSO just-in-time
- * provisioning and bootstrap.
+ * A stored credential that no password can ever match, for an identity whose
+ * owner never chose one (registration approval, SSO provisioning, a second
+ * tenant of a person who already has a global credential).
  *
- * They behave exactly as `hashPassword`/`verifyPassword` did before the gate
- * existed: they never queue and never throw `PasswordHashBusyError`. Putting
- * them behind the gate would make each of those paths wait up to the queue
- * timeout while holding a transaction, a pool connection and an `interactive`
- * slot, and then fail with a 500, so a login flood could starve them. They are
- * temporary: the follow-up that moves those sites out of their transactions
- * deletes these two functions.
+ * It is a syntactically valid argon2id string (the parameters of
+ * `PASSWORD_HASH_OPTIONS`, a random salt) whose digest is 32 CSPRNG bytes that
+ * were never the output of any input. That is exactly what "the hash of a
+ * secret nobody knows" is: a 256-bit value no password maps to, except that it
+ * costs no argon2id run, so it can be created inside a transaction. A verify
+ * against it runs the full argon2id cost (the same as against a real hash,
+ * which keeps timing uniform) and answers false.
  *
- * `tests/password-hash-outside-transaction.test.ts` pins that ONLY the listed
- * files call them. Do not add a caller; hash outside the transaction instead.
+ * Every call returns a different string; the column is NOT NULL and login
+ * verifies against it, so there is no "no password" state to store instead.
  */
-export function hashPasswordInTransactionUngated(
-  password: string
-): Promise<string> {
-  if (checkPasswordBounds(password) === "too_long") {
-    throw new RangeError(
-      `A password longer than ${MAX_PASSWORD_LENGTH} characters is never hashed.`
-    );
-  }
+export function generateUnusablePasswordHash(): string {
+  const encode = (bytes: Buffer) => bytes.toString("base64").replace(/=+$/, "");
 
-  return Bun.password.hash(password, PASSWORD_HASH_OPTIONS);
-}
-
-export function verifyPasswordInTransactionUngated(
-  password: string,
-  hash: string
-): Promise<boolean> {
-  return Bun.password.verify(password, hash);
+  return [
+    "",
+    PASSWORD_HASH_OPTIONS.algorithm,
+    "v=19",
+    `m=${PASSWORD_HASH_OPTIONS.memoryCost},t=${PASSWORD_HASH_OPTIONS.timeCost},p=1`,
+    encode(randomBytes(32)),
+    encode(randomBytes(32))
+  ].join("$");
 }

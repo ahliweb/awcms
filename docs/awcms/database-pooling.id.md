@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](database-pooling.md)
 
-<!-- i18n-source-hash: sha256:081ef35946163fa1ea7dd00852242ea33c63712a5dd8109fac0c49520698e0fa -->
+<!-- i18n-source-hash: sha256:c5522fc264d1bfc4a77489f17fc2d3090b08246e154a00ac6d36419ac23bcb15 -->
 
 # Database Connection Pooling and Backpressure
 
@@ -119,7 +119,7 @@ melakukan verify dan hash **di antara** dua transaksi singkat, dan argon2id
 punya gerbangnya sendiri, `auth_hash` (`src/lib/auth/password-hash-gate.ts`),
 yang ukurannya ditentukan CPU, bukan pool: vCPU / `APP_PROCESS_COUNT` operasi
 serentak, antrean berbatas 4× itu, batas tunggu antrean 2 dtk, dan
-`503 AUTH_BUSY` + `Retry-After: 2` + `Cache-Control: no-store` saat penuh. Gerbang ini berlingkup proses, bukan per tenant atau per sumber, sehingga mengandalkan pembatas laju login per IP dan per tenant di depannya untuk keadilan. Beberapa titik yang masih melakukan hash di dalam transaksi memakai `hashPasswordInTransactionUngated` / `verifyPasswordInTransactionUngated` tanpa gerbang, sehingga tidak pernah mengantre sambil menahan koneksi dan slot (sebuah tes daftar mengikatnya).
+`503 AUTH_BUSY` + `Retry-After: 2` + `Cache-Control: no-store` saat penuh. Gerbang ini berlingkup proses, bukan per tenant atau per sumber, sehingga mengandalkan pembatas laju login per IP dan per tenant di depannya untuk keadilan. Tidak ada lagi operasi argon2id yang berjalan di dalam transaksi di mana pun di `src`. Irisan kedua #1962 memindahkan sisanya juga: ganti sandi sendiri (verify sandi saat ini dan hash sandi baru), re-autentikasi sandi saat ini (pendaftaran MFA, end-everywhere), penerimaan undangan, provisioning tenant, dan wizard setup. Handler yang memegang `tx` meminta pekerjaan itu dengan **mengembalikan** `OutsideTransactionWork` (`src/lib/auth/outside-transaction-work.ts`); pabrik rute dan beberapa rute tulisan tangan menjalankannya di antara dua transaksi (`runWithOutsideWork`) lalu memanggil handler lagi dengan hasilnya sebagai `proof`, sehingga handler berjalan hingga dua kali per permintaan dan lintasan pertamanya tidak menulis apa pun. Lintasan kedua mengambil kunci baris principal lebih dulu (urutan kunci login dan reset), membaca ulang yang diputuskannya, dan menulis hanya bila kredensial masih hash yang diverifikasi. Kredensial yang tak akan pernah diketahui siapa pun (persetujuan pendaftaran, provisioning SSO, tenant kedua bagi orang yang sudah punya kredensial global) dibuat oleh `generateUnusablePasswordHash`, yang tidak memerlukan proses argon2id. `tests/password-hash-outside-transaction.test.ts` gagal bila ada panggilan hash atau verify di dalam transaksi.
 
 ## 3. Circuit breaker
 
