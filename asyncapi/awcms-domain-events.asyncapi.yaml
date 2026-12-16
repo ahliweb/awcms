@@ -1018,6 +1018,23 @@ channels:
       A lead ENTERED a lost or disqualified stage. Producer:
       `lead-events.ts`'s `appendLeadTransition`. Payload `CrmLeadLost`; a
       stop signal for follow-up cadences (#1165).
+  awcms.crm_leads.lead.consent_changed:
+    address: awcms.crm_leads.lead.consent_changed
+    messages:
+      DomainEvent:
+        $ref: "#/components/messages/DomainEvent"
+    description: >-
+      The consent authority changed or cleared the OPAQUE consent reference
+      of a lead (Issue #1676, ADR-0153 N3). Producer:
+      `consent-reference-directory.ts`'s `recordLeadConsentReference`, reached
+      only through the `lead_consent_reference` port (no HTTP route, job or
+      consumer writes a reference). Payload `CrmLeadConsentChanged`: the lead
+      id, the reference (null when cleared), the authority's code and its
+      change id; never a consent status, a purpose, a channel, a name, a
+      contact value or a note. A replay, a stale change and a re-statement of
+      the same reference publish nothing. A reference is NOT a consent: a
+      consumer asks the authority, with the reference, when it needs the
+      answer (ADR-0153 L11).
   awcms.omnichannel_inbox.conversation.contact_replied:
     address: awcms.omnichannel_inbox.conversation.contact_replied
     messages:
@@ -1556,6 +1573,12 @@ operations:
       $ref: "#/channels/awcms.crm_leads.lead.lost"
     messages:
       - $ref: "#/channels/awcms.crm_leads.lead.lost/messages/DomainEvent"
+  publishCrmLeadConsentChanged:
+    action: send
+    channel:
+      $ref: "#/channels/awcms.crm_leads.lead.consent_changed"
+    messages:
+      - $ref: "#/channels/awcms.crm_leads.lead.consent_changed/messages/DomainEvent"
   publishOmnichannelInboxContactReplied:
     action: send
     channel:
@@ -2091,6 +2114,36 @@ components:
         toStageKey: { type: string }
         toCategory: { type: string, enum: [lost, disqualified] }
         occurredAt: { type: string, format: date-time }
+    CrmLeadConsentChanged:
+      type: object
+      description: >-
+        The `payload` of `awcms.crm_leads.lead.consent_changed`, eventVersion
+        1.0. `reference` is the OPAQUE id the consent authority issued (null
+        when it cleared the reference): it is not a consent status and
+        `crm_leads` derives none from it.
+      required:
+        [
+          contractVersion,
+          leadId,
+          reference,
+          authorityKey,
+          changeRef,
+          occurredAt,
+          recordedAt,
+          privacyClass
+        ]
+      properties:
+        contractVersion: { type: string, enum: ["1"] }
+        privacyClass: { type: string, enum: [pseudonymous] }
+        leadId: { type: string, format: uuid }
+        reference:
+          type: string
+          nullable: true
+          pattern: "^[A-Za-z0-9._:-]{1,128}$"
+        authorityKey: { type: string, pattern: "^[a-z][a-z0-9_.-]{1,62}$" }
+        changeRef: { type: string, pattern: "^[A-Za-z0-9._:-]{1,128}$" }
+        occurredAt: { type: string, format: date-time }
+        recordedAt: { type: string, format: date-time }
     OmnichannelInboxContactReplied:
       type: object
       description: >-

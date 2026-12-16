@@ -162,7 +162,7 @@
         "domain_event_runtime",
         "profile_identity"
       ],
-      "capabilitiesProvided": ["crm_lead"],
+      "capabilitiesProvided": ["crm_lead", "lead_consent_reference"],
       "capabilitiesConsumed": [
         {
           "capability": "profile_entity_link",

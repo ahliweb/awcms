@@ -418,6 +418,9 @@ export const CRM_LEAD_CONVERTED_EVENT_TYPE = "awcms.crm_leads.lead.converted";
 export const CRM_LEAD_CONVERSION_REVERSED_EVENT_TYPE =
   "awcms.crm_leads.lead.conversion_reversed";
 export const CRM_LEAD_LOST_EVENT_TYPE = "awcms.crm_leads.lead.lost";
+/** Issue #1676: the consent authority changed (or cleared) the lead's opaque consent reference. Never a consent status. */
+export const CRM_LEAD_CONSENT_CHANGED_EVENT_TYPE =
+  "awcms.crm_leads.lead.consent_changed";
 
 export const CRM_LEADS_EVENT_TYPES = [
   CRM_LEAD_CREATED_EVENT_TYPE,
@@ -427,7 +430,8 @@ export const CRM_LEADS_EVENT_TYPES = [
   CRM_LEAD_MERGE_REVERTED_EVENT_TYPE,
   CRM_LEAD_CONVERTED_EVENT_TYPE,
   CRM_LEAD_CONVERSION_REVERSED_EVENT_TYPE,
-  CRM_LEAD_LOST_EVENT_TYPE
+  CRM_LEAD_LOST_EVENT_TYPE,
+  CRM_LEAD_CONSENT_CHANGED_EVENT_TYPE
 ] as const;
 
 /**
