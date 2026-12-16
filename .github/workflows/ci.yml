@@ -406,7 +406,7 @@ jobs:
         # into a failure, so a regression in this step is visible.
         if: matrix.shard == 1
         env:
-          REDIS_IMAGE: redis:8.2.7-alpine@sha256:223b183cbc49f5ff48728e1fc52ccf101f05072decad2bd9867281a3c9bf75fd
+          REDIS_IMAGE: redis:8.12.2-alpine@sha256:7c001f908c1ff6b7cb87fabf75dce17abea4de0f4a4a1e26d94a43a7c2a4ddb2
         run: |
           set -eu
           password="$(openssl rand -hex 16)"

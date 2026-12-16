@@ -63,6 +63,8 @@ export const RULES: readonly Rule[] = [
   { name: "DATABASE_PGBOUNCER", required: false, type: "bool" },
   { name: "WORKER_DATABASE_URL", required: false, type: "url-postgres" },
   { name: "SETUP_DATABASE_URL", required: false, type: "url-postgres" },
+  // #2102: direct awcms_app login of the three app-role runJob jobs (PgBouncer profile).
+  { name: "APP_DIRECT_DATABASE_URL", required: false, type: "url-postgres" },
 
   // #1837 F2 — plafon 7 hari = `MAX_SESSION_TTL_MIN` di `login-policy.ts`
   // (dipin tes). Tinggal di sini karena `max` bukan bagian dari
