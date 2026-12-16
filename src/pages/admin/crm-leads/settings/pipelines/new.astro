@@ -1,0 +1,225 @@
+---
+/**
+ * New pipeline (Issue #1670, ADR-0153 section 3): the form behind
+ * `POST /api/v1/crm-leads/pipelines`, which is unchanged.
+ *
+ * ## What it does
+ *
+ * Creates a pipeline with its FIRST revision: a code (unique per tenant), a
+ * name, an IANA time zone, the stages (each with a category from the closed
+ * platform list) and the allowed edges between them with guards from the closed
+ * set. The first revision is published at once: a published revision is
+ * immutable (database trigger), so later changes are a NEW revision, made on
+ * the revision screen, never an edit in place.
+ *
+ * ## What it does not do
+ *
+ * It states no business scope, so the pipeline it creates is a tenant-wide one
+ * (ADR-0181): the form is therefore offered to a tenant-wide viewer only. A
+ * pipeline of one office is created through the API, naming the scope.
+ *
+ * Gated by `crm_leads.pipelines.configure`, the permission the endpoint
+ * enforces (high-risk: `Idempotency-Key`, audited at warning).
+ */
+import AdminLayout from "../../../../../layouts/AdminLayout.astro";
+import "../../../../../styles/admin-screens.css";
+import PipelineEditorFields from "../../../../../components/admin/PipelineEditorFields.astro";
+import { loadAdminScreen } from "../../../../../lib/auth/admin-screen";
+import { logAdminPageError } from "../../../../../lib/logging/error-log";
+import { getTranslatorFor } from "../../../../../lib/i18n";
+import { crmLeadPipelineEditorMessages } from "../../../../../lib/i18n/labels/crm-leads";
+import { loadPipelineCreate } from "../../../../../modules/crm-leads/application/screen-pipeline-editor-loaders";
+
+const ssr = Astro.locals.ssrContext!;
+const { t } = getTranslatorFor(Astro.locals.locale);
+const SETTINGS_PATH = "/admin/crm-leads/settings";
+
+/** The entry guard, spelled out as a literal so `admin:screen-coverage:check` sees the permission this screen claims. */
+const CONFIGURE_GUARD = {
+  moduleKey: "crm_leads",
+  activityCode: "pipelines",
+  action: "configure"
+} as const;
+
+const screen = await loadAdminScreen({
+  ssr,
+  workClass: "interactive",
+  authorize: CONFIGURE_GUARD,
+  load: ({ tx, auth }) =>
+    loadPipelineCreate({
+      context: {
+        tx,
+        tenantId: ssr.tenantId,
+        me: auth.context.tenantUserId,
+        tokenHash: ssr.tokenHash,
+        auth,
+        now: new Date(),
+        request: Astro.request,
+        clientAddress: Astro.clientAddress
+      }
+    }),
+  onError: (error) => {
+    logAdminPageError(
+      "admin/crm-leads/settings/pipelines/new.astro: failed to load",
+      error,
+      {
+        correlationId: Astro.locals.correlationId
+      }
+    );
+  }
+});
+
+const permitted = screen.state !== "denied";
+const loadError = screen.state === "error";
+const data = screen.state === "allowed" ? screen.data : null;
+const ready = data !== null && data.enabled && data.allowed;
+const messages = crmLeadPipelineEditorMessages(t);
+---
+
+<AdminLayout
+  title={t("New pipeline")}
+  description={t(
+    "Create a lead pipeline with its first published revision: the stages, their categories and the moves a lead may make."
+  )}
+>
+  <p class="admin-card-hint">
+    <a href={SETTINGS_PATH}>{t("Back to the pipeline settings")}</a>
+  </p>
+
+  {!permitted && (
+    <p class="state-notice fade-in-up" id="crm-pipeline-denied" role="status">
+      {t("You do not have permission to change the lead pipeline settings.")}
+    </p>
+  )}
+
+  {permitted && loadError && (
+    <p class="state-notice fade-in-up" id="crm-pipeline-error" role="alert">
+      {t("The form could not be loaded right now. Please try again later.")}
+    </p>
+  )}
+
+  {permitted && !loadError && data && !data.enabled && (
+    <p class="state-notice fade-in-up" id="crm-pipeline-disabled" role="status">
+      {t(
+        "The lead pipeline is switched off on this deployment, so it cannot be configured."
+      )}
+    </p>
+  )}
+
+  {permitted && !loadError && data && data.enabled && !data.allowed && (
+    <p class="state-notice fade-in-up" id="crm-pipeline-confined" role="status">
+      {t(
+        "Your access is limited to part of the business, so you cannot create a pipeline for the whole tenant."
+      )}
+    </p>
+  )}
+
+  {ready && (
+    <section
+      class="admin-section fade-in-up"
+      aria-labelledby="crm-pipeline-title"
+      id="crm-pipeline-editor"
+      data-messages={JSON.stringify(messages)}
+    >
+      <h2 class="admin-section-title" id="crm-pipeline-title">
+        {t("New pipeline")}
+      </h2>
+
+      <p
+        id="crm-pipeline-error-box"
+        class="admin-create-error"
+        role="alert"
+        tabindex="-1"
+        hidden
+      />
+
+      <form
+        id="crm-pipeline-form"
+        class="admin-form"
+        data-mode="create"
+        novalidate
+      >
+        <div class="admin-field">
+          <label for="crm-pipeline-code">{t("Code")}</label>
+          <input
+            id="crm-pipeline-code"
+            name="code"
+            type="text"
+            maxlength="40"
+            required
+            autocomplete="off"
+            spellcheck="false"
+            aria-describedby="crm-pipeline-code-hint"
+          />
+          <p class="admin-field-hint" id="crm-pipeline-code-hint">
+            {t(
+              "Lower case letters, digits, - and _, starting with a letter. Unique in the tenant and not changeable later."
+            )}
+          </p>
+        </div>
+        <div class="admin-field">
+          <label for="crm-pipeline-name">{t("Pipeline")}</label>
+          <input
+            id="crm-pipeline-name"
+            name="name"
+            type="text"
+            maxlength="120"
+            required
+            autocomplete="off"
+          />
+        </div>
+        <div class="admin-field">
+          <label for="crm-pipeline-timezone">{t("Time zone")}</label>
+          <input
+            id="crm-pipeline-timezone"
+            name="timeZone"
+            type="text"
+            maxlength="64"
+            value="UTC"
+            autocomplete="off"
+            spellcheck="false"
+            aria-describedby="crm-pipeline-timezone-hint"
+          />
+          <p class="admin-field-hint" id="crm-pipeline-timezone-hint">
+            {t("An IANA time zone, for example Asia/Jakarta.")}
+          </p>
+        </div>
+
+        <PipelineEditorFields
+          existing={false}
+          initialKey="new"
+          stages={[
+            { key: "new", name: t("New"), category: "new" },
+            { key: "working", name: t("Working"), category: "working" },
+            { key: "qualified", name: t("Qualified"), category: "qualified" },
+            { key: "converted", name: t("Converted"), category: "converted" },
+            { key: "lost", name: t("Lost"), category: "lost" }
+          ]}
+          edges={[
+            { from: "new", to: "working", guards: [] },
+            { from: "working", to: "qualified", guards: [] },
+            { from: "qualified", to: "converted", guards: [] },
+            { from: "working", to: "lost", guards: ["reason_required"] }
+          ]}
+        />
+
+        <div>
+          <button type="submit" class="btn btn-primary">
+            {t("Create pipeline")}
+          </button>
+          <a class="btn btn-secondary" href={SETTINGS_PATH}>
+            {t("Cancel")}
+          </a>
+        </div>
+      </form>
+    </section>
+  )}
+</AdminLayout>
+
+<script>
+  // Bundled unconditionally (Astro hoists every `<script>`). The import makes
+  // Astro emit it EXTERNAL, where the app's `default-src 'self'` CSP allows it.
+  import { mountPipelineEditor } from "../../../../../lib/ui/crm-leads-pipeline-editor-client";
+
+  mountPipelineEditor();
+</script>

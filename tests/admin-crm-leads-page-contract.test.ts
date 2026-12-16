@@ -140,6 +140,12 @@ describe("the screens gate on keys that really exist", () => {
       expect.objectContaining({
         path: "/admin/crm-leads/deleted",
         requiredPermission: "crm_leads.leads.restore"
+      }),
+      // The pipeline editor's entry (Issue #1670), pinned in
+      // `admin-crm-leads-pipeline-editor-page-contract.test.ts`.
+      expect.objectContaining({
+        path: "/admin/crm-leads/settings/pipelines/new",
+        requiredPermission: "crm_leads.pipelines.configure"
       })
     ]);
     expect(list).toContain("authorize: READ_GUARD");
