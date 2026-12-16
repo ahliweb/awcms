@@ -121,6 +121,21 @@ sengaja dibiarkan. Binding yang dicabut atau terhapus tidak membawa ciphertext d
 tidak disentuh; cincin hash `TELEGRAM_CHAT_HASH_KEYS` adalah cincin terpisah dan
 tidak terpengaruh.
 
+#### Cincin titik kontak crm_leads
+
+`CRM_LEADS_ENCRYPTION_KEYS` dan `CRM_LEADS_HASH_KEYS` (`value_encrypted` dan
+`value_hash` pada `awcms_crm_lead_contact_points`) mengikuti langkah yang sama
+dengan `bun run crm-leads:contacts:rekey` (Issue #1683), yang mengenkripsi ulang
+dan menghitung ulang hash setiap titik kontak hidup di bawah kunci aktif tiap
+cincin. Bedanya: ia berjalan sebagai role khususnya sendiri (`awcms_crm_lead_rekey`,
+`CRM_LEADS_REKEY_DATABASE_URL`, tanpa fallback), bukan sebagai worker atau app,
+karena ia membaca setiap nilai kontak polos dan trigger penjaga (`sql/344`,
+`sql/954`) menolak role lain menulis nilai hidup; ia mendukung `--dry-run`; dan
+laporannya memuat baris hidup per id kunci kedua cincin (bukti pensiun kunci).
+Baris yang tidak bisa didekripsi, yang hash tersimpannya tidak cocok, atau yang
+akan menduplikasi salinan hidup lain pada lead yang sama dibiarkan dan membuat
+exit code non-nol. Runbook lengkap ada di `src/modules/crm-leads/README.md`.
+
 ### Rollback
 
 Mengembalikan **aplikasi** ke rilis tanpa perubahan ini saat baris sudah

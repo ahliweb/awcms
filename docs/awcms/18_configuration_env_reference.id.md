@@ -526,6 +526,14 @@ tinggi dan punya kewajiban retensi/audit jangka panjang.
 | `WORKFLOW_PURGE_DATABASE_URL`      | –     | kosong                         | Ya (secret) | Login `workflow:purge` sebagai role `awcms_workflow_purge` (`sql/792`, `sql/947`); TANPA fallback dan tanpa login bersama di sampingnya; khusus job (Issue #1818, ADR-0185) |
 | `WORKFLOW_PURGE_ENABLED`           | –     | `false`                        | –           | Kunci kedua purge workflow: job menghapus hanya dengan `--commit` DAN nilai ini tepat `true`; `--commit` tanpanya ditolak (Issue #1818)                                     |
 
+### Titik kontak crm_leads (ADR-0153, Issue #1166, #1683)
+
+| Var                            | Wajib | Default | Sensitif     | Tujuan                                                                                                                                                                                              |
+| ------------------------------ | ----- | ------- | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CRM_LEADS_ENCRYPTION_KEYS`    | –     | kosong  | Ya (secret)  | Ring `keyId:base64` yang mengenkripsi setiap titik kontak lead (AES-256-GCM); kunci pertama menulis, semua membaca; tidak berbagi kunci dengan ring hash; khusus job `crm-leads:contacts:rekey` dan web |
+| `CRM_LEADS_HASH_KEYS`          | –     | kosong  | Ya (secret)  | Ring `keyId:base64` yang mengunci hash titik kontak per tenant; aturan sama; khusus job `crm-leads:contacts:rekey` dan web                                                                          |
+| `CRM_LEADS_REKEY_DATABASE_URL` | –     | kosong  | Ya (secret)  | Login `crm-leads:contacts:rekey` sebagai role `awcms_crm_lead_rekey` (`sql/954`, dikirim `NOLOGIN`); TANPA fallback dan tanpa login bersama di sampingnya; khusus job (Issue #1683)                  |
+
 ### ERP & integrasi bisnis — placeholder
 
 Belum ada env var spesifik modul ERP (finance/accounting, inventory/

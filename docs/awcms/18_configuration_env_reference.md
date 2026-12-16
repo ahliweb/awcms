@@ -531,6 +531,14 @@ long-term retention/audit obligations.
 | `WORKFLOW_PURGE_DATABASE_URL`      | –        | unset                          | Yes (secret) | Login of `workflow:purge` as role `awcms_workflow_purge` (`sql/792`, `sql/947`); NO fallback and no shared login next to it; job-scoped (Issue #1818, ADR-0185) |
 | `WORKFLOW_PURGE_ENABLED`           | –        | `false`                        | –            | The second key of the workflow purge: the job deletes only with `--commit` AND this exactly `true`; `--commit` without it is refused (Issue #1818)              |
 
+### crm_leads contact points (ADR-0153, Issues #1166, #1683)
+
+| Var                            | Required | Default | Sensitive    | Purpose                                                                                                                                                                                     |
+| ------------------------------ | -------- | ------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CRM_LEADS_ENCRYPTION_KEYS`    | –        | unset   | Yes (secret) | `keyId:base64` ring that encrypts every lead contact point (AES-256-GCM); first key writes, all read; shares no key with the hash ring; job-scoped to `crm-leads:contacts:rekey` and the web |
+| `CRM_LEADS_HASH_KEYS`          | –        | unset   | Yes (secret) | `keyId:base64` ring that keys the per-tenant contact-point hash; same rules; job-scoped to `crm-leads:contacts:rekey` and the web                                                           |
+| `CRM_LEADS_REKEY_DATABASE_URL` | –        | unset   | Yes (secret) | Login of `crm-leads:contacts:rekey` as role `awcms_crm_lead_rekey` (`sql/954`, ships `NOLOGIN`); NO fallback and no shared login next to it; job-scoped (Issue #1683)                        |
+
 ### ERP & business integrations — placeholder
 
 There are no env vars specific to ERP modules (finance/accounting, inventory/
