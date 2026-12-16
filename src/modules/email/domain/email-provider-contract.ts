@@ -75,6 +75,14 @@ export type EmailDeliveryResult =
       /** Issue #1159 — with `skipped`: the deployment is misconfigured. The claim is undone (never terminal) and the dispatcher reports it loudly. */
       configError?: true;
       /**
+       * Issue #1159 (owner decision 2026-12-16) — the provider rejected the API
+       * credential (Mailketing v2 HTTP 401). The message itself fails terminally
+       * (`retryable: false`, no retry), but the dispatcher also flags it for the
+       * operator (`email.dispatch.credential_rejected`, `credentialRejected=N`,
+       * non-zero exit of `email:dispatch`) because only an operator can fix it.
+       */
+      credentialRejected?: true;
+      /**
        * Issue #1159 — delivery state is unknown: the provider may have accepted
        * the message (e.g. a 200 with no boolean `success`). Not retried (a retry
        * could send duplicates); counted as uncertain.

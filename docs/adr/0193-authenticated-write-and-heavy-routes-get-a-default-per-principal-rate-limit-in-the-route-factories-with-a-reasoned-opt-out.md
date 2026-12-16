@@ -1,0 +1,914 @@
+🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.id.md)
+
+# ADR-0193 — Authenticated write and heavy routes get a default per-principal rate limit in the route factories, with a reasoned opt-out
+
+- **Status:** Proposed
+- **Review:** becomes Accepted only after the owner approves it. Until then it is a recommendation: nothing in this ADR is implemented, and the code on `main` behaves as described in Context. This change is documents only: no code, migration, OpenAPI, AsyncAPI, permission, environment variable or module-registry entry.
+- **Date:** 2026-12-16
+- **Decision maker:** ahliweb (owner), awaiting approval. The owner's direction of 2026-12-16 (recorded on issue #1993) is: the ADR proposes a DEFAULT limiter in `defineTenantRoute`, per principal and per route class, with an explicit, reasoned opt-out. The two alternatives the owner did not choose are in "Alternatives considered". The numbers below are proposals for that approval, not decisions.
+- **Related:** [ADR-0066](0066-shared-rate-limiting-and-full-auth-surface-coverage.md) (the shared limiter this ADR builds on), [ADR-0073](0073-suspension-is-a-service-state-not-a-login-state.md) (the first reasoned, default-refuse field on the factories, `allowedWhileTenantSuspended`), [ADR-0121](0121-tenant-route-authorize-any-of-array-form.md) (a factory extension), [ADR-0049](0049-machine-credentials-and-session-introspection.md) (machine credentials), Issue #255 (`defineTenantRoute`), Issue #1385 and Issue #1395 (the contract must declare `429`), Issue #1993 (this issue).
+
+> **Number and title of the reference ADRs.** The issue brief names "ADR-0073 (tenant route factory)". The factory itself was introduced by Issue #255 and has no ADR of its own; ADR-0073 is the one that added the reasoned field (`allowedWhileTenantSuspended`) this ADR copies as a pattern. Number 0193 is the next one after 0191 and the 0192 that open PR #2105 uses; if another ADR lands first, renumber before merge.
+
+## Context
+
+Verified at `origin/main` `1a3b5e2df`.
+
+**The threat.** An authenticated caller, or a stolen or leaked session or machine credential, repeats a request the route is allowed to serve. Nothing is bypassed: authentication, ABAC and RLS all pass. The damage comes from volume:
+
+- **Cost amplification.** Routes that send email or WhatsApp, enqueue push, run a report or an export, build a search index or read a large projection cost the operator money or a shared resource per call (`email/announcements`, `whatsapp/messages`, `push/test`, `reports/*`, `site-search` status, `blog/search`).
+- **Credential and secret churn.** `rotate`, `revoke`, `invitations`, `resend`, `auth/mfa/*` and `access/*` writes are cheap per call and expensive in effect (mass invitation, lockout of other users, noise in the audit trail).
+- **Pool and queue exhaustion.** Every route that reaches `withTenant` holds one reserved connection and a work-class slot. A loop of valid writes from one principal competes with every other request in the same work class (the queue is bounded by `queueTimeoutMs`, but the cost to others is real).
+- **Machine credentials.** A machine credential has no human behind it to notice a runaway loop, and `sync/push` and `sync/pull` are exactly the shape a runaway edge node takes.
+
+Per-IP limiting is the wrong key for this threat. Behind the trusted proxy a whole office, a school or a mobile carrier shares one address, so a per-IP ceiling both punishes bystanders and is trivially escaped by an attacker with one valid credential and many addresses. The principal is the identity that was authorized and is the thing whose volume we want to bound.
+
+**What exists today (ADR-0066).** `checkSharedRateLimit` (`src/lib/security/rate-limit.ts`) is a fixed-window counter in Redis, with the in-process `Map` when Redis is not configured. It fails OPEN by default and has an `onBackendError: "local"` option that falls back to the in-process counter instead (ADR-0186 section 6). It is applied by each route by hand: `checkAuthRateLimit` (per source and per tenant) on the eleven auth surfaces, and ad hoc calls in a few public or webhook handlers (website-engagement intake, telegram webhook, crm-leads lookup, site-search public pages, visitor-analytics collect, seo not-found capture).
+
+**What the factories do today.** `defineTenantRoute`, `defineSelfServiceTenantRoute`, `defineClientCredentialTenantRoute` and `defineSseTenantRoute` (`src/modules/_shared/tenant-route.ts`) resolve the tenant and the token, run `prepare` (body parsing, outside the transaction), open `withTenant`, call `authorizeInTransaction`, and run the handler. None of them has a rate-limit step. The self-service factory has a `beforeTransaction` hook where a route may call a limiter by hand, and `defineTenantRoute` has no such hook. So limiting an authenticated route is opt-in by hand-copying a helper call, which is the copy-paste enforcement that Issue #255 closed for the guard chain.
+
+**The measured gap.** The inventory in Appendix A (its derivation is described there) walks the call graph of every exported handler with the same walker the contract gate uses (`scripts/lib/route-handler-graph.ts`, `reaches` with `RATE_LIMITED`). Of the 467 non-GET handlers under `src/pages/api/v1`, 49 reach a limiter; **417 authenticated write handlers reach none** (248 on `defineTenantRoute`, 2 self-service, 167 with their own auth chain), plus **22 authenticated heavy reads** (reports, exports, projections, search). A recurring review note ("did you add a limiter?") is the only control, and it has not held.
+
+## Decision
+
+### 1. A default limiter inside the route factories
+
+Every authenticated factory route is limited by default. The check is part of the factory, not of the route, so a new route inherits it without anybody remembering it. The limiter does NOT replace `checkAuthRateLimit` on the eleven auth surfaces or the hand-written limiters on public routes; those protect callers with no principal and stay as they are.
+
+The factories covered: `defineTenantRoute`, `defineSelfServiceTenantRoute`, `defineClientCredentialTenantRoute`. `defineSseTenantRoute` already has a per-actor, per-tenant and per-instance connection cap (`progress-sse-route.ts`), so it is out of scope. Handlers that open their own authentication chain (167 write handlers in the inventory) are covered by moving them onto a factory, which `api:tenant-route:check` already ratchets; until then they are listed in the migration plan and the existing ratchet counts them down (Migration plan, step 4).
+
+### 2. Route classes
+
+The class is derived from the request method unless the route declares one, so the 417 existing handlers need no edit to be covered.
+
+| Class             | Chosen by                                                               | What it protects                                                                          |
+| ----------------- | ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------- |
+| `write`           | Default for `POST`, `PUT`, `PATCH`, `DELETE`                            | Ordinary mutations (create, update, soft delete, restore).                                |
+| `sensitive_write` | Declared: `rateClass: "sensitive_write"`                                | Credential, role, grant, MFA, invitation, key rotation and revocation, secret reveal.     |
+| `costly_write`    | Declared: `rateClass: "costly_write"`                                   | Anything that sends to or spends at an external provider, or starts an export or a build. |
+| `heavy_read`      | Declared: `rateClass: "heavy_read"` (a `GET` is not limited otherwise)  | Reports, exports, projections, search status and failures, reconciliation reads.          |
+| `machine_bulk`    | Default for a machine-credential principal on `POST` (replaces `write`) | Sync and integration traffic from a machine credential, which is legitimately bursty.     |
+
+Plain `GET` routes are not limited by default: they are the dominant traffic, cheap, and cacheable, and limiting them by default would generate the most false positives for the least protection. A heavy `GET` opts in by declaring `heavy_read`. A `GET` that is found to be expensive is a one-line change.
+
+### 3. Budgets are named parameters, not literals
+
+One table, one place, each value named and documented, read the way `AUTH_SOURCE_RATE_LIMIT_MAX` is read (the value is parsed in the module, the variable name is written out in full so `config:env:coverage:check` sees it):
+
+| Name                                           | Proposed starting value | Window |
+| ---------------------------------------------- | ----------------------- | ------ |
+| `DEFAULT_ROUTE_WRITE_RATE_LIMIT_MAX`           | 120                     | 60 s   |
+| `DEFAULT_ROUTE_SENSITIVE_WRITE_RATE_LIMIT_MAX` | 20                      | 60 s   |
+| `DEFAULT_ROUTE_COSTLY_WRITE_RATE_LIMIT_MAX`    | 10                      | 60 s   |
+| `DEFAULT_ROUTE_HEAVY_READ_RATE_LIMIT_MAX`      | 30                      | 60 s   |
+| `DEFAULT_ROUTE_MACHINE_BULK_RATE_LIMIT_MAX`    | 600                     | 60 s   |
+| `DEFAULT_ROUTE_RATE_LIMIT_WINDOW_SEC`          | 60                      | n/a    |
+
+Each has an environment override of the same shape (`ROUTE_WRITE_RATE_LIMIT_MAX`, and so on) with a documented default, a floor of 1, and `config:validate` refusing a nonsensical combination (for example a `costly_write` ceiling above the `write` ceiling). These values are **starting points to be replaced by measurement**: section 6 ships the limiter in report-only mode first so the real per-principal distribution is known before any request is refused. A route that needs a different number does not edit the table; it declares an override with a reason (section 7).
+
+### 4. The key: principal and class, not route and not address
+
+The bucket key is `route-default:{tenantId}:{principalKind}:{principalId}:{class}`:
+
+- `principalKind` is `user` (the resolved `tenantUserId`) or `machine` (the machine credential id). It is never the raw token and never the token hash: a rotated session would otherwise reset the allowance, and an attacker holding several sessions of one user would get several buckets.
+- `class`, not route. A per-route key multiplies the allowance by the number of routes, which is the mistake ADR-0066's source bucket already avoids ("six routes x the ceiling"). A principal shares one `write` budget across all routes. `costly_write` is the one exception: its key also carries the route's template, because two different provider-costing endpoints are different spending decisions.
+- The client address is not part of the key. It is still recorded in the denial log line, for forensics.
+- The tenant id is in the key, so one person's allowance in tenant A is separate from tenant B; a platform principal acting across tenants is limited per tenant it acts in.
+- Keys use the existing window-in-the-key fixed window (ADR-0066 section A). The IPv6 /64 grouping is irrelevant here (no address in the key).
+
+### 5. Where the check runs
+
+After `authorizeInTransaction` has ALLOWED the request, before the handler, inside the tenant transaction. The reasoning, in order of cost:
+
+1. **Not before authentication.** The principal is unknown, and a bucket keyed by an unverified token would let an unauthenticated caller create unbounded Redis keys or spend a victim's allowance. Unauthenticated floods are the middleware's and the edge's problem.
+2. **Not before authorization.** A denied request must not consume budget: a caller probing permissions would burn the allowance of a legitimate principal sharing that key (a stolen session being probed, for instance), and denials are already recorded by the decision log. Counting only allowed requests also means the limiter never changes which permission answer a caller sees (a request that would be denied is denied, not 429).
+3. **Before the handler, and before idempotency.** The charge happens before any handler work and before the `Idempotency-Key` store is consulted. A replayed key is still a request, and a loop of replays is exactly the kind of volume this limits. A 429 therefore never records an idempotency row, so a retry after `Retry-After` runs normally.
+4. **Before body parsing is NOT possible here, and that is a recorded limit.** `prepare` parses the body outside the transaction before authorization (so the connection is not held for a slow client). A 429 therefore costs one body read. This is bounded by the existing body-size limits and is not worse than the 403 path it sits next to. A later change could add a pre-parse, token-hash-keyed coarse limit; this ADR does not.
+
+Cost of this placement: the Redis round trip happens inside the transaction, holding the reserved connection for up to the limiter's 250 ms command timeout. In the normal case it is one pipelined `SET NX PX` plus `INCR` (a millisecond or less). The alternative (resolve the principal in a separate short transaction before the main one) doubles the connection cost of every write to save that millisecond, and was rejected (Alternatives).
+
+`defineSelfServiceTenantRoute` has no `AccessRequest` and no `authorizeInTransaction` result; its principal is the session's user, resolved from the token. For it the check runs after the session is resolved and `beforeTransaction` has passed, and keys on that user.
+
+### 6. Storage backend and its failure mode
+
+Backend: `checkSharedRateLimit`, so Redis when configured and the in-process map otherwise, with the same multi-instance warning and the same `config:validate` refusal of an N x limit profile (ADR-0066, #1285). No new store, no migration.
+
+The failure mode when Redis is configured but failing is chosen **per class**, because the answer differs:
+
+| Class             | On backend error                                            | Reasoning                                                                                                                                                                                                                                     |
+| ----------------- | ----------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `write`           | `local` (in-process counter)                                | Never "no limit" and never "nobody can write". With N replicas the effective ceiling is N x, which is the honest degraded state and is reported by `security:readiness`.                                                                      |
+| `sensitive_write` | `local`                                                     | Same. These are admin actions; a Redis outage must not stop an operator revoking a credential, which is the action you most want to keep working in an incident.                                                                              |
+| `heavy_read`      | `local`                                                     | Same.                                                                                                                                                                                                                                         |
+| `machine_bulk`    | `local`                                                     | A fail-closed limiter would stop edge sync during a Redis outage; sync is already designed to be retried (ADR-0049 and the sync outbox).                                                                                                      |
+| `costly_write`    | **closed**: `503 RATE_LIMIT_UNAVAILABLE` with `Retry-After` | An outage of the limiter must not become an unmetered spend at an external provider. The caller can retry; the cost of waiting is lower than the cost of a runaway send. This is the one place the repo's default (deny) posture is restored. |
+
+Fail-open (`allow`, the ADR-0066 default for login) is not used for any class: login is the path where a limiter outage is attacker-triggerable denial of service on the control plane, and the PostgreSQL lockout is the real brake. Authenticated writes have no such second brake, so "no limit" is the worse failure here than a degraded one. The `costly_write` closed mode needs a small addition to `checkSharedRateLimit` (an `"deny"` value next to `"allow"` and `"local"`), which is the only change to the limiter itself.
+
+### 7. The opt-out: declared on the route, with a reason, gated
+
+A route that must not be limited by default says so in its config, with a reason, exactly as `allowedWhileTenantSuspended` does (ADR-0073):
+
+```ts
+rateLimit: {
+  optOut: "<why this route must not be limited by default>";
+}
+```
+
+and a route that needs a different class or number declares it, also with a reason:
+
+```ts
+rateLimit: { class: "sensitive_write" }
+rateLimit: { class: "write", max: 400, reason: "<why this route needs more than the default>" }
+```
+
+Rules, all enforced:
+
+- **A reason is required and non-trivial.** `api:tenant-route:check` (the existing gate in `scripts/tenant-route-factory-check.ts`) gains a rule: an `optOut` or a `max` override without a reason string of at least a stated minimum length, or with a placeholder, fails. The same gate already does this for `allowedWhileTenantSuspended`.
+- **The list is a ledger that can only be argued, not silently grown.** The gate keeps a committed, reviewed ledger of opt-out and override routes with their reasons (the same one-directional shape as the `withTenant` allowlist). A new opt-out is a diff to that ledger, visible in review, and a ledger entry whose route no longer opts out fails with an instruction to delete it.
+- **A reason is not a host for "later".** "TODO", "temporary" and "legacy" are not reasons. An opt-out that is really a deferral belongs in the migration table, with an issue number.
+- Examples of reasons that are real: a route that is itself a limiter-protected public intake with its own per-source budget; a webhook receiver authenticated by an HMAC whose provider retries on any non-2xx (a 429 would amplify retries) and which already has a per-source limiter; an operation that is a security-restoring action which must work during an incident (logout everywhere, revoke own session).
+
+### 8. The 429 contract
+
+- Status `429`, error code `RATE_LIMITED` (the code every existing limiter already returns), message `"Too many requests."`, header `Retry-After: <seconds>` (an integer, from the limiter's `retryAfterSec`), through the existing `fail()` envelope.
+- The OpenAPI operation must declare `429` with `Retry-After`. Issue #1385 and #1395 already gate this per handler by following the call graph; because the limiter now lives in the factory, the walker's `RATE_LIMIT_HELPER` pattern must learn the factory call, or the gate would stop demanding `429` on routes that now return it. That change belongs to the implementation and is part of its acceptance (section "Migration plan", step 1).
+- Advertisement headers (`RateLimit-Limit`, `RateLimit-Remaining`, `RateLimit-Reset`) are NOT emitted on success. They reveal the budget to an attacker and cost a header on every write; `Retry-After` on refusal is enough for a well-behaved client. Revisit only if a client team needs them.
+- `costly_write` fail-closed: `503`, code `RATE_LIMIT_UNAVAILABLE`, `Retry-After: 5`.
+- A 429 body never contains the key, the principal id, the class budget or the remaining count.
+
+### 9. Audit and metrics
+
+- **Metric.** A counter `route_rate_limit_decisions_total` with labels `class` and `outcome` (`allowed_report_only`, `refused`, `degraded_local`, `closed_unavailable`), registered in `METRIC_DEFINITIONS` with a privacy note. No tenant, principal or route label: the route template is a static, bounded enum in Astro and would be safe, but a per-principal label is not, and this ADR keeps both out until a need is shown. Per-route data comes from the log line.
+- **Log.** One structured log line per refusal, sampled to the first refusal per principal per window (so a loop does not flood the log): class, outcome, route template, `principalKind`, a masked principal reference, the client address, the window. Never the token or its hash.
+- **Audit log.** A refusal of a `sensitive_write` or `costly_write` is an audit event (`security.route_rate_limited`), recorded once per principal per window, with the same redaction rules as any audit row. A refusal of a plain `write` is log and metric only: it is high volume and rarely an incident on its own, and writing a row per refusal would turn the limiter into a write amplifier for the audit table.
+- **Readiness.** `security:readiness` already reports a configured-but-unreachable Redis. This ADR adds the mode (`report` or `enforce`) to that report.
+
+### 10. Rollout: report-only before enforcement
+
+A mode `ROUTE_RATE_LIMIT_MODE` with values `report` (count and log what WOULD be refused, refuse nothing) and `enforce`. Implementation ships in `report`. The owner promotes a class to `enforce` per class after reading a period of real distributions, and the starting budgets in section 3 are replaced by values derived from them (a budget well above the observed p99.9 of legitimate principals, for example). A stale `report` default is itself a finding: `security:readiness` flags a production profile still in `report` after the date the owner sets.
+
+## Migration plan
+
+Ordered, each step its own PR with its own review. None starts before this ADR is Accepted.
+
+1. **The mechanism, no behavior change.** Add the limiter step to the three factories behind `ROUTE_RATE_LIMIT_MODE=report`; add `"deny"` to `onBackendError`; add the metric and the log line; teach `RATE_LIMIT_HELPER` in `route-handler-graph.ts` about the factory so the `429` contract gate keeps working; add the `rateLimit` config type with `class`/`max`/`reason`/`optOut`. Tests: a budget exhausted returns 429 with `Retry-After` and creates no idempotency row; a denied request does not charge; a machine principal is keyed apart from a user; Redis down gives `local` for `write` and `503` for `costly_write`; `report` mode never refuses.
+2. **The gate.** Extend `api:tenant-route:check` with the reason rules and the opt-out ledger (section 7); seed the ledger with the routes the review of Appendix A decides must opt out (expected to be few).
+3. **Classification.** Add `rateClass: "sensitive_write"`, `"costly_write"` and `"heavy_read"` to the routes in Appendix A that belong there, in per-module PRs (the same one-module-per-PR rhythm as the factory migration). Add the `429` response to the OpenAPI operations that gain a refusal and regenerate the bundle.
+4. **Hand-rolled routes.** The 167 write handlers that open their own authentication chain are not covered by the factory. They are migrated onto `defineTenantRoute` by the existing ratchet (`api:tenant-route:check`), module by module; the ratchet makes the count only go down. A route that cannot migrate yet and is high-risk (a `sensitive_write` or `costly_write` in the appendix) gets an explicit call to a shared `checkRouteRateLimit` helper in the meantime, listed in the ledger with an issue number.
+5. **Enforcement.** After a reviewed measurement period, the owner promotes classes to `enforce` one at a time, `costly_write` and `sensitive_write` first.
+6. **Documentation.** `docs/awcms/` (security and API conventions), the `awcms-new-endpoint` and `awcms-abac-guard` skills, `.env.example` and the ops documentation gain the budgets, the opt-out rule and the mode flag. A changeset accompanies the implementation PRs, since behavior changes.
+
+## Consequences
+
+**Positive.**
+
+- The default flips: a new authenticated route is limited unless somebody writes down why not, and the reason is reviewed. The 417 existing write handlers stop depending on a reviewer's memory.
+- The key is the principal, so the control survives shared addresses, rotating addresses, and a stolen credential used from many hosts.
+- Machine credentials get their own class and a ceiling, closing the "runaway edge node" case.
+- Report-only first means the numbers come from measurement, and the first release changes no response.
+- Costly external actions cannot become unmetered by a limiter outage.
+
+**Negative and risks.**
+
+- **False positives for legitimate bursty clients** (an import tool, a bulk admin action, a sync node catching up). Mitigated by the `machine_bulk` class, report-only first, per-class budgets above the observed distribution, and the reasoned `max` override. A bulk screen that calls one endpoint per row will hit `write`; the right fix is a bulk endpoint or an override, and the report-only data will show which screens need it.
+- **A shared budget per class couples unrelated routes.** A principal who fills the `write` budget with one screen's calls is limited on the others for the rest of the window. This is the intended behavior (it bounds the principal) and is also the reason the budgets must come from measurement.
+- **One more Redis round trip per write**, inside the transaction. Measured cost is the existing limiter's single pipelined batch; the ceiling is its 250 ms command timeout, applied only when Redis is unhealthy.
+- **Fail-closed on `costly_write`** makes a Redis outage visible as 503 on email, WhatsApp and push sends. That is the intended trade, and it is why the class is small and declared.
+- **Detection limits of the inventory.** The Appendix A walker is textual (see its limits in `route-handler-graph.ts`): it can miss a limiter reached through a path alias, and it classifies by file text, so the list is a starting point for the per-module review in the migration plan and not a proof.
+- **Per-IP protection is not added.** Anonymous floods against authenticated routes are still the middleware's and the edge's job; this ADR bounds what an authenticated principal can do, not what the internet can send.
+- **Implementation cost is small and central**: one factory step, one config type, one helper change, one gate rule. The larger cost is the review of the opt-out ledger and the per-module classification PRs.
+
+## Alternatives considered
+
+1. **Reporting and machine-credential routes only** (owner option, not chosen). Limit the `reports/*` reads and the machine routes, leave the rest. Cheapest and least likely to produce a false positive, but it leaves 400+ write handlers, including credential and provider-cost routes, unprotected against a stolen human session, and it keeps "which routes are limited" a hand-maintained list. It would also need the same gate machinery to stay correct. Rejected by the owner for that coverage.
+2. **Per-route opt-in** (owner option, not chosen). Each route that wants a limiter calls a helper, or declares a field. This is what exists today in a slightly better dress, and it fails the way it failed: a new route is unlimited until a reviewer notices, and the inventory above is the result. A required field would work (compile error to omit, like `workClass`) but forces a decision on 400+ routes at once for every one of which the answer is "the default". Rejected by the owner.
+3. **Per-IP default limit in middleware.** Simple and covers every route including the hand-rolled ones. But the key is wrong for the threat (shared addresses punish bystanders; an attacker with one credential and many addresses is unbounded) and it cannot tell a user from a machine credential. Kept as the unauthenticated floor, not as this control.
+4. **Per-route budgets instead of per-class.** More precise, and invites the multiplication ADR-0066 already rejected for the auth source bucket. Only `costly_write` gets the route in its key.
+5. **Resolve the principal in a short transaction before the main one, to charge before holding the work-class slot.** Saves holding a connection across one Redis call and doubles the connection and RLS setup cost of every authenticated write. Rejected: the held time is one pipelined round trip.
+6. **Fail OPEN everywhere (the ADR-0066 default).** Right for login, where the limiter has a PostgreSQL second brake and an outage is attacker-triggerable. Wrong for authenticated writes that have no second brake. Rejected in favour of `local`, with `closed` for provider spend.
+7. **Fail CLOSED everywhere.** Turns a Redis outage into "no admin can write", including the revocation a team needs during an incident. Rejected except for `costly_write`.
+8. **Emit `RateLimit-*` headers on every response.** Helpful to client authors; costs a header per request and publishes the budget. Deferred.
+9. **A token-bucket or sliding window instead of the fixed window.** Smoother at window edges, and not what ADR-0066 built or tested; the fixed window's boundary burst (up to 2x for an instant) is acceptable for these budgets. Out of scope for this ADR.
+
+## Verification
+
+- **Code tests (implementation PRs).** Each factory returns 429 with `Retry-After` after the budget, and the response contains no principal or budget; a denied request does not charge; a replay with the same `Idempotency-Key` still charges; the key differs by principal kind and by class; `costly_write` fails closed and the others degrade to `local`; `report` mode never refuses and counts; the opt-out gate fails on a missing, empty or placeholder reason and on a ledger entry whose route no longer opts out; `rateClass`/`rateLimit` typos are compile errors.
+- **Contract gate.** `tests/openapi-rate-limit-and-idempotency-declared.test.ts` and `scripts/api-contract-policy.ts` still demand `429` on routes the factory limits, which requires the `RATE_LIMIT_HELPER` change in step 1.
+- **Inventory.** Appendix A is regenerated by the method below at each classification PR; the count of unlimited authenticated write handlers must only go down, and the opt-out ledger must account for every route that stays unlimited.
+- **Docs gates for this change (documents only).** `bun run check:docs`, `bun run check:docs:translation`, `bun run docs:i18n:stamp:check`, `prettier --check` on the changed files.
+
+## Questions for the owner
+
+1. The starting budgets in section 3 (120 / 20 / 10 / 30 / 600 per 60 s): acceptable as starting points for `report` mode, or should another family of values be proposed?
+2. Fail-closed on `costly_write` only (section 6), or `local` for every class?
+3. Audit-log a refusal of `sensitive_write` and `costly_write` (once per principal per window), with plain `write` refusals as log and metric only (section 9)?
+4. May the implementation add `"deny"` to `checkSharedRateLimit`'s `onBackendError` (the only change to the limiter itself)?
+5. Which date makes a production profile still in `report` mode a readiness finding?
+
+## Appendix A — authenticated write and heavy routes with no limiter today
+
+**How it was derived.** Reading code at `origin/main` `1a3b5e2df`, with a throwaway Bun script (not committed: the repo has inventory generators for counts, but none for per-route limiter coverage, and a list that is regenerated per classification PR is better produced by the reviewer running the same walker than by a committed generated file that rots) that:
+
+1. calls `discoverRouteHandlers` from `scripts/lib/route-handler-graph.ts` (every exported `GET`/`POST`/`PUT`/`PATCH`/`DELETE` of a file under `src/pages/api/v1`, 783 handlers in all);
+2. asks `reaches(RATED, file, method)` (the call graph of that handler through same-file symbols and relative imports, matching `checkRateLimit`, `checkSharedRateLimit` or `checkAuthRateLimit`), the same question the `429` contract test asks;
+3. classifies the authentication shape by file text: `tenant` (the handler names `defineTenantRoute`), `self-service` (`defineSelfServiceTenantRoute`), `hand-rolled-auth` (the file calls `withTenant`, `resolveAuthInputs`, `authorizeInTransaction`, `resolveTenantContext` or `hashSessionToken` without a factory), and drops everything else (public and webhook handlers, which have their own protections and are out of scope here);
+4. keeps non-GET handlers, and `GET` handlers whose work class is `reporting` or whose path contains `export` or `report` (the "heavy read" candidates: a heuristic, to be reviewed per module).
+
+**Counts.** Of 467 non-GET handlers, 49 reach a limiter and 418 are not matched as limited. Of those, 417 are authenticated write handlers (below); the remaining one is a handler with no principal (public). 22 `GET` handlers are heavy-read candidates with no limiter. By tag: `tenant` 248 writes and 13 heavy reads; `self-service` 2 writes; `hand-rolled-auth` 167 writes and 9 heavy reads.
+
+**Limits of the inventory.** Textual call-graph walk: a limiter applied through a path alias, a class method, an object-literal method or a re-export is missed (so a route may appear here that is in fact limited); a `hand-rolled-auth` tag is by file text and some of those handlers delegate to a module function that applies the check, so each module's list needs a human pass before it becomes an opt-out or a classification. The class column (`sensitive_write`, `costly_write`) is NOT assigned here: that is the per-module review of migration step 3. Method and path are written relative to `/api/v1`; `[tag]` is the authentication shape.
+
+**`abac`**
+
+```text
+PATCH /policies/{id}  [hand-rolled-auth]
+POST /policies  [hand-rolled-auth]
+```
+
+**`access`**
+
+```text
+DELETE /delegated-grants/{id}  [tenant]
+POST /delegated-grants  [tenant]
+POST /evaluate  [hand-rolled-auth]
+POST /machine-credentials/{id}/revoke  [tenant]
+POST /machine-credentials  [tenant]
+POST /assignments  [hand-rolled-auth]
+DELETE /assignments  [hand-rolled-auth]
+PUT /policies/{id}  [hand-rolled-auth]
+POST /policies/{id}/disable  [hand-rolled-auth]
+POST /policies/{id}/enable  [hand-rolled-auth]
+POST /policies/simulate  [hand-rolled-auth]
+POST /policies  [hand-rolled-auth]
+DELETE /partner-engagements/{id}  [tenant]
+POST /partner-engagements  [tenant]
+```
+
+**`analytics`**
+
+```text
+PATCH /settings  [hand-rolled-auth]
+POST /retention/purge  [hand-rolled-auth]
+```
+
+**`auth`**
+
+```text
+PATCH /sso-providers/{id}  [hand-rolled-auth]
+DELETE /sso-providers/{id}  [hand-rolled-auth]
+POST /sso-providers  [hand-rolled-auth]
+POST /sso/{providerKey}/link  [hand-rolled-auth]
+POST /sso/{providerKey}/unlink  [hand-rolled-auth]
+PATCH /sso-policy  [hand-rolled-auth]
+POST /mfa/recovery-codes/regenerate  [hand-rolled-auth]
+POST /mfa/admin/reset  [hand-rolled-auth]
+PUT /mfa/policy  [hand-rolled-auth]
+POST /mfa/totp/disable  [hand-rolled-auth]
+POST /logout  [hand-rolled-auth]
+```
+
+**`blog`**
+
+```text
+PATCH /templates/{id}  [hand-rolled-auth]
+DELETE /templates/{id}  [hand-rolled-auth]
+POST /templates  [hand-rolled-auth]
+PATCH /internal-tag-links/settings  [hand-rolled-auth]
+PATCH /ads/{id}  [hand-rolled-auth]
+DELETE /ads/{id}  [hand-rolled-auth]
+POST /ads  [hand-rolled-auth]
+GET /search  [hand-rolled-auth, heavy read]
+PATCH /posts/{id}  [hand-rolled-auth]
+DELETE /posts/{id}  [hand-rolled-auth]
+POST /posts/{id}/publish  [hand-rolled-auth]
+POST /posts/{id}/archive  [hand-rolled-auth]
+POST /posts/{id}/revisions/{revisionId}/restore  [hand-rolled-auth]
+POST /posts/{id}/restore  [hand-rolled-auth]
+POST /posts/{id}/submit-review  [hand-rolled-auth]
+POST /posts/{id}/schedule  [hand-rolled-auth]
+POST /posts/{id}/purge  [hand-rolled-auth]
+POST /posts  [hand-rolled-auth]
+PATCH /widgets/{id}  [hand-rolled-auth]
+DELETE /widgets/{id}  [hand-rolled-auth]
+POST /widgets  [hand-rolled-auth]
+PATCH /menus/{id}  [hand-rolled-auth]
+DELETE /menus/{id}  [hand-rolled-auth]
+POST /menus  [hand-rolled-auth]
+PATCH /settings  [hand-rolled-auth]
+PATCH /institutions/{id}  [tenant]
+DELETE /institutions/{id}  [tenant]
+POST /institutions/{id}/restore  [tenant]
+POST /institutions/{id}/purge  [tenant]
+POST /institutions  [tenant]
+PATCH /theme  [hand-rolled-auth]
+PATCH /terms/{id}  [hand-rolled-auth]
+DELETE /terms/{id}  [hand-rolled-auth]
+POST /terms  [hand-rolled-auth]
+PATCH /pages/{id}  [hand-rolled-auth]
+DELETE /pages/{id}  [hand-rolled-auth]
+POST /pages/{id}/publish  [tenant]
+POST /pages/{id}/archive  [tenant]
+POST /pages/{id}/restore  [tenant]
+POST /pages/{id}/purge  [tenant]
+POST /pages  [hand-rolled-auth]
+```
+
+**`booking`**
+
+```text
+PATCH /schedules/{id}  [tenant]
+DELETE /schedules/{id}  [tenant]
+POST /schedules  [tenant]
+PATCH /resources/{id}  [tenant]
+DELETE /resources/{id}  [tenant]
+POST /resources/{id}/restore  [tenant]
+POST /resources  [tenant]
+PATCH /offerings/{id}  [tenant]
+DELETE /offerings/{id}  [tenant]
+POST /offerings/{id}/restore  [tenant]
+POST /offerings  [tenant]
+GET /reports/occupancy  [tenant, heavy read]
+GET /reports/utilization  [tenant, heavy read]
+GET /reports/reservations  [tenant, heavy read]
+DELETE /schedule-exceptions/{id}  [tenant]
+POST /schedule-exceptions  [tenant]
+POST /reservations/{id}/cancel  [tenant]
+POST /reservations/{id}/no-show  [tenant]
+POST /reservations/{id}/confirm  [tenant]
+POST /reservations/{id}/reschedule  [tenant]
+POST /reservations/{id}/check-out  [tenant]
+POST /reservations/{id}/check-in  [tenant]
+POST /reservations  [tenant]
+PUT /policy  [tenant]
+PATCH /resource-pools/{id}  [tenant]
+DELETE /resource-pools/{id}  [tenant]
+POST /resource-pools/{id}/restore  [tenant]
+POST /resource-pools  [tenant]
+POST /blocks/{id}/release  [tenant]
+POST /blocks  [tenant]
+```
+
+**`channel-accounts`**
+
+```text
+POST /connections/{id}/revoke  [tenant]
+POST /connections/oauth/start  [tenant]
+PUT /accounts/{id}/capabilities/{capability}  [tenant]
+PUT /accounts/{id}/credential  [tenant]
+POST /accounts/{id}/disconnect  [tenant]
+DELETE /accounts/{id}/assignments/{assignmentId}  [tenant]
+POST /accounts/{id}/assignments  [tenant]
+POST /accounts/{id}/webhook-subscription  [tenant]
+PUT /accounts/{id}/access-mode  [tenant]
+POST /accounts/{id}/attest-device  [tenant]
+PUT /accounts/{id}/publish-authorization  [tenant]
+PATCH /accounts/{id}  [tenant]
+DELETE /accounts/{id}  [tenant]
+POST /accounts  [tenant]
+POST /claims/release  [tenant]
+POST /risk-acknowledgements/{id}/revoke  [tenant]
+POST /risk-acknowledgements  [tenant]
+```
+
+**`comments`**
+
+```text
+POST /admin/bulk-moderate  [hand-rolled-auth]
+POST /admin/{id}/archive  [hand-rolled-auth]
+POST /admin/{id}/restore  [hand-rolled-auth]
+POST /admin/{id}/moderate  [hand-rolled-auth]
+POST /admin/{id}/delete  [tenant]
+PUT /admin/settings  [hand-rolled-auth]
+POST /{id}/delete-request  [hand-rolled-auth]
+PATCH /{id}  [hand-rolled-auth]
+```
+
+**`crm-follow-up`**
+
+```text
+POST /leads/{leadId}/stop-signals  [tenant]
+POST /tasks/{id}/complete  [tenant]
+POST /tasks/{id}/cancel  [tenant]
+POST /rules/{id}/archive  [tenant]
+POST /rules/{id}/revisions  [tenant]
+POST /rules/simulate  [tenant]
+POST /rules  [tenant]
+PATCH /settings  [tenant]
+```
+
+**`crm-leads`**
+
+```text
+PATCH /extension-fields/{id}  [tenant]
+POST /extension-fields  [tenant]
+POST /conversions/{id}/reverse  [tenant]
+POST /merges/{id}/revert  [tenant]
+PUT /leads/{id}/extensions  [tenant]
+POST /leads/{id}/restore  [tenant]
+POST /leads/{id}/assign  [tenant]
+POST /leads/{id}/move  [tenant]
+DELETE /leads/{id}/notes/{noteId}  [tenant]
+POST /leads/{id}/notes  [tenant]
+POST /leads/{id}/manual-conversions  [tenant]
+POST /leads/{id}/touches  [tenant]
+POST /leads/{id}/anonymize  [tenant]
+POST /leads/{id}/conversions  [tenant]
+PATCH /leads/{id}  [tenant]
+DELETE /leads/{id}  [tenant]
+POST /leads/{id}/milestones  [tenant]
+POST /leads  [tenant]
+POST /leads/merge  [tenant]
+PUT /intake-rules  [tenant]
+POST /pipelines/{id}/revisions  [tenant]
+POST /pipelines  [tenant]
+PATCH /settings  [tenant]
+POST /contact-link-evidence/{id}/revoke  [tenant]
+POST /contact-link-evidence  [tenant]
+PATCH /milestone-types/{id}  [tenant]
+POST /milestone-types  [tenant]
+```
+
+**`data-lifecycle`**
+
+```text
+POST /subject-requests/export  [tenant]
+POST /subject-requests/{id}/decide  [tenant]
+POST /subject-requests/erase  [tenant]
+POST /legal-holds  [hand-rolled-auth]
+POST /dry-run  [hand-rolled-auth]
+POST /legal-holds/{id}/release  [hand-rolled-auth]
+```
+
+**`domain-events`**
+
+```text
+POST /consumers/{name}/resume  [hand-rolled-auth]
+POST /consumers/{name}/pause  [hand-rolled-auth]
+POST /deliveries/{id}/replay  [hand-rolled-auth]
+```
+
+**`email`**
+
+```text
+PATCH /templates/{id}  [hand-rolled-auth]
+DELETE /templates/{id}  [hand-rolled-auth]
+POST /templates/{id}/restore  [hand-rolled-auth]
+POST /templates/{id}/preview  [hand-rolled-auth]
+POST /templates  [hand-rolled-auth]
+PUT /sender-policy  [tenant]
+POST /announcements/preview  [hand-rolled-auth]
+POST /announcements  [hand-rolled-auth]
+POST /provider-events/{id}/review  [tenant]
+POST /webhook-callbacks/{id}/revoke  [tenant]
+POST /webhook-callbacks  [tenant]
+DELETE /suppressions/{id}  [hand-rolled-auth]
+POST /suppressions  [hand-rolled-auth]
+POST /senders/{accountId}/test-send  [tenant]
+POST /messages/{id}/cancel  [hand-rolled-auth]
+DELETE /test-recipients/{id}  [tenant]
+POST /test-recipients  [tenant]
+```
+
+**`form-drafts`**
+
+```text
+PATCH /{id}  [hand-rolled-auth]
+DELETE /{id}  [hand-rolled-auth]
+POST /{id}/submit  [hand-rolled-auth]
+POST /  [hand-rolled-auth]
+```
+
+**`hr-commission`**
+
+```text
+POST /accruals/{id}/approve  [tenant]
+POST /accruals/{id}/pay  [tenant]
+POST /accruals/{id}/release  [tenant]
+POST /accruals/{id}/void  [tenant]
+POST /accruals  [tenant]
+PUT /intake/settings  [tenant]
+PUT /rules/{id}  [tenant]
+POST /rules/{id}/publish  [tenant]
+POST /rules/{id}/retire  [tenant]
+POST /rules  [tenant]
+```
+
+**`hr-workforce`**
+
+```text
+POST /attendance-events  [tenant]
+DELETE /employments/{id}  [tenant]
+POST /employments/{id}/restore  [tenant]
+PUT /employments/{id}/account  [tenant]
+POST /employments/{id}/terms  [tenant]
+POST /employments  [tenant]
+POST /geolocation/notices  [tenant]
+POST /geolocation/notice-acknowledgements  [tenant]
+PUT /geolocation/geofences/{id}  [tenant]
+DELETE /geolocation/geofences/{id}  [tenant]
+POST /geolocation/geofences/{id}/restore  [tenant]
+POST /geolocation/geofences  [tenant]
+PUT /geolocation/settings  [tenant]
+POST /attendance-corrections/{id}/settle  [tenant]
+POST /attendance-corrections/{id}/withdraw  [tenant]
+POST /attendance-corrections  [tenant]
+PATCH /shift-templates/{id}  [tenant]
+DELETE /shift-templates/{id}  [tenant]
+POST /shift-templates  [tenant]
+POST /shift-assignments/{id}/publish  [tenant]
+POST /shift-assignments/{id}/cancel  [tenant]
+POST /shift-assignments  [tenant]
+PUT /settings  [tenant]
+```
+
+**`identity`**
+
+```text
+POST /business-scope/exceptions/{id}/approve  [hand-rolled-auth]
+POST /business-scope/exceptions/{id}/revoke  [hand-rolled-auth]
+POST /business-scope/exceptions/{id}/reject  [hand-rolled-auth]
+POST /business-scope/exceptions  [hand-rolled-auth]
+POST /business-scope/assignments/{id}/revoke  [hand-rolled-auth]
+POST /business-scope/assignments  [hand-rolled-auth]
+```
+
+**`idn-regions`**
+
+```text
+POST /datasets/{id}/activate  [tenant]
+POST /datasets/rollback  [tenant]
+```
+
+**`inventory`**
+
+```text
+POST /adjustments/{id}/reversal  [tenant]
+POST /adjustments  [tenant]
+POST /openings  [tenant]
+POST /movements  [tenant]
+PATCH /locations/{id}  [tenant]
+PUT /locations/{id}/negative-stock-policy  [tenant]
+POST /locations  [tenant]
+PUT /policy  [tenant]
+GET /balances/reconciliation  [tenant, heavy read]
+PUT /balances/threshold  [tenant]
+POST /balances/rebuild  [tenant]
+POST /transfers  [tenant]
+```
+
+**`invitations`**
+
+```text
+POST /{id}/resend  [tenant]
+POST /{id}/revoke  [tenant]
+POST /  [tenant]
+```
+
+**`media`**
+
+```text
+POST /news-images/upload-sessions/{id}/cancel  [hand-rolled-auth]
+POST /news-images/upload-sessions/{id}/finalize  [hand-rolled-auth]
+POST /news-images/upload-sessions  [hand-rolled-auth]
+POST /enforcement  [hand-rolled-auth]
+PATCH /objects/{id}  [tenant]
+DELETE /objects/{id}  [tenant]
+POST /objects/{id}/restore  [tenant]
+POST /objects/{id}/purge  [tenant]
+```
+
+**`modules`**
+
+```text
+GET /{moduleKey}/audit  [tenant, heavy read]
+POST /{moduleKey}/health/check  [hand-rolled-auth]
+POST /sync  [hand-rolled-auth]
+```
+
+**`newsletter`**
+
+```text
+POST /subscribers/{id}/suppress  [tenant]
+```
+
+**`news-portal`**
+
+```text
+PATCH /homepage-sections/{id}  [hand-rolled-auth]
+DELETE /homepage-sections/{id}  [hand-rolled-auth]
+POST /homepage-sections  [hand-rolled-auth]
+PATCH /ad-placements/{id}  [hand-rolled-auth]
+DELETE /ad-placements/{id}  [hand-rolled-auth]
+POST /ad-placements  [hand-rolled-auth]
+```
+
+**`offices`**
+
+```text
+PATCH /{id}  [hand-rolled-auth]
+DELETE /{id}  [hand-rolled-auth]
+POST /{id}/restore  [hand-rolled-auth]
+POST /  [hand-rolled-auth]
+```
+
+**`omes`**
+
+```text
+POST /jobs/{id}/cancel  [tenant]
+POST /jobs/{id}/approve  [tenant]
+PUT /repository-progress/config  [tenant]
+DELETE /repository-progress/config  [tenant]
+DELETE /servers/{id}  [tenant]
+POST /servers/{id}/enrollment-challenges/{workerId}/revoke  [tenant]
+```
+
+**`omnichannel-inbox`**
+
+```text
+POST /conversations/{id}/status  [tenant]
+POST /conversations/{id}/responses  [tenant]
+POST /conversations/{id}/notes  [tenant]
+POST /conversations/{id}/assignment  [tenant]
+PUT /conversations/{id}/tags  [tenant]
+POST /projection/rebuild  [tenant]
+DELETE /tags/{id}  [tenant]
+POST /tags  [tenant]
+POST /sla-policies/{id}/retire  [tenant]
+POST /sla-policies  [tenant]
+```
+
+**`partners`**
+
+```text
+PATCH /{partnerTenantId}/status  [tenant]
+POST /  [tenant]
+```
+
+**`procurement`**
+
+```text
+PATCH /suppliers/{id}  [tenant]
+DELETE /suppliers/{id}  [tenant]
+POST /suppliers/{id}/restore  [tenant]
+POST /suppliers/{id}/identifiers/{identifierId}/reveal  [tenant]
+DELETE /suppliers/{id}/identifiers/{identifierId}  [tenant]
+POST /suppliers/{id}/identifiers  [tenant]
+POST /suppliers  [tenant]
+GET /reports/suppliers  [tenant, heavy read]
+GET /reports/receiving  [tenant, heavy read]
+PUT /documents/{id}  [tenant]
+GET /documents/reconciliation  [tenant, heavy read]
+POST /documents/{id}/reversal  [tenant]
+POST /documents/{id}/cancel  [tenant]
+POST /documents/{id}/submit  [tenant]
+POST /documents/{id}/finalise  [tenant]
+POST /documents  [tenant]
+PUT /policy  [tenant]
+```
+
+**`profiles`**
+
+```text
+PATCH /{id}  [hand-rolled-auth]
+DELETE /{id}  [hand-rolled-auth]
+POST /{id}/restore  [tenant]
+POST /{id}/identifiers  [hand-rolled-auth]
+POST /  [hand-rolled-auth]
+```
+
+**`push`**
+
+```text
+DELETE /subscriptions/{id}  [self-service]
+POST /subscriptions  [self-service]
+POST /messages/{id}/cancel  [tenant]
+POST /test  [tenant]
+```
+
+**`registration-requests`**
+
+```text
+POST /{id}/approve  [tenant]
+POST /{id}/reject  [tenant]
+```
+
+**`reports`**
+
+```text
+GET /module-usage  [tenant, heavy read]
+GET /exports/runs/{id}/download  [hand-rolled-auth, heavy read]
+POST /exports/{id}/disable  [hand-rolled-auth]
+POST /exports/trigger  [hand-rolled-auth]
+GET /exports/runs  [hand-rolled-auth, heavy read]
+GET /exports  [hand-rolled-auth, heavy read]
+POST /exports  [hand-rolled-auth]
+GET /access-audit  [tenant, heavy read]
+GET /sync-health  [tenant, heavy read]
+GET /email-health  [hand-rolled-auth, heavy read]
+GET /tenant-activity  [tenant, heavy read]
+POST /projections/{key}/rebuild/cancel  [hand-rolled-auth]
+POST /projections/{key}/rebuild  [hand-rolled-auth]
+POST /projections/{key}/reconcile  [hand-rolled-auth]
+GET /projections/{key}  [hand-rolled-auth, heavy read]
+GET /projections  [hand-rolled-auth, heavy read]
+```
+
+**`roles`**
+
+```text
+PATCH /{id}  [hand-rolled-auth]
+DELETE /{id}  [hand-rolled-auth]
+POST /{id}/restore  [hand-rolled-auth]
+POST /{id}/permissions  [hand-rolled-auth]
+DELETE /{id}/permissions  [hand-rolled-auth]
+POST /  [hand-rolled-auth]
+```
+
+**`seo`**
+
+```text
+POST /redirects/import  [hand-rolled-auth]
+PUT /redirects/{id}  [hand-rolled-auth]
+DELETE /redirects/{id}  [hand-rolled-auth]
+POST /redirects/{id}/lifecycle  [hand-rolled-auth]
+POST /redirects/capture-url-change  [hand-rolled-auth]
+POST /redirects/validate  [hand-rolled-auth]
+PUT /redirects/settings  [hand-rolled-auth]
+POST /redirects  [hand-rolled-auth]
+POST /not-found/{id}  [hand-rolled-auth]
+DELETE /not-found/{id}  [hand-rolled-auth]
+PUT /config  [hand-rolled-auth]
+```
+
+**`settings`**
+
+```text
+PATCH /  [hand-rolled-auth]
+```
+
+**`site-profile`**
+
+```text
+PUT /  [tenant]
+```
+
+**`site-search`**
+
+```text
+GET /index/status  [hand-rolled-auth, heavy read]
+POST /index/reconcile  [hand-rolled-auth]
+GET /index/failures  [hand-rolled-auth, heavy read]
+POST /index/rebuild  [hand-rolled-auth]
+PUT /settings  [hand-rolled-auth]
+```
+
+**`social-publishing`**
+
+```text
+POST /jobs/{id}/retry  [tenant]
+POST /publications/{id}/cancel  [tenant]
+POST /publications/{id}/approve  [tenant]
+POST /publications/{id}/schedule  [tenant]
+POST /publications  [tenant]
+PATCH /rules/{id}  [tenant]
+POST /rules  [tenant]
+PATCH /settings  [tenant]
+```
+
+**`sync`**
+
+```text
+PATCH /nodes/{id}  [hand-rolled-auth]
+POST /pull  [hand-rolled-auth]
+POST /push  [hand-rolled-auth]
+POST /object-queue/{id}/retry  [hand-rolled-auth]
+POST /conflicts/{id}/resolve  [hand-rolled-auth]
+POST /objects  [hand-rolled-auth]
+```
+
+**`tax`**
+
+```text
+POST /quote  [tenant]
+GET /reports/reconciliation  [tenant, heavy read]
+POST /snapshots/{id}/reverse  [tenant]
+POST /snapshots  [tenant]
+POST /rule-versions/{id}/publish  [tenant]
+POST /rule-versions  [tenant]
+```
+
+**`telegram`**
+
+```text
+POST /bindings/me/confirm  [tenant]
+POST /bindings/me/revoke  [tenant]
+POST /bindings/me/reject  [tenant]
+POST /bindings/{id}/revoke  [tenant]
+POST /links  [tenant]
+PUT /settings  [tenant]
+```
+
+**`telegram-engagement`**
+
+```text
+POST /contacts/{id}/messages  [tenant]
+POST /contacts/{id}/consent-prompts  [tenant]
+POST /contacts/{id}/erase  [tenant]
+POST /bots/{id}/rotate  [tenant]
+POST /bots/{id}/revoke  [tenant]
+POST /bots  [tenant]
+```
+
+**`tenant`**
+
+```text
+PATCH /domains/{id}  [hand-rolled-auth]
+DELETE /domains/{id}  [hand-rolled-auth]
+POST /domains/{id}/set-primary  [hand-rolled-auth]
+POST /domains  [hand-rolled-auth]
+POST /modules/presets/{presetName}/apply  [tenant]
+POST /modules/{moduleKey}/disable  [hand-rolled-auth]
+POST /modules/{moduleKey}/enable  [hand-rolled-auth]
+PATCH /modules/{moduleKey}/settings  [hand-rolled-auth]
+PUT /navigation/sidebar  [tenant]
+DELETE /navigation/sidebar  [tenant]
+```
+
+**`tenants`**
+
+```text
+POST /{id}/restore  [tenant]
+POST /{id}/suspend  [tenant]
+POST /  [tenant]
+```
+
+**`theming`**
+
+```text
+POST /publish  [hand-rolled-auth]
+POST /retire  [hand-rolled-auth]
+POST /preview  [hand-rolled-auth]
+POST /rollback  [hand-rolled-auth]
+POST /validate  [hand-rolled-auth]
+PUT /draft  [hand-rolled-auth]
+```
+
+**`user-groups`**
+
+```text
+PATCH /{id}  [tenant]
+POST /members  [tenant]
+DELETE /members  [tenant]
+POST /  [tenant]
+```
+
+**`users`**
+
+```text
+PATCH /{id}  [hand-rolled-auth]
+POST /{id}/sessions/revoke-all  [tenant]
+```
+
+**`website-engagement`**
+
+```text
+POST /sources/{id}/rotate  [tenant]
+POST /sources/{id}/revoke  [tenant]
+PATCH /sources/{id}  [tenant]
+DELETE /sources/{id}  [tenant]
+POST /sources  [tenant]
+POST /submissions/{id}/withdraw  [tenant]
+POST /submissions/{id}/reveal  [tenant]
+```
+
+**`whatsapp`**
+
+```text
+PUT /sender-policy  [tenant]
+DELETE /suppressions/{id}  [tenant]
+POST /suppressions  [tenant]
+POST /meta-signals/{id}/clear-restriction  [tenant]
+POST /messages/{id}/cancel  [tenant]
+PUT /meta-templates  [tenant]
+POST /consents/{id}/withdraw  [tenant]
+POST /consents  [tenant]
+```
+
+**`workflows`**
+
+```text
+POST /instances/{id}/cancel  [hand-rolled-auth]
+POST /tasks/{id}/reassign  [hand-rolled-auth]
+POST /tasks/{id}/decisions  [hand-rolled-auth]
+POST /tasks/{id}/force-decision  [hand-rolled-auth]
+PUT /definitions/{id}  [hand-rolled-auth]
+DELETE /definitions/{id}  [hand-rolled-auth]
+POST /definitions/{id}/publish  [hand-rolled-auth]
+POST /definitions/{id}/retire  [hand-rolled-auth]
+POST /definitions/{id}/new-version  [hand-rolled-auth]
+POST /definitions/{id}/validate  [hand-rolled-auth]
+POST /definitions  [hand-rolled-auth]
+POST /delegations/{id}/revoke  [hand-rolled-auth]
+POST /delegations  [hand-rolled-auth]
+```

@@ -10,7 +10,7 @@
  *
  * ## It runs as `awcms_app`, on purpose
  *
- * It opens the APP client (`getDatabaseClient()`, `DATABASE_URL`), NOT the worker
+ * It opens the APP client (`getJobAppDatabaseClient()`: `DATABASE_URL`, or `APP_DIRECT_DATABASE_URL` behind PgBouncer), NOT the worker
  * client: it posts accruals, and the payroll boundary lets only `awcms_app` touch
  * them (`PAYROLL_ALLOWED_GRANTEES`). `ops/run-job.sh` derives from this file's
  * import closure that the job keeps `DATABASE_URL` (Issue #1132): there is no
@@ -35,7 +35,7 @@
  * `--dry-run` counts the rows that are due and the terminal rows past retention
  * and changes nothing. Never prints an amount, a source reference or a message.
  */
-import { getDatabaseClient } from "../src/lib/database/client";
+import { getJobAppDatabaseClient } from "../src/lib/database/client";
 import {
   applyJobExitCode,
   formatJobOutcomeLine,
@@ -48,7 +48,7 @@ import {
 import { runIntakePosterJob } from "../src/modules/hr-commission/application/hr-commission-intake-job";
 
 async function main() {
-  const sql = getDatabaseClient();
+  const sql = getJobAppDatabaseClient(process.env.APP_DIRECT_DATABASE_URL);
   const cliOptions = parseJobCliArgs(process.argv.slice(2));
 
   try {
