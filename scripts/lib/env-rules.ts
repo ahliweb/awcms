@@ -638,6 +638,13 @@ export const RULES: readonly Rule[] = [
     type: "url-postgres"
   },
   { name: "WORKFLOW_PURGE_ENABLED", required: false, type: "bool" },
+  // The crm_leads contact-point rekey job's own login (Issue #1683, ADR-0153
+  // section 5). Read by the job only, with no fallback.
+  {
+    name: "CRM_LEADS_REKEY_DATABASE_URL",
+    required: false,
+    type: "url-postgres"
+  },
   // ADR-0174 slice S2: the token-exchange job's own login (role
   // awcms_social_token). A dedicated-role login, so it stays in the central list
   // beside its siblings (SOCIAL_PUBLISHING_DATABASE_URL, ...): the dedicated-role

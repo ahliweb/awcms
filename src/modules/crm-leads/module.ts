@@ -672,6 +672,21 @@ export const crmLeadsModule = defineModule({
   ],
   jobs: [
     {
+      command: "bun run crm-leads:contacts:rekey",
+      schedule: {
+        mode: "manual",
+        because:
+          "A key-rotation action (Issue #1683): run by an operator after adding a new first key to CRM_LEADS_ENCRYPTION_KEYS and/or CRM_LEADS_HASH_KEYS, until its report shows no live contact point off the active key, and only then is the old key removed. A timer would re-scan an unchanged table forever."
+      },
+      purpose:
+        "Moves every live lead contact point onto the active key of both rings: re-encrypts the ciphertext under the first CRM_LEADS_ENCRYPTION_KEYS key and re-derives the per-tenant keyed hash under the first CRM_LEADS_HASH_KEYS key, in bounded keyset batches, one tenant per transaction. Idempotent and resumable; --dry-run decrypts and checks every due row and writes nothing; refuses to run (exit 1) without both rings; leaves a row it cannot decrypt, whose stored hash does not match its ciphertext, or that would collide with another live copy of the same value on its lead untouched and reports it (non-zero exit).",
+      recommendedSchedule:
+        "on demand, after each key rotation, first with --dry-run; retire the old key only when the report shows no live row off the active key (and no retained backup still needs it).",
+      environmentNotes:
+        "Pure PostgreSQL operation, no network egress. Connects ONLY through CRM_LEADS_REKEY_DATABASE_URL as its own role awcms_crm_lead_rekey (sql/954; NOLOGIN until a deployment activates it): SELECT of the contact-point columns and UPDATE of exactly value_encrypted and value_hash of a live row, floored by RESTRICTIVE policies and a value-bounded exception in the contact-point guard trigger; plus the INSERT of its own audit rows (one per tenant run, counts only, bounded by a RESTRICTIVE policy), no fallback and no shared login in its environment (the runner withholds DATABASE_URL, WORKER_DATABASE_URL and SETUP_DATABASE_URL). A real run exits 0 only when no live row remains off the active key. Holds both CRM_LEADS key rings, job-scoped to this job alone. Both rings must still contain the old keys while it runs. Safe in offline/LAN deployments.",
+      safeInOfflineLan: true
+    },
+    {
       command: "bun run crm-leads:retention:sweep",
       schedule: {
         mode: "cron",
