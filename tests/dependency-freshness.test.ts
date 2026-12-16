@@ -6,6 +6,7 @@
  * 2026-10-24.
  */
 import { describe, expect, test } from "bun:test";
+import { readFileSync } from "node:fs";
 
 import {
   buildManifest,
@@ -13,7 +14,9 @@ import {
   classifyTagDrift,
   compareVersions,
   evaluateHeldBack,
+  keyedImageFiles,
   parseCrontabImages,
+  parseKeyedImages,
   parseDockerfileImages,
   parseOutdatedOutput,
   parseRecordedDigests,
@@ -163,6 +166,63 @@ describe("pinned images", () => {
       "oven/bun:1.4.4-alpine",
       "postgres:18.4"
     ]);
+  });
+
+  test("crontab: `image:tag@sha256:<digest>` keeps the tag in the ref and the digest as the pin (Issue #2001)", () => {
+    const digest = "b".repeat(64);
+    const refs = parseCrontabImages(
+      `AWCMS_PGRUN=docker run --rm -v /a:/b postgres:18.7@sha256:${digest} bash`
+    );
+
+    expect(refs).toHaveLength(1);
+    expect(refs[0]).toMatchObject({
+      ref: "postgres:18.7",
+      image: "postgres",
+      tag: "18.7",
+      pinnedDigest: digest
+    });
+  });
+
+  test("`image:` and `*_IMAGE:` keys (compose, workflow services, CI env), digest kept as the pin; comments and interpolations skipped (Issue #2001)", () => {
+    const digest = "c".repeat(64);
+    const refs = parseKeyedImages(
+      [
+        "services:",
+        "  db:",
+        `    image: postgres:18.7@sha256:${digest}`,
+        "    image: redis:8.2.7-alpine # trailing comment",
+        "    # image: ignored:1.0",
+        `          REDIS_IMAGE: "redis:8.2.7-alpine@sha256:${digest}"`,
+        "          image: ${{ steps.tags.outputs.primary }}@${{ steps.push.outputs.digest }}",
+        "    image: ${REGISTRY}/app:1"
+      ].join("\n"),
+      "fx.yml"
+    );
+
+    expect(refs.map((r) => r.ref)).toEqual([
+      "postgres:18.7",
+      "redis:8.2.7-alpine",
+      "redis:8.2.7-alpine"
+    ]);
+    expect(refs.map((r) => r.pinnedDigest)).toEqual([
+      digest,
+      undefined,
+      digest
+    ]);
+  });
+
+  test("the repo's compose files and workflows yield images, each carrying its digest (the keyed parser has not gone blind)", async () => {
+    const files = keyedImageFiles(".");
+    const refs = files.flatMap((file) =>
+      parseKeyedImages(readFileSync(file, "utf8"), file)
+    );
+
+    expect(files).toContain(".github/workflows/ci.yml");
+    expect(files).toContain("deploy/redis/docker-compose.yml");
+    expect(refs.length).toBeGreaterThanOrEqual(7);
+    expect(refs.every((r) => /^[0-9a-f]{64}$/.test(r.pinnedDigest ?? ""))).toBe(
+      true
+    );
   });
 
   test("the repo's real Dockerfile and crontab still yield images (the parsers have not gone blind)", async () => {
