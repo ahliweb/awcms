@@ -530,6 +530,36 @@ export function eligibilityScopeOf(
   return isCrmLeadsScopeEnforced() ? scope : null;
 }
 
+/**
+ * The refusal of a pipeline CREATE (Issue #2153, ADR-0181 section 1): `null` to
+ * go on, else the uniform `403 ACCESS_DENIED` of a confined caller.
+ *
+ * A pipeline's scope is what confines its leads, so a confined caller may only
+ * create a pipeline inside a scope it covers (`exact` or `descendant`, never an
+ * ancestor). A TENANT-WIDE pipeline (`scope === null`) is never a confined
+ * caller's, and an uncovered, unresolvable or unknown scope is the SAME
+ * answer, so a refusal never says whether the office exists. A tenant-wide
+ * caller is not asked anything and is unchanged.
+ *
+ * The refusal is the one `refuseUnlessTenantWide` gives (a create names no
+ * existing pipeline, so the `404` of a lead route has nothing to hide behind),
+ * decided BEFORE the idempotent runner so a replayed `Idempotency-Key` of a
+ * caller whose scope was since removed is refused and not given the stored
+ * success. Every refusal goes through the chokepoint, so the decision log
+ * carries its row.
+ */
+export async function refuseUnlessPipelineCreateAllowed(
+  actor: LeadScopeActor,
+  guard: LeadScopeGuard,
+  scope: LeadScopeRef | null
+): Promise<Response | null> {
+  if ((await audienceFor(actor, guard)) === "tenant_wide") return null;
+
+  return (await confinedMayReach(actor, guard, scope))
+    ? null
+    : fail(403, "ACCESS_DENIED", "Access denied.");
+}
+
 /** Whether the caller may name this PIPELINE (intake). A missing pipeline costs the confined caller the same decision. */
 export async function pipelineVisible(
   actor: LeadScopeActor,

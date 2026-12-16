@@ -173,6 +173,7 @@ paths:
         point's `masked` form (the stored replay body must not outlive an erasure). Bodies
         above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
         A `scope` the hierarchy port cannot resolve (only `office` resolves) is refused with `422 SCOPE_UNRESOLVED` - a pipeline's scope is what confines its leads (ADR-0181), and once a lead references the pipeline its scope is immutable.
+        Business scope (ADR-0181). A caller confined to a business scope (a brand or an office) may create only a pipeline whose `scope` it covers (exact or descendant, never an ancestor). A tenant-wide pipeline (no `scope`) and a pipeline of an uncovered, unresolvable or unknown scope are all the same uniform `403 ACCESS_DENIED`, so a refusal never says whether the office exists; it is decided before the idempotent runner, so a replay of a refused `Idempotency-Key` is refused too. A tenant-wide caller is not narrowed.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -182,7 +183,11 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: "`ACCESS_DENIED` (the key is not held, or the caller is confined to a business scope and the pipeline is tenant-wide or of a scope it does not cover, ADR-0181), or `INTERACTIVE_SESSION_REQUIRED`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "503":
           description:
             "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)

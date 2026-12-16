@@ -18955,7 +18955,7 @@ At most 200, ordered by code. Requires `crm_leads.leads.read`.
 - **operationId**: `createCrmPipeline`
 - **Security**: bearerAuth + tenantHeader
 
-Stages carry a tenant-chosen key and name and a CLOSED category; edges carry guards from a closed set (no expression language). No product vocabulary is seeded or assumed (ADR-0153 L2). Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A `scope` the hierarchy port cannot resolve (only `office` resolves) is refused with `422 SCOPE_UNRESOLVED` - a pipeline's scope is what confines its leads (ADR-0181), and once a lead references the pipeline its scope is immutable.
+Stages carry a tenant-chosen key and name and a CLOSED category; edges carry guards from a closed set (no expression language). No product vocabulary is seeded or assumed (ADR-0153 L2). Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A `scope` the hierarchy port cannot resolve (only `office` resolves) is refused with `422 SCOPE_UNRESOLVED` - a pipeline's scope is what confines its leads (ADR-0181), and once a lead references the pipeline its scope is immutable. Business scope (ADR-0181). A caller confined to a business scope (a brand or an office) may create only a pipeline whose `scope` it covers (exact or descendant, never an ancestor). A tenant-wide pipeline (no `scope`) and a pipeline of an uncovered, unresolvable or unknown scope are all the same uniform `403 ACCESS_DENIED`, so a refusal never says whether the office exists; it is decided before the idempotent runner, so a replay of a refused `Idempotency-Key` is refused too. A tenant-wide caller is not narrowed.
 
 **Parameters**
 
@@ -18968,14 +18968,14 @@ Stages carry a tenant-chosen key and name and a CLOSED category; edges carry gua
 
 **Responses**
 
-| Status | Description                                                                                           | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 201    | The pipeline with its current revision.                                                               | object                                 |
-| 400    | Validation error.                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                           | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                           | [`ApiError`](#standard-error-envelope) |
-| 409    | Conflict: `PIPELINE_CODE_TAKEN`.                                                                      | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                        | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The pipeline with its current revision.                                                                                                                                                            | object                                 |
+| 400    | Validation error.                                                                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 403    | `ACCESS_DENIED` (the key is not held, or the caller is confined to a business scope and the pipeline is tenant-wide or of a scope it does not cover, ADR-0181), or `INTERACTIVE_SESSION_REQUIRED`. | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `PIPELINE_CODE_TAKEN`.                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                                                                                              | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/crm-leads/pipelines/{id}` — One pipeline with its current revision
 
