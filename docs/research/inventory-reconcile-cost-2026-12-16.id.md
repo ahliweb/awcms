@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](inventory-reconcile-cost-2026-12-16.md)
 
-<!-- i18n-source-hash: sha256:f1c74f0dc08c50fa774fe6233d7a8bda9620ad93a647925da7d211f5699e29ad -->
+<!-- i18n-source-hash: sha256:3ffd1a56aebe1b262c5e443879a539fb83f184b319ce1c54b8a72d56ad4dfc3a -->
 
 # Biaya rekonsiliasi saldo inventaris — pengukuran dan opsi untuk #2098
 
@@ -31,7 +31,7 @@ Fakta skema yang penting: ledger append-only (trigger plus `REVOKE`), baris sald
 
 ## 3. Metode
 
-`scripts/research/inventory-reconcile-cost.sh` menyalakan satu container `postgres:18.7` (digest dipin seperti di CI), menerapkan `sql/169` asli (hanya `awcms_tenants`, `awcms_tenant_users`, `awcms_offices` yang di-stub), menyemai N movement untuk satu tenant atas `5 lokasi x K kunci` (sekitar 10 baris per kunci di semua ukuran; setiap movement ketiga adalah `sale`), menyemai tenant kedua dengan N/10 baris untuk membuktikan RLS menahannya, menyuntikkan 3 saldo yang drift agar jalur drift mengembalikan baris, menjalankan `VACUUM (ANALYZE)`, lalu memanggil `reconcileBalances` ASLI tiga kali sebagai `awcms_app` (tabel menampilkan tiga run; yang pertama paling dingin), dan mencetak `EXPLAIN (ANALYZE, BUFFERS)` untuk tiap statement dan tiap alternatif. SQL `findDrift` dan hitung kunci di skrip adalah salinan teks modul. Tiap ukuran adalah satu perintah paling lama sekitar 51 detik; run 1.000.000 baris dihentikan batas lokal 60 detik dan diekstrapolasi, tidak diukur. Penyemaian memakan sebagian besar waktu, sehingga batas itu membatasi fixture, bukan query.
+Harness sekali pakai (skrip shell dan skrip Bun, tidak disimpan di repositori karena menyemai tabel secara langsung sehingga bukan tooling repositori; bagian ini menjelaskannya cukup lengkap untuk dibangun ulang) menyalakan satu container `postgres:18.7` (digest dipin seperti di CI), menerapkan `sql/169` asli (hanya `awcms_tenants`, `awcms_tenant_users`, `awcms_offices` yang di-stub), menyemai N movement untuk satu tenant atas `5 lokasi x K kunci` (sekitar 10 baris per kunci di semua ukuran; setiap movement ketiga adalah `sale`), menyemai tenant kedua dengan N/10 baris untuk membuktikan RLS menahannya, menyuntikkan 3 saldo yang drift agar jalur drift mengembalikan baris, menjalankan `VACUUM (ANALYZE)`, lalu memanggil `reconcileBalances` ASLI tiga kali sebagai `awcms_app` (tabel menampilkan tiga run; yang pertama paling dingin), dan mencetak `EXPLAIN (ANALYZE, BUFFERS)` untuk tiap statement dan tiap alternatif. SQL `findDrift` dan hitung kunci di skrip adalah salinan teks modul. Tiap ukuran adalah satu perintah paling lama sekitar 51 detik; run 1.000.000 baris dihentikan batas lokal 60 detik dan diekstrapolasi, tidak diukur. Penyemaian memakan sebagian besar waktu, sehingga batas itu membatasi fixture, bukan query.
 
 Catatan: satu mesin, pengaturan PostgreSQL bawaan, cache hangat setelah run pertama (EXPLAIN run 500k menunjukkan `read=16670` blok, jadi sebagian dingin), tanpa beban konkuren. Ini adalah bentuk dan orde besaran, bukan angka produksi.
 

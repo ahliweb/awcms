@@ -589,21 +589,6 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "second writer of media objects."
   ),
   ...toolingProbe(
-    "scripts/research/inventory-reconcile-cost.ts",
-    [
-      "awcms_tenants",
-      "awcms_inventory_locations",
-      "awcms_inventory_movements",
-      "awcms_inventory_balances"
-    ],
-    "`scripts/research/inventory-reconcile-cost.ts` (Issue #2098, research only) " +
-      "seeds a synthetic ledger into a THROWAWAY postgres container that " +
-      "`inventory-reconcile-cost.sh` starts on 127.0.0.1 and removes in a trap, " +
-      "then times `reconcileBalances`. It never connects to a real database and " +
-      "no runtime code imports it: a measurement fixture, not a second writer of " +
-      "the inventory or tenant tables."
-  ),
-  ...toolingProbe(
     "scripts/lib/legal-hold-integrity-probe.ts",
     ["awcms_tenants", "awcms_data_lifecycle_legal_holds"],
     "`scripts/lib/legal-hold-integrity-probe.ts` (used by `security:readiness`, " +
