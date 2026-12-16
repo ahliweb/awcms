@@ -68,6 +68,8 @@ import {
   CRM_LEAD_RESOURCE_TYPE,
   isCrmLeadsScopeEnforced
 } from "../domain/crm-leads-constants";
+import type { FunnelQuery } from "../domain/crm-lead-funnel";
+import { readLeadFunnel, type FunnelReport } from "./lead-funnel";
 import {
   countLeadsByStage,
   type StageCounts,
@@ -819,4 +821,30 @@ export async function scopedStageCounts(
     sourceKind: filter.sourceKind,
     pipelineIds: covered
   });
+}
+
+/**
+ * The funnel report of the caller (Issue #1681, ADR-0194, ADR-0181 section 5):
+ * THE way to read the funnel projection. The projection is aggregated per
+ * pipeline, so a confined caller is answered from the rows of the pipelines it
+ * COVERS and from nothing else: no figure of any other pipeline, no tenant-wide
+ * total, no pipeline of no scope. The covered pipelines are resolved HERE
+ * (`coveredPipelineIds`, memoised per request) and the route passes none.
+ *
+ * Returns `null` when a CONFINED caller covers nothing, or names a pipeline it
+ * does not cover (or that does not exist): the route answers the uniform `404`
+ * of the lead routes, so a confined caller cannot tell "nothing of yours" from
+ * "no such pipeline" and learns no count. A tenant-wide caller is always
+ * answered (an empty report is an answer).
+ */
+export async function scopedFunnelReport(
+  actor: LeadScopeActor,
+  guard: LeadScopeGuard,
+  query: FunnelQuery
+): Promise<FunnelReport | null> {
+  const covered = await coveredPipelineIds(actor, guard, query.pipelineId);
+
+  if (covered !== null && covered.length === 0) return null;
+
+  return readLeadFunnel(actor.tx, actor.tenantId, query, covered);
 }

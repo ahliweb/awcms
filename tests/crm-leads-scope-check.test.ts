@@ -460,6 +460,44 @@ describe("the scope is decided BEFORE the idempotent runner (audit M5)", () => {
   });
 });
 
+describe("the funnel report goes through ONE scoped function (Issue #1681, ADR-0194)", () => {
+  const FUNNEL_ROUTE = "reports/funnel.ts";
+  const route = (body: string) => `
+export const GET = defineTenantRoute({
+  handler: async (context) => {
+    ${body}
+  }
+});
+`;
+
+  test("the real route names scopedFunnelReport", async () => {
+    const handlers = await collectHandlers();
+    const found = handlers.find((h) => h.id === `${FUNNEL_ROUTE}#GET`);
+
+    expect(found?.covered).toBe(true);
+    expect(found?.missingNamedHelper).toBeFalsy();
+  });
+
+  test("a funnel route that reads the projection with its own pipeline list is a finding", () => {
+    const handlers = sliceRouteHandlers(
+      FUNNEL_ROUTE,
+      route(
+        "const covered = await coveredPipelineIds(actor, guard);\n    return ok(await readLeadFunnel(tx, tenantId, prepared, covered));"
+      )
+    );
+    const problems = findScopeProblems(handlers, {});
+
+    // Both the raw read and the missing named helper are findings.
+    expect(problems.map((p) => p.handler)).toEqual([
+      `${FUNNEL_ROUTE}#GET`,
+      `${FUNNEL_ROUTE}#GET`
+    ]);
+    expect(problems.map((p) => p.message).join("\n")).toContain(
+      "scopedFunnelReport"
+    );
+  });
+});
+
 describe("the stage counts go through ONE scoped function (audit M4)", () => {
   const COUNTS_ROUTE = "leads/stage-counts.ts";
   const route = (body: string) => `
@@ -483,6 +521,7 @@ export const GET = defineTenantRoute({
     expect(loader?.covered).toBe(true);
     expect(Object.keys(REQUIRED_NAMED_HELPERS).sort()).toEqual([
       "leads/stage-counts.ts#GET",
+      "reports/funnel.ts#GET",
       "src/modules/crm-leads/application/screen-loaders.ts#loadLeadList"
     ]);
     expect(handlers.filter((h) => h.missingNamedHelper)).toEqual([]);

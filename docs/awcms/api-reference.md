@@ -18973,6 +18973,33 @@ Needs the pipeline's `expectedVersion`. A revision that removes a stage some lea
 | 422    | `UNKNOWN_MIGRATION_SOURCE`.                                                                               | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.     | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/crm-leads/reports/funnel` — The lead funnel report (reporting projection)
+
+- **operationId**: `getCrmLeadFunnelReport`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1681 (ADR-0153 test T-R1, ADR-0194). Counts of the append-only lead transitions per pipeline revision, business-zone day, transition kind and target category, read from the funnel projection that `bun run crm-leads:funnel:refresh` keeps. AGGREGATES ONLY: no lead, person, reason or actor. EVERY figure belongs to `definitionVersion` (an integer constant in code, stamped on every projection row; raising it rebuilds the projection under the new version and no row of an older one is ever served) and the response carries `asOf`, the instant of the last refresh (`null` before the first one). `day` is the calendar date of the transition in the IANA time zone of ITS pipeline (`dayZoneBasis`), so the report reads the same whatever zone the viewer is in; `from` and `to` are calendar days compared to it, both inclusive, default the 30 days ending tomorrow (UTC date, so the current business day of a zone ahead of UTC is inside it), at most 92 days. The holiday bucket is not built. Requires `crm_leads.reports.read`. ADR-0181 section 5: a caller confined to business scopes is answered ONLY from the pipelines whose scope it covers (never a tenant-wide total, never a tenant-wide pipeline); a confined caller that covers nothing, or names a pipeline it does not cover or that does not exist, gets the uniform `404`. A tenant-wide caller is always answered (an empty report is a `200`). At most 5000 `cells`; `truncated` says more existed and `totals` are always exact.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                  |
+| ------------------ | ------ | -------- | ------------- | ---------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                              |
+| `from`             | query  | no       | string (date) | First business day, `YYYY-MM-DD`, inclusive.                                 |
+| `to`               | query  | no       | string (date) | Last business day, `YYYY-MM-DD`, inclusive. Defaults to tomorrow (UTC date). |
+| `pipelineId`       | query  | no       | string (uuid) |                                                                              |
+
+**Responses**
+
+| Status | Description                                                                 | Schema                                 |
+| ------ | --------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The funnel report.                                                          | object                                 |
+| 400    | Validation error.                                                           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                 | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                 | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
+
 ### `GET /api/v1/crm-leads/settings` — The tenant switch and merge-undo window
 
 - **operationId**: `getCrmLeadsSettings`

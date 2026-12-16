@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "ec0514795184cc1b31fcef0b5b60f96ca6b5bf21e5c86a7a165943dd087d24f7",
-  "contentSha256": "4aa1865c20a1227129cbf6eb51d0a5a9f6e998fd0e237b927737a5d3fc5975d8",
+  "contractSha256": "dd8ab123c1766b7513d9e128af3330a96097a8da7764f2cea5993b1f4478f114",
+  "contentSha256": "9b883b93165c0017744d9ca8e6cc72833b0a33928115138ab391f390f64feb80",
   "summary": {
-    "operations": 787,
-    "fixtures": 1948,
-    "declared": 70,
-    "generated": 1878,
+    "operations": 788,
+    "fixtures": 1950,
+    "declared": 71,
+    "generated": 1879,
     "skipped": 7
   },
   "sharedResponses": {
@@ -19312,6 +19312,71 @@
           "reason": "example"
         }
       }
+    },
+    "GET /api/v1/crm-leads/reports/funnel": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "definitionVersion": 1,
+              "dayZoneBasis": "pipeline_time_zone",
+              "from": "2026-12-01",
+              "to": "2026-12-16",
+              "asOf": "2026-12-16T10:15:00.000Z",
+              "totals": [
+                {
+                  "kind": "created",
+                  "toCategory": "new",
+                  "transitions": 3
+                }
+              ],
+              "cells": [
+                {
+                  "pipelineId": "00000000-0000-4000-8000-000000000001",
+                  "revisionId": "00000000-0000-4000-8000-000000000002",
+                  "day": "2026-12-16",
+                  "kind": "created",
+                  "toCategory": "new",
+                  "transitions": 3
+                }
+              ],
+              "truncated": false
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "getCrmLeadFunnelReport"
     },
     "GET /api/v1/crm-leads/settings": {
       "responses": {

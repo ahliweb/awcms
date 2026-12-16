@@ -156,6 +156,16 @@ export const BOUNDED_BY_DESIGN: readonly {
       "ADR-0153 / Issue #1166. One row per stage change of a lead, each a deliberate act (a move, a revision migration, a conversion, a reversal, a merge or its rollback), unique on (lead, sequence). Append-only by trigger: funnel counts are reproduced from it (L10), so an age-based purge would change published figures. Retention is the lead's: `crm-leads:retention:sweep` (Issue #1682, sql/981) anonymises it or erases its free text with the lead, see the `crm_leads.leads` descriptor."
   },
   {
+    table: "awcms_crm_lead_funnel_daily",
+    reason:
+      "Issue #1681 / sql/953 (ADR-0194). Aggregate counts, no lead, person, reason or actor: one row per (tenant, pipeline, pipeline revision, business-zone day, transition kind, target category, definition version), so the ceiling is pipelines times revisions times days times 7 kinds times 6 categories, and a pipeline has few revisions. Written only by `crm-leads:funnel:refresh` (awcms_crm_lead_funnel_refresh) and fully rebuilt from awcms_crm_lead_transitions, so it is never purged by age: a purge would silently change a published figure and the next incremental pass could not restore it (only a rebuild does). A rebuild deletes every row of an older definition version."
+  },
+  {
+    table: "awcms_crm_lead_funnel_state",
+    reason:
+      "Issue #1681 / sql/953 (ADR-0194). At most ONE row per tenant, by primary key, overwritten in place by every refresh of the lead funnel projection (the definition version it was built under, the watermark and the last rebuild): the ceiling is the number of tenants, never a function of traffic."
+  },
+  {
     table: "awcms_crm_lead_assignments",
     reason:
       "ADR-0153 / Issue #1166. One row per owner change, each a deliberate act by a holder of `leads.assign`; append-only by trigger and staff stamps only. Retention is the lead's: `crm-leads:retention:sweep` (Issue #1682, sql/981) anonymises it or erases its free text with the lead, see the `crm_leads.leads` descriptor."
