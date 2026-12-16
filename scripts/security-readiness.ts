@@ -82,6 +82,12 @@ import {
   probeChannelAccountsClaimGuards
 } from "./lib/channel-accounts-claim-guards";
 import { pinTelegramConsentStateReader } from "./lib/telegram-consent-state-reader-guards";
+import {
+  CRM_LEAD_REKEY_COLUMN_GRANTS,
+  CRM_LEAD_REKEY_FLOOR_POLICIES,
+  CRM_LEAD_REKEY_ROLE,
+  checkCrmLeadRekeyRole
+} from "./lib/crm-lead-rekey-readiness";
 import { pinCrmFollowUpScopeReader } from "./lib/crm-follow-up-scope-reader-guards";
 import { pinCrmFollowUpStampGuards } from "./lib/crm-follow-up-stamp-guards";
 import { pinProfileLinkEvidenceCleanupGuards } from "./lib/profile-link-evidence-cleanup-guards";
@@ -1570,6 +1576,7 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     EMAIL_SENDERS_VERIFY_COLUMN_GRANTS,
     SESSION_CONTAINMENT_COLUMN_GRANTS,
     CRM_LEAD_RETAINER_COLUMN_GRANTS,
+    CRM_LEAD_REKEY_COLUMN_GRANTS,
     WORKFLOW_PURGE_OWNER_COLUMN_GRANTS,
     WORKFLOW_PURGE_JOB_COLUMN_GRANTS,
     CRM_LEAD_INTAKER_COLUMN_GRANTS,
@@ -16716,6 +16723,51 @@ export async function checkCrmLeadRetentionSweep(): Promise<SecurityCheckResult>
 }
 
 /**
+ * sql/954 (Issue #1683, ADR-0182 section 9): the dedicated login role of the
+ * crm_leads contact-point rekey job, its exact column privileges, the two
+ * RESTRICTIVE floors that bound it to a live row, and the pinned body of the
+ * contact-point guard trigger that carries its one value-bounded exception.
+ */
+export async function checkCrmLeadContactRekeyRole(): Promise<SecurityCheckResult> {
+  const name =
+    "Lead contact-point rekey: dedicated role, column privileges, floors and guard trigger pinned";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings: string[] = [];
+
+    for (const pin of CRM_LEAD_REKEY_FLOOR_POLICIES) {
+      const finding = await pinPolicyExpression(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    findings.push(...(await checkCrmLeadRekeyRole(sql)));
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `${CRM_LEAD_REKEY_ROLE} holds exactly its reviewed column privileges (the tenant ids, the contact-point columns with UPDATE of the two value columns alone, and the audit INSERT), is reached only by the two RESTRICTIVE floors and audit bound of sql/954, owns nothing, has no membership and carries the dedicated-role session bounds; the contact-point guard trigger matches its pin.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the lead contact-point rekey role: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * sql/755-sql/759 (Issue #1818, ADR-0185 slice S1): the vocabulary of the
  * workflow retention purge, as a check of its OWN. Nothing is deleted by this
  * slice, so what is pinned is what a later purge stands on: the completion clock
@@ -17989,6 +18041,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkSessionContainmentFunction(),
     await checkRetainedProfileAnonymization(),
     await checkCrmLeadRetentionSweep(),
+    await checkCrmLeadContactRekeyRole(),
     await checkCrmLeadFunnelBoundary(),
     await checkInventoryReconcileBoundary(),
     await checkWorkflowRetentionExpand(),

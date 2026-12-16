@@ -503,6 +503,12 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 #   A deploy gate, not a background task: it runs as the first stage of a
 #   deployment and its whole value is failing BEFORE the app starts.
 
+# crm-leads:contacts:rekey
+#   A key-rotation action (Issue #1683): run by an operator after adding a new
+#   first key to CRM_LEADS_ENCRYPTION_KEYS and/or CRM_LEADS_HASH_KEYS, until its
+#   report shows no live contact point off the active key, and only then is the
+#   old key removed. A timer would re-scan an unchanged table forever.
+
 # email:provider:health
 #   An operator probe used while diagnosing delivery problems, and a deploy
 #   smoke check. On a timer it would poll a third-party API for no consumer.

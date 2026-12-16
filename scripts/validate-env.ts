@@ -744,6 +744,22 @@ export function workflowPurgeLoginProblems(env: EnvBag): string[] {
 }
 
 /**
+ * Issue #1683: the crm_leads contact-point rekey job's login must be its OWN
+ * role (`awcms_crm_lead_rekey`, sql/954). Checked only when a value is set: the
+ * job is operator-run and a deployment that has not activated the role simply
+ * has no value.
+ */
+export function crmLeadsRekeyLoginProblems(env: EnvBag): string[] {
+  return dedicatedLoginProblems(
+    env,
+    "CRM_LEADS_REKEY_DATABASE_URL",
+    "CRM_LEADS_REKEY_DATABASE_URL harus berupa URL postgres dengan user (role awcms_crm_lead_rekey, sql/954).",
+    (name) =>
+      `CRM_LEADS_REKEY_DATABASE_URL memakai user yang sama dengan ${name}; job rekey titik kontak crm_leads wajib login sebagai role-nya sendiri (awcms_crm_lead_rekey).`
+  );
+}
+
+/**
  * Issue #1146 (ADR-0157 section 6): the social dispatcher's login must be its
  * OWN role, for the same reason as the Telegram one above.
  */
@@ -1422,6 +1438,11 @@ export function validateEnv(
   // Issue #1818: the same for the workflow purge job's login.
   if ((env.WORKFLOW_PURGE_DATABASE_URL ?? "").trim() !== "") {
     problems.push(...workflowPurgeLoginProblems(env));
+  }
+
+  // Issue #1683: the same for the crm_leads contact-point rekey job's login.
+  if ((env.CRM_LEADS_REKEY_DATABASE_URL ?? "").trim() !== "") {
+    problems.push(...crmLeadsRekeyLoginProblems(env));
   }
   // ADR-0174 slice S2: the app secret never in this environment, the token
   // job's own login, and the Facebook exchange switch.
