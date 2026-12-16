@@ -276,7 +276,8 @@ describe("the current-password check has its own budget", () => {
       "src/modules/identity-access/application/mfa-enrollment-reauth.ts"
     );
     expect(reauth.match(/\{ tokenHash \}/g)).toHaveLength(1);
-    expect(reauth).toMatch(/now,\s*null\s*\)/);
+    // The grant path has no session: budget `null`, then the proof (#1962).
+    expect(reauth).toMatch(/now,\s*null,\s*proof\s*\)/);
   });
 
   test("the budget defaults to 3 and refuses values outside [1, 10]", () => {

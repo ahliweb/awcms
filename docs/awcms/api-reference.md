@@ -372,12 +372,13 @@ Clears the delete stamps and records restored_at/restored_by. 404 when the id is
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Tenant bootstrapped.                                                                                           | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Setup already completed.                                                                                       | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                      | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 200    | Tenant bootstrapped.                                                                                                                                                                                                                             | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 403    | Setup already completed.                                                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 503    | Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/setup/status` — Whether the one-time setup wizard has already run.
 
@@ -429,13 +430,14 @@ Gated by tenant_admin.tenant_provisioning.create, which is scope: platform. Crea
 
 **Responses**
 
-| Status | Description                                                                    | Schema                                 |
-| ------ | ------------------------------------------------------------------------------ | -------------------------------------- |
-| 200    | The provisioned tenant.                                                        | object                                 |
-| 400    | Validation error.                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                    | [`ApiError`](#standard-error-envelope) |
-| 409    | Idempotency-Key reused with a different request, or tenant_code already taken. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                      | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 200    | The provisioned tenant.                                                                                                                                                                                                                          | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 409    | Idempotency-Key reused with a different request, or tenant_code already taken.                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 503    | Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/tenants/{id}/restore` — Lift a tenant suspension and resume service (PLATFORM-scoped).
 
@@ -1174,13 +1176,14 @@ Turnstile-gated with its own action, so a token solved on any other form cannot 
 
 **Responses**
 
-| Status | Description                                                   | Schema                                 |
-| ------ | ------------------------------------------------------------- | -------------------------------------- |
-| 200    | The membership exists. Sign in at /login.                     | object                                 |
-| 400    | Validation error.                                             | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                           | [`ApiError`](#standard-error-envelope) |
-| 413    | The request body exceeded the size limit (PAYLOAD_TOO_LARGE). | [`ApiError`](#standard-error-envelope) |
-| 429    | Rate limited (RATE_LIMITED). Carries `retry-after`.           | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                      | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 200    | The membership exists. Sign in at /login.                                                                                                                                                                                                        | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 413    | The request body exceeded the size limit (PAYLOAD_TOO_LARGE).                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 429    | Rate limited (RATE_LIMITED). Carries `retry-after`.                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 503    | Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/auth/login` — Authenticate with a login identifier and password; issues a session token.
 
@@ -1348,16 +1351,17 @@ Authorized by EITHER a live session OR an enrollment grant (X-AWCMS-MFA-Enrollme
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                       | Schema                                 |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Pending factor created; secret shown once.                                                                                                                                                        | object                                 |
-| 400    | PASSWORD_REQUIRED (a session, or a grant minted by a tenant switch or with no recorded origin, started without currentPassword), INVALID_CREDENTIALS (wrong currentPassword) or VALIDATION_ERROR. | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
-| 409    | MFA already active for this account.                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 413    | Request body too large.                                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
-| 429    | Too many enrolment attempts for this session/grant or source, or the person is locked out after failed password attempts (they count toward the same lockout as a failed login).                  | [`ApiError`](#standard-error-envelope) |
-| 500    | MFA encryption key is missing/invalid (misconfigured).                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                      | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 200    | Pending factor created; secret shown once.                                                                                                                                                                                                       | object                                 |
+| 400    | PASSWORD_REQUIRED (a session, or a grant minted by a tenant switch or with no recorded origin, started without currentPassword), INVALID_CREDENTIALS (wrong currentPassword) or VALIDATION_ERROR.                                                | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 409    | MFA already active for this account.                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 413    | Request body too large.                                                                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 429    | Too many enrolment attempts for this session/grant or source, or the person is locked out after failed password attempts (they count toward the same lockout as a failed login).                                                                 | [`ApiError`](#standard-error-envelope) |
+| 500    | MFA encryption key is missing/invalid (misconfigured).                                                                                                                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 503    | Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/auth/mfa/totp/enroll/verify` — Confirm a pending TOTP enrollment; activates the factor and returns recovery codes.
 
@@ -1433,14 +1437,15 @@ Audited on both the success and the failure, with the device shape and IP pseudo
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                       | Schema                                 |
-| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Password changed; the other sessions were revoked.                                                                                                                                                | object                                 |
-| 400    | Validation failed, or currentPassword did not match (INVALID_CREDENTIALS).                                                                                                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
-| 403    | MFA is enrolled and this session is not currently stepped up (STEP_UP_REQUIRED).                                                                                                                  | [`ApiError`](#standard-error-envelope) |
-| 409    | The tenant policy signs this identity in through SSO; there is no password to change (PASSWORD_LOGIN_DISABLED).                                                                                   | [`ApiError`](#standard-error-envelope) |
-| 429    | Too many password change attempts from this source, or the person is locked out by failed password attempts (a wrong currentPassword counts toward the same principal lockout as a failed login). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                      | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 200    | Password changed; the other sessions were revoked.                                                                                                                                                                                               | object                                 |
+| 400    | Validation failed, or currentPassword did not match (INVALID_CREDENTIALS).                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 403    | MFA is enrolled and this session is not currently stepped up (STEP_UP_REQUIRED).                                                                                                                                                                 | [`ApiError`](#standard-error-envelope) |
+| 409    | The tenant policy signs this identity in through SSO; there is no password to change (PASSWORD_LOGIN_DISABLED).                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 429    | Too many password change attempts from this source, or the person is locked out by failed password attempts (a wrong currentPassword counts toward the same principal lockout as a failed login).                                                | [`ApiError`](#standard-error-envelope) |
+| 503    | Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/auth/password/forgot` — Request a password reset link (account-enumeration-safe).
 
@@ -1834,14 +1839,15 @@ Self-service: the subject is the session bearer and the route takes no parameter
 
 **Responses**
 
-| Status | Description                                                                   | Schema                                 |
-| ------ | ----------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | How many sessions were ended across every tenant. Zero means there were none. | object                                 |
-| 400    | Validation error.                                                             | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                   | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                   | [`ApiError`](#standard-error-envelope) |
-| 409    | The Idempotency-Key was already used with a different request.                | [`ApiError`](#standard-error-envelope) |
-| 429    | Too many revocation requests from this source.                                | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                      | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 200    | How many sessions were ended across every tenant. Zero means there were none.                                                                                                                                                                    | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 409    | The Idempotency-Key was already used with a different request.                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 429    | Too many revocation requests from this source.                                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 503    | Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/auth/sessions/revoke-all` — Sign the caller out of every OTHER session (self-service, no permission).
 
