@@ -1369,8 +1369,8 @@ export type AnonymizeResult =
  * Anonymising erasure (ADR-0153 section 7, ADR-0094): the display name, every
  * contact point (ciphertext, hash, masked form), every free-text reason and
  * note, the text of every staff note (Issue #1677), every typed extension value
- * (Issue #1679) and the evidence reference of every milestone (Issue #1680) are
- * erased; the lead row, its stage, its source touches, its transition facts, its
+ * (Issue #1679), the evidence reference of every milestone (Issue #1680) and the
+ * opaque consent reference (Issue #1676) are erased; the lead row, its stage, its source touches, its transition facts, its
  * conversion facts and its milestones (without their reference) are KEPT, so a reported funnel does not change.
  * A lead this one absorbed by merge keeps its own data and is named in the
  * result, so the controller can erase it too when it is the same person.
@@ -1444,6 +1444,13 @@ export async function anonymizeLead(
         status = 'anonymized',
         merged_into_lead_id = NULL,
         anonymized_at = now(),
+        -- The opaque consent reference the consent authority wrote (Issue
+        -- #1676, sql/951): only a format-checked string, so it goes with the
+        -- person. Stated here for the reader; the BEFORE trigger of sql/951
+        -- does the same for every writer of an anonymised row (the sweep).
+        consent_ref = NULL, consent_ref_authority = NULL,
+        consent_ref_change_ref = NULL, consent_ref_occurred_at = NULL,
+        consent_ref_recorded_at = NULL,
         version = version + 1, updated_at = now(), updated_by = ${actor}
     WHERE tenant_id = ${tenantId} AND id = ${leadId}
   `;

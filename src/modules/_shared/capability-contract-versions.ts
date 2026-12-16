@@ -194,6 +194,14 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // (one read-only keyset page of the active links), so the consent sweep of
     // `crm_follow_up` reads no lead table itself.
     crm_lead: "1.2.0",
+    // lead_consent_reference is provided by the base `crm_leads` module (Issue
+    // #1676, ADR-0153 N3, owner decision of 6 December 2026), port
+    // `_shared/ports/lead-consent-reference-port.ts`: the consent authority
+    // stores an OPAQUE consent reference on a lead (never a consent status) and
+    // `crm_leads` publishes `lead.consent_changed`. No in-repo consumer: the
+    // consent authority is downstream (ADR-0148 section 2.5). First assigned
+    // number.
+    lead_consent_reference: "1.0.0",
     // crm_follow_up_stop is provided by `crm_follow_up` (Issue #1485 O2,
     // ADR-0187), port `_shared/ports/crm-follow-up-stop-port.ts`: a producer
     // that knows a channel account and an opaque contact tells follow-up the
