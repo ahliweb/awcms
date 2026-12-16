@@ -84,6 +84,7 @@ import {
 import { pinTelegramConsentStateReader } from "./lib/telegram-consent-state-reader-guards";
 import { pinCrmFollowUpScopeReader } from "./lib/crm-follow-up-scope-reader-guards";
 import { pinCrmFollowUpStampGuards } from "./lib/crm-follow-up-stamp-guards";
+import { pinProfileLinkEvidenceCleanupGuards } from "./lib/profile-link-evidence-cleanup-guards";
 import { probeTelegramEngagementDispatchRole } from "./lib/telegram-engagement-dispatch-probe";
 import { probeSocialTokenRole } from "./lib/social-token-probe";
 import {
@@ -12708,6 +12709,11 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   "awcms_principal_ensure",
   "awcms_principal_reach",
   "awcms_procurement_lifecycle_counter",
+  // sql/941 (Issue #1678): owns the trigger function that deletes a lead's
+  // profile link when the evidence it cites is revoked or erased; column SELECT
+  // of four columns and DELETE on `awcms_profile_entity_links`, bounded by two
+  // RESTRICTIVE policies to lead-link rows, nothing else.
+  "awcms_profile_link_evidence_cleanup",
   // sql/940 (Issue #1843): owns the autonomous 90-day anonymisation of profiles
   // and identifiers no account owns; column SELECT on the due-predicate's
   // tables and column UPDATE of the overwritten columns, bounded by four
@@ -16912,6 +16918,42 @@ export async function checkCrmFollowUpStampGuards(): Promise<SecurityCheckResult
 }
 
 /**
+ * The profile-link evidence cleanup (sql/941, Issue #1678): its definer owner,
+ * search path, body, EXECUTE, column and delete privileges, policies and trigger
+ * equal their reviewed definitions.
+ */
+export async function checkProfileLinkEvidenceCleanupGuards(): Promise<SecurityCheckResult> {
+  const name = "The profile-link evidence cleanup is a narrow definer delete";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const findings =
+      await pinProfileLinkEvidenceCleanupGuards(getDatabaseClient());
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence:
+            "awcms_contact_link_evidence_end_profile_link() is SECURITY DEFINER with search_path public, pg_temp and its reviewed body, owned by the NOLOGIN memberless awcms_profile_link_evidence_cleanup, executable by nobody else, which holds a column SELECT of exactly four columns and DELETE on awcms_profile_entity_links, bounded by two restrictive policies to lead-link rows, and nothing else; its AFTER UPDATE trigger is enabled."
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the profile-link evidence cleanup: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * The legal-hold register's integrity (Issue #1918, `sql/710`): the state-machine
  * trigger equals its reviewed definition and is the table's only trigger, and a
  * rolled-back probe as `awcms_app` confirms what it refuses (DELETE, a hold
@@ -17710,6 +17752,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkMediaVisibilityGuards(),
     await checkChannelAccountsClaimGuards(),
     await checkCrmFollowUpStampGuards(),
+    await checkProfileLinkEvidenceCleanupGuards(),
     await checkLegalHoldIntegrity(),
     await checkCrmFollowUpScopeReader(),
     await checkTelegramConsentStateReader(),

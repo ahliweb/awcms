@@ -165,6 +165,11 @@
       "capabilitiesProvided": ["crm_lead"],
       "capabilitiesConsumed": [
         {
+          "capability": "profile_entity_link",
+          "providedBy": "profile_identity",
+          "optional": false
+        },
+        {
           "capability": "website_source",
           "providedBy": "website_engagement",
           "optional": true
@@ -175,7 +180,7 @@
           "optional": true
         }
       ],
-      "permissionCount": 20,
+      "permissionCount": 23,
       "navigationCount": 4,
       "jobCount": 1,
       "hasHealthCheck": false,
@@ -510,7 +515,7 @@
       "status": "active",
       "type": null,
       "dependencies": ["tenant_admin"],
-      "capabilitiesProvided": [],
+      "capabilitiesProvided": ["profile_entity_link"],
       "capabilitiesConsumed": [],
       "permissionCount": 5,
       "navigationCount": 1,

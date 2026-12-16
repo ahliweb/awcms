@@ -25,6 +25,7 @@
 import { randomUUID } from "node:crypto";
 
 import { severContactLinksOfLead } from "./contact-link-evidence-directory";
+import { unlinkLeadFromProfile } from "./profile-link-directory";
 import {
   encryptField,
   keyedHashCandidates,
@@ -1396,6 +1397,9 @@ export async function anonymizeLead(
   // The contact-link evidence of this person (#1500): revoked, and the contact
   // reference erased. The rows stay as proof that a link existed and how.
   await severContactLinksOfLead(tx, tenantId, actor, leadId);
+  // The canonical-profile link of this person (#1678): REMOVED, so the profile is
+  // no longer held out of its own retention by a record about an erased lead.
+  await unlinkLeadFromProfile(tx, tenantId, leadId);
   await tx`
     UPDATE awcms_crm_lead_transitions SET reason = NULL
     WHERE tenant_id = ${tenantId} AND lead_id = ${leadId} AND reason IS NOT NULL

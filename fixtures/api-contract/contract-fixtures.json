@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "9c907a49983a024e452915f7c50295e9190815d1da5454ef5d90dccafed7a15f",
-  "contentSha256": "e851306eecf4c93003cb042a46ef67d488d995f022b7af49ccb18b672beaaf2d",
+  "contractSha256": "34a4c9fa6fdf57cb31482eabb4bd120d213234de6ee01169e6cf540eb1e914fd",
+  "contentSha256": "98ab68a42e408c414e3c0868a81497e62029c8e021135f5b5bb3aa03d47277f9",
   "summary": {
-    "operations": 784,
-    "fixtures": 1937,
-    "declared": 66,
-    "generated": 1871,
+    "operations": 787,
+    "fixtures": 1948,
+    "declared": 70,
+    "generated": 1878,
     "skipped": 7
   },
   "sharedResponses": {
@@ -18278,6 +18278,218 @@
         }
       },
       "operationId": "eraseCrmLeadNote"
+    },
+    "GET /api/v1/crm-leads/leads/{id}/profile-link": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "link": {
+                "id": "00000000-0000-4000-8000-000000000000",
+                "leadId": "00000000-0000-4000-8000-000000000001",
+                "profileId": "00000000-0000-4000-8000-000000000002",
+                "method": "first_party_form",
+                "evidenceId": "00000000-0000-4000-8000-000000000003",
+                "linkedBy": "00000000-0000-4000-8000-000000000004",
+                "linkedAt": "2026-12-15T00:00:00.000Z"
+              }
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "getCrmLeadProfileLink"
+    },
+    "POST /api/v1/crm-leads/leads/{id}/profile-link": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "link": {
+                "id": "00000000-0000-4000-8000-000000000000",
+                "leadId": "00000000-0000-4000-8000-000000000001",
+                "profileId": "00000000-0000-4000-8000-000000000002",
+                "method": "first_party_form",
+                "evidenceId": "00000000-0000-4000-8000-000000000003",
+                "linkedBy": "00000000-0000-4000-8000-000000000004",
+                "linkedAt": "2026-12-15T00:00:00.000Z"
+              },
+              "duplicate": true
+            },
+            "meta": {}
+          }
+        },
+        "201": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "link": {
+                "id": "00000000-0000-4000-8000-000000000000",
+                "leadId": "00000000-0000-4000-8000-000000000001",
+                "profileId": "00000000-0000-4000-8000-000000000002",
+                "method": "first_party_form",
+                "evidenceId": "00000000-0000-4000-8000-000000000003",
+                "linkedBy": "00000000-0000-4000-8000-000000000004",
+                "linkedAt": "2026-12-15T00:00:00.000Z"
+              },
+              "duplicate": false
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "linkCrmLeadToProfile",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "profileId": "00000000-0000-4000-8000-000000000000",
+          "evidenceId": "00000000-0000-4000-8000-000000000000"
+        }
+      }
+    },
+    "POST /api/v1/crm-leads/leads/{id}/profile-link/revoke": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "leadId": "00000000-0000-4000-8000-000000000001",
+              "revoked": true
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "revokeCrmLeadProfileLink",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "reason": "wrong_person"
+        }
+      }
     },
     "POST /api/v1/crm-leads/leads/{id}/restore": {
       "responses": {

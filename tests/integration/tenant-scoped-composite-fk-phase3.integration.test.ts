@@ -309,7 +309,7 @@ const keys: KeyCase[] = [
       await getAdminSql()`
         INSERT INTO awcms_profile_entity_links
           (tenant_id, profile_id, module_key, entity_type, entity_id)
-        VALUES (${own.tenant}, ${parent}, 'crm_leads', 'lead', ${uuid()})
+        VALUES (${own.tenant}, ${parent}, 'probe', 'probe', ${uuid()})
       `;
     }
   }

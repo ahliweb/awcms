@@ -15476,6 +15476,241 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/crm-leads/leads/{id}/profile-link:
+    get:
+      operationId: getCrmLeadProfileLink
+      tags:
+        - CRM Leads
+      summary: Read the canonical profile a lead is linked to
+      description: "Returns the link of one lead (`link` is `null` when there is none): ids, the evidence method and who linked it, NEVER a profile name or identifier (Issue #1678, ADR-0153 section 5 and N2). A lead outside the caller's business scope answers like a missing one (ADR-0181). Requires `crm_leads.profile_links.read`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The link of the lead, or null.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  link:
+                    id: 00000000-0000-4000-8000-000000000000
+                    leadId: 00000000-0000-4000-8000-000000000001
+                    profileId: 00000000-0000-4000-8000-000000000002
+                    method: first_party_form
+                    evidenceId: 00000000-0000-4000-8000-000000000003
+                    linkedBy: 00000000-0000-4000-8000-000000000004
+                    linkedAt: 2026-12-15T00:00:00.000Z
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadProfileLinkEnvelope"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    post:
+      operationId: linkCrmLeadToProfile
+      tags:
+        - CRM Leads
+      summary: Link a lead to a canonical profile after human verification
+      description: "Links the lead to a profile through `profile_identity`'s port (owner decision O6, ADR-0153 N2). The body names the profile and a LIVE (not revoked, not erased) contact link evidence row of THIS lead; the evidence id becomes the link's provenance and its method the link's method (no new method). A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). A missing lead, a missing or foreign evidence row and a missing, deleted, merged or other-tenant profile all answer the SAME `404`. `409 LEAD_ALREADY_LINKED` when the lead is linked to another profile, `409 LEAD_MERGED` for an absorbed lead, `409 CRM_LEADS_TENANT_DISABLED` when the tenant switch is off; the same link replays as `200` with `duplicate: true`. High-risk, audited at warning with ids and the method code. Requires `crm_leads.profile_links.create`. A replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CrmLinkLeadProfileRequest"
+      responses:
+        "200":
+          description: The same link already existed (idempotent).
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  link:
+                    id: 00000000-0000-4000-8000-000000000000
+                    leadId: 00000000-0000-4000-8000-000000000001
+                    profileId: 00000000-0000-4000-8000-000000000002
+                    method: first_party_form
+                    evidenceId: 00000000-0000-4000-8000-000000000003
+                    linkedBy: 00000000-0000-4000-8000-000000000004
+                    linkedAt: 2026-12-15T00:00:00.000Z
+                  duplicate: true
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadProfileLinkCreated"
+                  meta:
+                    type: object
+        "201":
+          description: The link was recorded.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  link:
+                    id: 00000000-0000-4000-8000-000000000000
+                    leadId: 00000000-0000-4000-8000-000000000001
+                    profileId: 00000000-0000-4000-8000-000000000002
+                    method: first_party_form
+                    evidenceId: 00000000-0000-4000-8000-000000000003
+                    linkedBy: 00000000-0000-4000-8000-000000000004
+                    linkedAt: 2026-12-15T00:00:00.000Z
+                  duplicate: false
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadProfileLinkCreated"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "Conflict: `LEAD_ALREADY_LINKED`, `LEAD_MERGED`, `CRM_LEADS_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/crm-leads/leads/{id}/profile-link/revoke:
+    post:
+      operationId: revokeCrmLeadProfileLink
+      tags:
+        - CRM Leads
+      summary: Remove the link between a lead and its canonical profile
+      description: Removes the link with a CLOSED reason code. The link row is DELETED (a kept row would hold the profile out of its own 90-day anonymisation, `sql/941`); the facts live in the audit row. Not gated by the tenant switch (removing is the safe direction) and allowed for a deleted or anonymised lead. A lead with no link answers `404`. High-risk, audited at warning. Requires `crm_leads.profile_links.revoke`. A signed-in person only; `Idempotency-Key` required (a replay answers the stored response). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A lead outside the caller's business scope answers `404` (ADR-0181).
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CrmRemoveLeadProfileLinkRequest"
+      responses:
+        "200":
+          description: The link was removed.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  leadId: 00000000-0000-4000-8000-000000000001
+                  revoked: true
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadProfileLinkRevoked"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "Conflict: `IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/crm-leads/leads/{id}/restore:
     post:
       operationId: restoreCrmLead
@@ -47004,6 +47239,68 @@ components:
         createdAt:
           type: string
           format: date-time
+    CrmLeadProfileLink:
+      type: object
+      required:
+        - id
+        - leadId
+        - profileId
+        - method
+        - evidenceId
+        - linkedBy
+        - linkedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        leadId:
+          type: string
+          format: uuid
+        profileId:
+          type: string
+          format: uuid
+        method:
+          $ref: "#/components/schemas/CrmContactLinkMethod"
+        evidenceId:
+          type: string
+          format: uuid
+          description: The contact link evidence row the link rests on (opaque reference).
+        linkedBy:
+          type: string
+          format: uuid
+        linkedAt:
+          type: string
+          format: date-time
+    CrmLeadProfileLinkCreated:
+      type: object
+      required:
+        - link
+        - duplicate
+      properties:
+        link:
+          $ref: "#/components/schemas/CrmLeadProfileLink"
+        duplicate:
+          type: boolean
+    CrmLeadProfileLinkEnvelope:
+      type: object
+      required:
+        - link
+      properties:
+        link:
+          oneOf:
+            - $ref: "#/components/schemas/CrmLeadProfileLink"
+            - type: "null"
+    CrmLeadProfileLinkRevoked:
+      type: object
+      required:
+        - leadId
+        - revoked
+      properties:
+        leadId:
+          type: string
+          format: uuid
+        revoked:
+          type: boolean
     CrmLeadsSettings:
       type: object
       properties:
@@ -47096,6 +47393,19 @@ components:
           type: boolean
         changed:
           type: boolean
+    CrmLinkLeadProfileRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - profileId
+        - evidenceId
+      properties:
+        profileId:
+          type: string
+          format: uuid
+        evidenceId:
+          type: string
+          format: uuid
     CrmMachineIntakeRequest:
       type: object
       additionalProperties: false
@@ -47395,6 +47705,18 @@ components:
           type: string
           format: date-time
           description: When the customer did the thing that proves the link; not in the future (4 minutes of skew; the database CHECK allows 5).
+    CrmRemoveLeadProfileLinkRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          enum:
+            - wrong_person
+            - customer_request
+            - no_longer_valid
     CrmReverseConversionRequest:
       type: object
       additionalProperties: false
