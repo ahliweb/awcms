@@ -209,6 +209,7 @@ tanpa tafsir:
 - Tidak ada secret/kredensial/dump database/data bisnis-finansial asli dalam kode, commit, issue, atau dokumentasi.
 - Modul sensitif (auth, access, sync, finance, hr-payroll) memerlukan review keamanan tambahan sebelum merge.
 - Laporan kerentanan mengikuti [`SECURITY.md`](SECURITY.md) — tidak ada issue publik untuk kerentanan yang bisa dieksploitasi.
+- **Validasi dan sanitasi masukan (standar lintas-portofolio internal, DL-190).** Setiap masukan tidak tepercaya (formulir, JSON, kueri, header, nama berkas, unggahan) WAJIB divalidasi di batas kepercayaan sisi server dengan skema daftar putih yang menolak kunci tak dikenal; validasi klien hanya kenyamanan. Nilai disimpan dalam bentuk aslinya dan disandikan sesuai konteks keluaran (HTML, atribut, URL, JavaScript, CSS, log, CSV); SQL WAJIB berparameter dan perintah OS tanpa shell. `set:html`, `innerHTML`, `dangerouslySetInnerHTML`, dan SQL mentah tak terparameter TIDAK BOLEH dipakai dengan masukan pengguna tanpa pembenaran tertulis di PR. Setiap field baru WAJIB punya uji negatif. Aturan lengkap dan checklist review: `docs/input-validation-and-sanitization.md` (salinan lokal standar itu).
 
 ## Struktur repository (target)
 
@@ -262,6 +263,7 @@ Lihat [`CONTRIBUTING.md`](CONTRIBUTING.md#definition-of-done).
 - [`docs/ARCHITECTURE.md`](docs/ARCHITECTURE.md) — apa yang **sudah ada di kode** saat ini vs gap yang tersisa.
 - [`docs/roadmap.md`](docs/roadmap.md) — **roadmap** per fase (tujuan, kriteria keluar, status); draf, status menunggu konfirmasi pemilik. Aturan issue, label, dan judul: [`CONTRIBUTING.md`](CONTRIBUTING.md#issue-label-dan-roadmap).
 - [`docs/PROJECT_STATE.md`](docs/PROJECT_STATE.md) — **state proyek & titik-lanjut** (baca lebih dulu saat melanjutkan pekerjaan besar): model tata kelola, inventori ringkas, backlog, jebakan penting.
+- [`docs/input-validation-and-sanitization.md`](docs/input-validation-and-sanitization.md) — standar validasi dan sanitasi masukan (salinan lokal standar lintas-portofolio internal, DL-190); mirror Indonesia `docs/input-validation-and-sanitization.id.md`.
 - [`CONTRIBUTING.md`](CONTRIBUTING.md) — proses kontribusi & Definition of Done.
 - [`SECURITY.md`](SECURITY.md) — kebijakan keamanan & pelaporan kerentanan.
 
