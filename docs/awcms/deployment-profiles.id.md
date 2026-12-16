@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deployment-profiles.md)
 
-<!-- i18n-source-hash: sha256:3719213573b280997a25d050c50e3cc339a7c511f31a5a78071f62fd150706de -->
+<!-- i18n-source-hash: sha256:56389c83825f6a2abde62ba928eda53021b9bd773ffa92ef76d50ee3575b10cf -->
 
 # Deployment Profiles
 
@@ -303,7 +303,7 @@ operasional berbeda (yang satu justru MENGIZINKAN worker paralel).
 
 `runJob` menyediakan:
 
-- **Advisory lock per nama job** (`pg_try_advisory_lock`, non-blocking, session-level, reserved connection terpisah dari handler) — mencegah dua instance job yang sama berjalan tumpang tindih. Lock tingkat sesi hanya benar pada koneksi langsung ke PostgreSQL, sehingga `runJob` **menolak berjalan** (status `failed`, `not_retryable`, exit code 1) bila koneksi worker lewat PgBouncer transaction pooling, dan `config:validate` gagal untuk konfigurasi itu. Worker wajib memakai `WORKER_DATABASE_URL` yang menunjuk langsung ke PostgreSQL; hanya role web yang boleh memakai PgBouncer ([`database-pooling.id.md`](database-pooling.id.md) §State sesi).
+- **Advisory lock per nama job** (`pg_try_advisory_lock`, non-blocking, session-level, reserved connection terpisah dari handler) — mencegah dua instance job yang sama berjalan tumpang tindih. Lock tingkat sesi hanya benar pada koneksi langsung ke PostgreSQL, sehingga `runJob` **menolak berjalan** (status `failed`, `not_retryable`, exit code 1) bila koneksi worker lewat PgBouncer transaction pooling, dan `config:validate` gagal untuk konfigurasi itu. Worker wajib memakai `WORKER_DATABASE_URL` yang menunjuk langsung ke PostgreSQL; hanya role web yang boleh memakai PgBouncer. Tiga job role-app (`hr-commission:intents:post`, `omnichannel-inbox:sla`, `channel-accounts:oauth-state:sweep`) butuh `APP_DIRECT_DATABASE_URL`, URL `awcms_app` langsung, di bawah `DATABASE_PGBOUNCER=true` ([`database-pooling.id.md`](database-pooling.id.md) §State sesi).
 - **Bounded batching per tenant/entitas** (`iterateTenantsInBatches`/`runBoundedBatches`) dengan safety bound (`maxPasses`).
 - **Klasifikasi error** (`classifyError`): `retryable` vs `not_retryable` vs `unknown` — diagnostik, bukan retry-with-backoff otomatis.
 - **Redaksi** — seluruh error di `JobResult.error` melalui `sanitizeErrorForLog` sebelum dicetak/disimpan.

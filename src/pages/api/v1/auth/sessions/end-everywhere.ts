@@ -19,7 +19,11 @@ import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
-import { verifyCurrentPassword } from "../../../../../modules/identity-access/application/current-password";
+import {
+  currentPasswordWork,
+  verifyCurrentPassword,
+  type CurrentPasswordProof
+} from "../../../../../modules/identity-access/application/current-password";
 import { getMfaStatus } from "../../../../../modules/identity-access/application/mfa";
 import { requireStepUp } from "../../../../../modules/identity-access/application/mfa-session-assurance";
 import {
@@ -78,7 +82,10 @@ function authRequired(): Response {
   );
 }
 
-export const POST = defineSelfServiceTenantRoute<Prepared>({
+export const POST = defineSelfServiceTenantRoute<
+  Prepared,
+  CurrentPasswordProof
+>({
   allowedWhileTenantSuspended:
     "Revocation only ever removes access; refusing it would protect a stolen session.",
   workClass: "interactive",
@@ -155,7 +162,15 @@ export const POST = defineSelfServiceTenantRoute<Prepared>({
       currentPassword: typeof raw === "string" && raw.length > 0 ? raw : null
     };
   },
-  handler: async ({ tx, tenantId, tokenHash, now, prepared, locals }) => {
+  handler: async ({
+    tx,
+    tenantId,
+    tokenHash,
+    now,
+    prepared,
+    locals,
+    proof
+  }) => {
     const caller = await resolveEverywhereCaller(tx, tenantId, tokenHash, now);
 
     if (!caller) return authRequired();
@@ -190,15 +205,28 @@ export const POST = defineSelfServiceTenantRoute<Prepared>({
         );
       }
 
-      const verified = await verifyCurrentPassword(tx, {
-        tenantId,
-        identityId: caller.identityId,
-        password: prepared.currentPassword,
-        now,
-        // #1641: a wrong current password here spends this session's
-        // re-authentication budget, as password change and MFA enrolment do.
-        budget: { tokenHash }
-      });
+      // Issue #1962: the verify is argon2id and runs between two transactions.
+      // Pass 1 resolves what to verify against and returns it as outside work;
+      // pass 2 (here again, with the proof) settles it under the principal lock.
+      const verified = await verifyCurrentPassword(
+        tx,
+        {
+          tenantId,
+          identityId: caller.identityId,
+          now,
+          // #1641: a wrong current password here spends this session's
+          // re-authentication budget, as password change and MFA enrolment do.
+          budget: { tokenHash }
+        },
+        proof
+      );
+
+      if (verified.outcome === "verify_required") {
+        return currentPasswordWork(
+          prepared.currentPassword,
+          verified.credentialHash
+        );
+      }
 
       // The session spent that budget and was revoked: this caller is no
       // longer signed in (the same answer as password change, #1641).

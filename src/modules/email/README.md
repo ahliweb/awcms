@@ -77,8 +77,13 @@ once per distinct `template_key` per pass, not once per message.
   response-size cap. Classification (pure, `domain/mailketing-v2-contract.ts`):
   200 `success:true` = **accepted/queued by the provider, not delivered** (stored
   as `sent`, `message_id` kept as `provider_message_id`, never an idempotency
-  key); 200 `success:false` = refusal (terminal); 401 / 403 / 404 / 422
-  terminal; **402** = held in `queued` for 15 minutes without spending a retry
+  key); 200 `success:false` = refusal (terminal); 404 / 422 terminal;
+  **401** = terminal and **operator-actionable** (a rejected API credential, owner
+  decision 2026-12-16): never retried, and the dispatcher also logs
+  `email.dispatch.credential_rejected`, counts `credentialRejected`, and
+  `email:dispatch` prints `credentialRejected=N` plus a `CREDENTIAL REJECTED`
+  line and exits non-zero; **403** = terminal per-item permission answer
+  (unverified sender), **not counted by the breaker**; **402** = held in `queued` for 15 minutes without spending a retry
   or writing an attempt, and **bounded**: once the message is older than 1 hour
   it fails with `CREDIT_HOLD_BUDGET_EXCEEDED` instead of arriving late;
   **429** = retry no sooner than `Retry-After` (clamped 1 s to 1 h); 5xx /
@@ -88,10 +93,13 @@ once per distinct `template_key` per pass, not once per message.
   `uncertain`. Results carry
   fixed text plus a status code, never provider body text or a recipient.
   Breaker key is shared with v1 (`email-mailketing`) and counts service-level
-  faults, malformed 200s, egress denials and 401/402/403 **and also refusals**
+  faults, malformed 200s, egress denials and 401/402 **and also refusals**
   (`success:false`, 404/422/other 4xx): 5 consecutive open it and any success
   resets it, so one bad recipient never trips it but a wrong field name cannot
-  silently mark the whole queue `failed`. Health probe
+  silently mark the whole queue `failed`. 403 is deliberately outside the
+  breaker (one unverified sender must not stop mail for the other senders that
+  share the account's breaker; it neither records a failure nor a success, and
+  a half-open trial permit is released). Health probe
   is `GET /api/v2/credits` (read-only, never sends mail). **The v2 send-body
   field names and all provider statuses come from the documented contract
   (v2.0.2); they have not been verified against the live API.**

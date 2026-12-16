@@ -114,9 +114,11 @@ export async function findPrincipalByEmail(
  * matches the login SUCCESS path, which has always taken the principal through
  * `clearPrincipalLockout` before it updates the identity; this function only
  * takes the principal lock earlier. A deny path writes the principal and the
- * audit log but no identity row. Writers that take the identity row first
- * (own-password change) can still deadlock with a login that is completing for
- * the same person; one of the two aborts and nothing is half-written.
+ * audit log but no identity row. Every writer of the credential takes the same
+ * order (Issue #1962): reset, and own-password change through
+ * `settleCurrentPassword`, lock the principal before they write the identity
+ * row, so they cannot deadlock with a login that is completing for the same
+ * person.
  */
 export async function lockPrincipalByEmail(
   tx: Bun.SQL,
@@ -128,6 +130,25 @@ export async function lockPrincipalByEmail(
     SELECT id, email_normalized, password_hash, failed_login_count, locked_until
     FROM awcms_principals
     WHERE email_normalized = ${normalized}
+    FOR NO KEY UPDATE
+  `) as PrincipalRow[];
+
+  return rows[0] ? toIdentity(rows[0]) : null;
+}
+
+/**
+ * `findPrincipalById` plus the row lock of `lockPrincipalByEmail`, for the
+ * writers that reach the person through an identity's `principal_id` (re-
+ * authentication and own-password change, Issue #1962).
+ */
+export async function lockPrincipalById(
+  tx: Bun.SQL,
+  principalId: string
+): Promise<PrincipalIdentity | null> {
+  const rows = (await tx`
+    SELECT id, email_normalized, password_hash, failed_login_count, locked_until
+    FROM awcms_principals
+    WHERE id = ${principalId}
     FOR NO KEY UPDATE
   `) as PrincipalRow[];
 

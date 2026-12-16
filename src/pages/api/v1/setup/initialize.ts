@@ -16,6 +16,8 @@ import {
   enforcePublicFormCaptcha,
   PUBLIC_FORM_NAMES
 } from "../../../../lib/security/public-form-challenge";
+import { hashPassword } from "../../../../lib/auth/password";
+import { PasswordHashBusyError } from "../../../../lib/auth/password-hash-gate";
 import { validateSetupInitializeInput } from "../../../../modules/tenant-admin/domain/setup-validation";
 import { bootstrapPlatformTenant } from "../../../../modules/tenant-admin/application/platform-bootstrap";
 
@@ -116,8 +118,34 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   const input = validation.value;
   const sql = getSetupDatabaseClient();
 
+  // Issue #1962 — the owner's password is hashed BEFORE the bootstrap
+  // transaction (which takes the setup singleton's row and creates a tenant),
+  // not inside it. Once setup is done the answer is the same 403 the bootstrap
+  // gives, decided before any hash, so a finished installation cannot be made
+  // to spend argon2id by anyone who finds this public endpoint. Two concurrent
+  // first setups both pass this read and both hash; the singleton claim inside
+  // the transaction still lets exactly one win.
+  const alreadyInitialized = (await sql`
+    SELECT 1 AS initialized FROM awcms_setup_state LIMIT 1
+  `) as unknown[];
+
+  if (alreadyInitialized.length > 0) {
+    return fail(403, "ACCESS_DENIED", "Setup has already been completed.");
+  }
+
+  let ownerPasswordHash: string;
+
+  try {
+    ownerPasswordHash = await hashPassword(input.ownerPassword, {
+      signal: request.signal
+    });
+  } catch (error) {
+    if (error instanceof PasswordHashBusyError) return error.response;
+    throw error;
+  }
+
   return sql.begin(async (tx) => {
-    const result = await bootstrapPlatformTenant(tx, input);
+    const result = await bootstrapPlatformTenant(tx, input, ownerPasswordHash);
 
     if (result.outcome === "already_initialized") {
       return fail(403, "ACCESS_DENIED", "Setup has already been completed.");

@@ -48,7 +48,6 @@ import {
   hashOAuthStateBound,
   parseOAuthStateParam
 } from "../../../lib/auth/oauth-state-token";
-import { generateSessionToken } from "../../../lib/auth/session-token";
 import { createPersonProfileForIdentity } from "../../profile-identity/application/person-profile";
 import {
   evaluateOAuthRequest,
@@ -73,7 +72,7 @@ import {
   type AuthProviderRow
 } from "./auth-provider-directory";
 import { getTenantAuthPolicy } from "./tenant-auth-policy";
-import { hashPasswordInTransactionUngated } from "../../../lib/auth/password";
+import { generateUnusablePasswordHash } from "../../../lib/auth/password";
 
 export type SsoOAuthPurpose = "login" | "link";
 
@@ -554,9 +553,8 @@ export async function jitProvisionIdentity(
     emailVerified: true
   });
 
-  const unusablePassword = await hashPasswordInTransactionUngated(
-    generateSessionToken()
-  );
+  // No argon2id run (Issue #1962): a digest no password maps to.
+  const unusablePassword = generateUnusablePasswordHash();
 
   const identityRows = (await tx`
     INSERT INTO awcms_identities (tenant_id, profile_id, login_identifier, password_hash, status)
