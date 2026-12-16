@@ -309,6 +309,12 @@ export const NOT_YET_SCREENED: readonly string[] = [
   // at most 5,000 rows); a button on the list screen is the recorded follow-up.
   // SYSTEM admin, built here.
   "crm_leads.leads.export",
+  // crm_leads.leads.subject_export (1) — Issue #1684. API-first: a data subject's
+  // access request about ONE prospect is answered through
+  // `POST /api/v1/crm-leads/leads/{id}/subject-export` (JSON, masked contact
+  // points, no free text); a button on the lead screen is the recorded
+  // follow-up. SYSTEM admin, built here.
+  "crm_leads.leads.subject_export",
   // email sender routing — Issue #1160, ADR-0151 section 2. The operator
   // screen is `/admin/email-senders` (Issue #1162), which claims
   // `email.senders.read` and `email.sender_policy.configure`. Only

@@ -43,7 +43,7 @@ function stamps(input: {
 
 /** The lead's own person has no tenant membership; the controller erases it through the anonymize endpoint. */
 const LEAD_PERSON_NOTE =
-  "The lead's own person (a prospect) is not a tenant member, so ADR-0094's per-member registry cannot reach them; a controller answers their request through POST /api/v1/crm-leads/leads/{id}/anonymize (found by an exact keyed-hash lookup), which erases the name, every contact point, every free-text reason and note, the text of every staff note, every typed extension value and the evidence reference of every milestone while keeping the non-personal funnel facts (ADR-0153 section 7).";
+  "The lead's own person (a prospect) is not a tenant member, so ADR-0094's per-member registry cannot reach them; a controller answers their access request through POST /api/v1/crm-leads/leads/{id}/subject-export (Issue #1684: masked contact points, no free text, no staff identifier) and their erasure request through POST /api/v1/crm-leads/leads/{id}/anonymize (both found by an exact keyed-hash lookup), which erases the name, every contact point, every free-text reason and note, the text of every staff note, every typed extension value and the evidence reference of every milestone while keeping the non-personal funnel facts (ADR-0153 section 7).";
 
 /**
  * `crm_leads` — the reusable lead/prospect pipeline (Issue #1166, ADR-0153).
@@ -236,6 +236,17 @@ export const crmLeadsModule = defineModule({
       action: "export",
       description:
         "Export the live leads the caller may read as a CSV file (masked contact points only, formula-neutralised cells, at most 5,000 rows; high-risk, audited at warning)"
+    },
+    {
+      activityCode: LEADS_ACTIVITY_CODE,
+      action: "subject_export",
+      // Issue #1684: a disclosure of ONE prospect's whole record, so the
+      // chokepoint refuses a holder who has no active MFA factor (`403
+      // MFA_ENROLMENT_REQUIRED`) and the route asks an enrolled holder for a
+      // fresh step-up, exactly as the erasure does. Code, not a column.
+      requiresMfaEnrolment: true,
+      description:
+        "Export ONE lead's own data for the data subject's access request as JSON (masked contact points only, staff notes as metadata only; requires an enrolled MFA factor; high-risk, audited at critical)"
     },
     {
       activityCode: STAGES_ACTIVITY_CODE,

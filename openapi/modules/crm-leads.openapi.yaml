@@ -1421,6 +1421,153 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/crm-leads/leads/{id}/subject-export:
+    post:
+      operationId: exportCrmLeadSubjectData
+      tags:
+        - CRM Leads
+      summary: A data subject's access export of one lead
+      description:
+        "Issue #1684, ADR-0153 section 7 and T-P1 (owner decision of 16 December 2026). Answers a data
+        subject's ACCESS request about ONE prospect as JSON. A prospect is not a tenant member, so the
+        per-member subject registry (ADR-0094) cannot reach them: as with the erasure (`/anonymize`) the controller verifies the person
+        out of band, finds the lead (`POST /leads/lookup`) and exports THAT lead; one lead per call, and the leads related by merge
+        are listed in `relatedLeads` so each can be answered. Carries the lead's name and stage facts, its contact points in their stored
+        MASKED form (never decrypted), source attribution, stage history WITHOUT the free-text reasons, milestones WITHOUT
+        evidence references, typed extension values, conversion facts WITHOUT notes, whether a consent reference exists, the canonical
+        profile link (ids only) and the contact-link evidence facts. Staff notes are METADATA only (id, time, erased); the text of a note,
+        every staff identifier, every free-text reason and every decrypted contact value are withheld, and `withheld` names each omission and why.
+        A soft-deleted, merged or anonymised lead is still answered (an anonymised one holds nothing personal).
+        Requires `crm_leads.leads.subject_export` (high-risk; it requires an ENROLLED MFA factor: a holder with none is refused
+        `403 MFA_ENROLMENT_REQUIRED` by the access chokepoint before the lead id is looked up) and a FRESH step-up for an enrolled person (`403 STEP_UP_REQUIRED`,
+        decided before the id is looked up and before the idempotency record is read). A signed-in person only (`403
+        INTERACTIVE_SESSION_REQUIRED` for a machine credential). Required: `Idempotency-Key`, a `reasonCode` from a closed list (`data_subject_access_request`, `legal_obligation`, `other`; a missing or unknown
+        code is `422 REASON_CODE_INVALID`) which is stored in the audit row, and a `reason` (8 to 500 characters), which is
+        never stored: the audit row keeps its length only. A lead outside the caller's business scope for this key is the uniform `404`
+        (ADR-0181), also on a replay. NO response body is stored for a replay (the idempotency record outlives an erasure): the same key
+        re-reads the lead and is audited again; a different request with it is `409 IDEMPOTENCY_CONFLICT`. Audited at critical with counts, the reason code and the reason's length
+        (`crm_leads.lead.subject_export`). Related lead ids are filtered through the caller's own scope (a confined caller never receives the id of a lead outside it). The opaque external customer reference is withheld. The tenant switch does not apply. `Cache-Control: no-store`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CrmLeadSubjectExportRequest"
+      responses:
+        "200":
+          description: The lead's own data.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadSubjectExport"
+                  meta:
+                    type: object
+              example:
+                success: true
+                data:
+                  lead:
+                    id: 3f6c2f0e-6b1d-4c53-9d0a-2f6a1f0b7a11
+                    pipelineId: 7d3e4c1a-2b5f-4e8a-9c61-0a4b9d2e5f33
+                    stageKey: contacted
+                    stageCategory: working
+                    stageEnteredAt: "2026-12-10T03:00:00.000Z"
+                    displayName: Alice Example
+                    status: open
+                    createdAt: "2026-12-01T03:00:00.000Z"
+                    updatedAt: "2026-12-10T03:00:00.000Z"
+                    deletedAt: null
+                    anonymizedAt: null
+                  contactPoints:
+                    - id: 0b5d1c7e-1a2f-4f6b-8c3d-5e9a7b1c2d40
+                      kind: email
+                      platform: null
+                      masked: a***@example.com
+                      createdAt: "2026-12-01T03:00:00.000Z"
+                      revokedAt: null
+                      erased: false
+                  sourceTouches: []
+                  transitions:
+                    - sequence: 1
+                      kind: created
+                      fromStageKey: null
+                      toStageKey: new
+                      fromCategory: null
+                      toCategory: new
+                      occurredAt: "2026-12-01T03:00:00.000Z"
+                      reasonWithheld: false
+                  milestones: []
+                  extensions: []
+                  conversions: []
+                  notes:
+                    liveCount: 1
+                    erasedCount: 0
+                    items:
+                      - id: 5a1c9e3b-7d2f-4b8a-a1c4-6e0d3f9b2c17
+                        createdAt: "2026-12-02T03:00:00.000Z"
+                        erased: false
+                  consent:
+                    referencePresent: false
+                  profileLink: null
+                  contactLinkEvidence: []
+                  relatedLeads:
+                    mergedIntoLeadId: null
+                    absorbedLeadIds: []
+                  withheld:
+                    - key: staff_note_text
+                      count: 1
+                      reason: The text of staff notes is free text written by staff and may name a third party; the controller reviews it and releases it by hand.
+                meta: {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description:
+            "`ACCESS_DENIED`, `MFA_ENROLMENT_REQUIRED` (the holder has no enrolled factor), `INTERACTIVE_SESSION_REQUIRED` (machine credential) or `STEP_UP_REQUIRED`
+            (an enrolled person without a fresh step-up)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "Conflict: `IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "422":
+          description: "`REASON_CODE_INVALID`: `reasonCode` is missing or not one of the listed codes."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/crm-leads/leads/export:
     get:
       operationId: exportCrmLeads
@@ -4787,6 +4934,392 @@ components:
           items:
             type: string
             format: uuid
+    CrmLeadSubjectExportRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - reasonCode
+        - reason
+      properties:
+        reasonCode:
+          type: string
+          enum:
+            - data_subject_access_request
+            - legal_obligation
+            - other
+          description: Why the disclosure is made, as a closed code (the data subject's own access request, a statutory or court or regulator obligation, or anything else). Stored in the critical audit row. A missing or unknown value is `422 REASON_CODE_INVALID`.
+        reason:
+          type: string
+          minLength: 8
+          maxLength: 500
+          description: Why the disclosure is made. Free text, never stored (the audit row keeps its length only).
+    CrmLeadSubjectExport:
+      type: object
+      description: "One lead's own data (Issue #1684). Contact points are masked, no free text, no staff identifier."
+      required:
+        - lead
+        - contactPoints
+        - sourceTouches
+        - transitions
+        - milestones
+        - extensions
+        - conversions
+        - notes
+        - consent
+        - profileLink
+        - contactLinkEvidence
+        - relatedLeads
+        - withheld
+      properties:
+        lead:
+          type: object
+          required:
+            - id
+            - pipelineId
+            - stageKey
+            - stageCategory
+            - stageEnteredAt
+            - displayName
+            - status
+            - createdAt
+            - updatedAt
+            - deletedAt
+            - anonymizedAt
+          properties:
+            id:
+              type: string
+              format: uuid
+            pipelineId:
+              type: string
+              format: uuid
+            stageKey:
+              type: string
+            stageCategory:
+              type: string
+            stageEnteredAt:
+              type: string
+              format: date-time
+            displayName:
+              type: [string, "null"]
+            status:
+              type: string
+              enum:
+                - open
+                - merged
+                - anonymized
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+            deletedAt:
+              type: [string, "null"]
+              format: date-time
+            anonymizedAt:
+              type: [string, "null"]
+              format: date-time
+        contactPoints:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - kind
+              - platform
+              - masked
+              - createdAt
+              - revokedAt
+              - erased
+            properties:
+              id:
+                type: string
+                format: uuid
+              kind:
+                type: string
+              platform:
+                type: [string, "null"]
+              masked:
+                type: [string, "null"]
+                description: The stored MASKED form; the value is never decrypted.
+              createdAt:
+                type: string
+                format: date-time
+              revokedAt:
+                type: [string, "null"]
+                format: date-time
+              erased:
+                type: boolean
+        sourceTouches:
+          type: array
+          items:
+            type: object
+            required:
+              - touchNumber
+              - sourceKind
+              - legalBasis
+              - occurredAt
+              - recordedAt
+            properties:
+              touchNumber:
+                type: integer
+              sourceKind:
+                type: string
+              campaignRef:
+                type: [string, "null"]
+              utmSource:
+                type: [string, "null"]
+              utmMedium:
+                type: [string, "null"]
+              utmCampaign:
+                type: [string, "null"]
+              landingPath:
+                type: [string, "null"]
+              referrerHost:
+                type: [string, "null"]
+              legalBasis:
+                type: [string, "null"]
+              occurredAt:
+                type: string
+                format: date-time
+              recordedAt:
+                type: string
+                format: date-time
+        transitions:
+          type: array
+          items:
+            type: object
+            required:
+              - sequence
+              - kind
+              - toStageKey
+              - toCategory
+              - occurredAt
+              - reasonWithheld
+            properties:
+              sequence:
+                type: integer
+              kind:
+                type: string
+              fromStageKey:
+                type: [string, "null"]
+              toStageKey:
+                type: string
+              fromCategory:
+                type: [string, "null"]
+              toCategory:
+                type: string
+              occurredAt:
+                type: string
+                format: date-time
+              reasonWithheld:
+                type: boolean
+                description: A free-text reason is stored and was withheld.
+        milestones:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - typeCode
+              - typeLabel
+              - occurredAt
+              - recordedAt
+              - evidenceRefWithheld
+            properties:
+              id:
+                type: string
+                format: uuid
+              typeCode:
+                type: string
+              typeLabel:
+                type: string
+              occurredAt:
+                type: string
+                format: date-time
+              recordedAt:
+                type: string
+                format: date-time
+              evidenceRefWithheld:
+                type: boolean
+        extensions:
+          type: array
+          items:
+            type: object
+            required:
+              - key
+              - label
+              - type
+              - archived
+              - value
+              - updatedAt
+            properties:
+              key:
+                type: string
+              label:
+                type: string
+              type:
+                type: string
+              archived:
+                type: boolean
+              value:
+                oneOf:
+                  - type: string
+                  - type: number
+                  - type: boolean
+              updatedAt:
+                type: string
+                format: date-time
+        conversions:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - mode
+              - occurredAt
+              - recordedAt
+              - noteWithheld
+            properties:
+              id:
+                type: string
+                format: uuid
+              mode:
+                type: string
+              occurredAt:
+                type: string
+                format: date-time
+              recordedAt:
+                type: string
+                format: date-time
+              reversedAt:
+                type: [string, "null"]
+                format: date-time
+              reversalOccurredAt:
+                type: [string, "null"]
+                format: date-time
+              noteWithheld:
+                type: boolean
+        notes:
+          type: object
+          description: Metadata only; the text of a staff note is withheld.
+          required:
+            - liveCount
+            - erasedCount
+            - items
+          properties:
+            liveCount:
+              type: integer
+            erasedCount:
+              type: integer
+            items:
+              type: array
+              items:
+                type: object
+                required:
+                  - id
+                  - createdAt
+                  - erased
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  createdAt:
+                    type: string
+                    format: date-time
+                  erased:
+                    type: boolean
+        consent:
+          type: object
+          required:
+            - referencePresent
+          properties:
+            referencePresent:
+              type: boolean
+              description: Whether the consent authority wrote an opaque reference. The reference is never exported.
+        profileLink:
+          type: [object, "null"]
+          required:
+            - profileId
+            - evidenceId
+            - method
+            - linkedAt
+          properties:
+            profileId:
+              type: string
+              format: uuid
+            evidenceId:
+              type: string
+            method:
+              type: string
+            linkedAt:
+              type: string
+              format: date-time
+        contactLinkEvidence:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - method
+              - occurredAt
+              - recordedAt
+              - erased
+            properties:
+              id:
+                type: string
+                format: uuid
+              method:
+                type: string
+              occurredAt:
+                type: string
+                format: date-time
+              recordedAt:
+                type: string
+                format: date-time
+              revokedAt:
+                type: [string, "null"]
+                format: date-time
+              revokeReason:
+                type: [string, "null"]
+              erased:
+                type: boolean
+        relatedLeads:
+          type: object
+          description: Leads of the same person by merge. Each is a separate request, as for an erasure.
+          required:
+            - mergedIntoLeadId
+            - absorbedLeadIds
+          properties:
+            mergedIntoLeadId:
+              type: [string, "null"]
+              format: uuid
+            absorbedLeadIds:
+              type: array
+              items:
+                type: string
+                format: uuid
+        withheld:
+          type: array
+          description: Every omission and why, so the report never claims more than it holds.
+          items:
+            type: object
+            required:
+              - key
+              - reason
+            properties:
+              key:
+                type: string
+                enum:
+                  - staff_note_text
+                  - contact_point_values
+                  - staff_identifiers
+                  - free_text
+                  - external_customer_ref
+              count:
+                type: [integer, "null"]
+              reason:
+                type: string
     CrmExpectedVersion:
       type: object
       additionalProperties: false
