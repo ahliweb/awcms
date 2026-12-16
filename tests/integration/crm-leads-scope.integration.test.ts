@@ -2617,6 +2617,8 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
     });
   });
 
+  // Keep this describe LAST in the file: it creates pipelines in the shared
+  // world, which the earlier describes count and list.
   describe("creating a pipeline follows the caller's scope (Issue #2153, ADR-0181 section 1)", () => {
     const create = (
       token: string,
@@ -2646,12 +2648,57 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
         `) as { n: number }[]
       )[0]!.n;
 
-    test("a confined caller creating a TENANT-WIDE pipeline is refused with the uniform 403, and nothing is written", async () => {
+    const clearDecisionLog = async () => {
+      await admin()`DELETE FROM awcms_abac_decision_logs WHERE tenant_id = ${world.tenantId}`;
+    };
+
+    /**
+     * Deny rows the SCOPE decision wrote for this caller: the question put to the
+     * chokepoint is about a `crm_lead` scope and a deny of it is
+     * `business_scope_unresolved`. A refusal by the route's own `authorize` (the
+     * key not held) would write a deny of another resource type and policy, so
+     * this count is what tells a scope refusal from an authorize denial.
+     */
+    const scopeDenyRows = async (tenantUserId: string) =>
+      (
+        (await admin()`
+          SELECT count(*)::int AS n FROM awcms_abac_decision_logs
+          WHERE tenant_id = ${world.tenantId}
+            AND tenant_user_id = ${tenantUserId}
+            AND decision = 'deny'
+            AND matched_policy = 'business_scope_unresolved'
+            AND resource_type = 'crm_lead'
+        `) as { n: number }[]
+      )[0]!.n;
+
+    test("a confined caller creating a TENANT-WIDE pipeline is refused with the uniform 403, a scope decision denied it, and nothing is written", async () => {
+      await clearDecisionLog();
+
       const refused = await create(world.confA.token, "create-wide-a", null);
 
       expect(refused.status).toBe(403);
       expect(refused.body.error?.code).toBe("ACCESS_DENIED");
       expect(await stored("create-wide-a")).toBe(0);
+      expect(await scopeDenyRows(world.confA.tenantUserId)).toBeGreaterThan(0);
+    });
+
+    test("the confined callers used below hold the configure key: each creates a pipeline in a scope it covers, so their refusals are scope refusals and not authorize denials", async () => {
+      // confFuture is left out on purpose: its assignment has not started, so
+      // it covers NOTHING and every create it makes is refused, whatever the
+      // scope; the scope deny row asserted in the refusal tests below is what
+      // shows its refusal is a scope decision.
+      for (const [name, person, officeId] of [
+        ["confA", world.confA, world.office.a],
+        ["confB", world.confB, world.office.b],
+        ["grantOnlyA", world.grantOnlyA, world.office.a]
+      ] as const) {
+        const created = await create(person.token, `create-positive-${name}`, {
+          type: "office",
+          id: officeId
+        });
+
+        expect(created.status, name).toBe(201);
+      }
     });
 
     test("every kind of confined caller is refused a tenant-wide pipeline, including one whose assignment has not started and one holding the key only through a scoped grant", async () => {
@@ -2662,11 +2709,17 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
         ["grantOnlyA", world.grantOnlyA]
       ] as const) {
         const code = `create-wide-${name}`;
+
+        await clearDecisionLog();
+
         const refused = await create(person.token, code, null);
 
         expect(refused.status, name).toBe(403);
         expect(refused.body.error?.code, name).toBe("ACCESS_DENIED");
         expect(await stored(code), name).toBe(0);
+        expect(await scopeDenyRows(person.tenantUserId), name).toBeGreaterThan(
+          0
+        );
       }
     });
 
@@ -2691,11 +2744,18 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
 
       for (const [name, scope] of uncovered) {
         const code = `create-uncovered-${answers.length}`;
+
+        await clearDecisionLog();
+
         const refused = await create(world.confA.token, code, scope);
 
         expect(refused.status, name).toBe(403);
         expect(refused.body.error?.code, name).toBe("ACCESS_DENIED");
         expect(await stored(code), name).toBe(0);
+        expect(
+          await scopeDenyRows(world.confA.tenantUserId),
+          name
+        ).toBeGreaterThan(0);
         answers.push(shape(refused));
       }
 
@@ -2739,6 +2799,15 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
     });
 
     test("the refusal is decided before the idempotent runner: a replay of a refused key answers the same 403, and the key is not spent", async () => {
+      const recordsOf = async (key: string) =>
+        (
+          (await admin()`
+            SELECT count(*)::int AS n FROM awcms_idempotency_keys
+            WHERE tenant_id = ${world.tenantId}
+              AND request_scope = 'crm_leads_pipeline_create'
+              AND idempotency_key = ${key}
+          `) as { n: number }[]
+        )[0]!.n;
       const key = nextKey();
       const first = await create(world.confA.token, "create-replay", null, key);
       const again = await create(world.confA.token, "create-replay", null, key);
@@ -2746,6 +2815,22 @@ suite("crm_leads business-scope confinement (Issue #1739, ADR-0181)", () => {
       expect(first.status).toBe(403);
       expect(shape(again)).toEqual(shape(first));
       expect(await stored("create-replay")).toBe(0);
+      // No idempotency record was stored for the refused key, so a replay can
+      // never be answered from a stored success.
+      expect(await recordsOf(key)).toBe(0);
+
+      // Control: the same query does see the record of a create that succeeds,
+      // so the zero above is not a wrong table, scope or column.
+      const okKey = nextKey();
+      const created = await create(
+        world.confA.token,
+        "create-replay-control",
+        { type: "office", id: world.office.a },
+        okKey
+      );
+
+      expect(created.status).toBe(201);
+      expect(await recordsOf(okKey)).toBe(1);
     });
 
     test("a tenant-wide caller is unchanged: it creates a tenant-wide pipeline and a pipeline of any scope", async () => {
