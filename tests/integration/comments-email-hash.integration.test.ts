@@ -19,7 +19,7 @@ import {
   reportComment,
   submitComment
 } from "../../src/modules/comments/application/comment-service";
-import { createReplySubscription } from "../../src/modules/comments/application/reply-notifications";
+import { createReplySubscription } from "../../src/modules/comments/application/reply-subscription";
 import { resolvePublishedCommentableResource } from "../../src/modules/comments/application/commentable-resource-engine";
 import { getOrCreateThread } from "../../src/modules/comments/application/comment-thread-directory";
 import { DEFAULT_COMMENT_SETTINGS } from "../../src/modules/comments/domain/comment-settings";

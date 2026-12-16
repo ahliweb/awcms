@@ -32,7 +32,7 @@ const DIGEST_PROVIDERS: Readonly<Record<string, string>> = {
     "tenant-bound hash of a client IP or user agent (abuse signals)",
   "src/modules/comments/domain/timing-token.ts":
     "HMAC of the anti-spam timing token",
-  "src/modules/comments/application/reply-notifications.ts":
+  "src/modules/comments/application/reply-subscription.ts":
     "hash of the 32-byte random unsubscribe token, not an address"
 };
 
@@ -81,12 +81,54 @@ describe("comments never hashes an address without a key", () => {
 
   test("the reply-subscription writer takes its hash from the keyed wrapper, not a local digest of the address", () => {
     const source = code(
-      "src/modules/comments/application/reply-notifications.ts"
+      "src/modules/comments/application/reply-subscription.ts"
     );
 
     expect(source).toContain("subscriberEmailHashesFor");
     expect(source).not.toMatch(/sha256\(\s*input\.normalizedEmail/);
     expect(source).not.toMatch(/emailHash\s*=\s*sha256/);
+  });
+});
+
+describe("the ring stays web-only (no job may reach it)", () => {
+  test("only the subscription writer and config:validate import the ring wrapper", () => {
+    const importers: string[] = [];
+
+    for (const pattern of ["src/**/*.{ts,astro}", "scripts/**/*.ts"]) {
+      for (const file of new Glob(pattern).scanSync(".")) {
+        if (file === WRAPPER) continue;
+
+        if (/subscriber-email-hash["']/.test(readFileSync(file, "utf8"))) {
+          importers.push(file);
+        }
+      }
+    }
+
+    expect(importers.sort()).toEqual([
+      "scripts/validate-env.ts",
+      "src/modules/comments/application/reply-subscription.ts"
+    ]);
+  });
+
+  test("the event publisher that comment-service and comment-moderation import does not reach the wrapper", () => {
+    const publisher = code(
+      "src/modules/comments/application/reply-notifications.ts"
+    );
+
+    expect(publisher).not.toMatch(/subscriber-email-hash|reply-subscription/);
+  });
+
+  test("the module descriptor, the services and the retention code never import the subscription writer", () => {
+    for (const file of [
+      "src/modules/comments/module.ts",
+      "src/modules/comments/application/comment-service.ts",
+      "src/modules/comments/application/comment-moderation.ts",
+      "src/modules/comments/application/comment-retention.ts"
+    ]) {
+      expect(code(file), file).not.toMatch(
+        /reply-subscription|subscriber-email-hash/
+      );
+    }
   });
 });
 
