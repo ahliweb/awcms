@@ -105,6 +105,11 @@ export const JOB_WORK_CLASS_REGISTRY: Readonly<
     rationale:
       'Scheduled follow-up dispatcher (crm-follow-up:dispatch, Issue #1165, ADR-0159), every minute — database-only: each tenant pass escalates overdue tasks and settles due staff notices (sql/369), handing a notice to the e-mail outbox through the workflow_notification port (one row; the provider is called by email:dispatch, another process). A late pass delays a staff reminder by a minute and never touches a lead. Both its pass and its --dry-run count pass workClass: "maintenance" explicitly.'
   },
+  "scripts/crm-leads-funnel-refresh.ts": {
+    workClass: "maintenance",
+    rationale:
+      'Scheduled refresh of the lead funnel reporting projection (crm-leads:funnel:refresh, Issue #1681, ADR-0194), every 15 minutes — database-only: each tenant pass calls one SECURITY DEFINER function (sql/953) that re-counts the buckets touched by recent transitions. Tolerant of delay by construction: a late pass makes a report older, which the response states as `asOf`. Both its pass and its --dry-run pass workClass: "maintenance" explicitly.'
+  },
   "scripts/crm-leads-retention-sweep.ts": {
     workClass: "maintenance",
     rationale:

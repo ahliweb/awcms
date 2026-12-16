@@ -913,6 +913,12 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // `sql/191` floor (`WORKER_ROLE_GRANTS`). A runtime that could DELETE would
   // bypass that floor.
   awcms_reporting_export_runs: ["SELECT", "INSERT", "UPDATE"],
+  // Issue #1681 / `sql/953`. The lead funnel projection and its state row: the
+  // request role only READS them. The one writer is `awcms_crm_lead_funnel_refresh`
+  // (a SECURITY DEFINER function owned by `awcms_crm_lead_funnel_builder`, pinned
+  // by `checkCrmLeadFunnelBoundary`), reached by `awcms_worker` through EXECUTE.
+  awcms_crm_lead_funnel_daily: ["SELECT"],
+  awcms_crm_lead_funnel_state: ["SELECT"],
   awcms_access_policy_events: ["SELECT", "INSERT"],
   awcms_business_scope_assignment_events: ["SELECT", "INSERT"],
   awcms_domain_events: ["SELECT", "INSERT"],
@@ -1577,7 +1583,8 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     CRM_LEAD_INBOUND_INTAKER_COLUMN_GRANTS,
     CRM_LEAD_CONSISTENCY_COLUMN_GRANTS,
     CHANNEL_SUBJECT_BINDER_COLUMN_GRANTS,
-    INVENTORY_RECONCILER_COLUMN_GRANTS
+    INVENTORY_RECONCILER_COLUMN_GRANTS,
+    CRM_LEAD_FUNNEL_BUILDER_COLUMN_GRANTS
   ];
 }
 
@@ -1597,19 +1604,43 @@ export function centralPrivilegeOwners(): Set<string> {
  * owns and are merged into the same comparison as the central map; the central
  * map is spread LAST, so it wins on any key.
  */
+let descriptorPrivilegesCache:
+  { narrowed: Record<string, string[]>; problems: string[] } | undefined;
+
 export function collectDescriptorPrivileges(): {
   narrowed: Record<string, string[]>;
   problems: string[];
 } {
-  const { narrowed, problems } = validateModuleExpectedPrivileges(
-    listModules(),
-    realExpectedPrivilegeFacts({
-      centralOwned: centralPrivilegeOwners(),
-      rlsFree: new Set(Object.keys(GLOBAL_TABLE_FORBIDDEN_PRIVILEGES))
-    })
-  );
+  // Derived once per process (Issue #1681). It reads every migration and every
+  // module's sources, which cannot change while a process runs, and costs about
+  // 75 ms: `checkRuntimeRoleGrants` calls it on every run, and the fail-closed
+  // test calls that about 65 times against bun's 5 s default test timeout, which
+  // it was already using 4.7 s of. A copy is returned so no caller can mutate
+  // the cache.
+  if (descriptorPrivilegesCache === undefined) {
+    const { narrowed, problems } = validateModuleExpectedPrivileges(
+      listModules(),
+      realExpectedPrivilegeFacts({
+        centralOwned: centralPrivilegeOwners(),
+        rlsFree: new Set(Object.keys(GLOBAL_TABLE_FORBIDDEN_PRIVILEGES))
+      })
+    );
 
-  return { narrowed, problems: problems.map((problem) => problem.message) };
+    descriptorPrivilegesCache = {
+      narrowed,
+      problems: problems.map((problem) => problem.message)
+    };
+  }
+
+  return {
+    narrowed: Object.fromEntries(
+      Object.entries(descriptorPrivilegesCache.narrowed).map(([k, v]) => [
+        k,
+        [...v]
+      ])
+    ),
+    problems: [...descriptorPrivilegesCache.problems]
+  };
 }
 
 /**
@@ -16427,6 +16458,241 @@ export async function checkInventoryReconcileBoundary(): Promise<SecurityCheckRe
   }
 }
 
+/** sql/953 (Issue #1681, ADR-0194): the owner of the lead funnel projection's refresh function. */
+export const CRM_LEAD_FUNNEL_BUILDER_ROLE = "awcms_crm_lead_funnel_builder";
+
+/**
+ * sql/953: the one writer of the funnel projection (VOLATILE, a table of the
+ * mode, the bucket count and the watermark). Executable by the worker alone and
+ * owned by the NOLOGIN role, which is what keeps the worker from reading or
+ * writing the projection or the transitions directly.
+ */
+export const CRM_LEAD_FUNNEL_REFRESH_FUNCTION: PinnedDefinerFunction = {
+  signature: "awcms_crm_lead_funnel_refresh(uuid,integer,boolean)",
+  owner: CRM_LEAD_FUNNEL_BUILDER_ROLE,
+  executors: [WORKER_ROLE],
+  volatility: "v",
+  returns: "set",
+  // Split so the table-write scanner does not count this pinned function body
+  // (a string compared with pg_proc) as a tooling writer of the tables.
+  body:
+    "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); v_found boolean; v_state_version integer; v_old_watermark timestamptz; v_mode text; v_since timestamptz; v_buckets integer; v_watermark timestamptz; BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not a -- quiet refresh of somebody else's projection. IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'the funnel projection is refreshed only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_definition_version IS NULL OR p_definition_version < 1 OR p_definition_version > 32767 THEN RAISE EXCEPTION 'the definition version must be between 1 and 32767' USING ERRCODE = '22023'; END IF; -- One refresh of a tenant at a time (a second caller waits, then sees the -- first one's state and does the small incremental pass). PERFORM pg_advisory_xact_lock(hashtextextended('crm_leads:funnel:' || p_tenant_id::text, 0)); SELECT true, s.definition_version, s.watermark INTO v_found, v_state_version, v_old_watermark FROM awcms_crm_lead_funnel_state s WHERE s.tenant_id = p_tenant_id; IF p_rebuild OR v_found IS NOT TRUE OR v_state_version <> p_definition_version OR v_old_watermark IS NULL THEN v_mode := 'rebuild'; v_since := NULL; ELSE v_mode := 'incremental'; -- A transaction that began before the watermark and committed after the -- last pass carries an older `recorded_at`; the overlap catches it. v_since := v_old_watermark - interval '1 hour'; END IF; IF v_mode = 'rebuild' THEN -- Every row of the tenant goes, whatever its version: nothing of an older -- definition outlives a rebuild. DELETE FROM " +
+    "awcms_crm_lead_funnel_daily WHERE tenant_id = p_tenant_id; WITH zones AS MATERIALIZED ( SELECT p.id, CASE WHEN EXISTS (SELECT 1 FROM pg_timezone_names n WHERE n.name = p.time_zone) THEN p.time_zone ELSE 'UTC' END AS tz FROM awcms_crm_pipelines p WHERE p.tenant_id = p_tenant_id ) INSERT INTO " +
+    "awcms_crm_lead_funnel_daily (tenant_id, pipeline_id, revision_id, bucket_day, kind, to_category, definition_version, transitions) SELECT p_tenant_id, t.pipeline_id, t.revision_id, (t.occurred_at AT TIME ZONE z.tz)::date, t.kind, t.to_category, p_definition_version, count(*) FROM awcms_crm_lead_transitions t JOIN zones z ON z.id = t.pipeline_id WHERE t.tenant_id = p_tenant_id GROUP BY t.pipeline_id, t.revision_id, (t.occurred_at AT TIME ZONE z.tz)::date, t.kind, t.to_category ON CONFLICT ON CONSTRAINT awcms_crm_lead_funnel_daily_pkey DO UPDATE SET transitions = EXCLUDED.transitions, refreshed_at = now(); GET DIAGNOSTICS v_buckets = ROW_COUNT; ELSE WITH zones AS MATERIALIZED ( SELECT p.id, CASE WHEN EXISTS (SELECT 1 FROM pg_timezone_names n WHERE n.name = p.time_zone) THEN p.time_zone ELSE 'UTC' END AS tz FROM awcms_crm_pipelines p WHERE p.tenant_id = p_tenant_id ), days AS ( SELECT DISTINCT t.pipeline_id, t.revision_id, (t.occurred_at AT TIME ZONE z.tz)::date AS bucket_day, z.tz FROM awcms_crm_lead_transitions t JOIN zones z ON z.id = t.pipeline_id WHERE t.tenant_id = p_tenant_id AND t.recorded_at > v_since ), touched AS MATERIALIZED ( -- The bounds of each day are computed HERE, so the range read below -- compares plain columns: a function of the outer row in an index -- qualifier is not leakproof, and under row-level security the planner -- then reads the whole table instead of the index. SELECT d.pipeline_id, d.revision_id, d.bucket_day, (d.bucket_day::timestamp AT TIME ZONE d.tz) AS day_start, ((d.bucket_day + 1)::timestamp AT TIME ZONE d.tz) AS day_end FROM days d ) INSERT INTO " +
+    "awcms_crm_lead_funnel_daily (tenant_id, pipeline_id, revision_id, bucket_day, kind, to_category, definition_version, transitions) SELECT p_tenant_id, d.pipeline_id, d.revision_id, d.bucket_day, c.kind, c.to_category, p_definition_version, c.n FROM touched d CROSS JOIN LATERAL ( -- One range read per touched bucket (a nested loop by construction, so a -- tenant's whole history is never scanned for a handful of new rows). SELECT t.kind, t.to_category, count(*) AS n FROM awcms_crm_lead_transitions t WHERE t.tenant_id = p_tenant_id AND t.pipeline_id = d.pipeline_id AND t.revision_id = d.revision_id AND t.occurred_at >= d.day_start AND t.occurred_at < d.day_end GROUP BY t.kind, t.to_category ) c ON CONFLICT ON CONSTRAINT awcms_crm_lead_funnel_daily_pkey DO UPDATE SET transitions = EXCLUDED.transitions, refreshed_at = now(); GET DIAGNOSTICS v_buckets = ROW_COUNT; END IF; SELECT COALESCE(max(t.recorded_at), v_old_watermark) INTO v_watermark FROM awcms_crm_lead_transitions t WHERE t.tenant_id = p_tenant_id; INSERT INTO " +
+    "awcms_crm_lead_funnel_state (tenant_id, definition_version, watermark, refreshed_at, rebuilt_at) VALUES (p_tenant_id, p_definition_version, v_watermark, now(), CASE WHEN v_mode = 'rebuild' THEN now() END) ON CONFLICT (tenant_id) DO UPDATE SET definition_version = EXCLUDED.definition_version, watermark = EXCLUDED.watermark, refreshed_at = EXCLUDED.refreshed_at, rebuilt_at = CASE WHEN v_mode = 'rebuild' THEN now() ELSE awcms_crm_lead_funnel_state.rebuilt_at END; RETURN QUERY SELECT v_mode, v_buckets, v_watermark; END;"
+};
+
+/**
+ * sql/953: EXACTLY what `awcms_crm_lead_funnel_builder` may touch: seven columns
+ * of the transitions (no lead id, reason or actor), three of the pipelines (no
+ * name or scope), and the two projection tables column by column. The one
+ * table-level privilege is DELETE on the daily table (a rebuild deletes the
+ * tenant's rows; PostgreSQL has no column-level DELETE), pinned below.
+ */
+export const CRM_LEAD_FUNNEL_BUILDER_COLUMN_GRANTS: Readonly<
+  Record<
+    string,
+    Readonly<Record<"SELECT" | "INSERT" | "UPDATE", readonly string[]>>
+  >
+> = {
+  awcms_crm_lead_transitions: {
+    SELECT: [
+      "kind",
+      "occurred_at",
+      "pipeline_id",
+      "recorded_at",
+      "revision_id",
+      "tenant_id",
+      "to_category"
+    ],
+    INSERT: [],
+    UPDATE: []
+  },
+  awcms_crm_pipelines: {
+    SELECT: ["id", "tenant_id", "time_zone"],
+    INSERT: [],
+    UPDATE: []
+  },
+  awcms_crm_lead_funnel_daily: {
+    SELECT: [
+      "bucket_day",
+      "definition_version",
+      "kind",
+      "pipeline_id",
+      "refreshed_at",
+      "revision_id",
+      "tenant_id",
+      "to_category",
+      "transitions"
+    ],
+    INSERT: [
+      "bucket_day",
+      "definition_version",
+      "kind",
+      "pipeline_id",
+      "revision_id",
+      "tenant_id",
+      "to_category",
+      "transitions"
+    ],
+    UPDATE: ["refreshed_at", "transitions"]
+  },
+  awcms_crm_lead_funnel_state: {
+    SELECT: [
+      "definition_version",
+      "rebuilt_at",
+      "refreshed_at",
+      "tenant_id",
+      "watermark"
+    ],
+    INSERT: [
+      "definition_version",
+      "rebuilt_at",
+      "refreshed_at",
+      "tenant_id",
+      "watermark"
+    ],
+    UPDATE: ["definition_version", "rebuilt_at", "refreshed_at", "watermark"]
+  }
+};
+
+/** The only table-level privilege of the funnel builder. */
+const CRM_LEAD_FUNNEL_BUILDER_TABLE_PRIVILEGES = [
+  "DELETE awcms_crm_lead_funnel_daily"
+];
+
+/** Findings for sql/953: the role's privileges are exactly the pinned ones, and the worker holds none on the three tables. */
+export async function checkCrmLeadFunnelBuilderPrivileges(
+  db: Bun.SQL
+): Promise<string[]> {
+  const findings: string[] = [];
+  const held = (await db`
+    SELECT table_name, column_name, privilege_type
+    FROM information_schema.column_privileges
+    WHERE grantee = ${CRM_LEAD_FUNNEL_BUILDER_ROLE} AND table_schema = current_schema()
+  `) as { table_name: string; column_name: string; privilege_type: string }[];
+  const tableLevel = (await db`
+    SELECT table_name, privilege_type
+    FROM information_schema.role_table_grants
+    WHERE grantee = ${CRM_LEAD_FUNNEL_BUILDER_ROLE} AND table_schema = current_schema()
+  `) as { table_name: string; privilege_type: string }[];
+  const heldTable = new Set(
+    tableLevel.map((row) => `${row.privilege_type} ${row.table_name}`)
+  );
+
+  for (const grant of heldTable) {
+    if (!CRM_LEAD_FUNNEL_BUILDER_TABLE_PRIVILEGES.includes(grant)) {
+      findings.push(
+        `${CRM_LEAD_FUNNEL_BUILDER_ROLE} holds the table-level privilege ${grant}, which is not a reviewed privilege`
+      );
+    }
+  }
+
+  for (const grant of CRM_LEAD_FUNNEL_BUILDER_TABLE_PRIVILEGES) {
+    if (!heldTable.has(grant)) {
+      findings.push(
+        `${CRM_LEAD_FUNNEL_BUILDER_ROLE} lost the reviewed privilege ${grant}`
+      );
+    }
+  }
+
+  const expected = new Set<string>();
+
+  for (const [table, grants] of Object.entries(
+    CRM_LEAD_FUNNEL_BUILDER_COLUMN_GRANTS
+  )) {
+    for (const [privilege, columns] of Object.entries(grants)) {
+      for (const column of columns) {
+        expected.add(`${privilege} ${table}.${column}`);
+      }
+    }
+  }
+
+  const actual = new Set(
+    held.map(
+      (row) => `${row.privilege_type} ${row.table_name}.${row.column_name}`
+    )
+  );
+
+  for (const grant of actual) {
+    if (!expected.has(grant)) {
+      findings.push(
+        `${CRM_LEAD_FUNNEL_BUILDER_ROLE} holds ${grant}, which is not a reviewed privilege`
+      );
+    }
+  }
+
+  for (const grant of expected) {
+    if (!actual.has(grant)) {
+      findings.push(
+        `${CRM_LEAD_FUNNEL_BUILDER_ROLE} lost the reviewed privilege ${grant}`
+      );
+    }
+  }
+
+  const workerHeld = (await db`
+    SELECT c.relname AS table_name
+    FROM pg_class c
+    WHERE c.relname IN ('awcms_crm_lead_funnel_daily', 'awcms_crm_lead_funnel_state')
+      AND c.relnamespace = current_schema()::regnamespace
+      AND to_regrole(${WORKER_ROLE}) IS NOT NULL
+      AND (
+        has_table_privilege(${WORKER_ROLE}, c.oid,
+          'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+        OR has_any_column_privilege(${WORKER_ROLE}, c.oid,
+          'SELECT, INSERT, UPDATE, REFERENCES')
+      )
+  `) as { table_name: string }[];
+
+  for (const row of workerHeld) {
+    findings.push(
+      `${WORKER_ROLE} holds a privilege on ${row.table_name}; it may reach it only through the pinned refresh function`
+    );
+  }
+
+  return findings;
+}
+
+export async function checkCrmLeadFunnelBoundary(): Promise<SecurityCheckResult> {
+  const name =
+    "Lead funnel projection: pinned refresh function and owner-role privileges";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings: string[] = [];
+    const finding = await pinDefinerFunction(
+      sql,
+      CRM_LEAD_FUNNEL_REFRESH_FUNCTION
+    );
+
+    if (finding) findings.push(finding);
+
+    findings.push(...(await checkCrmLeadFunnelBuilderPrivileges(sql)));
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `The refresh function matches its pin (owner, search_path, EXECUTE for ${WORKER_ROLE} alone and not PUBLIC, body), ${CRM_LEAD_FUNNEL_BUILDER_ROLE} holds exactly its reviewed privileges, and ${WORKER_ROLE} holds none on the projection tables.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the lead funnel boundary: ${errorMessage(error)}`
+    };
+  }
+}
+
 export async function checkCrmLeadRetentionSweep(): Promise<SecurityCheckResult> {
   const name =
     "Lead retention sweep: pinned functions, floors and owner-role privileges, behaviour probed";
@@ -17800,6 +18066,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkRetainedProfileAnonymization(),
     await checkCrmLeadRetentionSweep(),
     await checkCrmLeadContactRekeyRole(),
+    await checkCrmLeadFunnelBoundary(),
     await checkInventoryReconcileBoundary(),
     await checkWorkflowRetentionExpand(),
     await checkCrmLeadWebsiteIntake(),

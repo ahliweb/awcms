@@ -104,6 +104,7 @@ describe("fetchModuleJobs", () => {
         "bun run crm-follow-up:dispatch",
         "bun run crm-follow-up:retention:purge",
         "bun run crm-leads:contacts:rekey",
+        "bun run crm-leads:funnel:refresh",
         "bun run crm-leads:retention:sweep",
         "bun run data-lifecycle:archive-purge",
         "bun run data-lifecycle:retained-profile-anonymization:run",

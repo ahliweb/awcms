@@ -16,6 +16,7 @@ import {
   MILESTONES_ACTIVITY_CODE,
   NOTES_ACTIVITY_CODE,
   PIPELINES_ACTIVITY_CODE,
+  REPORTS_ACTIVITY_CODE,
   STAGES_ACTIVITY_CODE
 } from "./domain/crm-leads-constants";
 
@@ -313,6 +314,12 @@ export const crmLeadsModule = defineModule({
       action: "revoke",
       description:
         "Remove the link between a lead and a canonical profile (high-risk, audited at warning)"
+    },
+    {
+      activityCode: REPORTS_ACTIVITY_CODE,
+      action: "read",
+      description:
+        "Read the lead funnel report: transition counts per day, pipeline revision, kind and target category, with the definition version (aggregates only; a caller confined by business scope sees only the pipelines it covers)"
     },
     {
       activityCode: EXTENSIONS_ACTIVITY_CODE,
@@ -696,6 +703,21 @@ export const crmLeadsModule = defineModule({
     })
   ],
   jobs: [
+    {
+      command: "bun run crm-leads:funnel:refresh",
+      schedule: {
+        mode: "cron",
+        expression: "*/15 * * * *",
+        backlog: "bounded"
+      },
+      purpose:
+        "Refreshes the lead funnel reporting projection (Issue #1681, ADR-0194, test T-R1) for every active tenant: counts of the append-only lead transitions per pipeline revision, business-zone day, kind and target category, stamped with the definition version. Incremental from a watermark with a one hour overlap; a first run, a changed definition version or `--rebuild` recomputes the tenant from the transition table and deletes every row of an older version. Aggregates only; nothing personal is read or written.",
+      recommendedSchedule:
+        "Every 15 minutes via cron/systemd timer. `--dry-run` performs the refresh and rolls it back, printing the mode and bucket count per run.",
+      environmentNotes:
+        "Database-only operation, no external network dependency. The work happens inside awcms_crm_lead_funnel_refresh (sql/953), a narrow SECURITY DEFINER function owned by the NOLOGIN role awcms_crm_lead_funnel_builder: awcms_worker holds EXECUTE on it and no privilege on the projection or transition tables. Safe to run alongside request traffic (one advisory lock per tenant, maintenance work class); the first run of a large tenant is one full aggregate pass over its transitions.",
+      safeInOfflineLan: true
+    },
     {
       command: "bun run crm-leads:contacts:rekey",
       schedule: {

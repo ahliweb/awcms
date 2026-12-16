@@ -1745,6 +1745,116 @@ paths:
                     $ref: "#/components/schemas/CrmStageCounts"
                   meta:
                     type: object
+  /api/v1/crm-leads/reports/funnel:
+    get:
+      operationId: getCrmLeadFunnelReport
+      tags:
+        - CRM Leads
+      summary: The lead funnel report (reporting projection)
+      description:
+        "Issue #1681 (ADR-0153 test T-R1, ADR-0194). Counts of the append-only lead transitions
+        per pipeline revision, business-zone day, transition kind and target category, read from
+        the funnel projection that `bun run crm-leads:funnel:refresh` keeps. AGGREGATES ONLY: no
+        lead, person, reason or actor. EVERY figure belongs to `definitionVersion` (an integer
+        constant in code, stamped on every projection row; raising it rebuilds the projection under
+        the new version and no row of an older one is ever served) and the response carries `asOf`,
+        the instant of the last refresh (`null` before the first one). `day` is the calendar date of
+        the transition in the IANA time zone of ITS pipeline (`dayZoneBasis`), so the report reads the
+        same whatever zone the viewer is in; `from` and `to` are calendar days compared to it, both
+        inclusive, default the 30 days ending tomorrow (UTC date, so the current business day of a zone ahead of UTC is
+        inside it), at most 92 days. The holiday bucket is not built.
+        Requires `crm_leads.reports.read`. ADR-0181 section 5: a caller confined to business scopes
+        is answered ONLY from the pipelines whose scope it covers (never a tenant-wide total, never a
+        tenant-wide pipeline); a confined caller that covers nothing, or names a pipeline it does
+        not cover or that does not exist, gets the uniform `404`. A tenant-wide caller is always
+        answered (an empty report is a `200`). At most 5000 `cells`; `truncated` says more existed
+        and `totals` are always exact."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: from
+          in: query
+          required: false
+          description: "First business day, `YYYY-MM-DD`, inclusive."
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          description: "Last business day, `YYYY-MM-DD`, inclusive. Defaults to tomorrow (UTC date)."
+          schema:
+            type: string
+            format: date
+        - name: pipelineId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "200":
+          description: The funnel report.
+          content:
+            application/json:
+              example:
+                {
+                  "success": true,
+                  "data":
+                    {
+                      "definitionVersion": 1,
+                      "dayZoneBasis": "pipeline_time_zone",
+                      "from": "2026-12-01",
+                      "to": "2026-12-16",
+                      "asOf": "2026-12-16T10:15:00.000Z",
+                      "totals":
+                        [
+                          {
+                            "kind": "created",
+                            "toCategory": "new",
+                            "transitions": 3
+                          }
+                        ],
+                      "cells":
+                        [
+                          {
+                            "pipelineId": "00000000-0000-4000-8000-000000000001",
+                            "revisionId": "00000000-0000-4000-8000-000000000002",
+                            "day": "2026-12-16",
+                            "kind": "created",
+                            "toCategory": "new",
+                            "transitions": 3
+                          }
+                        ],
+                      "truncated": false
+                    },
+                  "meta": {}
+                }
+              schema:
+                type: object
+                required: [success, data, meta]
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadFunnelReport"
+                  meta:
+                    type: object
   /api/v1/crm-leads/leads/{id}/notes:
     get:
       operationId: listCrmLeadNotes
@@ -5723,6 +5833,89 @@ components:
         - manual
         - api
       description: The closed list of lead source kinds (ADR-0153 section 4).
+    CrmLeadFunnelReport:
+      type: object
+      required:
+        [
+          definitionVersion,
+          dayZoneBasis,
+          from,
+          to,
+          asOf,
+          totals,
+          cells,
+          truncated
+        ]
+      properties:
+        definitionVersion:
+          type: integer
+          minimum: 1
+          description: The version of the definition every figure was counted under.
+        dayZoneBasis:
+          type: string
+          enum:
+            - pipeline_time_zone
+          description: A `day` is the date in the IANA zone of the pipeline.
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        asOf:
+          type: [string, "null"]
+          format: date-time
+          description: When the projection was last refreshed; `null` before the first refresh.
+        totals:
+          type: array
+          description: The sum over the window and the pipelines the caller may see.
+          items:
+            type: object
+            required: [kind, toCategory, transitions]
+            properties:
+              kind:
+                $ref: "#/components/schemas/CrmLeadFunnelKind"
+              toCategory:
+                $ref: "#/components/schemas/CrmStageCategory"
+              transitions:
+                type: integer
+        cells:
+          type: array
+          maxItems: 5000
+          items:
+            type: object
+            required:
+              [pipelineId, revisionId, day, kind, toCategory, transitions]
+            properties:
+              pipelineId:
+                type: string
+                format: uuid
+              revisionId:
+                type: string
+                format: uuid
+              day:
+                type: string
+                format: date
+              kind:
+                $ref: "#/components/schemas/CrmLeadFunnelKind"
+              toCategory:
+                $ref: "#/components/schemas/CrmStageCategory"
+              transitions:
+                type: integer
+                minimum: 1
+        truncated:
+          type: boolean
+    CrmLeadFunnelKind:
+      type: string
+      enum:
+        - created
+        - moved
+        - stage_migrated
+        - converted
+        - conversion_reversed
+        - merged_away
+        - merge_reverted
+      description: The kind of a lead transition (the `awcms_crm_lead_transitions.kind` vocabulary).
     CrmStageCounts:
       type: object
       required: [total, byCategory, byStage]
