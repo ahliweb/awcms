@@ -6,6 +6,10 @@
  * lists the rules a machine cannot decide as "manual", and exits 1 on any
  * failure. Pure: reads source text and the module registry, no database.
  *
+ * `--gate` is the CI mode (`bun run admin:ux-rules:check`, part of
+ * `bun run check`): it exits 1 only on a finding of a rule in `GATED_RULES`;
+ * the other rules stay report-only until they are cleared.
+ *
  * `--json` prints the result as JSON; `--limit <n>` caps listed offenders per
  * rule (default 8; 0 lists all).
  */
@@ -14,6 +18,7 @@ import { resolveSidebarLabel } from "../src/modules/module-management/domain/sid
 import {
   checkScreen,
   checkUniqueMenuLabels,
+  GATED_RULES,
   RULES,
   type Finding,
   type NavLabel
@@ -86,5 +91,16 @@ if (import.meta.main) {
       }
     }
   }
-  process.exit(findings.length > 0 ? 1 : 0);
+  const failing = args.includes("--gate")
+    ? findings.filter((f) => GATED_RULES.includes(f.rule))
+    : findings;
+  if (args.includes("--gate") && !json) {
+    console.log(
+      `\nGate: rules ${GATED_RULES.join(", ")} ` +
+        (failing.length === 0
+          ? "pass."
+          : `FAIL with ${failing.length} finding(s).`)
+    );
+  }
+  process.exit(failing.length > 0 ? 1 : 0);
 }

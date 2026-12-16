@@ -1,15 +1,21 @@
 /**
- * The tenant's website-form intake rules (Issue #1674, O8, sql/720): which
- * pipeline a website source's submissions become leads in, which submission
- * kinds, under which legal basis, and whether the rule is ON (it is OFF by
- * default). The database function `awcms_crm_lead_website_intake` reads the same
- * rows; this module is the only writer.
+ * The tenant's intake rules (Issue #1674, O8, sql/720 and sql/945): which
+ * pipeline a source's events become leads in, which kinds, under which legal
+ * basis, and whether the rule is ON (it is OFF by default). A source is a website
+ * source (`website_form`, submission kinds `lead` / `contact`) or a customer
+ * Telegram bot (`inbound_message`, the kind `message`). The database functions
+ * `awcms_crm_lead_website_intake` and `awcms_crm_lead_inbound_intake` read the
+ * same rows; this module is the only writer.
  *
  * A rule is switched off, never deleted. Changing an existing one needs its
  * `expectedVersion` (optimistic concurrency); a new one must not carry one.
  */
+import type { TelegramBotSourcePort } from "../../_shared/ports/telegram-bot-source-port";
 import type { WebsiteSourcePort } from "../../_shared/ports/website-source-port";
-import type { LegalBasis } from "../domain/crm-leads-constants";
+import type {
+  IntakeRuleSourceKind,
+  LegalBasis
+} from "../domain/crm-leads-constants";
 import type { UpsertIntakeRuleInput } from "../domain/crm-leads-validation";
 import { fetchPipeline } from "./pipeline-directory";
 
@@ -17,7 +23,7 @@ type Sql = Bun.SQL;
 
 export type IntakeRuleView = {
   id: string;
-  sourceKind: "website_form";
+  sourceKind: IntakeRuleSourceKind;
   sourceRef: string;
   pipelineId: string;
   kinds: string[];
@@ -30,7 +36,7 @@ export type IntakeRuleView = {
 
 type Row = {
   id: string;
-  source_kind: "website_form";
+  source_kind: IntakeRuleSourceKind;
   source_ref: string;
   pipeline_id: string;
   kinds: string[];
@@ -56,7 +62,7 @@ function view(row: Row): IntakeRuleView {
   };
 }
 
-/** At most 200: one rule per website source of a tenant. */
+/** At most 200: one rule per source (website source or Telegram bot) of a tenant. */
 export const MAX_INTAKE_RULES_LISTED = 200;
 
 export async function listIntakeRules(
@@ -115,9 +121,9 @@ export function intakeRuleMfaTrigger(
 }
 
 /**
- * What the writer needs besides the database (Issue #1943): the website-source
- * port and the caller's MFA verdict, computed by the route (`null` = satisfied;
- * otherwise the refusal to answer when the write needs the factor).
+ * What the writer needs besides the database (Issues #1943 and #1674): the
+ * source ports and the caller's MFA verdict, computed by the route (`null` =
+ * satisfied; otherwise the refusal to answer when the write needs the factor).
  */
 export type UpsertIntakeRuleDeps = {
   /**
@@ -126,6 +132,11 @@ export type UpsertIntakeRuleDeps = {
    * with no port, no source can be shown to exist.
    */
   websiteSources: WebsiteSourcePort | null;
+  /**
+   * The same for an `inbound_message` rule and `telegram_engagement`. Absent or
+   * `null` fails closed exactly like `websiteSources`.
+   */
+  telegramBots?: TelegramBotSourcePort | null;
   mfaRefused: boolean;
 };
 
@@ -139,6 +150,18 @@ export async function websiteSourceVerified(
   if (port === null) return false;
 
   return port.websiteSourceExists(tx, { tenantId, sourceId });
+}
+
+/** Fail closed: an absent port (telegram_engagement unavailable) verifies nothing. */
+export async function telegramBotVerified(
+  port: TelegramBotSourcePort | null | undefined,
+  tx: Sql,
+  tenantId: string,
+  accountId: string
+): Promise<boolean> {
+  if (!port) return false;
+
+  return port.telegramBotExists(tx, { tenantId, accountId });
 }
 
 export async function upsertIntakeRule(
@@ -183,16 +206,24 @@ export async function upsertIntakeRule(
   // A source that is not (or no longer) this tenant's cannot be switched ON,
   // and a rule cannot be created for it; switching an existing rule OFF stays
   // possible so a rule left behind by a deleted source can always be cleaned.
+  // Which port answers depends on the kind of the source.
   const sourceMustExist = existing.length === 0 || input.enabled;
 
   if (
     sourceMustExist &&
-    !(await websiteSourceVerified(
-      deps.websiteSources,
-      tx,
-      tenantId,
-      input.sourceRef
-    ))
+    !(input.sourceKind === "inbound_message"
+      ? await telegramBotVerified(
+          deps.telegramBots,
+          tx,
+          tenantId,
+          input.sourceRef
+        )
+      : await websiteSourceVerified(
+          deps.websiteSources,
+          tx,
+          tenantId,
+          input.sourceRef
+        ))
   ) {
     return { outcome: "source_not_found" };
   }

@@ -252,8 +252,10 @@ describe("the consent_state port (audit of #1904, MEDIUM-A)", () => {
 
     expect(port).not.toMatch(/^\s*import\s/m);
     expect(CAPABILITY_CONTRACT_VERSIONS.consent_state).toBe("1.0.0");
-    expect(read("src/modules/telegram-engagement/module.ts")).toContain(
-      'provides: ["consent_state"]'
+    // telegram_engagement may provide other capabilities too (e.g.
+    // telegram_bot_source, #1674); consent_state must be one of them.
+    expect(read("src/modules/telegram-engagement/module.ts")).toMatch(
+      /provides: \[[^\]]*"consent_state"[^\]]*\]/
     );
     expect(read("src/modules/crm-follow-up/module.ts")).toMatch(
       /capability: "consent_state",\s+providedBy: "telegram_engagement",\s+optional: true/

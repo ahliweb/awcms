@@ -11,6 +11,8 @@ import {
   CONTACT_POINT_KINDS,
   CONVERSION_MODES,
   HTTP_INTAKE_SOURCE_KINDS,
+  INBOUND_MESSAGE_RULE_KINDS,
+  INTAKE_RULE_SOURCE_KINDS,
   LEGAL_BASES,
   MAX_CONTACT_POINTS_PER_REQUEST,
   EARLIEST_BUSINESS_DATE,
@@ -36,6 +38,8 @@ import {
   TRANSITION_GUARDS,
   type ContactPointKind,
   type ConversionMode,
+  type InboundMessageRuleKind,
+  type IntakeRuleSourceKind,
   type IntakeSourceKind,
   WEBSITE_FORM_LEAD_KINDS,
   type WebsiteFormLeadKind,
@@ -939,16 +943,18 @@ export function validateMachineIntake(
 }
 
 /**
- * The tenant's website-form intake rule for ONE source (Issue #1674, O8).
- * `enabled` defaults to FALSE and an enabled rule must state a legal basis other
- * than `not_stated` (the database CHECKs it too). `expectedVersion` is required
- * to change an existing rule and refused for a new one.
+ * The tenant's intake rule for ONE source (Issue #1674, O8): a website source
+ * (`website_form`, the kinds `lead` / `contact`) or a Telegram channel account
+ * (`inbound_message`, the kind `message` only). `enabled` defaults to FALSE and
+ * an enabled rule must state a legal basis other than `not_stated` (the database
+ * CHECKs it too). `expectedVersion` is required to change an existing rule and
+ * refused for a new one.
  */
 export type UpsertIntakeRuleInput = {
-  sourceKind: "website_form";
+  sourceKind: IntakeRuleSourceKind;
   sourceRef: string;
   pipelineId: string;
-  kinds: WebsiteFormLeadKind[];
+  kinds: (WebsiteFormLeadKind | InboundMessageRuleKind)[];
   legalBasis: LegalBasis;
   enabled: boolean;
   expectedVersion: number | null;
@@ -969,35 +975,35 @@ export function validateUpsertIntakeRule(
     "enabled",
     "expectedVersion"
   ]);
-  const sourceKind = reader.oneOf(
-    "sourceKind",
-    ["website_form"] as const,
-    true
-  );
+  const sourceKind = reader.oneOf("sourceKind", INTAKE_RULE_SOURCE_KINDS, true);
   const sourceRef = reader.uuid("sourceRef", { required: true });
   const pipelineId = reader.uuid("pipelineId", { required: true });
   const legalBasis = reader.oneOf("legalBasis", LEGAL_BASES, true);
   const enabled = reader.bool("enabled") ?? false;
   const expectedVersion = reader.positiveInt("expectedVersion");
+  // The kinds a rule may name depend on its source: a website rule names the
+  // submission kinds, an inbound-message rule names `message` (and nothing else:
+  // only a message creates a lead, owner decision of 16 December 2026).
+  const allowedKinds: readonly string[] =
+    sourceKind === "inbound_message"
+      ? INBOUND_MESSAGE_RULE_KINDS
+      : WEBSITE_FORM_LEAD_KINDS;
   const rawKinds = reader.list("kinds", {
     required: true,
     min: 1,
-    max: WEBSITE_FORM_LEAD_KINDS.length
+    max: allowedKinds.length
   });
-  const kinds: WebsiteFormLeadKind[] = [];
+  const kinds: (WebsiteFormLeadKind | InboundMessageRuleKind)[] = [];
 
   rawKinds?.forEach((value) => {
-    if (
-      typeof value === "string" &&
-      (WEBSITE_FORM_LEAD_KINDS as readonly string[]).includes(value)
-    ) {
+    if (typeof value === "string" && allowedKinds.includes(value)) {
       if (!kinds.includes(value as WebsiteFormLeadKind)) {
         kinds.push(value as WebsiteFormLeadKind);
       }
     } else {
       reader.error(
         "kinds",
-        `Each kind must be one of: ${WEBSITE_FORM_LEAD_KINDS.join(", ")}.`
+        `Each kind must be one of: ${allowedKinds.join(", ")}.`
       );
     }
   });

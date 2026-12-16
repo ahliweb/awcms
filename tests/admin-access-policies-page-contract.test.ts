@@ -153,7 +153,7 @@ describe("/admin/access-policies keeps its table inside a scroll wrapper (#1237)
     const source = await readFile(PAGE, "utf8");
 
     const wrapper = source.match(
-      /<div\s+class="data-table-scroll[^"]*"\s+role="region"\s+tabindex="0"\s+aria-label=\{t\("[^"]+"\)\}\s*>\s*<table\s+class="admin-table"\s+id="access-policies-table"/
+      /<div\s+class="data-table-scroll[^"]*"\s+role="region"\s+tabindex="0"\s+aria-label=\{t\("[^"]+"\)\}\s*>\s*<table\s+class="admin-table data-table--stack"\s+id="access-policies-table"/
     );
 
     expect(wrapper).not.toBeNull();
