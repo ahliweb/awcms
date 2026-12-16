@@ -1604,19 +1604,43 @@ export function centralPrivilegeOwners(): Set<string> {
  * owns and are merged into the same comparison as the central map; the central
  * map is spread LAST, so it wins on any key.
  */
+let descriptorPrivilegesCache:
+  { narrowed: Record<string, string[]>; problems: string[] } | undefined;
+
 export function collectDescriptorPrivileges(): {
   narrowed: Record<string, string[]>;
   problems: string[];
 } {
-  const { narrowed, problems } = validateModuleExpectedPrivileges(
-    listModules(),
-    realExpectedPrivilegeFacts({
-      centralOwned: centralPrivilegeOwners(),
-      rlsFree: new Set(Object.keys(GLOBAL_TABLE_FORBIDDEN_PRIVILEGES))
-    })
-  );
+  // Derived once per process (Issue #1681). It reads every migration and every
+  // module's sources, which cannot change while a process runs, and costs about
+  // 75 ms: `checkRuntimeRoleGrants` calls it on every run, and the fail-closed
+  // test calls that about 65 times against bun's 5 s default test timeout, which
+  // it was already using 4.7 s of. A copy is returned so no caller can mutate
+  // the cache.
+  if (descriptorPrivilegesCache === undefined) {
+    const { narrowed, problems } = validateModuleExpectedPrivileges(
+      listModules(),
+      realExpectedPrivilegeFacts({
+        centralOwned: centralPrivilegeOwners(),
+        rlsFree: new Set(Object.keys(GLOBAL_TABLE_FORBIDDEN_PRIVILEGES))
+      })
+    );
 
-  return { narrowed, problems: problems.map((problem) => problem.message) };
+    descriptorPrivilegesCache = {
+      narrowed,
+      problems: problems.map((problem) => problem.message)
+    };
+  }
+
+  return {
+    narrowed: Object.fromEntries(
+      Object.entries(descriptorPrivilegesCache.narrowed).map(([k, v]) => [
+        k,
+        [...v]
+      ])
+    ),
+    problems: [...descriptorPrivilegesCache.problems]
+  };
 }
 
 /**
