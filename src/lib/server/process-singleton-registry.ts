@@ -84,6 +84,10 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Connection pools are per process by design; the node-wide total is processes x pool max and is checked by database:capacity:check (ADR-0172 Decision 3.3).",
     "Pool koneksi per proses menurut desain; total seluruh node adalah proses x pool max dan diperiksa database:capacity:check (ADR-0172 Keputusan 3.3)."
   ),
+  "src/lib/database/client.ts#directAppClient": pure(
+    "Memoized direct (non-PgBouncer) app-role pool used only by scheduled runJob jobs; the web process never opens it, and a pool is per process by design (ADR-0172 Decision 3.3).",
+    "Pool role app langsung (tanpa PgBouncer) yang dimemoisasi dan hanya dipakai job runJob terjadwal; proses web tidak pernah membukanya, dan pool per proses menurut desain (ADR-0172 Keputusan 3.3)."
+  ),
   "src/lib/database/email-senders-verify-client.ts#client": pure(
     "Memoized dedicated-role pool used only by the email:senders:verify job (a separate container, never the app process); per process by design.",
     "Pool peran khusus yang dimemo dan hanya dipakai job email:senders:verify (container terpisah, bukan proses aplikasi); per proses menurut desain."

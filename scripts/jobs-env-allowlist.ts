@@ -255,7 +255,7 @@ export const DATABASE_CLIENT_FILE = "src/lib/database/client.ts";
 
 /**
  * Whether one source file (comments already stripped) opens the app connection.
- * Three spellings count: calling the app or the setup client,
+ * Three spellings count: calling the app (or job-app, Issue #2102) or the setup client,
  * IMPORTING either name from anywhere (so `import { getDatabaseClient as open }`
  * is caught even though the call is spelled `open(`, audit L-4 of PR #1301), and
  * naming `DATABASE_URL`. The import form can over-report a file that imports and
@@ -263,9 +263,10 @@ export const DATABASE_CLIENT_FILE = "src/lib/database/client.ts";
  * keeps the credential.
  */
 export function opensAppConnection(source: string): boolean {
-  const call = /\b(getDatabaseClient|getSetupDatabaseClient)\s*\(/;
+  const call =
+    /\b(getDatabaseClient|getJobAppDatabaseClient|getSetupDatabaseClient)\s*\(/;
   const imported =
-    /\bimport\s*(?:type\s*)?\{[^}]*\b(?:getDatabaseClient|getSetupDatabaseClient)\b[^}]*\}\s*from\b/;
+    /\bimport\s*(?:type\s*)?\{[^}]*\b(?:getDatabaseClient|getJobAppDatabaseClient|getSetupDatabaseClient)\b[^}]*\}\s*from\b/;
   const spelled = /\b(?:process\.)?env\.DATABASE_URL\b|["'`]DATABASE_URL["'`]/;
 
   return call.test(source) || imported.test(source) || spelled.test(source);
@@ -518,7 +519,7 @@ export const DEDICATED_ROLE_CLIENT_FILES: Readonly<Record<string, string>> = {
 
 /** The shared-role client calls a dedicated-role job must not reach. */
 const SHARED_CLIENT_CALL =
-  /\b(getDatabaseClient|getWorkerDatabaseClient|getSetupDatabaseClient)\s*\(/;
+  /\b(getDatabaseClient|getJobAppDatabaseClient|getWorkerDatabaseClient|getSetupDatabaseClient)\s*\(/;
 
 /**
  * Targets that run as a dedicated role, derived from the import closure (a
@@ -904,6 +905,28 @@ export type JobScopedSecret = {
 };
 
 export const CENTRAL_JOB_SCOPED: readonly JobScopedSecret[] = [
+  {
+    name: "APP_DIRECT_DATABASE_URL",
+    reason:
+      "a secret: a DIRECT (not PgBouncer) awcms_app connection string for the three app-role runJob jobs, whose session-level advisory lock is unsafe behind PgBouncer transaction pooling (Issue #2102). It is the same login as DATABASE_URL, so it reaches only the jobs that already keep DATABASE_URL under an Accepted ADR; every other job, and the web container's own use, never reads it",
+    jobs: [
+      {
+        target: "hr-commission:intents:post",
+        reason:
+          "runs as awcms_app (ADR-0147) and takes its lock on getJobAppDatabaseClient()"
+      },
+      {
+        target: "omnichannel-inbox:sla",
+        reason:
+          "runs as awcms_app (ADR-0160) and takes its lock on getJobAppDatabaseClient()"
+      },
+      {
+        target: "channel-accounts:oauth-state:sweep",
+        reason:
+          "runs as awcms_app (ADR-0148) and takes its lock on getJobAppDatabaseClient()"
+      }
+    ]
+  },
   {
     name: "CHANNEL_SECRETS_ENCRYPTION_KEYS",
     reason:
