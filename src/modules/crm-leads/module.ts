@@ -97,9 +97,11 @@ export const crmLeadsModule = defineModule({
   // Issue #1670: the pipeline editor's script (stage and edge rows, the
   // key-dependent selects, the migration rows and the idempotent POST), shared
   // by both editor screens. Measured on a clean build: 6,370 B over the budget,
-  // so +6,510 B (6,370 B over + 140 B margin): 3,371 + 6,510.
+  // so +6,510 B (6,370 B over + 140 B margin): 3,371 + 6,510. Then +200 B
+  // (measured 36 B over + margin) when the row clone moved from innerHTML to a
+  // DOM clone of `template.content` (OpenGrep insecure-innerhtml, PR #2152).
   clientAssetAllowance: {
-    appBytes: 9_881,
+    appBytes: 10_081,
     reason:
       "Lead screen's eligible-owner picker (#1672), the data-subject erasure screen's script (#1671), the staff-notes section's add and erase handlers (#1677) and the pipeline editor's script (#1670)."
   },

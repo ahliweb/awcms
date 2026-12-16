@@ -76,21 +76,35 @@ function readEdges(): EditorEdge[] {
   }));
 }
 
-/** Rows cloned from a `<template>` get unique ids: `__n__` becomes a counter. */
-let counter = 0;
-
+/**
+ * Rows cloned from a `<template>` get unique ids: every `__n__` inside an
+ * attribute (id, name, for, aria-*) becomes a fresh suffix. The row is cloned
+ * as DOM (`template.content`), never re-parsed from an HTML string, and the
+ * suffix is random rather than a module-level counter, so the script keeps no
+ * process-wide mutable state.
+ */
 function cloneRow(templateId: string): HTMLElement | null {
   const template = document.getElementById(templateId);
 
   if (!(template instanceof HTMLTemplateElement)) return null;
 
-  counter += 1;
-  const html = template.innerHTML.replaceAll("__n__", `n${counter}`);
-  const holder = document.createElement("div");
+  const fragment = template.content.cloneNode(true) as DocumentFragment;
+  const root = fragment.firstElementChild;
 
-  holder.innerHTML = html;
+  if (!(root instanceof HTMLElement)) return null;
 
-  return holder.firstElementChild as HTMLElement | null;
+  // Uniqueness within one page only, not a secret.
+  const suffix = `n${Math.random().toString(36).slice(2, 10)}`;
+
+  for (const element of [root, ...root.querySelectorAll("*")]) {
+    for (const { name, value } of Array.from(element.attributes)) {
+      if (value.includes("__n__")) {
+        element.setAttribute(name, value.replaceAll("__n__", suffix));
+      }
+    }
+  }
+
+  return root;
 }
 
 function option(value: string, label: string): HTMLOptionElement {
