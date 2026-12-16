@@ -304,6 +304,11 @@ export const NOT_YET_SCREENED: readonly string[] = [
   // (non-PII only, O9); a screen for them is the recorded follow-up. SYSTEM
   // admin, built here.
   "crm_leads.extensions.configure",
+  // crm_leads.leads.export (1) — Issue #1675. API-first: the lead list is
+  // exported through `GET /api/v1/crm-leads/leads/export` (a closed column set,
+  // at most 5,000 rows); a button on the list screen is the recorded follow-up.
+  // SYSTEM admin, built here.
+  "crm_leads.leads.export",
   // email sender routing — Issue #1160, ADR-0151 section 2. The operator
   // screen is `/admin/email-senders` (Issue #1162), which claims
   // `email.senders.read` and `email.sender_policy.configure`. Only

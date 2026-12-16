@@ -897,6 +897,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-leads/leads/export.ts",
+      "workClass": "reporting",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-leads/leads/index.ts",
       "workClass": "interactive",
       "source": "factory"

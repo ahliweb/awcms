@@ -226,6 +226,12 @@ export const crmLeadsModule = defineModule({
       description: "Restore a soft-deleted lead (high-risk, audited at warning)"
     },
     {
+      activityCode: LEADS_ACTIVITY_CODE,
+      action: "export",
+      description:
+        "Export the live leads the caller may read as a CSV file (masked contact points only, formula-neutralised cells, at most 5,000 rows; high-risk, audited at warning)"
+    },
+    {
       activityCode: STAGES_ACTIVITY_CODE,
       action: "update",
       description:
