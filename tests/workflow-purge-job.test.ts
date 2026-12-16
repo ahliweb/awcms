@@ -131,8 +131,19 @@ describe("the two-key switch: dry run unless --commit AND WORKFLOW_PURGE_ENABLED
 });
 
 describe("the job holds no login but its own", () => {
+  // Tests here set the shared logins; restore them so later DB-gated test
+  // files in the same process do not see a fake DATABASE_URL and try to connect.
+  const SAVED_ENV = {
+    DATABASE_URL: process.env.DATABASE_URL,
+    WORKER_DATABASE_URL: process.env.WORKER_DATABASE_URL,
+    WORKFLOW_PURGE_DATABASE_URL: process.env.WORKFLOW_PURGE_DATABASE_URL
+  };
+
   afterEach(() => {
-    delete process.env.WORKFLOW_PURGE_DATABASE_URL;
+    for (const [name, value] of Object.entries(SAVED_ENV)) {
+      if (value === undefined) delete process.env[name];
+      else process.env[name] = value;
+    }
   });
 
   test("names exactly the app, worker and setup logins", () => {
