@@ -84,6 +84,7 @@ import {
 import { pinTelegramConsentStateReader } from "./lib/telegram-consent-state-reader-guards";
 import { pinCrmFollowUpScopeReader } from "./lib/crm-follow-up-scope-reader-guards";
 import { pinCrmFollowUpStampGuards } from "./lib/crm-follow-up-stamp-guards";
+import { pinProfileLinkEvidenceCleanupGuards } from "./lib/profile-link-evidence-cleanup-guards";
 import { probeTelegramEngagementDispatchRole } from "./lib/telegram-engagement-dispatch-probe";
 import { probeSocialTokenRole } from "./lib/social-token-probe";
 import {
@@ -1038,6 +1039,10 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // balance row is the lock target for "the last unit", and deleting one under
   // a waiting poster would let two rows for the same key exist.
   awcms_inventory_balances: ["SELECT", "INSERT", "UPDATE"],
+  // Issue #2098 / `sql/950`. The runtime role only READS the stored verdicts
+  // (the verdict endpoint); they are written solely by the two SECURITY DEFINER
+  // functions the scheduled job calls as `awcms_worker`.
+  awcms_inventory_reconciliation_verdicts: ["SELECT"],
   // ADR-0128 / `sql/174`. NOT retired — procurement documents and suppliers are
   // never DELETEd (cancel/reverse/soft-delete instead); a trigger refuses
   // DELETE as the second layer. The link and event tables are append-only.
@@ -1561,7 +1566,8 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     CRM_LEAD_INTAKER_COLUMN_GRANTS,
     CRM_LEAD_INBOUND_INTAKER_COLUMN_GRANTS,
     CRM_LEAD_CONSISTENCY_COLUMN_GRANTS,
-    CHANNEL_SUBJECT_BINDER_COLUMN_GRANTS
+    CHANNEL_SUBJECT_BINDER_COLUMN_GRANTS,
+    INVENTORY_RECONCILER_COLUMN_GRANTS
   ];
 }
 
@@ -9799,7 +9805,7 @@ export type PinnedDefinerFunction = {
    * `integer` is a count (sql/881 proposer) and `set` is a `RETURNS TABLE`
    * (sql/881 eligibility), which PostgreSQL records as `record` with `proretset`.
    */
-  returns?: "text" | "integer" | "boolean" | "set" | "trigger";
+  returns?: "text" | "integer" | "boolean" | "uuid" | "set" | "trigger";
   /**
    * The one `SET search_path` the function carries (default `public, pg_temp`,
    * every earlier pin). `pg_catalog, public, pg_temp` is the convention of the
@@ -12327,15 +12333,15 @@ export const NON_CREDENTIAL_LOOKALIKES: Readonly<Record<string, string>> = {
   "awcms_comments_abuse_events.ip_hash":
     "keyed hash of a client IP for abuse counting; not a login secret",
   "awcms_comments_comments.author_email_hash":
-    "UNKEYED SHA-256 of a commenter address (no key, no tenant); nothing reads it, so ADR-0179 section 6 stops writing it and drops the column in a later slice (Issue #1663); not a login secret",
+    "UNKEYED SHA-256 of a commenter address (no key, no tenant) on rows written before ADR-0179 slice 3 (Issue #1663); nothing reads it and nothing writes it any more (every new row is NULL), the retention sweep and the subject erasure still null a legacy value, and the column is dropped at the v11.0.0 contract step; not a login secret",
   "awcms_comments_comments.author_ip_hash":
     "keyed hash of a client IP; not a login secret",
   "awcms_comments_comments.user_agent_hash":
     "hash of a user agent string; not a login secret",
   "awcms_comments_reply_subscriptions.subscriber_email_hash":
-    "UNKEYED SHA-256 of a subscriber address for de-duplication, to be keyed under COMMENTS_EMAIL_HASH_KEYS in a later slice (ADR-0179 section 6, Issue #1663); the readable form is subscriber_email_encrypted (a credential column)",
+    "KEYED hash (HMAC-SHA256 under COMMENTS_EMAIL_HASH_KEYS, stored as keyId:hex, purpose comments.subscriber_email, tenant-bound) of a subscriber address for de-duplication, written by Issue #1663 (ADR-0179 slice 3); a row from before that change still holds the unkeyed sha256: form until it is touched or the retention job deletes it (an unconfirmed subscription leaves after seven days); the readable form is subscriber_email_encrypted (a credential column)",
   "awcms_comments_reports.reporter_email_hash":
-    "UNKEYED SHA-256 slot for a reporter address that no writer ever fills (always NULL); ADR-0179 section 6 removes it in a later slice (Issue #1663); not a login secret",
+    "slot for a reporter address that no writer fills (always NULL; ADR-0179 slice 3, Issue #1663 removed the last parameter that could carry one); the column is dropped at the v11.0.0 contract step; not a login secret",
   "awcms_comments_reports.reporter_ip_hash":
     "keyed hash of a client IP; not a login secret",
   "awcms_email_messages.to_address_hash":
@@ -12694,10 +12700,20 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   "awcms_hr_commission_lifecycle_counter",
   "awcms_hr_workforce_lifecycle_counter",
   "awcms_inventory_lifecycle_counter",
+  // sql/950 (Issue #2098): owns the two functions of the sliced stock-ledger
+  // reconciliation job; column SELECT on the columns of the ledger, balances,
+  // locations and settings those statements read, INSERT/UPDATE on the verdict
+  // table, nothing else.
+  "awcms_inventory_reconciler",
   "awcms_partner_view",
   "awcms_principal_ensure",
   "awcms_principal_reach",
   "awcms_procurement_lifecycle_counter",
+  // sql/941 (Issue #1678): owns the trigger function that deletes a lead's
+  // profile link when the evidence it cites is revoked or erased; column SELECT
+  // of four columns and DELETE on `awcms_profile_entity_links`, bounded by two
+  // RESTRICTIVE policies to lead-link rows, nothing else.
+  "awcms_profile_link_evidence_cleanup",
   // sql/940 (Issue #1843): owns the autonomous 90-day anonymisation of profiles
   // and identifiers no account owns; column SELECT on the due-predicate's
   // tables and column UPDATE of the overwritten columns, bounded by four
@@ -16162,6 +16178,245 @@ export async function checkCrmLeadWebsiteIntake(
   }
 }
 
+/** sql/950 (Issue #2098): the owner of the two functions of the sliced stock-ledger reconciliation. */
+export const INVENTORY_RECONCILER_ROLE = "awcms_inventory_reconciler";
+
+/**
+ * sql/950: the picker (read only, STABLE, one uuid) and the proof of one
+ * location (VOLATILE: it stores the verdict). Both are executable by the worker
+ * alone and owned by the NOLOGIN role. The proof RETURNS scalar counts, a flag
+ * and clocks only (never an item reference or a quantity), so these pins are
+ * what keeps the worker from reading ledger data through a dry run.
+ */
+export const INVENTORY_RECONCILE_FUNCTIONS: readonly PinnedDefinerFunction[] = [
+  {
+    signature: "awcms_inventory_reconcile_pick_location(uuid,uuid[])",
+    owner: INVENTORY_RECONCILER_ROLE,
+    executors: [WORKER_ROLE],
+    returns: "uuid",
+    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); v_location uuid; BEGIN -- Only the tenant the calling session is scoped to. RLS would return nothing -- for any other, but a silent null reads as \"nothing left to do\": refuse loudly. IF p_tenant_id IS NULL OR v_context IS NULL OR p_tenant_id IS DISTINCT FROM v_context::uuid THEN RAISE EXCEPTION 'awcms_inventory_reconcile_pick_location: the tenant argument must match the session tenant context' USING ERRCODE = '42501'; END IF; -- The skip list is the run's own attempted ids; a bound keeps the argument -- from being a way to ship an arbitrary array into the function. IF coalesce(cardinality(p_skip_location_ids), 0) > 5000 THEN RAISE EXCEPTION 'awcms_inventory_reconcile_pick_location: the skip list is limited to 5000 ids' USING ERRCODE = '22023'; END IF; SELECT l.id INTO v_location FROM awcms_inventory_locations l LEFT JOIN awcms_inventory_reconciliation_verdicts v ON v.tenant_id = l.tenant_id AND v.location_id = l.id WHERE l.tenant_id = p_tenant_id AND (p_skip_location_ids IS NULL OR NOT (l.id = ANY (p_skip_location_ids))) ORDER BY v.checked_at ASC NULLS FIRST, l.id LIMIT 1; RETURN v_location; END;"
+  },
+  {
+    signature: "awcms_inventory_reconcile_location(uuid,uuid,boolean)",
+    owner: INVENTORY_RECONCILER_ROLE,
+    executors: [WORKER_ROLE],
+    volatility: "v",
+    returns: "set",
+    body:
+      "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); v_started timestamptz := clock_timestamp(); v_drift integer; v_drift_keys jsonb; v_keys integer; v_negative integer; v_duration integer; v_checked timestamptz; v_recorded boolean := false; BEGIN IF p_tenant_id IS NULL OR v_context IS NULL OR p_tenant_id IS DISTINCT FROM v_context::uuid THEN RAISE EXCEPTION 'awcms_inventory_reconcile_location: the tenant argument must match the session tenant context' USING ERRCODE = '42501'; END IF; IF p_location_id IS NULL OR p_record IS NULL THEN RAISE EXCEPTION 'awcms_inventory_reconcile_location: the location and the record flag are required' USING ERRCODE = '22023'; END IF; PERFORM 1 FROM awcms_inventory_locations l WHERE l.tenant_id = p_tenant_id AND l.id = p_location_id; IF NOT FOUND THEN RAISE EXCEPTION 'awcms_inventory_reconcile_location: no such stock location for this tenant' USING ERRCODE = 'P0002'; END IF; -- Drift: one statement, so balances and movements are read in ONE snapshot. -- `location_id` is pinned by equality (never `$1 IS NULL OR ...`), which is -- what lets the planner use `awcms_inventory_movements_item_idx` as an -- index-only GroupAggregate in key order instead of a seq scan plus a -- spilling sort. LIMIT 501 bounds the OUTPUT; the work is the location's rows. WITH ledger AS ( SELECT m.item_type, m.item_ref, SUM(m.quantity_delta) AS on_hand, count(*) AS movement_count FROM awcms_inventory_movements m WHERE m.tenant_id = p_tenant_id AND m.location_id = p_location_id GROUP BY m.item_type, m.item_ref ), stored AS ( SELECT b.item_type, b.item_ref, b.on_hand, b.movement_count FROM awcms_inventory_balances b WHERE b.tenant_id = p_tenant_id AND b.location_id = p_location_id ), drift AS ( SELECT COALESCE(l.item_type, s.item_type) AS item_type, COALESCE(l.item_ref, s.item_ref) AS item_ref, COALESCE(l.on_hand, 0) AS ledger_on_hand, COALESCE(l.movement_count, 0) AS ledger_movement_count, s.on_hand AS balance_on_hand, s.movement_count AS balance_movement_count FROM ledger l FULL OUTER JOIN stored s ON s.item_type = l.item_type AND s.item_ref = l.item_ref WHERE s.item_ref IS NULL OR COALESCE(l.on_hand, 0) <> s.on_hand OR COALESCE(l.movement_count, 0) <> s.movement_count ORDER BY 1, 2 LIMIT 501 ), numbered AS ( SELECT d.*, row_number() OVER (ORDER BY d.item_type, d.item_ref) AS n FROM drift d ) SELECT count(*)::integer, COALESCE( jsonb_agg( jsonb_build_object( 'itemType', n.item_type, 'itemRef', n.item_ref, 'ledgerOnHand', n.ledger_on_hand::text, 'ledgerMovementCount', n.ledger_movement_count, 'balanceOnHand', n.balance_on_hand::text, 'balanceMovementCount', n.balance_movement_count ) ORDER BY n.n ) FILTER (WHERE n.n <= 25), '[]'::jsonb ) INTO v_drift, v_drift_keys FROM numbered n; SELECT count(*)::integer INTO v_keys FROM ( SELECT m.item_type, m.item_ref FROM awcms_inventory_movements m WHERE m.tenant_id = p_tenant_id AND m.location_id = p_location_id UNION SELECT b.item_type, b.item_ref FROM awcms_inventory_balances b WHERE b.tenant_id = p_tenant_id AND b.location_id = p_location_id ) k; SELECT count(*)::integer INTO v_negative FROM awcms_inventory_balances b JOIN awcms_inventory_locations l ON l.tenant_id = b.tenant_id AND l.id = b.location_id WHERE b.tenant_id = p_tenant_id AND b.location_id = p_location_id AND b.on_hand < 0 AND COALESCE( l.negative_stock_policy, (SELECT s.default_negative_stock_policy FROM awcms_inventory_settings s WHERE s.tenant_id = b.tenant_id), 'forbid' ) = 'forbid'; v_duration := greatest( 0, round(extract(epoch FROM clock_timestamp() - v_started) * 1000) )::integer; IF p_record THEN INSERT INTO " +
+      // Split so the table-write scanner does not count this pinned function
+      // body (a string compared with pg_proc) as a tooling writer of the table.
+      "awcms_inventory_reconciliation_verdicts AS v (tenant_id, location_id, checked_keys, drift_count, drift_truncated, drift_keys, negative_under_forbid, duration_ms, checked_at) VALUES (p_tenant_id, p_location_id, v_keys, least(v_drift, 500), v_drift > 500, v_drift_keys, v_negative, v_duration, v_started) ON CONFLICT (tenant_id, location_id) DO UPDATE SET checked_keys = EXCLUDED.checked_keys, drift_count = EXCLUDED.drift_count, drift_truncated = EXCLUDED.drift_truncated, drift_keys = EXCLUDED.drift_keys, negative_under_forbid = EXCLUDED.negative_under_forbid, duration_ms = EXCLUDED.duration_ms, checked_at = EXCLUDED.checked_at -- Never replace a newer verdict with an older one (two overlapping runs, a -- retried call): the proof that STARTED later wins. A skipped update -- returns no row. WHERE v.checked_at <= EXCLUDED.checked_at RETURNING v.checked_at INTO v_checked; v_recorded := FOUND; IF NOT v_recorded THEN SELECT v.checked_at INTO v_checked FROM awcms_inventory_reconciliation_verdicts v WHERE v.tenant_id = p_tenant_id AND v.location_id = p_location_id; END IF; ELSE v_checked := v_started; END IF; r_location_id := p_location_id; r_checked_keys := v_keys; r_drift_count := least(v_drift, 500); r_drift_truncated := v_drift > 500; r_negative_under_forbid := v_negative; r_duration_ms := v_duration; r_checked_at := v_checked; r_recorded := v_recorded; RETURN NEXT; END;"
+  }
+];
+
+/**
+ * sql/950: EXACTLY what `awcms_inventory_reconciler` may touch. Only the five
+ * columns of the ledger the proof sums and groups by, six of the balances, the
+ * policy columns it resolves, and a column-scoped verdict table: not a unit, an
+ * actor, a note, a source identity or a movement type. Widening any of it turns
+ * `security:readiness` red.
+ */
+export const INVENTORY_RECONCILER_COLUMN_GRANTS: Readonly<
+  Record<
+    string,
+    Readonly<Record<"SELECT" | "INSERT" | "UPDATE", readonly string[]>>
+  >
+> = {
+  awcms_inventory_movements: {
+    SELECT: [
+      "item_ref",
+      "item_type",
+      "location_id",
+      "quantity_delta",
+      "tenant_id"
+    ],
+    INSERT: [],
+    UPDATE: []
+  },
+  awcms_inventory_balances: {
+    SELECT: [
+      "item_ref",
+      "item_type",
+      "location_id",
+      "movement_count",
+      "on_hand",
+      "tenant_id"
+    ],
+    INSERT: [],
+    UPDATE: []
+  },
+  awcms_inventory_locations: {
+    SELECT: ["id", "negative_stock_policy", "tenant_id"],
+    INSERT: [],
+    UPDATE: []
+  },
+  awcms_inventory_settings: {
+    SELECT: ["default_negative_stock_policy", "tenant_id"],
+    INSERT: [],
+    UPDATE: []
+  },
+  awcms_inventory_reconciliation_verdicts: {
+    SELECT: [
+      "checked_at",
+      "checked_keys",
+      "drift_count",
+      "drift_keys",
+      "drift_truncated",
+      "duration_ms",
+      "location_id",
+      "negative_under_forbid",
+      "tenant_id"
+    ],
+    INSERT: [
+      "checked_at",
+      "checked_keys",
+      "drift_count",
+      "drift_keys",
+      "drift_truncated",
+      "duration_ms",
+      "location_id",
+      "negative_under_forbid",
+      "tenant_id"
+    ],
+    UPDATE: [
+      "checked_at",
+      "checked_keys",
+      "drift_count",
+      "drift_keys",
+      "drift_truncated",
+      "duration_ms",
+      "negative_under_forbid"
+    ]
+  }
+};
+
+/**
+ * Findings for sql/950: the role holds no table-level privilege and exactly the
+ * pinned column privileges, and `awcms_worker` holds NO privilege of any kind on
+ * the ledger, the balances or the verdict table (it reaches them only through
+ * the two pinned functions).
+ */
+export async function checkInventoryReconcilerPrivileges(
+  db: Bun.SQL
+): Promise<string[]> {
+  const findings: string[] = [];
+  const held = (await db`
+    SELECT table_name, column_name, privilege_type
+    FROM information_schema.column_privileges
+    WHERE grantee = ${INVENTORY_RECONCILER_ROLE} AND table_schema = current_schema()
+  `) as { table_name: string; column_name: string; privilege_type: string }[];
+  const tableLevel = (await db`
+    SELECT table_name, privilege_type
+    FROM information_schema.role_table_grants
+    WHERE grantee = ${INVENTORY_RECONCILER_ROLE} AND table_schema = current_schema()
+  `) as { table_name: string; privilege_type: string }[];
+
+  for (const row of tableLevel) {
+    findings.push(
+      `${INVENTORY_RECONCILER_ROLE} holds the table-level privilege ${row.privilege_type} on ${row.table_name}; every privilege must be column-scoped`
+    );
+  }
+
+  const expected = new Set<string>();
+
+  for (const [table, grants] of Object.entries(
+    INVENTORY_RECONCILER_COLUMN_GRANTS
+  )) {
+    for (const [privilege, columns] of Object.entries(grants)) {
+      for (const column of columns) {
+        expected.add(`${privilege} ${table}.${column}`);
+      }
+    }
+  }
+
+  const actual = new Set(
+    held.map(
+      (row) => `${row.privilege_type} ${row.table_name}.${row.column_name}`
+    )
+  );
+
+  for (const grant of actual) {
+    if (!expected.has(grant)) {
+      findings.push(
+        `${INVENTORY_RECONCILER_ROLE} holds ${grant}, which is not a reviewed privilege`
+      );
+    }
+  }
+
+  for (const grant of expected) {
+    if (!actual.has(grant)) {
+      findings.push(
+        `${INVENTORY_RECONCILER_ROLE} lost the reviewed privilege ${grant}`
+      );
+    }
+  }
+
+  const workerHeld = (await db`
+    SELECT c.relname AS table_name
+    FROM pg_class c
+    WHERE c.relname IN (
+        'awcms_inventory_movements', 'awcms_inventory_balances',
+        'awcms_inventory_reconciliation_verdicts'
+      )
+      AND c.relnamespace = current_schema()::regnamespace
+      AND to_regrole(${WORKER_ROLE}) IS NOT NULL
+      AND (
+        has_table_privilege(${WORKER_ROLE}, c.oid,
+          'SELECT, INSERT, UPDATE, DELETE, TRUNCATE, REFERENCES, TRIGGER')
+        OR has_any_column_privilege(${WORKER_ROLE}, c.oid,
+          'SELECT, INSERT, UPDATE, REFERENCES')
+      )
+  `) as { table_name: string }[];
+
+  for (const row of workerHeld) {
+    findings.push(
+      `${WORKER_ROLE} holds a privilege on ${row.table_name}; it may reach it only through the two pinned inventory reconcile functions`
+    );
+  }
+
+  return findings;
+}
+
+export async function checkInventoryReconcileBoundary(): Promise<SecurityCheckResult> {
+  const name =
+    "Inventory reconcile job: pinned definer functions and owner-role privileges";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = getDatabaseClient();
+    const findings: string[] = [];
+
+    for (const pin of INVENTORY_RECONCILE_FUNCTIONS) {
+      const finding = await pinDefinerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    findings.push(...(await checkInventoryReconcilerPrivileges(sql)));
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `The two reconcile functions match their pins (owner, search_path, EXECUTE for ${WORKER_ROLE} alone and not PUBLIC, body), ${INVENTORY_RECONCILER_ROLE} holds exactly its reviewed column privileges, and ${WORKER_ROLE} holds none on the ledger, the balances or the verdict table.`
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the inventory reconcile boundary: ${errorMessage(error)}`
+    };
+  }
+}
+
 export async function checkCrmLeadRetentionSweep(): Promise<SecurityCheckResult> {
   const name =
     "Lead retention sweep: pinned functions, floors and owner-role privileges, behaviour probed";
@@ -16658,6 +16913,42 @@ export async function checkCrmFollowUpStampGuards(): Promise<SecurityCheckResult
       severity,
       status: "fail",
       evidence: `Could not verify the follow-up pipeline stamp: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
+ * The profile-link evidence cleanup (sql/941, Issue #1678): its definer owner,
+ * search path, body, EXECUTE, column and delete privileges, policies and trigger
+ * equal their reviewed definitions.
+ */
+export async function checkProfileLinkEvidenceCleanupGuards(): Promise<SecurityCheckResult> {
+  const name = "The profile-link evidence cleanup is a narrow definer delete";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const findings =
+      await pinProfileLinkEvidenceCleanupGuards(getDatabaseClient());
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence:
+            "awcms_contact_link_evidence_end_profile_link() is SECURITY DEFINER with search_path public, pg_temp and its reviewed body, owned by the NOLOGIN memberless awcms_profile_link_evidence_cleanup, executable by nobody else, which holds a column SELECT of exactly four columns and DELETE on awcms_profile_entity_links, bounded by two restrictive policies to lead-link rows, and nothing else; its AFTER UPDATE trigger is enabled."
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the profile-link evidence cleanup: ${errorMessage(error)}`
     };
   }
 }
@@ -17450,6 +17741,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkSessionContainmentFunction(),
     await checkRetainedProfileAnonymization(),
     await checkCrmLeadRetentionSweep(),
+    await checkInventoryReconcileBoundary(),
     await checkWorkflowRetentionExpand(),
     await checkCrmLeadWebsiteIntake(),
     await checkEmailTestRecipientsGrants(),
@@ -17460,6 +17752,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkMediaVisibilityGuards(),
     await checkChannelAccountsClaimGuards(),
     await checkCrmFollowUpStampGuards(),
+    await checkProfileLinkEvidenceCleanupGuards(),
     await checkLegalHoldIntegrity(),
     await checkCrmFollowUpScopeReader(),
     await checkTelegramConsentStateReader(),

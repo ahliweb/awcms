@@ -81,7 +81,8 @@ export const POST = defineTenantRoute<{
           tenantId,
           actor,
           id,
-          prepared.input.reason
+          prepared.input.reason,
+          context.locals.correlationId
         );
 
         if (result.outcome === "not_found") return notFound("Contact link");

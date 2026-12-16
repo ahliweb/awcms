@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](05_openapi_asyncapi_detail.md)
 
-<!-- i18n-source-hash: sha256:afd9df12be01118e35b2b25840c6ec5dd1716640d7bc257f022f87e2a7767be9 -->
+<!-- i18n-source-hash: sha256:23885417b9a6eb837b39698f20b740df14abb98fc38d42826fb878506234c164 -->
 
 # Bagian 5 — OpenAPI dan AsyncAPI Detail
 
@@ -112,6 +112,7 @@ Default response list/detail tidak menampilkan soft-deleted record. Detail soft-
 | `AUTH_REQUIRED`              |  401 | Belum login                                                                                    |
 | `TOKEN_EXPIRED`              |  401 | Token kadaluarsa                                                                               |
 | `ACCESS_DENIED`              |  403 | Tidak punya akses                                                                              |
+| `SCOPE_CONFINED`             |  403 | Pemanggil terkurung pada business scope dan tampilan ini hanya untuk tenant-wide               |
 | `TENANT_REQUIRED`            |  400 | Tenant wajib                                                                                   |
 | `RESOURCE_NOT_FOUND`         |  404 | Resource tidak ditemukan                                                                       |
 | `RESOURCE_DELETED`           |  410 | Resource sudah di-soft-delete dan butuh restore/arsip permission                               |

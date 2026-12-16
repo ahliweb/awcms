@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "926c0c38043473d3a3b3fca0d68f3097f49d073bc2a78812a6adfbb8025c4c19",
-  "contentSha256": "66b760711f140e89a80e68dec39b94b2c5758e43414ce2e6565d37831bb34d32",
+  "contractSha256": "ec0514795184cc1b31fcef0b5b60f96ca6b5bf21e5c86a7a165943dd087d24f7",
+  "contentSha256": "4aa1865c20a1227129cbf6eb51d0a5a9f6e998fd0e237b927737a5d3fc5975d8",
   "summary": {
-    "operations": 783,
-    "fixtures": 1936,
-    "declared": 65,
-    "generated": 1871,
+    "operations": 787,
+    "fixtures": 1948,
+    "declared": 70,
+    "generated": 1878,
     "skipped": 7
   },
   "sharedResponses": {
@@ -18279,6 +18279,218 @@
       },
       "operationId": "eraseCrmLeadNote"
     },
+    "GET /api/v1/crm-leads/leads/{id}/profile-link": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "link": {
+                "id": "00000000-0000-4000-8000-000000000000",
+                "leadId": "00000000-0000-4000-8000-000000000001",
+                "profileId": "00000000-0000-4000-8000-000000000002",
+                "method": "first_party_form",
+                "evidenceId": "00000000-0000-4000-8000-000000000003",
+                "linkedBy": "00000000-0000-4000-8000-000000000004",
+                "linkedAt": "2026-12-15T00:00:00.000Z"
+              }
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "getCrmLeadProfileLink"
+    },
+    "POST /api/v1/crm-leads/leads/{id}/profile-link": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "link": {
+                "id": "00000000-0000-4000-8000-000000000000",
+                "leadId": "00000000-0000-4000-8000-000000000001",
+                "profileId": "00000000-0000-4000-8000-000000000002",
+                "method": "first_party_form",
+                "evidenceId": "00000000-0000-4000-8000-000000000003",
+                "linkedBy": "00000000-0000-4000-8000-000000000004",
+                "linkedAt": "2026-12-15T00:00:00.000Z"
+              },
+              "duplicate": true
+            },
+            "meta": {}
+          }
+        },
+        "201": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "link": {
+                "id": "00000000-0000-4000-8000-000000000000",
+                "leadId": "00000000-0000-4000-8000-000000000001",
+                "profileId": "00000000-0000-4000-8000-000000000002",
+                "method": "first_party_form",
+                "evidenceId": "00000000-0000-4000-8000-000000000003",
+                "linkedBy": "00000000-0000-4000-8000-000000000004",
+                "linkedAt": "2026-12-15T00:00:00.000Z"
+              },
+              "duplicate": false
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "linkCrmLeadToProfile",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "profileId": "00000000-0000-4000-8000-000000000000",
+          "evidenceId": "00000000-0000-4000-8000-000000000000"
+        }
+      }
+    },
+    "POST /api/v1/crm-leads/leads/{id}/profile-link/revoke": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "leadId": "00000000-0000-4000-8000-000000000001",
+              "revoked": true
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "revokeCrmLeadProfileLink",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "reason": "wrong_person"
+        }
+      }
+    },
     "POST /api/v1/crm-leads/leads/{id}/restore": {
       "responses": {
         "200": {
@@ -27063,6 +27275,72 @@
         }
       },
       "operationId": "inventoryBalancesReconcile"
+    },
+    "GET /api/v1/inventory/balances/reconciliation/verdicts": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "summary": {
+                "locationsTotal": 2,
+                "locationsNeverVerified": 1,
+                "locationsConsistent": 0,
+                "locationsWithDrift": 1,
+                "oldestAgeSeconds": 7215,
+                "allVerifiedAndConsistent": false
+              },
+              "locations": [
+                {
+                  "locationId": "7d3c6f0e-4f0a-4c1e-9f55-0a4a5d0c9a11",
+                  "locationCode": "warehouse-2",
+                  "status": "never_verified",
+                  "checkedAt": null,
+                  "ageSeconds": null,
+                  "checkedKeys": null,
+                  "driftCount": null,
+                  "driftTruncated": null,
+                  "driftExamples": [],
+                  "negativeUnderForbid": null,
+                  "durationMs": null
+                },
+                {
+                  "locationId": "2b8f1c52-9a77-4b1d-8c3e-6f1d2e9b7a02",
+                  "locationCode": "main",
+                  "status": "drift",
+                  "checkedAt": "2026-12-16T02:50:41.000Z",
+                  "ageSeconds": 7215,
+                  "checkedKeys": 1200,
+                  "driftCount": 1,
+                  "driftTruncated": false,
+                  "driftExamples": [
+                    {
+                      "itemType": "commerce.variant",
+                      "itemRef": "sku-1",
+                      "ledgerOnHand": "10",
+                      "ledgerMovementCount": 3,
+                      "balanceOnHand": "9",
+                      "balanceMovementCount": 3
+                    }
+                  ],
+                  "negativeUnderForbid": 0,
+                  "durationMs": 41
+                }
+              ],
+              "truncated": false
+            }
+          }
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        }
+      },
+      "operationId": "inventoryBalancesReconciliationVerdicts"
     },
     "PUT /api/v1/inventory/balances/threshold": {
       "responses": {

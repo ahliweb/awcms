@@ -973,6 +973,17 @@ export const RULES: readonly Rule[] = [
     type: "string",
     secret: true
   },
+  // The HMAC ring that keys the hash of a reply-subscription address (Issue
+  // #1663, ADR-0179 slice 3): `keyId:base64` pairs, the first key writes, all
+  // keys match, exactly 32 random bytes each, never a key shared with another
+  // ring or secret (`commentsEmailHashKeyProblems`). Optional: without it no
+  // reply subscription is recorded (fail closed, never an unkeyed hash).
+  {
+    name: "COMMENTS_EMAIL_HASH_KEYS",
+    required: false,
+    type: "string",
+    secret: true
+  },
   { name: "COMMENTS_RETENTION_DAYS", required: false, type: "int", min: 1 },
   // ADR-0042 edge cache (Varnish). All optional: unset means the subsystem is
   // inert. The one dangerous combination — a purge endpoint with no token, which

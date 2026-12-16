@@ -13,6 +13,7 @@
  * erasure inside its transaction).
  */
 import { utcMicrosecondTextSql } from "../../_shared/keyset-pagination";
+import { removeProfileLinksCitingEvidence } from "./profile-link-directory";
 import {
   CONTACT_LINK_METHODS,
   maskContactRef,
@@ -174,8 +175,20 @@ export async function revokeContactLink(
   tenantId: string,
   actor: string,
   id: string,
-  reason: ContactLinkRevokeReason
+  reason: ContactLinkRevokeReason,
+  correlationId?: string
 ): Promise<RevokeResult> {
+  // A profile link rests on its evidence (#1678): it ends first, with its audit
+  // row (a no-op when the evidence is already revoked, its link long gone).
+  await removeProfileLinksCitingEvidence(
+    tx,
+    tenantId,
+    actor,
+    [id],
+    "evidence_revoked",
+    correlationId
+  );
+
   const updated = (await tx`
     UPDATE awcms_contact_link_evidence
     SET revoked_at = now(), revoked_by = ${actor}, revoke_reason = ${reason}
@@ -293,6 +306,22 @@ export async function severContactLinksOfLead(
   actor: string,
   leadId: string
 ): Promise<number> {
+  // A profile link rests on its evidence (#1678): it ends first, with its audit
+  // row, while the evidence is still there to name.
+  const live = (await tx`
+    SELECT id FROM awcms_contact_link_evidence
+    WHERE tenant_id = ${tenantId} AND lead_id = ${leadId}
+      AND erased_at IS NULL
+  `) as { id: string }[];
+
+  await removeProfileLinksCitingEvidence(
+    tx,
+    tenantId,
+    actor,
+    live.map((row) => row.id),
+    "evidence_erased"
+  );
+
   const erased = (await tx`
     UPDATE awcms_contact_link_evidence
     SET contact_ref = NULL,

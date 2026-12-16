@@ -217,6 +217,7 @@ All routes are `defineTenantRoute`, authorize through `authorizeInTransaction`
 | `GET /inventory/balances`                             | `balances.read`      |             |                  |                                   | interactive          |
 | `PUT /inventory/balances/threshold`                   | `policy.configure`   |             | yes              | info                              | interactive          |
 | `GET /inventory/balances/reconciliation`              | `balances.reconcile` |             |                  |                                   | reporting            |
+| `GET /inventory/balances/reconciliation/verdicts`     | `balances.reconcile` |             |                  |                                   | reporting            |
 | `POST /inventory/balances/rebuild`                    | `balances.rebuild`   | **high**    | yes              | **critical**                      | reporting            |
 
 `adjust` and `transfer` are new `AccessAction` members classified HIGH-RISK
@@ -227,15 +228,16 @@ use `bun run identity-access:permissions:backfill`.
 
 ### 4.2 Tables
 
-| Table                               | `tenant_id` | RLS `ENABLE`+`FORCE` | `WITH CHECK` | `awcms_app` privileges                         | Composite FKs             |
-| ----------------------------------- | ----------- | -------------------- | ------------ | ---------------------------------------------- | ------------------------- |
-| `awcms_inventory_settings`          | yes (PK)    | yes                  | yes          | SELECT, INSERT, UPDATE, DELETE                 | `updated_by`              |
-| `awcms_inventory_locations`         | yes         | yes                  | yes          | SELECT, INSERT, UPDATE, DELETE                 | office, actors            |
-| `awcms_inventory_balances`          | yes         | yes                  | yes          | SELECT, INSERT, UPDATE (**no DELETE**)         | location                  |
-| `awcms_inventory_movements`         | yes         | yes                  | yes          | SELECT, INSERT (**no UPDATE/DELETE/TRUNCATE**) | location, reverses, actor |
-| `awcms_inventory_low_stock_signals` | yes         | yes                  | yes          | SELECT, INSERT (**no UPDATE/DELETE/TRUNCATE**) | location, movement        |
+| Table                                     | `tenant_id` | RLS `ENABLE`+`FORCE` | `WITH CHECK` | `awcms_app` privileges                         | Composite FKs             |
+| ----------------------------------------- | ----------- | -------------------- | ------------ | ---------------------------------------------- | ------------------------- |
+| `awcms_inventory_settings`                | yes (PK)    | yes                  | yes          | SELECT, INSERT, UPDATE, DELETE                 | `updated_by`              |
+| `awcms_inventory_locations`               | yes         | yes                  | yes          | SELECT, INSERT, UPDATE, DELETE                 | office, actors            |
+| `awcms_inventory_balances`                | yes         | yes                  | yes          | SELECT, INSERT, UPDATE (**no DELETE**)         | location                  |
+| `awcms_inventory_movements`               | yes         | yes                  | yes          | SELECT, INSERT (**no UPDATE/DELETE/TRUNCATE**) | location, reverses, actor |
+| `awcms_inventory_low_stock_signals`       | yes         | yes                  | yes          | SELECT, INSERT (**no UPDATE/DELETE/TRUNCATE**) | location, movement        |
+| `awcms_inventory_reconciliation_verdicts` | yes         | yes                  | yes          | SELECT (**no INSERT/UPDATE/DELETE/TRUNCATE**)  | location                  |
 
-`awcms_worker` holds exactly one grant here, `SELECT` on `awcms_inventory_low_stock_signals`: the reporting engine's incremental worker reads the projection source as that role. No job writes this module.
+`awcms_worker` holds exactly one TABLE grant here, `SELECT` on `awcms_inventory_low_stock_signals`: the reporting engine's incremental worker reads the projection source as that role. The reconciliation job holds **no** table privilege: it can only `EXECUTE` the two `SECURITY DEFINER` functions of `sql/950` (§8.1), which write the verdict table and nothing else.
 
 ## 5. Events
 
@@ -383,7 +385,8 @@ touched) and stop calling the port. The ledger tables stay, inert.
 - **Capacity.** The ledger grows with every sale and is a monthly range-partition
   candidate; nothing purges it (ADR-0126 §7). Reconciliation aggregates over
   `awcms_inventory_movements_item_idx` (which INCLUDEs `quantity_delta` so it can
-  run index-only) and is bounded to 500 keys per call.
+  run index-only), one stock location per statement, and is bounded to 500 keys
+  per call; see §8.1 for the cost and the scheduled job.
 - **Load/plan evidence** (`tests/integration/inventory-ledger.integration.test.ts`,
   24,000 movements and 4,000 balances): the guarded balance UPDATE is an index
   scan on the primary key, per-item history and the newest-first listing read in
@@ -391,6 +394,56 @@ touched) and stop calling the port. The ledger tables stay, inert.
   unique key. A load run of 480 postings by 8 concurrent workers over 12 items
   completed in about 0.2 s with exactly the available stock sold and the ledger
   reconciling.
+
+### 8.1 Reconciliation cost: per-location slices and the stored verdict (Issue #2098)
+
+`balance == SUM(movements)` can only be proven by reading the ledger, and a date
+window cannot prove it, so the cost grows with the age of the tenant. Measured
+(`docs/research/inventory-reconcile-cost-2026-12-16.md`, PR #2136, one machine,
+default settings): about 0.8 s for one tenant at 500,000 ledger rows when run as
+one whole-tenant statement (a seq scan plus a sort that spills), and about 0.13 s
+for one of five locations (an index-only `GroupAggregate`). The owner decision of
+16 December 2026 adopts the two parts that need no schema change to the ledger:
+
+- **Per location.** `GET …/balances/reconciliation?locationId=` is the cheap,
+  always-current form. The unscoped call is **kept** and unchanged in shape and
+  order; it is now computed as per-location statements with the 500-key cap
+  shared across them. Its ceiling is the statement timeout per location and the
+  number of locations, not the tenant's age. A single location too large to prove
+  inside the timeout is the case only a checkpoint scheme could solve.
+- **A scheduled, sliced job with a stored verdict.** `inventory:balances:reconcile`
+  (daily; active tenants only; maintenance work class; `--dry-run`;
+  per-tenant failure isolation) proves location by location, least recently
+  verified first (the stored `checked_at` IS the cursor), and keeps ONE
+  `awcms_inventory_reconciliation_verdicts` row per `(tenant, location)`: checked
+  keys, drift count (capped at 500 with a truncation flag), at most 25 drift
+  examples, the negative-under-forbid count, the duration and `checked_at`.
+  `GET …/balances/reconciliation/verdicts` serves them under
+  `balances.reconcile`, with `ageSeconds` on the database clock. A verdict is
+  "as of the last run, not now": it is always shown with its age, a stale one is
+  not hidden, and a location the job has not reached is `never_verified`.
+- **Privilege boundary.** The worker role holds no privilege on the ledger or the
+  verdict table. `awcms_inventory_reconcile_pick_location` (read) and
+  `awcms_inventory_reconcile_location` (proves one location; writes the verdict)
+  are `SECURITY DEFINER`, owned by the memberless `awcms_inventory_reconciler`
+  (column-scoped `SELECT`) and are executable by `awcms_worker` alone. Every
+  stored figure is computed in the function from the ledger, so a verdict cannot
+  be forged, and the proof function RETURNS only counts, a flag and clocks
+  (never an item reference or a quantity), so a dry run gives the worker nothing
+  of the ledger beyond counts; the drift examples live in the stored row. They
+  refuse a tenant argument that is not the session's, which guards against a
+  caller bug and is **not a tenant boundary** (the worker sets the context
+  itself, as in `sql/200`); what bounds a compromised worker is what the
+  functions can do. A newer verdict is never overwritten by an older one.
+  `awcms_app` may only read the table.
+- **Drift is a finding.** The job records and counts it but still succeeds; it
+  never repairs. Repair stays the audited `POST …/balances/rebuild`.
+
+Not decided here, and not built: a per-key sequence column on the append-only
+ledger, checkpoint-plus-delta verification, and what lifecycle purge means for
+"the sum of the whole ledger". Those need their own ADR. Also not decided: how
+stale a stored verdict may be before an operator should act; the endpoint shows
+the age and leaves the threshold to the caller.
 
 ## 9. Follow-ups
 

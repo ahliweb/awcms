@@ -161,6 +161,7 @@ jobs:
           tests/security-readiness-channel-accounts-access.test.ts
           tests/security-readiness-channel-accounts-claim.test.ts
           tests/security-readiness-crm-follow-up-stamp.test.ts
+          tests/security-readiness-profile-link-evidence-cleanup.test.ts
           tests/security-readiness-crm-follow-up-scope-reader.test.ts
           tests/security-readiness-telegram-consent-state.test.ts
           tests/security-readiness-telegram-engagement-dispatch.test.ts

@@ -9,6 +9,10 @@ export const profileIdentityModule = defineModule({
   description:
     "Canonical person/organization profile lifecycle: CRUD/list/search/soft-delete, typed identifiers (email/phone/national_id/tax_id/...) with normalization/hashing/masking, and cross-module entity links (employee, vendor, customer, tax party, ...).",
   dependencies: ["tenant_admin"],
+  capabilities: {
+    // Issue #1678: the one writer of `awcms_profile_entity_links`.
+    provides: ["profile_entity_link"]
+  },
   api: {
     openApiPath: "openapi/modules/profile-identity.openapi.yaml",
     basePath: "/api/v1/profiles"
@@ -85,10 +89,11 @@ export const profileIdentityModule = defineModule({
    * age. Each reason says what is and is NOT automated, so nothing reads as a
    * promise the code does not keep.
    *
-   * `awcms_profile_entity_links` has no entry here on purpose: no code in the
-   * repo writes it, and a module can only refuse for a table its own code
-   * writes. Its answer is in the central list of
-   * `scripts/data-lifecycle-table-coverage-check.ts`.
+   * `awcms_profile_entity_links` has a writer since Issue #1678
+   * (`profile-entity-link-port-adapter.ts`, for the optional lead link of
+   * `crm_leads`), so its answer is the entry below: bounded by the number of
+   * linked entities, and every link is DELETED when it ends (never kept), which
+   * is also what keeps `sql/940` from holding a profile for a dead association.
    */
   exemptions: {
     boundedByDesign: [
@@ -101,6 +106,11 @@ export const profileIdentityModule = defineModule({
         table: "awcms_profile_identifiers",
         reason:
           "Issue #1688, class 'Identitas & akun' (owner decision 2026-12-06). One row per identifier of a profile (email, phone, national or tax id, a partner code), written only by identifier-directory.ts (the profile API and the modules registering a party), and at most one live row per value by the unique indexes, so the ceiling is profiles times the identifiers a person has, not traffic. Basis: operational, the identifier is how a person is found and contacted. Policy: kept while the profile is; a soft delete (deleted_at) starts the clock and the row is to be anonymised 90 days later (ADR-0094). Anything that anonymises it MUST overwrite every column that can hold the value, which after ADR-0182 release N are five: normalized_value, value_hash, masked_value, value_encrypted and value_hash_keyed, exactly the list the subject-data descriptor anonymises; clearing only the plaintext would leave the ciphertext beside it. The approved 90-day anonymisation of an account (Issue #1834) runs that same erasure for every identifier of the account's profile, all five columns (proved in tests/integration/retention-anonymization-decide.integration.test.ts). Automated since Issue #1843 (ADR-0188), by the same autonomous job and with all five columns in one statement: an identifier soft-deleted on its own (deleted_at) while the person stays, and the identifiers of a profile that is due (softDeleteParty does not cascade to them). The release that drops the plaintext for national_id and tax_id (ADR-0182 contract release) does not change this policy."
+      },
+      {
+        table: "awcms_profile_entity_links",
+        reason:
+          "Issue #1678 (owner decision O6 of 2026-12-06, ADR-0153 section 5). Written only by profile-entity-link-port-adapter.ts, for a human-verified link of a CRM lead to a canonical profile: one row per (tenant, module, entity type, entity) by unique index, and the lead side is bounded by the leads of a tenant that a person chose to link, never by traffic. The row holds an association, an evidence method code, an opaque evidence reference and the tenant user who linked it: no name, no identifier. Policy: a link is DELETED when it ends (a person removes it, or the erasure of the lead removes it, or soft-deleting the profile removes it), never revoked-and-kept, because any row here keeps its profile out of the 90-day anonymisation (sql/940, live: any) and a kept row would hold a profile for a record that no longer means anything; the facts of an ended link live in the audit log. A subject erasure of the profile hard-deletes its rows (ADR-0094)."
       }
     ]
   },
@@ -198,7 +208,8 @@ export const profileIdentityModule = defineModule({
       tableName: "awcms_profile_entity_links",
       ownerModuleKey: "profile_identity",
       subjectColumns: [
-        { column: "profile_id", references: "profile", kind: "subject" }
+        { column: "profile_id", references: "profile", kind: "subject" },
+        { column: "linked_by", references: "tenant_user", kind: "actor" }
       ],
       exportable: true,
       erasure: "hard_delete",

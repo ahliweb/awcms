@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:b19d9832c327a43e9fea0e2116c3ea2ca5fe7b5a2535a920c09485767897730c -->
+<!-- i18n-source-hash: sha256:f55b261b0e96808ba3d6c77925c71b6702db159f29f0f1fb4bcdc2cbf4951f0c -->
 
 # Profile Identity
 
@@ -94,7 +94,7 @@ mengaudit persis itu.
 
 ## Retensi (Issue #1688, epik #1397)
 
-Keputusan pemilik 6 Desember 2026 (komentar di #1397), kelas "Identitas & akun": ketiga tabel profil ditahan selama akun aktif dan dianonimkan 90 hari setelah soft delete (ADR-0094). Tidak ada yang dihapus berdasarkan umur. `awcms_profiles` dan `awcms_profile_identifiers` membawa pengecualian beralasan di `module.ts` (`exemptions.boundedByDesign`); `awcms_profile_entity_links` tidak punya di sana karena tidak ada kode yang menulisnya, sehingga jawabannya ada di daftar pusat `scripts/data-lifecycle-table-coverage-check.ts`. Ketiganya sudah keluar dari ledger retensi warisan.
+Keputusan pemilik 6 Desember 2026 (komentar di #1397), kelas "Identitas & akun": ketiga tabel profil ditahan selama akun aktif dan dianonimkan 90 hari setelah soft delete (ADR-0094). Tidak ada yang dihapus berdasarkan umur. `awcms_profiles` dan `awcms_profile_identifiers` membawa pengecualian beralasan di `module.ts` (`exemptions.boundedByDesign`); `awcms_profile_entity_links` punya satu sejak Issue #1678 (penulis pertamanya, `profile-entity-link-port-adapter.ts`, di balik port `profile_entity_link`): tautan DIHAPUS ketika berakhir, tidak pernah dicabut-lalu-disimpan, karena setiap barisnya menahan profil dari anonimisasi `sql/940`; soft-delete profil menghapus tautannya dalam transaksi yang sama (satu baris audit per tautan, hanya id, hingga 50, dan totalnya di baris audit penghapusan), sehingga tautan tidak pernah menahan profil melawan keputusan untuk menghapusnya. Ketiganya sudah keluar dari ledger retensi warisan.
 
 **Langkah 90 hari (Issue #1834, ADR-0184 Diterima).** Untuk profil sebuah **akun**, langkah ini otomatis: ketika akun pemiliknya nonaktif 90 hari, pengusul retensi membuka permintaan penghapusan ADR-0094 (`data_lifecycle:retention-anonymization:propose`, lihat identity_access), checker manusia menyetujuinya, dan penghapusan yang sama menimpa nama profil dan setiap pengenal (pasca ADR-0182 rilis N kelima kolom nilai `normalized_value`, `value_hash`, `masked_value`, `value_encrypted`, `value_hash_keyed`, daftar yang dianonimkan deskriptor subject-data), dibuktikan di `tests/integration/retention-anonymization-decide.integration.test.ts`. **Otomatis sejak Issue #1843 (ADR-0188), tanpa checker (keputusan pemilik 2026-12-07):** profil tanpa akun (pelanggan, pemasok atau pihak lain terdaftar) yang di-soft-delete 90 hari, pengenal yang di-soft-delete sendiri, dan pengenal milik profil semacam itu, ditimpa oleh `data-lifecycle:retained-profile-anonymization:run` lewat satu fungsi SECURITY DEFINER berlantai (`sql/940`); profil yang dirujuk akun tidak pernah disentuhnya (penghapusan akun yang disetujui yang mencakupnya), dan legal hold pada kelas profile_identity menghentikannya.
 

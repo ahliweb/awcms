@@ -18,6 +18,7 @@ export const PIPELINES_ACTIVITY_CODE = "pipelines";
 export const CONVERSIONS_ACTIVITY_CODE = "conversions";
 export const MANUAL_CONVERSIONS_ACTIVITY_CODE = "manual_conversions";
 export const CONTACT_LINKS_ACTIVITY_CODE = "contact_links";
+export const PROFILE_LINKS_ACTIVITY_CODE = "profile_links";
 export const NOTES_ACTIVITY_CODE = "notes";
 export const MILESTONES_ACTIVITY_CODE = "milestones";
 export const EXTENSIONS_ACTIVITY_CODE = "extensions";
@@ -115,6 +116,21 @@ export const CRM_LEADS_GUARDS = {
   revokeContactLinks: {
     moduleKey: CRM_LEADS_MODULE_KEY,
     activityCode: CONTACT_LINKS_ACTIVITY_CODE,
+    action: "revoke" as const
+  },
+  readProfileLinks: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: PROFILE_LINKS_ACTIVITY_CODE,
+    action: "read" as const
+  },
+  createProfileLinks: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: PROFILE_LINKS_ACTIVITY_CODE,
+    action: "create" as const
+  },
+  revokeProfileLinks: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: PROFILE_LINKS_ACTIVITY_CODE,
     action: "revoke" as const
   },
   configureMilestones: {

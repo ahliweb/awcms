@@ -110,6 +110,7 @@ The default list/detail response does not show soft-deleted records. Detail of a
 | `AUTH_REQUIRED`              |  401 | Not logged in                                                                          |
 | `TOKEN_EXPIRED`              |  401 | Token expired                                                                          |
 | `ACCESS_DENIED`              |  403 | No access                                                                              |
+| `SCOPE_CONFINED`             |  403 | Caller is confined to a business scope and the view is tenant-wide only                |
 | `TENANT_REQUIRED`            |  400 | Tenant required                                                                        |
 | `RESOURCE_NOT_FOUND`         |  404 | Resource not found                                                                     |
 | `RESOURCE_DELETED`           |  410 | Resource is already soft-deleted and needs restore/archive permission                  |

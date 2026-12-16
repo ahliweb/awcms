@@ -102,6 +102,7 @@ import {
   MAX_REASON_LENGTH,
   MIN_REASON_LENGTH
 } from "../../modules/domain-event-runtime/domain/reason-bounds";
+import { isConfinedOutboxReader } from "../../modules/domain-event-runtime/application/confined-caller-guard";
 
 const ssr = Astro.locals.ssrContext!;
 const { t } = getTranslatorFor(Astro.locals.locale);
@@ -181,16 +182,62 @@ const screen = await loadAdminScreen({
       action: "read"
     }
   ],
-  load: async ({ tx, can, canShow, entry }) => {
-    const [readEvents = false, readDeliveries = false, readConsumers = false] =
-      entry;
+  load: async ({ tx, canShow, entry, auth }) => {
+    const [
+      entryEvents = false,
+      entryDeliveries = false,
+      readConsumers = false
+    ] = entry;
+    // ADR-0183 section 5 (Issue #1820 L6): the event and delivery panels are a
+    // tenant-wide operator surface, as the endpoints behind them are. A confined
+    // caller gets the same refusal the routes give (`403 SCOPE_CONFINED`), here
+    // as a panel that is not rendered. The consumers panel carries counts per
+    // consumer, no event, id or payload, and is unchanged.
+    const readEvents =
+      entryEvents &&
+      !(await isConfinedOutboxReader(
+        tx,
+        ssr.tenantId,
+        auth.context.tenantUserId,
+        new Date(),
+        "domain_event_runtime.events.read"
+      ));
+    const readDeliveries =
+      entryDeliveries &&
+      !(await isConfinedOutboxReader(
+        tx,
+        ssr.tenantId,
+        auth.context.tenantUserId,
+        new Date(),
+        "domain_event_runtime.deliveries.read"
+      ));
 
     // One transaction, one awaited query at a time. Concurrent queries on a
     // single transaction connection leak it, so nothing here runs in parallel.
+    // Pause and resume have the same tenant-wide effect as a replay, so the
+    // endpoints refuse a confined caller; the screen does not offer the buttons.
+    const canManageConsumers =
+      (await canShow({
+        moduleKey: "domain_event_runtime",
+        activityCode: "consumers",
+        action: "manage"
+      })) &&
+      !(await isConfinedOutboxReader(
+        tx,
+        ssr.tenantId,
+        auth.context.tenantUserId,
+        new Date(),
+        "domain_event_runtime.consumers.manage"
+      ));
+
     return {
       readEvents,
       readDeliveries,
       readConsumers,
+      // The caller may read events or deliveries by permission, but is confined
+      // to part of the business: the panels are withheld and the page says why.
+      outboxRestricted:
+        (entryEvents && !readEvents) || (entryDeliveries && !readDeliveries),
       consumers: readConsumers
         ? await listConsumerStates(tx, ssr.tenantId)
         : [],
@@ -225,11 +272,7 @@ const screen = await loadAdminScreen({
       }),
       // One permission covers pause AND resume. `consumers.pause`/
       // `consumers.resume` read better and are seeded nowhere.
-      canManageConsumers: await canShow({
-        moduleKey: "domain_event_runtime",
-        activityCode: "consumers",
-        action: "manage"
-      })
+      canManageConsumers
     };
   },
   onError: (error) => {
@@ -250,6 +293,8 @@ const canReadDeliveries =
   screen.state === "allowed" && screen.data.readDeliveries;
 const canReadConsumers =
   screen.state === "allowed" && screen.data.readConsumers;
+const outboxRestricted =
+  screen.state === "allowed" && screen.data.outboxRestricted;
 const consumers: DomainEventConsumerView[] =
   screen.state === "allowed" ? screen.data.consumers : [];
 const deliveriesPage: DomainEventDeliveriesPage =
@@ -343,6 +388,14 @@ const deliveryColumns = canReplay ? 7 : 6;
     <p class="state-notice fade-in-up" id="domain-events-error">
       {t(
         "The event runtime console could not be loaded right now. This is a problem reading it, not an idle runtime \u2014 please try again later."
+      )}
+    </p>
+  )}
+
+  {outboxRestricted && (
+    <p class="state-notice fade-in-up" id="domain-events-restricted">
+      {t(
+        "Your access is limited to part of the business, so the event and delivery lists are not shown. Ask someone with tenant-wide access to inspect the outbox."
       )}
     </p>
   )}
