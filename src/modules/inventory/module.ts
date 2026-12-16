@@ -240,6 +240,30 @@ export const inventoryModule = defineModule({
         "Transfer stock between two locations as a balanced out/in pair"
     }
   ],
+  jobs: [
+    {
+      command: "bun run inventory:balances:reconcile",
+      // ACTIVE, not "review-before-first-run". The first tick does exactly what
+      // every later tick does: it READS the ledger one stock location at a time
+      // and overwrites one derived verdict row per location. There is no
+      // backlog of side effects to discharge (nothing is published, sent,
+      // deleted or repaired), so enabling it cannot do a surprise mass action;
+      // its cost on a large tenant is bounded by the slices and the
+      // per-statement timeout and is spent at an off-peak hour. A job that
+      // changed anything on its first run would be declared the other way.
+      schedule: {
+        mode: "cron",
+        expression: "50 2 * * *",
+        backlog: "bounded"
+      },
+      purpose:
+        "Proves, one stock location at a time (least recently verified first), that every balance equals the sum of its ledger movements, and stores the verdict per location with its own timestamp so the whole-tenant proof no longer has to fit inside one HTTP request and its statement timeout (owner decision of 2026-12-16 on #2098, research note docs/research/inventory-reconcile-cost-2026-12-16.md). Read-only against the append-only ledger: drift is recorded (and counted in the telemetry), never repaired — the repair is the audited, operator-triggered POST /api/v1/inventory/balances/rebuild. The stored verdicts are read from GET /api/v1/inventory/balances/reconciliation/verdicts with their age; a location the job has never reached is reported as never verified, not as consistent.",
+      recommendedSchedule: "daily (off-peak)",
+      environmentNotes:
+        "Database-only operation, no external network dependency and no credential. Runs as `awcms_worker` under a per-tenant context, active tenants only. The worker holds no privilege on the inventory tables: both steps (pick the stalest location, prove one) go through narrow SECURITY DEFINER functions (sql/950, the sql/200 pattern) that compute every stored figure from the ledger and write only the verdict row. Bounded per-tenant, per-location steps in the maintenance work class (each its own transaction and statement, so DATABASE_STATEMENT_TIMEOUT_MS applies per location; a location that exceeds it is reported as a failed slice and the run carries on). A run cut short resumes with the stalest verdicts on the next tick. `--dry-run` proves each location read-only and stores nothing.",
+      safeInOfflineLan: true
+    }
+  ],
   // The low-stock projection (Issue #887). `reporting`'s engine counts rows of
   // the append-only signals table by kind: crossings below the threshold and
   // recoveries back above it. Their difference is the number of balances

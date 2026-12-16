@@ -1442,6 +1442,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/inventory/balances/reconciliation/verdicts.ts",
+      "workClass": "reporting",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/inventory/balances/threshold.ts",
       "workClass": "interactive",
       "source": "factory"
@@ -2920,6 +2925,12 @@
       "workClass": "maintenance",
       "source": "registry",
       "rationale": "Operator-run rollback to the previously active dataset (idn-regions:rollback, ADR-0052) — same shape and same class as idn-regions:activate; run by hand to recover from a bad activation, never scheduled."
+    },
+    {
+      "path": "scripts/inventory-balances-reconcile.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled, sliced stock-ledger verification (inventory:balances:reconcile, Issue #2098, ADR-0126), daily off-peak — read-only against the ledger, so a late or skipped pass only leaves the stored verdicts older (their age is shown, never hidden) and never changes stock. Each stock location is its own short tenant transaction and its own bounded statement through the narrow SECURITY DEFINER functions of sql/950, and every pick and every proof passes workClass: \"maintenance\" explicitly, including under --dry-run."
     },
     {
       "path": "scripts/news-media-r2-reconcile.ts",
