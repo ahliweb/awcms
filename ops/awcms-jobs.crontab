@@ -442,6 +442,25 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 #   enables the crontab line.
 # 47 3 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/sync-retention-purge.lock $AWCMS_RUN_JOB sync:retention:purge >> $AWCMS_JOB_LOG/sync-retention-purge.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED sync:retention:purge: the previous run still holds the lock" >> $AWCMS_JOB_LOG/sync-retention-purge.log; else exit $s; fi; }
 
+# workflow — Removes a finished workflow instance (approved, rejected,
+# cancelled) and everything that hangs off it, whole, 24 months after the
+# database stamped its completion, or after the floor of its resource type if
+# longer (hr_attendance_correction and procurement_document 120 months),
+# through the reviewed definer function awcms_workflow_purge_instance (Issue
+# #1818, ADR-0185 S3). An instance that an HR correction, a procurement
+# document or an OMES request still references, that a legal hold covers, or
+# that is not yet old enough is never touched; the function re-decides inside
+# the database. A dry run unless --commit and WORKFLOW_PURGE_ENABLED=true are
+# both present.
+#   FIRST RUN: Deletes finished approvals whole and irreversibly: the first pass
+#   reaches every approved, rejected or cancelled instance already older than 24
+#   months (longer for a governed resource type), because the clock is a fact
+#   set long ago. ADR-0185 owner decision 7: the owner reads a `--dry-run`
+#   report per environment first, then sets WORKFLOW_PURGE_ENABLED=true, runs
+#   ONE tenant with `--commit --tenant=<uuid>`, and only then enables the
+#   crontab line with `--commit`.
+# 40 3 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/workflow-purge.lock $AWCMS_RUN_JOB workflow:purge >> $AWCMS_JOB_LOG/workflow-purge.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED workflow:purge: the previous run still holds the lock" >> $AWCMS_JOB_LOG/workflow-purge.log; else exit $s; fi; }
+
 # ===========================================================================
 # NOT SCHEDULED — structurally operator-run. Listed so that the absence is a
 # recorded decision rather than an omission.

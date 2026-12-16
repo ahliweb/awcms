@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:a0d0432ec1807528c5138af4fea6f5e72f2dad5efc136ada7c8e968db2700d0d -->
+<!-- i18n-source-hash: sha256:29b18bf434c527b63504184a801eaad1dfe46472f3cf8d64644fd86114b3c031 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -520,9 +520,11 @@ lintas modul dan mesin lifecycle (retensi/partisi/arsip/legal
 hold/purge aman) — relevan untuk data finance/transaksi ERP yang bervolume
 tinggi dan punya kewajiban retensi/audit jangka panjang.
 
-| Var                                | Wajib | Default                        | Sensitif | Fungsi                                                                     |
-| ---------------------------------- | ----- | ------------------------------ | -------- | -------------------------------------------------------------------------- |
-| `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` | –     | `./var/data-lifecycle-archive` | –        | Root filesystem tempat local/offline archive adapter menulis artefak arsip |
+| Var                                | Wajib | Default                        | Sensitif    | Fungsi                                                                                                                                                                      |
+| ---------------------------------- | ----- | ------------------------------ | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` | –     | `./var/data-lifecycle-archive` | –           | Root filesystem tempat local/offline archive adapter menulis artefak arsip                                                                                                  |
+| `WORKFLOW_PURGE_DATABASE_URL`      | –     | kosong                         | Ya (secret) | Login `workflow:purge` sebagai role `awcms_workflow_purge` (`sql/792`, `sql/947`); TANPA fallback dan tanpa login bersama di sampingnya; khusus job (Issue #1818, ADR-0185) |
+| `WORKFLOW_PURGE_ENABLED`           | –     | `false`                        | –           | Kunci kedua purge workflow: job menghapus hanya dengan `--commit` DAN nilai ini tepat `true`; `--commit` tanpanya ditolak (Issue #1818)                                     |
 
 ### ERP & integrasi bisnis — placeholder
 

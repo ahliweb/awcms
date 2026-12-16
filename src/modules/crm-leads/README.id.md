@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:bb8f35a764391b1f85c136076427c7b7e072e747ede532865ab5dc54b91c79c9 -->
+<!-- i18n-source-hash: sha256:aca276adc899e06a310c323e295579d86b899db41feab1346bc685a8eea04d03 -->
 
 # `crm_leads`
 
@@ -102,7 +102,7 @@ Lead **tidak punya scope sendiri**: scope-nya adalah `(scope_type, scope_id)` **
 - **Deny ABAC ber-`resourceType: crm_lead` hanya menjangkau pemanggil TERKURUNG (Issue #1820 L2).** Pemanggil tenant-wide dijawab tanpa chokepoint ditanya soal lead (`leadVisible` mengembalikan `true`), dan atribut resource (`businessScopeId`, `ownerTenantUserId`, `status`) tidak pernah diisi, sehingga policy deny berbasis atribut itu tidak bisa mempersempit pemanggil tenant-wide. Tolak orang tenant-wide dengan mencabut key-nya, bukan dengan policy `crm_lead`. Dipin oleh `crm-leads-scope.integration.test.ts`; memperluas evaluasi adalah keputusan tersendiri.
 - **Intake dengan pemilik bernama (Issue #1820 L4)** memakai aturan `assign`: pemilik selain pemanggil harus ELIGIBLE pada scope pipeline (aktif, memegang `leads.update` tenant-wide atau mencakup scope), jika tidak jawabannya `422 OWNER_NOT_FOUND` yang sama dengan pemilik tak dikenal.
 - **`GET /leads?includeDeleted=true` (Issue #1820 L5)** menilai setiap baris menurut keadaannya di query halaman: baris HIDUP mengikuti cakupan `leads.read`, baris TERHAPUS mengikuti key yang membuka daftar terhapus (`leads.restore`, atau `leads.delete`; key yang dipakai layar lead terhapus). Key yang membuka pintu tidak pernah memperluas apa yang ditampilkan `leads.read` dan tidak melangkahi deny ABAC-nya.
-- **Terbuka (perlu keputusan bersama #1813):** `domain-events/events` memuat event `crm_leads.lead.*` (id lead, id pipeline, stage, pemilik) lintas scope (Issue #1820 L6).
+- **Domain events lintas scope (Issue #1820 L6): selesai oleh #2119 (ADR-0183 bagian 5).** `GET /domain-events/events`, `/events/{id}`, `/deliveries`, `/deliveries/{id}`, `POST /deliveries/{id}/replay` dan `POST /consumers/{name}/pause` / `resume` menjawab `403 SCOPE_CONFINED` untuk pemanggil yang terkurung scope bisnis, sehingga event `crm_leads.lead.*` (id lead, id pipeline, stage, pemilik) tidak lagi bisa dibaca lintas scope oleh operator terkurung; pemegang tenant-wide tidak berubah. Penolakannya generik (baris outbox modul mana pun), bukan khusus modul ini.
 - **Sinyal keberadaan yang tersisa:** `409 SOURCE_EVENT_ALREADY_RECORDED` mengatakan kunci peristiwa sumber ada di scope lain (alternatifnya merusak intake idempoten), dan `POST /leads/{id}/touches` menjawab `409 SOURCE_KEY_USED` untuk kunci yang dikaitkan ke lead lain.
 - **Hierarki.** Hanya `office` yang ter-resolve; pipeline ber-scope `scope_type` lain tak terlihat oleh pemanggil terbatas sampai ada resolver (laporan dampak menghitungnya).
 - **Lintas modul.** Pembatasan adalah satu definisi untuk semua modul: orang yang dibatasi pada satu brand WhatsApp kini juga dibatasi untuk lead.

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:359b3a62e48a62b40bebd094ec23d96e1f717d6421453d2efa1adde2f59da81f -->
+<!-- i18n-source-hash: sha256:9d63f3acbe29de48d072575dc2de55e1c373fe0252344ffc0b0d998ab97ac787 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -148,12 +148,31 @@ untuk tenant yang mati.
 | `visitor-analytics:purge`, `data-lifecycle:archive-purge`, purge registri media (langkah `news-media:reconcile`)               | Semua (sebelum Issue #1939 hanya `active`)                                     |
 | `data-lifecycle:retention-anonymization-propose`, `data-lifecycle:retained-profile-anonymization`, `crm-leads:retention-sweep` | Semua                                                                          |
 | `sync:retention:purge`, `domain-event-*:purge`, `crm-follow-up:retention-purge`, purge antrean social/telegram/whatsapp        | Semua (`SELECT id FROM awcms_tenants` sendiri)                                 |
+| `workflow:purge` (role dedicated `awcms_workflow_purge`, mati sampai pemilik mengaktifkannya)                                  | Semua (`fetchRetentionTenants`)                                                |
 | `edge-cache:purge`, sapuan state OAuth `channel-accounts`                                                                      | Hanya `active`, disengaja: state pengiriman atau handshake, bukan data pribadi |
 
 `tests/retention-tenant-coverage.test.ts` mengklasifikasikan setiap entrypoint
 purge, retensi, anonimisasi, dan sapuan di `scripts/`: entrypoint baru yang tidak
 terdaftar di sana, atau yang hanya membaca tenant `active` tanpa alasan tertulis,
 menggagalkan suite.
+
+### Catatan persetujuan workflow (Issue #1818, ADR-0185)
+
+Baris `awcms_workflow_*` disimpan 24 bulan setelah instance selesai (lebih lama
+untuk tipe resource yang diatur) lalu dihapus UTUH, tidak tabel per tabel, oleh
+`awcms_workflow_purge_instance`, fungsi definer yang terikat ke role pemilik
+NOLOGIN; mesin generik tidak bisa menyatakan "seluruh pohon ini atau tidak
+sama sekali" maupun perujuk yang masih dimiliki sebuah instance. Pemanggil
+terjadwalnya `workflow:purge` (`scripts/workflow-purge.ts`): ia tersambung
+sebagai role sendiri, menelusuri setiap tenant, mengambil kunci retensi
+bersama tenant sebelum tiap purge sehingga legal hold yang dibuat sementara itu
+dihormati, memurge satu instance per transaksi lewat kursor keyset dan menulis
+satu baris audit per batch. **Ia dikirim mati**: dry run kecuali `--commit`
+dan `WORKFLOW_PURGE_ENABLED=true` keduanya ada, dan baris crontab-nya
+dikomentari. Pemilik mengaktifkannya per environment setelah membaca laporan
+dry run; sampai saat itu entri ledger retensi keenam tabel workflow tetap
+seperti semula. Lihat `src/modules/workflow-approval/README.id.md` untuk
+irisan-irisannya (S3 dikirim di sini, S4 delegasi dan S5 pengaktifan tersisa).
 
 ## Legal hold
 
