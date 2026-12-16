@@ -132,7 +132,7 @@ const scopeOf = (policy: AbacPolicyRecord): string =>
       tabindex="0"
       aria-label={t("Access policies")}
     >
-      <table class="admin-table" id="access-policies-table">
+      <table class="admin-table data-table--stack" id="access-policies-table">
         <thead>
           <tr>
             <th scope="col">{t("Policy code")}</th>
@@ -145,16 +145,18 @@ const scopeOf = (policy: AbacPolicyRecord): string =>
         <tbody>
           {policies.map((policy) => (
             <tr data-policy-id={policy.id}>
-              <td>
+              <td data-label={t("Policy code")}>
                 {policy.policyCode}
                 {policy.description && (
                   <span class="cell-secondary">{policy.description}</span>
                 )}
               </td>
-              <td>{policy.effect === "allow" ? t("Allow") : t("Deny")}</td>
-              <td>{scopeOf(policy)}</td>
-              <td>{policy.priority}</td>
-              <td>
+              <td data-label={t("Effect")}>
+                {policy.effect === "allow" ? t("Allow") : t("Deny")}
+              </td>
+              <td data-label={t("Applies to")}>{scopeOf(policy)}</td>
+              <td data-label={t("Priority")}>{policy.priority}</td>
+              <td data-label={t("In force")}>
                 {inForce(policy)
                   ? t("Yes")
                   : policy.isDslManaged

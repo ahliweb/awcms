@@ -607,6 +607,108 @@ export const blogContentModule = defineModule({
         description:
           "TWO adopters, because this table has two parents. purgeBlogPost deletes the rows for a post before deleting the post; purgeInstitution (institution-directory.ts) deletes the rows for an institution before deleting the institution. Both DELETEs are load-bearing rather than tidy — each parent column is a real foreign key, so skipping either does not orphan rows, it makes the parent DELETE fail."
       }
+    },
+    {
+      key: "blog_content.blog_posts",
+      tableName: "awcms_blog_posts",
+      ownerModuleKey: "blog_content",
+      scope: "tenant",
+      cursorColumn: "created_at",
+      retentionClass: "system_event",
+      // Registered so an operator can scope a legal hold to posts (Issue
+      // #2127). The window is the same as the institution descriptor: how long a
+      // SOFT-DELETED post stays restorable before an operator may purge it.
+      // A live one lives until the tenant retires it.
+      retentionMinDays: 30,
+      retentionMaxDays: 3650,
+      defaultRetentionDays: 365,
+      partition: {
+        eligible: false,
+        rationale:
+          "The articles of a tenant's blog. Partitioning is a growth answer and the growth is editorial, bounded by how much a newsroom publishes, not by traffic; revisions, the table that grows per edit, are a separate table."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "The row is the source of the public page and its revisions live in their own table. An archive copy would be a second, unmanaged copy of content a hold or an erasure request might need removed, so it is not made."
+      },
+      deletion: {
+        mode: "status_transition_then_purge",
+        rationale:
+          "Exactly the two phases the endpoints implement: DELETE /api/v1/blog/posts/{id} sets deleted_at (reversible, slug released), then POST /api/v1/blog/posts/{id}/purge physically removes the row, and refuses (409 PURGE_NOT_ALLOWED) a row that is neither soft-deleted nor archived. There is deliberately no scheduled sweep: an editorial post has no expiry, and an age-based delete would remove a correct, published post for being old."
+      },
+      legalHold: {
+        applicable: true,
+        precedence: "overrides_retention"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "deleted_at"],
+          purpose:
+            "awcms_blog_posts_tenant_deleted_idx (sql/035) — the tenant predicate every read and the purge share."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A purge is irreversible outside a restore, which is why the endpoint requires a prior soft delete, audits it, and now refuses it while a legal hold applies.",
+      executionMode: "delegated",
+      existingAdopter: {
+        purgeFunctionRef:
+          "src/modules/blog-content/application/blog-post-directory.ts#purgeBlogPost",
+        description:
+          "Operator-driven, not scheduled: POST /api/v1/blog/posts/{id}/purge (gated by blog_content.posts.purge, Idempotency-Key required) deletes the post's term and institution link rows and then the post itself, refusing any row that is neither soft-deleted nor archived. It asks the legal-hold guard first (Issue #2107), which is the reason this descriptor exists: a hold scoped to it stops the purge."
+      }
+    },
+    {
+      key: "blog_content.blog_pages",
+      tableName: "awcms_blog_pages",
+      ownerModuleKey: "blog_content",
+      scope: "tenant",
+      cursorColumn: "created_at",
+      retentionClass: "system_event",
+      // Registered so an operator can scope a legal hold to pages (Issue
+      // #2127). The window is the same as the institution descriptor: how long a
+      // SOFT-DELETED page stays restorable before an operator may purge it.
+      // A live one lives until the tenant retires it.
+      retentionMinDays: 30,
+      retentionMaxDays: 3650,
+      defaultRetentionDays: 365,
+      partition: {
+        eligible: false,
+        rationale:
+          "Standing pages (about, contact, policy) of a tenant: tens per tenant, authored by a person, never by traffic."
+      },
+      archive: {
+        archivable: false,
+        rationale:
+          "The row is the source of the public page. An archive copy would be a second, unmanaged copy of content a hold or an erasure request might need removed, so it is not made."
+      },
+      deletion: {
+        mode: "status_transition_then_purge",
+        rationale:
+          "Exactly the two phases the endpoints implement: DELETE /api/v1/blog/pages/{id} sets deleted_at (reversible, slug released), then POST /api/v1/blog/pages/{id}/purge physically removes the row, and refuses (409 PURGE_NOT_ALLOWED) a row that is neither soft-deleted nor archived. There is deliberately no scheduled sweep: an editorial page has no expiry, and an age-based delete would remove a correct, published page for being old."
+      },
+      legalHold: {
+        applicable: true,
+        precedence: "overrides_retention"
+      },
+      requiredIndexes: [
+        {
+          columns: ["tenant_id", "deleted_at"],
+          purpose:
+            "awcms_blog_pages_tenant_deleted_idx (sql/035) — the tenant predicate every read and the purge share."
+        }
+      ],
+      batchLimit: 5000,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup/restore; no standalone archive artifact exists (archive.archivable is false above). A purge is irreversible outside a restore, which is why the endpoint requires a prior soft delete, audits it, and now refuses it while a legal hold applies.",
+      executionMode: "delegated",
+      existingAdopter: {
+        purgeFunctionRef:
+          "src/modules/blog-content/application/blog-page-directory.ts#purgeBlogPage",
+        description:
+          "Operator-driven, not scheduled: POST /api/v1/blog/pages/{id}/purge (gated by blog_content.pages.purge, Idempotency-Key required) deletes the page row, refusing any row that is neither soft-deleted nor archived. It asks the legal-hold guard first (Issue #2107), which is the reason this descriptor exists: a hold scoped to it stops the purge."
+      }
     }
   ],
   subjectData: [

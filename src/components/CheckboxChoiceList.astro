@@ -38,6 +38,8 @@ export type ChoiceOption = {
   description?: string;
   /** Extra text the filter should match (not shown). */
   searchText?: string;
+  /** Ticked when the form first renders (an edit form restoring a value). */
+  checked?: boolean;
 };
 
 export type ChoiceGroup = { label: string; options: ChoiceOption[] };
@@ -129,6 +131,7 @@ let counter = 0;
                 type="checkbox"
                 name={name}
                 value={option.value}
+                checked={option.checked}
                 id={`${idPrefix}-${counter}`}
               />
               <span>
@@ -157,6 +160,7 @@ let counter = 0;
                   type="checkbox"
                   name={name}
                   value={option.value}
+                  checked={option.checked}
                   id={`${idPrefix}-${counter}`}
                 />
                 <span>

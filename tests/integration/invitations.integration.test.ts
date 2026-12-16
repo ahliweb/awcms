@@ -111,6 +111,32 @@ function deliveryOptions(sent: Sent, enqueued = true) {
   };
 }
 
+/**
+ * Acceptance is two transactions with the argon2id hash between them (Issue
+ * #1962): the first finds the invitation live and returns the hash as outside
+ * work, the second re-reads the invitation under its row lock and writes.
+ */
+async function acceptTwoPass(token: string) {
+  const first = await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+    acceptInvitation(tx, TENANT, token, { password: PASSWORD }, new Date())
+  );
+
+  if (first.outcome !== "hash_required") return first;
+
+  const hashed = await first.work.run(undefined);
+
+  return withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+    acceptInvitation(
+      tx,
+      TENANT,
+      token,
+      { password: PASSWORD },
+      new Date(),
+      hashed
+    )
+  );
+}
+
 async function seedTenantUser(
   tenantId: string,
   id: string,
@@ -243,15 +269,7 @@ suite("an invitation carries its own Policy (ADR-0082)", () => {
     const sent: Sent = [];
     const invitation = await issueInvitation(sent);
 
-    const accepted = await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
-      acceptInvitation(
-        tx,
-        TENANT,
-        invitation.token,
-        { password: PASSWORD },
-        new Date()
-      )
-    );
+    const accepted = await acceptTwoPass(invitation.token);
 
     expect(accepted.outcome).toBe("accepted");
 
@@ -287,15 +305,9 @@ suite("an invitation carries its own Policy (ADR-0082)", () => {
     const invitation = await issueInvitation(sent);
 
     const attempt = () =>
-      withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
-        acceptInvitation(
-          tx,
-          TENANT,
-          invitation.token,
-          { password: PASSWORD },
-          new Date()
-        )
-      ).catch((error: unknown) => ({ outcome: "threw", error }) as const);
+      acceptTwoPass(invitation.token).catch(
+        (error: unknown) => ({ outcome: "threw", error }) as const
+      );
 
     const [first, second] = await Promise.all([attempt(), attempt()]);
     const outcomes = [first.outcome, second.outcome].sort();
@@ -401,15 +413,7 @@ suite("an invitation carries its own Policy (ADR-0082)", () => {
     );
     expect(preview).toEqual({ outcome: "invalid", reason: "revoked" });
 
-    const accept = await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
-      acceptInvitation(
-        tx,
-        TENANT,
-        invitation.token,
-        { password: PASSWORD },
-        new Date()
-      )
-    );
+    const accept = await acceptTwoPass(invitation.token);
     expect(accept.outcome).toBe("invalid");
   });
 
@@ -466,15 +470,7 @@ suite("an invitation carries its own Policy (ADR-0082)", () => {
       WHERE tenant_id = ${TENANT} AND id = ${EDITOR_ROLE}
     `;
 
-    const accept = await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
-      acceptInvitation(
-        tx,
-        TENANT,
-        invitation.token,
-        { password: PASSWORD },
-        new Date()
-      )
-    );
+    const accept = await acceptTwoPass(invitation.token);
 
     expect(accept.outcome).toBe("system_role");
 

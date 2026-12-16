@@ -77,7 +77,7 @@ describe("every enqueuing job asks before it does anything", () => {
       const source = stripComments(readFileSync(job.file, "utf8"));
       const main = source.slice(source.indexOf("async function main()"));
       const call = main.indexOf("emailRecipientRingPreflightRefusal(");
-      const firstClient = main.search(/get(Worker)?DatabaseClient\(/);
+      const firstClient = main.search(/get(Worker|JobApp)?DatabaseClient\(/);
 
       expect(call).toBeGreaterThan(-1);
       expect(firstClient).toBeGreaterThan(call);

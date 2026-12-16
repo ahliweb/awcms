@@ -5,6 +5,7 @@ import { requiredEntitlementForModule } from "../../../../../modules/identity-ac
 import { permissionKey } from "../../../../../modules/identity-access/domain/access-control";
 import { checkMfaEnrolmentRequirement } from "../../../../../modules/identity-access/application/mfa-enrolment-gate";
 import { MFA_ENROLMENT_REQUIRED_CODE } from "../../../../../modules/identity-access/domain/mfa-enrolment-refusal";
+import { telegramBotSourcePortAdapter } from "../../../../../modules/telegram-engagement/application/telegram-bot-source-port-adapter";
 import { websiteSourcePortAdapter } from "../../../../../modules/website-engagement/application/website-source-port-adapter";
 import {
   listIntakeRules,
@@ -29,8 +30,8 @@ import {
 } from "../../../../../modules/crm-leads/domain/crm-leads-validation";
 
 /**
- * `GET /api/v1/crm-leads/intake-rules` (Issue #1674, O8) — the tenant's website
- * form intake rules (at most 200, one per website source). Configuration like the
+ * `GET /api/v1/crm-leads/intake-rules` (Issue #1674, O8) — the tenant's intake
+ * rules (at most 200, one per website source or Telegram bot). Configuration like the
  * pipeline catalogue: it holds no lead, so it needs `leads.read` and is not
  * narrowed by business scope (ADR-0181 section 8).
  */
@@ -47,10 +48,11 @@ export const GET = defineTenantRoute({
 });
 
 /**
- * `PUT /api/v1/crm-leads/intake-rules` — create or change the rule of ONE website
- * source: the pipeline its submissions become leads in, the kinds (`lead`,
- * `contact`; never `interaction`), the legal basis the controller states, and
- * whether it is ON. A new rule is OFF unless it says otherwise, and an enabled
+ * `PUT /api/v1/crm-leads/intake-rules` — create or change the rule of ONE
+ * source: a website source (`website_form`: the kinds `lead`, `contact`; never
+ * `interaction`) or a customer Telegram bot (`inbound_message`: the kind
+ * `message` only). The pipeline its events become leads in, the legal basis the
+ * controller states, and whether it is ON. A new rule is OFF unless it says otherwise, and an enabled
  * rule must state a basis other than `not_stated` (`400`; the database CHECKs it
  * too). Changing an existing rule needs its `expectedVersion` (`409
  * VERSION_CONFLICT`). High-risk (`pipelines.configure`): `Idempotency-Key`,
@@ -128,6 +130,18 @@ export const PUT = defineTenantRoute<{
         );
         const websiteSourcesAvailable =
           sourceModule.enabled && sourceModule.entitlementHeld;
+        // Issue #1674: the same for an `inbound_message` rule and the
+        // `telegram_bot_source` capability of telegram_engagement (optional,
+        // fail closed, `422 TELEGRAM_BOT_NOT_FOUND`).
+        const telegramModule = await resolveModuleAvailability(
+          tx,
+          tenantId,
+          "telegram_engagement",
+          requiredEntitlementForModule("telegram_engagement", listModules()),
+          new Date()
+        );
+        const telegramBotsAvailable =
+          telegramModule.enabled && telegramModule.entitlementHeld;
         const result = await upsertIntakeRule(
           tx,
           tenantId,
@@ -137,17 +151,22 @@ export const PUT = defineTenantRoute<{
             websiteSources: websiteSourcesAvailable
               ? websiteSourcePortAdapter
               : null,
+            telegramBots: telegramBotsAvailable
+              ? telegramBotSourcePortAdapter
+              : null,
             mfaRefused: mfaRefusal !== null
           }
         );
 
         switch (result.outcome) {
           case "source_not_found":
-            return fail(
-              422,
-              "WEBSITE_SOURCE_NOT_FOUND",
-              "Website source not found."
-            );
+            return prepared.input.sourceKind === "inbound_message"
+              ? fail(422, "TELEGRAM_BOT_NOT_FOUND", "Telegram bot not found.")
+              : fail(
+                  422,
+                  "WEBSITE_SOURCE_NOT_FOUND",
+                  "Website source not found."
+                );
           case "mfa_required": {
             // The refusal is a security event of its own: the audit row names
             // the source and why the factor was needed, never a value.
@@ -157,7 +176,7 @@ export const PUT = defineTenantRoute<{
               resourceId: null,
               severity: "warning",
               message:
-                "Website intake rule change refused: an enrolled MFA factor is required.",
+                "Intake rule change refused: an enrolled MFA factor is required.",
               attributes: {
                 sourceKind: prepared.input.sourceKind,
                 sourceRef: prepared.input.sourceRef,
@@ -198,8 +217,8 @@ export const PUT = defineTenantRoute<{
           severity: "warning",
           message:
             result.outcome === "created"
-              ? "Website intake rule created."
-              : "Website intake rule changed.",
+              ? "Intake rule created."
+              : "Intake rule changed.",
           attributes: {
             sourceKind: result.rule.sourceKind,
             sourceRef: result.rule.sourceRef,
