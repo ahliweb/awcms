@@ -15854,6 +15854,70 @@ paths:
               properties:
                 source:
                   $ref: "#/components/schemas/CrmSourceInput"
+  /api/v1/crm-leads/leads/export:
+    get:
+      operationId: exportCrmLeads
+      tags:
+        - CRM Leads
+      summary: The live leads as a CSV file
+      description: "Issue #1675, ADR-0153 section 4 and L9. Requires `crm_leads.leads.export` AND `crm_leads.leads.read` (neither implies the other), and a signed-in person (a machine credential is refused with `403 INTERACTIVE_SESSION_REQUIRED`). The same filters as `GET /leads` (`pipelineId`, `stageCategory`, `ownerTenantUserId` or `unassigned`, `sourceKind`), decided in SQL; an unknown query parameter is a `400`. Soft-deleted leads are never exported. The columns are a closed set in this order: `id`, `pipeline_id`, `pipeline_name`, `stage_key`, `stage_category`, `status`, `owner_tenant_user_id`, `first_source_kind`, `created_at`, `updated_at`, `contact_points` (the lead's live contact points as `kind:mask` joined by `;`, in their stored MASKED form). The display name, notes, extension values and every decrypted contact value are never exported. EVERY cell, the header included, is formula-neutralised: a cell that begins with `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading single quote. At most 5,000 rows: a longer result is refused with `422 EXPORT_TOO_LARGE`, never cut, so narrow it with the filters. ADR-0181: a caller confined to business scopes gets only the leads of the pipelines they cover under BOTH keys (decided in the query), and a pipeline outside the cover is an empty file, like one with no leads. Audited at warning with counts only (rows, contact points, filters). Import is not part of this route."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: pipelineId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: stageCategory
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/CrmStageCategory"
+        - name: ownerTenantUserId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: unassigned
+          in: query
+          required: false
+          description: Only leads with no owner. `true` together with `ownerTenantUserId` is a `400`.
+          schema:
+            type: boolean
+        - name: sourceKind
+          in: query
+          required: false
+          description: Only leads whose FIRST source touch has this kind.
+          schema:
+            $ref: "#/components/schemas/CrmSourceKind"
+      responses:
+        "200":
+          description: The CSV file (RFC 4180, CRLF line ends, a header row), served as an attachment with `Cache-Control no-store`.
+          content:
+            text/csv:
+              example: "id,pipeline_id,pipeline_name,stage_key,stage_category,status,owner_tenant_user_id,first_source_kind,created_at,updated_at,contact_points\r\n"
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          description: "`EXPORT_TOO_LARGE`: more than 5,000 leads match (`details.maxRows`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/crm-leads/leads/lookup:
     post:
       operationId: lookupCrmLeads

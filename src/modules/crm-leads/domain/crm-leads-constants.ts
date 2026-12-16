@@ -79,6 +79,16 @@ export const CRM_LEADS_GUARDS = {
     activityCode: LEADS_ACTIVITY_CODE,
     action: "restore" as const
   },
+  /**
+   * The CSV export of the lead list (Issue #1675, ADR-0153 section 4): a bulk
+   * copy of masked contact points leaves the system, so it is its own
+   * permission, never granted by `leads.read`.
+   */
+  exportLeads: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: LEADS_ACTIVITY_CODE,
+    action: "export" as const
+  },
   moveLeads: {
     moduleKey: CRM_LEADS_MODULE_KEY,
     activityCode: STAGES_ACTIVITY_CODE,

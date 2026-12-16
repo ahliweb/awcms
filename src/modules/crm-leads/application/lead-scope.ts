@@ -676,6 +676,24 @@ export async function refuseUnlessLeadsVisible(
 }
 
 /**
+ * The pipelines a caller may see under BOTH of two keys (Issue #1675: an export
+ * needs `leads.export` AND `leads.read`, so no row leaves that the caller could
+ * not read on screen). `null` is "no restriction" for that key, so the answer
+ * is the other list; two lists are intersected; `[]` stays `[]`. Pure.
+ */
+export function intersectCoveredPipelineIds(
+  first: readonly string[] | null,
+  second: readonly string[] | null
+): string[] | null {
+  if (first === null) return second === null ? null : [...second];
+  if (second === null) return [...first];
+
+  const allowed = new Set(second);
+
+  return first.filter((id) => allowed.has(id));
+}
+
+/**
  * The pipelines a CONFINED caller's list may filter on, or `null` for "no
  * restriction" (a tenant-wide caller). `[]` means nothing is covered: the query
  * is then not run and the page is empty.

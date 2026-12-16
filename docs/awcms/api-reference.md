@@ -18681,6 +18681,35 @@ The first touch never changes. A replay of the same source key on the same lead 
 | 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `SOURCE_KEY_USED`, `LEAD_NOT_OPEN`.                            | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
 
+### `GET /api/v1/crm-leads/leads/export` — The live leads as a CSV file
+
+- **operationId**: `exportCrmLeads`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #1675, ADR-0153 section 4 and L9. Requires `crm_leads.leads.export` AND `crm_leads.leads.read` (neither implies the other), and a signed-in person (a machine credential is refused with `403 INTERACTIVE_SESSION_REQUIRED`). The same filters as `GET /leads` (`pipelineId`, `stageCategory`, `ownerTenantUserId` or `unassigned`, `sourceKind`), decided in SQL; an unknown query parameter is a `400`. Soft-deleted leads are never exported. The columns are a closed set in this order: `id`, `pipeline_id`, `pipeline_name`, `stage_key`, `stage_category`, `status`, `owner_tenant_user_id`, `first_source_kind`, `created_at`, `updated_at`, `contact_points` (the lead's live contact points as `kind:mask` joined by `;`, in their stored MASKED form). The display name, notes, extension values and every decrypted contact value are never exported. EVERY cell, the header included, is formula-neutralised: a cell that begins with `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading single quote. At most 5,000 rows: a longer result is refused with `422 EXPORT_TOO_LARGE`, never cut, so narrow it with the filters. ADR-0181: a caller confined to business scopes gets only the leads of the pipelines they cover under BOTH keys (decided in the query), and a pipeline outside the cover is an empty file, like one with no leads. Audited at warning with counts only (rows, contact points, filters). Import is not part of this route.
+
+**Parameters**
+
+| Name                | In     | Required | Type                                           | Description                                                                    |
+| ------------------- | ------ | -------- | ---------------------------------------------- | ------------------------------------------------------------------------------ |
+| `X-Correlation-ID`  | header | no       | string                                         |                                                                                |
+| `pipelineId`        | query  | no       | string (uuid)                                  |                                                                                |
+| `stageCategory`     | query  | no       | [`CrmStageCategory`](#schema-crmstagecategory) |                                                                                |
+| `ownerTenantUserId` | query  | no       | string (uuid)                                  |                                                                                |
+| `unassigned`        | query  | no       | boolean                                        | Only leads with no owner. `true` together with `ownerTenantUserId` is a `400`. |
+| `sourceKind`        | query  | no       | [`CrmSourceKind`](#schema-crmsourcekind)       | Only leads whose FIRST source touch has this kind.                             |
+
+**Responses**
+
+| Status | Description                                                                                                   | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The CSV file (RFC 4180, CRLF line ends, a header row), served as an attachment with `Cache-Control no-store`. | string                                 |
+| 400    | Validation error.                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 422    | `EXPORT_TOO_LARGE`: more than 5,000 leads match (`details.maxRows`).                                          | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).                                   | [`ApiError`](#standard-error-envelope) |
+
 ### `POST /api/v1/crm-leads/leads/lookup` — Find leads by an exact contact value
 
 - **operationId**: `lookupCrmLeads`

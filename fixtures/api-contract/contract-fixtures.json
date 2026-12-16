@@ -1,14 +1,14 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "dd8ab123c1766b7513d9e128af3330a96097a8da7764f2cea5993b1f4478f114",
-  "contentSha256": "9b883b93165c0017744d9ca8e6cc72833b0a33928115138ab391f390f64feb80",
+  "contractSha256": "a2562c4211d73fb8743fb7bfb058533e53e0eb0428201482495148ec3c6ce34e",
+  "contentSha256": "c66bc9b38da08383e40616c88da54d293a36ce7a6401aee424311b1501074ed6",
   "summary": {
-    "operations": 788,
-    "fixtures": 1950,
+    "operations": 789,
+    "fixtures": 1952,
     "declared": 71,
-    "generated": 1879,
-    "skipped": 7
+    "generated": 1881,
+    "skipped": 8
   },
   "sharedResponses": {
     "BadRequest": {
@@ -16609,6 +16609,50 @@
           }
         }
       }
+    },
+    "GET /api/v1/crm-leads/leads/export": {
+      "responses": {
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "exportCrmLeads"
     },
     "POST /api/v1/crm-leads/leads/lookup": {
       "responses": {
@@ -46680,6 +46724,11 @@
     }
   },
   "skipped": [
+    {
+      "operation": "GET /api/v1/crm-leads/leads/export",
+      "slot": "200",
+      "reason": "media type text/csv is not JSON"
+    },
     {
       "operation": "GET /api/v1/email/progress/stream",
       "slot": "200",
