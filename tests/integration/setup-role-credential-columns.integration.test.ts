@@ -29,6 +29,7 @@ import {
   setupIntegrationDatabase,
   teardownIntegrationDatabase
 } from "./harness";
+import { hashPassword } from "../../src/lib/auth/password";
 import { bootstrapPlatformTenant } from "../../src/modules/tenant-admin/application/platform-bootstrap";
 import { CREDENTIAL_COLUMNS } from "../../scripts/security-readiness";
 
@@ -128,10 +129,12 @@ suite("awcms_setup credential column access (#1082)", () => {
   test("the setup wizard bootstrap runs end to end as awcms_setup", async () => {
     await requireSetupRole();
 
+    // Hashed before the transaction opens (Issue #1962).
+    const ownerPasswordHash = await hashPassword(INPUT.ownerPassword);
     const result = await getAdminSql().begin(async (tx) => {
       await tx.unsafe("SET LOCAL ROLE awcms_setup");
 
-      return bootstrapPlatformTenant(tx, INPUT);
+      return bootstrapPlatformTenant(tx, INPUT, ownerPasswordHash);
     });
 
     expect(result.outcome).toBe("initialized");

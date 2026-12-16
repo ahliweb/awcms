@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:53683bbf2a2a70a0d34b89ec5d91a718421d7fd5ed90961fda5f7000f2404132 -->
+<!-- i18n-source-hash: sha256:4c6f59f555baec0b530ef05c82b4576e61c73b56d6b700d7e133fb10b46e78e1 -->
 
 # `telegram_engagement`
 
@@ -19,7 +19,7 @@ Status: `experimental`, **mati secara default** di tiga tingkat: deployment (`TE
 - **Kontak** hanya ada setelah `/start`: hash berkunci ber-scope akun atas id pengguna Telegram (orang yang sama di dua bot atau dua tenant menjadi dua baris tak berhubungan, TG8), chat id sebagai amplop AES-256-GCM, label tersamar yang diturunkan dari hash. Parameter deep-link `/start` pertama disimpan sebagai provenans, tidak pernah sebagai konsen.
 - **Konsen** adalah bukti append-only per tujuan: `/start` hanya memberi `support`; `transactional` dan `marketing` membutuhkan prompt eksplisit (`POST /contacts/{id}/consent-prompts`, teks dan versi pemberitahuan, dua tombol), dan hanya tekanan pada pesan ITU untuk tujuan dan versi ITU yang dihitung. `/stop`, blokir (`my_chat_member` kicked), dan `403` dari provider mencabut semua tujuan seketika dan membatalkan baris antrean.
 - **Outbound** (`POST /contacts/{id}/messages`) adalah antrean tahan-lama milik modul ini sendiri (ADR-0152 O1): ditujukan ke kontak, tidak pernah ke chat id; kelayakan dan kapabilitas `dm` diperiksa saat enqueue dan sekali lagi saat dispatch.
-- **Event** (AsyncAPI): `awcms.telegram_engagement.interaction.received` (amplop ADR-0150: id, jenis, `provenance: secret_header`, `privacyClass`) dan `awcms.telegram_engagement.consent.changed`. Tidak pernah id Telegram, username, teks pesan, token, atau header. Inbox (#1164) dan awcms-one #460 mengonsumsinya.
+- **Event** (AsyncAPI): `awcms.telegram_engagement.interaction.received` (amplop ADR-0150: id, jenis, `provenance: secret_header`, `privacyClass`) dan `awcms.telegram_engagement.consent.changed`. Tidak pernah id Telegram, username, teks pesan, token, atau header. Inbox (#1164) dan awcms-one #460 mengonsumsinya; sejak Issue #1674 `crm_leads` juga mengonsumsi `interaction.received` (`message` pertama dari sebuah kontak menjadi lead hanya di bawah aturan `inbound_message` tenant yang aktif, lihat README-nya) dan bertanya ke modul ini, lewat kapabilitas opsional `telegram_bot_source` (`TelegramBotSourcePort`), apakah sebuah akun kanal adalah salah satu bot pelanggan tenant yang hidup.
 
 ## Job: `bun run telegram-engagement:dispatch` (setiap menit)
 

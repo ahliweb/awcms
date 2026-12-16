@@ -6,7 +6,9 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { runAudit } from "../scripts/admin-ux-rules-audit";
 import {
+  GATED_RULES,
   checkButtonClasses,
   checkFormsInCards,
   checkFourStates,
@@ -134,6 +136,22 @@ describe("rule 5 hints", () => {
       '<input aria-describedby="h"/><p class="admin-field-hint" id="h">x</p>';
     expect(checkHints(F, src)).toHaveLength(0);
   });
+  test("a conditional aria-describedby still wires the hint", () => {
+    const src = [
+      "<fieldset aria-describedby={",
+      '  list.length === 0 ? "h" : undefined',
+      "}>",
+      '<p class="admin-field-hint" id="h">x</p>',
+      "</fieldset>"
+    ].join("\n");
+    expect(checkHints(F, src)).toHaveLength(0);
+    expect(
+      checkHints(
+        F,
+        '<fieldset aria-describedby={ok ? "other" : undefined}></fieldset><p class="admin-field-hint" id="h">x</p>'
+      )
+    ).toHaveLength(1);
+  });
   test("fails on page-description inside a form", () => {
     expect(
       checkHints(F, '<form><p class="page-description">x</p></form>')
@@ -253,5 +271,27 @@ describe("checkScreen", () => {
       "</form></div>"
     ].join("\n");
     expect(checkScreen(F, src)).toEqual([]);
+  });
+});
+
+describe("gate: rules at zero cannot regress (issue #2121)", () => {
+  test("the gated set is exactly the cleared small families", () => {
+    expect([...GATED_RULES]).toEqual([1, 4, 5, 8, 12]);
+  });
+  test("every admin screen is clean for every gated rule", async () => {
+    const { findings } = await runAudit();
+    const gated = findings.filter((f) => GATED_RULES.includes(f.rule));
+    expect(gated.map((f) => `${f.file}:${f.line} rule ${f.rule}`)).toEqual([]);
+  });
+  test("the check script fails on a gated violation and not on an ungated one", async () => {
+    const gatedFinding = checkRowDanger(
+      F,
+      '<tr><td><button class="btn-danger">x</button></td></tr>'
+    );
+    expect(gatedFinding.every((f) => GATED_RULES.includes(f.rule))).toBe(true);
+    expect(gatedFinding.length).toBeGreaterThan(0);
+    const ungated = checkSearchAndPaging(F, "<table></table>");
+    expect(ungated.length).toBeGreaterThan(0);
+    expect(ungated.some((f) => GATED_RULES.includes(f.rule))).toBe(false);
   });
 });

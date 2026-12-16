@@ -8,10 +8,9 @@ import { randomBytes } from "node:crypto";
 import { afterEach, describe, expect, test } from "bun:test";
 
 import {
+  generateUnusablePasswordHash,
   hashPassword,
-  hashPasswordInTransactionUngated,
-  verifyPassword,
-  verifyPasswordInTransactionUngated
+  verifyPassword
 } from "../src/lib/auth/password";
 import {
   acquirePasswordHashSlot,
@@ -301,21 +300,24 @@ describe("every argon2id call goes through the gate", () => {
   });
 });
 
-describe("the ungated in-transaction entry points", () => {
-  // Issue #1962: a site that still hashes inside a transaction must not wait in
-  // the gate queue while it holds a connection, and must never fail with a
-  // busy error under a login flood.
-  test("never queue and never refuse, even when the gate is full", async () => {
+describe("generateUnusablePasswordHash (no argon2id run, so it is safe in a transaction)", () => {
+  // Issue #1962: the credential of an identity whose owner never chose a
+  // password (registration approval, SSO provisioning, a second tenant of a
+  // person who already has a global credential) used to be an argon2id hash of
+  // a discarded secret, computed INSIDE the transaction.
+  test("is instant, never queues and never refuses, even when the gate is full", async () => {
     resetPasswordHashGateForTests({ maxConcurrency: 1, maxQueueDepth: 0 });
     const held = await acquirePasswordHashSlot();
 
     try {
-      const hash = await hashPasswordInTransactionUngated(CORRECT_PASSWORD);
+      const started = performance.now();
+      const hashes = Array.from({ length: 20 }, () =>
+        generateUnusablePasswordHash()
+      );
 
-      expect(
-        await verifyPasswordInTransactionUngated(CORRECT_PASSWORD, hash)
-      ).toBe(true);
-      // They neither took a slot nor queued.
+      // Twenty argon2id runs would take over a second; this is arithmetic.
+      expect(performance.now() - started).toBeLessThan(100);
+      expect(new Set(hashes).size).toBe(20);
       expect(getPasswordHashGateSaturation()).toMatchObject({
         active: 1,
         queued: 0
@@ -325,10 +327,15 @@ describe("the ungated in-transaction entry points", () => {
     }
   });
 
-  test("keep the oversized-input backstop", () => {
-    expect(() => hashPasswordInTransactionUngated("x".repeat(100_000))).toThrow(
-      RangeError
+  test("has the shape and parameters of a real credential and matches no password", async () => {
+    const hash = generateUnusablePasswordHash();
+
+    expect(hash).toMatch(
+      /^\$argon2id\$v=19\$m=65536,t=2,p=1\$[A-Za-z0-9+/]{43}\$[A-Za-z0-9+/]{43}$/
     );
+    // A verify runs the full argon2id cost and answers false; it does not throw.
+    expect(await verifyPassword(CORRECT_PASSWORD, hash)).toBe(false);
+    expect(await verifyPassword("", hash)).toBe(false);
   });
 });
 

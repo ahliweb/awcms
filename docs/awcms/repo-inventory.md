@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 417   |
+| Migrations                          | 418   |
 | `awcms_*` tables                    | 297   |
 | Tables with `FORCE` RLS             | 275   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1275  |
+| Test files                          | 1281  |
 | Route files                         | 742   |
 | ADR                                 | 386   |
 
@@ -463,25 +463,26 @@
 | 396 | `sql/900_awcms_social_token_audit_transition_binding.sql`              |
 | 397 | `sql/920_awcms_media_registry_worker_guard_age.sql`                    |
 | 398 | `sql/940_awcms_retained_profile_anonymization.sql`                     |
-| 399 | `sql/946_awcms_hr_workforce_group_aggregates.sql`                      |
-| 400 | `sql/948_awcms_reporting_export_runs_app_no_delete.sql`                |
-| 401 | `sql/960_awcms_crm_leads_anonymize_permission.sql`                     |
-| 402 | `sql/970_awcms_crm_follow_up_contact_reply_stop.sql`                   |
-| 403 | `sql/971_awcms_crm_follow_up_consent_stop.sql`                         |
-| 404 | `sql/972_awcms_crm_follow_up_consent_hold.sql`                         |
-| 405 | `sql/980_awcms_crm_leads_retention_clocks.sql`                         |
-| 406 | `sql/981_awcms_crm_leads_retention_sweep.sql`                          |
-| 407 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
-| 408 | `sql/983_awcms_domain_event_deliveries_pending_due_idx.sql`            |
-| 409 | `sql/985_awcms_comments_reports_retention.sql`                         |
-| 410 | `sql/990_awcms_sync_retention.sql`                                     |
-| 411 | `sql/991_awcms_sync_retention_app_no_delete.sql`                       |
-| 412 | `sql/993_awcms_domain_events_retention_floor.sql`                      |
-| 413 | `sql/997_awcms_sync_inbox_app_no_update.sql`                           |
-| 414 | `sql/998_awcms_sync_conflicts_resolve_guard.sql`                       |
-| 415 | `sql/999_awcms_channel_connection_subject_binding.sql`                 |
-| 416 | `sql/1000_awcms_crm_lead_intake_rule_activation_restart.sql`           |
-| 417 | `sql/1001_awcms_tenants_app_column_update.sql`                         |
+| 399 | `sql/945_awcms_crm_lead_inbound_message_intake.sql`                    |
+| 400 | `sql/946_awcms_hr_workforce_group_aggregates.sql`                      |
+| 401 | `sql/948_awcms_reporting_export_runs_app_no_delete.sql`                |
+| 402 | `sql/960_awcms_crm_leads_anonymize_permission.sql`                     |
+| 403 | `sql/970_awcms_crm_follow_up_contact_reply_stop.sql`                   |
+| 404 | `sql/971_awcms_crm_follow_up_consent_stop.sql`                         |
+| 405 | `sql/972_awcms_crm_follow_up_consent_hold.sql`                         |
+| 406 | `sql/980_awcms_crm_leads_retention_clocks.sql`                         |
+| 407 | `sql/981_awcms_crm_leads_retention_sweep.sql`                          |
+| 408 | `sql/982_awcms_crm_leads_lifecycle_count.sql`                          |
+| 409 | `sql/983_awcms_domain_event_deliveries_pending_due_idx.sql`            |
+| 410 | `sql/985_awcms_comments_reports_retention.sql`                         |
+| 411 | `sql/990_awcms_sync_retention.sql`                                     |
+| 412 | `sql/991_awcms_sync_retention_app_no_delete.sql`                       |
+| 413 | `sql/993_awcms_domain_events_retention_floor.sql`                      |
+| 414 | `sql/997_awcms_sync_inbox_app_no_update.sql`                           |
+| 415 | `sql/998_awcms_sync_conflicts_resolve_guard.sql`                       |
+| 416 | `sql/999_awcms_channel_connection_subject_binding.sql`                 |
+| 417 | `sql/1000_awcms_crm_lead_intake_rule_activation_restart.sql`           |
+| 418 | `sql/1001_awcms_tenants_app_column_update.sql`                         |
 
 ### Tables & Row-Level Security
 
@@ -789,9 +790,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 901        |
+| `(root)`      | 903        |
 | `e2e`         | 35         |
-| `integration` | 337        |
+| `integration` | 341        |
 | `unit`        | 2          |
 
 ### Routes
