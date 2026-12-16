@@ -12,14 +12,22 @@
 import { readFileSync } from "node:fs";
 import { reconcileBalances } from "../../src/modules/inventory/application/inventory-balance-directory";
 
-const ROWS = Number(process.env.ROWS ?? 10000);
-const KEYS = Number(process.env.KEYS ?? 1000);
-const LOCS = Number(process.env.LOCS ?? 5);
+// Arguments (from inventory-reconcile-cost.sh): ADMIN_URL APP_URL ROWS KEYS LOCS.
+const [ADMIN_URL, APP_URL, rowsArg, keysArg, locsArg] = process.argv.slice(2);
+const ROWS = Number(rowsArg ?? 10000);
+const KEYS = Number(keysArg ?? 1000);
+const LOCS = Number(locsArg ?? 5);
 const TENANT = "11111111-1111-1111-1111-111111111111";
 const OTHER = "22222222-2222-2222-2222-222222222222";
 
-const admin = new Bun.SQL(process.env.ADMIN_URL!, { max: 1 });
-const app = new Bun.SQL(process.env.APP_URL!, { max: 1 });
+if (!ADMIN_URL || !APP_URL) {
+  throw new Error(
+    "usage: inventory-reconcile-cost.ts ADMIN_URL APP_URL [ROWS KEYS LOCS]"
+  );
+}
+
+const admin = new Bun.SQL(ADMIN_URL, { max: 1 });
+const app = new Bun.SQL(APP_URL, { max: 1 });
 
 const ms = (t0: bigint) => Number(process.hrtime.bigint() - t0) / 1e6;
 

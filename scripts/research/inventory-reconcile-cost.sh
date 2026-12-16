@@ -22,7 +22,9 @@ for _ in $(seq 1 40); do
   sleep 0.5
 done
 sleep 1
-ADMIN_URL="postgres://awcms:research_pw@127.0.0.1:${PORT}/awcms" \
-APP_URL="postgres://awcms_app:research_app_pw@127.0.0.1:${PORT}/awcms" \
-ROWS="$ROWS" KEYS="$KEYS" LOCS="$LOCS" \
-  bun "$HERE/inventory-reconcile-cost.ts"
+# Passed as arguments, not environment: these are throwaway research
+# parameters, not deployment configuration.
+bun "$HERE/inventory-reconcile-cost.ts" \
+  "postgres://awcms:research_pw@127.0.0.1:${PORT}/awcms" \
+  "postgres://awcms_app:research_app_pw@127.0.0.1:${PORT}/awcms" \
+  "$ROWS" "$KEYS" "$LOCS"
