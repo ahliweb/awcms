@@ -892,6 +892,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/subject-export.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-leads/leads/[id]/touches.ts",
       "workClass": "interactive",
       "source": "factory"
@@ -948,6 +953,11 @@
     },
     {
       "path": "src/pages/api/v1/crm-leads/pipelines/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/reports/funnel.ts",
       "workClass": "interactive",
       "source": "factory"
     },
@@ -2822,6 +2832,12 @@
       "workClass": "maintenance",
       "source": "registry",
       "rationale": "Scheduled retention purge (crm-follow-up:retention:purge, ADR-0159 O4, Issue #1485) — same tolerant-of-delay profile as social-publishing:retention:purge; purgeCrmFollowUp passes workClass: \"maintenance\" explicitly."
+    },
+    {
+      "path": "scripts/crm-leads-funnel-refresh.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled refresh of the lead funnel reporting projection (crm-leads:funnel:refresh, Issue #1681, ADR-0194), every 15 minutes — database-only: each tenant pass calls one SECURITY DEFINER function (sql/953) that re-counts the buckets touched by recent transitions. Tolerant of delay by construction: a late pass makes a report older, which the response states as `asOf`. Both its pass and its --dry-run pass workClass: \"maintenance\" explicitly."
     },
     {
       "path": "scripts/crm-leads-retention-sweep.ts",

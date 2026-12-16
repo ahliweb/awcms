@@ -22,6 +22,7 @@ export const PROFILE_LINKS_ACTIVITY_CODE = "profile_links";
 export const NOTES_ACTIVITY_CODE = "notes";
 export const MILESTONES_ACTIVITY_CODE = "milestones";
 export const EXTENSIONS_ACTIVITY_CODE = "extensions";
+export const REPORTS_ACTIVITY_CODE = "reports";
 
 /**
  * The permission a person must hold, TENANT-WIDE, to be handed a lead as its
@@ -88,6 +89,16 @@ export const CRM_LEADS_GUARDS = {
     activityCode: LEADS_ACTIVITY_CODE,
     action: "export" as const
   },
+  /**
+   * The data subject's ACCESS export of one lead (Issue #1684, ADR-0153 section
+   * 7): a disclosure of one person's record, so it is its own permission and it
+   * requires an ENROLLED MFA factor (`requiresMfaEnrolment` on the descriptor).
+   */
+  subjectExportLeads: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: LEADS_ACTIVITY_CODE,
+    action: "subject_export" as const
+  },
   moveLeads: {
     moduleKey: CRM_LEADS_MODULE_KEY,
     activityCode: STAGES_ACTIVITY_CODE,
@@ -127,6 +138,12 @@ export const CRM_LEADS_GUARDS = {
     moduleKey: CRM_LEADS_MODULE_KEY,
     activityCode: CONTACT_LINKS_ACTIVITY_CODE,
     action: "revoke" as const
+  },
+  /** The funnel report (Issue #1681, ADR-0194): aggregates only, narrowed by business scope for a confined caller. */
+  readReports: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: REPORTS_ACTIVITY_CODE,
+    action: "read" as const
   },
   readProfileLinks: {
     moduleKey: CRM_LEADS_MODULE_KEY,

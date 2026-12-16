@@ -1,0 +1,98 @@
+---
+/**
+ * One stage row of the pipeline editor (Issue #1670). Rendered for every
+ * existing stage on the server and, with `uid="__n__"`, inside the `<template>`
+ * the script clones for "Add stage". The stage KEY of an existing stage is
+ * read-only: it names that stage in every earlier revision and on every lead,
+ * so a different key is a different stage (remove the old one, add a new one).
+ */
+import { getTranslatorFor } from "../../lib/i18n";
+import { stageCategoryLabel } from "../../lib/i18n/labels/crm-leads";
+import { STAGE_CATEGORIES } from "../../modules/crm-leads/domain/crm-leads-constants";
+
+interface Props {
+  uid: string;
+  stageKey?: string;
+  name?: string;
+  category?: string;
+  existing?: boolean;
+  initial?: boolean;
+}
+
+const { t } = getTranslatorFor(Astro.locals.locale);
+const {
+  uid,
+  stageKey = "",
+  name = "",
+  category = "working",
+  existing = false,
+  initial = false
+} = Astro.props;
+---
+
+<li class="pipeline-editor-row" data-stage-row data-existing={String(existing)}>
+  <div class="admin-field">
+    <label for={`crm-stage-name-${uid}`}>{t("Stage name")}</label>
+    <input
+      id={`crm-stage-name-${uid}`}
+      data-stage-name
+      type="text"
+      maxlength="80"
+      value={name}
+      autocomplete="off"
+    />
+  </div>
+  <div class="admin-field">
+    <label for={`crm-stage-key-${uid}`}>{t("Stage key")}</label>
+    <input
+      id={`crm-stage-key-${uid}`}
+      data-stage-key
+      type="text"
+      maxlength="40"
+      value={stageKey}
+      readonly={existing}
+      autocomplete="off"
+      spellcheck="false"
+      aria-describedby={`crm-stage-key-hint-${uid}`}
+    />
+    <p class="admin-field-hint" id={`crm-stage-key-hint-${uid}`}>
+      {existing
+        ? t("A stage key cannot be changed once published.")
+        : t(
+            "Lower case letters, digits and underscores, starting with a letter."
+          )}
+    </p>
+  </div>
+  <div class="admin-field">
+    <label for={`crm-stage-category-${uid}`}>{t("Category")}</label>
+    <select id={`crm-stage-category-${uid}`} data-stage-category>
+      {STAGE_CATEGORIES.map((value) => (
+        <option value={value} selected={value === category}>
+          {stageCategoryLabel(t, value)}
+        </option>
+      ))}
+    </select>
+  </div>
+  <div class="admin-field">
+    <label>
+      <input
+        type="radio"
+        name="initialStage"
+        data-stage-initial
+        value={stageKey}
+        checked={initial}
+      />
+      {t("Leads start here")}
+    </label>
+  </div>
+  <div>
+    <button
+      type="button"
+      class="btn btn-secondary"
+      data-remove-row
+      aria-label={t("Remove stage {name}", { name: name || stageKey || "…" })}
+    >
+      {t("Remove")}
+    </button>
+  </div>
+</li>

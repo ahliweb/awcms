@@ -515,7 +515,8 @@ export const DEDICATED_ROLE_CLIENT_FILES: Readonly<Record<string, string>> = {
     "PAYROLL_CATALOG_AUDIT_DATABASE_URL",
   "src/lib/database/email-senders-verify-client.ts":
     "EMAIL_SENDERS_VERIFY_DATABASE_URL",
-  "src/lib/database/workflow-purge-client.ts": "WORKFLOW_PURGE_DATABASE_URL"
+  "src/lib/database/workflow-purge-client.ts": "WORKFLOW_PURGE_DATABASE_URL",
+  "src/lib/database/crm-leads-rekey-client.ts": "CRM_LEADS_REKEY_DATABASE_URL"
 };
 
 /** The shared-role client calls a dedicated-role job must not reach. */
@@ -1073,6 +1074,42 @@ export const CENTRAL_JOB_SCOPED: readonly JobScopedSecret[] = [
         target: "workflow:purge",
         reason:
           "its only database connection, with no fallback to another one (#1818, ADR-0185 section 2); the runner withholds DATABASE_URL, WORKER_DATABASE_URL and SETUP_DATABASE_URL from it unconditionally (dedicatedRoleTargets)"
+      }
+    ]
+  },
+  {
+    name: "CRM_LEADS_REKEY_DATABASE_URL",
+    reason:
+      "the login of the awcms_crm_lead_rekey role (sql/954); whoever holds it can read the ciphertext, keyed hash, kind and lead of every live lead contact point of every tenant and rewrite exactly the ciphertext and hash columns of a live one (the guard trigger bounds the shape, not the content), list the tenant ids, and write its own bounded audit rows (one per tenant run: a fixed action and seven integer counters); it holds no privilege on any other table (Issue #1683)",
+    jobs: [
+      {
+        target: "crm-leads:contacts:rekey",
+        reason:
+          "its only database connection, with no fallback to another one (#1683, ADR-0153 section 5); the runner withholds DATABASE_URL, WORKER_DATABASE_URL and SETUP_DATABASE_URL from it unconditionally (dedicatedRoleTargets)"
+      }
+    ]
+  },
+  {
+    name: "CRM_LEADS_ENCRYPTION_KEYS",
+    reason:
+      "a secret: the ring that encrypts lead contact points (ADR-0153, ADR-0137 section 3); whoever holds it can read every stored contact value. Read by the /api/v1/crm-leads routes and by the rekey job; no other job holds it",
+    jobs: [
+      {
+        target: "crm-leads:contacts:rekey",
+        reason:
+          "operator run: decrypts every live contact point and re-encrypts it under the new first key (#1683)"
+      }
+    ]
+  },
+  {
+    name: "CRM_LEADS_HASH_KEYS",
+    reason:
+      "a secret: the HMAC ring that keys lead contact-point hashes (ADR-0153, ADR-0137 section 3); whoever holds it can test a value against a database copy. Read by the /api/v1/crm-leads routes and by the rekey job; no other job holds it",
+    jobs: [
+      {
+        target: "crm-leads:contacts:rekey",
+        reason:
+          "operator run: re-derives every stored hash under the new first key, and resolves both rings together so the distinctness check holds (#1683)"
       }
     ]
   },
@@ -1648,16 +1685,6 @@ export const WEB_ONLY: readonly { name: string; reason: string }[] = [
     name: "WEBSITE_ENGAGEMENT_KEYS",
     reason:
       "the RETIRED single ring (Issue #1262), read only so a stale value makes the website_engagement routes refuse by name; no job reads it"
-  },
-  {
-    name: "CRM_LEADS_ENCRYPTION_KEYS",
-    reason:
-      "a secret: the ring that encrypts lead contact points (ADR-0153, ADR-0137 section 3); read only by the /api/v1/crm-leads routes. crm_leads has no job (the rekey job is deferred) and awcms_worker holds no grant on its tables"
-  },
-  {
-    name: "CRM_LEADS_HASH_KEYS",
-    reason:
-      "a secret: the HMAC ring that keys lead contact-point hashes (ADR-0153, ADR-0137 section 3); read only by the /api/v1/crm-leads routes. crm_leads has no job and awcms_worker holds no grant on its tables"
   },
   {
     name: "PROFILE_IDENTIFIER_ENCRYPTION_KEYS",

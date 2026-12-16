@@ -286,6 +286,11 @@ export const NOT_YET_SCREENED: readonly string[] = [
   "crm_leads.contact_links.create",
   "crm_leads.contact_links.read",
   "crm_leads.contact_links.revoke",
+  // crm_leads.reports (1) — Issue #1681. API-first: the funnel report is read
+  // through `GET /api/v1/crm-leads/reports/funnel`; the issue puts the report
+  // UI out of scope. SYSTEM admin, built here when the report screen is asked
+  // for.
+  "crm_leads.reports.read",
   // crm_leads.profile_links (3) — Issue #1678. API-first: the optional lead
   // link to a canonical profile is read, recorded and removed through
   // `/api/v1/crm-leads/leads/{id}/profile-link`; the issue names no screen, so
@@ -309,6 +314,12 @@ export const NOT_YET_SCREENED: readonly string[] = [
   // at most 5,000 rows); a button on the list screen is the recorded follow-up.
   // SYSTEM admin, built here.
   "crm_leads.leads.export",
+  // crm_leads.leads.subject_export (1) — Issue #1684. API-first: a data subject's
+  // access request about ONE prospect is answered through
+  // `POST /api/v1/crm-leads/leads/{id}/subject-export` (JSON, masked contact
+  // points, no free text); a button on the lead screen is the recorded
+  // follow-up. SYSTEM admin, built here.
+  "crm_leads.leads.subject_export",
   // email sender routing — Issue #1160, ADR-0151 section 2. The operator
   // screen is `/admin/email-senders` (Issue #1162), which claims
   // `email.senders.read` and `email.sender_policy.configure`. Only

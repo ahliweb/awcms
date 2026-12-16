@@ -16,6 +16,7 @@ import {
   MILESTONES_ACTIVITY_CODE,
   NOTES_ACTIVITY_CODE,
   PIPELINES_ACTIVITY_CODE,
+  REPORTS_ACTIVITY_CODE,
   STAGES_ACTIVITY_CODE
 } from "./domain/crm-leads-constants";
 
@@ -43,7 +44,7 @@ function stamps(input: {
 
 /** The lead's own person has no tenant membership; the controller erases it through the anonymize endpoint. */
 const LEAD_PERSON_NOTE =
-  "The lead's own person (a prospect) is not a tenant member, so ADR-0094's per-member registry cannot reach them; a controller answers their request through POST /api/v1/crm-leads/leads/{id}/anonymize (found by an exact keyed-hash lookup), which erases the name, every contact point, every free-text reason and note, the text of every staff note, every typed extension value and the evidence reference of every milestone while keeping the non-personal funnel facts (ADR-0153 section 7).";
+  "The lead's own person (a prospect) is not a tenant member, so ADR-0094's per-member registry cannot reach them; a controller answers their access request through POST /api/v1/crm-leads/leads/{id}/subject-export (Issue #1684: masked contact points, no free text, no staff identifier) and their erasure request through POST /api/v1/crm-leads/leads/{id}/anonymize (both found by an exact keyed-hash lookup), which erases the name, every contact point, every free-text reason and note, the text of every staff note, every typed extension value and the evidence reference of every milestone while keeping the non-personal funnel facts (ADR-0153 section 7).";
 
 /**
  * `crm_leads` — the reusable lead/prospect pipeline (Issue #1166, ADR-0153).
@@ -94,10 +95,16 @@ export const crmLeadsModule = defineModule({
   // confirm dialog). Measured on a clean build (2026-12-07): with the allowance
   // as it was the app total was 300 B over the effective budget, so +440 B
   // (300 B over + 140 B margin).
+  // Issue #1670: the pipeline editor's script (stage and edge rows, the
+  // key-dependent selects, the migration rows and the idempotent POST), shared
+  // by both editor screens. Measured on a clean build: 6,370 B over the budget,
+  // so +6,510 B (6,370 B over + 140 B margin): 3,371 + 6,510. Then +200 B
+  // (measured 36 B over + margin) when the row clone moved from innerHTML to a
+  // DOM clone of `template.content` (OpenGrep insecure-innerhtml, PR #2152).
   clientAssetAllowance: {
-    appBytes: 3_371,
+    appBytes: 10_081,
     reason:
-      "Lead screen's eligible-owner picker (#1672), the data-subject erasure screen's script (#1671) and the staff-notes section's add and erase handlers (#1677)."
+      "Lead screen's eligible-owner picker (#1672), the data-subject erasure screen's script (#1671), the staff-notes section's add and erase handlers (#1677) and the pipeline editor's script (#1670)."
   },
   description:
     "The reusable lead/prospect pipeline (Issue #1166, ADR-0153): a PRE-CUSTOMER context that never owns the customer, the identity or the consent. A tenant defines pipelines whose stage catalog is VERSIONED (a published revision, its stages and its allowed edges are immutable by database trigger; changing a pipeline publishes a new revision and moves leads out of removed stages only through an explicit, audited stage migration), with a CLOSED platform category per stage (new, working, qualified, converted, lost, disqualified) so reports never depend on tenant stage names, and declarative edge guards from a closed set (owner assigned, contact point present, reason required; no expression language). Lead intake (manual, import, api) is idempotent on the source key (kind, channel account, external event id) as well as on the Idempotency-Key; the first source touch is immutable and later touches are appended. Contact points are ciphertext plus a per-tenant, per-kind keyed hash plus a masked form; identity CANDIDATES are exact hash matches inside one tenant and never a merge; a merge is human-verified, concurrency-checked, idempotent, audited and undoable within the tenant's window. Every stage change is an append-only transition row naming the revision it happened under, decided under a row lock with optimistic concurrency. A conversion is RECORDED from the customer authority's confirmation (an opaque external customer reference, never a customer) or a flagged manual path, and reversed by event, never by editing history. Outbox events carry opaque ids and attribution references only. Soft delete, restore and anonymising erasure that keeps funnel counts. A CrmLeadPort lets a downstream authority read lead state and confirm or reverse a conversion. Contact link evidence (Issue #1500, ADR-0148 section 6) is the ONE audited path by which a platform contact is linked to a lead: a method from a CLOSED deterministic list, opaque references only, soft revocation, no deletion.",
@@ -232,6 +239,17 @@ export const crmLeadsModule = defineModule({
         "Export the live leads the caller may read as a CSV file (masked contact points only, formula-neutralised cells, at most 5,000 rows; high-risk, audited at warning)"
     },
     {
+      activityCode: LEADS_ACTIVITY_CODE,
+      action: "subject_export",
+      // Issue #1684: a disclosure of ONE prospect's whole record, so the
+      // chokepoint refuses a holder who has no active MFA factor (`403
+      // MFA_ENROLMENT_REQUIRED`) and the route asks an enrolled holder for a
+      // fresh step-up, exactly as the erasure does. Code, not a column.
+      requiresMfaEnrolment: true,
+      description:
+        "Export ONE lead's own data for the data subject's access request as JSON (masked contact points only, staff notes as metadata only; requires an enrolled MFA factor; high-risk, audited at critical)"
+    },
+    {
       activityCode: STAGES_ACTIVITY_CODE,
       action: "update",
       description:
@@ -298,6 +316,12 @@ export const crmLeadsModule = defineModule({
         "Remove the link between a lead and a canonical profile (high-risk, audited at warning)"
     },
     {
+      activityCode: REPORTS_ACTIVITY_CODE,
+      action: "read",
+      description:
+        "Read the lead funnel report: transition counts per day, pipeline revision, kind and target category, with the definition version (aggregates only; a caller confined by business scope sees only the pipelines it covers)"
+    },
+    {
       activityCode: EXTENSIONS_ACTIVITY_CODE,
       action: "configure",
       description:
@@ -352,6 +376,14 @@ export const crmLeadsModule = defineModule({
       path: "/admin/crm-leads/deleted",
       order: 89,
       requiredPermission: "crm_leads.leads.restore"
+    },
+    {
+      // Issue #1670: the editor of a pipeline's revisions (`/settings/{id}`) is
+      // reached from the settings screen, like `/{id}` from the list.
+      labelKey: "admin.layout.nav_crm_leads_pipeline_new",
+      path: "/admin/crm-leads/settings/pipelines/new",
+      order: 90,
+      requiredPermission: "crm_leads.pipelines.configure"
     }
   ],
   // Issue #1471: the narrowed `awcms_app` privileges, moved verbatim from the
@@ -671,6 +703,36 @@ export const crmLeadsModule = defineModule({
     })
   ],
   jobs: [
+    {
+      command: "bun run crm-leads:funnel:refresh",
+      schedule: {
+        mode: "cron",
+        expression: "*/15 * * * *",
+        backlog: "bounded"
+      },
+      purpose:
+        "Refreshes the lead funnel reporting projection (Issue #1681, ADR-0194, test T-R1) for every active tenant: counts of the append-only lead transitions per pipeline revision, business-zone day, kind and target category, stamped with the definition version. Incremental from a watermark with a one hour overlap; a first run, a changed definition version or `--rebuild` recomputes the tenant from the transition table and deletes every row of an older version. Aggregates only; nothing personal is read or written.",
+      recommendedSchedule:
+        "Every 15 minutes via cron/systemd timer. `--dry-run` performs the refresh and rolls it back, printing the mode and bucket count per run.",
+      environmentNotes:
+        "Database-only operation, no external network dependency. The work happens inside awcms_crm_lead_funnel_refresh (sql/953), a narrow SECURITY DEFINER function owned by the NOLOGIN role awcms_crm_lead_funnel_builder: awcms_worker holds EXECUTE on it and no privilege on the projection or transition tables. Safe to run alongside request traffic (one advisory lock per tenant, maintenance work class); the first run of a large tenant is one full aggregate pass over its transitions.",
+      safeInOfflineLan: true
+    },
+    {
+      command: "bun run crm-leads:contacts:rekey",
+      schedule: {
+        mode: "manual",
+        because:
+          "A key-rotation action (Issue #1683): run by an operator after adding a new first key to CRM_LEADS_ENCRYPTION_KEYS and/or CRM_LEADS_HASH_KEYS, until its report shows no live contact point off the active key, and only then is the old key removed. A timer would re-scan an unchanged table forever."
+      },
+      purpose:
+        "Moves every live lead contact point onto the active key of both rings: re-encrypts the ciphertext under the first CRM_LEADS_ENCRYPTION_KEYS key and re-derives the per-tenant keyed hash under the first CRM_LEADS_HASH_KEYS key, in bounded keyset batches, one tenant per transaction. Idempotent and resumable; --dry-run decrypts and checks every due row and writes nothing; refuses to run (exit 1) without both rings; leaves a row it cannot decrypt, whose stored hash does not match its ciphertext, or that would collide with another live copy of the same value on its lead untouched and reports it (non-zero exit).",
+      recommendedSchedule:
+        "on demand, after each key rotation, first with --dry-run; retire the old key only when the report shows no live row off the active key (and no retained backup still needs it).",
+      environmentNotes:
+        "Pure PostgreSQL operation, no network egress. Connects ONLY through CRM_LEADS_REKEY_DATABASE_URL as its own role awcms_crm_lead_rekey (sql/954; NOLOGIN until a deployment activates it): SELECT of the contact-point columns and UPDATE of exactly value_encrypted and value_hash of a live row, floored by RESTRICTIVE policies and a value-bounded exception in the contact-point guard trigger; plus the INSERT of its own audit rows (one per tenant run, counts only, bounded by a RESTRICTIVE policy), no fallback and no shared login in its environment (the runner withholds DATABASE_URL, WORKER_DATABASE_URL and SETUP_DATABASE_URL). A real run exits 0 only when no live row remains off the active key. Holds both CRM_LEADS key rings, job-scoped to this job alone. Both rings must still contain the old keys while it runs. Safe in offline/LAN deployments.",
+      safeInOfflineLan: true
+    },
     {
       command: "bun run crm-leads:retention:sweep",
       schedule: {

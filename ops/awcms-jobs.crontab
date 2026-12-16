@@ -118,6 +118,16 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 # task, a stop signal, a rule or a revision.
 45 4 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/crm-follow-up-retention-purge.lock $AWCMS_RUN_JOB crm-follow-up:retention:purge >> $AWCMS_JOB_LOG/crm-follow-up-retention-purge.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED crm-follow-up:retention:purge: the previous run still holds the lock" >> $AWCMS_JOB_LOG/crm-follow-up-retention-purge.log; else exit $s; fi; }
 
+# crm_leads — Refreshes the lead funnel reporting projection (Issue #1681,
+# ADR-0194, test T-R1) for every active tenant: counts of the append-only lead
+# transitions per pipeline revision, business-zone day, kind and target
+# category, stamped with the definition version. Incremental from a watermark
+# with a one hour overlap; a first run, a changed definition version or
+# `--rebuild` recomputes the tenant from the transition table and deletes
+# every row of an older version. Aggregates only; nothing personal is read or
+# written.
+*/15 * * * * AWCMS_JOB_INTERVAL_SECONDS=900 /usr/bin/flock -n -E 111 $AWCMS_LOCK/crm-leads-funnel-refresh.lock $AWCMS_RUN_JOB crm-leads:funnel:refresh >> $AWCMS_JOB_LOG/crm-leads-funnel-refresh.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED crm-leads:funnel:refresh: the previous run still holds the lock" >> $AWCMS_JOB_LOG/crm-leads-funnel-refresh.log; else exit $s; fi; }
+
 # data_lifecycle — Archive (where applicable) and purge rows past retention
 # for every registered generic-execution descriptor; record a dry-run backlog
 # snapshot for every delegated (existing-adopter) descriptor.
@@ -492,6 +502,12 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 # config:validate
 #   A deploy gate, not a background task: it runs as the first stage of a
 #   deployment and its whole value is failing BEFORE the app starts.
+
+# crm-leads:contacts:rekey
+#   A key-rotation action (Issue #1683): run by an operator after adding a new
+#   first key to CRM_LEADS_ENCRYPTION_KEYS and/or CRM_LEADS_HASH_KEYS, until its
+#   report shows no live contact point off the active key, and only then is the
+#   old key removed. A timer would re-scan an unchanged table forever.
 
 # email:provider:health
 #   An operator probe used while diagnosing delivery problems, and a deploy
