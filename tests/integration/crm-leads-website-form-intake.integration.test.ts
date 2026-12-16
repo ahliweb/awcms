@@ -892,7 +892,7 @@ suite("crm_leads website-form intake (Issue #1674, sql/720)", () => {
       const result = await checkCrmLeadWebsiteIntake(sql());
 
       expect(result.status, result.evidence).toBe("pass");
-      expect(result.evidence).toContain("behaviour probe passed");
+      expect(result.evidence).toContain("behaviour probes passed");
     });
 
     test("widening the owner role (a column it may write) fails", async () => {

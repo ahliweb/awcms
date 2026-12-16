@@ -1819,6 +1819,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds."
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/auth/login:
     post:
       operationId: postAuthLogin
@@ -2324,6 +2333,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds."
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/auth/mfa/totp/enroll/verify:
     post:
       operationId: postAuthMfaEnrollVerify
@@ -2551,6 +2569,15 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           description: Too many password change attempts from this source, or the person is locked out by failed password attempts (a wrong currentPassword counts toward the same principal lockout as a failed login).
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds."
           headers:
             Retry-After:
               $ref: "#/components/headers/RetryAfter"
@@ -3575,6 +3602,15 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           description: Too many revocation requests from this source.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds."
           headers:
             Retry-After:
               $ref: "#/components/headers/RetryAfter"
@@ -13915,8 +13951,8 @@ paths:
       operationId: listCrmIntakeRules
       tags:
         - CRM Leads
-      summary: The tenant's website-form intake rules
-      description: "Issue #1674 (O8). One rule per website source (at most 200, so no cursor): the pipeline its submissions become leads in, the submission kinds (`lead`, `contact`), the legal basis the controller states and whether the rule is ON. Configuration like the pipeline catalogue: it holds no lead, so it is not narrowed by business scope. Requires `crm_leads.leads.read`."
+      summary: The tenant's intake rules (website sources and Telegram bots)
+      description: "Issue #1674 (O8). One rule per source, a website source or a customer Telegram bot (at most 200, so no cursor): the pipeline its events become leads in, the kinds (`lead`, `contact` for a website source; `message` for a Telegram bot), the legal basis the controller states and whether the rule is ON. Configuration like the pipeline catalogue: it holds no lead, so it is not narrowed by business scope. Requires `crm_leads.leads.read`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       responses:
@@ -13975,8 +14011,8 @@ paths:
       operationId: upsertCrmIntakeRule
       tags:
         - CRM Leads
-      summary: Create or change the intake rule of one website source
-      description: "Issue #1674 (O8). A rule says that submissions of ONE website source (`sourceRef`: the `website_engagement` source id) become leads in `pipelineId`, for the `kinds` named (`lead`, `contact`; never `interaction`), under the `legalBasis` the controller states. A new rule is OFF unless the body says `enabled: true`, and an enabled rule must state a legal basis other than `not_stated` (`400`; the database CHECKs it as well). With no enabled rule a submission creates no lead; the lead itself is made by the event consumer through one database function that reads this rule (the pipeline and the legal basis come from it, never from the event). Changing an existing rule needs its `expectedVersion` (`409 VERSION_CONFLICT`); a new one must not carry one. A rule is switched off, never deleted. High-risk: requires `crm_leads.pipelines.configure`, `Idempotency-Key`, audited at warning; a signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential) and a caller confined by business scope is `403 ACCESS_DENIED` (configuration is tenant-wide). An unknown pipeline is `422 PIPELINE_NOT_FOUND`, an archived one `409 PIPELINE_ARCHIVED`. Issue #1943: a new rule, or an existing one being switched ON, must name a website source that exists for the caller's tenant (not deleted, not revoked), otherwise `422 WEBSITE_SOURCE_NOT_FOUND`, the same answer for an unknown id and another tenant's id; when `website_engagement` is off or not entitled for the tenant no source can be verified, so creating or enabling a rule is refused the same way (fail closed); switching an existing rule OFF never needs the source, so a rule left behind by a deleted source can always be cleaned up. Turning a rule ON, or changing its `legalBasis`, requires an ENROLLED MFA factor (`403 MFA_ENROLMENT_REQUIRED`, with `details.reason` one of `not_enrolled`, `enrolment_unavailable`; the audited refusal is `crm_leads.intake_rule.mfa_refused` at warning): the same mechanism as the lead anonymise action, applied to those two changes only, so every other edit (kinds, pipeline, switching OFF, a new rule that stays OFF) is unchanged. No second approver. When the legal basis, the kinds (as a set) or the pipeline of an ENABLED rule change, the database restarts the rule's activation instant (`enabled_at`): only submissions received after the change become leads, never the ones already received under the previous values."
+      summary: Create or change the intake rule of one source
+      description: "Issue #1674 (O8). A rule says that the events of ONE source become leads in `pipelineId`, under the `legalBasis` the controller states. `sourceKind: website_form`: `sourceRef` is the `website_engagement` source id and `kinds` names `lead` and/or `contact` (never `interaction`). `sourceKind: inbound_message` (owner decision of 16 December 2026): `sourceRef` is the channel account id of a customer Telegram bot and `kinds` is exactly `[message]`; one lead is made PER CONTACT, from the contact's first QUALIFYING message after the rule was enabled (a message skipped before activation, or while the contact was not eligible, does not use up the contact's chance; once a lead exists every later message creates none; a `/start` and a membership update never create one), with no name, no contact point and no link to the Telegram contact (staff link it through contact link evidence); a contact that is stopped, blocked or erased, or has ANY opt-out in the consent ledger, creates no lead, finally for that message. The lead history returns the contact reference of such a touch masked. A new rule is OFF unless the body says `enabled: true`, and an enabled rule must state a legal basis other than `not_stated` (`400`; the database CHECKs it as well). With no enabled rule a submission creates no lead; the lead itself is made by the event consumer through one database function that reads this rule (the pipeline and the legal basis come from it, never from the event). Changing an existing rule needs its `expectedVersion` (`409 VERSION_CONFLICT`); a new one must not carry one. A rule is switched off, never deleted. High-risk: requires `crm_leads.pipelines.configure`, `Idempotency-Key`, audited at warning; a signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential) and a caller confined by business scope is `403 ACCESS_DENIED` (configuration is tenant-wide). An unknown pipeline is `422 PIPELINE_NOT_FOUND`, an archived one `409 PIPELINE_ARCHIVED`. Issue #1943: a new rule, or an existing one being switched ON, must name a website source that exists for the caller's tenant (not deleted, not revoked), otherwise `422 WEBSITE_SOURCE_NOT_FOUND`, the same answer for an unknown id and another tenant's id; when `website_engagement` is off or not entitled for the tenant no source can be verified, so creating or enabling a rule is refused the same way (fail closed). An `inbound_message` rule is verified the same way against the tenant's customer Telegram bots (`422 TELEGRAM_BOT_NOT_FOUND`; fail closed when `telegram_engagement` is off or not entitled; a bot is live only when its endpoint is `active` and its account is neither deleted, disabled nor revoked); switching an existing rule OFF never needs the source, so a rule left behind by a deleted source can always be cleaned up. Turning a rule ON, or changing its `legalBasis`, requires an ENROLLED MFA factor (`403 MFA_ENROLMENT_REQUIRED`, with `details.reason` one of `not_enrolled`, `enrolment_unavailable`; the audited refusal is `crm_leads.intake_rule.mfa_refused` at warning): the same mechanism as the lead anonymise action, applied to those two changes only, so every other edit (kinds, pipeline, switching OFF, a new rule that stays OFF) is unchanged. No second approver. When the legal basis, the kinds (as a set) or the pipeline of an ENABLED rule change, the database restarts the rule's activation instant (`enabled_at`): only submissions received after the change become leads, never the ones already received under the previous values."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -14064,11 +14100,21 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "422":
-          description: "`PIPELINE_NOT_FOUND` or `WEBSITE_SOURCE_NOT_FOUND` (Issue #1943)."
+          description: "`PIPELINE_NOT_FOUND`, `WEBSITE_SOURCE_NOT_FOUND` (Issue #1943) or `TELEGRAM_BOT_NOT_FOUND` (Issue #1674)."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                telegram_bot_not_found:
+                  summary: "`TELEGRAM_BOT_NOT_FOUND` (an `inbound_message` rule that names no live bot of the tenant)"
+                  value:
+                    success: false
+                    error:
+                      code: TELEGRAM_BOT_NOT_FOUND
+                      message: Telegram bot not found.
+                    meta:
+                      correlationId: example-correlation-err
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -14081,6 +14127,14 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/CrmUpsertIntakeRuleRequest"
+            example:
+              sourceKind: inbound_message
+              sourceRef: 5d2e8f10-6a47-4c39-8b1e-0f9a3c7d2b64
+              pipelineId: 9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+              kinds:
+                - message
+              legalBasis: legitimate_interest
+              enabled: false
   /api/v1/crm-leads/leads:
     get:
       operationId: listCrmLeads
@@ -14178,7 +14232,7 @@ paths:
       tags:
         - CRM Leads
       summary: Lead intake by a person (manual, import)
-      description: "Idempotent on the `Idempotency-Key` AND on the source key (kind, channel account, `externalEventId`): a replayed webhook or a re-uploaded row answers `200` with ONLY `{id, duplicate: true}` (no lead data: `leads.create` is not a right to read it) and writes nothing. `import` sources must carry `externalEventId`; `api` is machine-only (`POST /intake`). `website_form` and `inbound_message` are not accepted over HTTP (their consumers are follow-ups). Creates no profile, no consent and no customer. `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. Requires `crm_leads.leads.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope (ADR-0181) - the pipeline's scope must be covered by the caller; a pipeline that is not covered answers the same `422 PIPELINE_NOT_FOUND` as one that does not exist, also on a replayed `Idempotency-Key`. A duplicate source key of a lead the caller may not reach is ONE uniform `409 SOURCE_EVENT_ALREADY_RECORDED` that carries no lead data and no id (the residual signal that the source event key exists is accepted - silently creating a second lead would break the idempotent-intake guarantee)."
+      description: "Idempotent on the `Idempotency-Key` AND on the source key (kind, channel account, `externalEventId`): a replayed webhook or a re-uploaded row answers `200` with ONLY `{id, duplicate: true}` (no lead data: `leads.create` is not a right to read it) and writes nothing. `import` sources must carry `externalEventId`; `api` is machine-only (`POST /intake`). `website_form` and `inbound_message` are not accepted over HTTP: they are made only by their event consumers under an enabled tenant rule (`/intake-rules`, Issue #1674). Creates no profile, no consent and no customer. `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. Requires `crm_leads.leads.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope (ADR-0181) - the pipeline's scope must be covered by the caller; a pipeline that is not covered answers the same `422 PIPELINE_NOT_FOUND` as one that does not exist, also on a replayed `Idempotency-Key`. A duplicate source key of a lead the caller may not reach is ONE uniform `409 SOURCE_EVENT_ALREADY_RECORDED` that carries no lead data and no id (the residual signal that the source event key exists is accepted - silently creating a second lead would break the idempotent-intake guarantee)."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -33753,6 +33807,15 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          description: "Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds."
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/setup/status:
     get:
       operationId: getSetupStatus
@@ -38239,6 +38302,15 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           description: Idempotency-Key reused with a different request, or tenant_code already taken.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds."
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
@@ -46761,10 +46833,11 @@ components:
           type: string
           enum:
             - website_form
+            - inbound_message
         sourceRef:
           type: string
           format: uuid
-          description: The `website_engagement` source id (an opaque reference, not a foreign key).
+          description: The `website_engagement` source id for `website_form`, the channel account id of the Telegram bot for `inbound_message` (an opaque reference, not a foreign key).
         pipelineId:
           type: string
           format: uuid
@@ -46775,6 +46848,7 @@ components:
             enum:
               - lead
               - contact
+              - message
         legalBasis:
           type: string
           enum:
@@ -46863,6 +46937,7 @@ components:
               properties:
                 touches:
                   type: array
+                  description: "Source touches. For a touch of source kind `inbound_message`, `externalEventId` is the account-scoped contact reference MASKED (all but the last four characters hidden; the clear key is kept only for idempotency, Issue #1674); every other kind returns its key unchanged."
                   items:
                     type: object
                 transitions:
@@ -47801,9 +47876,11 @@ components:
           type: string
           enum:
             - website_form
+            - inbound_message
         sourceRef:
           type: string
           format: uuid
+          description: The website source id (`website_form`) or the Telegram bot's channel account id (`inbound_message`).
         pipelineId:
           type: string
           format: uuid
@@ -47811,11 +47888,13 @@ components:
           type: array
           minItems: 1
           maxItems: 2
+          description: "`lead` and/or `contact` for `website_form`; exactly `message` for `inbound_message` (`400` otherwise; the database CHECKs it as well)."
           items:
             type: string
             enum:
               - lead
               - contact
+              - message
         legalBasis:
           type: string
           enum:
