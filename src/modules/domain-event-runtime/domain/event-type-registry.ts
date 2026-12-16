@@ -227,6 +227,10 @@ const CRM_LEADS_EVENT_DESCRIPTIONS: readonly [string, string][] = [
   [
     "awcms.crm_leads.lead.lost",
     "A lead entered a lost or disqualified stage. Carries the lead, pipeline and transition ids, the stage key and its category; a stop signal for follow-up cadences."
+  ],
+  [
+    "awcms.crm_leads.lead.consent_changed",
+    "The consent authority changed or cleared the OPAQUE consent reference of a lead (Issue #1676, ADR-0153 N3). Carries the lead id, the reference (null when cleared), the authority's code and its change id, and the two times; never a consent status, purpose or channel, and never a name, a contact value or a note. A replay, a stale change and a re-statement of the same reference publish nothing."
   ]
 ];
 

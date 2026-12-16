@@ -196,3 +196,29 @@ export function buildConversionReversedPayload(facts: {
     recordedAt: facts.recordedAt.toISOString()
   });
 }
+
+/**
+ * `lead.consent_changed` (Issue #1676, ADR-0153 N3): the consent authority
+ * changed or cleared the OPAQUE reference of a lead. The payload carries the
+ * lead id, the reference (null = cleared), the authority's code and its change
+ * id, and the two times. It carries NO consent status, purpose, channel, name,
+ * contact value or note: a consumer that needs the person's consent asks the
+ * authority with the reference, when it needs the answer (L11).
+ */
+export function buildLeadConsentChangedPayload(facts: {
+  leadId: string;
+  reference: string | null;
+  authorityKey: string;
+  changeRef: string;
+  occurredAt: Date;
+  recordedAt: Date;
+}): Record<string, unknown> {
+  return envelope({
+    leadId: facts.leadId,
+    reference: facts.reference,
+    authorityKey: facts.authorityKey,
+    changeRef: facts.changeRef,
+    occurredAt: facts.occurredAt.toISOString(),
+    recordedAt: facts.recordedAt.toISOString()
+  });
+}

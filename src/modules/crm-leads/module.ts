@@ -122,7 +122,10 @@ export const crmLeadsModule = defineModule({
     publishes: [...CRM_LEADS_EVENT_TYPES]
   },
   capabilities: {
-    provides: ["crm_lead"],
+    // Issue #1676: `lead_consent_reference` is the one door through which the
+    // consent authority (downstream, ADR-0148 section 2.5; no in-repo caller)
+    // stores an OPAQUE consent reference on a lead. No consent status is kept.
+    provides: ["crm_lead", "lead_consent_reference"],
     // The optional lead-to-profile link (Issue #1678, ADR-0153 N2): written only
     // through `profile_identity`'s own port, never a profile table.
     //
@@ -556,8 +559,15 @@ export const crmLeadsModule = defineModule({
         "updated_by",
         "deleted_by"
       ],
-      rationale: `A pre-customer lead. Its tenant-user columns are the owner and the staff stamps. ${LEAD_PERSON_NOTE}`,
-      redactedColumns: ["display_name"]
+      rationale: `A pre-customer lead. Its tenant-user columns are the owner and the staff stamps. The five consent_ref* columns (Issue #1676, sql/951) hold the OPAQUE consent reference the consent authority wrote through the lead_consent_reference port, who wrote it and when; it is only a format-checked string (a phone number fits the pattern), so it is erased with the person: the application path clears it and a BEFORE trigger clears it for every writer of an anonymised row, the retention sweep included. ${LEAD_PERSON_NOTE}`,
+      redactedColumns: [
+        "display_name",
+        "consent_ref",
+        "consent_ref_authority",
+        "consent_ref_change_ref",
+        "consent_ref_occurred_at",
+        "consent_ref_recorded_at"
+      ]
     }),
     stamps({
       key: "lead_contact_points",

@@ -328,6 +328,12 @@ contracts:
     # 1.2.0 (#1485 O2, ADR-0187 slice S3) adds the read-only
     # `listActiveContactLinks`.
     crm_lead: "1.2.0"
+    # lead_consent_reference is owned (provided) by the base `crm_leads` module
+    # (#1676, ADR-0153 N3), port `_shared/ports/lead-consent-reference-port.ts`:
+    # the consent authority (downstream, ADR-0148 section 2.5) stores an OPAQUE
+    # consent reference on a lead, never a consent status. No in-repo consumer.
+    # First assigned number.
+    lead_consent_reference: "1.0.0"
     # crm_follow_up_stop is owned (provided) by the base `crm_follow_up` module
     # (#1485 O2, ADR-0187), port `_shared/ports/crm-follow-up-stop-port.ts`: a
     # producer that knows a channel account and an opaque contact tells
