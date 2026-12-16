@@ -85,6 +85,7 @@ export const ROUTE_SCOPE_HELPERS: readonly string[] = [
   "refuseUnlessTenantWide",
   "coveredPipelineIds",
   "scopedStageCounts",
+  "scopedFunnelReport",
   "leadVisible",
   "pipelineVisible"
 ];
@@ -94,7 +95,12 @@ export const ROUTE_SCOPE_HELPERS: readonly string[] = [
  * a handler or loader that calls it can pass the wrong list (or none). Only
  * `scopedStageCounts` may call it.
  */
-export const FORBIDDEN_RAW_CALLS: readonly string[] = ["countLeadsByStage"];
+export const FORBIDDEN_RAW_CALLS: readonly string[] = [
+  "countLeadsByStage",
+  // Issue #1681: the funnel projection read takes the covered pipelines from its
+  // caller; only `scopedFunnelReport` may call it.
+  "readLeadFunnel"
+];
 
 /**
  * Handlers that must call one NAMED helper in addition to the generic rule
@@ -102,6 +108,10 @@ export const FORBIDDEN_RAW_CALLS: readonly string[] = ["countLeadsByStage"];
  */
 export const REQUIRED_NAMED_HELPERS: Readonly<Record<string, string>> = {
   "leads/stage-counts.ts#GET": "scopedStageCounts",
+  // Issue #1681: the funnel report is aggregated per pipeline, so the one
+  // function that resolves the covered pipelines and reads the projection is
+  // the only way to read it.
+  "reports/funnel.ts#GET": "scopedFunnelReport",
   "src/modules/crm-leads/application/screen-loaders.ts#loadLeadList":
     "scopedStageCounts"
 };
@@ -460,15 +470,14 @@ export function findScopeProblems(
     for (const raw of handler.rawCalls) {
       problems.push({
         handler: handler.id,
-        message: `calls \`${raw}\` directly: the raw counter takes the covered pipelines from its caller, so a wrong or forgotten list answers with the funnel of every scope. Call \`scopedStageCounts\` of \`crm-leads/application/lead-scope.ts\`, which resolves them itself (audit M4).`
+        message: `calls \`${raw}\` directly: the raw ${raw === "readLeadFunnel" ? "funnel read" : "counter"} takes the covered pipelines from its caller, so a wrong or forgotten list answers with the funnel of every scope. Call \`${raw === "readLeadFunnel" ? "scopedFunnelReport" : "scopedStageCounts"}\` of \`crm-leads/application/lead-scope.ts\`, which resolves them itself (audit M4, Issue #1681).`
       });
     }
 
     if (handler.missingNamedHelper) {
       problems.push({
         handler: handler.id,
-        message:
-          "must call `scopedStageCounts` (REQUIRED_NAMED_HELPERS): naming another scope helper is not enough for the per-stage counts, which are counted by one function that carries the covered pipelines into the counting statement (audit M4)."
+        message: `must call \`${REQUIRED_NAMED_HELPERS[handler.id] ?? "its named helper"}\` (REQUIRED_NAMED_HELPERS): naming another scope helper is not enough for the per-stage counts and the funnel report, which are read by one function that carries the covered pipelines into the statement (audit M4, Issue #1681).`
       });
     }
 

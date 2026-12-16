@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:8aca8ca2e36287f84c18a02051f371c87a44ebb3a26d787c46b8f5ef611605a4 -->
+<!-- i18n-source-hash: sha256:d8d2ea416039a27c06586b3303f53ab7435cc0cdcd80b613b021092b2bdd4684 -->
 
 # `crm_leads`
 
@@ -27,26 +27,27 @@
 
 ## Pemetaan permission (nama kerja ADR-0153 → kunci yang di-seed)
 
-| ADR-0153               | Di-seed                                                           |
-| ---------------------- | ----------------------------------------------------------------- |
-| `leads.read`           | `crm_leads.leads.read`                                            |
-| `leads.create`         | `crm_leads.leads.create`                                          |
-| `leads.update`         | `crm_leads.leads.update`                                          |
-| `leads.assign`         | `crm_leads.leads.assign`                                          |
-| `leads.delete` (soft)  | `crm_leads.leads.delete` (hanya soft delete)                      |
-| (penghapusan, #1868)   | `crm_leads.leads.anonymize` (wajib MFA terdaftar)                 |
-| (restore)              | `crm_leads.leads.restore`                                         |
-| `leads.move`           | `crm_leads.stages.update`                                         |
-| `leads.merge`          | `crm_leads.merges.manage`                                         |
-| `pipeline.configure`   | `crm_leads.pipelines.configure` (juga sakelar tenant)             |
-| `conversion.confirm`   | `crm_leads.conversions.approve`                                   |
-| `conversion.manual`    | `crm_leads.manual_conversions.create`                             |
-| (tautan kontak, #1500) | `crm_leads.contact_links.read` / `.create` / `.revoke`            |
-| `leads.export`         | `crm_leads.leads.export` (#1675, `sql/952`)                       |
-| (ekspor subjek, #1684) | `crm_leads.leads.subject_export` (butuh MFA terdaftar, `sql/955`) |
-| `milestones.configure` | `crm_leads.milestones.configure` (#1680)                          |
-| (catatan staf, #1677)  | `crm_leads.notes.read` / `.create` / `.delete`                    |
-| (ekstensi, #1679)      | `crm_leads.extensions.configure`                                  |
+| ADR-0153                | Di-seed                                                           |
+| ----------------------- | ----------------------------------------------------------------- |
+| `leads.read`            | `crm_leads.leads.read`                                            |
+| `leads.create`          | `crm_leads.leads.create`                                          |
+| `leads.update`          | `crm_leads.leads.update`                                          |
+| `leads.assign`          | `crm_leads.leads.assign`                                          |
+| `leads.delete` (soft)   | `crm_leads.leads.delete` (hanya soft delete)                      |
+| (penghapusan, #1868)    | `crm_leads.leads.anonymize` (wajib MFA terdaftar)                 |
+| (restore)               | `crm_leads.leads.restore`                                         |
+| `leads.move`            | `crm_leads.stages.update`                                         |
+| `leads.merge`           | `crm_leads.merges.manage`                                         |
+| `pipeline.configure`    | `crm_leads.pipelines.configure` (juga sakelar tenant)             |
+| `conversion.confirm`    | `crm_leads.conversions.approve`                                   |
+| `conversion.manual`     | `crm_leads.manual_conversions.create`                             |
+| (tautan kontak, #1500)  | `crm_leads.contact_links.read` / `.create` / `.revoke`            |
+| `leads.export`          | `crm_leads.leads.export` (#1675, `sql/952`)                       |
+| (ekspor subjek, #1684)  | `crm_leads.leads.subject_export` (butuh MFA terdaftar, `sql/955`) |
+| `milestones.configure`  | `crm_leads.milestones.configure` (#1680)                          |
+| (catatan staf, #1677)   | `crm_leads.notes.read` / `.create` / `.delete`                    |
+| (ekstensi, #1679)       | `crm_leads.extensions.configure`                                  |
+| (laporan funnel, #1681) | `crm_leads.reports.read`                                          |
 
 ## Intake kredensial mesin (Issue #1685)
 
@@ -194,6 +195,18 @@ Keputusan pemilik 6 dan 8 Desember 2026. `bun run crm-leads:retention:sweep` (ha
 - **Run pertama:** baris crontab dikirim dikomentari (`backlog: review-before-first-run`): setiap lead yang sudah lebih tua dari jendelanya jatuh tempo pada pass pertama dan dianonimkan seketika dan tak terbalikkan. Operator menjalankan `--dry-run` per tenant produksi, membaca hitungannya, lalu mengaktifkan barisnya.
 - **Keputusan terbuka** (juga di ADR): lead terkonversi menyimpan nama dan titik kontaknya; jendela tenant belum ditampilkan API atau layar; `stage_entered_at` dapat ditulis aplikasi (tak ada trigger yang memaksanya maju).
 
+## Proyeksi pelaporan funnel (Isu #1681, ADR-0153 T-R1, [ADR-0194](../../../docs/adr/0194-the-lead-funnel-reporting-projection-is-an-aggregate-table-of-crm-leads-with-a-code-constant-definition-version-rebuilt-from-the-transitions-and-confined-by-pipeline-scope.id.md))
+
+Keputusan pemilik 16 Desember 2026. `GET /api/v1/crm-leads/reports/funnel` menjawab dengan hitungan transisi lead yang append-only per **revisi pipeline, hari zona bisnis, jenis transisi, dan kategori tujuan**, dibaca dari `awcms_crm_lead_funnel_daily` (`sql/953`). **Hanya agregat**: tidak ada lead, orang, alasan, aktor, atau sumber yang pernah disalin ke dalamnya.
+
+- **Setiap angka menyebut versi definisinya** (`definitionVersion`, konstanta kode `CRM_LEAD_FUNNEL_DEFINITION_VERSION`, dicap pada setiap baris) dan respons membawa `asOf`, saat refresh terakhir (`null` sebelum refresh pertama). **Menaikkan konstanta berarti bangun ulang penuh di bawah versi baru**: refresh tenant berikutnya melihat versi tersimpan berbeda, menghapus SEMUA baris tenant (versi lama termasuk, dalam transaksi yang sama) dan menghitung ulang dari transisi; tidak ada baris versi lama yang pernah disajikan.
+- **Hari** adalah tanggal `occurred_at` transisi dalam zona IANA pipeline-nya (`dayZoneBasis: "pipeline_time_zone"`); zona yang tidak dikenal PostgreSQL di-bucket dalam UTC. `from`/`to` adalah hari kalender (inklusif, paling banyak 92; bawaan 30 hari berakhir besok dalam UTC agar hari berjalan pada zona yang mendahului UTC ikut). `created` menghitung lead yang lahir, `converted` konversi; jenis lain adalah kosakata `awcms_crm_lead_transitions.kind`.
+- **Dapat dibangun ulang dari tabel transisi.** `bun run crm-leads:funnel:refresh` (tiap 15 menit, setiap tenant AKTIF) menghitung ulang bucket yang tersentuh transisi yang tercatat setelah watermark (tumpang tindih satu jam) dan MENIMPANYA, sehingga pass berulang tidak dapat menghitung ganda; run pertama, versi definisi yang berubah, atau `--rebuild` menghitung ulang tenant. `--dry-run` menjalankan refresh yang sama lalu membatalkannya. Uji membuktikan angka inkremental, bangun ulang paksa, dan hitung ulang independen dengan SQL biasa sama.
+- **Satu penulis.** Hanya `awcms_crm_lead_funnel_refresh` (SECURITY DEFINER, dimiliki role NOLOGIN `awcms_crm_lead_funnel_builder`) yang menulis kedua tabel. `awcms_worker` memegang EXECUTE padanya dan tidak ada hak tabel; `awcms_app` hanya SELECT; role pemilik membaca tujuh kolom transisi (tanpa id lead, alasan, atau aktor) dan tiga kolom pipeline. `security:readiness` mem-pin badan dan pemilik fungsi dan menahan role pada hak itu persis. Refresh menolak tenant selain milik transaksi.
+- **Pembatasan (ADR-0181).** Butuh `crm_leads.reports.read`. Pemanggil tenant-wide dijawab dari setiap pipeline. Pemanggil TERKURUNG dijawab HANYA dari pipeline yang diliputnya (`scopedFunnelReport` menentukannya dengan `coveredPipelineIds`; route tidak dapat memberi daftar sendiri): tidak pernah angka cakupan lain, tidak pernah pipeline tenant-wide, tidak pernah total tenant-wide. Pemanggil terkurung yang tidak meliput apa pun, atau menyebut pipeline yang tidak diliputnya, pipeline tenant-wide, atau yang tidak ada, mendapat `404` seragam route lead. `crm-leads:scope:check` mewajibkan route menyebut `scopedFunnelReport` dan melarang handler memanggil pembacaan mentah.
+- **Terbatas.** Paling banyak 5000 sel per respons (`truncated` menyatakan masih ada; `totals` tetap tepat); pembacaan menjalankan tiga pernyataan berapa pun isi tenant; refresh inkremental membaca bucket baris baru lewat indeks (`sql/953` menambah dua pada tabel transisi). Keduanya diukur uji integrasi.
+- **Ditunda:** bucket hari libur (tanpa sumber kalender) dan layar laporan; lihat "Ditunda".
+
 ## Rotasi kunci titik kontak (Issue #1683, ADR-0153 bagian 5, ADR-0137 bagian 3, ADR-0182 bagian 9)
 
 Titik kontak ditulis sekali dan tidak pernah di-rekey oleh runtime, sehingga kunci lama dari salah satu ring bisa DITAMBAH tetapi tidak bisa dipensiunkan. `bun run crm-leads:contacts:rekey` menutup celah itu: ia memindahkan setiap titik kontak HIDUP (termasuk yang dicabut; yang terhapus tidak membawa nilai) dari setiap tenant ke kunci AKTIF (pertama) kedua ring, `CRM_LEADS_ENCRYPTION_KEYS` untuk `value_encrypted` dan `CRM_LEADS_HASH_KEYS` untuk `value_hash`. Tidak ada yang dibaca orang yang berubah: `value_masked`, jenis, platform, lead, dan status dicabut tidak disentuh, dan nilai yang sama ditemukan oleh pencarian hash persis yang sama sesudahnya.
@@ -226,7 +239,7 @@ Dua penyimpangan dari teks issue, keduanya disengaja. Issue meminta "grant worke
 - Celah backend yang terlihat oleh layar: tidak ada yang tersisa (Issue #1673 membangun filter pemilik `unassigned`, filter sumber pertama, dan hitungan per tahap; pencarian teks bebas tetap berjalan atas 200 baris termuat, dengan sengaja: pencarian teks lintas baris di luar isu itu).
 - Intake `website_form` lewat langganan `website_engagement.submission.received` dan aturan tenant `inbound_message` (O8); kedua jenis sumber ditolak lewat HTTP (hanya dibuat oleh konsumen event-nya). Issue #1674: kedua sisi sudah dibangun (aturan, konsumen dan fungsi database yang menulis lead), lihat "Intake website-form (Issue #1674)" dan "Intake pesan masuk (Issue #1674)" di bawah.
 - **IMPOR CSV (separuh impor dari T-X1) sengaja ditunda** (Issue #1675, keputusan pemilik 16 Desember 2026; lihat "Ekspor CSV" di bawah). Guard edge tahap "sebuah milestone tercatat" dan perubahan kategori tahap yang dipublikasikan (milestone sudah ada, tetapi belum ada guard yang membacanya); ekstensi bertipe `pii` (ciphertext dengan mask; dilarang sampai O9 diputuskan dan ada DPIA); tipe ekstensi teks bebas (dihapus 7 Desember 2026, hanya lewat keputusan O9); mengubah tipe ekstensi yang sudah dideklarasikan; mengedit catatan (catatan ditulis sekali lalu dihapus, tidak pernah diedit).
-- Proyeksi pelaporan dengan versi definisi dan bucket zona bisnis (T-R1); tabel transisi sudah membawa fakta dan indeks funnel yang diperlukan.
+- Bucket HARI LIBUR pada T-R1 (Isu #1681, keputusan pemilik 16 Desember 2026): belum ada sumber kalender hari libur, sehingga proyeksi funnel (lihat "Proyeksi pelaporan funnel") hanya mem-bucket menurut hari zona bisnis. Bucket hari libur membutuhkan sumber kalender lebih dulu. UI laporan di luar cakupan isu itu: angkanya dilayani `GET /api/v1/crm-leads/reports/funnel` dan belum punya layar.
 - **Retensi anak lead (Issue #1830, audit L4; sapuan: Issue #1682).** Catatan staf, milestone (`evidence_ref`) dan nilai ekstensi bertipe adalah fakta dan teks bebas tentang prospek, sehingga retensinya mengikuti lead (ADR-0153 bagian 7, O4). Teks catatan hilang saat staf menghapusnya dan saat lead dianonimkan, oleh penghapusan orangnya atau oleh sapuan retensi (lihat "Sapuan retensi"); referensi bukti dan setiap nilai ekstensi hilang saat lead dianonimkan; catatan lead terkonversi kehilangan teksnya 90 hari setelah konversi. Jendelanya keputusan pemilik 6 dan 8 Desember 2026 (12 bulan tak terkonversi, 6 bulan `lost`/`disqualified`, 90 hari untuk teks bebas lead terkonversi), dan ketiga alasan `boundedByDesign` menunjuk ke sapuan.
 - **Lead yang diserap merge dihapus sendiri (Issue #1830, audit L5; runbook DSAR).** Menganonimkan survivor TIDAK menghapus catatan, bukti milestone, atau nilai ekstensi lead yang diserap; respons memuat `survivorOfLeadIds` agar pengontrol menganonimkan masing-masing (layar menautkannya). Permintaan tentang orang yang pernah digabung belum selesai sebelum setiap lead dalam daftar dihapus.
 - `TRUNCATE` (Issue #1830, audit L3): penjaga append-only tabel catatan, milestone dan ekstensi adalah trigger `BEFORE UPDATE OR DELETE`. Pemilik tabel atau superuser tetap bisa `TRUNCATE`; `awcms_app` dan `awcms_worker` tidak memegang hak itu. Posturnya sama dengan setiap tabel append-only di repositori dan diterima serta dicatat; penjaga `BEFORE TRUNCATE` lintas tabel adalah satu perubahan seluruh repositori, bukan perubahan crm_leads.
