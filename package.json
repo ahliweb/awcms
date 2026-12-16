@@ -151,6 +151,7 @@
     "identity:session-readers:check": "bun scripts/session-readers-check.ts",
     "identity:principal-access:check": "bun scripts/identity-principal-access-check.ts",
     "admin:screen-coverage:check": "bun scripts/admin-screen-coverage-check.ts",
+    "admin:ux-rules:audit": "bun scripts/admin-ux-rules-audit.ts",
     "check:astro-scripts:check": "bun scripts/astro-script-typecheck.ts",
     "check:astro-frontmatter:check": "bun scripts/astro-frontmatter-typecheck.ts",
     "edge-cache:purge": "bun scripts/edge-cache-purge.ts",
@@ -256,7 +257,7 @@
   },
   "devDependencies": {
     "@axe-core/playwright": "^4.14.1",
-    "@changesets/cli": "^3.1.0",
+    "@changesets/cli": "^3.2.0",
     "@playwright/test": "^1.66.0",
     "@types/bun": "^1.4.5",
     "ajv": "8.20.0",

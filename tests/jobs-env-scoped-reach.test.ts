@@ -647,7 +647,7 @@ describe("DATABASE_URL is withheld from jobs that cannot reach the app connectio
       const offenders = (traces.get(target) as ImportTrace).files.filter(
         (file) =>
           file !== "src/lib/database/client.ts" &&
-          /\bget(Setup)?DatabaseClient\s*\(|["'`]DATABASE_URL["'`]/.test(
+          /\bget(Setup|JobApp)?DatabaseClient\s*\(|["'`]DATABASE_URL["'`]/.test(
             strippedSource(file)
           )
       );
