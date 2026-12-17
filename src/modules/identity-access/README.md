@@ -98,6 +98,26 @@ action:
   effect), owner included (ADR-0191). Both take a row lock on the group first,
   so the two checks cannot pass in parallel. Adding yourself to an empty group, and
   adding other people, stay allowed.
+  **Grant bound (ADR-0191 section 1, step 3a).** `assignRole`,
+  `assignRoleToGroup` and `grantPermissionToRole`
+  (`POST /api/v1/roles/{id}/permissions`) call
+  `assertRolesWithinGranterBounds` (`application/granter-bounds.ts`): the
+  permission keys a grant confers must be a subset of what the granter holds
+  through tenant-wide grants in force (direct or through a group; a holding
+  confined to one business scope does not count). A granter holding the `owner`
+  system role is bounded by what a role of the tenant may hold instead. It sits
+  behind `IDENTITY_ACCESS_GRANTER_BOUND_MODE` = `off` / `report` (default) /
+  `enforce`: in `report` the audit event `grant_bound_would_refuse` is recorded
+  and the grant proceeds; in `enforce` the audit event `grant_bound_refused` is
+  recorded and the request is refused with 409 `ROLE_NOT_WITHIN_HOLDINGS`. Neither
+  row, nor the response, lists permission keys. The target role row is locked
+  `FOR SHARE` during the check (`FOR UPDATE` in `grantPermissionToRole`). Other
+  grant paths (membership of other people, invitations, delegated grants,
+  registration approval) and the per-tenant impact report are later steps of the
+  ADR, so `enforce` is PARTIAL until step 3b lands (those paths bypass the
+  bound) and must not be switched on before then. An unrecognized non-empty mode
+  value fails closed to `enforce` (logged once). The check costs a few queries
+  on an administrative path, not on request authorization.
 
 The admin client uses the `sendJson(method, url, body?)` helper
 (`src/lib/ui/admin-form-client.ts`) for PATCH/DELETE — an external script

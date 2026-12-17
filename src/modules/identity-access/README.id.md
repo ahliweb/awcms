@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:9cb9636c70506e67e6db0ef5c9c3299c3f1bc5e41578203c879f1f4bbcbb2c9f -->
+<!-- i18n-source-hash: sha256:688dbd1efe40279ab6c777bb65076e86acd22fc40af70395eafbc8a20474d546 -->
 
 # Identity & Access
 
@@ -101,6 +101,27 @@ action ter-seed:
   berlaku), termasuk `owner` (ADR-0191). Keduanya mengunci baris grup lebih dulu,
   sehingga kedua pemeriksaan tidak bisa lolos bersamaan. Menambahkan diri ke grup kosong, dan menambahkan orang
   lain, tetap diizinkan.
+  **Batas pemberi (ADR-0191 bagian 1, langkah 3a).** `assignRole`,
+  `assignRoleToGroup` dan `grantPermissionToRole`
+  (`POST /api/v1/roles/{id}/permissions`) memanggil
+  `assertRolesWithinGranterBounds` (`application/granter-bounds.ts`): kunci
+  izin yang diberikan harus himpunan bagian dari yang dipegang pemberi lewat
+  pemberian tenant-wide yang berlaku (langsung atau lewat grup; pegangan yang
+  terkurung di satu business scope tidak dihitung). Pemberi yang memegang peran
+  sistem `owner` dibatasi oleh apa yang boleh dipegang sebuah peran tenant.
+  Berada di balik `IDENTITY_ACCESS_GRANTER_BOUND_MODE` = `off` / `report`
+  (bawaan) / `enforce`: pada `report` event audit `grant_bound_would_refuse`
+  dicatat dan pemberian berjalan; pada `enforce` event audit
+  `grant_bound_refused` dicatat dan permintaan ditolak dengan 409
+  `ROLE_NOT_WITHIN_HOLDINGS`. Baris audit maupun respons tidak mendaftar kunci
+  izin. Baris peran target dikunci `FOR SHARE` selama pemeriksaan (`FOR UPDATE`
+  di `grantPermissionToRole`). Jalur pemberian lain (keanggotaan orang lain,
+  undangan, pemberian terdelegasi, persetujuan registrasi) dan laporan dampak
+  per tenant adalah langkah ADR berikutnya, sehingga `enforce` PARSIAL sampai
+  langkah 3b mendarat (jalur itu melewati batas) dan tidak boleh diaktifkan
+  sebelum itu. Nilai mode tak dikenal yang tidak kosong jatuh tertutup ke
+  `enforce` (dicatat sekali). Pemeriksaan memakai beberapa query di jalur
+  administratif, bukan di otorisasi permintaan.
 
 Klien admin memakai helper `sendJson(method, url, body?)`
 (`src/lib/ui/admin-form-client.ts`) untuk PATCH/DELETE — script eksternal
