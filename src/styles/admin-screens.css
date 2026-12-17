@@ -773,3 +773,41 @@
   flex: none;
   width: auto;
 }
+
+/* ==================================================================== */
+/* Pipeline editor rows (Issue #1670) — stage and edge rows, 360px safe  */
+/* ==================================================================== */
+.pipeline-editor-list {
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-3);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+/* Each row wraps onto as many lines as the width needs: no horizontal scroll at 360px. */
+.pipeline-editor-row {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 11rem), 1fr));
+  gap: var(--sp-3);
+  align-items: end;
+  padding: var(--sp-3);
+  border: 1px solid var(--color-border);
+  border-radius: var(--radius-sm);
+}
+
+.pipeline-editor-row [hidden] {
+  display: none;
+}
+
+.pipeline-editor-guards {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--sp-3);
+}
+
+.pipeline-editor-row[data-required],
+.pipeline-editor-migration[data-required] {
+  border-color: var(--color-border-strong);
+}

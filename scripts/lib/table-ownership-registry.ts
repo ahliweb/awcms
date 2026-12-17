@@ -106,6 +106,8 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
     "awcms_crm_lead_contact_points",
     "awcms_crm_lead_conversions",
     "awcms_crm_lead_extensions",
+    "awcms_crm_lead_funnel_daily",
+    "awcms_crm_lead_funnel_state",
     "awcms_crm_lead_intake_rules",
     "awcms_crm_lead_merges",
     "awcms_crm_lead_milestones",
@@ -239,6 +241,8 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
     "awcms_inventory_locations",
     "awcms_inventory_low_stock_signals",
     "awcms_inventory_movements",
+    // written by the two SECURITY DEFINER functions of sql/950 (inventory:balances:reconcile); no literal TypeScript writer
+    "awcms_inventory_reconciliation_verdicts",
     "awcms_inventory_settings"
   ],
   logging: ["awcms_audit_events", "awcms_sensitive_read_windows"],

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:a0d0432ec1807528c5138af4fea6f5e72f2dad5efc136ada7c8e968db2700d0d -->
+<!-- i18n-source-hash: sha256:ae908c99c39c1629a46540daad115bd47e0869d1b6d3dfe566a1147a040ba7b5 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -520,9 +520,19 @@ lintas modul dan mesin lifecycle (retensi/partisi/arsip/legal
 hold/purge aman) — relevan untuk data finance/transaksi ERP yang bervolume
 tinggi dan punya kewajiban retensi/audit jangka panjang.
 
-| Var                                | Wajib | Default                        | Sensitif | Fungsi                                                                     |
-| ---------------------------------- | ----- | ------------------------------ | -------- | -------------------------------------------------------------------------- |
-| `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` | –     | `./var/data-lifecycle-archive` | –        | Root filesystem tempat local/offline archive adapter menulis artefak arsip |
+| Var                                | Wajib | Default                        | Sensitif    | Fungsi                                                                                                                                                                      |
+| ---------------------------------- | ----- | ------------------------------ | ----------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` | –     | `./var/data-lifecycle-archive` | –           | Root filesystem tempat local/offline archive adapter menulis artefak arsip                                                                                                  |
+| `WORKFLOW_PURGE_DATABASE_URL`      | –     | kosong                         | Ya (secret) | Login `workflow:purge` sebagai role `awcms_workflow_purge` (`sql/792`, `sql/947`); TANPA fallback dan tanpa login bersama di sampingnya; khusus job (Issue #1818, ADR-0185) |
+| `WORKFLOW_PURGE_ENABLED`           | –     | `false`                        | –           | Kunci kedua purge workflow: job menghapus hanya dengan `--commit` DAN nilai ini tepat `true`; `--commit` tanpanya ditolak (Issue #1818)                                     |
+
+### Titik kontak crm_leads (ADR-0153, Issue #1166, #1683)
+
+| Var                            | Wajib | Default | Sensitif    | Tujuan                                                                                                                                                                                                  |
+| ------------------------------ | ----- | ------- | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CRM_LEADS_ENCRYPTION_KEYS`    | –     | kosong  | Ya (secret) | Ring `keyId:base64` yang mengenkripsi setiap titik kontak lead (AES-256-GCM); kunci pertama menulis, semua membaca; tidak berbagi kunci dengan ring hash; khusus job `crm-leads:contacts:rekey` dan web |
+| `CRM_LEADS_HASH_KEYS`          | –     | kosong  | Ya (secret) | Ring `keyId:base64` yang mengunci hash titik kontak per tenant; aturan sama; khusus job `crm-leads:contacts:rekey` dan web                                                                              |
+| `CRM_LEADS_REKEY_DATABASE_URL` | –     | kosong  | Ya (secret) | Login `crm-leads:contacts:rekey` sebagai role `awcms_crm_lead_rekey` (`sql/954`, dikirim `NOLOGIN`); TANPA fallback dan tanpa login bersama di sampingnya; khusus job (Issue #1683)                     |
 
 ### ERP & integrasi bisnis — placeholder
 

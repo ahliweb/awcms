@@ -33,6 +33,7 @@ import {
   WORKFLOW_PURGE_EXEMPTION_TRIGGERS,
   WORKFLOW_PURGE_FLOOR_POLICIES,
   WORKFLOW_PURGE_FUNCTIONS,
+  WORKFLOW_PURGE_JOB_POLICIES,
   WORKFLOW_RETENTION_FUNCTIONS,
   WORKFLOW_RETENTION_TRIGGER_SETS,
   WORKFLOW_TOMBSTONE_TRIGGERS,
@@ -63,7 +64,10 @@ async function allFindings(db: Bun.SQL): Promise<string[]> {
     if (finding) findings.push(finding);
   }
 
-  for (const pin of WORKFLOW_PURGE_FLOOR_POLICIES) {
+  for (const pin of [
+    ...WORKFLOW_PURGE_FLOOR_POLICIES,
+    ...WORKFLOW_PURGE_JOB_POLICIES
+  ]) {
     const finding = await pinPolicyExpression(db, pin);
 
     if (finding) findings.push(finding);
@@ -160,6 +164,21 @@ suite("workflow retention readiness pins (Issue #1818, S1 and S2)", () => {
       const findings = await findingsAfter((tx) =>
         redefineEligible(tx, (body) =>
           body.replace("LIKE 'workflow.%'", "= 'workflow.workflow_instances'")
+        )
+      );
+
+      expect(findings.join(" ")).toContain(
+        "its body is no longer the reviewed one"
+      );
+    });
+
+    test("the hold clock put back to the transaction start (Issue #2107) is a finding", async () => {
+      const findings = await findingsAfter((tx) =>
+        redefineEligible(tx, (body) =>
+          body.replace(
+            "h.starts_at <= clock_timestamp()",
+            "h.starts_at <= now()"
+          )
         )
       );
 
@@ -411,7 +430,31 @@ suite("workflow retention readiness pins (Issue #1818, S1 and S2)", () => {
       });
 
       expect(FINDING(job)).toContain(
-        "awcms_workflow_purge holds table or column"
+        "awcms_workflow_purge holds SELECT awcms_workflow_instances.id"
+      );
+
+      const audit = await findingsAfter(async (tx) => {
+        await tx`GRANT UPDATE (message) ON awcms_audit_events TO awcms_workflow_purge`;
+      });
+
+      expect(FINDING(audit)).toContain(
+        "awcms_workflow_purge holds UPDATE awcms_audit_events.message"
+      );
+
+      const table = await findingsAfter(async (tx) => {
+        await tx`GRANT SELECT ON awcms_tenants TO awcms_workflow_purge`;
+      });
+
+      expect(FINDING(table)).toContain(
+        "awcms_workflow_purge holds SELECT on awcms_tenants at table level"
+      );
+
+      const widened = await findingsAfter(async (tx) => {
+        await tx`DROP POLICY awcms_audit_events_workflow_purge_insert ON awcms_audit_events`;
+      });
+
+      expect(FINDING(widened)).toContain(
+        "awcms_audit_events_workflow_purge_insert is missing"
       );
     });
 
@@ -420,8 +463,8 @@ suite("workflow retention readiness pins (Issue #1818, S1 and S2)", () => {
         "ALTER FUNCTION awcms_workflow_purge_instance(uuid, uuid) OWNER TO awcms_app",
         "ALTER FUNCTION awcms_workflow_purge_instance(uuid, uuid) SET search_path = public",
         "GRANT EXECUTE ON FUNCTION awcms_workflow_purge_instance(uuid, uuid) TO awcms_app",
-        "GRANT EXECUTE ON FUNCTION awcms_workflow_purge_candidates(uuid, integer) TO PUBLIC",
-        "REVOKE EXECUTE ON FUNCTION awcms_workflow_purge_candidates(uuid, integer) FROM awcms_workflow_purge"
+        "GRANT EXECUTE ON FUNCTION awcms_workflow_purge_candidates(uuid, integer, timestamptz, uuid) TO PUBLIC",
+        "REVOKE EXECUTE ON FUNCTION awcms_workflow_purge_candidates(uuid, integer, timestamptz, uuid) FROM awcms_workflow_purge"
       ]) {
         const findings = await findingsAfter(async (tx) => {
           await tx.unsafe(statement);

@@ -1819,6 +1819,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds."
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/auth/login:
     post:
       operationId: postAuthLogin
@@ -2324,6 +2333,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds."
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/auth/mfa/totp/enroll/verify:
     post:
       operationId: postAuthMfaEnrollVerify
@@ -2551,6 +2569,15 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           description: Too many password change attempts from this source, or the person is locked out by failed password attempts (a wrong currentPassword counts toward the same principal lockout as a failed login).
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds."
           headers:
             Retry-After:
               $ref: "#/components/headers/RetryAfter"
@@ -3575,6 +3602,15 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           description: Too many revocation requests from this source.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds."
           headers:
             Retry-After:
               $ref: "#/components/headers/RetryAfter"
@@ -13915,8 +13951,8 @@ paths:
       operationId: listCrmIntakeRules
       tags:
         - CRM Leads
-      summary: The tenant's website-form intake rules
-      description: "Issue #1674 (O8). One rule per website source (at most 200, so no cursor): the pipeline its submissions become leads in, the submission kinds (`lead`, `contact`), the legal basis the controller states and whether the rule is ON. Configuration like the pipeline catalogue: it holds no lead, so it is not narrowed by business scope. Requires `crm_leads.leads.read`."
+      summary: The tenant's intake rules (website sources and Telegram bots)
+      description: "Issue #1674 (O8). One rule per source, a website source or a customer Telegram bot (at most 200, so no cursor): the pipeline its events become leads in, the kinds (`lead`, `contact` for a website source; `message` for a Telegram bot), the legal basis the controller states and whether the rule is ON. Configuration like the pipeline catalogue: it holds no lead, so it is not narrowed by business scope. Requires `crm_leads.leads.read`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       responses:
@@ -13975,8 +14011,8 @@ paths:
       operationId: upsertCrmIntakeRule
       tags:
         - CRM Leads
-      summary: Create or change the intake rule of one website source
-      description: "Issue #1674 (O8). A rule says that submissions of ONE website source (`sourceRef`: the `website_engagement` source id) become leads in `pipelineId`, for the `kinds` named (`lead`, `contact`; never `interaction`), under the `legalBasis` the controller states. A new rule is OFF unless the body says `enabled: true`, and an enabled rule must state a legal basis other than `not_stated` (`400`; the database CHECKs it as well). With no enabled rule a submission creates no lead; the lead itself is made by the event consumer through one database function that reads this rule (the pipeline and the legal basis come from it, never from the event). Changing an existing rule needs its `expectedVersion` (`409 VERSION_CONFLICT`); a new one must not carry one. A rule is switched off, never deleted. High-risk: requires `crm_leads.pipelines.configure`, `Idempotency-Key`, audited at warning; a signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential) and a caller confined by business scope is `403 ACCESS_DENIED` (configuration is tenant-wide). An unknown pipeline is `422 PIPELINE_NOT_FOUND`, an archived one `409 PIPELINE_ARCHIVED`. Issue #1943: a new rule, or an existing one being switched ON, must name a website source that exists for the caller's tenant (not deleted, not revoked), otherwise `422 WEBSITE_SOURCE_NOT_FOUND`, the same answer for an unknown id and another tenant's id; when `website_engagement` is off or not entitled for the tenant no source can be verified, so creating or enabling a rule is refused the same way (fail closed); switching an existing rule OFF never needs the source, so a rule left behind by a deleted source can always be cleaned up. Turning a rule ON, or changing its `legalBasis`, requires an ENROLLED MFA factor (`403 MFA_ENROLMENT_REQUIRED`, with `details.reason` one of `not_enrolled`, `enrolment_unavailable`; the audited refusal is `crm_leads.intake_rule.mfa_refused` at warning): the same mechanism as the lead anonymise action, applied to those two changes only, so every other edit (kinds, pipeline, switching OFF, a new rule that stays OFF) is unchanged. No second approver. When the legal basis, the kinds (as a set) or the pipeline of an ENABLED rule change, the database restarts the rule's activation instant (`enabled_at`): only submissions received after the change become leads, never the ones already received under the previous values."
+      summary: Create or change the intake rule of one source
+      description: "Issue #1674 (O8). A rule says that the events of ONE source become leads in `pipelineId`, under the `legalBasis` the controller states. `sourceKind: website_form`: `sourceRef` is the `website_engagement` source id and `kinds` names `lead` and/or `contact` (never `interaction`). `sourceKind: inbound_message` (owner decision of 16 December 2026): `sourceRef` is the channel account id of a customer Telegram bot and `kinds` is exactly `[message]`; one lead is made PER CONTACT, from the contact's first QUALIFYING message after the rule was enabled (a message skipped before activation, or while the contact was not eligible, does not use up the contact's chance; once a lead exists every later message creates none; a `/start` and a membership update never create one), with no name, no contact point and no link to the Telegram contact (staff link it through contact link evidence); a contact that is stopped, blocked or erased, or has ANY opt-out in the consent ledger, creates no lead, finally for that message. The lead history returns the contact reference of such a touch masked. A new rule is OFF unless the body says `enabled: true`, and an enabled rule must state a legal basis other than `not_stated` (`400`; the database CHECKs it as well). With no enabled rule a submission creates no lead; the lead itself is made by the event consumer through one database function that reads this rule (the pipeline and the legal basis come from it, never from the event). Changing an existing rule needs its `expectedVersion` (`409 VERSION_CONFLICT`); a new one must not carry one. A rule is switched off, never deleted. High-risk: requires `crm_leads.pipelines.configure`, `Idempotency-Key`, audited at warning; a signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential) and a caller confined by business scope is `403 ACCESS_DENIED` (configuration is tenant-wide). An unknown pipeline is `422 PIPELINE_NOT_FOUND`, an archived one `409 PIPELINE_ARCHIVED`. Issue #1943: a new rule, or an existing one being switched ON, must name a website source that exists for the caller's tenant (not deleted, not revoked), otherwise `422 WEBSITE_SOURCE_NOT_FOUND`, the same answer for an unknown id and another tenant's id; when `website_engagement` is off or not entitled for the tenant no source can be verified, so creating or enabling a rule is refused the same way (fail closed). An `inbound_message` rule is verified the same way against the tenant's customer Telegram bots (`422 TELEGRAM_BOT_NOT_FOUND`; fail closed when `telegram_engagement` is off or not entitled; a bot is live only when its endpoint is `active` and its account is neither deleted, disabled nor revoked); switching an existing rule OFF never needs the source, so a rule left behind by a deleted source can always be cleaned up. Turning a rule ON, or changing its `legalBasis`, requires an ENROLLED MFA factor (`403 MFA_ENROLMENT_REQUIRED`, with `details.reason` one of `not_enrolled`, `enrolment_unavailable`; the audited refusal is `crm_leads.intake_rule.mfa_refused` at warning): the same mechanism as the lead anonymise action, applied to those two changes only, so every other edit (kinds, pipeline, switching OFF, a new rule that stays OFF) is unchanged. No second approver. When the legal basis, the kinds (as a set) or the pipeline of an ENABLED rule change, the database restarts the rule's activation instant (`enabled_at`): only submissions received after the change become leads, never the ones already received under the previous values."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -14064,11 +14100,21 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "422":
-          description: "`PIPELINE_NOT_FOUND` or `WEBSITE_SOURCE_NOT_FOUND` (Issue #1943)."
+          description: "`PIPELINE_NOT_FOUND`, `WEBSITE_SOURCE_NOT_FOUND` (Issue #1943) or `TELEGRAM_BOT_NOT_FOUND` (Issue #1674)."
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                telegram_bot_not_found:
+                  summary: "`TELEGRAM_BOT_NOT_FOUND` (an `inbound_message` rule that names no live bot of the tenant)"
+                  value:
+                    success: false
+                    error:
+                      code: TELEGRAM_BOT_NOT_FOUND
+                      message: Telegram bot not found.
+                    meta:
+                      correlationId: example-correlation-err
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -14081,6 +14127,14 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/CrmUpsertIntakeRuleRequest"
+            example:
+              sourceKind: inbound_message
+              sourceRef: 5d2e8f10-6a47-4c39-8b1e-0f9a3c7d2b64
+              pipelineId: 9b8a7c6d-5e4f-4a3b-8c2d-1e0f9a8b7c6d
+              kinds:
+                - message
+              legalBasis: legitimate_interest
+              enabled: false
   /api/v1/crm-leads/leads:
     get:
       operationId: listCrmLeads
@@ -14178,7 +14232,7 @@ paths:
       tags:
         - CRM Leads
       summary: Lead intake by a person (manual, import)
-      description: "Idempotent on the `Idempotency-Key` AND on the source key (kind, channel account, `externalEventId`): a replayed webhook or a re-uploaded row answers `200` with ONLY `{id, duplicate: true}` (no lead data: `leads.create` is not a right to read it) and writes nothing. `import` sources must carry `externalEventId`; `api` is machine-only (`POST /intake`). `website_form` and `inbound_message` are not accepted over HTTP (their consumers are follow-ups). Creates no profile, no consent and no customer. `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. Requires `crm_leads.leads.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope (ADR-0181) - the pipeline's scope must be covered by the caller; a pipeline that is not covered answers the same `422 PIPELINE_NOT_FOUND` as one that does not exist, also on a replayed `Idempotency-Key`. A duplicate source key of a lead the caller may not reach is ONE uniform `409 SOURCE_EVENT_ALREADY_RECORDED` that carries no lead data and no id (the residual signal that the source event key exists is accepted - silently creating a second lead would break the idempotent-intake guarantee)."
+      description: "Idempotent on the `Idempotency-Key` AND on the source key (kind, channel account, `externalEventId`): a replayed webhook or a re-uploaded row answers `200` with ONLY `{id, duplicate: true}` (no lead data: `leads.create` is not a right to read it) and writes nothing. `import` sources must carry `externalEventId`; `api` is machine-only (`POST /intake`). `website_form` and `inbound_message` are not accepted over HTTP: they are made only by their event consumers under an enabled tenant rule (`/intake-rules`, Issue #1674). Creates no profile, no consent and no customer. `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. Requires `crm_leads.leads.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. Business scope (ADR-0181) - the pipeline's scope must be covered by the caller; a pipeline that is not covered answers the same `422 PIPELINE_NOT_FOUND` as one that does not exist, also on a replayed `Idempotency-Key`. A duplicate source key of a lead the caller may not reach is ONE uniform `409 SOURCE_EVENT_ALREADY_RECORDED` that carries no lead data and no id (the residual signal that the source event key exists is accepted - silently creating a second lead would break the idempotent-intake guarantee)."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -15422,6 +15476,241 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/crm-leads/leads/{id}/profile-link:
+    get:
+      operationId: getCrmLeadProfileLink
+      tags:
+        - CRM Leads
+      summary: Read the canonical profile a lead is linked to
+      description: "Returns the link of one lead (`link` is `null` when there is none): ids, the evidence method and who linked it, NEVER a profile name or identifier (Issue #1678, ADR-0153 section 5 and N2). A lead outside the caller's business scope answers like a missing one (ADR-0181). Requires `crm_leads.profile_links.read`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The link of the lead, or null.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  link:
+                    id: 00000000-0000-4000-8000-000000000000
+                    leadId: 00000000-0000-4000-8000-000000000001
+                    profileId: 00000000-0000-4000-8000-000000000002
+                    method: first_party_form
+                    evidenceId: 00000000-0000-4000-8000-000000000003
+                    linkedBy: 00000000-0000-4000-8000-000000000004
+                    linkedAt: 2026-12-15T00:00:00.000Z
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadProfileLinkEnvelope"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+    post:
+      operationId: linkCrmLeadToProfile
+      tags:
+        - CRM Leads
+      summary: Link a lead to a canonical profile after human verification
+      description: "Links the lead to a profile through `profile_identity`'s port (owner decision O6, ADR-0153 N2). The body names the profile and a LIVE (not revoked, not erased) contact link evidence row of THIS lead; the evidence id becomes the link's provenance and its method the link's method (no new method). A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). A missing lead, a missing or foreign evidence row and a missing, deleted, merged or other-tenant profile all answer the SAME `404`. `409 LEAD_ALREADY_LINKED` when the lead is linked to another profile, `409 LEAD_MERGED` for an absorbed lead, `409 CRM_LEADS_TENANT_DISABLED` when the tenant switch is off; the same link replays as `200` with `duplicate: true`. High-risk, audited at warning with ids and the method code. Requires `crm_leads.profile_links.create`. A replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CrmLinkLeadProfileRequest"
+      responses:
+        "200":
+          description: The same link already existed (idempotent).
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  link:
+                    id: 00000000-0000-4000-8000-000000000000
+                    leadId: 00000000-0000-4000-8000-000000000001
+                    profileId: 00000000-0000-4000-8000-000000000002
+                    method: first_party_form
+                    evidenceId: 00000000-0000-4000-8000-000000000003
+                    linkedBy: 00000000-0000-4000-8000-000000000004
+                    linkedAt: 2026-12-15T00:00:00.000Z
+                  duplicate: true
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadProfileLinkCreated"
+                  meta:
+                    type: object
+        "201":
+          description: The link was recorded.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  link:
+                    id: 00000000-0000-4000-8000-000000000000
+                    leadId: 00000000-0000-4000-8000-000000000001
+                    profileId: 00000000-0000-4000-8000-000000000002
+                    method: first_party_form
+                    evidenceId: 00000000-0000-4000-8000-000000000003
+                    linkedBy: 00000000-0000-4000-8000-000000000004
+                    linkedAt: 2026-12-15T00:00:00.000Z
+                  duplicate: false
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadProfileLinkCreated"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "Conflict: `LEAD_ALREADY_LINKED`, `LEAD_MERGED`, `CRM_LEADS_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+  /api/v1/crm-leads/leads/{id}/profile-link/revoke:
+    post:
+      operationId: revokeCrmLeadProfileLink
+      tags:
+        - CRM Leads
+      summary: Remove the link between a lead and its canonical profile
+      description: Removes the link with a CLOSED reason code. The link row is DELETED (a kept row would hold the profile out of its own 90-day anonymisation, `sql/941`); the facts live in the audit row. Not gated by the tenant switch (removing is the safe direction) and allowed for a deleted or anonymised lead. A lead with no link answers `404`. High-risk, audited at warning. Requires `crm_leads.profile_links.revoke`. A signed-in person only; `Idempotency-Key` required (a replay answers the stored response). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A lead outside the caller's business scope answers `404` (ADR-0181).
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CrmRemoveLeadProfileLinkRequest"
+      responses:
+        "200":
+          description: The link was removed.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  leadId: 00000000-0000-4000-8000-000000000001
+                  revoked: true
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadProfileLinkRevoked"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "Conflict: `IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/crm-leads/leads/{id}/restore:
     post:
       operationId: restoreCrmLead
@@ -15486,6 +15775,132 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/CrmExpectedVersion"
+  /api/v1/crm-leads/leads/{id}/subject-export:
+    post:
+      operationId: exportCrmLeadSubjectData
+      tags:
+        - CRM Leads
+      summary: A data subject's access export of one lead
+      description: "Issue #1684, ADR-0153 section 7 and T-P1 (owner decision of 16 December 2026). Answers a data subject's ACCESS request about ONE prospect as JSON. A prospect is not a tenant member, so the per-member subject registry (ADR-0094) cannot reach them: as with the erasure (`/anonymize`) the controller verifies the person out of band, finds the lead (`POST /leads/lookup`) and exports THAT lead; one lead per call, and the leads related by merge are listed in `relatedLeads` so each can be answered. Carries the lead's name and stage facts, its contact points in their stored MASKED form (never decrypted), source attribution, stage history WITHOUT the free-text reasons, milestones WITHOUT evidence references, typed extension values, conversion facts WITHOUT notes, whether a consent reference exists, the canonical profile link (ids only) and the contact-link evidence facts. Staff notes are METADATA only (id, time, erased); the text of a note, every staff identifier, every free-text reason and every decrypted contact value are withheld, and `withheld` names each omission and why. A soft-deleted, merged or anonymised lead is still answered (an anonymised one holds nothing personal). Requires `crm_leads.leads.subject_export` (high-risk; it requires an ENROLLED MFA factor: a holder with none is refused `403 MFA_ENROLMENT_REQUIRED` by the access chokepoint before the lead id is looked up) and a FRESH step-up for an enrolled person (`403 STEP_UP_REQUIRED`, decided before the id is looked up and before the idempotency record is read). A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). Required: `Idempotency-Key`, a `reasonCode` from a closed list (`data_subject_access_request`, `legal_obligation`, `other`; a missing or unknown code is `422 REASON_CODE_INVALID`) which is stored in the audit row, and a `reason` (8 to 500 characters), which is never stored: the audit row keeps its length only. A lead outside the caller's business scope for this key is the uniform `404` (ADR-0181), also on a replay. NO response body is stored for a replay (the idempotency record outlives an erasure): the same key re-reads the lead and is audited again; a different request with it is `409 IDEMPOTENCY_CONFLICT`. Audited at critical with counts, the reason code and the reason's length (`crm_leads.lead.subject_export`). Related lead ids are filtered through the caller's own scope (a confined caller never receives the id of a lead outside it). The opaque external customer reference is withheld. The tenant switch does not apply. `Cache-Control: no-store`."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+            format: uuid
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/CrmLeadSubjectExportRequest"
+      responses:
+        "200":
+          description: The lead's own data.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadSubjectExport"
+                  meta:
+                    type: object
+              example:
+                success: true
+                data:
+                  lead:
+                    id: 3f6c2f0e-6b1d-4c53-9d0a-2f6a1f0b7a11
+                    pipelineId: 7d3e4c1a-2b5f-4e8a-9c61-0a4b9d2e5f33
+                    stageKey: contacted
+                    stageCategory: working
+                    stageEnteredAt: 2026-12-10T03:00:00.000Z
+                    displayName: Alice Example
+                    status: open
+                    createdAt: 2026-12-01T03:00:00.000Z
+                    updatedAt: 2026-12-10T03:00:00.000Z
+                    deletedAt: null
+                    anonymizedAt: null
+                  contactPoints:
+                    - id: 0b5d1c7e-1a2f-4f6b-8c3d-5e9a7b1c2d40
+                      kind: email
+                      platform: null
+                      masked: a***@example.com
+                      createdAt: 2026-12-01T03:00:00.000Z
+                      revokedAt: null
+                      erased: false
+                  sourceTouches: []
+                  transitions:
+                    - sequence: 1
+                      kind: created
+                      fromStageKey: null
+                      toStageKey: new
+                      fromCategory: null
+                      toCategory: new
+                      occurredAt: 2026-12-01T03:00:00.000Z
+                      reasonWithheld: false
+                  milestones: []
+                  extensions: []
+                  conversions: []
+                  notes:
+                    liveCount: 1
+                    erasedCount: 0
+                    items:
+                      - id: 5a1c9e3b-7d2f-4b8a-a1c4-6e0d3f9b2c17
+                        createdAt: 2026-12-02T03:00:00.000Z
+                        erased: false
+                  consent:
+                    referencePresent: false
+                  profileLink: null
+                  contactLinkEvidence: []
+                  relatedLeads:
+                    mergedIntoLeadId: null
+                    absorbedLeadIds: []
+                  withheld:
+                    - key: staff_note_text
+                      count: 1
+                      reason: The text of staff notes is free text written by staff and may name a third party; the controller reviews it and releases it by hand.
+                meta: {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          description: "`ACCESS_DENIED`, `MFA_ENROLMENT_REQUIRED` (the holder has no enrolled factor), `INTERACTIVE_SESSION_REQUIRED` (machine credential) or `STEP_UP_REQUIRED` (an enrolled person without a fresh step-up)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          description: "Conflict: `IDEMPOTENCY_CONFLICT`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "422":
+          description: "`REASON_CODE_INVALID`: `reasonCode` is missing or not one of the listed codes."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/crm-leads/leads/{id}/touches:
     post:
       operationId: addCrmLeadTouch
@@ -15565,6 +15980,70 @@ paths:
               properties:
                 source:
                   $ref: "#/components/schemas/CrmSourceInput"
+  /api/v1/crm-leads/leads/export:
+    get:
+      operationId: exportCrmLeads
+      tags:
+        - CRM Leads
+      summary: The live leads as a CSV file
+      description: "Issue #1675, ADR-0153 section 4 and L9. Requires `crm_leads.leads.export` AND `crm_leads.leads.read` (neither implies the other), and a signed-in person (a machine credential is refused with `403 INTERACTIVE_SESSION_REQUIRED`). The same filters as `GET /leads` (`pipelineId`, `stageCategory`, `ownerTenantUserId` or `unassigned`, `sourceKind`), decided in SQL; an unknown query parameter is a `400`. Soft-deleted leads are never exported. The columns are a closed set in this order: `id`, `pipeline_id`, `pipeline_name`, `stage_key`, `stage_category`, `status`, `owner_tenant_user_id`, `first_source_kind`, `created_at`, `updated_at`, `contact_points` (the lead's live contact points as `kind:mask` joined by `;`, in their stored MASKED form). The display name, notes, extension values and every decrypted contact value are never exported. EVERY cell, the header included, is formula-neutralised: a cell that begins with `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading single quote. At most 5,000 rows: a longer result is refused with `422 EXPORT_TOO_LARGE`, never cut, so narrow it with the filters. ADR-0181: a caller confined to business scopes gets only the leads of the pipelines they cover under BOTH keys (decided in the query), and a pipeline outside the cover is an empty file, like one with no leads. Audited at warning with counts only (rows, contact points, filters). Import is not part of this route."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: pipelineId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: stageCategory
+          in: query
+          required: false
+          schema:
+            $ref: "#/components/schemas/CrmStageCategory"
+        - name: ownerTenantUserId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+        - name: unassigned
+          in: query
+          required: false
+          description: Only leads with no owner. `true` together with `ownerTenantUserId` is a `400`.
+          schema:
+            type: boolean
+        - name: sourceKind
+          in: query
+          required: false
+          description: Only leads whose FIRST source touch has this kind.
+          schema:
+            $ref: "#/components/schemas/CrmSourceKind"
+      responses:
+        "200":
+          description: The CSV file (RFC 4180, CRLF line ends, a header row), served as an attachment with `Cache-Control no-store`.
+          content:
+            text/csv:
+              example: "id,pipeline_id,pipeline_name,stage_key,stage_category,status,owner_tenant_user_id,first_source_kind,created_at,updated_at,contact_points\r\n"
+              schema:
+                type: string
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "422":
+          description: "`EXPORT_TOO_LARGE`: more than 5,000 leads match (`details.maxRows`)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/crm-leads/leads/lookup:
     post:
       operationId: lookupCrmLeads
@@ -16106,7 +16585,7 @@ paths:
       tags:
         - CRM Leads
       summary: Create a pipeline with its first immutable revision
-      description: Stages carry a tenant-chosen key and name and a CLOSED category; edges carry guards from a closed set (no expression language). No product vocabulary is seeded or assumed (ADR-0153 L2). Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A `scope` the hierarchy port cannot resolve (only `office` resolves) is refused with `422 SCOPE_UNRESOLVED` - a pipeline's scope is what confines its leads (ADR-0181), and once a lead references the pipeline its scope is immutable.
+      description: Stages carry a tenant-chosen key and name and a CLOSED category; edges carry guards from a closed set (no expression language). No product vocabulary is seeded or assumed (ADR-0153 L2). Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A `scope` the hierarchy port cannot resolve (only `office` resolves) is refused with `422 SCOPE_UNRESOLVED` - a pipeline's scope is what confines its leads (ADR-0181), and once a lead references the pipeline its scope is immutable. Business scope (ADR-0181). A caller confined to a business scope (a brand or an office) may create only a pipeline whose `scope` it covers (exact or descendant, never an ancestor). A tenant-wide pipeline (no `scope`) and a pipeline of an uncovered, unresolvable or unknown scope are all the same uniform `403 ACCESS_DENIED`, so a refusal never says whether the office exists; it is decided before the idempotent runner, so a replay of a refused `Idempotency-Key` is refused too. A tenant-wide caller is not narrowed.
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -16131,7 +16610,11 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
-          $ref: "#/components/responses/Forbidden"
+          description: "`ACCESS_DENIED` (the key is not held, or the caller is confined to a business scope and the pipeline is tenant-wide or of a scope it does not cover, ADR-0181), or `INTERACTIVE_SESSION_REQUIRED`."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
         "409":
           description: "Conflict: `PIPELINE_CODE_TAKEN`."
           content:
@@ -16259,6 +16742,90 @@ paths:
           application/json:
             schema:
               $ref: "#/components/schemas/CrmPublishRevisionRequest"
+  /api/v1/crm-leads/reports/funnel:
+    get:
+      operationId: getCrmLeadFunnelReport
+      tags:
+        - CRM Leads
+      summary: The lead funnel report (reporting projection)
+      description: "Issue #1681 (ADR-0153 test T-R1, ADR-0194). Counts of the append-only lead transitions per pipeline revision, business-zone day, transition kind and target category, read from the funnel projection that `bun run crm-leads:funnel:refresh` keeps. AGGREGATES ONLY: no lead, person, reason or actor. EVERY figure belongs to `definitionVersion` (an integer constant in code, stamped on every projection row; raising it rebuilds the projection under the new version and no row of an older one is ever served) and the response carries `asOf`, the instant of the last refresh (`null` before the first one). `day` is the calendar date of the transition in the IANA time zone of ITS pipeline (`dayZoneBasis`), so the report reads the same whatever zone the viewer is in; `from` and `to` are calendar days compared to it, both inclusive, default the 30 days ending tomorrow (UTC date, so the current business day of a zone ahead of UTC is inside it), at most 92 days. The holiday bucket is not built. Requires `crm_leads.reports.read`. ADR-0181 section 5: a caller confined to business scopes is answered ONLY from the pipelines whose scope it covers (never a tenant-wide total, never a tenant-wide pipeline); a confined caller that covers nothing, or names a pipeline it does not cover or that does not exist, gets the uniform `404`. A tenant-wide caller is always answered (an empty report is a `200`). At most 5000 `cells`; `truncated` says more existed and `totals` are always exact."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: from
+          in: query
+          required: false
+          description: First business day, `YYYY-MM-DD`, inclusive.
+          schema:
+            type: string
+            format: date
+        - name: to
+          in: query
+          required: false
+          description: Last business day, `YYYY-MM-DD`, inclusive. Defaults to tomorrow (UTC date).
+          schema:
+            type: string
+            format: date
+        - name: pipelineId
+          in: query
+          required: false
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The funnel report.
+          content:
+            application/json:
+              example:
+                success: true
+                data:
+                  definitionVersion: 1
+                  dayZoneBasis: pipeline_time_zone
+                  from: 2026-12-01
+                  to: 2026-12-16
+                  asOf: 2026-12-16T10:15:00.000Z
+                  totals:
+                    - kind: created
+                      toCategory: new
+                      transitions: 3
+                  cells:
+                    - pipelineId: 00000000-0000-4000-8000-000000000001
+                      revisionId: 00000000-0000-4000-8000-000000000002
+                      day: 2026-12-16
+                      kind: created
+                      toCategory: new
+                      transitions: 3
+                  truncated: false
+                meta: {}
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                  - meta
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadFunnelReport"
+                  meta:
+                    type: object
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/crm-leads/settings:
     get:
       operationId: getCrmLeadsSettings
@@ -16978,6 +17545,7 @@ paths:
   /api/v1/domain-events/consumers/{name}/pause:
     post:
       operationId: pauseDomainEventConsumer
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before the consumer name or the body is read, so the answer is the same whatever was sent. It has the tenant-wide effect of a replay, and the pause answer carries every brand's counts. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: Pause a domain event consumer for this tenant (reason required, audited).
@@ -17028,6 +17596,7 @@ paths:
   /api/v1/domain-events/consumers/{name}/resume:
     post:
       operationId: resumeDomainEventConsumer
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before the consumer name or the body is read, so the answer is the same whatever was sent. It has the tenant-wide effect of a replay, and the pause answer carries every brand's counts. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: Resume a paused domain event consumer for this tenant (audited).
@@ -17065,6 +17634,7 @@ paths:
   /api/v1/domain-events/deliveries:
     get:
       operationId: listDomainEventDeliveries
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before anything the caller named (id, filter, cursor, limit) is read, so the answer is the same whatever was sent. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: List consumer delivery/attempt status (status=dead_letter is the DLQ view).
@@ -17159,6 +17729,7 @@ paths:
   /api/v1/domain-events/deliveries/{id}:
     get:
       operationId: getDomainEventDelivery
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before anything the caller named (id, filter, cursor, limit) is read, so the answer is the same whatever was sent. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: Fetch one delivery with its joined event (redacted payload projection). DLQ inspection view.
@@ -17197,6 +17768,7 @@ paths:
   /api/v1/domain-events/deliveries/{id}/replay:
     post:
       operationId: replayDomainEventDelivery
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before anything the caller named (id, filter, cursor, limit) is read, so the answer is the same whatever was sent. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: Replay a dead-lettered delivery (permission-gated, reason-required, idempotent, audited).
@@ -17257,6 +17829,7 @@ paths:
   /api/v1/domain-events/events:
     get:
       operationId: listDomainEvents
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before anything the caller named (id, filter, cursor, limit) is read, so the answer is the same whatever was sent. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: List domain event outbox entries (redacted payload projections only, max 200).
@@ -17333,6 +17906,7 @@ paths:
   /api/v1/domain-events/events/{id}:
     get:
       operationId: getDomainEvent
+      description: "A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller confined to a business scope (an active non-tenant assignment, one that has not started, or the key held only through a scoped grant) is refused with `403 SCOPE_CONFINED` right after the permission check and before anything the caller named (id, filter, cursor, limit) is read, so the answer is the same whatever was sent. A caller without the permission still gets the ordinary `403 ACCESS_DENIED`. A tenant-wide holder is unchanged."
       tags:
         - Domain Event Runtime
       summary: Fetch one domain event outbox entry (redacted payload projection only).
@@ -23566,11 +24140,14 @@ paths:
       tags:
         - Inventory
       summary: Prove every balance equals the sum of its movements
-      description: "Gated by `inventory.balances.reconcile`. Read-only. `consistent: true` is the invariant the whole module rests on; `drift` lists every (location, item) where the balance disagrees with the ledger, including a key that has movements but no balance row. `negativeUnderForbid` counts balances that are negative although their location's policy forbids it — ledger and balance can agree perfectly and still describe a state the policy rules out. Bounded per call (`truncated`)."
+      description: |-
+        Gated by `inventory.balances.reconcile`. Read-only. `consistent: true` is the invariant the whole module rests on; `drift` lists every (location, item) where the balance disagrees with the ledger, including a key that has movements but no balance row. `negativeUnderForbid` counts balances that are negative although their location's policy forbids it — ledger and balance can agree perfectly and still describe a state the policy rules out. Bounded per call (`truncated`).
+        Scope (Issue #2098). `locationId` proves ONE stock location with a single index-only statement whose cost is the size of that location, not the age of the tenant; this is the cheap, always-current form. Without it the call keeps working and returns the whole tenant, now computed as a sequence of those per-location statements (same response, same ordering, same 500-key cap). Every statement is bounded by the database statement timeout, so a single location whose own ledger is too large to prove in that time still cannot be proven here; the scheduled job stores a verdict per location instead (see `GET /api/v1/inventory/balances/reconciliation/verdicts`).
       parameters:
         - name: locationId
           in: query
           required: false
+          description: Prove only this stock location (a UUID). Omit it to prove the whole tenant, one location at a time.
           schema:
             type: string
             format: uuid
@@ -23591,6 +24168,76 @@ paths:
                     $ref: "#/components/schemas/InventoryReconciliation"
         "400":
           $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+  /api/v1/inventory/balances/reconciliation/verdicts:
+    get:
+      operationId: inventoryBalancesReconciliationVerdicts
+      tags:
+        - Inventory
+      summary: The stored result of the scheduled, sliced reconciliation
+      description: 'Gated by `inventory.balances.reconcile` (the same permission as the live reconciliation). Read-only. Returns the LATEST verdict of the scheduled `inventory:balances:reconcile` job for every stock location of the tenant, stalest first (Issue #2098). A verdict is "as of the last run", not "now": every entry carries `checkedAt` and `ageSeconds` (measured on the database clock), the age is never hidden or rounded away, and there is no threshold that turns an old verdict into "unknown". A location the job has not reached is `never_verified`, never `consistent`. `summary` covers ALL locations even when `locations` is `truncated`. Examples of drifted keys are capped at 25 per location; `driftCount` is the number. For a fresh answer about one location call `GET /api/v1/inventory/balances/reconciliation?locationId=`; the repair is `POST /api/v1/inventory/balances/rebuild`.'
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+      responses:
+        "200":
+          description: The stored verdicts.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/InventoryStoredReconciliation"
+              example:
+                success: true
+                data:
+                  summary:
+                    locationsTotal: 2
+                    locationsNeverVerified: 1
+                    locationsConsistent: 0
+                    locationsWithDrift: 1
+                    oldestAgeSeconds: 7215
+                    allVerifiedAndConsistent: false
+                  locations:
+                    - locationId: 7d3c6f0e-4f0a-4c1e-9f55-0a4a5d0c9a11
+                      locationCode: warehouse-2
+                      status: never_verified
+                      checkedAt: null
+                      ageSeconds: null
+                      checkedKeys: null
+                      driftCount: null
+                      driftTruncated: null
+                      driftExamples: []
+                      negativeUnderForbid: null
+                      durationMs: null
+                    - locationId: 2b8f1c52-9a77-4b1d-8c3e-6f1d2e9b7a02
+                      locationCode: main
+                      status: drift
+                      checkedAt: 2026-12-16T02:50:41.000Z
+                      ageSeconds: 7215
+                      checkedKeys: 1200
+                      driftCount: 1
+                      driftTruncated: false
+                      driftExamples:
+                        - itemType: commerce.variant
+                          itemRef: sku-1
+                          ledgerOnHand: "10"
+                          ledgerMovementCount: 3
+                          balanceOnHand: "9"
+                          balanceMovementCount: 3
+                      negativeUnderForbid: 0
+                      durationMs: 41
+                  truncated: false
         "401":
           $ref: "#/components/responses/Unauthorized"
         "403":
@@ -33518,6 +34165,15 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          description: "Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds."
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/setup/status:
     get:
       operationId: getSetupStatus
@@ -38004,6 +38660,15 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           description: Idempotency-Key reused with a different request, or tenant_code already taken.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds."
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
@@ -46526,10 +47191,11 @@ components:
           type: string
           enum:
             - website_form
+            - inbound_message
         sourceRef:
           type: string
           format: uuid
-          description: The `website_engagement` source id (an opaque reference, not a foreign key).
+          description: The `website_engagement` source id for `website_form`, the channel account id of the Telegram bot for `inbound_message` (an opaque reference, not a foreign key).
         pipelineId:
           type: string
           format: uuid
@@ -46540,6 +47206,7 @@ components:
             enum:
               - lead
               - contact
+              - message
         legalBasis:
           type: string
           enum:
@@ -46628,6 +47295,7 @@ components:
               properties:
                 touches:
                   type: array
+                  description: "Source touches. For a touch of source kind `inbound_message`, `externalEventId` is the account-scoped contact reference MASKED (all but the last four characters hidden; the clear key is kept only for idempotency, Issue #1674); every other kind returns its key unchanged."
                   items:
                     type: object
                 transitions:
@@ -46738,6 +47406,97 @@ components:
             type: string
         cleared:
           type: integer
+    CrmLeadFunnelKind:
+      type: string
+      enum:
+        - created
+        - moved
+        - stage_migrated
+        - converted
+        - conversion_reversed
+        - merged_away
+        - merge_reverted
+      description: The kind of a lead transition (the `awcms_crm_lead_transitions.kind` vocabulary).
+    CrmLeadFunnelReport:
+      type: object
+      required:
+        - definitionVersion
+        - dayZoneBasis
+        - from
+        - to
+        - asOf
+        - totals
+        - cells
+        - truncated
+      properties:
+        definitionVersion:
+          type: integer
+          minimum: 1
+          description: The version of the definition every figure was counted under.
+        dayZoneBasis:
+          type: string
+          enum:
+            - pipeline_time_zone
+          description: A `day` is the date in the IANA zone of the pipeline.
+        from:
+          type: string
+          format: date
+        to:
+          type: string
+          format: date
+        asOf:
+          type:
+            - string
+            - "null"
+          format: date-time
+          description: When the projection was last refreshed; `null` before the first refresh.
+        totals:
+          type: array
+          description: The sum over the window and the pipelines the caller may see.
+          items:
+            type: object
+            required:
+              - kind
+              - toCategory
+              - transitions
+            properties:
+              kind:
+                $ref: "#/components/schemas/CrmLeadFunnelKind"
+              toCategory:
+                $ref: "#/components/schemas/CrmStageCategory"
+              transitions:
+                type: integer
+        cells:
+          type: array
+          maxItems: 5000
+          items:
+            type: object
+            required:
+              - pipelineId
+              - revisionId
+              - day
+              - kind
+              - toCategory
+              - transitions
+            properties:
+              pipelineId:
+                type: string
+                format: uuid
+              revisionId:
+                type: string
+                format: uuid
+              day:
+                type: string
+                format: date
+              kind:
+                $ref: "#/components/schemas/CrmLeadFunnelKind"
+              toCategory:
+                $ref: "#/components/schemas/CrmStageCategory"
+              transitions:
+                type: integer
+                minimum: 1
+        truncated:
+          type: boolean
     CrmLeadMilestone:
       type: object
       required:
@@ -46856,6 +47615,68 @@ components:
         createdAt:
           type: string
           format: date-time
+    CrmLeadProfileLink:
+      type: object
+      required:
+        - id
+        - leadId
+        - profileId
+        - method
+        - evidenceId
+        - linkedBy
+        - linkedAt
+      properties:
+        id:
+          type: string
+          format: uuid
+        leadId:
+          type: string
+          format: uuid
+        profileId:
+          type: string
+          format: uuid
+        method:
+          $ref: "#/components/schemas/CrmContactLinkMethod"
+        evidenceId:
+          type: string
+          format: uuid
+          description: The contact link evidence row the link rests on (opaque reference).
+        linkedBy:
+          type: string
+          format: uuid
+        linkedAt:
+          type: string
+          format: date-time
+    CrmLeadProfileLinkCreated:
+      type: object
+      required:
+        - link
+        - duplicate
+      properties:
+        link:
+          $ref: "#/components/schemas/CrmLeadProfileLink"
+        duplicate:
+          type: boolean
+    CrmLeadProfileLinkEnvelope:
+      type: object
+      required:
+        - link
+      properties:
+        link:
+          oneOf:
+            - $ref: "#/components/schemas/CrmLeadProfileLink"
+            - type: "null"
+    CrmLeadProfileLinkRevoked:
+      type: object
+      required:
+        - leadId
+        - revoked
+      properties:
+        leadId:
+          type: string
+          format: uuid
+        revoked:
+          type: boolean
     CrmLeadsSettings:
       type: object
       properties:
@@ -46878,6 +47699,436 @@ components:
           type: integer
           minimum: 1
           maximum: 720
+    CrmLeadSubjectExport:
+      type: object
+      description: "One lead's own data (Issue #1684). Contact points are masked, no free text, no staff identifier."
+      required:
+        - lead
+        - contactPoints
+        - sourceTouches
+        - transitions
+        - milestones
+        - extensions
+        - conversions
+        - notes
+        - consent
+        - profileLink
+        - contactLinkEvidence
+        - relatedLeads
+        - withheld
+      properties:
+        lead:
+          type: object
+          required:
+            - id
+            - pipelineId
+            - stageKey
+            - stageCategory
+            - stageEnteredAt
+            - displayName
+            - status
+            - createdAt
+            - updatedAt
+            - deletedAt
+            - anonymizedAt
+          properties:
+            id:
+              type: string
+              format: uuid
+            pipelineId:
+              type: string
+              format: uuid
+            stageKey:
+              type: string
+            stageCategory:
+              type: string
+            stageEnteredAt:
+              type: string
+              format: date-time
+            displayName:
+              type:
+                - string
+                - "null"
+            status:
+              type: string
+              enum:
+                - open
+                - merged
+                - anonymized
+            createdAt:
+              type: string
+              format: date-time
+            updatedAt:
+              type: string
+              format: date-time
+            deletedAt:
+              type:
+                - string
+                - "null"
+              format: date-time
+            anonymizedAt:
+              type:
+                - string
+                - "null"
+              format: date-time
+        contactPoints:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - kind
+              - platform
+              - masked
+              - createdAt
+              - revokedAt
+              - erased
+            properties:
+              id:
+                type: string
+                format: uuid
+              kind:
+                type: string
+              platform:
+                type:
+                  - string
+                  - "null"
+              masked:
+                type:
+                  - string
+                  - "null"
+                description: The stored MASKED form; the value is never decrypted.
+              createdAt:
+                type: string
+                format: date-time
+              revokedAt:
+                type:
+                  - string
+                  - "null"
+                format: date-time
+              erased:
+                type: boolean
+        sourceTouches:
+          type: array
+          items:
+            type: object
+            required:
+              - touchNumber
+              - sourceKind
+              - legalBasis
+              - occurredAt
+              - recordedAt
+            properties:
+              touchNumber:
+                type: integer
+              sourceKind:
+                type: string
+              campaignRef:
+                type:
+                  - string
+                  - "null"
+              utmSource:
+                type:
+                  - string
+                  - "null"
+              utmMedium:
+                type:
+                  - string
+                  - "null"
+              utmCampaign:
+                type:
+                  - string
+                  - "null"
+              landingPath:
+                type:
+                  - string
+                  - "null"
+              referrerHost:
+                type:
+                  - string
+                  - "null"
+              legalBasis:
+                type:
+                  - string
+                  - "null"
+              occurredAt:
+                type: string
+                format: date-time
+              recordedAt:
+                type: string
+                format: date-time
+        transitions:
+          type: array
+          items:
+            type: object
+            required:
+              - sequence
+              - kind
+              - toStageKey
+              - toCategory
+              - occurredAt
+              - reasonWithheld
+            properties:
+              sequence:
+                type: integer
+              kind:
+                type: string
+              fromStageKey:
+                type:
+                  - string
+                  - "null"
+              toStageKey:
+                type: string
+              fromCategory:
+                type:
+                  - string
+                  - "null"
+              toCategory:
+                type: string
+              occurredAt:
+                type: string
+                format: date-time
+              reasonWithheld:
+                type: boolean
+                description: A free-text reason is stored and was withheld.
+        milestones:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - typeCode
+              - typeLabel
+              - occurredAt
+              - recordedAt
+              - evidenceRefWithheld
+            properties:
+              id:
+                type: string
+                format: uuid
+              typeCode:
+                type: string
+              typeLabel:
+                type: string
+              occurredAt:
+                type: string
+                format: date-time
+              recordedAt:
+                type: string
+                format: date-time
+              evidenceRefWithheld:
+                type: boolean
+        extensions:
+          type: array
+          items:
+            type: object
+            required:
+              - key
+              - label
+              - type
+              - archived
+              - value
+              - updatedAt
+            properties:
+              key:
+                type: string
+              label:
+                type: string
+              type:
+                type: string
+              archived:
+                type: boolean
+              value:
+                oneOf:
+                  - type: string
+                  - type: number
+                  - type: boolean
+              updatedAt:
+                type: string
+                format: date-time
+        conversions:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - mode
+              - occurredAt
+              - recordedAt
+              - noteWithheld
+            properties:
+              id:
+                type: string
+                format: uuid
+              mode:
+                type: string
+              occurredAt:
+                type: string
+                format: date-time
+              recordedAt:
+                type: string
+                format: date-time
+              reversedAt:
+                type:
+                  - string
+                  - "null"
+                format: date-time
+              reversalOccurredAt:
+                type:
+                  - string
+                  - "null"
+                format: date-time
+              noteWithheld:
+                type: boolean
+        notes:
+          type: object
+          description: Metadata only; the text of a staff note is withheld.
+          required:
+            - liveCount
+            - erasedCount
+            - items
+          properties:
+            liveCount:
+              type: integer
+            erasedCount:
+              type: integer
+            items:
+              type: array
+              items:
+                type: object
+                required:
+                  - id
+                  - createdAt
+                  - erased
+                properties:
+                  id:
+                    type: string
+                    format: uuid
+                  createdAt:
+                    type: string
+                    format: date-time
+                  erased:
+                    type: boolean
+        consent:
+          type: object
+          required:
+            - referencePresent
+          properties:
+            referencePresent:
+              type: boolean
+              description: Whether the consent authority wrote an opaque reference. The reference is never exported.
+        profileLink:
+          type:
+            - object
+            - "null"
+          required:
+            - profileId
+            - evidenceId
+            - method
+            - linkedAt
+          properties:
+            profileId:
+              type: string
+              format: uuid
+            evidenceId:
+              type: string
+            method:
+              type: string
+            linkedAt:
+              type: string
+              format: date-time
+        contactLinkEvidence:
+          type: array
+          items:
+            type: object
+            required:
+              - id
+              - method
+              - occurredAt
+              - recordedAt
+              - erased
+            properties:
+              id:
+                type: string
+                format: uuid
+              method:
+                type: string
+              occurredAt:
+                type: string
+                format: date-time
+              recordedAt:
+                type: string
+                format: date-time
+              revokedAt:
+                type:
+                  - string
+                  - "null"
+                format: date-time
+              revokeReason:
+                type:
+                  - string
+                  - "null"
+              erased:
+                type: boolean
+        relatedLeads:
+          type: object
+          description: Leads of the same person by merge. Each is a separate request, as for an erasure.
+          required:
+            - mergedIntoLeadId
+            - absorbedLeadIds
+          properties:
+            mergedIntoLeadId:
+              type:
+                - string
+                - "null"
+              format: uuid
+            absorbedLeadIds:
+              type: array
+              items:
+                type: string
+                format: uuid
+        withheld:
+          type: array
+          description: Every omission and why, so the report never claims more than it holds.
+          items:
+            type: object
+            required:
+              - key
+              - reason
+            properties:
+              key:
+                type: string
+                enum:
+                  - staff_note_text
+                  - contact_point_values
+                  - staff_identifiers
+                  - free_text
+                  - external_customer_ref
+              count:
+                type:
+                  - integer
+                  - "null"
+              reason:
+                type: string
+    CrmLeadSubjectExportRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - reasonCode
+        - reason
+      properties:
+        reasonCode:
+          type: string
+          enum:
+            - data_subject_access_request
+            - legal_obligation
+            - other
+          description: Why the disclosure is made, as a closed code (the data subject's own access request, a statutory or court or regulator obligation, or anything else). Stored in the critical audit row. A missing or unknown value is `422 REASON_CODE_INVALID`.
+        reason:
+          type: string
+          minLength: 8
+          maxLength: 500
+          description: Why the disclosure is made. Free text, never stored (the audit row keeps its length only).
     CrmLeadWrite:
       type: object
       description: "A lead as returned by a mutation: never the display name."
@@ -46948,6 +48199,19 @@ components:
           type: boolean
         changed:
           type: boolean
+    CrmLinkLeadProfileRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - profileId
+        - evidenceId
+      properties:
+        profileId:
+          type: string
+          format: uuid
+        evidenceId:
+          type: string
+          format: uuid
     CrmMachineIntakeRequest:
       type: object
       additionalProperties: false
@@ -47247,6 +48511,18 @@ components:
           type: string
           format: date-time
           description: When the customer did the thing that proves the link; not in the future (4 minutes of skew; the database CHECK allows 5).
+    CrmRemoveLeadProfileLinkRequest:
+      type: object
+      additionalProperties: false
+      required:
+        - reason
+      properties:
+        reason:
+          type: string
+          enum:
+            - wrong_person
+            - customer_request
+            - no_longer_valid
     CrmReverseConversionRequest:
       type: object
       additionalProperties: false
@@ -47479,9 +48755,11 @@ components:
           type: string
           enum:
             - website_form
+            - inbound_message
         sourceRef:
           type: string
           format: uuid
+          description: The website source id (`website_form`) or the Telegram bot's channel account id (`inbound_message`).
         pipelineId:
           type: string
           format: uuid
@@ -47489,11 +48767,13 @@ components:
           type: array
           minItems: 1
           maxItems: 2
+          description: "`lead` and/or `contact` for `website_form`; exactly `message` for `inbound_message` (`400` otherwise; the database CHECKs it as well)."
           items:
             type: string
             enum:
               - lead
               - contact
+              - message
         legalBasis:
           type: string
           enum:
@@ -50692,6 +51972,131 @@ components:
         line:
           type: string
           maxLength: 64
+    InventoryStoredReconciliation:
+      type: object
+      required:
+        - summary
+        - locations
+        - truncated
+      properties:
+        summary:
+          type: object
+          required:
+            - locationsTotal
+            - locationsNeverVerified
+            - locationsConsistent
+            - locationsWithDrift
+            - oldestAgeSeconds
+            - allVerifiedAndConsistent
+          properties:
+            locationsTotal:
+              type: integer
+            locationsNeverVerified:
+              type: integer
+            locationsConsistent:
+              type: integer
+            locationsWithDrift:
+              type: integer
+            oldestAgeSeconds:
+              description: Age of the OLDEST stored verdict in seconds (database clock); null when no location has been verified yet.
+              type:
+                - integer
+                - "null"
+            allVerifiedAndConsistent:
+              description: True only when the tenant has locations, every one has a stored verdict and none shows drift. It says nothing about how recent the verdicts are; read `oldestAgeSeconds`.
+              type: boolean
+        locations:
+          type: array
+          items:
+            type: object
+            required:
+              - locationId
+              - locationCode
+              - status
+              - checkedAt
+              - ageSeconds
+              - checkedKeys
+              - driftCount
+              - driftTruncated
+              - driftExamples
+              - negativeUnderForbid
+              - durationMs
+            properties:
+              locationId:
+                type: string
+                format: uuid
+              locationCode:
+                type: string
+              status:
+                type: string
+                enum:
+                  - never_verified
+                  - consistent
+                  - drift
+              checkedAt:
+                type:
+                  - string
+                  - "null"
+                format: date-time
+              ageSeconds:
+                type:
+                  - integer
+                  - "null"
+              checkedKeys:
+                type:
+                  - integer
+                  - "null"
+              driftCount:
+                description: Drifted keys found, capped at 500.
+                type:
+                  - integer
+                  - "null"
+              driftTruncated:
+                type:
+                  - boolean
+                  - "null"
+              driftExamples:
+                type: array
+                description: At most 25 examples of drifted keys of this location (the location is the entry itself).
+                items:
+                  type: object
+                  required:
+                    - itemType
+                    - itemRef
+                    - ledgerOnHand
+                    - ledgerMovementCount
+                    - balanceOnHand
+                    - balanceMovementCount
+                  properties:
+                    itemType:
+                      type: string
+                    itemRef:
+                      type: string
+                    ledgerOnHand:
+                      description: SUM(quantity_delta) over the ledger — the truth.
+                      $ref: "#/components/schemas/InventoryQuantity"
+                    ledgerMovementCount:
+                      type: integer
+                    balanceOnHand:
+                      description: What the balance row says; null when the key has no balance row.
+                      type:
+                        - string
+                        - "null"
+                    balanceMovementCount:
+                      type:
+                        - integer
+                        - "null"
+              negativeUnderForbid:
+                type:
+                  - integer
+                  - "null"
+              durationMs:
+                type:
+                  - integer
+                  - "null"
+        truncated:
+          description: True when the tenant has more locations than are listed.
+          type: boolean
     InventoryThresholdInput:
       allOf:
         - $ref: "#/components/schemas/InventoryItemRef"

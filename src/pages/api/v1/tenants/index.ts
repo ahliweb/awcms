@@ -10,6 +10,8 @@ import {
   saveIdempotencyRecord,
   userIdempotencyActor
 } from "../../../../modules/_shared/idempotency";
+import { OutsideTransactionWork } from "../../../../lib/auth/outside-transaction-work";
+import { hashPassword } from "../../../../lib/auth/password";
 import { validateSetupInitializeInput } from "../../../../modules/tenant-admin/domain/setup-validation";
 import type { SetupInitializeInput } from "../../../../modules/tenant-admin/domain/setup-validation";
 import { provisionTenant } from "../../../../modules/tenant-admin/application/tenant-provisioning";
@@ -96,7 +98,7 @@ export const GET = defineTenantRoute({
 
 type Prepared = { input: SetupInitializeInput; idempotencyKey: string };
 
-export const POST = defineTenantRoute<Prepared>({
+export const POST = defineTenantRoute<Prepared, string>({
   workClass: "interactive",
   prepare: async ({ request }) => {
     const idempotencyKey = request.headers.get("idempotency-key");
@@ -144,7 +146,7 @@ export const POST = defineTenantRoute<Prepared>({
     activityCode: TENANT_PROVISIONING_ACTIVITY_CODE,
     action: "create"
   },
-  handler: async ({ tx, auth, prepared, tenantId }) => {
+  handler: async ({ tx, auth, prepared, tenantId, proof }) => {
     // The request hash deliberately EXCLUDES the owner password: an idempotency
     // record is stored, and a stored hash of a credential is a credential at
     // rest. Everything else identifies the request uniquely enough.
@@ -176,12 +178,22 @@ export const POST = defineTenantRoute<Prepared>({
       });
     }
 
+    // Issue #1962 — the owner's password is hashed between two transactions
+    // (the guard and this handler run again in the second one, so the
+    // permission and the idempotency record are re-checked after the hash).
+    // `proof` is the argon2id hash of exactly `prepared.input.ownerPassword`.
+    if (proof === undefined) {
+      return new OutsideTransactionWork<string>((signal) =>
+        hashPassword(prepared.input.ownerPassword, { signal })
+      );
+    }
+
     // `tenantId` here is the PLATFORM tenant — the guard already established
     // that. It is passed so the new tenant's rows can be written under their
     // own RLS context and the caller's context restored afterwards, which is
     // what keeps the audit row below in the platform's log rather than in the
     // brand-new tenant's.
-    const result = await provisionTenant(tx, prepared.input, tenantId);
+    const result = await provisionTenant(tx, prepared.input, tenantId, proof);
 
     if (!result.ok) {
       return fail(

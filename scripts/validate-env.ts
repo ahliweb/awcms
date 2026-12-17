@@ -31,6 +31,7 @@ import { evaluatePrivateMediaReadiness } from "../src/modules/media-library/doma
 import { resolveRecoveryPepperRing } from "../src/lib/auth/mfa-recovery-code";
 import { resolvePasskeyRpConfig } from "../src/modules/identity-access/domain/passkey-rp-config";
 import { resolveEmailRecipientRing } from "../src/modules/email/domain/email-recipient-ring-env";
+import { resolveCommentsEmailHashRing } from "../src/modules/comments/domain/subscriber-email-hash";
 import { describeIdempotencySecretProblem } from "../src/lib/security/idempotency-hmac";
 import {
   isDeclaredAppUrl,
@@ -466,6 +467,44 @@ export function emailRecipientKeyProblems(env: EnvBag): string[] {
 }
 
 /**
+ * The comments reply-subscription hash ring problems (ADR-0179 slice 3, ADR-0137
+ * section 3, Issue #1663). Optional: with no ring no reply subscription is
+ * recorded (fail closed), so an empty value is not an error here
+ * (`collectEnvWarnings` says what it costs). A PRESENT ring must parse strictly
+ * (exactly 32 random bytes, canonical base64, no placeholder) and share no key
+ * with any other ring or secret of the deployment, the subscriber ENCRYPTION key
+ * of the same table included: a leaked hash key must expose one dataset only. No
+ * value is ever echoed.
+ */
+export function commentsEmailHashKeyProblems(env: EnvBag): string[] {
+  if ((env.COMMENTS_EMAIL_HASH_KEYS ?? "").trim() === "") return [];
+
+  const ring = resolveCommentsEmailHashRing(env as NodeJS.ProcessEnv);
+
+  if (!ring.ok) {
+    return [
+      `${ring.reason} The comments reply-subscription hash ring is invalid (without a valid key no reply subscription is recorded; there is no unkeyed fallback).`
+    ];
+  }
+
+  const problems: string[] = [];
+
+  for (const other of secretForeignKeyVariables(["COMMENTS_EMAIL_HASH_KEYS"])) {
+    const shares = foreignKeyMaterialOf(env, other).some((material) =>
+      ring.keys.some((key) => key.key.equals(material))
+    );
+
+    if (shares) {
+      problems.push(
+        `COMMENTS_EMAIL_HASH_KEYS and ${other} must not share a key; every dataset uses its own key (ADR-0179 section 2).`
+      );
+    }
+  }
+
+  return problems;
+}
+
+/**
  * The identifier-protection rings, one pair per dataset (ADR-0182, Issue
  * #1704). Never one ring: a hash key that is also an encryption key would make
  * the keyed hash a function of the key material protecting the ciphertext, and
@@ -685,6 +724,38 @@ export function emailSendersVerifyLoginProblems(env: EnvBag): string[] {
     "EMAIL_SENDERS_VERIFY_DATABASE_URL harus berupa URL postgres dengan user (role awcms_email_senders_verify, sql/460).",
     (name) =>
       `EMAIL_SENDERS_VERIFY_DATABASE_URL memakai user yang sama dengan ${name}; job verifikasi sender wajib login sebagai role-nya sendiri (awcms_email_senders_verify).`
+  );
+}
+
+/**
+ * Issue #1818 (ADR-0185 S3): the workflow purge job's login must be its OWN role
+ * (`awcms_workflow_purge`, sql/792, sql/947). Checked only when a value is set:
+ * the job is off by default and a deployment that has not activated the role
+ * simply has no value.
+ */
+export function workflowPurgeLoginProblems(env: EnvBag): string[] {
+  return dedicatedLoginProblems(
+    env,
+    "WORKFLOW_PURGE_DATABASE_URL",
+    "WORKFLOW_PURGE_DATABASE_URL harus berupa URL postgres dengan user (role awcms_workflow_purge, sql/792).",
+    (name) =>
+      `WORKFLOW_PURGE_DATABASE_URL memakai user yang sama dengan ${name}; job purge workflow wajib login sebagai role-nya sendiri (awcms_workflow_purge).`
+  );
+}
+
+/**
+ * Issue #1683: the crm_leads contact-point rekey job's login must be its OWN
+ * role (`awcms_crm_lead_rekey`, sql/954). Checked only when a value is set: the
+ * job is operator-run and a deployment that has not activated the role simply
+ * has no value.
+ */
+export function crmLeadsRekeyLoginProblems(env: EnvBag): string[] {
+  return dedicatedLoginProblems(
+    env,
+    "CRM_LEADS_REKEY_DATABASE_URL",
+    "CRM_LEADS_REKEY_DATABASE_URL harus berupa URL postgres dengan user (role awcms_crm_lead_rekey, sql/954).",
+    (name) =>
+      `CRM_LEADS_REKEY_DATABASE_URL memakai user yang sama dengan ${name}; job rekey titik kontak crm_leads wajib login sebagai role-nya sendiri (awcms_crm_lead_rekey).`
   );
 }
 
@@ -926,6 +997,19 @@ export function collectEnvWarnings(env: EnvBag): string[] {
   ) {
     warnings.push(
       "EMAIL_ENABLED=true tanpa EMAIL_RECIPIENT_HASH_KEYS: tanpa fallback hash tanpa kunci, pengiriman uji, pengumuman, daftar suppression, dan provider events menolak menulis (503 KEY_RING_UNAVAILABLE), surel otentikasi/workflow/newsletter TIDAK diantrekan (surel security termasuk: tidak ada pengecualian), dan job pengantre (crm-follow-up:dispatch, omnichannel-inbox:sla, domain-events:dispatch) menolak berjalan (ADR-0179 bagian 4.5, Issue #1663). Di produksi ini adalah KESALAHAN config:validate; siapkan cincin ini (openssl rand -base64 32)."
+    );
+  }
+
+  // ADR-0179 slice 3 (Issue #1663): reply subscriptions need the subscriber
+  // ENCRYPTION key (to be deliverable) and the HASH ring (to be recorded at all).
+  // With the encryption key set and no ring every subscribe is dropped without a
+  // trace to the visitor, so say so. Not an error: the ring is optional.
+  if (
+    (env.COMMENTS_SUBSCRIBER_ENCRYPTION_KEY ?? "").trim() !== "" &&
+    (env.COMMENTS_EMAIL_HASH_KEYS ?? "").trim() === ""
+  ) {
+    warnings.push(
+      "COMMENTS_SUBSCRIBER_ENCRYPTION_KEY is set but COMMENTS_EMAIL_HASH_KEYS is empty: comment reply subscriptions are NOT recorded (there is no unkeyed hash fallback), so no reply notification is ever sent. Provide the ring (openssl rand -base64 32, k1:<base64>); ADR-0179 slice 3, Issue #1663."
     );
   }
 
@@ -1350,6 +1434,16 @@ export function validateEnv(
   if ((env.EMAIL_SENDERS_VERIFY_DATABASE_URL ?? "").trim() !== "") {
     problems.push(...emailSendersVerifyLoginProblems(env));
   }
+
+  // Issue #1818: the same for the workflow purge job's login.
+  if ((env.WORKFLOW_PURGE_DATABASE_URL ?? "").trim() !== "") {
+    problems.push(...workflowPurgeLoginProblems(env));
+  }
+
+  // Issue #1683: the same for the crm_leads contact-point rekey job's login.
+  if ((env.CRM_LEADS_REKEY_DATABASE_URL ?? "").trim() !== "") {
+    problems.push(...crmLeadsRekeyLoginProblems(env));
+  }
   // ADR-0174 slice S2: the app secret never in this environment, the token
   // job's own login, and the Facebook exchange switch.
   problems.push(...socialAppSecretPlacementProblems(env));
@@ -1450,6 +1544,9 @@ export function validateEnv(
   // email recipient-hash ring (ADR-0179, Issue #1663): optional, but a PRESENT
   // ring must parse strictly and share no key with another ring.
   problems.push(...emailRecipientKeyProblems(env));
+  // comments reply-subscription hash ring (ADR-0179 slice 3, Issue #1663):
+  // optional, but a PRESENT ring must parse strictly and share no key.
+  problems.push(...commentsEmailHashKeyProblems(env));
   // identifier protection (ADR-0182, Issue #1704): TWO rings per dataset
   // (profile_identity, procurement), each pair set together, parsing, sharing no
   // key within or across pairs or with any other ring. Optional as a whole.

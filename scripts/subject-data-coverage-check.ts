@@ -68,6 +68,16 @@ import { deriveTableRlsStates } from "./lib/table-rls-states";
  */
 export const NO_SUBJECT_DATA: readonly { table: string; reason: string }[] = [
   {
+    table: "awcms_crm_lead_funnel_daily",
+    reason:
+      "Issue #1681 / `sql/953` (ADR-0194). Aggregate COUNTS of lead transitions per pipeline revision, business-zone day, transition kind and target category: no lead id, no person, no reason, no actor stamp, and no contact or source value; a row is a count of transitions of a pipeline revision on a day, with no link back to a lead. A lead's erasure changes none of its figures (ADR-0153 section 7); the table is rebuilt from the transitions, which answer the subject-data question themselves."
+  },
+  {
+    table: "awcms_crm_lead_funnel_state",
+    reason:
+      "Issue #1681 / `sql/953`. One row per tenant: the definition version the funnel projection was built under, a watermark and refresh instants. It holds nothing about a person."
+  },
+  {
     table: "awcms_public_form_challenge_burns",
     reason:
       "Issue #1524 / `sql/470`. One row per burned public-form challenge token: the SHA-256 of a provider key, a challenge id and a token, plus two database-clock instants. It is not about a person: no actor stamp, no tenant, no address, and the token itself is never stored (only a one-way hash of a single-use value that expires in minutes)."
@@ -106,6 +116,11 @@ export const NO_SUBJECT_DATA: readonly { table: string; reason: string }[] = [
     table: "awcms_inventory_balances",
     reason:
       "ADR-0126 / Issue #887. A derived read model of stock quantities: tenant, location, an OPAQUE consumer item reference, a unit, a decimal and a threshold. No column can be traced to a person — there is no actor stamp on the row at all (the actor is on the immutable movement that changed it, which is answered by its own descriptor). The one residual risk is the consumer's choice of `item_ref`: ADR-0126 §8 requires it to be an opaque catalogue key, never a person's name or an identifier of one, and the validators bound its alphabet but cannot read its meaning."
+  },
+  {
+    table: "awcms_inventory_reconciliation_verdicts",
+    reason:
+      "ADR-0126 / Issue #2098 (sql/950). The latest stored result of the sliced stock-ledger reconciliation, one row per (tenant, location): counts, a flag, a clock and at most 25 examples of drifted keys (opaque consumer item reference and two decimals). No actor, no free text and no column that can be traced to a person; it is written only by the job's SECURITY DEFINER functions, which compute every figure from the ledger. The one residual risk is the consumer's choice of `item_ref`, bounded by ADR-0126 section 8 exactly as on the balance row."
   },
   {
     table: "awcms_inventory_low_stock_signals",

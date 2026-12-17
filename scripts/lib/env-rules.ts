@@ -629,6 +629,22 @@ export const RULES: readonly Rule[] = [
     required: false,
     type: "url-postgres"
   },
+  // The workflow retention purge job's own login (Issue #1818, ADR-0185 S3).
+  // Read by the job only, with no fallback. The switch that lets it delete
+  // (`WORKFLOW_PURGE_ENABLED`, default off) is read next to it.
+  {
+    name: "WORKFLOW_PURGE_DATABASE_URL",
+    required: false,
+    type: "url-postgres"
+  },
+  { name: "WORKFLOW_PURGE_ENABLED", required: false, type: "bool" },
+  // The crm_leads contact-point rekey job's own login (Issue #1683, ADR-0153
+  // section 5). Read by the job only, with no fallback.
+  {
+    name: "CRM_LEADS_REKEY_DATABASE_URL",
+    required: false,
+    type: "url-postgres"
+  },
   // ADR-0174 slice S2: the token-exchange job's own login (role
   // awcms_social_token). A dedicated-role login, so it stays in the central list
   // beside its siblings (SOCIAL_PUBLISHING_DATABASE_URL, ...): the dedicated-role
@@ -969,6 +985,17 @@ export const RULES: readonly Rule[] = [
   },
   {
     name: "COMMENTS_TIMING_SECRET",
+    required: false,
+    type: "string",
+    secret: true
+  },
+  // The HMAC ring that keys the hash of a reply-subscription address (Issue
+  // #1663, ADR-0179 slice 3): `keyId:base64` pairs, the first key writes, all
+  // keys match, exactly 32 random bytes each, never a key shared with another
+  // ring or secret (`commentsEmailHashKeyProblems`). Optional: without it no
+  // reply subscription is recorded (fail closed, never an unkeyed hash).
+  {
+    name: "COMMENTS_EMAIL_HASH_KEYS",
     required: false,
     type: "string",
     secret: true

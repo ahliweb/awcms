@@ -172,7 +172,10 @@ export const telegramEngagementModule = defineModule({
     // `ConsentStatePort` (ADR-0187 slice S3): the current opt-out state of a
     // contact, read from the consent ledger by a narrow SQL function (sql/972),
     // so a consumer never has to trust an event payload.
-    provides: ["consent_state"]
+    // `TelegramBotSourcePort` (Issue #1674): "is this channel account a customer
+    // bot of this tenant?", asked by `crm_leads` before it stores an
+    // `inbound_message` intake rule.
+    provides: ["consent_state", "telegram_bot_source"]
   },
   api: {
     openApiPath: "openapi/modules/telegram-engagement.openapi.yaml",

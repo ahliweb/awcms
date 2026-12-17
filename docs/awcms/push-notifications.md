@@ -114,6 +114,21 @@ deliberately left as it is. Revoked and erased bindings carry no ciphertext and 
 not touched; the hash ring `TELEGRAM_CHAT_HASH_KEYS` is a separate ring and is not
 affected.
 
+#### crm_leads contact-point rings
+
+`CRM_LEADS_ENCRYPTION_KEYS` and `CRM_LEADS_HASH_KEYS` (`awcms_crm_lead_contact_points`
+`value_encrypted` and `value_hash`) follow the same steps with
+`bun run crm-leads:contacts:rekey` (Issue #1683), which re-encrypts and re-hashes
+every live contact point under the active key of each ring. Differences: it runs
+as its own dedicated role (`awcms_crm_lead_rekey`, `CRM_LEADS_REKEY_DATABASE_URL`,
+no fallback), not as the worker or the app, because it reads every contact value
+in clear and the guard trigger (`sql/344`, `sql/954`) refuses every other role any
+write of a live value; it supports `--dry-run`; and its report lists the live rows
+per key id of both rings (the retirement evidence). Rows it cannot decrypt, whose
+stored hash does not match, or that would duplicate another live copy on the same
+lead are left untouched and make the exit code non-zero. The full runbook is in
+`src/modules/crm-leads/README.md`.
+
 ### Rollback
 
 Rolling the **application** back to a release without this change while rows are

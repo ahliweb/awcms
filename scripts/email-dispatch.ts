@@ -70,6 +70,7 @@ async function main() {
     let totalSuppressed = 0;
     let totalUncertain = 0;
     let totalMisconfigured = 0;
+    let totalCredentialRejected = 0;
     let totalSenderHeld = 0;
     let totalSenderLanesSkipped = 0;
     let breakerSeenOpen = false;
@@ -90,6 +91,7 @@ async function main() {
         totalSuppressed += result.suppressed;
         totalUncertain += result.uncertain;
         totalMisconfigured += result.misconfigured;
+        totalCredentialRejected += result.credentialRejected;
         totalSenderHeld += result.senderHeld;
         totalSenderLanesSkipped += result.senderLanesSkipped;
         breakerSeenOpen ||= result.breakerOpen;
@@ -121,6 +123,7 @@ async function main() {
         `retried=${totalRetried} failed=${totalFailed} ` +
         `deferred=${totalDeferred} suppressed=${totalSuppressed} ` +
         `uncertain=${totalUncertain} misconfigured=${totalMisconfigured} ` +
+        `credentialRejected=${totalCredentialRejected} ` +
         `senderHeld=${totalSenderHeld} senderLanesSkipped=${totalSenderLanesSkipped} ` +
         // A count per tenant and purpose, never a value: a compromised worker
         // enumerating credentials shows up as a rate nobody scheduled.
@@ -135,6 +138,16 @@ async function main() {
       console.error(
         `email:dispatch CONFIGURATION ERROR — ${totalMisconfigured} message(s) were deferred (kept queued, none failed) ` +
           "because the email provider is misconfigured. Run `bun run config:validate` and `bun run email:provider:health`."
+      );
+      process.exitCode = 1;
+    }
+
+    if (totalCredentialRejected > 0) {
+      // Terminal for those messages (no retry), but only an operator can fix
+      // the credential: loud error and non-zero exit, like a configuration error.
+      console.error(
+        `email:dispatch CREDENTIAL REJECTED — the provider rejected the API token for ${totalCredentialRejected} message(s) (HTTP 401); ` +
+          "they failed without retry. Rotate or correct the token, then run `bun run email:provider:health`."
       );
       process.exitCode = 1;
     }

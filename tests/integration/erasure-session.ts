@@ -15,8 +15,10 @@ import { getHandlerAdminSql } from "./harness";
 
 export const RAW_SESSION_HEADER = "x-test-raw-session";
 
+// The erasure (Issue #1868) and the data subject's access export of one lead
+// (Issue #1684) are both gated by `requiresMfaEnrolment` and a fresh step-up.
 const ANONYMIZE_PATH =
-  /^\/api\/v1\/crm-leads\/leads\/[0-9a-f-]{36}\/anonymize$/i;
+  /^\/api\/v1\/crm-leads\/leads\/[0-9a-f-]{36}\/(anonymize|subject-export)$/i;
 
 export function isAnonymizeRequest(method: string, pathname: string): boolean {
   return method === "POST" && ANONYMIZE_PATH.test(pathname);

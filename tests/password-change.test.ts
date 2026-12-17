@@ -111,6 +111,73 @@ function stageRevocation(sessionIds: string[]): unknown[][] {
   ];
 }
 
+/**
+ * Pass 2 of a change (Issue #1962): the same checks again, then the verifier
+ * under the principal lock (identity read, locked principal, identity re-read),
+ * `extra` from there. The rows of pass 1 are `stageThrough`.
+ */
+function stagePass2(
+  passwordHash: string,
+  extra: unknown[][] = []
+): unknown[][] {
+  const identity = {
+    password_hash: passwordHash,
+    principal_id: "human-7",
+    login_identifier: "alice@example.com"
+  };
+  const principal = {
+    id: "human-7",
+    email_normalized: "alice@example.com",
+    password_hash: null,
+    failed_login_count: 0,
+    locked_until: null
+  };
+
+  return [
+    [{ identity_id: "identity-7" }],
+    [{ principal_id: "human-7" }],
+    [],
+    [],
+    [identity],
+    [principal],
+    [identity],
+    ...extra
+  ];
+}
+
+/**
+ * Runs both passes of a change: pass 1 on `first` returns the argon2id work,
+ * the work runs with no transaction (here: none at all), pass 2 on `second`
+ * settles its proof. Calls of both passes are returned, in order.
+ */
+async function changeTwoPass(
+  first: unknown[][],
+  second: unknown[][],
+  input: { currentPassword: string; newPassword: string }
+) {
+  const one = recordingTx(first);
+  const pass1 = await changeOwnPassword(one.tx, TENANT, TOKEN_HASH, input, NOW);
+
+  expect(pass1.outcome).toBe("work_required");
+  // Pass 1 writes nothing: its transaction COMMITs when it returns the work.
+  expect(one.calls.filter((call) => /^\s*UPDATE\b/.test(call.sql))).toEqual([]);
+
+  if (pass1.outcome !== "work_required") throw new Error("unreachable");
+
+  const proof = await pass1.work.run(undefined);
+  const two = recordingTx(second);
+  const result = await changeOwnPassword(
+    two.tx,
+    TENANT,
+    TOKEN_HASH,
+    input,
+    NOW,
+    proof
+  );
+
+  return { result, calls: [...one.calls, ...two.calls], pass2: two.calls };
+}
+
 describe("input validation refuses before anything is hashed", () => {
   test("an unchanged password is a validation error, not a no-op success", () => {
     // "Changed" is what a person reads as "my old password no longer works",
@@ -163,16 +230,14 @@ describe("step-up is asked for only when there is a factor to ask for", () => {
     // person with no factor can never reach aal2. Shipping it would have locked
     // every non-MFA user out of changing their own password, permanently.
     const hash = await hashPassword(CURRENT);
-    const { tx, calls } = recordingTx(
-      stageThrough(hash, stageRevocation(["session-2"]))
-    );
-
-    const result = await changeOwnPassword(
-      tx,
-      TENANT,
-      TOKEN_HASH,
-      { currentPassword: CURRENT, newPassword: NEXT },
-      NOW
+    const { result, calls } = await changeTwoPass(
+      stageThrough(hash),
+      stagePass2(hash, [
+        [],
+        [{ identity_id: "identity-7" }],
+        ...stageRevocation(["session-2"])
+      ]),
+      { currentPassword: CURRENT, newPassword: NEXT }
     );
 
     expect(result.outcome).toBe("changed");
@@ -203,7 +268,7 @@ describe("step-up is asked for only when there is a factor to ask for", () => {
       )
     ).toEqual({ outcome: "step_up_required" });
 
-    expect(calls.some((call) => call.sql.includes("UPDATE"))).toBe(false);
+    expect(calls.some((call) => /^\s*UPDATE\b/.test(call.sql))).toBe(false);
   });
 
   test("the step-up check runs BEFORE the argon2id verification", async () => {
@@ -223,24 +288,23 @@ describe("step-up is asked for only when there is a factor to ask for", () => {
 describe("the write happens only after the credential is proven", () => {
   test("a wrong current password writes nothing", async () => {
     const hash = await hashPassword(CURRENT);
-    const { tx, calls } = recordingTx(stageThrough(hash));
+    const { result, calls } = await changeTwoPass(
+      stageThrough(hash),
+      stagePass2(hash),
+      { currentPassword: "not it", newPassword: NEXT }
+    );
 
-    expect(
-      await changeOwnPassword(
-        tx,
-        TENANT,
-        TOKEN_HASH,
-        { currentPassword: "not it", newPassword: NEXT },
-        NOW
-      )
-    ).toEqual({ outcome: "invalid_credentials", identityId: "identity-7" });
+    expect(result).toEqual({
+      outcome: "invalid_credentials",
+      identityId: "identity-7"
+    });
 
     // The only write is the session's own failure budget (#1641): nothing
     // replaces a credential, and the login counter is not touched.
     expect(
       calls.filter(
         (call) =>
-          call.sql.includes("UPDATE") &&
+          /^\s*UPDATE\b/.test(call.sql) &&
           !call.sql.includes("reauth_failed_count + 1")
       )
     ).toEqual([]);
@@ -251,20 +315,19 @@ describe("the write happens only after the credential is proven", () => {
 
   test("success replaces the hash, clears the lockout, and revokes the OTHER sessions", async () => {
     const hash = await hashPassword(CURRENT);
-    const { tx, calls } = recordingTx(
-      // `[]`: the verifier's per-session budget reset (#1641).
-      stageThrough(hash, [[], ...stageRevocation(["s2", "s3"])])
+    const { result, calls } = await changeTwoPass(
+      stageThrough(hash),
+      stagePass2(hash, [
+        // The verifier's per-session budget reset (#1641), then the session
+        // re-read under the principal lock.
+        [],
+        [{ identity_id: "identity-7" }],
+        ...stageRevocation(["s2", "s3"])
+      ]),
+      { currentPassword: CURRENT, newPassword: NEXT }
     );
 
-    expect(
-      await changeOwnPassword(
-        tx,
-        TENANT,
-        TOKEN_HASH,
-        { currentPassword: CURRENT, newPassword: NEXT },
-        NOW
-      )
-    ).toEqual({
+    expect(result).toEqual({
       outcome: "changed",
       identityId: "identity-7",
       revokedSessionCount: 2
@@ -316,7 +379,7 @@ describe("the write happens only after the credential is proven", () => {
       )
     ).toEqual({ outcome: "password_login_disabled" });
 
-    expect(calls.some((call) => call.sql.includes("UPDATE"))).toBe(false);
+    expect(calls.some((call) => /^\s*UPDATE\b/.test(call.sql))).toBe(false);
     // And the stored hash was never even read.
     expect(calls.some((call) => call.sql.includes("password_hash"))).toBe(
       false

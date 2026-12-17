@@ -161,6 +161,8 @@ Source notation `[NNN:line]` means `sql/NNN_*.sql` at that line, the statement t
 |    3 | `awcms_workflow_instances` | Do `facts` hold personal fields of the person the workflow is about (name, salary) or only ids and amounts? Decided by the `facts_schema` of the definitions tenants actually publish. |
 |    4 | `awcms_tenants`            | Are there tenants that are a natural person trading under their own name, which would make `legal_name` and `tenant_name` a person's name?                                             |
 
+**Owner decision of 2026-12-06 (Issue #1698, epic #1397): `awcms_tenants` is HELD.** The owner accepted the retention policy table per data class and recorded two exceptions: the `awcms_tenants` row (policy proposed as tenant lifetime plus 5 years) waits for legal confirmation, and the `jsonb` columns classified `unknown` wait for sampling of real data. Until then this document does NOT decide either one: no descriptor, no `BOUNDED_BY_DESIGN` entry, no purge and no ledger removal for `awcms_tenants`; the row stays in the ledger and the question above stays open. Sub-issue #1698 lists only this table, so it stays open until the legal confirmation exists. The other four `tenant_admin` tables of section 6 (ranks 30, 40, 71, 75) are PII `no`, are not part of #1698 and are not changed here.
+
 ## 6. Proposal per module group (approval unit)
 
 The owner approves retention per module group. Ranks refer to the table in section 5. PII groups come first. The last columns map to the follow-up sub-issues of #1397 with a proposed size.

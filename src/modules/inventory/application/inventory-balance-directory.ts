@@ -12,7 +12,9 @@
  * `reconcileBalances` compares each balance with `SUM(quantity_delta)` of its
  * movements and reports every disagreement — including a key that has movements
  * but no balance row and a balance row whose `movement_count` disagrees. It is
- * read-only. `rebuildBalances` repairs what it finds, and the order inside it is
+ * read-only, and it walks the tenant one stock location at a time (Issue #2098:
+ * see `findDrift`), so the cost of a statement is the size of one location, not
+ * the age of the tenant. `rebuildBalances` repairs what it finds, and the order inside it is
  * the only subtle part:
  *
  *   lock the balance row  ->  THEN recompute the sum in a fresh statement.
@@ -281,10 +283,27 @@ export type ReconciliationReport = {
   negativeUnderForbid: number;
 };
 
-async function findDrift(
+/**
+ * Drift of ONE stock location (Issue #2098).
+ *
+ * The location is pinned by plain equality, never `$1 IS NULL OR location_id =
+ * $1`: that is what lets the planner read `awcms_inventory_movements_item_idx`
+ * as an index-only `GroupAggregate` in key order, with no sort and no spill
+ * once the location is large enough to matter
+ * (measured in `docs/research/inventory-reconcile-cost-2026-12-16.md`: 29 ms
+ * against 639 ms for the whole tenant at 500,000 ledger rows). The cost of one
+ * call is the size of the location, not the age of the tenant.
+ *
+ * Balances and movements are read in this ONE statement, so it sees one
+ * snapshot, and a poster commits its balance update and its movement
+ * atomically: an in-flight posting can never appear as false drift. A key
+ * belongs to exactly one location, so the slices partition the whole tenant and
+ * there is no cross-key invariant that a per-location read could miss.
+ */
+async function findLocationDrift(
   tx: Bun.SQL,
   tenantId: string,
-  locationId: string | null,
+  locationId: string,
   limit: number
 ): Promise<DriftRow[]> {
   return (await tx`
@@ -292,14 +311,12 @@ async function findDrift(
       SELECT location_id, item_type, item_ref,
              SUM(quantity_delta) AS on_hand, count(*) AS movement_count
       FROM awcms_inventory_movements
-      WHERE tenant_id = ${tenantId}
-        AND (${locationId}::uuid IS NULL OR location_id = ${locationId})
+      WHERE tenant_id = ${tenantId} AND location_id = ${locationId}
       GROUP BY location_id, item_type, item_ref
     ), stored AS (
       SELECT location_id, item_type, item_ref, on_hand, movement_count
       FROM awcms_inventory_balances
-      WHERE tenant_id = ${tenantId}
-        AND (${locationId}::uuid IS NULL OR location_id = ${locationId})
+      WHERE tenant_id = ${tenantId} AND location_id = ${locationId}
     )
     SELECT COALESCE(l.location_id, s.location_id) AS location_id,
            COALESCE(l.item_type, s.item_type) AS item_type,
@@ -320,41 +337,100 @@ async function findDrift(
   `) as DriftRow[];
 }
 
-export async function reconcileBalances(
+/** Every stock location of the tenant, in the order slices are examined. */
+async function listLocationIds(
+  tx: Bun.SQL,
+  tenantId: string
+): Promise<string[]> {
+  const rows = (await tx`
+    SELECT id FROM awcms_inventory_locations
+    WHERE tenant_id = ${tenantId}
+    ORDER BY id
+  `) as { id: string }[];
+
+  return rows.map((row) => row.id);
+}
+
+/**
+ * The drift of a whole tenant (`locationId === null`) or one location, as a
+ * sequence of per-location slices (Issue #2098, owner decision of 2026-12-16).
+ *
+ * An unscoped call keeps working and returns exactly what it always did; what
+ * changed is HOW: instead of one statement that aggregates the whole ledger
+ * (seq scan plus a sort that spills past `work_mem`, and the first thing to hit
+ * the statement timeout as a tenant ages), each location is its own bounded
+ * statement (index-only where the planner prefers it). Slices run in key order (location ids ascend), so the
+ * rows come back in the same `(location, type, ref)` order and `rebuild` still
+ * takes its locks in a consistent order. The 500-key output cap is shared
+ * across slices and the walk stops as soon as it is exceeded.
+ *
+ * Ceiling of an unscoped call, stated rather than hidden: every statement is
+ * bounded by `statement_timeout` and by the size of ONE location; the number of
+ * statements is bounded by the number of stock locations a tenant names. A
+ * single location whose own ledger is too large to prove inside the statement
+ * timeout still cannot be proven by a request; the scheduled job
+ * (`inventory:balances:reconcile`) stores a verdict per location instead, and a
+ * checkpoint scheme for that case needs its own ADR.
+ */
+async function findDrift(
   tx: Bun.SQL,
   tenantId: string,
-  locationId: string | null
-): Promise<ReconciliationReport> {
-  const driftRows = await findDrift(
-    tx,
-    tenantId,
-    locationId,
-    RECONCILE_KEY_LIMIT + 1
-  );
+  locationId: string | null,
+  limit: number
+): Promise<DriftRow[]> {
+  const locations =
+    locationId === null ? await listLocationIds(tx, tenantId) : [locationId];
+  const drift: DriftRow[] = [];
 
+  for (const id of locations) {
+    drift.push(
+      ...(await findLocationDrift(tx, tenantId, id, limit - drift.length))
+    );
+
+    if (drift.length >= limit) {
+      break;
+    }
+  }
+
+  return drift;
+}
+
+/** Keys with ledger rows or a balance row in ONE location. */
+async function countKeys(
+  tx: Bun.SQL,
+  tenantId: string,
+  locationId: string
+): Promise<number> {
   const counted = (await tx`
     SELECT count(*)::int AS keys FROM (
-      SELECT location_id, item_type, item_ref FROM awcms_inventory_movements
-      WHERE tenant_id = ${tenantId}
-        AND (${locationId}::uuid IS NULL OR location_id = ${locationId})
+      SELECT item_type, item_ref FROM awcms_inventory_movements
+      WHERE tenant_id = ${tenantId} AND location_id = ${locationId}
       UNION
-      SELECT location_id, item_type, item_ref FROM awcms_inventory_balances
-      WHERE tenant_id = ${tenantId}
-        AND (${locationId}::uuid IS NULL OR location_id = ${locationId})
+      SELECT item_type, item_ref FROM awcms_inventory_balances
+      WHERE tenant_id = ${tenantId} AND location_id = ${locationId}
     ) keys
   `) as { keys: number }[];
 
-  // Policy check: a negative balance is only legitimate where the effective
-  // policy allows it. Reported separately from drift because the ledger and the
-  // balance can agree perfectly and still describe a state the policy forbids
-  // (the policy changed after the stock went negative).
+  return counted[0]?.keys ?? 0;
+}
+
+/**
+ * Policy check: a negative balance is only legitimate where the effective
+ * policy allows it. Reported separately from drift because the ledger and the
+ * balance can agree perfectly and still describe a state the policy forbids
+ * (the policy changed after the stock went negative).
+ */
+async function countNegativeUnderForbid(
+  tx: Bun.SQL,
+  tenantId: string,
+  locationId: string
+): Promise<number> {
   const negative = (await tx`
     SELECT count(*)::int AS offending
     FROM awcms_inventory_balances b
     JOIN awcms_inventory_locations l
       ON l.tenant_id = b.tenant_id AND l.id = b.location_id
-    WHERE b.tenant_id = ${tenantId}
-      AND (${locationId}::uuid IS NULL OR b.location_id = ${locationId})
+    WHERE b.tenant_id = ${tenantId} AND b.location_id = ${locationId}
       AND b.on_hand < 0
       AND COALESCE(
             l.negative_stock_policy,
@@ -364,15 +440,56 @@ export async function reconcileBalances(
           ) = 'forbid'
   `) as { offending: number }[];
 
+  return negative[0]?.offending ?? 0;
+}
+
+/**
+ * Read-only proof of the invariant `balance.on_hand == SUM(quantity_delta)`.
+ *
+ * `locationId` scopes the call to one stock location (the cheap, bounded
+ * shape). `null` walks every location one slice at a time (see `findDrift` for
+ * the ceiling). A locations-less tenant has nothing to examine and is
+ * consistent, as before.
+ */
+export async function reconcileBalances(
+  tx: Bun.SQL,
+  tenantId: string,
+  locationId: string | null
+): Promise<ReconciliationReport> {
+  const locations =
+    locationId === null ? await listLocationIds(tx, tenantId) : [locationId];
+  const driftRows: DriftRow[] = [];
+  let checkedKeys = 0;
+  let negativeUnderForbid = 0;
+
+  for (const id of locations) {
+    // Once more drift than one call reports has been found the report is
+    // truncated and says so; the remaining slices are still COUNTED (keys and
+    // policy breaches stay whole-scope figures) but their drift is not read.
+    if (driftRows.length <= RECONCILE_KEY_LIMIT) {
+      driftRows.push(
+        ...(await findLocationDrift(
+          tx,
+          tenantId,
+          id,
+          RECONCILE_KEY_LIMIT + 1 - driftRows.length
+        ))
+      );
+    }
+
+    checkedKeys += await countKeys(tx, tenantId, id);
+    negativeUnderForbid += await countNegativeUnderForbid(tx, tenantId, id);
+  }
+
   const truncated = driftRows.length > RECONCILE_KEY_LIMIT;
   const drift = driftRows.slice(0, RECONCILE_KEY_LIMIT).map(mapDrift);
 
   return {
     consistent: drift.length === 0,
-    checkedKeys: counted[0]?.keys ?? 0,
+    checkedKeys,
     drift,
     truncated,
-    negativeUnderForbid: negative[0]?.offending ?? 0
+    negativeUnderForbid
   };
 }
 

@@ -68,6 +68,8 @@ import {
   CRM_LEAD_RESOURCE_TYPE,
   isCrmLeadsScopeEnforced
 } from "../domain/crm-leads-constants";
+import type { FunnelQuery } from "../domain/crm-lead-funnel";
+import { readLeadFunnel, type FunnelReport } from "./lead-funnel";
 import {
   countLeadsByStage,
   type StageCounts,
@@ -528,6 +530,36 @@ export function eligibilityScopeOf(
   return isCrmLeadsScopeEnforced() ? scope : null;
 }
 
+/**
+ * The refusal of a pipeline CREATE (Issue #2153, ADR-0181 section 1): `null` to
+ * go on, else the uniform `403 ACCESS_DENIED` of a confined caller.
+ *
+ * A pipeline's scope is what confines its leads, so a confined caller may only
+ * create a pipeline inside a scope it covers (`exact` or `descendant`, never an
+ * ancestor). A TENANT-WIDE pipeline (`scope === null`) is never a confined
+ * caller's, and an uncovered, unresolvable or unknown scope is the SAME
+ * answer, so a refusal never says whether the office exists. A tenant-wide
+ * caller is not asked anything and is unchanged.
+ *
+ * The refusal is the one `refuseUnlessTenantWide` gives (a create names no
+ * existing pipeline, so the `404` of a lead route has nothing to hide behind),
+ * decided BEFORE the idempotent runner so a replayed `Idempotency-Key` of a
+ * caller whose scope was since removed is refused and not given the stored
+ * success. Every refusal goes through the chokepoint, so the decision log
+ * carries its row.
+ */
+export async function refuseUnlessPipelineCreateAllowed(
+  actor: LeadScopeActor,
+  guard: LeadScopeGuard,
+  scope: LeadScopeRef | null
+): Promise<Response | null> {
+  if ((await audienceFor(actor, guard)) === "tenant_wide") return null;
+
+  return (await confinedMayReach(actor, guard, scope))
+    ? null
+    : fail(403, "ACCESS_DENIED", "Access denied.");
+}
+
 /** Whether the caller may name this PIPELINE (intake). A missing pipeline costs the confined caller the same decision. */
 export async function pipelineVisible(
   actor: LeadScopeActor,
@@ -671,6 +703,24 @@ export async function refuseUnlessLeadsVisible(
   leadIds: readonly string[]
 ): Promise<Response | null> {
   return (await leadsVisible(actor, guard, leadIds)) ? null : notFound("Lead");
+}
+
+/**
+ * The pipelines a caller may see under BOTH of two keys (Issue #1675: an export
+ * needs `leads.export` AND `leads.read`, so no row leaves that the caller could
+ * not read on screen). `null` is "no restriction" for that key, so the answer
+ * is the other list; two lists are intersected; `[]` stays `[]`. Pure.
+ */
+export function intersectCoveredPipelineIds(
+  first: readonly string[] | null,
+  second: readonly string[] | null
+): string[] | null {
+  if (first === null) return second === null ? null : [...second];
+  if (second === null) return [...first];
+
+  const allowed = new Set(second);
+
+  return first.filter((id) => allowed.has(id));
 }
 
 /**
@@ -819,4 +869,30 @@ export async function scopedStageCounts(
     sourceKind: filter.sourceKind,
     pipelineIds: covered
   });
+}
+
+/**
+ * The funnel report of the caller (Issue #1681, ADR-0194, ADR-0181 section 5):
+ * THE way to read the funnel projection. The projection is aggregated per
+ * pipeline, so a confined caller is answered from the rows of the pipelines it
+ * COVERS and from nothing else: no figure of any other pipeline, no tenant-wide
+ * total, no pipeline of no scope. The covered pipelines are resolved HERE
+ * (`coveredPipelineIds`, memoised per request) and the route passes none.
+ *
+ * Returns `null` when a CONFINED caller covers nothing, or names a pipeline it
+ * does not cover (or that does not exist): the route answers the uniform `404`
+ * of the lead routes, so a confined caller cannot tell "nothing of yours" from
+ * "no such pipeline" and learns no count. A tenant-wide caller is always
+ * answered (an empty report is an answer).
+ */
+export async function scopedFunnelReport(
+  actor: LeadScopeActor,
+  guard: LeadScopeGuard,
+  query: FunnelQuery
+): Promise<FunnelReport | null> {
+  const covered = await coveredPipelineIds(actor, guard, query.pipelineId);
+
+  if (covered !== null && covered.length === 0) return null;
+
+  return readLeadFunnel(actor.tx, actor.tenantId, query, covered);
 }

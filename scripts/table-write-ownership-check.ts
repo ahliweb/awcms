@@ -321,7 +321,11 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
   ),
   ...toolingProbe(
     SECURITY_READINESS,
-    ["awcms_data_lifecycle_legal_holds", "awcms_profile_identifiers"],
+    [
+      "awcms_data_lifecycle_legal_holds",
+      "awcms_profile_entity_links",
+      "awcms_profile_identifiers"
+    ],
     "`scripts/security-readiness.ts` `probeRetainedProfileAnonymization` " +
       "(Issue #1843) seeds a throwaway tenant (a profile deleted 91 days ago " +
       "with one identifier, younger and live ones, one an account refers to, " +
@@ -374,6 +378,11 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "awcms_crm_pipelines",
       "awcms_engagement_sources",
       "awcms_engagement_submissions",
+      // The inbound-message probe (`probeCrmLeadInboundIntake`, sql/945) seeds
+      // contacts and message receipts of a throwaway tenant; rolled back too.
+      "awcms_telegram_engagement_consents",
+      "awcms_telegram_engagement_contacts",
+      "awcms_telegram_engagement_inbound",
       // The throwaway tenant and the identity rows the probe seeds so a lead
       // can name a profile / a tenant user; rolled back with the rest.
       "awcms_identities",
@@ -390,7 +399,10 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "sentinel), with the foreign keys and triggers suspended only while " +
       "seeding (`session_replication_role`, superuser-only and restored before " +
       "any role is assumed), and proves as `awcms_worker` and as the owner role " +
-      "that the intake function and its floors behave. Nothing it writes is " +
+      "that the intake function and its floors behave. " +
+      "`probeCrmLeadInboundIntake` (Issue #1674, sql/945) does the same for " +
+      "the inbound-message writer, seeding Telegram contacts and message " +
+      "receipts of a throwaway tenant. Nothing it writes is " +
       "ever committed, so it is a behavioural probe, not a second writer of " +
       "these tables."
   ),
@@ -500,9 +512,10 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "opt-in, health rows, domain events and deliveries) are expected to be " +
       "REFUSED, never succeed, and roll back with the rest."
   ),
-  // `awcms_passkey_challenges`, `awcms_abac_policy_versions` and
-  // `awcms_profile_entity_links` had tooling exceptions, but no module writes
-  // them (tooling is the sole owner), so nothing needed forgiving (#1902).
+  // `awcms_passkey_challenges` and `awcms_abac_policy_versions` had tooling
+  // exceptions, but no module writes them (tooling is the sole owner), so
+  // nothing needed forgiving (#1902). `awcms_profile_entity_links` has a module
+  // writer since #1678; its readiness probe is excused above.
   ...toolingProbe(
     "scripts/lib/email-senders-verify-readiness.ts",
     [

@@ -85,6 +85,10 @@ describe("the screens gate on keys that really exist", () => {
       read("sql/791_awcms_crm_lead_notes_permissions.sql") +
       read("sql/801_awcms_crm_milestones_permissions.sql") +
       read("sql/811_awcms_crm_extensions_permissions.sql") +
+      read("sql/942_awcms_crm_leads_profile_links_permissions.sql") +
+      read("sql/952_awcms_crm_leads_export_permission.sql") +
+      read("sql/953_awcms_crm_lead_funnel_projection.sql") +
+      read("sql/955_awcms_crm_leads_subject_export_permission.sql") +
       read("sql/960_awcms_crm_leads_anonymize_permission.sql");
 
     for (const guard of Object.values(G)) {
@@ -138,6 +142,12 @@ describe("the screens gate on keys that really exist", () => {
       expect.objectContaining({
         path: "/admin/crm-leads/deleted",
         requiredPermission: "crm_leads.leads.restore"
+      }),
+      // The pipeline editor's entry (Issue #1670), pinned in
+      // `admin-crm-leads-pipeline-editor-page-contract.test.ts`.
+      expect.objectContaining({
+        path: "/admin/crm-leads/settings/pipelines/new",
+        requiredPermission: "crm_leads.pipelines.configure"
       })
     ]);
     expect(list).toContain("authorize: READ_GUARD");

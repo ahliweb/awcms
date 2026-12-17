@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:72cb944614619f3e767f332ae43379ec7f5c40b14e0b961b792757270caddbd7 -->
+<!-- i18n-source-hash: sha256:91d590a4d198e294a06beb608b920fd625a6f08cad9440e599ba56df36b3716a -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-195 target menjalankan berkas di `scripts/`; 78 di antaranya
+201 target menjalankan berkas di `scripts/`; 79 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -40,6 +40,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `access:permissions:enforcement:check`              | `permission-enforcement-check.ts`                   | ✅   |
 | `admin:screen-coverage:check`                       | `admin-screen-coverage-check.ts`                    | ✅   |
 | `admin:ux-rules:audit`                              | `admin-ux-rules-audit.ts`                           | —    |
+| `admin:ux-rules:check`                              | `admin-ux-rules-audit.ts`                           | ✅   |
 | `analytics:purge`                                   | `visitor-analytics-purge.ts`                        | —    |
 | `analytics:rollup`                                  | `visitor-analytics-rollup.ts`                       | —    |
 | `api:body-limit:check`                              | `request-body-limit-check.ts`                       | ✅   |
@@ -90,7 +91,10 @@ terjadwal, atau oleh workflow CI tertentu.
 | `contracts:omes:sync:check`                         | `sync-omes-contracts.ts`                            | ✅   |
 | `crm-follow-up:dispatch`                            | `crm-follow-up-dispatch.ts`                         | —    |
 | `crm-follow-up:retention:purge`                     | `crm-follow-up-retention-purge.ts`                  | —    |
+| `crm-follow-up:scope-impact:report`                 | `crm-follow-up-scope-impact-report.ts`              | —    |
 | `crm-follow-up:scope:check`                         | `crm-follow-up-scope-check.ts`                      | ✅   |
+| `crm-leads:contacts:rekey`                          | `crm-leads-contacts-rekey.ts`                       | —    |
+| `crm-leads:funnel:refresh`                          | `crm-leads-funnel-refresh.ts`                       | —    |
 | `crm-leads:retention:sweep`                         | `crm-leads-retention-sweep.ts`                      | —    |
 | `crm-leads:scope-impact:report`                     | `crm-leads-scope-impact-report.ts`                  | —    |
 | `crm-leads:scope:check`                             | `crm-leads-scope-check.ts`                          | ✅   |
@@ -157,6 +161,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `idn-regions:activate`                              | `idn-regions-activate.ts`                           | —    |
 | `idn-regions:import`                                | `idn-regions-import.ts`                             | —    |
 | `idn-regions:rollback`                              | `idn-regions-rollback.ts`                           | —    |
+| `inventory:balances:reconcile`                      | `inventory-balances-reconcile.ts`                   | —    |
 | `jobs:crontab:check`                                | `jobs-crontab.ts`                                   | ✅   |
 | `jobs:crontab:generate`                             | `jobs-crontab.ts`                                   | —    |
 | `jobs:env-allowlist:check`                          | `jobs-env-allowlist.ts`                             | ✅   |
@@ -228,6 +233,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `whatsapp:meta:preflight`                           | `whatsapp-meta-preflight.ts`                        | —    |
 | `whatsapp:queue:purge`                              | `whatsapp-queue-purge.ts`                           | —    |
 | `workflow:escalations:dispatch`                     | `workflow-escalations-dispatch.ts`                  | —    |
+| `workflow:purge`                                    | `workflow-purge.ts`                                 | —    |
 
 <!-- END GENERATED: script-inventory -->
 

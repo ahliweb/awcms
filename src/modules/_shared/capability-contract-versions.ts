@@ -194,6 +194,14 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // (one read-only keyset page of the active links), so the consent sweep of
     // `crm_follow_up` reads no lead table itself.
     crm_lead: "1.2.0",
+    // lead_consent_reference is provided by the base `crm_leads` module (Issue
+    // #1676, ADR-0153 N3, owner decision of 6 December 2026), port
+    // `_shared/ports/lead-consent-reference-port.ts`: the consent authority
+    // stores an OPAQUE consent reference on a lead (never a consent status) and
+    // `crm_leads` publishes `lead.consent_changed`. No in-repo consumer: the
+    // consent authority is downstream (ADR-0148 section 2.5). First assigned
+    // number.
+    lead_consent_reference: "1.0.0",
     // crm_follow_up_stop is provided by `crm_follow_up` (Issue #1485 O2,
     // ADR-0187), port `_shared/ports/crm-follow-up-stop-port.ts`: a producer
     // that knows a channel account and an opaque contact tells follow-up the
@@ -210,9 +218,21 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // (`awcms_telegram_engagement_contact_opted_out`, sql/972). First assigned
     // number.
     consent_state: "1.0.0",
+    // profile_entity_link is provided by `profile_identity` (Issue #1678,
+    // ADR-0153 section 5 and N2, owner decision O6), port
+    // `_shared/ports/profile-entity-link-port.ts`: the one door through which a
+    // module links one of its own records to a canonical profile (method,
+    // provenance, who, when), consumed by `crm_leads` for the optional lead
+    // link. First assigned number.
+    profile_entity_link: "1.0.0",
     // website_source is provided by `website_engagement` (Issue #1943), port
     // `_shared/ports/website-source-port.ts`: whether a website source exists for
     // a tenant (not deleted, not revoked), a boolean out. Consumed by
     // `crm_leads`' intake-rule writer. First assigned number.
-    website_source: "1.0.0"
+    website_source: "1.0.0",
+    // telegram_bot_source is provided by `telegram_engagement` (Issue #1674), port
+    // `_shared/ports/telegram-bot-source-port.ts`: whether a channel account is a
+    // customer Telegram bot of a tenant (an `active` endpoint, an account neither deleted, disabled nor revoked), a boolean
+    // out. Consumed by `crm_leads`' intake-rule writer. First assigned number.
+    telegram_bot_source: "1.0.0"
   });

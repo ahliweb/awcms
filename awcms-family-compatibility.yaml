@@ -328,6 +328,12 @@ contracts:
     # 1.2.0 (#1485 O2, ADR-0187 slice S3) adds the read-only
     # `listActiveContactLinks`.
     crm_lead: "1.2.0"
+    # lead_consent_reference is owned (provided) by the base `crm_leads` module
+    # (#1676, ADR-0153 N3), port `_shared/ports/lead-consent-reference-port.ts`:
+    # the consent authority (downstream, ADR-0148 section 2.5) stores an OPAQUE
+    # consent reference on a lead, never a consent status. No in-repo consumer.
+    # First assigned number.
+    lead_consent_reference: "1.0.0"
     # crm_follow_up_stop is owned (provided) by the base `crm_follow_up` module
     # (#1485 O2, ADR-0187), port `_shared/ports/crm-follow-up-stop-port.ts`: a
     # producer that knows a channel account and an opaque contact tells
@@ -340,11 +346,22 @@ contracts:
     # the current opt-out state of a contact from the consent ledger. First
     # assigned number.
     consent_state: "1.0.0"
+    # profile_entity_link is owned (provided) by the base `profile_identity`
+    # module (#1678, ADR-0153 section 5 and N2), port
+    # `_shared/ports/profile-entity-link-port.ts`: the one door through which a
+    # module links one of its own records to a canonical profile. First
+    # assigned number.
+    profile_entity_link: "1.0.0"
     # website_source is owned (provided) by the base `website_engagement` module
     # (#1943), port `_shared/ports/website-source-port.ts`: whether a website
     # source exists for a tenant, consumed by `crm_leads`' intake-rule writer.
     # First assigned number.
     website_source: "1.0.0"
+    # telegram_bot_source is owned (provided) by the base `telegram_engagement`
+    # module (#1674), port `_shared/ports/telegram-bot-source-port.ts`: whether a
+    # channel account is a customer Telegram bot of a tenant, consumed by
+    # `crm_leads`' intake-rule writer. First assigned number.
+    telegram_bot_source: "1.0.0"
   apiResponseEnvelopeVersion: "1.0.0"
   restApiInfoVersion: "0.1.0"
   eventApiInfoVersion: "0.1.0"

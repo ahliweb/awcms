@@ -25,6 +25,7 @@
 import { randomUUID } from "node:crypto";
 
 import { severContactLinksOfLead } from "./contact-link-evidence-directory";
+import { unlinkLeadFromProfile } from "./profile-link-directory";
 import {
   encryptField,
   keyedHashCandidates,
@@ -668,6 +669,114 @@ export async function listLeads(
   };
 }
 
+/** One exported lead: the fixed column set of the CSV (Issue #1675). */
+export type LeadExportRow = {
+  id: string;
+  pipelineId: string;
+  pipelineName: string;
+  stageKey: string;
+  stageCategory: StageCategory;
+  status: LeadStatus;
+  ownerTenantUserId: string | null;
+  firstSourceKind: SourceKind | null;
+  createdAt: string;
+  updatedAt: string;
+  /** Live contact points, as `kind` and the stored MASKED form only. */
+  contactPoints: { kind: ContactPointKind; masked: string }[];
+};
+
+export type LeadExportFilter = {
+  pipelineId: string | null;
+  stageCategory: StageCategory | null;
+  ownerTenantUserId: string | null;
+  unassigned: boolean;
+  sourceKind: SourceKind | null;
+  /**
+   * The pipelines the caller may export (ADR-0181 section 5), decided by the
+   * route's scope helper: `null` = no restriction (tenant-wide), `[]` = nothing,
+   * and then no query runs. REQUIRED, so leaving it out is a compile error and
+   * never reads as "everything".
+   */
+  pipelineIds: readonly string[] | null;
+  /** At most this many rows are read, plus one to tell the caller there are more. */
+  maxRows: number;
+};
+
+/**
+ * The live leads of a tenant for the CSV export (Issue #1675), newest first,
+ * decided in SQL by the same predicates as the list (live rows, covered
+ * pipelines, owner, first source, stage category). Reads `maxRows + 1` rows so
+ * the route can refuse a file that would be cut instead of silently truncating
+ * it. Contact points are the STORED masked form of the live ones (not revoked,
+ * not erased); nothing is decrypted, and the display name is never selected.
+ */
+export async function listLeadsForExport(
+  tx: Sql,
+  tenantId: string,
+  filter: LeadExportFilter
+): Promise<LeadExportRow[]> {
+  const pipelineIds = filter.pipelineIds;
+
+  if (pipelineIds !== null && pipelineIds.length === 0) return [];
+
+  const rows = (await tx`
+    SELECT l.id, l.pipeline_id, p.name AS pipeline_name, l.stage_key,
+           l.stage_category, l.status, l.owner_tenant_user_id, l.created_at,
+           l.updated_at,
+           (SELECT st.source_kind FROM awcms_crm_lead_source_touches st
+             WHERE st.tenant_id = l.tenant_id AND st.lead_id = l.id
+               AND st.touch_number = 1) AS first_source_kind
+    FROM awcms_crm_leads l
+    JOIN awcms_crm_pipelines p
+      ON p.tenant_id = l.tenant_id AND p.id = l.pipeline_id
+    WHERE l.tenant_id = ${tenantId}
+      AND l.deleted_at IS NULL
+      AND ${pipelinePredicate(tx, pipelineIds, "l.")}
+      AND (${filter.pipelineId}::uuid IS NULL OR l.pipeline_id = ${filter.pipelineId}::uuid)
+      AND (${filter.stageCategory}::text IS NULL OR l.stage_category = ${filter.stageCategory}::text)
+      AND ${ownerPredicate(tx, filter)}
+      AND ${sourcePredicate(tx, filter.sourceKind)}
+    ORDER BY l.created_at DESC, l.id DESC
+    LIMIT ${filter.maxRows + 1}
+  `) as {
+    id: string;
+    pipeline_id: string;
+    pipeline_name: string;
+    stage_key: string;
+    stage_category: StageCategory;
+    status: LeadStatus;
+    owner_tenant_user_id: string | null;
+    created_at: Date;
+    updated_at: Date;
+    first_source_kind: SourceKind | null;
+  }[];
+  const points = await contactPointsFor(
+    tx,
+    tenantId,
+    rows.map((row) => row.id)
+  );
+
+  return rows.map((row) => ({
+    id: row.id,
+    pipelineId: row.pipeline_id,
+    pipelineName: row.pipeline_name,
+    stageKey: row.stage_key,
+    stageCategory: row.stage_category,
+    status: row.status,
+    ownerTenantUserId: row.owner_tenant_user_id,
+    firstSourceKind: row.first_source_kind,
+    createdAt: row.created_at.toISOString(),
+    updatedAt: row.updated_at.toISOString(),
+    contactPoints: (points.get(row.id) ?? [])
+      .filter((point) => point.revokedAt === null && !point.erased)
+      .flatMap((point) =>
+        point.masked === null
+          ? []
+          : [{ kind: point.kind, masked: point.masked }]
+      )
+  }));
+}
+
 export type StageCountsFilter = {
   pipelineId: string | null;
   ownerTenantUserId: string | null;
@@ -922,11 +1031,36 @@ export async function fetchLeadHistory(
   `) as Record<string, unknown>[];
 
   return {
-    touches: touches.map(camelize),
+    touches: touches.map(camelize).map(maskInboundTouchKey),
     transitions: transitions.map(camelize),
     assignments: assignments.map(camelize),
     conversions: conversions.map(camelize),
     merges: merges.map(camelize)
+  };
+}
+
+/**
+ * An `inbound_message` touch is keyed by the account-scoped CONTACT reference
+ * (Issue #1674, owner decision of 16 December 2026): the key stays in the table
+ * for idempotency, but the history (the API and the lead screen) returns it
+ * MASKED, never in clear, with the repository's own masking of an opaque
+ * identifier (`maskIdentifierValue`: all but the last four characters hidden). The
+ * key of every other kind (an import's event id, a website submission id) is
+ * unchanged.
+ */
+export function maskInboundTouchKey(
+  touch: Record<string, unknown>
+): Record<string, unknown> {
+  if (
+    touch.sourceKind !== "inbound_message" ||
+    typeof touch.externalEventId !== "string"
+  ) {
+    return touch;
+  }
+
+  return {
+    ...touch,
+    externalEventId: maskIdentifierValue(touch.externalEventId, "other")
   };
 }
 
@@ -1343,8 +1477,8 @@ export type AnonymizeResult =
  * Anonymising erasure (ADR-0153 section 7, ADR-0094): the display name, every
  * contact point (ciphertext, hash, masked form), every free-text reason and
  * note, the text of every staff note (Issue #1677), every typed extension value
- * (Issue #1679) and the evidence reference of every milestone (Issue #1680) are
- * erased; the lead row, its stage, its source touches, its transition facts, its
+ * (Issue #1679), the evidence reference of every milestone (Issue #1680) and the
+ * opaque consent reference (Issue #1676) are erased; the lead row, its stage, its source touches, its transition facts, its
  * conversion facts and its milestones (without their reference) are KEPT, so a reported funnel does not change.
  * A lead this one absorbed by merge keeps its own data and is named in the
  * result, so the controller can erase it too when it is the same person.
@@ -1371,6 +1505,9 @@ export async function anonymizeLead(
   // The contact-link evidence of this person (#1500): revoked, and the contact
   // reference erased. The rows stay as proof that a link existed and how.
   await severContactLinksOfLead(tx, tenantId, actor, leadId);
+  // The canonical-profile link of this person (#1678): REMOVED, so the profile is
+  // no longer held out of its own retention by a record about an erased lead.
+  await unlinkLeadFromProfile(tx, tenantId, leadId);
   await tx`
     UPDATE awcms_crm_lead_transitions SET reason = NULL
     WHERE tenant_id = ${tenantId} AND lead_id = ${leadId} AND reason IS NOT NULL
@@ -1415,6 +1552,13 @@ export async function anonymizeLead(
         status = 'anonymized',
         merged_into_lead_id = NULL,
         anonymized_at = now(),
+        -- The opaque consent reference the consent authority wrote (Issue
+        -- #1676, sql/951): only a format-checked string, so it goes with the
+        -- person. Stated here for the reader; the BEFORE trigger of sql/951
+        -- does the same for every writer of an anonymised row (the sweep).
+        consent_ref = NULL, consent_ref_authority = NULL,
+        consent_ref_change_ref = NULL, consent_ref_occurred_at = NULL,
+        consent_ref_recorded_at = NULL,
         version = version + 1, updated_at = now(), updated_by = ${actor}
     WHERE tenant_id = ${tenantId} AND id = ${leadId}
   `;

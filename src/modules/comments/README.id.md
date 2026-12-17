@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:0cf897dbb08b0ebba79c3b2076690a37c4c88e0ff49187a7ab5190578079784e -->
+<!-- i18n-source-hash: sha256:4152e266a6d9517fab342f7c4ecd2693d3a3abe73adfd7553310ae5d348e6092 -->
 
 # comments
 
@@ -65,11 +65,25 @@ memungkinkan mesinnya digerakkan dari registry fixture di dalam pengujian.
    sidik jari duplikat, dan batas laju per-IP. Semuanya fail closed: dengan batas
    bawah waktu yang terkonfigurasi, pengukuran yang hilang dihitung sebagai
    terlalu cepat, jadi membuang tokennya bukan cara melewatinya.
-5. **PII diminimalkan.** Email penulis hanya disimpan sebagai hash sha256 plus
-   bentuk termasker, tidak pernah mentah. IP dan user-agent adalah hash
-   ber-salt-tenant. Alamat langganan dienkripsi AES-256-GCM di bawah kuncinya
-   sendiri; bila tidak ada kunci terkonfigurasi, sebuah sentinel yang tak bisa
-   diresolusikan disimpan alih-alih teks polos.
+5. **PII diminimalkan.** Hanya bentuk TERMASKER email penulis yang disimpan,
+   tidak pernah alamatnya, dan sejak ADR-0179 irisan 3 (Issue #1663) hash-nya pun
+   tidak: tak ada yang pernah membaca `author_email_hash`, sehingga baris baru
+   membiarkannya `NULL` (kolom dihapus pada langkah kontrak v11.0.0; sweep
+   retensi dan penghapusan subjek tetap meng-NULL-kan nilai lama). Fingerprint
+   duplikat tidak lagi memuat alamat yang diketik: kuncinya akun, atau hash IP
+   komentator anonim. IP dan user-agent adalah hash ber-salt-tenant. Alamat
+   langganan dienkripsi AES-256-GCM di bawah kuncinya sendiri; bila tidak ada
+   kunci terkonfigurasi, sebuah sentinel yang tak bisa diresolusikan disimpan
+   alih-alih teks polos. Kunci de-duplikasi langganan balasan adalah
+   HMAC-SHA256 di bawah ring `COMMENTS_EMAIL_HASH_KEYS` (`keyId:hex`, purpose
+   `comments.subscriber_email`, terikat tenant; kunci pertama menulis, semua kunci
+   dicocokkan); tanpa ring yang dapat dipakai TIDAK ADA langganan yang dicatat dan
+   tidak pernah ada yang disimpan di bawah hash tanpa kunci. Langganan yang
+   ditulis sebelum perubahan (`sha256:...`) tetap dicocokkan dan ditulis ulang di
+   bawah kunci aktif saat alamat yang sama berlangganan lagi (upgrade saat
+   disentuh); langganan balasan tidak pernah dikonfirmasi oleh kode repositori
+   ini dan `comments:retention` menghapus yang belum terkonfirmasi setelah tujuh
+   hari, sehingga baris lama hilang sendiri dan tidak ada job hash-ulang massal.
 6. **Isolasi tenant.** Ketujuh tabel membawa RLS `ENABLE` **dan** `FORCE`.
    `ENABLE` saja bersifat inert selama aplikasi terkoneksi sebagai pemilik tabel.
    Selain RLS, database sendiri menolak baris yang menyebut thread atau komentar
@@ -166,18 +180,25 @@ NULL` dan bagian dari indeks unik dedup, sehingga tiap baris teranonimkan
   keluar dari ledger warisan (`TABLES_PREDATING_THE_RULE`) dalam perubahan yang
   sama.
 
-`reporter_email_hash` selalu `NULL` (rute laporan mengirim `null`) dan
-dijadwalkan dihapus oleh ADR-0179.
+`reporter_email_hash` selalu `NULL` (tak ada penulis yang mengirim nilai lagi:
+parameternya dihapus oleh ADR-0179 irisan 3) dan kolomnya dihapus pada langkah
+kontrak v11.0.0.
 
 ## Konfigurasi
 
-Kedua secret bersifat opsional dan keduanya menurun dengan aman, itulah sebabnya
+Ketiga secret bersifat opsional dan semuanya menurun dengan aman, itulah sebabnya
 `security:readiness` melaporkannya sebagai peringatan alih-alih temuan kritis —
 lihat `.env.example` untuk teks lengkapnya.
 
 - `COMMENTS_SUBSCRIBER_ENCRYPTION_KEY` — 32 byte base64. Tidak diset berarti
   notifikasi balasan tak bisa dikirim; tidak pernah ada alamat teks polos yang
   ditulis.
+- `COMMENTS_EMAIL_HASH_KEYS` — ring pasangan `keyId:base64`, masing-masing tepat
+  32 byte acak (`openssl rand -base64 32`; `k1:<base64>`), terpisah dari kunci
+  lain mana pun. Tidak diset berarti tidak ada langganan balasan yang dicatat
+  (gagal tertutup); bagian modul lain tak terpengaruh. Sebuah key id baru
+  dipensiunkan bila tak ada baris `subscriber_email_hash` (dan tak ada backup
+  tersimpan) yang masih membawanya.
 - `COMMENTS_TIMING_SECRET` — tidak diset berarti kunci acak per-proses, sehingga
   token tidak bertahan melewati restart dan pengunjung diminta mengirim ulang.
 - `COMMENTS_RETENTION_DAYS` — bawaan 365.

@@ -24,6 +24,7 @@ import { resolveActiveSession } from "../../src/modules/identity-access/applicat
 import {
   REAUTH_BUDGET_EXHAUSTED_AUDIT_ACTION,
   REAUTH_FAILURE_BUDGET_ENV,
+  currentPasswordWork,
   verifyCurrentPassword
 } from "../../src/modules/identity-access/application/current-password";
 import {
@@ -143,15 +144,26 @@ function resolve(tenantId: string, tokenHash: string) {
   );
 }
 
-function check(account: Account, password: string) {
+async function check(account: Account, password: string) {
+  const input = {
+    tenantId: TENANT_A,
+    identityId: account.identityId,
+    now: NOW,
+    budget: { tokenHash: account.tokenHash }
+  };
+  // Issue #1962: the verify runs between two transactions.
+  const first = await withTenantOrThrow(getRuntimeSql(), TENANT_A, (tx) =>
+    verifyCurrentPassword(tx, input)
+  );
+
+  if (first.outcome !== "verify_required") return first;
+
+  const proof = await currentPasswordWork(password, first.credentialHash).run(
+    undefined
+  );
+
   return withTenantOrThrow(getRuntimeSql(), TENANT_A, (tx) =>
-    verifyCurrentPassword(tx, {
-      tenantId: TENANT_A,
-      identityId: account.identityId,
-      password,
-      now: NOW,
-      budget: { tokenHash: account.tokenHash }
-    })
+    verifyCurrentPassword(tx, input, proof)
   );
 }
 
