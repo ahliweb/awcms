@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:9d63f3acbe29de48d072575dc2de55e1c373fe0252344ffc0b0d998ab97ac787 -->
+<!-- i18n-source-hash: sha256:bd79f0348e71f8284a3a1028ff62729f48905d85a756ccfc92c13d905a02d449 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -167,12 +167,15 @@ terjadwalnya `workflow:purge` (`scripts/workflow-purge.ts`): ia tersambung
 sebagai role sendiri, menelusuri setiap tenant, mengambil kunci retensi
 bersama tenant sebelum tiap purge sehingga legal hold yang dibuat sementara itu
 dihormati, memurge satu instance per transaksi lewat kursor keyset dan menulis
-satu baris audit per batch. **Ia dikirim mati**: dry run kecuali `--commit`
+satu baris audit per batch; lalu ia memurge delegasi 24 bulan setelah berakhir,
+begitu tidak ada keputusan yang masih ada dan merujuknya (S4). Legal hold yang
+dilepas kurang dari 30 hari lalu masih menahan keduanya (keputusan pemilik 17
+Desember 2026). **Ia dikirim mati**: dry run kecuali `--commit`
 dan `WORKFLOW_PURGE_ENABLED=true` keduanya ada, dan baris crontab-nya
 dikomentari. Pemilik mengaktifkannya per environment setelah membaca laporan
 dry run; sampai saat itu entri ledger retensi keenam tabel workflow tetap
 seperti semula. Lihat `src/modules/workflow-approval/README.id.md` untuk
-irisan-irisannya (S3 dikirim di sini, S4 delegasi dan S5 pengaktifan tersisa).
+irisan-irisannya (S3 dan S4 dikirim di sini, S5 pengaktifan tersisa).
 
 ## Legal hold
 

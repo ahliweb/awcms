@@ -344,6 +344,22 @@ async function placeHold(
   return rows[0]!.id;
 }
 
+/**
+ * `released_at` is stamped by the database and a released hold is final
+ * (sql/710), so a test that needs a hold released DAYS ago writes it with
+ * triggers off, as the fixture does.
+ */
+async function backdateRelease(holdId: string, days: number): Promise<void> {
+  await getAdminSql().begin(async (tx) => {
+    await tx`SET LOCAL session_replication_role = replica`;
+    await tx`
+      UPDATE awcms_data_lifecycle_legal_holds
+      SET released_at = clock_timestamp() - make_interval(days => ${days})
+      WHERE id = ${holdId}
+    `;
+  });
+}
+
 suite("workflow retention expand (Issue #1818, ADR-0185 S1)", () => {
   let def1 = "";
 
@@ -895,6 +911,11 @@ suite("workflow retention expand (Issue #1818, ADR-0185 S1)", () => {
         WHERE id = ${hold}
       `;
 
+      // 30-day grace after the release (sql/956), on the database-stamped clock.
+      expect(await eligible(T1, id)).toBe(false);
+      await backdateRelease(hold, 29);
+      expect(await eligible(T1, id)).toBe(false);
+      await backdateRelease(hold, 31);
       expect(await eligible(T1, id)).toBe(true);
     });
 
