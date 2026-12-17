@@ -335,6 +335,21 @@ async function main(): Promise<void> {
   }
 
   if (mode === "generate") {
+    // The block is rendered unpadded; prettier owns the column padding (see
+    // the header). Format the files here so a regeneration is lint-clean on
+    // its own and nobody has to remember a separate `bun run format`.
+    const paths = INVENTORY_LOCALES.map(inventoryReadmePath);
+    const formatted = Bun.spawnSync(
+      ["bun", "x", "prettier", "--write", ...paths],
+      { stdout: "ignore", stderr: "inherit" }
+    );
+
+    if (formatted.exitCode !== 0) {
+      throw new Error(
+        `prettier --write failed on ${paths.join(", ")} (exit ${formatted.exitCode}).`
+      );
+    }
+
     return;
   }
 
