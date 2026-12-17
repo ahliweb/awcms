@@ -1,8 +1,8 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](02-ux-flows.md)
 
-<!-- i18n-source-hash: sha256:b2446a8e954f4024a2c71a7226a3087b11a08902dd2734ee3c363b0faf06ef3d -->
+<!-- i18n-source-hash: sha256:81a1d6ed1aa4fde1aaaf5b2fc608bc16a9e526fb47d0ada9dc65c4e039a0ec92 -->
 
-# 02. Alur UX — manajemen berkas SSK Data (`file_drive`), irisan pertama
+# 02. Alur UX — File drive (`file_drive`), irisan pertama
 
 Langkah alur 4 (UX sebelum model data, ADR-0156). Aturan dan token:
 [`../14_ui_ux_design_system.md`](../14_ui_ux_design_system.md) (enam templat
@@ -24,12 +24,12 @@ Indeks: [README](README.id.md).
 > partisipan (OQ-1), menjalankan putaran, mencatat temuan menurut ID dan tingkat
 > keparahan, lalu merevisi berkas ini sebelum berkas 03 dibekukan.
 
-Aplikasi bernama **SSK Data** di UI dan di judul dokumen (keputusan pemilik 8,
-2026-12-17; contoh judul "SSK Data — manajemen berkas"); identifier kode tetap
-`file_drive`. Produksi adalah `https://sskdata.dinkes.top` dan staging adalah
-`https://sskdata-staging.dinkes.top`; pada 2026-12-17 kedua nama DNS itu belum
-punya record (PRD bagian 5.9), sehingga belum ada layar yang dapat dijangkau di
-sana.
+Nama produk yang tampil di UI dan di judul dokumen dipilih per deployment
+(keputusan pemilik 8, 2026-12-17); berkas ini memakai placeholder
+`<nama aplikasi>` (contoh judul "<nama aplikasi> — manajemen berkas").
+Identifier kode tetap `file_drive`. Lingkungan dan domain bersifat spesifik
+deployment dan disimpan di dokumentasi privat organisasi yang men-deploy (PRD
+bagian 5.9), sehingga keterjangkauan layar tidak diklaim di sini.
 
 Semua identifier (ID layar, nama permission, rute) bersifat **usulan** dan
 berbahasa Inggris AS; langkah 5, 6, dan 8 yang memutuskannya. Teks UI menghadap
@@ -666,7 +666,7 @@ dan tidak diulang di sini.
 - Tidak memvalidasi apa pun; rencana di bagian 10 belum dijalankan.
 - Tidak memilih pemindai, semantik tautan (OQ-25), masa tenggang (OQ-26), ukuran
   potongan unggahan (NFR-25 membatasinya di balik proksi), kuota, atau angka
-  apa pun. Backend storage adalah MaxIO menurut keputusan pemilik 9 dan bukan
+  apa pun. Backend storage dipilih per deployment (keputusan 9 README) dan bukan
   urusan UX.
 - Tidak mendefinisikan model data, permission, API, atau event; nama usulan
   adalah masukan untuk berkas 03, 04, dan matriks akses.

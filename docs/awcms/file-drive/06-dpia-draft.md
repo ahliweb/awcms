@@ -26,22 +26,26 @@
   numbered on from the PRD's A-1 to A-8) to validate with each agency (OQ-2). No
   statistic, agency name, interview or quotation is invented here.
 
+The DPIA instance of a specific deployment (the named agency, its hosts and its
+concrete data holdings) is kept in the deploying organization's private
+documentation. This file is the generic draft for the module.
+
 ## 1. What personal data would be in the system?
 
 The module stores **agency files**, which the module cannot inspect for meaning.
 Whether a given file holds personal data is a fact about the agency's documents
 (OQ-2), not about the code.
 
-| Assumption | Statement to validate                                                                                                                                                        |
-| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A-9        | Agency documents may name or describe people: staff, citizens, patients, applicants (names, addresses, identity numbers, contact details, photographs, signatures).          |
-| A-10       | Some documents may contain **health data** (the first named user is a district health office), a special category that needs the strictest class and handling (OQ-2, OQ-33). |
-| A-11       | Staff administration documents may be stored, so staff are also data subjects.                                                                                               |
-| A-12       | Some documents may concern minors.                                                                                                                                           |
-| A-13       | File and folder names often contain personal names (common practice, not measured).                                                                                          |
-| A-14       | Recipients of a public link are anonymous; only an address and a link id are known to the system.                                                                            |
-| A-15       | Agencies accept that staff access to files is audited (a staff-privacy question, OQ-36).                                                                                     |
-| A-16       | No AI feature touches files in this slice; personal data never enters an AI context.                                                                                         |
+| Assumption | Statement to validate                                                                                                                                                              |
+| ---------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| A-9        | Agency documents may name or describe people: staff, citizens, patients, applicants (names, addresses, identity numbers, contact details, photographs, signatures).                |
+| A-10       | Some documents may contain **health data** (a first user may be a health-related government office), a special category that needs the strictest class and handling (OQ-2, OQ-33). |
+| A-11       | Staff administration documents may be stored, so staff are also data subjects.                                                                                                     |
+| A-12       | Some documents may concern minors.                                                                                                                                                 |
+| A-13       | File and folder names often contain personal names (common practice, not measured).                                                                                                |
+| A-14       | Recipients of a public link are anonymous; only an address and a link id are known to the system.                                                                                  |
+| A-15       | Agencies accept that staff access to files is audited (a staff-privacy question, OQ-36).                                                                                           |
+| A-16       | No AI feature touches files in this slice; personal data never enters an AI context.                                                                                               |
 
 | Data                                                                | Where (proposed)                                 | From whom                              | Seen by whom                                                                            |
 | ------------------------------------------------------------------- | ------------------------------------------------ | -------------------------------------- | --------------------------------------------------------------------------------------- |
@@ -132,7 +136,7 @@ retention rules for government records are an open legal question (OQ-3).
 - **Public links:** an anonymous recipient receives one `clean` file below the
   class ceiling until the link expires or is revoked; nothing prevents that person
   from copying it.
-- **Operator and host:** whoever has root on `dinkes-prod` and holds the key ring
+- **Operator and host:** whoever has root on the deployment host and holds the key ring
   can read content; the design does not hide content from the operator (file 05,
   T-50, T-64). Who these people are is not known (OQ-11).
 - **Storage backend and scanner:** both run on the agency's host and receive file
@@ -149,7 +153,7 @@ retention rules for government records are an open legal question (OQ-3).
 By design the module sends nothing to a third party: storage is self-hosted on
 the agency's host, there is no Cloudflare R2 and no third-party object store
 (owner decision 3). That is a **design statement, not a measured fact**: the
-physical location of `dinkes-prod`, the staging environment's placement (OQ-13) and
+physical location of the deployment host, the staging environment's placement (OQ-13) and
 any off-host backup or replica (OQ-14, OQ-31) are deployment facts that only the
 host operator can state. An off-host replica, a cloud backup, an outbound webhook
 or an integrated application's own storage would each be a transfer that this

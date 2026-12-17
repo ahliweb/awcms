@@ -1,8 +1,8 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:b0c2e7aeb61533ac956ac5c7f79ad8a9c97da3be1aea89bb89af2d7b84c6bc49 -->
+<!-- i18n-source-hash: sha256:75ab370d9766a3b06749769bf6308c80e51f03e4353a164dd0fca0dc9b741357 -->
 
-# File drive — draf Master Blueprint, PRD, model ancaman, dan DPIA (langkah alur 1-3)
+# File drive — draf Master Blueprint, PRD, model ancaman, DPIA, dan alur UX (langkah alur 1-4)
 
 > **Status: DRAF DESAIN, bukan deskripsi kode.** Per dokumen ini tidak ada
 > modul `file_drive`, tabel `awcms_file_drive_*`, migrasi, permission,
@@ -16,6 +16,15 @@
 > `file_drive` **akan disusun** (ADR-0012, ADR-0055); tidak ada isi folder ini
 > yang merupakan ADR itu, menerimanya, atau meloloskan **gerbang 9**. Gerbang 9
 > dan gerbang 15 tetap tindakan pemilik yang terpisah.
+
+## Cakupan folder ini
+
+Folder ini adalah **desain generik modul `file_drive`**. Ia tidak memuat detail
+lingkungan, host, domain, jaringan, kredensial, atau infrastruktur dari
+deployment mana pun. Setiap organisasi yang men-deploy modul ini menyimpan
+lingkungan, infrastruktur, instans DPIA, dan kajian ancaman deployment-nya di
+dokumentasi privatnya sendiri. Bila sebuah ID di bawah tertulis "dipindahkan",
+isinya ada di sana dan ID dipertahankan agar rujukan tetap stabil.
 
 Alur: [`../alur-pengembangan.id.md`](../alur-pengembangan.id.md) (v2, ADR-0156).
 Folder ini adalah **langkah 1 (Master Blueprint), langkah 2 (PRD), dan langkah 3
@@ -46,7 +55,7 @@ tambahan.
 | 7       | Spesifikasi domain dan algoritma verifikasi | Belum dimulai                                                                                          |
 | 8       | Kontrak API (OpenAPI + AsyncAPI) + mock     | Belum dimulai                                                                                          |
 | 9       | Cross-spec review / Definition of Ready     | **Belum lolos**, keputusan pemilik                                                                     |
-| 13      | Deploy staging                              | Berlaku (staging ada, lihat keputusan 5)                                                               |
+| 13      | Deploy staging                              | Berlaku untuk deployment yang punya lingkungan staging (keputusan 5)                                   |
 
 ## Keputusan pemilik (dicatat 2026-12-17)
 
@@ -54,8 +63,8 @@ Keputusan ini diambil lewat dialog pilihan baku pemilik. Kutip sebagai
 "keputusan pemilik 2026-12-17".
 
 1. **Lanjut ke langkah 1-2.** Pengguna pertama adalah **instansi pemerintah**,
-   misalnya staf dinas kesehatan kabupaten yang berbagi dokumen secara internal
-   dan dengan instansi lain.
+   misalnya staf kantor pemerintah yang berbagi dokumen secara internal dan
+   dengan instansi lain.
 2. **Penempatan.** **Modul baru `file_drive`**. Ia memakai ADR-0017
    `document_infrastructure` (Accepted, belum diimplementasikan) sebagai fondasi
    versi dan klasifikasi. `media_library` tetap untuk gambar konten publik.
@@ -79,23 +88,12 @@ Keputusan ini diambil lewat dialog pilihan baku pemilik. Kutip sebagai
    memakai enkripsi sisi storage, unggah multipart presigned langsung, dan
    pemindaian-setelah-unggah dengan `pending_scan` fail-closed. Ini **bukan**
    end-to-end: E2E membuat pemindaian, pratinjau, dan pencarian isi mustahil.
-5. **Target deploy (ditambahkan 2026-12-17).** Host **dinkes-prod**, server milik
-   instansi Dinkes yang juga menjalankan layanan lain. Domain produksi
-   `sskdata.dinkes.top`; domain staging `sskdata-staging.dinkes.top`. Fitur ini
-   karena itu **punya lingkungan staging dan langkah alur 13 berlaku**. Paket ini
-   hanya mencatat nama host dan dua domain itu; bentuk deployment masih terbuka
-   (OQ-12), dan kapasitas serta isolasi host adalah pertanyaan terbuka, bukan
-   fakta.
-
-   **Domain dan DNS (instruksi pemilik 2026-12-17, memperkuat keputusan ini).**
-   Produksi adalah `https://sskdata.dinkes.top` dan staging adalah
-   `https://sskdata-staging.dinkes.top`. Status DNS dicek 2026-12-17 dari server
-   dengan resolver publik: **kedua nama belum punya record**. Zona `dinkes.top`
-   berada di Cloudflare dan apex-nya diproksikan. Pemilik membuat record dengan
-   token Cloudflare per-tujuan; agent tidak mengubah DNS. Record adalah
-   **dependensi deploy, bukan sesuatu yang sudah ada**. Requirement: PRD bagian
-   5.9 (NFR-20 sampai NFR-25), risiko R-15, pertanyaan terbuka OQ-52 sampai
-   OQ-55.
+5. **Lingkungan (digeneralisasi 2026-12-17).** Setiap deployment punya
+   lingkungan produksi dan staging yang terpisah penuh (PRD bagian 5.9, NFR-20
+   sampai NFR-25), dan langkah alur 13 berlaku untuk deployment yang punya
+   staging. Nama host, domain, status DNS, dan fakta infrastruktur lain suatu
+   deployment disimpan di dokumentasi privat organisasi yang men-deploy, bukan
+   di folder ini.
 
 6. **Riwayat versi menyimpan 10 versi terakhir per berkas** (ditambahkan
    2026-12-17). Setiap unggah ulang atau penggantian membuat versi append-only
@@ -116,37 +114,26 @@ Keputusan ini diambil lewat dialog pilihan baku pemilik. Kutip sebagai
    ditautkan ke ADR-0090 dan tetap pertanyaan terbuka (OQ-7). Lihat FR-27
    sampai FR-34 dan NFR-10 sampai NFR-13 di PRD.
 
-8. **Nama aplikasi: "SSK Data"** (ditambahkan 2026-12-17). Dipakai sebagai nama
-   produk di teks UI dan judul dokumen (contoh: "SSK Data — manajemen berkas").
-   Identifier kode tetap `file_drive`. Domain tetap `sskdata.dinkes.top` dan
-   staging `sskdata-staging.dinkes.top`.
+8. **Nama produk (digeneralisasi 2026-12-17).** Identifier modul adalah
+   `file_drive`. Nama produk yang tampil di teks UI dan judul dokumen dipilih
+   per deployment; folder ini memakai placeholder "<nama aplikasi>" pada contoh
+   teks (misalnya "<nama aplikasi> — manajemen berkas").
 
-9. **Penyimpanan objek memakai MaxIO yang sudah berjalan di dinkes-prod**
-   (ditambahkan 2026-12-17). Ini mengganti rekomendasi riset bahwa MaxIO hanya
-   untuk dev dan CI (keputusan 3 mencantumkannya sebagai kandidat; kini dipilih
-   untuk deployment ini). Fakta baca-saja 2026-12-17: dikelola Coolify (proyek
-   `dinkes-kobar-1`, layanan `maxio`); image `ghcr.io/coollabsio/maxio:latest`
-   (digest `sha256:2e7fc2a32d66...`, kemungkinan v0.4.2, **belum dipastikan**);
-   data di volume Docker pada disk sekitar 2,7 TB (sekitar 2,3 TB bebas);
-   jaringan Docker sendiri, **port tidak dipublikasikan ke host**; host 8 vCPU
-   dan RAM 23 GiB. Konsekuensi di PRD: image dipin (NFR-17), bucket dan
-   pengguna IAM terpisah dengan kebijakan minimal (NFR-18), cadangan berkala
-   volume data dan kunci SSE (NFR-19), versi dan sampah tetap di PostgreSQL
-   (FR-15, FR-26) dan versioning bucket MaxIO **tidak** diandalkan (statusnya
-   dilaporkan `Suspended`), dan batasan v0.4.x menjadi risiko (R-14: satu node,
-   tanpa Object Lock, replikasi, dan notifikasi). Pertanyaan terbuka baru:
-   OQ-48 sampai OQ-51.
+9. **Penyimpanan objek S3-compatible self-hosted; backend dipilih per
+   deployment** (digeneralisasi 2026-12-17). Keputusan 3 mencantumkan kandidat
+   (Garage, RustFS, Silo, MaxIO); pilihan dan operasinya dievaluasi per
+   deployment dan dicatat di dokumentasi privat deployment itu. Konsekuensi
+   generik di PRD: image atau versi storage dipin (NFR-17), bucket dan pengguna
+   IAM terpisah dengan kebijakan minimal (NFR-18), cadangan berkala volume data
+   dan kunci enkripsi sisi server bila ada (NFR-19), versi dan sampah tetap di
+   PostgreSQL (FR-15, FR-26) dan versioning bucket backend **tidak** diandalkan,
+   dan batasan backend satu node yang masih muda menjadi risiko (R-14).
 
-10. **Repo pengembangan SSK Data: `ahliweb/awdata-dkdkobar`** (ditambahkan
-    2026-12-17). Pemilik membuat repo ini untuk mengembangkan SSK Data (manajemen
-    berkas). Dokumen desain modul di `docs/awcms/file-drive/` tetap menjadi
-    rujukan desain. Status 2026-12-17: akun agent belum punya akses ke repo itu,
-    sehingga isi dan bentuknya **belum diverifikasi**. Ini menjawab OQ-12 (bentuk
-    deployment) **sebagian**: pengembangan dilakukan di repo terpisah. Hubungannya
-    dengan awcms **belum diketahui dan belum diputuskan**; pilihannya mengikuti
-    pola keluarga yang ada (menyematkan awcms lewat `git subtree` seperti turunan
-    `awcms-one`, menjadi konsumen API awcms, atau membangun modul lalu
-    di-upstream ke awcms). Pertanyaan terbuka baru: OQ-56 sampai OQ-58.
+10. **Dipindahkan ke dokumentasi privat deployment** (keputusan pemilik
+    2026-12-17). Repo pengembangan suatu deployment dan hubungannya dengan awcms
+    bersifat spesifik deployment. Folder ini tetap menjadi rujukan desain modul
+    yang generik. ID dipertahankan agar rujukan tidak menggantung; OQ-56 sampai
+    OQ-58 dan bagian deployment dari OQ-12 ikut dipindahkan.
 
 ## ADR terkait
 
@@ -237,11 +224,11 @@ Tidak satu pun diasumsikan. Jawabannya adalah keputusan pemilik, instansi, atau 
 | OQ-7  | Berbagi lintas tenant atau instansi: boleh sama sekali? Bila ya, bagaimana model persetujuan dan auditnya, dan siapa pengendali berkas yang dibagikan?                                                                                                                                                                                           | Pemilik, penasihat hukum                  |
 | OQ-8  | Penyuntingan dokumen office di peramban (WOPI): diinginkan, dan editor yang mana?                                                                                                                                                                                                                                                                | Pemilik                                   |
 | OQ-9  | Kuota penyimpanan per instansi dan per pengguna, dan apa yang terjadi saat batas tercapai.                                                                                                                                                                                                                                                       | Pemilik, instansi                         |
-| OQ-10 | Kapasitas **dinkes-prod**: disk dan memori yang tersedia untuk penyimpanan objek self-hosted dan pemindai malware.                                                                                                                                                                                                                               | Operator host, pengukuran                 |
-| OQ-11 | Isolasi dari layanan lain di host yang sama: penyimpanan, kredensial, dan jaringan (kredensial bucket privat tidak boleh terjangkau layanan lain).                                                                                                                                                                                               | Operator host, tinjauan keamanan          |
-| OQ-12 | Bentuk deployment: instans awcms yang menyertakan modul `file_drive`, atau repo produk turunan. Keputusan pemilik di langkah berikutnya. Dijawab sebagian oleh keputusan 10 (repo terpisah; hubungannya terbuka, OQ-56).                                                                                                                         | Pemilik                                   |
-| OQ-13 | Apakah staging (`sskdata-staging.dinkes.top`) dan produksi (`sskdata.dinkes.top`) berada di host yang sama, dan apa akibatnya bagi pemisahan data (bucket, kredensial, database terpisah; tanpa data produksi di staging)?                                                                                                                       | Operator host, pemilik                    |
-| OQ-14 | Siapa yang mengoperasikan cadangan dan replikasi penyimpanan objek dan database, dan bukti restore apa yang diperlukan sebelum go-live?                                                                                                                                                                                                          | Pemilik, operator host                    |
+| OQ-10 | Kapasitas host deployment: disk dan memori yang tersedia untuk penyimpanan objek self-hosted dan pemindai malware. Diukur per deployment (OQ-59).                                                                                                                                                                                                | Operator deployment, pengukuran           |
+| OQ-11 | Isolasi dari layanan lain di host yang sama: penyimpanan, kredensial, dan jaringan (kredensial bucket privat tidak boleh terjangkau layanan lain). Diverifikasi per deployment (OQ-59).                                                                                                                                                          | Operator deployment, tinjauan keamanan    |
+| OQ-12 | Bentuk deployment: instans awcms yang menyertakan modul `file_drive`, atau repo produk turunan. Diputuskan per deployment (OQ-59).                                                                                                                                                                                                               | Pemilik                                   |
+| OQ-13 | Apakah staging dan produksi berada di host yang sama, dan apa akibatnya bagi pemisahan data (bucket, kredensial, database terpisah; tanpa data produksi di staging)?                                                                                                                                                                             | Operator deployment, pemilik              |
+| OQ-14 | Siapa yang mengoperasikan cadangan dan replikasi penyimpanan objek dan database, dan bukti restore apa yang diperlukan sebelum go-live?                                                                                                                                                                                                          | Pemilik, operator deployment              |
 | OQ-15 | Apakah batas 10 versi berlaku sama untuk semua tipe berkas dan kelas data, atau ada yang perlu lebih atau kurang?                                                                                                                                                                                                                                | Pemilik, petugas arsip                    |
 | OQ-16 | Apakah batas itu dapat diatur per instansi (dan dalam rentang apa)?                                                                                                                                                                                                                                                                              | Pemilik                                   |
 | OQ-17 | Apakah perlu batas umur versi selain batas jumlah?                                                                                                                                                                                                                                                                                               | Pemilik, tinjauan hukum                   |
@@ -251,14 +238,14 @@ Tidak satu pun diasumsikan. Jawabannya adalah keputusan pemilik, instansi, atau 
 | OQ-21 | Kuota dan batas laju per aplikasi atau akun layanan: nilai dan siapa yang menetapkan.                                                                                                                                                                                                                                                            | Pemilik, baseline kapasitas               |
 | OQ-22 | Format penamaan scope izin untuk mesin, dan daftar usulan aksi `file_drive` yang boleh ditulis mesin (ADR-0092). **Direvisi langkah 3 (F-1):** juga, apakah ADR baru memperluas batas mesin sehingga mesin boleh diterbitkan tiket unduh dan boleh berbagi (FR-28); sampai ADR itu ada, aksi tersebut ditolak bagi mesin.                        | Pemilik, tinjauan keamanan, ADR           |
 | OQ-23 | Pengangkutan rahasia pembawa: NFR-11 dan FR-12 menyatakan rahasia tidak pernah muncul di URL, tetapi GET presigned membawa tanda tangannya di query. Pembawa apa yang dipakai URL presigned, tiket sekali pakai, dan rahasia tautan publik (misalnya fragmen yang ditukar dengan POST, header, atau transfer lewat aplikasi untuk setiap kelas)? | Pemilik, tinjauan keamanan, langkah 7     |
-| OQ-24 | Apakah browser menjangkau endpoint storage secara langsung (endpoint S3 terbuka ke publik di `dinkes-prod`), dan apakah byte berkas disajikan dari origin terpisah supaya cookie sesi tidak pernah berlaku?                                                                                                                                      | Operator host, pemilik, tinjauan keamanan |
+| OQ-24 | Apakah browser menjangkau endpoint storage secara langsung (endpoint S3 terbuka ke publik), dan apakah byte berkas disajikan dari origin terpisah supaya cookie sesi tidak pernah berlaku?                                                                                                                                                       | Operator host, pemilik, tinjauan keamanan |
 | OQ-25 | Apakah tautan publik mengunci satu versi atau mengikuti head, dan apakah versi baru atau klasifikasi ulang butuh persetujuan ulang sebelum tautan menyajikannya?                                                                                                                                                                                 | Pemilik                                   |
 | OQ-26 | Apakah diinginkan jeda antara tombstone dan penghancuran byte versi yang di-prune atau di-purge (melindungi dari pembanjiran versi dan kekeliruan), dan berapa lama?                                                                                                                                                                             | Pemilik, petugas arsip                    |
 | OQ-27 | Kebijakan pindai ulang: apakah berkas tersimpan dipindai ulang saat tanda tangan diperbarui, dan apa yang terjadi pada berkas yang ditemukan terinfeksi setelah disajikan atau dibagikan?                                                                                                                                                        | Pemilik, tinjauan keamanan                |
 | OQ-28 | Kustodi kunci: di mana cincin kunci berada pada host self-hosted, siapa memegangnya, bagaimana di-escrow terpisah dari cadangan data, dan apakah KMS atau HSM eksternal diinginkan.                                                                                                                                                              | Pemilik, operator host, tinjauan keamanan |
 | OQ-29 | Bolehkah administrator (ruang, instansi, operator platform) membaca isi, atau hanya penggunaan dan audit dengan jalur break-glass? Apakah unduhan kelas data pribadi butuh autentikasi step-up?                                                                                                                                                  | Pemilik, tinjauan keamanan                |
 | OQ-30 | Apakah nama berkas dan folder adalah data pribadi yang harus dilindungi menurut kelas (misalnya dienkripsi untuk kelas data pribadi)?                                                                                                                                                                                                            | Pemilik, tinjauan privasi                 |
-| OQ-31 | Apakah ada cadangan atau replika objek atau basis data yang meninggalkan `dinkes-prod` (salinan luar-host adalah transfer), dan organisasi mana yang mengoperasikannya?                                                                                                                                                                          | Pemilik, operator host                    |
+| OQ-31 | Apakah ada cadangan atau replika objek atau basis data yang meninggalkan host deployment (salinan luar-host adalah transfer), dan organisasi mana yang mengoperasikannya?                                                                                                                                                                        | Pemilik, operator host                    |
 | OQ-32 | Dasar hukum per tujuan dan peran instansi, operator, pemilik host, dan vendor backend storage mana pun, beserta perjanjian pemrosesan; pengendali berkas yang dibagikan lintas instansi.                                                                                                                                                         | Penasihat hukum, instansi                 |
 | OQ-33 | Aturan mana yang berlaku untuk data kesehatan dan arsip pemerintah yang disimpan di drive; diidentifikasi di sumber resmi (misalnya portal JDIH), tidak dikutip sebelum diverifikasi.                                                                                                                                                            | Penasihat hukum, petugas arsip            |
 | OQ-34 | Permintaan subjek data: siapa menerimanya, bagaimana orang yang disebut di dalam dokumen ditemukan, dan bagaimana penghapusan bertemu retensi, sampah, versi, turunan, dan cadangan.                                                                                                                                                             | Penasihat hukum, instansi, pemilik        |
@@ -275,31 +262,24 @@ Tidak satu pun diasumsikan. Jawabannya adalah keputusan pemilik, instansi, atau 
 | OQ-45 | Siapa yang menyetujui teks persetujuan sesi validasi, dan berapa lama catatan mentah atau rekaman boleh disimpan?                                                                                                                                                                                                                                | Pemilik, instansi, penasihat hukum        |
 | OQ-46 | Apa yang dilihat penerima tautan sebelum langkah kata sandi (nama instansi, nama berkas, ukuran)?                                                                                                                                                                                                                                                | Pemilik, tinjauan privasi                 |
 | OQ-47 | Apakah aturan 8 dan 9 design system (alasan wajib, step-up) berlaku apa adanya untuk aksi berkas seperti tempat sampah, pencabutan, dan berbagi?                                                                                                                                                                                                 | Pemilik, tinjauan keamanan                |
-| OQ-48 | Siapa lagi yang sudah memakai instance MaxIO di dinkes-prod (aplikasi, pemilik, bucket), agar kredensial dan kapasitas tidak terbagi tanpa sengaja?                                                                                                                                                                                              | Operator host, pemilik                    |
-| OQ-49 | Versi persis MaxIO yang berjalan (digest diketahui, versi belum dipastikan) dan rencana naik ke 1.0 bertag.                                                                                                                                                                                                                                      | Operator host, pemilik                    |
-| OQ-50 | Apakah browser menjangkau endpoint MaxIO untuk unggah presigned (FR-42, OQ-24)? Saat ini port tidak dipublikasikan, sehingga jalurnya lewat aplikasi atau domain tersendiri.                                                                                                                                                                     | Operator host, pemilik, tinjauan keamanan |
-| OQ-51 | Di mana cadangan luar-host volume data MaxIO dan kunci SSE disimpan, dan siapa yang mengoperasikannya (lihat OQ-14, OQ-31)?                                                                                                                                                                                                                      | Pemilik, operator host                    |
-| OQ-52 | Apakah kedua nama diproksikan Cloudflare atau hanya DNS? (Proksi membawa batas ukuran badan permintaan NFR-25; hanya-DNS tidak.)                                                                                                                                                                                                                 | Pemilik, operator host                    |
-| OQ-53 | Siapa yang membuat record DNS dan sertifikat, dan dengan token per-tujuan yang mana?                                                                                                                                                                                                                                                             | Pemilik                                   |
-| OQ-54 | Apakah staging perlu akses terbatas (misalnya Cloudflare Access atau allowlist alamat instansi)?                                                                                                                                                                                                                                                 | Pemilik, tinjauan keamanan                |
-| OQ-55 | Zona `dinkes.top` memakai paket Cloudflare yang mana? Paket menentukan batas ukuran badan permintaan (NFR-25) dan belum diketahui.                                                                                                                                                                                                               | Pemilik                                   |
-| OQ-56 | Apa hubungan `awdata-dkdkobar` dengan awcms: awcms tersemat lewat `git subtree` (seperti turunan `awcms-one`), konsumen API awcms, atau modul yang di-upstream ke awcms? Belum diputuskan.                                                                                                                                                       | Pemilik, ADR                              |
-| OQ-57 | Apakah modul `file_drive` dikembangkan di awcms lalu ditarik ke `awdata-dkdkobar`, atau dikembangkan langsung di repo itu?                                                                                                                                                                                                                       | Pemilik, ADR                              |
-| OQ-58 | Di mana dokumen langkah 5 sampai 8 (ERD, matriks RBAC dan RLS, OpenAPI dan AsyncAPI) akan tinggal: di awcms di samping paket desain ini, atau di `awdata-dkdkobar`?                                                                                                                                                                              | Pemilik                                   |
+| OQ-48 | Dipindahkan ke dokumentasi privat deployment (lihat OQ-59).                                                                                                                                                                                                                                                                                      | --                                        |
+| OQ-49 | Dipindahkan ke dokumentasi privat deployment (lihat OQ-59).                                                                                                                                                                                                                                                                                      | --                                        |
+| OQ-50 | Dipindahkan ke dokumentasi privat deployment (lihat OQ-59).                                                                                                                                                                                                                                                                                      | --                                        |
+| OQ-51 | Dipindahkan ke dokumentasi privat deployment (lihat OQ-59).                                                                                                                                                                                                                                                                                      | --                                        |
+| OQ-52 | Dipindahkan ke dokumentasi privat deployment (lihat OQ-59).                                                                                                                                                                                                                                                                                      | --                                        |
+| OQ-53 | Dipindahkan ke dokumentasi privat deployment (lihat OQ-59).                                                                                                                                                                                                                                                                                      | --                                        |
+| OQ-54 | Dipindahkan ke dokumentasi privat deployment (lihat OQ-59).                                                                                                                                                                                                                                                                                      | --                                        |
+| OQ-55 | Dipindahkan ke dokumentasi privat deployment (lihat OQ-59).                                                                                                                                                                                                                                                                                      | --                                        |
+| OQ-56 | Dipindahkan ke dokumentasi privat deployment (lihat OQ-59).                                                                                                                                                                                                                                                                                      | --                                        |
+| OQ-57 | Dipindahkan ke dokumentasi privat deployment (lihat OQ-59).                                                                                                                                                                                                                                                                                      | --                                        |
+| OQ-58 | Dipindahkan ke dokumentasi privat deployment (lihat OQ-59).                                                                                                                                                                                                                                                                                      | --                                        |
+| OQ-59 | Pertanyaan spesifik deployment (host, domain, DNS, kapasitas, isolasi, cadangan, instans storage, repo pengembangan dan hubungannya dengan awcms) dilacak di repo privat organisasi yang men-deploy.                                                                                                                                             | Organisasi yang men-deploy                |
 
-## Tindak lanjut dari keputusan 8 dan 9 (threat model tidak diedit di sini)
+## Tindak lanjut model ancaman
 
-Threat model ([05](05-threat-model.id.md), di branch lain) ditulis sebelum
-keputusan 9 dan **tidak diubah oleh paket ini**. Ancaman berikut perlu ditinjau
-ulang terhadap deployment MaxIO nyata (satu node, rilis muda, host bersama,
-jaringan Docker internal, port tidak dipublikasikan) pada revisi berikutnya
-berkas 05: T-58 (layanan sehost menjangkau bucket atau kredensial, kini juga
-pengguna MaxIO yang sama), T-59 (endpoint terbuka; port tidak dipublikasikan saat
-ini, sehingga premisnya berubah), T-60 (pemisahan staging dan produksi, cookie
-domain induk di bawah `dinkes.top`), T-61 (disk dan memori host bersama), T-62
-(backend belum matang), T-63 (cadangan dan replika), T-50 sampai T-52 (cincin
-kunci dan kunci terbungkus, bila SSE dipakai), T-19 dan T-56 (enkripsi sisi
-storage diasumsikan, belum diverifikasi).
+Ancaman T-19, T-50 sampai T-52, T-56, dan T-58 sampai T-63 ditulis generik di
+[05](05-threat-model.id.md). Setiap deployment meninjaunya terhadap backend
+storage, host, dan lingkungan nyatanya di dokumentasi privatnya sendiri.
 
 ## Yang BELUM dikerjakan dan tidak boleh diklaim
 

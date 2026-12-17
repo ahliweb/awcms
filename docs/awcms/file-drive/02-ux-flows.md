@@ -1,6 +1,6 @@
 🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](02-ux-flows.id.md)
 
-# 02. UX flows — SSK Data file management (`file_drive`), first slice
+# 02. UX flows — File drive (`file_drive`), first slice
 
 Flow step 4 (UX before the data model, ADR-0156). Rules and tokens:
 [`../14_ui_ux_design_system.md`](../14_ui_ux_design_system.md) (six page
@@ -21,11 +21,12 @@ Index: [README](README.md).
 > pilot agency and participants (OQ-1), run the round, record findings by ID and
 > severity, and revise this file before file 03 is frozen.
 
-The application is called **SSK Data** in the UI and in document titles (owner
-decision 8, 2026-12-17; example heading "SSK Data — manajemen berkas"); the code
-identifier stays `file_drive`. Production is `https://sskdata.dinkes.top` and
-staging is `https://sskdata-staging.dinkes.top`; neither DNS name had a record on
-2026-12-17 (PRD section 5.9), so no screen can be reached there yet.
+The product name shown in the UI and in document titles is chosen per
+deployment (owner decision 8, 2026-12-17); this file uses the placeholder
+`<application name>` (example heading "<application name> — manajemen berkas").
+The code identifier stays `file_drive`. Environments and domains are
+deployment-specific and kept in the deploying organization's private
+documentation (PRD section 5.9), so no screen reachability is claimed here.
 
 All identifiers (screen IDs, permission names, routes) are **proposed** and in
 US English; steps 5, 6 and 8 decide them. UI copy is user-facing and Indonesian
@@ -637,7 +638,7 @@ repeated here.
 - It does not validate anything; the plan in section 10 is unexecuted.
 - It does not choose the scanner, link semantics (OQ-25), grace period (OQ-26),
   upload part size (NFR-25 limits it behind a proxy), quotas or any number. The
-  storage backend is MaxIO by owner decision 9 and is not a UX matter.
+  storage backend is chosen per deployment (README decision 9) and is not a UX matter.
 - It does not define the data model, permissions, API or events; the proposed
   names are inputs to files 03, 04 and the access matrix.
 - It adds no navigation entry, route, screen, string or test to the code.
