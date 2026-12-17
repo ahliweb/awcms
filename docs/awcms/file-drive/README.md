@@ -133,6 +133,17 @@ decision 2026-12-17".
    risk (R-14: single node, no Object Lock, no replication, no notifications).
    New open questions: OQ-48 to OQ-51.
 
+10. **Development repository for SSK Data: `ahliweb/awdata-dkdkobar`** (added
+    2026-12-17). The owner created this repository for developing SSK Data (file
+    management). The module design documents in `docs/awcms/file-drive/` stay
+    the design reference. Status 2026-12-17: the agent account has no access to
+    that repository, so its content and shape are **not verified**. This answers
+    OQ-12 (deployment shape) **in part**: development happens in a separate
+    repository. Its relationship with awcms is **not known and not decided**; the
+    options follow the existing family patterns (embed awcms with `git subtree`
+    as the `awcms-one` derivatives do, consume the awcms API, or build the module
+    and upstream it into awcms). New open questions: OQ-56 to OQ-58.
+
 ## Related ADRs
 
 | ADR                                                                                                                                                                              | Why it matters here                                                           |
@@ -223,7 +234,7 @@ None of these is assumed. Answers are owner, agency or legal decisions.
 | OQ-9  | Storage quota per agency and per user, and what happens at the limit.                                                                                                                                                                                                                                                                       | Owner, agency                         |
 | OQ-10 | Capacity of **dinkes-prod**: disk and memory available for self-hosted object storage and the malware scanner.                                                                                                                                                                                                                              | Host operator, measurement            |
 | OQ-11 | Isolation from the other services on the same host: storage, credentials and network (private bucket credentials must not be reachable from other services).                                                                                                                                                                                | Host operator, security review        |
-| OQ-12 | Deployment shape: an awcms instance that includes the `file_drive` module, or a derived product repository. Owner decision at a later step.                                                                                                                                                                                                 | Owner                                 |
+| OQ-12 | Deployment shape: an awcms instance that includes the `file_drive` module, or a derived product repository. Owner decision at a later step. Answered in part by decision 10 (separate repository; relationship open, OQ-56).                                                                                                                | Owner                                 |
 | OQ-13 | Are staging (`sskdata-staging.dinkes.top`) and production (`sskdata.dinkes.top`) on the same host, and what does that mean for data separation (separate buckets, credentials, databases, no production data in staging)?                                                                                                                   | Host operator, owner                  |
 | OQ-14 | Who operates backup and replication of object storage and of the database, and what restore proof is required before go-live?                                                                                                                                                                                                               | Owner, host operator                  |
 | OQ-15 | Does the limit of 10 versions apply equally to every file type and data class, or do some need more or fewer?                                                                                                                                                                                                                               | Owner, records officer                |
@@ -267,6 +278,9 @@ None of these is assumed. Answers are owner, agency or legal decisions.
 | OQ-53 | Who creates the DNS records and the certificates, and with which per-purpose token?                                                                                                                                                                                                                                                         | Owner                                 |
 | OQ-54 | Does staging need restricted access (for example Cloudflare Access or an allowlist of agency addresses)?                                                                                                                                                                                                                                    | Owner, security review                |
 | OQ-55 | Which Cloudflare plan is the `dinkes.top` zone on? The plan sets the request body limit (NFR-25) and is not known.                                                                                                                                                                                                                          | Owner                                 |
+| OQ-56 | What is the relationship between `awdata-dkdkobar` and awcms: embedded awcms by `git subtree` (as the `awcms-one` derivatives), a consumer of the awcms API, or a module upstreamed into awcms? Not decided.                                                                                                                                | Owner, ADR                            |
+| OQ-57 | Is the `file_drive` module developed in awcms and then pulled into `awdata-dkdkobar`, or developed directly in that repository?                                                                                                                                                                                                             | Owner, ADR                            |
+| OQ-58 | Where do the step 5 to 8 documents (ERD, RBAC and RLS matrix, OpenAPI and AsyncAPI) live: in awcms next to this design pack, or in `awdata-dkdkobar`?                                                                                                                                                                                       | Owner                                 |
 
 ## Follow-ups returned by decisions 8 and 9 (threat model not edited here)
 

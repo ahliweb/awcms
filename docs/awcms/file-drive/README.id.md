@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:14f5d0bda82f5e0b911d0309bb843e36f137cef8bfafad9c08f5e6d23c1ae1f1 -->
+<!-- i18n-source-hash: sha256:b0c2e7aeb61533ac956ac5c7f79ad8a9c97da3be1aea89bb89af2d7b84c6bc49 -->
 
 # File drive — draf Master Blueprint, PRD, model ancaman, dan DPIA (langkah alur 1-3)
 
@@ -137,6 +137,17 @@ Keputusan ini diambil lewat dialog pilihan baku pemilik. Kutip sebagai
    tanpa Object Lock, replikasi, dan notifikasi). Pertanyaan terbuka baru:
    OQ-48 sampai OQ-51.
 
+10. **Repo pengembangan SSK Data: `ahliweb/awdata-dkdkobar`** (ditambahkan
+    2026-12-17). Pemilik membuat repo ini untuk mengembangkan SSK Data (manajemen
+    berkas). Dokumen desain modul di `docs/awcms/file-drive/` tetap menjadi
+    rujukan desain. Status 2026-12-17: akun agent belum punya akses ke repo itu,
+    sehingga isi dan bentuknya **belum diverifikasi**. Ini menjawab OQ-12 (bentuk
+    deployment) **sebagian**: pengembangan dilakukan di repo terpisah. Hubungannya
+    dengan awcms **belum diketahui dan belum diputuskan**; pilihannya mengikuti
+    pola keluarga yang ada (menyematkan awcms lewat `git subtree` seperti turunan
+    `awcms-one`, menjadi konsumen API awcms, atau membangun modul lalu
+    di-upstream ke awcms). Pertanyaan terbuka baru: OQ-56 sampai OQ-58.
+
 ## ADR terkait
 
 | ADR                                                                                                                                                                                    | Mengapa relevan                                                                      |
@@ -228,7 +239,7 @@ Tidak satu pun diasumsikan. Jawabannya adalah keputusan pemilik, instansi, atau 
 | OQ-9  | Kuota penyimpanan per instansi dan per pengguna, dan apa yang terjadi saat batas tercapai.                                                                                                                                                                                                                                                       | Pemilik, instansi                         |
 | OQ-10 | Kapasitas **dinkes-prod**: disk dan memori yang tersedia untuk penyimpanan objek self-hosted dan pemindai malware.                                                                                                                                                                                                                               | Operator host, pengukuran                 |
 | OQ-11 | Isolasi dari layanan lain di host yang sama: penyimpanan, kredensial, dan jaringan (kredensial bucket privat tidak boleh terjangkau layanan lain).                                                                                                                                                                                               | Operator host, tinjauan keamanan          |
-| OQ-12 | Bentuk deployment: instans awcms yang menyertakan modul `file_drive`, atau repo produk turunan. Keputusan pemilik di langkah berikutnya.                                                                                                                                                                                                         | Pemilik                                   |
+| OQ-12 | Bentuk deployment: instans awcms yang menyertakan modul `file_drive`, atau repo produk turunan. Keputusan pemilik di langkah berikutnya. Dijawab sebagian oleh keputusan 10 (repo terpisah; hubungannya terbuka, OQ-56).                                                                                                                         | Pemilik                                   |
 | OQ-13 | Apakah staging (`sskdata-staging.dinkes.top`) dan produksi (`sskdata.dinkes.top`) berada di host yang sama, dan apa akibatnya bagi pemisahan data (bucket, kredensial, database terpisah; tanpa data produksi di staging)?                                                                                                                       | Operator host, pemilik                    |
 | OQ-14 | Siapa yang mengoperasikan cadangan dan replikasi penyimpanan objek dan database, dan bukti restore apa yang diperlukan sebelum go-live?                                                                                                                                                                                                          | Pemilik, operator host                    |
 | OQ-15 | Apakah batas 10 versi berlaku sama untuk semua tipe berkas dan kelas data, atau ada yang perlu lebih atau kurang?                                                                                                                                                                                                                                | Pemilik, petugas arsip                    |
@@ -272,6 +283,9 @@ Tidak satu pun diasumsikan. Jawabannya adalah keputusan pemilik, instansi, atau 
 | OQ-53 | Siapa yang membuat record DNS dan sertifikat, dan dengan token per-tujuan yang mana?                                                                                                                                                                                                                                                             | Pemilik                                   |
 | OQ-54 | Apakah staging perlu akses terbatas (misalnya Cloudflare Access atau allowlist alamat instansi)?                                                                                                                                                                                                                                                 | Pemilik, tinjauan keamanan                |
 | OQ-55 | Zona `dinkes.top` memakai paket Cloudflare yang mana? Paket menentukan batas ukuran badan permintaan (NFR-25) dan belum diketahui.                                                                                                                                                                                                               | Pemilik                                   |
+| OQ-56 | Apa hubungan `awdata-dkdkobar` dengan awcms: awcms tersemat lewat `git subtree` (seperti turunan `awcms-one`), konsumen API awcms, atau modul yang di-upstream ke awcms? Belum diputuskan.                                                                                                                                                       | Pemilik, ADR                              |
+| OQ-57 | Apakah modul `file_drive` dikembangkan di awcms lalu ditarik ke `awdata-dkdkobar`, atau dikembangkan langsung di repo itu?                                                                                                                                                                                                                       | Pemilik, ADR                              |
+| OQ-58 | Di mana dokumen langkah 5 sampai 8 (ERD, matriks RBAC dan RLS, OpenAPI dan AsyncAPI) akan tinggal: di awcms di samping paket desain ini, atau di `awdata-dkdkobar`?                                                                                                                                                                              | Pemilik                                   |
 
 ## Tindak lanjut dari keputusan 8 dan 9 (threat model tidak diedit di sini)
 
