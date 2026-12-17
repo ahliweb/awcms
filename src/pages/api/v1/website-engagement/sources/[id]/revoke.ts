@@ -19,6 +19,7 @@ import { WEBSITE_ENGAGEMENT_GUARDS } from "../../../../../../modules/website-eng
  * create or rotate instead.
  */
 export const POST = defineTenantRoute({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   authorize: WEBSITE_ENGAGEMENT_GUARDS.manageSources,
   handler: async (context) => {

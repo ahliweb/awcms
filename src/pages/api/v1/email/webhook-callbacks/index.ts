@@ -107,6 +107,7 @@ type Prepared = { idempotencyKey: string; payload: unknown };
  * unauthenticated and changes no state.
  */
 export const POST = defineTenantRoute<Prepared>({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: async ({ request }) => {
     const idempotencyKey = readIdempotencyKey(request);

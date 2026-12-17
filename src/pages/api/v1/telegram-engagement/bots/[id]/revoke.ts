@@ -26,6 +26,7 @@ import { canUseBotAccount } from "../../../../../../modules/telegram-engagement/
  * High-risk: `Idempotency-Key`, step-up, audited at warning.
  */
 export const POST = defineTenantRoute<string>({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: async ({ request }) => {
     const disabled = disabledResponse();

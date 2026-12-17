@@ -478,6 +478,8 @@ paths:
                     error:
                       code: ROLE_NOT_WITHIN_HOLDINGS
                       message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/delegated-grants/{id}:
     delete:
       operationId: revokeDelegatedAccess
@@ -523,6 +525,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/evaluate:
     post:
       operationId: accessEvaluate
@@ -645,6 +649,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/machine-credentials/{id}/revoke:
     parameters:
       - name: id
@@ -688,6 +694,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/modules:
     get:
       operationId: listAccessModules
@@ -809,6 +817,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/partner-engagements/{id}:
     delete:
       operationId: severPartnerEngagement
@@ -853,6 +863,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/policies:
     get:
       operationId: accessListAbacPolicies
@@ -2913,6 +2925,9 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "429":
           description: Too many preference updates from this source.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
@@ -3090,6 +3105,9 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "429":
           description: Too many profile updates from this source.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
@@ -3264,7 +3282,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "429":
-          $ref: "#/components/responses/RateLimitedNoRetryAfter"
+          $ref: "#/components/responses/RateLimited"
   /api/v1/auth/session-handoff/redeem:
     post:
       operationId: redeemSessionHandoffCode
@@ -4413,6 +4431,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/blog/institutions/{id}:
     parameters:
       - name: id
@@ -4499,6 +4519,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       tags:
         - Blog Content
@@ -4548,6 +4570,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/blog/institutions/{id}/purge:
     parameters:
       - name: id
@@ -4603,6 +4627,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/blog/institutions/{id}/restore:
     parameters:
       - name: id
@@ -4647,6 +4673,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/blog/internal-tag-links/settings:
     get:
       tags:
@@ -5167,6 +5195,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/blog/pages/{id}/publish:
     parameters:
       - name: id
@@ -5218,6 +5248,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/blog/pages/{id}/purge:
     parameters:
       - name: id
@@ -5275,6 +5307,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/blog/pages/{id}/quality-checklist:
     parameters:
       - name: id
@@ -5364,6 +5398,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/blog/pages/public:
     get:
       tags:
@@ -7427,6 +7463,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/blocks/{id}:
     get:
       operationId: bookingBlockGet
@@ -7536,6 +7574,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/offerings:
     get:
       operationId: bookingOfferingsList
@@ -7670,6 +7710,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/offerings/{id}:
     get:
       operationId: bookingOfferingGet
@@ -7789,6 +7831,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: bookingOfferingDelete
       tags:
@@ -7846,6 +7890,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/offerings/{id}/restore:
     post:
       operationId: bookingOfferingRestore
@@ -7911,6 +7957,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/policy:
     get:
       operationId: bookingPolicyGet
@@ -8098,6 +8146,8 @@ paths:
                       code: CONSTRAINT_VIOLATED
                       message: The request violates a rule of the booking configuration.
                     meta: {}
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/reports/occupancy:
     get:
       operationId: bookingReportsOccupancy
@@ -8407,6 +8457,9 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           description: HOLD_LIMIT_EXCEEDED.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
@@ -8511,6 +8564,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/reservations/{id}/check-in:
     post:
       operationId: bookingReservationCheckIn
@@ -8568,6 +8623,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/reservations/{id}/check-out:
     post:
       operationId: bookingReservationCheckOut
@@ -8625,6 +8682,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/reservations/{id}/confirm:
     post:
       operationId: bookingReservationConfirm
@@ -8682,6 +8741,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/reservations/{id}/no-show:
     post:
       operationId: bookingReservationNoShow
@@ -8739,6 +8800,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/reservations/{id}/reschedule:
     post:
       operationId: bookingReservationReschedule
@@ -8805,6 +8868,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/resource-pools:
     get:
       operationId: bookingResourcePoolsList
@@ -8917,6 +8982,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/resource-pools/{id}:
     get:
       operationId: bookingResourcePoolGet
@@ -9030,6 +9097,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: bookingResourcePoolDelete
       tags:
@@ -9087,6 +9156,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/resource-pools/{id}/restore:
     post:
       operationId: bookingResourcePoolRestore
@@ -9152,6 +9223,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/resources:
     get:
       operationId: bookingResourcesList
@@ -9298,6 +9371,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/resources/{id}:
     get:
       operationId: bookingResourceGet
@@ -9417,6 +9492,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: bookingResourceDelete
       tags:
@@ -9474,6 +9551,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/resources/{id}/restore:
     post:
       operationId: bookingResourceRestore
@@ -9539,6 +9618,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/schedule-exceptions:
     get:
       operationId: bookingScheduleExceptionsList
@@ -9643,6 +9724,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/schedule-exceptions/{id}:
     parameters:
       - name: id
@@ -9693,6 +9776,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/schedules:
     get:
       operationId: bookingSchedulesList
@@ -9796,6 +9881,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/booking/schedules/{id}:
     parameters:
       - name: id
@@ -9888,6 +9975,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: bookingScheduleDeactivate
       tags:
@@ -9930,6 +10019,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/channel-accounts/accounts:
     get:
       operationId: listChannelAccounts
@@ -10045,6 +10136,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment."
           content:
@@ -10148,6 +10241,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment."
           content:
@@ -10198,6 +10293,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment."
           content:
@@ -10274,6 +10371,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment."
           content:
@@ -10409,6 +10508,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment."
           content:
@@ -10473,6 +10574,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment."
           content:
@@ -10545,6 +10648,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CHANNEL_ACCOUNTS_DISABLED` or `PROVIDER_ADAPTER_DISABLED`."
           content:
@@ -10682,6 +10787,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment."
           content:
@@ -10758,6 +10865,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`."
           content:
@@ -10819,6 +10928,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment."
           content:
@@ -10977,6 +11088,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment."
           content:
@@ -11065,6 +11178,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CHANNEL_ACCOUNTS_DISABLED` or `SECRET_STORE_UNAVAILABLE`."
           content:
@@ -11192,6 +11307,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CHANNEL_ACCOUNTS_DISABLED`."
           content:
@@ -11319,6 +11436,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CHANNEL_ACCOUNTS_DISABLED`: CHANNEL_ACCOUNTS_ENABLED is not true for this deployment."
           content:
@@ -11460,6 +11579,9 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           description: "`TOO_MANY_PENDING`."
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
@@ -11615,6 +11737,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CHANNEL_ACCOUNTS_DISABLED`."
           content:
@@ -11672,6 +11796,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CHANNEL_ACCOUNTS_DISABLED`."
           content:
@@ -12081,6 +12207,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/comments/admin/{id}/moderate:
     post:
       operationId: moderateComment
@@ -12474,6 +12602,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -12571,6 +12701,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -12681,6 +12813,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -12745,6 +12879,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -12884,6 +13020,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -12964,6 +13102,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -13150,6 +13290,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -13208,6 +13350,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -13390,6 +13534,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -13524,6 +13670,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -13582,6 +13730,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
           content:
@@ -13714,6 +13864,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -13821,6 +13973,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -14138,6 +14292,8 @@ paths:
                       message: Telegram bot not found.
                     meta:
                       correlationId: example-correlation-err
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -14316,6 +14472,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
           content:
@@ -14424,6 +14582,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
           content:
@@ -14498,6 +14658,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
           content:
@@ -14576,6 +14738,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
           content:
@@ -14634,6 +14798,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
           content:
@@ -14766,6 +14932,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
           content:
@@ -14958,6 +15126,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -15053,6 +15223,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
           content:
@@ -15190,6 +15362,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -15269,6 +15443,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
           content:
@@ -15396,6 +15572,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -15493,6 +15671,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -15660,6 +15840,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -15728,6 +15910,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -15786,6 +15970,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
           content:
@@ -15918,8 +16104,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
@@ -15985,6 +16176,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
           content:
@@ -16171,6 +16364,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
           content:
@@ -16328,6 +16523,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
           content:
@@ -16442,6 +16639,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -16531,6 +16730,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -16644,6 +16845,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
           content:
@@ -16753,6 +16956,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
           content:
@@ -16917,6 +17122,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
           content:
@@ -17339,6 +17546,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/data-lifecycle/subject-requests/erase:
     post:
       tags:
@@ -17399,6 +17608,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/data-lifecycle/subject-requests/export:
     post:
       tags:
@@ -17473,6 +17684,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/RateLimitUnavailable"
   /api/v1/database/pool/health:
     get:
       operationId: getDatabasePoolHealth
@@ -18474,6 +18689,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179)."
           content:
@@ -18553,6 +18770,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/email/senders:
     get:
       tags:
@@ -19281,6 +19500,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so there is no hash to store; the address is never stored under an unkeyed hash (Issue #1663, ADR-0179). Answered after authorization and validation, before any write, and not recorded under the Idempotency-Key."
           content:
@@ -19357,6 +19578,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/email/webhook-callbacks:
     get:
       tags:
@@ -19485,6 +19708,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: The channel-accounts module cannot be loaded (default-deny).
           content:
@@ -19541,6 +19766,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: The channel-accounts module cannot be loaded (default-deny).
           content:
@@ -20072,6 +20299,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-commission/accruals/{id}:
     get:
       operationId: hrCommissionAccrualGet
@@ -20183,6 +20412,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-commission/accruals/{id}/pay:
     post:
       operationId: hrCommissionAccrualPay
@@ -20243,6 +20474,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-commission/accruals/{id}/release:
     post:
       operationId: hrCommissionAccrualRelease
@@ -20304,6 +20537,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-commission/accruals/{id}/void:
     post:
       operationId: hrCommissionAccrualVoid
@@ -20364,6 +20599,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-commission/intake/exceptions:
     get:
       operationId: hrCommissionIntakeExceptionsList
@@ -20472,6 +20709,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-commission/my-accruals:
     get:
       operationId: hrCommissionMyAccrualsList
@@ -20686,6 +20925,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-commission/rules/{id}:
     get:
       operationId: hrCommissionRuleGet
@@ -20783,6 +21024,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-commission/rules/{id}/publish:
     post:
       operationId: hrCommissionRulePublish
@@ -20843,6 +21086,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-commission/rules/{id}/retire:
     post:
       operationId: hrCommissionRuleRetire
@@ -20893,6 +21138,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/attendance-corrections:
     get:
       operationId: hrWorkforceAttendanceCorrectionsList
@@ -21012,6 +21259,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/attendance-corrections/{id}:
     get:
       operationId: hrWorkforceAttendanceCorrectionGet
@@ -21105,6 +21354,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/attendance-corrections/{id}/withdraw:
     post:
       operationId: hrWorkforceAttendanceCorrectionWithdraw
@@ -21155,6 +21406,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/attendance-events:
     get:
       operationId: hrWorkforceAttendanceEventsList
@@ -21296,6 +21549,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/employments:
     get:
       operationId: hrWorkforceEmploymentsList
@@ -21413,6 +21668,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/employments/{id}:
     get:
       operationId: hrWorkforceEmploymentGet
@@ -21511,6 +21768,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/employments/{id}/account:
     put:
       operationId: hrWorkforceEmploymentAccountAssign
@@ -21582,6 +21841,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/employments/{id}/restore:
     post:
       operationId: hrWorkforceEmploymentRestore
@@ -21632,6 +21893,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/employments/{id}/terms:
     get:
       operationId: hrWorkforceEmploymentTermsList
@@ -21766,6 +22029,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/geolocation/evidence:
     get:
       operationId: hrWorkforceLocationEvidenceList
@@ -21935,6 +22200,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/geolocation/geofences/{id}:
     put:
       operationId: hrWorkforceGeofenceReplace
@@ -21997,6 +22264,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: hrWorkforceGeofenceDelete
       tags:
@@ -22046,6 +22315,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/geolocation/geofences/{id}/restore:
     post:
       operationId: hrWorkforceGeofenceRestore
@@ -22102,6 +22373,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/geolocation/notice:
     get:
       operationId: hrWorkforceGeolocationNoticeStatus
@@ -22198,6 +22471,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/geolocation/notices:
     get:
       operationId: hrWorkforceGeolocationNoticesList
@@ -22277,6 +22552,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/geolocation/settings:
     get:
       operationId: hrWorkforceGeolocationSettingsGet
@@ -22357,6 +22634,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/me:
     get:
       operationId: hrWorkforceMeGet
@@ -22495,6 +22774,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/shift-assignments:
     get:
       operationId: hrWorkforceShiftAssignmentsList
@@ -22620,6 +22901,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/shift-assignments/{id}/cancel:
     post:
       operationId: hrWorkforceShiftAssignmentCancel
@@ -22670,6 +22953,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/shift-assignments/{id}/publish:
     post:
       operationId: hrWorkforceShiftAssignmentPublish
@@ -22720,6 +23005,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/shift-templates:
     get:
       operationId: hrWorkforceShiftTemplatesList
@@ -22813,6 +23100,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/shift-templates/{id}:
     get:
       operationId: hrWorkforceShiftTemplateGet
@@ -22910,6 +23199,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: hrWorkforceShiftTemplateDelete
       tags:
@@ -22959,6 +23250,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/workforce-metrics/employees:
     get:
       operationId: hrWorkforceMetricsEmployeesList
@@ -23763,6 +24056,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/idn-regions/datasets/rollback:
     post:
       tags:
@@ -23802,6 +24097,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/idn-regions/regions:
     get:
       tags:
@@ -23986,6 +24283,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/inventory/adjustments/{id}/reversal:
     post:
       operationId: inventoryAdjustmentReverse
@@ -24046,6 +24345,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/inventory/balances:
     get:
       operationId: inventoryBalancesList
@@ -24157,6 +24458,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/RateLimitUnavailable"
   /api/v1/inventory/balances/reconciliation:
     get:
       operationId: inventoryBalancesReconcile
@@ -24313,6 +24618,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/inventory/locations:
     get:
       operationId: inventoryLocationsList
@@ -24416,6 +24723,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/inventory/locations/{id}:
     get:
       operationId: inventoryLocationRead
@@ -24501,6 +24810,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/inventory/locations/{id}/negative-stock-policy:
     put:
       operationId: inventoryLocationPolicySet
@@ -24561,6 +24872,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/inventory/movements:
     get:
       operationId: inventoryMovementsList
@@ -24695,6 +25008,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/inventory/movements/{id}:
     get:
       operationId: inventoryMovementRead
@@ -24785,6 +25100,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/inventory/policy:
     get:
       operationId: inventoryPolicyRead
@@ -24862,6 +25179,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/inventory/transfers:
     post:
       operationId: inventoryTransferPost
@@ -24909,6 +25228,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/invitations:
     get:
       operationId: listInvitations
@@ -25032,6 +25353,8 @@ paths:
                     error:
                       code: ROLE_NOT_WITHIN_HOLDINGS
                       message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/invitations/{id}/resend:
     post:
       operationId: resendInvitation
@@ -25089,6 +25412,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/invitations/{id}/revoke:
     post:
       operationId: revokeInvitation
@@ -25148,6 +25473,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/logs/audit:
     get:
       operationId: listAuditEvents
@@ -25568,6 +25895,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     patch:
       operationId: mediaObjectRightsUpdate
       tags:
@@ -25628,6 +25957,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/media/objects/{id}/download-url:
     post:
       operationId: mediaObjectDownloadUrl
@@ -25769,6 +26100,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/media/objects/{id}/restore:
     post:
       operationId: mediaObjectRestore
@@ -25818,6 +26151,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/media/objects/list:
     get:
       operationId: mediaObjectList
@@ -26876,6 +27211,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/newsletter/unsubscribe:
     post:
       operationId: newsletterUnsubscribe
@@ -27870,6 +28207,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omes/jobs/{id}/cancel:
     post:
       tags:
@@ -27917,6 +28256,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omes/mission-control/actions:
     get:
       tags:
@@ -28432,6 +28773,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       tags:
         - OMES Control Center
@@ -28469,6 +28812,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omes/servers:
     get:
       tags:
@@ -28672,6 +29017,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omes/servers/{id}/enrollment-challenges:
     post:
       tags:
@@ -28815,6 +29162,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omes/worker/ai-privacy-posture:
     post:
       tags:
@@ -29208,6 +29557,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omnichannel-inbox/conversations/{id}/eligible-assignees:
     get:
       operationId: listOmnichannelInboxEligibleAssignees
@@ -29353,6 +29704,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omnichannel-inbox/conversations/{id}/responses:
     post:
       operationId: recordOmnichannelInboxResponse
@@ -29402,6 +29755,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omnichannel-inbox/conversations/{id}/status:
     post:
       operationId: setOmnichannelInboxConversationStatus
@@ -29459,6 +29814,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omnichannel-inbox/conversations/{id}/tags:
     put:
       operationId: setOmnichannelInboxConversationTags
@@ -29521,6 +29878,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omnichannel-inbox/progress:
     get:
       operationId: getOmnichannelInboxProgress
@@ -29669,6 +30028,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/RateLimitUnavailable"
   /api/v1/omnichannel-inbox/sla-policies:
     get:
       operationId: listOmnichannelInboxSlaPolicies
@@ -29749,6 +30112,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omnichannel-inbox/sla-policies/{id}/retire:
     post:
       operationId: retireOmnichannelInboxSlaPolicy
@@ -29805,6 +30170,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omnichannel-inbox/tags:
     get:
       operationId: listOmnichannelInboxTags
@@ -29875,6 +30242,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omnichannel-inbox/tags/{id}:
     delete:
       operationId: deleteOmnichannelInboxTag
@@ -29931,6 +30300,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/partner/tenants:
     get:
       operationId: listManagedTenants
@@ -30046,6 +30417,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/partners/{partnerTenantId}/status:
     patch:
       operationId: setPartnerRegistryStatus
@@ -30110,6 +30483,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/documents:
     get:
       operationId: procurementDocumentsList
@@ -30238,6 +30613,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/documents/{id}:
     get:
       operationId: procurementDocumentGet
@@ -30332,6 +30709,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/documents/{id}/cancel:
     post:
       operationId: procurementDocumentCancel
@@ -30383,6 +30762,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/documents/{id}/finalise:
     post:
       operationId: procurementDocumentFinalise
@@ -30449,6 +30830,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/documents/{id}/reversal:
     post:
       operationId: procurementDocumentReverse
@@ -30520,6 +30903,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/documents/{id}/submit:
     post:
       operationId: procurementDocumentSubmit
@@ -30565,6 +30950,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/documents/reconciliation:
     get:
       operationId: procurementDocumentsReconcile
@@ -30704,6 +31091,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/reports/receiving:
     get:
       operationId: procurementReportReceiving
@@ -30915,6 +31304,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/suppliers/{id}:
     get:
       operationId: procurementSupplierGet
@@ -31008,6 +31399,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: procurementSupplierDelete
       tags:
@@ -31057,6 +31450,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/suppliers/{id}/identifiers:
     get:
       operationId: procurementSupplierIdentifiersList
@@ -31146,6 +31541,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`IDENTIFIER_PROTECTION_UNCONFIGURED`: the procurement identifier key rings are missing, malformed or overlapping. Nothing is stored."
           content:
@@ -31199,6 +31596,8 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "404": *a2
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/suppliers/{id}/identifiers/{identifierId}/reveal:
     post:
       operationId: procurementSupplierIdentifierReveal
@@ -31243,6 +31642,8 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "404": *a2
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`IDENTIFIER_PROTECTION_UNCONFIGURED`: the procurement identifier key rings are missing, malformed or overlapping. Nothing is disclosed and no reveal is audited."
           content:
@@ -31293,6 +31694,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/profiles:
     get:
       operationId: listProfiles
@@ -31710,6 +32113,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/profiles/resolve:
     get:
       operationId: resolveProfile
@@ -31871,6 +32276,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/push/progress:
     get:
       operationId: getPushDeliveryProgress
@@ -32085,6 +32492,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "Code PUSH_MISCONFIGURED. A web_push registration needs the PUSH_AUTH_SECRET_ENCRYPTION_KEYS key ring (the RFC 8291 auth secret is stored encrypted, never in the clear) and the deployment has none usable. Fail closed: nothing is stored. The GET capability reports webPush.enabled=false in the same situation."
           content:
@@ -32132,6 +32541,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/push/test:
     post:
       operationId: sendPushTestNotification
@@ -32169,6 +32580,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/RateLimitUnavailable"
   /api/v1/registration-requests:
     get:
       operationId: listRegistrationRequests
@@ -32276,6 +32691,8 @@ paths:
                     error:
                       code: ROLE_NOT_WITHIN_HOLDINGS
                       message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/registration-requests/{id}/reject:
     post:
       operationId: rejectRegistrationRequest
@@ -32313,6 +32730,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/reports/access-audit:
     get:
       tags:
@@ -34333,6 +34752,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/site-profile/composed:
     get:
       operationId: siteProfileComposedRead
@@ -34808,8 +35229,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`SOCIAL_PUBLISHING_DISABLED`."
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
@@ -34975,6 +35401,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`SOCIAL_PUBLISHING_DISABLED`."
           content:
@@ -35077,6 +35505,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`SOCIAL_PUBLISHING_DISABLED`."
           content:
@@ -35140,6 +35570,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`SOCIAL_PUBLISHING_DISABLED`."
           content:
@@ -35209,6 +35641,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`SOCIAL_PUBLISHING_DISABLED`."
           content:
@@ -35316,6 +35750,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`SOCIAL_PUBLISHING_DISABLED`."
           content:
@@ -35380,6 +35816,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`SOCIAL_PUBLISHING_DISABLED`."
           content:
@@ -35467,6 +35905,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`SOCIAL_PUBLISHING_DISABLED`."
           content:
@@ -36054,6 +36494,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tax/reports/reconciliation:
     get:
       operationId: taxReconciliationReport
@@ -36196,6 +36638,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tax/rule-versions/{id}:
     get:
       operationId: taxRuleVersionRead
@@ -36263,6 +36707,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tax/snapshots:
     get:
       operationId: taxSnapshotList
@@ -36370,6 +36816,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tax/snapshots/{id}:
     get:
       operationId: taxSnapshotRead
@@ -36455,6 +36903,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/telegram-engagement/bots:
     get:
       operationId: listTelegramEngagementBots
@@ -36519,6 +36969,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`KEY_RING_UNAVAILABLE` or `CHANNEL_ACCOUNTS_UNAVAILABLE`."
           content:
@@ -36562,6 +37014,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/telegram-engagement/bots/{id}/rotate:
     post:
       operationId: rotateTelegramEngagementBot
@@ -36605,6 +37059,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`KEY_RING_UNAVAILABLE` or `CHANNEL_ACCOUNTS_UNAVAILABLE`."
           content:
@@ -36734,8 +37190,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`KEY_RING_UNAVAILABLE` or `CHANNEL_ACCOUNTS_UNAVAILABLE`."
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
@@ -36777,6 +37238,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/telegram-engagement/contacts/{id}/messages:
     post:
       operationId: queueTelegramEngagementMessage
@@ -36826,8 +37289,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`KEY_RING_UNAVAILABLE` or `CHANNEL_ACCOUNTS_UNAVAILABLE`."
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
@@ -37015,6 +37483,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/telegram/bindings/me:
     get:
       operationId: getOwnTelegramBinding
@@ -37122,6 +37592,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/telegram/bindings/me/reject:
     post:
       operationId: rejectOwnTelegramBinding
@@ -37176,6 +37648,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/telegram/bindings/me/revoke:
     post:
       operationId: revokeOwnTelegramBinding
@@ -37210,6 +37684,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/telegram/diagnostics:
     get:
       operationId: getTelegramDiagnostics
@@ -37509,6 +37985,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/telegram/templates:
     get:
       operationId: listTelegramTemplates
@@ -38328,6 +38806,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tenant/navigation/sidebar:
     get:
       operationId: getTenantSidebarArrangement
@@ -38526,6 +39006,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: resetTenantSidebarArrangement
       tags:
@@ -38601,6 +39083,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tenants:
     get:
       operationId: listTenants
@@ -38723,6 +39207,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is full (answered before the password is checked or hashed and nothing is written), or `DATABASE_BUSY` when the database refuses new work. Retry after the `Retry-After` seconds."
           headers:
@@ -38780,6 +39266,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tenants/{id}/suspend:
     post:
       operationId: suspendTenant
@@ -38835,6 +39323,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/theming:
     get:
       tags:
@@ -39209,6 +39699,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/user-groups/{id}:
     get:
       operationId: listUserGroupMembers
@@ -39313,6 +39805,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/user-groups/members:
     post:
       operationId: addUserGroupMember
@@ -39370,6 +39864,8 @@ paths:
                     error:
                       code: ROLE_NOT_WITHIN_HOLDINGS
                       message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: removeUserGroupMember
       tags:
@@ -39415,6 +39911,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/users:
     get:
       operationId: listTenantUsers
@@ -39662,6 +40160,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/website-engagement/sources:
     get:
       operationId: listWebsiteEngagementSources
@@ -39736,6 +40236,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: The deployment refused its key configuration (`KEY_RING_UNAVAILABLE`) because a ring is missing or malformed, the two rings share a key or reuse a key id, or the retired `WEBSITE_ENGAGEMENT_KEYS` is still set.
           content:
@@ -39838,6 +40340,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: deleteWebsiteEngagementSource
       tags:
@@ -39882,6 +40386,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/website-engagement/sources/{id}/revoke:
     post:
       operationId: revokeWebsiteEngagementSource
@@ -39921,6 +40427,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/website-engagement/sources/{id}/rotate:
     post:
       operationId: rotateWebsiteEngagementSource
@@ -39958,6 +40466,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: The deployment refused its key configuration (`KEY_RING_UNAVAILABLE`) because a ring is missing or malformed, the two rings share a key or reuse a key id, or the retired `WEBSITE_ENGAGEMENT_KEYS` is still set.
           content:
@@ -40208,6 +40718,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: The deployment refused its key configuration (`KEY_RING_UNAVAILABLE`) because a ring is missing or malformed, the two rings share a key or reuse a key id, or the retired `WEBSITE_ENGAGEMENT_KEYS` is still set.
           content:
@@ -40276,6 +40788,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/whatsapp/consents:
     get:
       operationId: listWhatsappConsents
@@ -40378,6 +40892,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: The deployment has no usable recipient-hash key ring (`WHATSAPP_HASH_KEYS_UNAVAILABLE`).
           content:
@@ -40423,6 +40939,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/whatsapp/diagnostics:
     get:
       operationId: getWhatsappDiagnostics
@@ -40521,6 +41039,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/whatsapp/meta-signals/{id}/clear-restriction:
     post:
       operationId: clearWhatsappMetaRestriction
@@ -40572,6 +41092,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/whatsapp/meta-templates:
     get:
       operationId: listWhatsappMetaTemplates
@@ -40668,6 +41190,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/whatsapp/sender-policy:
     put:
       operationId: setWhatsappSenderPolicy
@@ -40728,6 +41252,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/whatsapp/senders:
     get:
       operationId: listWhatsappSenders
@@ -40949,6 +41475,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: The deployment has no usable recipient-hash key ring (`WHATSAPP_HASH_KEYS_UNAVAILABLE`).
           content:
@@ -41002,6 +41530,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/whatsapp/templates:
     get:
       operationId: listWhatsappTemplates
@@ -42111,6 +42641,15 @@ components:
             $ref: "#/components/schemas/ApiError"
     RateLimitedNoRetryAfter:
       description: RATE_LIMITED. The caller exceeded this operation's budget. This operation's handler does not send `Retry-After`; use your own backoff.
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ApiError"
+    RateLimitUnavailable:
+      description: RATE_LIMIT_UNAVAILABLE. The shared rate limiter could not be reached and this operation fails closed (an operation that sends to or spends at an external provider does not run unmetered); retry after the number of seconds in `Retry-After`.
+      headers:
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
       content:
         application/json:
           schema:

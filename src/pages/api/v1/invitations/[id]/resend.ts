@@ -27,6 +27,7 @@ const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const POST = defineTenantRoute<string>({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: ({ params }): string | Response => {
     const id = params.id;

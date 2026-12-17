@@ -693,6 +693,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "413":
           $ref: "#/components/responses/BadRequest"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: resetTenantSidebarArrangement
       tags:
@@ -768,6 +770,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tenant/modules/matrix:
     get:
       operationId: getTenantModuleMatrix
@@ -963,6 +967,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tenant/modules/{moduleKey}/settings:
     get:
       operationId: getTenantModuleSettings

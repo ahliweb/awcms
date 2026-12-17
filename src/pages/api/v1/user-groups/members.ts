@@ -54,6 +54,7 @@ async function prepareMembership({
 
 /** `POST /api/v1/user-groups/members` — add (`{ userGroupId, tenantUserId }`). Idempotent. */
 export const POST = defineTenantRoute({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: prepareMembership,
   authorize: ASSIGN_GUARD,
@@ -91,6 +92,7 @@ export const POST = defineTenantRoute({
 
 /** `DELETE /api/v1/user-groups/members` — remove (`{ userGroupId, tenantUserId }`). */
 export const DELETE = defineTenantRoute({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: prepareMembership,
   authorize: ASSIGN_GUARD,

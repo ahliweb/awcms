@@ -35,6 +35,7 @@ export const POST = defineTenantRoute<{
   key: string;
   body: ConsentPromptInput;
 }>({
+  rateLimit: { class: "costly_write" },
   workClass: "interactive",
   prepare: async ({ request }) => {
     const disabled = disabledResponse();

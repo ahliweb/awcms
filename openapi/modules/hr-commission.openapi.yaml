@@ -117,6 +117,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-commission/rules/{id}:
     get:
       operationId: hrCommissionRuleGet
@@ -214,6 +216,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-commission/rules/{id}/publish:
     post:
       operationId: hrCommissionRulePublish
@@ -274,6 +278,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-commission/rules/{id}/retire:
     post:
       operationId: hrCommissionRuleRetire
@@ -324,6 +330,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-commission/accruals:
     get:
       operationId: hrCommissionAccrualsList
@@ -431,6 +439,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-commission/accruals/{id}:
     get:
       operationId: hrCommissionAccrualGet
@@ -542,6 +552,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-commission/accruals/{id}/release:
     post:
       operationId: hrCommissionAccrualRelease
@@ -603,6 +615,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-commission/accruals/{id}/void:
     post:
       operationId: hrCommissionAccrualVoid
@@ -663,6 +677,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-commission/accruals/{id}/pay:
     post:
       operationId: hrCommissionAccrualPay
@@ -723,6 +739,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-commission/my-accruals:
     get:
       operationId: hrCommissionMyAccrualsList
@@ -907,6 +925,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-commission/intake/exceptions:
     get:
       operationId: hrCommissionIntakeExceptionsList

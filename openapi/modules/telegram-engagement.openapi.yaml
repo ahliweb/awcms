@@ -198,6 +198,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`KEY_RING_UNAVAILABLE` or `CHANNEL_ACCOUNTS_UNAVAILABLE`."
           content:
@@ -257,6 +259,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`KEY_RING_UNAVAILABLE` or `CHANNEL_ACCOUNTS_UNAVAILABLE`."
           content:
@@ -306,6 +310,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/telegram-engagement/contacts:
     get:
       operationId: listTelegramEngagementContacts
@@ -434,6 +440,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/telegram-engagement/contacts/{id}/messages:
     post:
       operationId: queueTelegramEngagementMessage
@@ -494,8 +502,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`KEY_RING_UNAVAILABLE` or `CHANNEL_ACCOUNTS_UNAVAILABLE`."
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
@@ -556,8 +569,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`KEY_RING_UNAVAILABLE` or `CHANNEL_ACCOUNTS_UNAVAILABLE`."
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:

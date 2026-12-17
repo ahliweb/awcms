@@ -25,6 +25,7 @@ export const POST = defineTenantRoute<{
   key: string;
   body: { afterSequence: string; windowDays: number };
 }>({
+  rateLimit: { class: "costly_write" },
   workClass: "interactive",
   prepare: async ({ request }) => {
     const disabled = disabledResponse();

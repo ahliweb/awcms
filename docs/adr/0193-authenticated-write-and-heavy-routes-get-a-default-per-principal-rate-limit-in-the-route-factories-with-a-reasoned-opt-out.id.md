@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md)
 
-<!-- i18n-source-hash: sha256:2fad39c367fb0249f3e1ef4e047c6aaf187501f14405c446a2d33d211d3dab5b -->
+<!-- i18n-source-hash: sha256:07d66ccecda46ba4bbcf1faec9baa2a21f43d6b9d3ccded49e42de2399190057 -->
 
 # ADR-0193 — Route tulis dan route berat yang terautentikasi mendapat rate limit bawaan per principal di factory route, dengan opt-out beralasan
 
@@ -225,6 +225,16 @@ Dua hal lain yang dicatat: saat runtime `enforce` dikunci ke `report` (satu gala
 ### 2026-12-17: langkah 2 mengecualikan tiga route swalayan pemulih keamanan
 
 Keputusan pemilik 2026-12-17 (dialog pilihan baku, opsi yang disarankan). `POST /api/v1/auth/sessions/end-everywhere`, `POST /api/v1/auth/sessions/revoke-all`, dan `DELETE /api/v1/auth/sessions/{id}` membawa opt-out beralasan di ledger langkah 2. Ketiganya adalah aksi pemulih keamanan yang harus berfungsi saat insiden, dan kunci principal bawaan untuk route swalayan adalah identitas, yang dipakai bersama oleh korban dan penyerang pemegang sesi curian: pada `enforce`, budget tulis per identitas akan memungkinkan penyerang menghabiskannya dan mencegah korban mengakhiri sesi penyerang. Route tetap di balik autentikasi sesi. `POST /api/v1/auth/session-handoff/redeem` adalah entri ledger keempat (tidak ada principal terautentikasi saat penagihan, bagian 5).
+
+### 2026-12-17: langkah 3 mendeklarasikan 429 pada setiap operasi yang dibatasi dan mengangkat pagar
+
+Langkah 3 rencana migrasi, dengan keputusan pemilik sebelumnya bahwa deklarasi `429` menunggu langkah ini di balik pagar. Setiap operasi yang bisa ditolak limiter kini mendeklarasikan `429`: 249 operasi terbatas-factory yang belum punya merujuk komponen bersama `components.responses.RateLimited` (kode `RATE_LIMITED`, header `Retry-After`), dan konstanta terkomit `FACTORY_LIMITED_OPERATIONS_WITHOUT_429` bernilai `0`, sehingga pagar `enforce` terbuka (`config:validate` dan `security:readiness` menerima `ROUTE_RATE_LIMIT_MODE=enforce`; runtime tidak lagi menjepitnya). Menyalakan `enforce` tetap keputusan pemilik pada langkah 5 setelah masa pengukuran; langkah 3 hanya mencabut alasan kontrak yang melarangnya.
+
+Cara daftar diturunkan, agar dihitung dan bukan dirawat tangan: `scripts/lib/route-handler-graph.ts` memetakan setiap method route yang diekspor ke operasi OpenAPI-nya (`discoverRouteHandlers`) dan memutuskan apakah limiter bisa menolaknya lewat `FACTORY_RATE_LIMITED` (helper di call graph, atau factory route penagih yang tidak opt-out; `GET` dihitung hanya bila mendeklarasikan class). Pola itu kini memutuskan kewajiban `429` di semua tempat: sapuan seluruh bundle (`tests/openapi-rate-limit-and-idempotency-declared.test.ts`), `api:contract:policy:check` untuk operasi baru, dan penghitungan ulang di `tests/route-rate-limit-factory-wiring.test.ts` yang harus sama dengan konstanta terkomit di kedua arah dan kini mencetak pelanggarnya. Route factory baru tanpa `429` karena itu menggagalkan CI, bukan membuka pagar diam-diam.
+
+Klasifikasi. Satu putaran awal yang konservatif mendeklarasikan `rateLimit: { class: "sensitive_write" }` pada 29 route (kredensial, grant, keanggotaan grup, undangan, rotasi dan pencabutan kunci, pembukaan rahasia, suspend dan restore tenant, persetujuan registrasi) dan `rateLimit: { class: "costly_write" }` pada 8 (pengiriman antrean ke provider, ekspor subjek, rebuild proyeksi dan saldo). Route `costly_write` gagal tertutup, sehingga operasinya juga harus mendeklarasikan `503`: 4 dari 8 mendapat komponen bersama `components.responses.RateLimitUnavailable` (kode `RATE_LIMIT_UNAVAILABLE`, header `Retry-After`) dan 4 yang sudah mendeklarasikan `503` untuk kode lain mendapat header `Retry-After`-nya; tes baru mengunci "costly_write mendeklarasikan 503". Lima operasi yang sudah mendeklarasikan `429` sendiri (penolakan domain) juga mendapat header `Retry-After`, dan satu di antaranya (`POST /api/v1/auth/session-handoff/issue`) kini merujuk `RateLimited` alih-alih `RateLimitedNoRetryAfter`, karena factory mengirim header itu. Class adalah titik awal yang ditinjau, bukan bukti: anggaran hanya mengikat pada `enforce`, dan route lain tetap memakai default method (`write`).
+
+Ditunda di dalam langkah 3: `heavy_read` belum dideklarasikan pada `GET` mana pun (setiap deklarasi menambah kewajiban `429` pada operasi yang belum punya, dan 22 kandidat Lampiran A perlu pembacaan biaya per modul); route yang diklasifikasi putaran awal terdaftar lewat grep `rateLimit: { class:` dan ditinjau ulang per modul dengan distribusi terukur dari mode `report`.
 
 ## Lampiran A — route tulis dan berat terautentikasi tanpa limiter saat ini
 

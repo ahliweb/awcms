@@ -27,6 +27,7 @@ const MAX_REASON_LENGTH = 500;
 type Prepared = { id: string; reason: string | null };
 
 export const POST = defineTenantRoute<Prepared>({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: async ({ request, params }): Promise<Prepared | Response> => {
     const id = params.id;

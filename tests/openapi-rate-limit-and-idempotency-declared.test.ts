@@ -29,6 +29,9 @@ import path from "node:path";
 import { parse as parseYaml } from "yaml";
 
 import {
+  FACTORY_CHARGED,
+  FACTORY_COSTLY_WRITE,
+  FACTORY_RATE_LIMITED,
   RATE_LIMIT_HELPER,
   parseFile,
   reaches,
@@ -120,7 +123,10 @@ describe("handlers are discovered per method (the checks below are not vacuous)"
 });
 
 describe("rate limiting is declared where a handler applies it (#1385, F-09)", () => {
-  const limited = handlers.filter((h) => reaches(LIMITER, h.file, h.name));
+  // A helper OR a charging route factory (ADR-0193 step 3).
+  const limited = handlers.filter((h) =>
+    reaches(FACTORY_RATE_LIMITED, h.file, h.name)
+  );
 
   test("the set of rate-limited operations is not empty", () => {
     expect(limited.length).toBeGreaterThan(40);
@@ -139,12 +145,30 @@ describe("rate limiting is declared where a handler applies it (#1385, F-09)", (
       const response = resolveRef(h.op.responses?.["429"]);
       if (!response) continue;
       const declares = Boolean(response.headers?.["Retry-After"]);
-      const sends = reaches(RETRY_AFTER, h.file, h.name);
+      // The charging route factories send `Retry-After` on their own 429.
+      const sends =
+        reaches(RETRY_AFTER, h.file, h.name) ||
+        reaches(FACTORY_CHARGED, h.file, h.name);
       if (sends && !declares) wrong.push(`${h.key}: sends, does not declare`);
       if (!sends && declares) wrong.push(`${h.key}: declares, never sends`);
     }
     expect(wrong).toEqual([]);
   });
+
+  test(
+    "every operation of a costly_write factory route declares 503 (it fails closed, ADR-0193 section 6)",
+    { timeout: 30_000 },
+    () => {
+      const costly = handlers.filter((h) =>
+        reaches(FACTORY_COSTLY_WRITE, h.file, h.name)
+      );
+      expect(costly.length).toBeGreaterThan(5);
+      const missing = costly
+        .filter((h) => !h.op.responses?.["503"])
+        .map((h) => h.key);
+      expect(missing).toEqual([]);
+    }
+  );
 
   test("the shared components exist and agree with each other", () => {
     const components = bundle.components;
@@ -155,6 +179,9 @@ describe("rate limiting is declared where a handler applies it (#1385, F-09)", (
     expect(
       components.responses.RateLimitedNoRetryAfter.headers
     ).toBeUndefined();
+    expect(
+      components.responses.RateLimitUnavailable.headers["Retry-After"].$ref
+    ).toBe("#/components/headers/RetryAfter");
   });
 });
 

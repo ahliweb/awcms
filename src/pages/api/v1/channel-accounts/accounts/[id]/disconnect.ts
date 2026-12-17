@@ -30,6 +30,7 @@ type Prepared = { id: string; idempotencyKey: string };
  * required.
  */
 export const POST = defineTenantRoute<Prepared>({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: ({ request, params }) => {
     const id = asUuid(params.id);

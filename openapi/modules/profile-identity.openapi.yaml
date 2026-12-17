@@ -350,6 +350,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/profiles/{id}/identifiers:
     post:
       operationId: addProfileIdentifier
