@@ -129,6 +129,8 @@ The default list/detail response does not show soft-deleted records. Detail of a
 
 Audit event of the default route rate limit (ADR-0193): `security.route_rate_limited` (module `security`, action `route_rate_limited`) is written when `enforce` mode refuses a `sensitive_write` or `costly_write` request, once per principal per window. It never carries the token, a budget or a count.
 
+Opting a route out of the default rate limit (ADR-0193 section 7): a route declares `rateLimit: { optOut: "<reason>" }`, or a budget override `rateLimit: { max, reason }`, with a reason of at least 40 characters that is not a deferral word (`TODO`, `temporary`, `legacy`, `later`, `for now`, `placeholder`). `bun run api:tenant-route:check` fails on a missing, empty, short or placeholder reason, and on a declaration that is not in the committed ledger `scripts/lib/route-rate-limit-ledger.ts` (key `<file>#<handler>`, the same reason text). A ledger entry whose route no longer declares it, or declares a different reason, fails with an instruction to delete or update it. A deferral is not an opt-out: it goes in the ADR-0193 migration table with an issue number. Today the ledger has one entry, `POST /api/v1/auth/session-handoff/redeem` (client-credential redemption: no authenticated principal to key a budget on; it owns a per-source limiter and its code is single-use).
+
 ## API endpoint summary per module (planned)
 
 ### Foundation

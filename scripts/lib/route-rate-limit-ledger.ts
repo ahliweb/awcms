@@ -1,0 +1,33 @@
+/**
+ * The committed ledger of routes that opt out of, or override, the default
+ * per-principal route rate limit (ADR-0193 section 7, migration step 2).
+ *
+ * It is checked by `bun run api:tenant-route:check` in BOTH directions, the same
+ * one-directional shape as the `withTenant` allowlist next to it:
+ *
+ * - a route that declares `rateLimit: { optOut }` or a `max` override and is
+ *   NOT listed here fails (a new opt-out is a diff to this file, visible in
+ *   review);
+ * - an entry whose route no longer declares it, or whose reason text no longer
+ *   matches the route's, fails (delete or update the line).
+ *
+ * The reason is repeated here on purpose: changing it in the route is then a
+ * second diff in a reviewed file. A reason is not a host for "later": a
+ * deferral belongs in the ADR-0193 migration table with an issue number.
+ *
+ * The key is `<repo-relative file>#<exported handler name>`.
+ */
+export type RouteRateLimitLedgerEntry = {
+  kind: "optOut" | "override";
+  reason: string;
+};
+
+export const ROUTE_RATE_LIMIT_LEDGER: Readonly<
+  Record<string, RouteRateLimitLedgerEntry>
+> = {
+  "src/pages/api/v1/auth/session-handoff/redeem.ts#POST": {
+    kind: "optOut",
+    reason:
+      "Client-credential redemption has no authenticated principal when a default limiter would charge, so a per-principal key does not exist; the route is an authentication surface that owns a per-source limiter (checkSharedRateLimit, handoff-redeem, 20 per 60 s per client IP) and the code is single-use."
+  }
+};

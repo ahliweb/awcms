@@ -47,6 +47,13 @@ import {
  */
 export const POST = defineClientCredentialTenantRoute({
   workClass: "interactive",
+  // ADR-0193: no authenticated principal exists to key a default budget on, and
+  // this route is an authentication surface with its own per-source limiter
+  // (below). The reason is checked and ledgered by `api:tenant-route:check`.
+  rateLimit: {
+    optOut:
+      "Client-credential redemption has no authenticated principal when a default limiter would charge, so a per-principal key does not exist; the route is an authentication surface that owns a per-source limiter (checkSharedRateLimit, handoff-redeem, 20 per 60 s per client IP) and the code is single-use."
+  },
   // Same generic shape as every other failure here: an unauthenticated caller
   // must not learn whether the tenant it named exists.
   onMissingTenant: () =>
