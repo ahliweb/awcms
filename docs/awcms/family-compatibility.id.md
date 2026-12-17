@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](family-compatibility.md)
 
-<!-- i18n-source-hash: sha256:5ebbca3f7a6273a4acc00197f7aa857631e2ab0d3fa14e880c3d8514037a4d0f -->
+<!-- i18n-source-hash: sha256:b1e96822a1417422b5f82295f02c88426c07e38a93ff20026a166238be1c96f0 -->
 
 # Manifes kontrak keluarga AWCMS
 
@@ -48,15 +48,15 @@ Setiap versi yang dideklarasikan manifest dicek gate terhadap sumber nyata (mism
 
 Nilai `declared` di manifest WAJIB sama dengan nilai nyata di sumber yang ditunjuk (assertion compatibility matrix). Intent matrix: menguji versi **current** dan **minimum-supported**.
 
-| Komponen         | Current    | Minimum-supported | Sumber                                                         |
-| ---------------- | ---------- | ----------------- | -------------------------------------------------------------- |
-| Bun (pin)        | `1.4.5`    | `>=1.4.0`         | `package.json` `packageManager` / `engines.bun`                |
-| Bun (CI current) | `1.4.5`    | —                 | `.github/workflows/ci.yml` job `quality` `setup-bun`           |
-| Bun (CI minimum) | —          | `1.4.0`           | `.github/workflows/ci.yml` job `minimum-supported` `setup-bun` |
-| Astro            | `^7.4.14`  | `^7.4.14`         | `package.json` `dependencies.astro`                            |
-| `@astrojs/node`  | `^11.1.15` | `^11.1.15`        | `package.json` `dependencies`                                  |
-| TypeScript       | `^7.0.2`   | `^7.0.2`          | `package.json` `devDependencies`                               |
-| PostgreSQL       | `18.7`     | `18.7`            | `.github/workflows/ci.yml` `services.postgres`                 |
+| Komponen         | Current   | Minimum-supported | Sumber                                                         |
+| ---------------- | --------- | ----------------- | -------------------------------------------------------------- |
+| Bun (pin)        | `1.4.5`   | `>=1.4.0`         | `package.json` `packageManager` / `engines.bun`                |
+| Bun (CI current) | `1.4.5`   | —                 | `.github/workflows/ci.yml` job `quality` `setup-bun`           |
+| Bun (CI minimum) | —         | `1.4.0`           | `.github/workflows/ci.yml` job `minimum-supported` `setup-bun` |
+| Astro            | `^7.5.0`  | `^7.5.0`          | `package.json` `dependencies.astro`                            |
+| `@astrojs/node`  | `^11.2.0` | `^11.2.0`         | `package.json` `dependencies`                                  |
+| TypeScript       | `^7.0.2`  | `^7.0.2`          | `package.json` `devDependencies`                               |
+| PostgreSQL       | `18.7`    | `18.7`            | `.github/workflows/ci.yml` `services.postgres`                 |
 
 Minimum-supported **dijalankan nyata**, bukan sekadar dideklarasikan: job `minimum-supported` men-setup Bun `1.4.0` (== floor `engines.bun`) lalu menjalankan `bun install --frozen-lockfile` + `typecheck` + `build` (Astro SSR) + `family:conformance:check`. Gate meng-assert himpunan versi Bun di CI = TEPAT {current, minimum} DAN `ciMinimum` == floor `engines` — jadi menghapus job minimum atau menggeser floor memerahkan gate. Astro/@astrojs/node/TypeScript "minimum" == range caret current-nya, jadi tak butuh cell terpisah; PostgreSQL hanya 18.7 (tanpa floor terpisah). Runtime Astro SSR di atas Bun (adapter `@astrojs/node`) dieksekusi nyata oleh `bun run build` (di `check` DAN cell minimum) dan job `e2e-smoke` yang men-start server (`bun ./dist/standalone-entry.mjs`) → login → SSR render; keberadaan `e2e-smoke` di-assert `tests/family-conformance-ci-parity.test.ts` (tak ada test SSR standalone — build+start+probe duplikat hanya menjalankan ulang e2e-smoke).
 

@@ -89,7 +89,9 @@ const PROVISION_SAVEPOINT = "awcms_provision_tenant";
 export async function provisionTenant(
   tx: Bun.SQL,
   input: SetupInitializeInput,
-  platformTenantId: string
+  platformTenantId: string,
+  /** The argon2id hash of `input.ownerPassword`, made before the transaction (Issue #1962). */
+  ownerPasswordHash: string
 ): Promise<ProvisionTenantResult> {
   // `awcms_tenants` is the RLS-free root table, so this sees every tenant —
   // which is the point: uniqueness of `tenant_code` is platform-wide, not
@@ -110,7 +112,8 @@ export async function provisionTenant(
       // the platform catalogue would hand every customer authority over data
       // served to every other customer — the exact defect this scope exists for.
       grantPlatformScope: false,
-      restoreTenantId: platformTenantId
+      restoreTenantId: platformTenantId,
+      ownerPasswordHash
     });
 
     await tx.unsafe(`RELEASE SAVEPOINT ${PROVISION_SAVEPOINT}`);

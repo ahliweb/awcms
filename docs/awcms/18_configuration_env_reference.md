@@ -104,17 +104,18 @@ vars because their effective value always comes from the DB per tenant.
 
 ### Database & pool
 
-| Var                             | Required | Default                           | Sensitive | Purpose                                                                                                                     |
-| ------------------------------- | -------- | --------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                  | Yes      | –                                 | Yes       | Runtime PostgreSQL connection; point it at the `awcms_app` role (see §Database role model)                                  |
-| `AWCMS_APP_DB_PASSWORD`         | –        | –                                 | Yes       | Password of the `awcms_app` role used by the container init script; must match the password in `DATABASE_URL`               |
-| `DATABASE_POOL_MAX`             | –        | `20`                              | –         | Max pool connections (kind `app`; also the default for `worker`/`setup` unless overridden)                                  |
-| `DATABASE_POOL_MAX_WORKER`      | –        | falls back to `DATABASE_POOL_MAX` | –         | Override for max pool connections of kind `worker`                                                                          |
-| `DATABASE_POOL_MAX_SETUP`       | –        | falls back to `DATABASE_POOL_MAX` | –         | Override for max pool connections of kind `setup`                                                                           |
-| `DATABASE_STATEMENT_TIMEOUT_MS` | –        | `15000`                           | –         | Statement timeout                                                                                                           |
-| `DATABASE_PGBOUNCER`            | –        | `false`                           | –         | PgBouncer mode (transaction)                                                                                                |
-| `WORKER_DATABASE_URL`           | –        | falls back to `DATABASE_URL`      | Yes       | Separate connection + pool for background jobs/cron. Opt-in to the `awcms_worker` role (sql/022) — see §Database role model |
-| `SETUP_DATABASE_URL`            | –        | falls back to `DATABASE_URL`      | Yes       | Separate connection + pool for `POST /api/v1/setup/initialize`. Opt-in to the `awcms_setup` role (sql/022)                  |
+| Var                             | Required | Default                           | Sensitive | Purpose                                                                                                                                                                                                                                                                                                                                            |
+| ------------------------------- | -------- | --------------------------------- | --------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                  | Yes      | –                                 | Yes       | Runtime PostgreSQL connection; point it at the `awcms_app` role (see §Database role model)                                                                                                                                                                                                                                                         |
+| `AWCMS_APP_DB_PASSWORD`         | –        | –                                 | Yes       | Password of the `awcms_app` role used by the container init script; must match the password in `DATABASE_URL`                                                                                                                                                                                                                                      |
+| `DATABASE_POOL_MAX`             | –        | `20`                              | –         | Max pool connections (kind `app`; also the default for `worker`/`setup` unless overridden)                                                                                                                                                                                                                                                         |
+| `DATABASE_POOL_MAX_WORKER`      | –        | falls back to `DATABASE_POOL_MAX` | –         | Override for max pool connections of kind `worker`                                                                                                                                                                                                                                                                                                 |
+| `DATABASE_POOL_MAX_SETUP`       | –        | falls back to `DATABASE_POOL_MAX` | –         | Override for max pool connections of kind `setup`                                                                                                                                                                                                                                                                                                  |
+| `DATABASE_STATEMENT_TIMEOUT_MS` | –        | `15000`                           | –         | Statement timeout                                                                                                                                                                                                                                                                                                                                  |
+| `DATABASE_PGBOUNCER`            | –        | `false`                           | –         | PgBouncer mode (transaction) for the web role; workers then need a direct `WORKER_DATABASE_URL` (`runJob` and `config:validate` fail otherwise)                                                                                                                                                                                                    |
+| `WORKER_DATABASE_URL`           | –        | falls back to `DATABASE_URL`      | Yes       | Separate connection + pool for background jobs/cron; must be a DIRECT PostgreSQL URL, never PgBouncer. Opt-in to the `awcms_worker` role (sql/022) — see §Database role model                                                                                                                                                                      |
+| `APP_DIRECT_DATABASE_URL`       | –        | –                                 | Yes       | DIRECT (never PgBouncer) `awcms_app` PostgreSQL URL for the three app-role scheduled jobs (`hr-commission:intents:post`, `omnichannel-inbox:sla`, `channel-accounts:oauth-state:sweep`). Required when `DATABASE_PGBOUNCER=true` (they and `config:validate` fail otherwise); ignored otherwise. Job-scoped credential, never logged (Issue #2102) |
+| `SETUP_DATABASE_URL`            | –        | falls back to `DATABASE_URL`      | Yes       | Separate connection + pool for `POST /api/v1/setup/initialize`. Opt-in to the `awcms_setup` role (sql/022)                                                                                                                                                                                                                                         |
 
 #### Database role model
 
@@ -150,15 +151,35 @@ now **read-only** on `awcms_permissions` (the permission catalogue, seeded only
 by migrations) and `awcms_schema_migrations` (the migration ledger, written only
 by `db:migrate` as owner), and it **cannot `DELETE`** from `awcms_tenants` or
 `awcms_setup_state`. What is **deliberately kept** because the `awcms_app` code
-path genuinely uses it: `INSERT`/`UPDATE`/`SELECT` on `awcms_tenants` (INSERT
-through the setup wizard that falls back to the `awcms_app` connection; UPDATE
-through the tenant-settings screen) and `awcms_setup_state` (singleton lock via
-the setup path), plus full DML on the module-registry tables (`awcms_modules` +
-its descendants) written at request time by module-management. Regressions (a
+path genuinely uses it: `INSERT`/`SELECT` on `awcms_tenants` (INSERT through
+the setup wizard that falls back to the `awcms_app` connection), `UPDATE` on
+`awcms_tenants` at **column level only** (see below), and `awcms_setup_state`
+(`INSERT`/`UPDATE`/`SELECT`, singleton lock via the setup path), plus full DML
+on the module-registry tables (`awcms_modules` + its descendants) written at
+request time by module-management. Regressions (a
 new global table swept up in blanket DML from default privileges, or a new
 tenant-scoped table that is RLS-forced but **ungranted** → `permission denied`)
 are caught by the `security:readiness` check "Runtime role table grants match
 least-privilege matrix".
+
+Column-level `UPDATE` on `awcms_tenants` (Issue #1996,
+`sql/1001_awcms_tenants_app_column_update.sql`): the tenant root has no RLS
+(ADR-0003), so `sql/021` leaving table-wide `UPDATE` meant a flaw on any
+`awcms_app` path could rewrite another tenant's `tenant_code`, `status` or name
+with only the `WHERE` clause in code as a fence. `awcms_app` now holds `UPDATE`
+on exactly nine columns, the union of what the two real writers assign: the
+tenant-settings screen (`tenant_name`, `legal_name`, `default_locale`,
+`default_theme`, `updated_at`, `updated_by`) and the suspend/restore endpoints
+(`status`, `suspended_at`, `suspension_reason`, `updated_at`). Any other
+column (`id`, `tenant_code`, `created_at`, `created_by`, and every column a later
+migration adds) is refused with `permission denied` (SQLSTATE `42501`) until a
+reviewed migration grants it, together with
+`GLOBAL_TABLE_APP_COLUMN_UPDATE_GRANTS` in `scripts/security-readiness.ts`.
+**Breaking for custom code:** a deployment that updates another column of
+`awcms_tenants` as `awcms_app` must move that write into a migration (as the
+owner) or extend the grant. The `security:readiness` check "Runtime role table
+grants match least-privilege matrix" compares the updatable column set with that
+list exactly and reports a re-grant of table-wide `UPDATE`.
 
 3. **`awcms_worker`** ("background worker", `WORKER_DATABASE_URL`) and
 4. **`awcms_setup`** ("bootstrap/setup", `SETUP_DATABASE_URL`) — created by
@@ -264,6 +285,7 @@ scale out horizontally.
 | `AUTH_PASSKEY_EXTRA_ORIGINS`                | –                | –                                        | –         | Comma-separated extra allowed origins, each exactly `https://host[:port]`; each host must equal the `APP_URL` host or be a dot-boundary subdomain of it. The `APP_URL` origin is always allowed. The public-suffix test is a short built-in list, not the full Public Suffix List; the exact-host RP ID is the real defence                                                                                    |
 | `AUTH_MFA_ENABLED`                          | –                | `false`                                  | –         | MFA/TOTP login challenge                                                                                                                                                                                                                                                                                                                                                                                       |
 | `AUTH_MFA_SECRET_ENCRYPTION_KEY`            | if MFA           | –                                        | Yes       | AES-256-GCM key (base64, 32 bytes) for encryption-at-rest of the TOTP secret                                                                                                                                                                                                                                                                                                                                   |
+| `AUTH_MFA_RECOVERY_PEPPER_KEYS`             | if MFA           | –                                        | Yes       | Pepper key ring (`keyId:base64,…`, first writes, all verify, 32 bytes each) for the keyed hash of MFA recovery codes; must not share a key with `AUTH_MFA_SECRET_ENCRYPTION_KEY`; see `mfa-totp-step-up.md` §2a                                                                                                                                                                                                |
 | `AUTH_MFA_TOTP_ISSUER`                      | –                | `AWCMS`                                  | –         | Issuer name shown in the authenticator app                                                                                                                                                                                                                                                                                                                                                                     |
 | `AUTH_MFA_TOTP_PERIOD_SEC`                  | –                | `30`                                     | –         | TOTP time-step length (seconds)                                                                                                                                                                                                                                                                                                                                                                                |
 | `AUTH_MFA_TOTP_DIGITS`                      | –                | `6`                                      | –         | Number of TOTP code digits (`6` or `8`)                                                                                                                                                                                                                                                                                                                                                                        |
@@ -312,7 +334,8 @@ these online-only features.
   identity**, not mandatory tenant-wide. The TOTP secret is encrypted at rest
   (AES-256-GCM, `AUTH_MFA_SECRET_ENCRYPTION_KEY`) — the only application secret
   that is reversibly encrypted rather than hashed, because it must be
-  recomputable to verify a code. Recovery codes are stored hash-only. A
+  recomputable to verify a code. Recovery codes are 80-bit and stored as an
+  HMAC under a server-side pepper ring (`AUTH_MFA_RECOVERY_PEPPER_KEYS`). A
   password reset does NOT disable MFA.
 - **Google OIDC login** — the provider account is linked via `sub` (the OIDC
   subject), NEVER via email — auto-link by email only happens when
@@ -502,9 +525,19 @@ high-volume tables and a lifecycle engine (retention/partitioning/archive/legal
 hold/safe purge) — relevant for high-volume ERP finance/transaction data with
 long-term retention/audit obligations.
 
-| Var                                | Required | Default                        | Sensitive | Purpose                                                                      |
-| ---------------------------------- | -------- | ------------------------------ | --------- | ---------------------------------------------------------------------------- |
-| `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` | –        | `./var/data-lifecycle-archive` | –         | Filesystem root where the local/offline archive adapter writes its artifacts |
+| Var                                | Required | Default                        | Sensitive    | Purpose                                                                                                                                                         |
+| ---------------------------------- | -------- | ------------------------------ | ------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH` | –        | `./var/data-lifecycle-archive` | –            | Filesystem root where the local/offline archive adapter writes its artifacts                                                                                    |
+| `WORKFLOW_PURGE_DATABASE_URL`      | –        | unset                          | Yes (secret) | Login of `workflow:purge` as role `awcms_workflow_purge` (`sql/792`, `sql/947`); NO fallback and no shared login next to it; job-scoped (Issue #1818, ADR-0185) |
+| `WORKFLOW_PURGE_ENABLED`           | –        | `false`                        | –            | The second key of the workflow purge: the job deletes only with `--commit` AND this exactly `true`; `--commit` without it is refused (Issue #1818)              |
+
+### crm_leads contact points (ADR-0153, Issues #1166, #1683)
+
+| Var                            | Required | Default | Sensitive    | Purpose                                                                                                                                                                                      |
+| ------------------------------ | -------- | ------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CRM_LEADS_ENCRYPTION_KEYS`    | –        | unset   | Yes (secret) | `keyId:base64` ring that encrypts every lead contact point (AES-256-GCM); first key writes, all read; shares no key with the hash ring; job-scoped to `crm-leads:contacts:rekey` and the web |
+| `CRM_LEADS_HASH_KEYS`          | –        | unset   | Yes (secret) | `keyId:base64` ring that keys the per-tenant contact-point hash; same rules; job-scoped to `crm-leads:contacts:rekey` and the web                                                            |
+| `CRM_LEADS_REKEY_DATABASE_URL` | –        | unset   | Yes (secret) | Login of `crm-leads:contacts:rekey` as role `awcms_crm_lead_rekey` (`sql/954`, ships `NOLOGIN`); NO fallback and no shared login next to it; job-scoped (Issue #1683)                        |
 
 ### ERP & business integrations — placeholder
 

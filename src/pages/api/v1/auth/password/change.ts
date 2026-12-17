@@ -18,7 +18,10 @@ import {
   hashClientIp,
   summarizeUserAgent
 } from "../../../../../lib/security/client-fingerprint";
-import { changeOwnPassword } from "../../../../../modules/identity-access/application/password-change";
+import {
+  changeOwnPassword,
+  type ChangeOwnPasswordProof
+} from "../../../../../modules/identity-access/application/password-change";
 import {
   validateCredentialChangeInput,
   type CredentialChangeInput
@@ -71,7 +74,10 @@ function authRequired(): Response {
   );
 }
 
-export const POST = defineSelfServiceTenantRoute<CredentialChangeInput>({
+export const POST = defineSelfServiceTenantRoute<
+  CredentialChangeInput,
+  ChangeOwnPasswordProof
+>({
   workClass: "interactive",
   onUnauthenticated: (reason) =>
     reason === "tenant"
@@ -140,15 +146,22 @@ export const POST = defineSelfServiceTenantRoute<CredentialChangeInput>({
     prepared,
     request,
     clientAddress,
-    now
+    now,
+    proof
   }) => {
     const result = await changeOwnPassword(
       tx,
       tenantId,
       tokenHash,
       prepared,
-      now
+      now,
+      proof
     );
+
+    // Issue #1962: argon2id (the verify of the current password and the hash of
+    // the new one) runs between two transactions; the factory runs it and calls
+    // this handler again with the proof.
+    if (result.outcome === "work_required") return result.work;
 
     if (result.outcome === "unauthenticated") return authRequired();
 

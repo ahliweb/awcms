@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:45073268c80e2cc20e5a72dbb8c02b0fde0440a5678da6674aa47a3dabe4c73e -->
+<!-- i18n-source-hash: sha256:9d63f3acbe29de48d072575dc2de55e1c373fe0252344ffc0b0d998ab97ac787 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -128,6 +128,52 @@ Gerbang cakupan tabel (`bun run data-lifecycle:table-coverage:check`) menyimpan 
 
 Aturan yang tidak berubah: ledger hanya boleh menyusut; tidak ada gerbang baru untuk ini; tabel yang sudah ditinjau mendapat descriptor dengan alasan tertulis, atau entri bounded-by-design atau pengecualian yang terdokumentasi, di PR yang sama yang menghapusnya dari ledger. Peninjauan memutuskan retensi dan tidak menghapus data produksi. Catatan ini prioritas, bukan klaim kepatuhan. Dilacak oleh epik #1397.
 
+## Tenant mana yang dilewati job retensi (Issue #1939)
+
+Kebijakan retensi pemilik (epik #1397, keputusan 10 Desember 2026) tidak punya
+pengecualian status tenant: tenant yang disuspend atau nonaktif tetap menyimpan
+data pribadi, dan data itu melewati jendela retensinya seperti data tenant lain.
+Job retensi karena itu menyapu **semua** tenant, apa pun `status`-nya, lewat
+`fetchRetentionTenants` (`src/lib/jobs/batching.ts`) atau
+`SELECT id FROM awcms_tenants` polos. Yang membatasi sapuan adalah predikat
+retensinya sendiri, lantai retensi di database, dan penjaga legal hold (tenant
+atau descriptor yang ditahan tetap dilewati), bukan status tenant. Offboarding
+dan penghapusan tenant tetap jalur terpisah. Job dispatch, kedaluwarsa, dan
+rekonsiliasi tetap memakai `fetchActiveTenants`: tidak ada yang perlu dikirim
+untuk tenant yang mati.
+
+| Job                                                                                                                            | Tenant                                                                         |
+| ------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------------------------------------------------ |
+| `audit-log:purge`, `comments:retention`, `email:queue:purge`, `form-drafts:purge`, `sync:objects:purge`, `push:queue:purge`    | Semua (sebelum Issue #1939 hanya `active`)                                     |
+| `visitor-analytics:purge`, `data-lifecycle:archive-purge`, purge registri media (langkah `news-media:reconcile`)               | Semua (sebelum Issue #1939 hanya `active`)                                     |
+| `data-lifecycle:retention-anonymization-propose`, `data-lifecycle:retained-profile-anonymization`, `crm-leads:retention-sweep` | Semua                                                                          |
+| `sync:retention:purge`, `domain-event-*:purge`, `crm-follow-up:retention-purge`, purge antrean social/telegram/whatsapp        | Semua (`SELECT id FROM awcms_tenants` sendiri)                                 |
+| `workflow:purge` (role dedicated `awcms_workflow_purge`, mati sampai pemilik mengaktifkannya)                                  | Semua (`fetchRetentionTenants`)                                                |
+| `edge-cache:purge`, sapuan state OAuth `channel-accounts`                                                                      | Hanya `active`, disengaja: state pengiriman atau handshake, bukan data pribadi |
+
+`tests/retention-tenant-coverage.test.ts` mengklasifikasikan setiap entrypoint
+purge, retensi, anonimisasi, dan sapuan di `scripts/`: entrypoint baru yang tidak
+terdaftar di sana, atau yang hanya membaca tenant `active` tanpa alasan tertulis,
+menggagalkan suite.
+
+### Catatan persetujuan workflow (Issue #1818, ADR-0185)
+
+Baris `awcms_workflow_*` disimpan 24 bulan setelah instance selesai (lebih lama
+untuk tipe resource yang diatur) lalu dihapus UTUH, tidak tabel per tabel, oleh
+`awcms_workflow_purge_instance`, fungsi definer yang terikat ke role pemilik
+NOLOGIN; mesin generik tidak bisa menyatakan "seluruh pohon ini atau tidak
+sama sekali" maupun perujuk yang masih dimiliki sebuah instance. Pemanggil
+terjadwalnya `workflow:purge` (`scripts/workflow-purge.ts`): ia tersambung
+sebagai role sendiri, menelusuri setiap tenant, mengambil kunci retensi
+bersama tenant sebelum tiap purge sehingga legal hold yang dibuat sementara itu
+dihormati, memurge satu instance per transaksi lewat kursor keyset dan menulis
+satu baris audit per batch. **Ia dikirim mati**: dry run kecuali `--commit`
+dan `WORKFLOW_PURGE_ENABLED=true` keduanya ada, dan baris crontab-nya
+dikomentari. Pemilik mengaktifkannya per environment setelah membaca laporan
+dry run; sampai saat itu entri ledger retensi keenam tabel workflow tetap
+seperti semula. Lihat `src/modules/workflow-approval/README.id.md` untuk
+irisan-irisannya (S3 dikirim di sini, S4 delegasi dan S5 pengaktifan tersisa).
+
 ## Legal hold
 
 `awcms_data_lifecycle_legal_holds` (RLS FORCE, tenant-scoped).
@@ -161,6 +207,45 @@ sampai ada aksi release eksplisit — mencegah hold "kedaluwarsa diam-diam"
 saat data yang dilindungi masih relevan secara hukum.
 
 **Register tidak bisa diubah atau dihapus oleh role runtime** (Issue #1918, `sql/710`, gerbang untuk ADR-0185 S5): setiap jalur purge dan anonimisasi berkonsultasi ke `awcms_data_lifecycle_legal_holds`, sehingga lantai yang bertumpu pada baris yang bisa ditulis `awcms_app` bukan lantai. `awcms_app` memegang `SELECT`, `INSERT` dan `UPDATE` tanpa `DELETE`, dan tiga trigger baris menjadikan tabel ini mesin status yang mengikat setiap role, termasuk owner dan superuser: `BEFORE DELETE` menolak mutlak (hold dilepas, tidak pernah dihapus); `BEFORE INSERT` mewajibkan hold lahir `active` tanpa stempel release dan mengecap `created_at`/`updated_at` dari jam database; `BEFORE UPDATE` hanya mengizinkan hold `active` berpindah ke `released`, dengan hanya mengubah `status`, `released_by`, `released_at`, `release_reason` dan `updated_at` (sehingga `descriptor_key`, `starts_at`, `ends_at` dan sisa cakupan tidak dapat digeser), dan mengecap `released_at` dari jam database (`clock_timestamp()`; nilai kiriman penulis diabaikan, sehingga release tidak bisa di-backdate maupun diberi tanggal masa depan); hold `released` bersifat final (tidak bisa dihidupkan lagi, stempel tidak bisa ditulis ulang). **Memperpanjang hold berarti membuat hold baru DULU, baru melepas yang lama**: `ends_at` tidak bisa diedit, dan melepas lebih dulu membuka celah saat data tidak terlindungi. `security:readiness` mem-pin isi ketiga trigger secara persis, himpunan trigger tabel dan matriks grant `awcms_app`, lalu memeriksa perilakunya dalam transaksi ber-rollback sebagai `awcms_app` (`checkLegalHoldIntegrity`). Tidak tercakup: trigger tidak menyala pada jalur operator `session_replication_role = replica`, dan `TRUNCATE` bukan peristiwa baris (superuser atau owner tabel tetap dapat `TRUNCATE`).
+
+### Legal hold dan sapuan retensi terserialisasi per tenant (Issue #1938)
+
+Sebelumnya, sapuan menanyakan guard legal hold lalu menjalankan `DELETE` atau `UPDATE` sebagai statement terpisah pada READ COMMITTED, sehingga hold yang **di-commit di antara keduanya** terlewat untuk batch itu, padahal penghapusan dan anonimisasi tidak bisa dibatalkan (temuan audit L4 atas PR #1936). Jendelanya selebar milidetik; hold ada untuk menghentikan tindakan persis seperti itu, jadi jendela ini ditutup, bukan diperdebatkan.
+
+**Protokolnya** adalah satu advisory lock per tenant, berlingkup transaksi (`src/lib/database/tenant-retention-lock.ts`), dalam dua mode:
+
+- **Shared**: setiap sapuan mengambilnya di awal transaksi yang menjalankan pemeriksaan hold **dan** statement yang mengubah data, dan menjaga keduanya dalam satu transaksi itu. Guard (`legalHoldGuardPortAdapter.isDescriptorHeld`) mengambilnya sampai akhir transaksi sebelum membaca hold, sehingga sapuan yang bertanya ke guard tidak mungkin lupa; ketiga sapuan yang pemeriksaannya ada di dalam fungsi SQL (`awcms_crm_lead_retention_sweep`, `awcms_anonymize_retained_profiles`, dan pemeriksaan ulang checker `awcms_retention_anonymization_eligible`) mengambilnya di pembungkus TypeScript-nya, sebelum statement. Lock shared tidak saling bentrok, sehingga sapuan dari job dan descriptor berbeda pada tenant yang sama berjalan bersamaan.
+- **Exclusive**: `createLegalHold` mengambilnya sebelum `INSERT`. Ia menunggu semua batch sapuan tenant itu yang sedang berjalan selesai, dan menahan batch baru sampai hold di-commit; sejak itu setiap batch baru membaca hold tersebut. Batch yang sudah berjalan dimulai sebelum hold itu ada.
+
+Lock adalah statement tersendiri sebelum pembacaan, sehingga pembacaan hold (lalu `DELETE`) mengambil snapshot READ COMMITTED yang baru setelah lock diberikan. **Melepas hold tidak mengambil lock** (ia hanya membolehkan lebih banyak, dan batch berikutnya melihatnya); tidak ada operasi yang memperluas hold (hold dibuat sekali dan dilepas sekali, dan memperpanjangnya berarti membuat hold baru lebih dulu), sehingga pembuatan adalah satu-satunya penulis yang membutuhkan bentuk exclusive. Dry run dan pratinjau hanya membaca dan tidak butuh lock demi kebenaran (guard tetap mengambilnya, tanpa efek buruk).
+
+**Kunci.** Dua `int4`: namespace `890_417_234` dan `hashtext(<uuid tenant>::text)`. Ruang kuncinya berbeda dari lock migrasi (satu `bigint`), dari job runner (`JOB_LOCK_NAMESPACE` `890_417_233`) dan dari lock modul (`hashtextextended`, satu `bigint`), sehingga tidak satu pun bisa bertabrakan dengannya. ID tenant dikanonikalkan lewat `::uuid::text`, sehingga huruf besar dan kecil menamai lock yang sama. Dua tenant yang hash-nya bertabrakan hanya terserialisasi, tanpa bahaya.
+
+**Waktu tunggu terburuk.** Pembuat hold menunggu transaksi yang sudah berjalan saat ia meminta, dan ia menyerah setelah statement timeout-NYA SENDIRI (lock adalah satu statement, jadi `DATABASE_STATEMENT_TIMEOUT_MS`, default 15 dtk): lalu `createLegalHold` melempar `LegalHoldLockTimeoutError` dan `POST /api/v1/data-lifecycle/legal-holds` menjawab **`503 LEGAL_HOLD_RETENTION_BUSY` dengan `Retry-After: 5`**. Hold tidak dibuat, tidak ada yang dicatat (idempotency key pun tidak), dan pemanggil mengulang dengan `Idempotency-Key` yang sama. Yang bisa ditunggu pembuat, per pemegang:
+
+- Batch sapuan biasa: satu batch terbatas (setiap sapuan memakai `LIMIT`) berisi beberapa statement, masing-masing dibatasi statement timeout (15 dtk), sehingga dalam praktik beberapa detik.
+- **Purge registry media**: setelah mengambil lock ia menaikkan statement timeout menjadi 30 dtk untuk DELETE terbatasnya (`MEDIA_REGISTRY_PASS_STATEMENT_TIMEOUT_MS`), sehingga satu batch bisa memegang lock sampai sekitar 30 dtk ditambah pembacaan guard. Pembuat habis waktu lebih dulu (15 dtk) lalu mengulang.
+- **Purge ekspor reporting** (Issue #1938 mengubahnya menjadi SATU transaksi per batch): transaksi memegang lock selama menghapus berkas artefak, sehingga loop berkas berhenti mengambil berkas baru setelah `EXPORT_RETENTION_FILE_BUDGET_MS` (10 dtk), jauh di bawah `idle_in_transaction_session_timeout` 30 dtk milik role worker (`sql/190`); lock dipegang kira-kira sepanjang anggaran itu ditambah dua statement.
+- **Route decide milik checker** (`isStillDueForRetentionAnonymization`): lock shared diambil saat pemeriksaan ulang dan dipegang sampai transaksi request berakhir, yaitu selama seluruh executor penghapusan atas tabel-tabel kelas akun. Batasnya hanya `transaction_timeout` role request (120 dtk untuk `awcms_app`, `sql/190`), sehingga pembuatan hold yang tiba saat persetujuan bisa menerima 503 dan harus mengulang; ia tidak pernah menunggu lebih dari 15 dtk miliknya. Menyetujui penghapusan adalah pekerjaan langka yang digerakkan manusia, itu sebabnya ini diterima dan penghapusannya tidak dipecah.
+
+Selebihnya, PostgreSQL mengantrekan permintaan lock, jadi begitu pembuat menunggu, batch baru mengantre di belakangnya alih-alih membuatnya kelaparan. Batch yang menunggu di belakang pembuat dibatasi statement timeout-nya sendiri dan **gagal tertutup** (tidak ada yang dihapus; run terjadwal berikutnya mengulang). Jaga batch tetap pendek: sapuan baru yang menahan transaksinya terbuka lama (misalnya di sekitar panggilan jaringan) memperpanjang tunggu ini bagi setiap pembuatan hold tenant itu, dan panggilan eksternal memang tidak boleh ada di dalam transaksi tersebut. Satu-satunya pengecualian yang disengaja adalah penghapusan berkas lokal pada purge ekspor, itu sebabnya ia punya anggaran waktu.
+
+**Menambah sapuan.** Periksa hold dan jalankan statement yang mengubah data di transaksi yang **sama**, setelah pemeriksaan. `tests/legal-hold-sweep-serialization.test.ts` mengunci inventaris berkas yang memanggil guard (menambah satu berarti menambahkannya di sana, dan itulah reviewnya), bahwa di setiap fungsi yang bertanya ke guard lalu menghapus atau mengubah, keduanya berada dalam SATU callback transaksi (pemeriksaan di satu transaksi dan perubahan di transaksi lain, atau di luar transaksi, menggagalkannya), bahwa guard dan `createLegalHold` mengambil lock sebelum membaca atau menulis, dan bahwa pemanggil TypeScript untuk fungsi SQL destruktif yang sadar-hold adalah pembungkus yang dikenal dan mengunci lebih dulu. Fungsi purge `sql/795` belum punya pemanggil TypeScript; saat satu ditambahkan ia juga harus mengambil lock shared. `tests/integration/legal-hold-sweep-serialization.integration.test.ts` membuktikan perilakunya dengan dua sesi nyata, dan memuat kontrol yang mereproduksi balapan semula dengan guard tanpa lock.
+
+**Tidak tercakup.** Database tidak menegakkan hold dengan sendirinya: klausa `NOT EXISTS (...legal_holds...)` di fungsi `sql/940`, `sql/981` dan `sql/881` membaca keadaan ter-commit statement-nya sendiri dan tidak mengambil lock ini, sehingga pemanggil yang melewati lock (misalnya `SELECT awcms_crm_lead_retention_sweep(...)` yang dijalankan manual) tetap terpapar jendelanya. Penegakan hold di level database untuk setiap penulis dicatat sebagai keterbatasan terpisah.
+
+### Endpoint purge manual juga menghormati hold (Issue #2107)
+
+Sapuan terjadwal bukan satu-satunya jalur penghapusan tak terpulihkan. Empat endpoint yang dipicu operator menghapus baris secara permanen: `POST /api/v1/blog/posts/{id}/purge`, `.../blog/pages/{id}/purge`, `.../blog/institutions/{id}/purge` dan `.../media/objects/{id}/purge`. Masing-masing kini melewati guard yang sama, di **transaksi yang sama dengan penghapusan**, setelah guard mengambil lock retensi tenant mode SHARED (`src/lib/retention/manual-purge-legal-hold.ts`, `refuseManualPurgeUnderLegalHold`). Urutan di dalam route: otorisasi, `Idempotency-Key`, pencarian replay, **guard legal hold**, pemeriksaan kelayakan, hapus.
+
+- **Sumber daya yang di-hold dijawab `409 LEGAL_HOLD_ACTIVE`** dan tidak ada yang dihapus. Penolakan menulis satu baris audit berseverity `warning` (`blog.post.purge_refused_legal_hold`, `blog.page.purge_refused_legal_hold`, `blog.institution.purge_refused_legal_hold`, `news_media.object.purge_refused_legal_hold`) yang hanya memuat id sumber daya, kunci descriptor, dan id tenant user pelaku: tanpa judul, slug, isi, kunci objek, maupun id hold.
+- **Penolakan tidak disimpan untuk replay idempoten.** Hold bisa dilepas, sehingga percobaan ulang dengan `Idempotency-Key` yang sama dievaluasi ulang, bukan memutar ulang penolakan usang.
+- **Descriptor yang ditanyakan tiap endpoint.** Institusi: `blog_content.blog_institutions`. Post: `blog_content.blog_posts`. Halaman: `blog_content.blog_pages`. Media: `media_library.news_media_objects`. Semuanya terdaftar (post dan halaman sejak Issue #2127), sehingga hold bisa dicakup ke salah satunya atau ke seluruh tenant; hold yang dicakup ke institusi TIDAK melindungi post atau halaman. Ketiga descriptor blog bersifat `delegated` dengan `status_transition_then_purge` dan tanpa sweep terjadwal: mendaftarkannya tidak membuat engine menghapus apa pun, karena satu-satunya penghapusan adalah purge manual operator atas baris yang sudah di-soft-delete. Konstantanya ada di `src/modules/blog-content/domain/blog-lifecycle-keys.ts`, dan sebuah tes mengikatnya ke kunci terdaftar.
+- **Purge TTL unggahan tertunda berada di luar cakupan hold.** `purgeExpiredPendingNewsMediaObject` (job `news-media-r2-reconcile`) menghapus permanen unggahan `failed` yang melewati TTL. Baris itu tidak pernah menjadi resource nyata (tidak pernah diterbitkan, dirujuk, atau ditahan), jadi hold tidak punya apa pun untuk dilindungi dan mematuhinya hanya meninggalkan baris mati dan objek yatim di penyimpanan objek. Purge manual atas objek media nyata yang sudah di-soft-delete tetap bertanya ke guard.
+- **Hold yang ter-commit bersamaan dihormati.** Purge yang mulai saat pembuat hold memegang lock EXCLUSIVE menunggu pembuat itu commit, lalu membaca hold dan ditolak. Purge yang lebih dulu memegang lock shared selesai sebelum hold bisa dibuat, persis seperti batch sapuan.
+- **Media: byte objek.** Endpoint hanya menghapus baris registry (ADR-0056 bagian B) dan tidak memanggil API penyimpanan, sehingga penolakan membiarkan baris dan objek utuh. `news-media:reconcile` hanya meneruskan guard hold ke langkah purge registry-nya; langkah R2-nya tidak punya pemeriksaan hold sendiri dan hanya terlindungi secara tidak langsung: baris yang di-hold masih ada, sehingga objeknya bukan orphan-in-R2.
+
+Fungsi kelayakan purge instance workflow (`sql/759`) adalah bagian lain dari audit yang sama dan ditangani bersama pemanggil pertamanya, bukan di sini.
 
 ## Dry-run lifecycle planning
 

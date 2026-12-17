@@ -44,8 +44,7 @@
  * admin fixes the template and re-triggers it.
  */
 import { linkIdentityToPrincipal } from "./principal-store";
-import { generateResetToken } from "../../../lib/auth/reset-token";
-import { hashPassword } from "../../../lib/auth/password";
+import { generateUnusablePasswordHash } from "../../../lib/auth/password";
 import { createPersonProfileForIdentity } from "../../profile-identity/application/person-profile";
 import type { AuthNotificationPort } from "../../_shared/ports/auth-notification-port";
 import { isMailableLoginIdentifier } from "../domain/password-reset-policy";
@@ -298,11 +297,13 @@ export async function approveRegistrationRequest(
     displayName: request.display_name
   });
 
-  // An unusable credential: the hash of 32 CSPRNG bytes that are discarded
-  // immediately. The column is NOT NULL and login verifies against it, so there
-  // is no "no password" state to represent — this is the closest honest thing,
-  // and it is unguessable rather than a shared placeholder.
-  const unusablePasswordHash = await hashPassword(generateResetToken());
+  // An unusable credential: a 256-bit digest no password maps to (see
+  // `generateUnusablePasswordHash`; no argon2id run, so it is safe inside this
+  // transaction, Issue #1962). The column is NOT NULL and login verifies
+  // against it, so there is no "no password" state to represent — this is the
+  // closest honest thing, and it is unguessable rather than a shared
+  // placeholder.
+  const unusablePasswordHash = generateUnusablePasswordHash();
 
   const identityRows = (await tx`
     INSERT INTO awcms_identities

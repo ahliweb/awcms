@@ -1033,7 +1033,17 @@ export async function invoke<T = unknown>(
   }
 
   const text = await response.text();
-  const body = text.length > 0 ? (JSON.parse(text) as T) : (undefined as T);
+  // A CSV answer (the lead export, Issue #1675) is handed back as its text;
+  // everything else is parsed as before.
+  const isCsv = (response.headers.get("content-type") ?? "").startsWith(
+    "text/csv"
+  );
+  const body =
+    text.length === 0
+      ? (undefined as T)
+      : isCsv
+        ? (text as unknown as T)
+        : (JSON.parse(text) as T);
 
   return { status: response.status, body, response };
 }

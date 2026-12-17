@@ -1,8 +1,16 @@
+import { markClientPooled } from "./pooled-client-registry";
 import { log } from "../logging/logger";
 
 export type ClientKind = "app" | "worker" | "setup";
 
 const sharedClients = new Map<ClientKind, Bun.SQL>();
+
+/**
+ * Direct app-role pool of the three scheduled `runJob` jobs that run as
+ * `awcms_app` (Issue #2102). Not a client kind (no pool-size override, no
+ * capacity class); the web process never opens it.
+ */
+let directAppClient: Bun.SQL | undefined;
 
 const DEFAULT_POOL_MAX = 20;
 const DEFAULT_STATEMENT_TIMEOUT_MS = 15000;
@@ -253,8 +261,8 @@ function getNamedDatabaseClient(kind: ClientKind): Bun.SQL {
       : kind === "worker"
         ? "WORKER_DATABASE_URL"
         : "SETUP_DATABASE_URL";
-  const databaseUrl =
-    readConfiguredUrl(envVarName) ?? readConfiguredUrl("DATABASE_URL");
+  const ownUrl = readConfiguredUrl(envVarName);
+  const databaseUrl = ownUrl ?? readConfiguredUrl("DATABASE_URL");
 
   if (!databaseUrl) {
     throw new Error(
@@ -263,6 +271,21 @@ function getNamedDatabaseClient(kind: ClientKind): Bun.SQL {
   }
 
   const client = buildClient(databaseUrl, kind);
+
+  // Issue #1973: a worker without its own URL falls back to the web
+  // connection, which under `DATABASE_PGBOUNCER=true` is pooled. Record that so
+  // `runJob` can refuse (`worker-pooler-guard.ts`); a worker with its own
+  // direct `WORKER_DATABASE_URL` is NOT marked, whatever the global flag says.
+  //
+  // The APP client is marked too: three scheduled `runJob` jobs are app-role by
+  // ADR (`hr-commission:intents:post`, `omnichannel-inbox:sla`,
+  // `channel-accounts:oauth-state:sweep`) and take their lock on it. Under
+  // `DATABASE_PGBOUNCER=true` it is pooled by definition, wherever the pooler
+  // listens (the host/port heuristic cannot see a non-default endpoint).
+  if (isPgBouncerMode() && (kind === "app" || (kind === "worker" && !ownUrl))) {
+    markClientPooled(client);
+  }
+
   sharedClients.set(kind, client);
   return client;
 }
@@ -276,7 +299,10 @@ function getNamedDatabaseClient(kind: ClientKind): Bun.SQL {
 export async function closeDatabaseClients(): Promise<void> {
   const clients = [...sharedClients.values()];
 
+  if (directAppClient) clients.push(directAppClient);
+
   sharedClients.clear();
+  directAppClient = undefined;
 
   const results = await Promise.allSettled(
     clients.map((client) => client.close())
@@ -291,6 +317,41 @@ export async function closeDatabaseClients(): Promise<void> {
 /** The "web runtime" connection (role `awcms_app`, `sql/019`) — every ordinary HTTP request. */
 export function getDatabaseClient(): Bun.SQL {
   return getNamedDatabaseClient("app");
+}
+
+/**
+ * The app-role connection for the scheduled `runJob` jobs that run as
+ * `awcms_app` by ADR (`hr-commission:intents:post`, `omnichannel-inbox:sla`,
+ * `channel-accounts:oauth-state:sweep`; Issue #2102). Their advisory lock is
+ * session-level and unsafe behind PgBouncer transaction pooling
+ * (`worker-pooler-guard.ts`), so under `DATABASE_PGBOUNCER=true` they need a
+ * DIRECT app-role connection string. Each script passes the value of
+ * `APP_DIRECT_DATABASE_URL` itself (the same login as `DATABASE_URL`, reached
+ * without the pooler); the variable is a credential granted to exactly these
+ * three jobs (`CENTRAL_JOB_SCOPED`, `scripts/jobs-env-allowlist.ts`), which is
+ * why the read is in their entrypoints and not in this widely imported file.
+ *
+ * - without `DATABASE_PGBOUNCER=true` this is exactly {@link getDatabaseClient}
+ *   and `directUrl` is ignored;
+ * - with it and a non-blank `directUrl`, a separate direct pool is returned. It
+ *   is NOT marked pooled, but the guard still judges its endpoint, so a URL on
+ *   port 6432 or a `pgbouncer*` host is refused;
+ * - with it and no `directUrl`, the pooled app client is returned and `runJob`
+ *   refuses it (fail closed, never a silent lock).
+ *
+ * The URL is never logged or put in an error message. The web process uses
+ * {@link getDatabaseClient}.
+ */
+export function getJobAppDatabaseClient(directUrl?: string): Bun.SQL {
+  const trimmed = directUrl?.trim();
+
+  if (!isPgBouncerMode() || !trimmed) {
+    return getNamedDatabaseClient("app");
+  }
+
+  directAppClient ??= buildClient(trimmed, "app");
+
+  return directAppClient;
 }
 
 /** The "background worker" connection — the unattended cron-style scripts with no corresponding web endpoint (ground truth = `grep -rl getWorkerDatabaseClient scripts/`; see `src/lib/database/work-class-registry.ts`'s `JOB_WORK_CLASS_REGISTRY` for the current list). Its own pool; maps to the least-privilege `awcms_worker` role (`sql/022`) when `WORKER_DATABASE_URL` points at it, else falls back to `DATABASE_URL` (`awcms_app`) — opt-in, see the mapping note above. */

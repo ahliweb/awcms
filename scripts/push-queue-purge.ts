@@ -28,22 +28,19 @@
  * the moment that stops being true.
  */
 import { getWorkerDatabaseClient } from "../src/lib/database/client";
+import { fetchRetentionTenants } from "../src/lib/jobs/batching";
 import { logScriptFailure } from "../src/lib/logging/error-log";
 import { legalHoldGuardPortAdapter } from "../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
 import { purgePushQueue } from "../src/modules/push-delivery/application/push-queue-purge";
 
 const MAX_PASSES_PER_TENANT = 50;
 
-type TenantRow = { id: string };
-
 async function main() {
   const sql = getWorkerDatabaseClient();
   const correlationId = crypto.randomUUID();
 
   try {
-    const tenants = (await sql`
-      SELECT id FROM awcms_tenants WHERE status = 'active'
-    `) as TenantRow[];
+    const tenants = await fetchRetentionTenants(sql);
 
     let totalAttempts = 0;
     let totalMessages = 0;

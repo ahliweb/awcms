@@ -255,7 +255,7 @@ export const DATABASE_CLIENT_FILE = "src/lib/database/client.ts";
 
 /**
  * Whether one source file (comments already stripped) opens the app connection.
- * Three spellings count: calling the app or the setup client,
+ * Three spellings count: calling the app (or job-app, Issue #2102) or the setup client,
  * IMPORTING either name from anywhere (so `import { getDatabaseClient as open }`
  * is caught even though the call is spelled `open(`, audit L-4 of PR #1301), and
  * naming `DATABASE_URL`. The import form can over-report a file that imports and
@@ -263,9 +263,10 @@ export const DATABASE_CLIENT_FILE = "src/lib/database/client.ts";
  * keeps the credential.
  */
 export function opensAppConnection(source: string): boolean {
-  const call = /\b(getDatabaseClient|getSetupDatabaseClient)\s*\(/;
+  const call =
+    /\b(getDatabaseClient|getJobAppDatabaseClient|getSetupDatabaseClient)\s*\(/;
   const imported =
-    /\bimport\s*(?:type\s*)?\{[^}]*\b(?:getDatabaseClient|getSetupDatabaseClient)\b[^}]*\}\s*from\b/;
+    /\bimport\s*(?:type\s*)?\{[^}]*\b(?:getDatabaseClient|getJobAppDatabaseClient|getSetupDatabaseClient)\b[^}]*\}\s*from\b/;
   const spelled = /\b(?:process\.)?env\.DATABASE_URL\b|["'`]DATABASE_URL["'`]/;
 
   return call.test(source) || imported.test(source) || spelled.test(source);
@@ -513,12 +514,14 @@ export const DEDICATED_ROLE_CLIENT_FILES: Readonly<Record<string, string>> = {
   "src/lib/database/payroll-catalog-audit-client.ts":
     "PAYROLL_CATALOG_AUDIT_DATABASE_URL",
   "src/lib/database/email-senders-verify-client.ts":
-    "EMAIL_SENDERS_VERIFY_DATABASE_URL"
+    "EMAIL_SENDERS_VERIFY_DATABASE_URL",
+  "src/lib/database/workflow-purge-client.ts": "WORKFLOW_PURGE_DATABASE_URL",
+  "src/lib/database/crm-leads-rekey-client.ts": "CRM_LEADS_REKEY_DATABASE_URL"
 };
 
 /** The shared-role client calls a dedicated-role job must not reach. */
 const SHARED_CLIENT_CALL =
-  /\b(getDatabaseClient|getWorkerDatabaseClient|getSetupDatabaseClient)\s*\(/;
+  /\b(getDatabaseClient|getJobAppDatabaseClient|getWorkerDatabaseClient|getSetupDatabaseClient)\s*\(/;
 
 /**
  * Targets that run as a dedicated role, derived from the import closure (a
@@ -905,6 +908,28 @@ export type JobScopedSecret = {
 
 export const CENTRAL_JOB_SCOPED: readonly JobScopedSecret[] = [
   {
+    name: "APP_DIRECT_DATABASE_URL",
+    reason:
+      "a secret: a DIRECT (not PgBouncer) awcms_app connection string for the three app-role runJob jobs, whose session-level advisory lock is unsafe behind PgBouncer transaction pooling (Issue #2102). It is the same login as DATABASE_URL, so it reaches only the jobs that already keep DATABASE_URL under an Accepted ADR; every other job, and the web container's own use, never reads it",
+    jobs: [
+      {
+        target: "hr-commission:intents:post",
+        reason:
+          "runs as awcms_app (ADR-0147) and takes its lock on getJobAppDatabaseClient()"
+      },
+      {
+        target: "omnichannel-inbox:sla",
+        reason:
+          "runs as awcms_app (ADR-0160) and takes its lock on getJobAppDatabaseClient()"
+      },
+      {
+        target: "channel-accounts:oauth-state:sweep",
+        reason:
+          "runs as awcms_app (ADR-0148) and takes its lock on getJobAppDatabaseClient()"
+      }
+    ]
+  },
+  {
     name: "CHANNEL_SECRETS_ENCRYPTION_KEYS",
     reason:
       "the ring that encrypts every tenant's provider credentials at rest (ADR-0148 section 5); whoever holds it can read every stored token, device key and bot token",
@@ -1037,6 +1062,54 @@ export const CENTRAL_JOB_SCOPED: readonly JobScopedSecret[] = [
         target: "email:senders:verify",
         reason:
           "its only database connection, with no fallback to DATABASE_URL or WORKER_DATABASE_URL (#1479, ADR-0162 O1)"
+      }
+    ]
+  },
+  {
+    name: "WORKFLOW_PURGE_DATABASE_URL",
+    reason:
+      "the login of the awcms_workflow_purge role (sql/792, sql/947); whoever holds it can call the two purge functions of ADR-0185 (candidates, purge one instance) for the tenant it sets in a transaction, which irreversibly removes a finished approval that the database says is old enough, unheld and unreferenced, list the tenant ids, and write its own bounded audit rows; it holds no privilege on any workflow table, so it can neither read nor delete a decision, a task or an instance by itself (Issue #1818)",
+    jobs: [
+      {
+        target: "workflow:purge",
+        reason:
+          "its only database connection, with no fallback to another one (#1818, ADR-0185 section 2); the runner withholds DATABASE_URL, WORKER_DATABASE_URL and SETUP_DATABASE_URL from it unconditionally (dedicatedRoleTargets)"
+      }
+    ]
+  },
+  {
+    name: "CRM_LEADS_REKEY_DATABASE_URL",
+    reason:
+      "the login of the awcms_crm_lead_rekey role (sql/954); whoever holds it can read the ciphertext, keyed hash, kind and lead of every live lead contact point of every tenant and rewrite exactly the ciphertext and hash columns of a live one (the guard trigger bounds the shape, not the content), list the tenant ids, and write its own bounded audit rows (one per tenant run: a fixed action and seven integer counters); it holds no privilege on any other table (Issue #1683)",
+    jobs: [
+      {
+        target: "crm-leads:contacts:rekey",
+        reason:
+          "its only database connection, with no fallback to another one (#1683, ADR-0153 section 5); the runner withholds DATABASE_URL, WORKER_DATABASE_URL and SETUP_DATABASE_URL from it unconditionally (dedicatedRoleTargets)"
+      }
+    ]
+  },
+  {
+    name: "CRM_LEADS_ENCRYPTION_KEYS",
+    reason:
+      "a secret: the ring that encrypts lead contact points (ADR-0153, ADR-0137 section 3); whoever holds it can read every stored contact value. Read by the /api/v1/crm-leads routes and by the rekey job; no other job holds it",
+    jobs: [
+      {
+        target: "crm-leads:contacts:rekey",
+        reason:
+          "operator run: decrypts every live contact point and re-encrypts it under the new first key (#1683)"
+      }
+    ]
+  },
+  {
+    name: "CRM_LEADS_HASH_KEYS",
+    reason:
+      "a secret: the HMAC ring that keys lead contact-point hashes (ADR-0153, ADR-0137 section 3); whoever holds it can test a value against a database copy. Read by the /api/v1/crm-leads routes and by the rekey job; no other job holds it",
+    jobs: [
+      {
+        target: "crm-leads:contacts:rekey",
+        reason:
+          "operator run: re-derives every stored hash under the new first key, and resolves both rings together so the distinctness check holds (#1683)"
       }
     ]
   },
@@ -1614,16 +1687,6 @@ export const WEB_ONLY: readonly { name: string; reason: string }[] = [
       "the RETIRED single ring (Issue #1262), read only so a stale value makes the website_engagement routes refuse by name; no job reads it"
   },
   {
-    name: "CRM_LEADS_ENCRYPTION_KEYS",
-    reason:
-      "a secret: the ring that encrypts lead contact points (ADR-0153, ADR-0137 section 3); read only by the /api/v1/crm-leads routes. crm_leads has no job (the rekey job is deferred) and awcms_worker holds no grant on its tables"
-  },
-  {
-    name: "CRM_LEADS_HASH_KEYS",
-    reason:
-      "a secret: the HMAC ring that keys lead contact-point hashes (ADR-0153, ADR-0137 section 3); read only by the /api/v1/crm-leads routes. crm_leads has no job and awcms_worker holds no grant on its tables"
-  },
-  {
     name: "PROFILE_IDENTIFIER_ENCRYPTION_KEYS",
     reason:
       "a secret: the ring that encrypts national_id and tax_id profile identifiers (ADR-0182, ADR-0137 section 3); read only by POST /api/v1/profiles/{id}/identifiers. In release N no job holds it: the backfill and rekey jobs of releases N+1 and later run as a dedicated role with their own scoped grant, and awcms_worker holds no grant on the table"
@@ -1707,6 +1770,11 @@ export const WEB_ONLY: readonly { name: string; reason: string }[] = [
       "encrypts TOTP secrets at rest; read by the login and MFA request paths, never by a job"
   },
   {
+    name: "AUTH_MFA_RECOVERY_PEPPER_KEYS",
+    reason:
+      "keys the stored hash of MFA recovery codes; read by the MFA enrolment, regeneration, login and step-up request paths, never by a job"
+  },
+  {
     name: "AUTH_SSO_CREDENTIAL_ENCRYPTION_KEY",
     reason:
       "encrypts stored SSO provider credentials; read by the SSO admin and login routes only"
@@ -1720,6 +1788,11 @@ export const WEB_ONLY: readonly { name: string; reason: string }[] = [
     name: "COMMENTS_SUBSCRIBER_ENCRYPTION_KEY",
     reason:
       "encrypts comment subscriber e-mail addresses; read by the comment routes only"
+  },
+  {
+    name: "COMMENTS_EMAIL_HASH_KEYS",
+    reason:
+      "keys the hash of a comment reply-subscription address (ADR-0179 slice 3, Issue #1663); read by the comment routes only. No job holds it: the only job that touches the table (comments:retention) deletes by age and never matches an address"
   },
   {
     name: "COMMENTS_TIMING_SECRET",

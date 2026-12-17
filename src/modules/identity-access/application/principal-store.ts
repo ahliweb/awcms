@@ -97,6 +97,64 @@ export async function findPrincipalByEmail(
   return rows[0] ? toIdentity(rows[0]) : null;
 }
 
+/**
+ * `findPrincipalByEmail` plus a row lock held to the end of the transaction —
+ * the write phase of a login (Issue #1962).
+ *
+ * The password is verified OUTSIDE any transaction now, so the transaction
+ * that acts on the result has to re-read the credential and compare it with
+ * the one that was verified. The lock is what makes that comparison stay true
+ * until COMMIT: `setPrincipalCredential` (reset, change) and the lockout
+ * writers cannot change this row between the re-read and the session INSERT
+ * that stamps `credential_epoch`. `FOR NO KEY UPDATE` because nothing here
+ * changes the key: it does not block an FK check from a row that references
+ * the principal.
+ *
+ * Lock order is principal first, then the identity row (`last_login_at`). That
+ * matches the login SUCCESS path, which has always taken the principal through
+ * `clearPrincipalLockout` before it updates the identity; this function only
+ * takes the principal lock earlier. A deny path writes the principal and the
+ * audit log but no identity row. Every writer of the credential takes the same
+ * order (Issue #1962): reset, and own-password change through
+ * `settleCurrentPassword`, lock the principal before they write the identity
+ * row, so they cannot deadlock with a login that is completing for the same
+ * person.
+ */
+export async function lockPrincipalByEmail(
+  tx: Bun.SQL,
+  email: string
+): Promise<PrincipalIdentity | null> {
+  const normalized = normalizePrincipalEmail(email);
+
+  const rows = (await tx`
+    SELECT id, email_normalized, password_hash, failed_login_count, locked_until
+    FROM awcms_principals
+    WHERE email_normalized = ${normalized}
+    FOR NO KEY UPDATE
+  `) as PrincipalRow[];
+
+  return rows[0] ? toIdentity(rows[0]) : null;
+}
+
+/**
+ * `findPrincipalById` plus the row lock of `lockPrincipalByEmail`, for the
+ * writers that reach the person through an identity's `principal_id` (re-
+ * authentication and own-password change, Issue #1962).
+ */
+export async function lockPrincipalById(
+  tx: Bun.SQL,
+  principalId: string
+): Promise<PrincipalIdentity | null> {
+  const rows = (await tx`
+    SELECT id, email_normalized, password_hash, failed_login_count, locked_until
+    FROM awcms_principals
+    WHERE id = ${principalId}
+    FOR NO KEY UPDATE
+  `) as PrincipalRow[];
+
+  return rows[0] ? toIdentity(rows[0]) : null;
+}
+
 /** Keyed on `id =`. */
 export async function findPrincipalById(
   tx: Bun.SQL,

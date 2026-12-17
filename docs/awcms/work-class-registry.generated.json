@@ -877,13 +877,33 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/profile-link/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/profile-link/revoke.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-leads/leads/[id]/restore.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/subject-export.ts",
       "workClass": "interactive",
       "source": "factory"
     },
     {
       "path": "src/pages/api/v1/crm-leads/leads/[id]/touches.ts",
       "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/leads/export.ts",
+      "workClass": "reporting",
       "source": "factory"
     },
     {
@@ -933,6 +953,11 @@
     },
     {
       "path": "src/pages/api/v1/crm-leads/pipelines/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/reports/funnel.ts",
       "workClass": "interactive",
       "source": "factory"
     },
@@ -1428,6 +1453,11 @@
     },
     {
       "path": "src/pages/api/v1/inventory/balances/reconciliation.ts",
+      "workClass": "reporting",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/inventory/balances/reconciliation/verdicts.ts",
       "workClass": "reporting",
       "source": "factory"
     },
@@ -2804,6 +2834,12 @@
       "rationale": "Scheduled retention purge (crm-follow-up:retention:purge, ADR-0159 O4, Issue #1485) — same tolerant-of-delay profile as social-publishing:retention:purge; purgeCrmFollowUp passes workClass: \"maintenance\" explicitly."
     },
     {
+      "path": "scripts/crm-leads-funnel-refresh.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled refresh of the lead funnel reporting projection (crm-leads:funnel:refresh, Issue #1681, ADR-0194), every 15 minutes — database-only: each tenant pass calls one SECURITY DEFINER function (sql/953) that re-counts the buckets touched by recent transitions. Tolerant of delay by construction: a late pass makes a report older, which the response states as `asOf`. Both its pass and its --dry-run pass workClass: \"maintenance\" explicitly."
+    },
+    {
       "path": "scripts/crm-leads-retention-sweep.ts",
       "workClass": "maintenance",
       "source": "registry",
@@ -2912,6 +2948,12 @@
       "rationale": "Operator-run rollback to the previously active dataset (idn-regions:rollback, ADR-0052) — same shape and same class as idn-regions:activate; run by hand to recover from a bad activation, never scheduled."
     },
     {
+      "path": "scripts/inventory-balances-reconcile.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled, sliced stock-ledger verification (inventory:balances:reconcile, Issue #2098, ADR-0126), daily off-peak — read-only against the ledger, so a late or skipped pass only leaves the stored verdicts older (their age is shown, never hidden) and never changes stock. Each stock location is its own short tenant transaction and its own bounded statement through the narrow SECURITY DEFINER functions of sql/950, and every pick and every proof passes workClass: \"maintenance\" explicitly, including under --dry-run."
+    },
+    {
       "path": "scripts/news-media-r2-reconcile.ts",
       "workClass": "maintenance",
       "source": "registry",
@@ -2958,6 +3000,12 @@
       "workClass": "maintenance",
       "source": "registry",
       "rationale": "Scheduled projection export generation (reporting:exports:dispatch, Issue #753), recommended every 15 minutes — same tolerant-of-delay, never-latency-sensitive profile as audit-log-purge/data-lifecycle-archive-purge; a delayed export run has no operational urgency."
+    },
+    {
+      "path": "scripts/reporting-exports-purge.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled retention purge (reporting:exports:purge, Issue #1969) — same tolerant-of-delay profile as sync:retention:purge; purgeExpiredExportRuns and previewExpiredExportRuns pass workClass: \"maintenance\" explicitly."
     },
     {
       "path": "scripts/reporting-projections-refresh.ts",

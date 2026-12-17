@@ -134,6 +134,7 @@ Just as Issue 10.1 added `restore`/`purge` and the sync object queue added `retr
 - Every status transition (submit-review/publish/schedule/archive) is validated via `isValidStatusTransition` (Issue #537) before the mutation — an invalid transition → `409 INVALID_STATUS_TRANSITION`.
 - `canPurgePost(status, deletedAt)` (new in `post-status.ts`) — purge is only allowed for a post that is already `archived` or already soft-deleted; anything else → `409 PURGE_NOT_ALLOWED`.
 - `canRestorePost(deletedAt)` — restore is only for a post that is currently soft-deleted; anything else → `404`.
+- **Legal hold (Issue #2107, #2127).** `POST .../posts|pages|institutions/{id}/purge` consult the legal-hold guard in the same transaction as the delete, after the tenant's shared retention lock, and answer `409 LEGAL_HOLD_ACTIVE` (nothing deleted, refusal audited at `warning`, not stored for idempotent replay) while a hold applies. Each asks its own registered descriptor: `blog_content.blog_institutions`, `blog_content.blog_posts`, `blog_content.blog_pages` (`domain/blog-lifecycle-keys.ts`; posts and pages are `delegated` descriptors with no scheduled sweep, registered by #2127), so a hold can be scoped to any one of them or cover the tenant. See `docs/awcms/data-lifecycle.md`.
 
 ### HTML sanitisation
 

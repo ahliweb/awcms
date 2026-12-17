@@ -87,32 +87,32 @@ const screen = await loadAdminScreen({
   ssr,
   workClass: "interactive",
   authorize: { moduleKey: "theming", activityCode: "config", action: "read" },
-  load: async ({ tx, can }) => ({
+  load: async ({ tx, can, canShow }) => ({
     // Sequential on purpose: one transaction connection, one query at a time.
     tenantState: await fetchThemeTenantState(tx, ssr.tenantId),
     draftVersion: await fetchDraftVersion(tx, ssr.tenantId),
     published: await listPublishedVersions(tx, ssr.tenantId, 50),
-    canUpdate: await can({
+    canUpdate: await canShow({
       moduleKey: "theming",
       activityCode: "config",
       action: "update"
     }),
-    canPublish: await can({
+    canPublish: await canShow({
       moduleKey: "theming",
       activityCode: "version",
       action: "publish"
     }),
-    canRollback: await can({
+    canRollback: await canShow({
       moduleKey: "theming",
       activityCode: "version",
       action: "restore"
     }),
-    canRetire: await can({
+    canRetire: await canShow({
       moduleKey: "theming",
       activityCode: "version",
       action: "archive"
     }),
-    canPreview: await can({
+    canPreview: await canShow({
       moduleKey: "theming",
       activityCode: "preview",
       action: "create"

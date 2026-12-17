@@ -524,6 +524,10 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         // destroyed after five wrong codes).
         "/api/v1/auth/mfa/totp/enroll/verify":
           "#1004 added 429 response (backward-compatible)",
+        // #1960 declares the 500 MFA_MISCONFIGURED that regeneration now answers
+        // (before anything changes) when the recovery-code pepper ring is unusable.
+        "/api/v1/auth/mfa/recovery-codes/regenerate":
+          "#1960 added 500 MFA_MISCONFIGURED (additive; the 200/401/409 are unchanged)",
         "/api/v1/auth/mfa/totp/enroll/start":
           "#1004 optional currentPassword body + 400/429 (backward-compatible for the grant path; a session start now needs the password)",
         // The one entry here that is NOT backward-compatible, and is listed as
@@ -550,6 +554,21 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
           "#1922 displayName maxLength + shared-rule description (additive)",
         "/api/v1/profiles/{id}":
           "#1922 displayName maxLength + shared-rule description (additive)",
+        // #1820 L6 (ADR-0183 section 5): the outbox read surface answers
+        // 403 SCOPE_CONFINED to a business-scope-confined caller. The 403 response
+        // itself is unchanged; the operations gain a `description` (a new key).
+        // (`/events` and `/deliveries` are listed above already: #1727, and the
+        // same #1820 L6 `description` is an added key on them too.)
+        "/api/v1/domain-events/events/{id}":
+          "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive)",
+        "/api/v1/domain-events/deliveries/{id}":
+          "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive)",
+        "/api/v1/domain-events/deliveries/{id}/replay":
+          "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive)",
+        "/api/v1/domain-events/consumers/{name}/pause":
+          "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive)",
+        "/api/v1/domain-events/consumers/{name}/resume":
+          "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive)",
         "/api/v1/profiles/{id}/identifiers":
           "#1704 added 503 IDENTIFIER_PROTECTION_UNCONFIGURED + value byte bound description (additive)"
       };

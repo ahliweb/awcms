@@ -103,6 +103,8 @@ describe("fetchModuleJobs", () => {
         // Issue #1165 (ADR-0159): escalations and staff notices of crm_follow_up.
         "bun run crm-follow-up:dispatch",
         "bun run crm-follow-up:retention:purge",
+        "bun run crm-leads:contacts:rekey",
+        "bun run crm-leads:funnel:refresh",
         "bun run crm-leads:retention:sweep",
         "bun run data-lifecycle:archive-purge",
         "bun run data-lifecycle:retained-profile-anonymization:run",
@@ -125,6 +127,7 @@ describe("fetchModuleJobs", () => {
         "bun run idn-regions:activate",
         "bun run idn-regions:import",
         "bun run idn-regions:rollback",
+        "bun run inventory:balances:reconcile",
         "bun run logs:audit:purge",
         "bun run news-media:reconcile",
         "bun run omes:repository-progress:poll",
@@ -135,6 +138,8 @@ describe("fetchModuleJobs", () => {
         "bun run push:dispatch",
         "bun run push:queue:purge",
         "bun run reporting:exports:dispatch",
+        // Issue #1969: expired export artifacts and their run rows.
+        "bun run reporting:exports:purge",
         "bun run reporting:projections:refresh",
         "bun run site-search:reconcile",
         "bun run social-publishing:dispatch",
@@ -153,7 +158,8 @@ describe("fetchModuleJobs", () => {
         "bun run whatsapp:dispatch",
         "bun run whatsapp:meta:preflight",
         "bun run whatsapp:queue:purge",
-        "bun run workflow:escalations:dispatch"
+        "bun run workflow:escalations:dispatch",
+        "bun run workflow:purge"
       ].sort()
     );
   });

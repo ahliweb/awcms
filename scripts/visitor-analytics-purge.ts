@@ -4,7 +4,7 @@
  * Scheduled worker entrypoint for `purgeVisitorAnalyticsData`
  * (`src/modules/visitor-analytics/application/retention-purge.ts`) — the same
  * function the on-demand `POST /api/v1/analytics/retention/purge` endpoint
- * calls, run here for every active tenant so retention is enforced without a
+ * calls, run here for every tenant (whatever its status, Issue #1939) so retention is enforced without a
  * user action.
  *
  * Built on the shared job runner (`src/lib/jobs/job-runner.ts`): advisory
@@ -40,7 +40,7 @@ import {
   type JobContext
 } from "../src/lib/jobs/job-runner";
 import {
-  fetchActiveTenants,
+  fetchRetentionTenants,
   runBoundedBatches
 } from "../src/lib/jobs/batching";
 import { purgeVisitorAnalyticsData } from "../src/modules/visitor-analytics/application/retention-purge";
@@ -82,7 +82,7 @@ export async function runVisitorAnalyticsPurge(
   config: VisitorAnalyticsSettings,
   now: Date = new Date()
 ): Promise<VisitorAnalyticsPurgeResult> {
-  const tenants = await fetchActiveTenants(sql);
+  const tenants = await fetchRetentionTenants(sql);
 
   const totals: VisitorAnalyticsPurgeResult = {
     tenantsChecked: tenants.length,
@@ -203,7 +203,7 @@ async function main() {
       {
         name: "analytics:purge",
         description:
-          "Deletes/clears/anonymises visitor analytics data past its retention windows (events, session raw detail, session anonymisation, sessions, rollups) for every active tenant.",
+          "Deletes/clears/anonymises visitor analytics data past its retention windows (events, session raw detail, session anonymisation, sessions, rollups) for every tenant, whatever its status.",
         handler: async (ctx) => {
           const purgeResult = await runVisitorAnalyticsPurge(sql, ctx, config);
           const skipped = purgeResult.tenantsSkipped > 0;

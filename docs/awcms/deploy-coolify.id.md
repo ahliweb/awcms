@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:6d9eed95e50400212cedf8006d96e1b8121735788b43d93e54a59dcc6fa4d56c -->
+<!-- i18n-source-hash: sha256:bac3065dc43bb58084f6f00093b15ff3cb9be06f4775ce9230f867e0307887d4 -->
 
 # Deploy Coolify
 
@@ -137,7 +137,7 @@ Aturan wajib per aplikasi:
 - **Domain/subdomain sendiri**, env var/secret sendiri, deployment config sendiri di Coolify (project/app terpisah, bukan satu app dengan banyak domain).
 - **Database terpisah per aplikasi**, atau minimal schema + role terpisah dengan privilege terbatas bila berbagi satu cluster PostgreSQL (lihat §Opsi PostgreSQL di bawah). Jangan pernah berbagi satu database/schema antar aplikasi yang berbeda — untuk ERP multi-klien, ini juga berarti data finansial/HR satu klien tidak pernah berbagi database fisik dengan klien lain kecuali kebijakan isolasi eksplisit mengizinkan.
 - **`IDEMPOTENCY_HMAC_SECRET` wajib di produksi** (>= 32 karakter, mis. `openssl rand -base64 48`; ADR-0145). Ia me-key HMAC setiap request hash idempotency. Tanpanya mutasi idempoten ditolak (fail closed) dan `config:validate` gagal. Rotasi: setel nilai baru lalu redeploy; retry atas request yang tercatat sebelum perubahan menjawab `409 IDEMPOTENCY_CONFLICT` (aman, tak pernah eksekusi ganda), jadi rotasi saat sepi.
-- **Jangan reuse secret** antar aplikasi: `AUTH_IP_HASH_SECRET`, `IDEMPOTENCY_HMAC_SECRET`, `AWCMS_SYNC_HMAC_SECRET`, `AUTH_MFA_SECRET_ENCRYPTION_KEY`, kredensial integrasi eksternal (payment gateway/marketplace/Coretax/logistik), dan password role database harus unik per aplikasi.
+- **Jangan reuse secret** antar aplikasi: `AUTH_IP_HASH_SECRET`, `IDEMPOTENCY_HMAC_SECRET`, `AWCMS_SYNC_HMAC_SECRET`, `AUTH_MFA_SECRET_ENCRYPTION_KEY`, `AUTH_MFA_RECOVERY_PEPPER_KEYS`, kredensial integrasi eksternal (payment gateway/marketplace/Coretax/logistik), dan password role database harus unik per aplikasi.
 - **Jangan berbagi role superuser/`postgres` default** untuk runtime app manapun — setiap aplikasi tetap memakai model dua-peran (§Model dua-peran di `deployment-profiles.md`): role migrasi privileged terpisah dari role app least-privilege (`awcms_app` atau role app-specific lain per aplikasi).
 - **App-to-DB memakai internal network/internal hostname**, bukan URL publik, sama seperti topologi single-app di atas.
 - **Backup dan restore per aplikasi/database** — retensi dan jadwal boleh berbeda per aplikasi, tapi setiap aplikasi harus bisa di-restore secara selektif tanpa menyentuh data aplikasi lain (lihat §Backup di bawah).
@@ -301,7 +301,7 @@ docker run --rm --network container:<container-db> \
   -v /opt/awcms/deploy/backup:/scripts:ro \
   -e DATABASE_URL="postgres://<owner>:<pw>@127.0.0.1:5432/<db>" \
   -e BACKUP_DIR=/backup \
-  postgres:18.7 bash /scripts/backup-postgres.sh
+  postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 bash /scripts/backup-postgres.sh
 
 # 2. buktikan dump itu benar-benar bisa di-restore — drill verify-only:
 #    restore ke database sekali pakai, diperiksa, lalu di-DROP.
@@ -310,7 +310,7 @@ docker run --rm --network container:<container-db> \
   -v /var/backups/awcms:/backup \
   -v /opt/awcms/deploy/backup:/scripts:ro \
   -e DATABASE_URL="postgres://<owner>:<pw>@127.0.0.1:5432/<db>" \
-  postgres:18.7 bash /scripts/restore-postgres.sh /backup/awcms_<db>_<timestamp>.dump
+  postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 bash /scripts/restore-postgres.sh /backup/awcms_<db>_<timestamp>.dump
 ```
 
 Langkah 2 tidak opsional: `backup-postgres.sh` hanya membuktikan **berkasnya** terbaca, `restore-postgres.sh` yang membuktikan **isinya** kembali menjadi database — termasuk bahwa tabel ber-`FORCE ROW LEVEL SECURITY` selamat melewati round-trip. Isolasi tenant yang hilang saat restore adalah kegagalan senyap: semuanya tampak sehat, tak ada satu pun tenant yang terpisah. Role di `DATABASE_URL` adalah role **owner/privileged** yang sama dengan yang menjalankan migrasi (drill membuat dan men-drop database scratch-nya sendiri), bukan `awcms_app`. Catat nama berkas dump, `sha256`-nya, dan waktu drill di catatan deploy. Prosedur lengkap beserta konteks migrasinya: [`database-migrations.md`](database-migrations.md) §Langkah 0.
@@ -337,7 +337,7 @@ cd /opt/awcms-jobs && bun install --frozen-lockfile --production
 docker run --rm --network container:<container-db> \
   -v /opt/awcms-jobs:/app -w /app \
   --env-file /opt/awcms-jobs/.env.jobs \
-  oven/bun:1.4.5-alpine \
+  oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b \
   bun run email:dispatch
 ```
 
@@ -377,7 +377,7 @@ Setelah `bun run db:migrate` (`sql/316`, `sql/317`) dan mengganti `ops/run-job.s
 
 Salin keduanya di samping `run-job.sh` pada host (atau arahkan `AWCMS_JOBS_ENV_GLOBAL` dan `AWCMS_JOBS_ENV_SCOPED` ke berkas tersebut). Sejak Issue #1131 (L5) image jobs membawa kedua berkas yang sama beserta `run-job.sh`, dan runner menolak berjalan bila salinan host berbeda dari milik image; lihat bagian berikutnya.
 
-**Apa yang dibatasi per job, apa yang khusus web, dan apa yang tetap global.** `JOB_SCOPED` memuat secret yang dibaca beberapa job saja: kunci push dan kredensial FCM (`push:dispatch`, `push:auth-secret:*`), ring Telegram dan token bot (`telegram:dispatch`, `telegram:chat:rekey`), token WhatsApp dan ring hash penerima (`whatsapp:dispatch`, `booking:reminders:dispatch`), token DNS Cloudflare (`tenant-domain:dns:sync`), token Mailketing (`email:*`), connection string Redis (`redis:health`), token purge edge-cache (hanya `edge-cache:purge`), token GitHub OMES, dan dua pasang kredensial R2 (pasangan news-media diberikan ke `blog:publish:scheduled` dan `news-media:reconcile`; pasangan `sync-storage` diberikan ke `sync:objects:dispatch`, dan juga ke `blog:publish:scheduled` karena pemeriksaan kesiapan managed-media membandingkan kedua pasangan; pasangan media privat, `NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID` dan `NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY` (ADR-0186), hanya diberikan kepada `news-media:reconcile` (ia merekonsiliasi bucket privat; tidak ada container job lain yang menerimanya), sedangkan NAMA bucket privat, `NEWS_MEDIA_R2_PRIVATE_BUCKET`, adalah konfigurasi biasa yang boleh dibaca job). Secret yang tidak dibaca job mana pun (kunci enkripsi MFA, SSO, parameter URL dan pelanggan komentar, secret timing komentar, secret HMAC sync, secret Turnstile, dan salt hash visitor-analytics) bersifat khusus web dan tidak sampai ke container job mana pun. Sebuah job menerima secret hanya bila import graph-nya mencapai berkas yang membacanya, sehingga modul konfigurasi yang mencampur pengaturan dengan secret dipecah: `blog:ads:ingest` dan `blog:legacy:import` tidak menerima kredensial R2, `blog:publish:scheduled` tidak menerima token purge, dan `analytics:purge` tidak menerima salt, karena masing-masing hanya mengimpor bagian tanpa secret (`media-r2-public-config.ts`, `media-reference-safety.ts`, `edge-cache/mode.ts`, `visitor-analytics-settings.ts`). Yang tetap di daftar global adalah konfigurasi biasa ditambah tiga secret (Issue #1132 memutuskan dua baris terakhir): `WORKER_DATABASE_URL`, yang dibutuhkan setiap job yang membuka database; `DATABASE_URL`, yang ditahan `ops/run-job.sh` saat dijalankan dari setiap job yang tidak pernah membuka koneksi `awcms_app` selama container aplikasi memiliki `WORKER_DATABASE_URL` yang tidak kosong (client worker hanya jatuh ke `DATABASE_URL` bila itu kosong, sehingga host tanpa role worker tidak berubah, dan skrip sekali-jalan yang sengaja berjalan sebagai `awcms_app`, seperti `telegram:chat:rekey`, `blog:legacy:import`, dan backfill, tetap menerimanya; tepat satu job terjadwal yang menerimanya, `hr-commission:intents:post` (ADR-0147, Issue #1189), yang memostingkan antrean intake komisi ke buku besar akrual sehingga harus berjalan sebagai satu-satunya role yang diizinkan batas payroll, sedangkan consumer event yang mengisi antrean itu tetap worker dengan `INSERT` saja, dan `appConnectionTargets()` menurunkan daftarnya dari import closure tiap target ke blok yang dihasilkan di `run-job.sh`); dan `IDEMPOTENCY_HMAC_SECRET`, yang tetap global **berdasarkan keputusan tercatat**: satu-satunya kode yang meng-hash request dan terjangkau dari job terjadwal adalah adapter `BookingPort` milik booking, yang diimpor registry modul dan memang dimaksudkan dipanggil job konsumen (misalnya consumer domain-event yang melakukan booking), sehingga penelusuran tingkat-berkas tidak bisa memisahkan pemanggil dari sekadar pemuat. Kunci yang hilang bersifat nyaring, bukan senyap (produksi melempar `IdempotencyConfigurationError`). Risiko sisa: container job yang diretas dan memegang kunci serta `SELECT` milik `awcms_worker` atas `awcms_idempotency_keys` dapat menguji tebakan isi request berentropi rendah secara offline. Menyempitkannya memerlukan adapter yang dimuat secara lazy; setelah itu batasi kunci ke `domain-events:dispatch`. Mengganti `run-job.sh` diperlukan agar penahanan `DATABASE_URL` berlaku, dan pemeriksaan drift image di bawah memastikan salinan host sama dengan image. Beberapa nama yang hanya tampak seperti secret (URL publik, TTL, kunci publik) juga tetap, masing-masing dengan alasan tertulis di `GLOBAL_SECRETS`. `bun run jobs:env-allowlist:check` gagal bila nama lain yang cocok dengan pola mirip-secret (`SECRET`, `TOKEN`, `_KEY(S)`, `PASSWORD`, `CREDENTIAL`, `PRIVATE`, `SALT`, `_URL`, `_DSN`, `ACCESS_KEY`, `PEPPER`, `HMAC`, `_AUTH`) tertinggal di daftar global tanpa alasan seperti itu.
+**Apa yang dibatasi per job, apa yang khusus web, dan apa yang tetap global.** `JOB_SCOPED` memuat secret yang dibaca beberapa job saja: kunci push dan kredensial FCM (`push:dispatch`, `push:auth-secret:*`), ring Telegram dan token bot (`telegram:dispatch`, `telegram:chat:rekey`), kedua ring titik kontak crm_leads dan login milik job rekey-nya (hanya `crm-leads:contacts:rekey`, Issue #1683), token WhatsApp dan ring hash penerima (`whatsapp:dispatch`, `booking:reminders:dispatch`), token DNS Cloudflare (`tenant-domain:dns:sync`), token Mailketing (`email:*`), connection string Redis (`redis:health`), token purge edge-cache (hanya `edge-cache:purge`), token GitHub OMES, login role-app langsung `APP_DIRECT_DATABASE_URL` (hanya `hr-commission:intents:post`, `omnichannel-inbox:sla` dan `channel-accounts:oauth-state:sweep`, untuk deployment dengan `DATABASE_PGBOUNCER=true`; Issue #2102), dan dua pasang kredensial R2 (pasangan news-media diberikan ke `blog:publish:scheduled` dan `news-media:reconcile`; pasangan `sync-storage` diberikan ke `sync:objects:dispatch`, dan juga ke `blog:publish:scheduled` karena pemeriksaan kesiapan managed-media membandingkan kedua pasangan; pasangan media privat, `NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID` dan `NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY` (ADR-0186), hanya diberikan kepada `news-media:reconcile` (ia merekonsiliasi bucket privat; tidak ada container job lain yang menerimanya), sedangkan NAMA bucket privat, `NEWS_MEDIA_R2_PRIVATE_BUCKET`, adalah konfigurasi biasa yang boleh dibaca job). Secret yang tidak dibaca job mana pun (kunci enkripsi MFA, SSO, parameter URL dan pelanggan komentar, ring hash langganan balasan komentar (`COMMENTS_EMAIL_HASH_KEYS`, ADR-0179), secret timing komentar, secret HMAC sync, secret Turnstile, dan salt hash visitor-analytics) bersifat khusus web dan tidak sampai ke container job mana pun. Sebuah job menerima secret hanya bila import graph-nya mencapai berkas yang membacanya, sehingga modul konfigurasi yang mencampur pengaturan dengan secret dipecah: `blog:ads:ingest` dan `blog:legacy:import` tidak menerima kredensial R2, `blog:publish:scheduled` tidak menerima token purge, dan `analytics:purge` tidak menerima salt, karena masing-masing hanya mengimpor bagian tanpa secret (`media-r2-public-config.ts`, `media-reference-safety.ts`, `edge-cache/mode.ts`, `visitor-analytics-settings.ts`). Yang tetap di daftar global adalah konfigurasi biasa ditambah tiga secret (Issue #1132 memutuskan dua baris terakhir): `WORKER_DATABASE_URL`, yang dibutuhkan setiap job yang membuka database; `DATABASE_URL`, yang ditahan `ops/run-job.sh` saat dijalankan dari setiap job yang tidak pernah membuka koneksi `awcms_app` selama container aplikasi memiliki `WORKER_DATABASE_URL` yang tidak kosong (client worker hanya jatuh ke `DATABASE_URL` bila itu kosong, sehingga host tanpa role worker tidak berubah, dan skrip sekali-jalan yang sengaja berjalan sebagai `awcms_app`, seperti `telegram:chat:rekey`, `blog:legacy:import`, dan backfill, tetap menerimanya; tepat satu job terjadwal yang menerimanya, `hr-commission:intents:post` (ADR-0147, Issue #1189), yang memostingkan antrean intake komisi ke buku besar akrual sehingga harus berjalan sebagai satu-satunya role yang diizinkan batas payroll, sedangkan consumer event yang mengisi antrean itu tetap worker dengan `INSERT` saja, dan `appConnectionTargets()` menurunkan daftarnya dari import closure tiap target ke blok yang dihasilkan di `run-job.sh`); dan `IDEMPOTENCY_HMAC_SECRET`, yang tetap global **berdasarkan keputusan tercatat**: satu-satunya kode yang meng-hash request dan terjangkau dari job terjadwal adalah adapter `BookingPort` milik booking, yang diimpor registry modul dan memang dimaksudkan dipanggil job konsumen (misalnya consumer domain-event yang melakukan booking), sehingga penelusuran tingkat-berkas tidak bisa memisahkan pemanggil dari sekadar pemuat. Kunci yang hilang bersifat nyaring, bukan senyap (produksi melempar `IdempotencyConfigurationError`). Risiko sisa: container job yang diretas dan memegang kunci serta `SELECT` milik `awcms_worker` atas `awcms_idempotency_keys` dapat menguji tebakan isi request berentropi rendah secara offline. Menyempitkannya memerlukan adapter yang dimuat secara lazy; setelah itu batasi kunci ke `domain-events:dispatch`. Mengganti `run-job.sh` diperlukan agar penahanan `DATABASE_URL` berlaku, dan pemeriksaan drift image di bawah memastikan salinan host sama dengan image. Beberapa nama yang hanya tampak seperti secret (URL publik, TTL, kunci publik) juga tetap, masing-masing dengan alasan tertulis di `GLOBAL_SECRETS`. `bun run jobs:env-allowlist:check` gagal bila nama lain yang cocok dengan pola mirip-secret (`SECRET`, `TOKEN`, `_KEY(S)`, `PASSWORD`, `CREDENTIAL`, `PRIVATE`, `SALT`, `_URL`, `_DSN`, `ACCESS_KEY`, `PEPPER`, `HMAC`, `_AUTH`) tertinggal di daftar global tanpa alasan seperti itu.
 
 **Urutan deploy: ganti ketiga berkas sekaligus.** Berkas global yang baru sengaja TIDAK bernama `awcms-jobs.env-allowlist`, agar kedua generasi runner tidak tertukar:
 
@@ -460,6 +460,102 @@ dilewati, dan tidak ada yang memberi tahu.
 jobs). `timeout` dan `flock` berasal dari util-linux/coreutils dan sudah ada. Job
 yang memang berjalan lebih lama dari batasnya memerlukan `AWCMS_JOB_MAX_SECONDS`
 pada baris crontab-nya sendiri.
+
+### Container job yang dikeraskan (Issue #1997)
+
+Container job dulu berjalan dengan kapabilitas bawaan Docker, root filesystem
+yang dapat ditulis, dan tanpa batas memori, CPU, atau proses, padahal memegang
+kredensial database dan worker. `ops/run-job.sh` kini menjalankannya dengan:
+
+```text
+--read-only --tmpfs /tmp:rw,nosuid,nodev,size=64m
+--cap-drop ALL --security-opt no-new-privileges --pids-limit 256
+--memory ${JOB_MEMORY:-512m} --cpus ${JOB_CPUS:-1} --user ${JOB_USER:-1000:1000}
+-e HOME=/tmp -e TMPDIR=/tmp -e BUN_INSTALL_CACHE_DIR=/tmp/.bun-cache
+-e BUN_RUNTIME_TRANSPILER_CACHE_PATH=0
+```
+
+Probe checksum image dari Issue #1131 (`--network none --entrypoint sha256sum`)
+membawa flag yang sama (`--pids-limit 64 --memory 64m`). `docker run` yang tidak
+dikeraskan menggagalkan tes kecuali ia pengecualian tertulis
+(`tests/jobs-runner-container-hardening.test.ts`; satu-satunya pengecualian
+adalah tiga baris lama di `deploy/cron/awcms.crontab`, manifest yang diterapkan
+operator dengan tangan dan tidak dipasang oleh `run-job.sh`; barisnya berjalan
+sebagai root container pada bind mount milik user lain, sehingga `--cap-drop ALL`
+akan merusak penulisannya kecuali operator juga memilih `--user`).
+
+**Path yang dapat ditulis.** Dengan root read-only, job hanya dapat menulis ke
+`/tmp` (tmpfs) dan ke volume data yang di-mount (`$AWCMS_JOBS_DATA_DIR` di
+`/home/bun/app/var`). Inventaris penulisan filesystem yang dapat dijangkau dari
+46 target job di `ops/awcms-jobs.crontab` (impor transitif setiap
+`scripts/*.ts` yang dijalankan; dicari `Bun.write`, `writeFile`, `mkdir`,
+`createWriteStream`, `rename`, `mkdtemp`, `tmpdir`):
+
+| Penulis                                                          | Target                                                                    | Berada di                |
+| ---------------------------------------------------------------- | ------------------------------------------------------------------------- | ------------------------ |
+| `data-lifecycle:archive-purge` (`local-archive-adapter.ts`)      | `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH`, bawaan `./var/data-lifecycle-archive` | volume                   |
+| `reporting:exports:dispatch` (`local-export-adapter.ts`)         | `REPORTING_EXPORT_ROOT_PATH`, bawaan `./var/reporting-exports`            | volume                   |
+| job mana pun dengan `--json-output=<path>` (`writeJobTelemetry`) | path yang diberikan; tidak ada baris crontab yang memberikannya           | hanya `/tmp` atau volume |
+| runtime Bun (cache transpiler, cache install, berkas sementara)  | dialihkan oleh flag `-e` di atas                                          | `/tmp`                   |
+
+Tidak ada job lain yang menulis ke filesystem (job object-sync, news-media, dan
+OMES hanya membaca). `*_ROOT_PATH` di luar `var/` sudah dicatat sebagai
+peringatan oleh runner; dengan root read-only ia kini juga gagal pada penulisan
+pertama, sehingga peringatan itu menjadi sinyal dini. `/tmp` adalah tmpfs 64 MB
+dan dihitung terhadap batas memori.
+
+**Batas memori dan CPU.** Bawaan 512 MB dan 1 CPU untuk setiap job, diatur di
+host (environment cron): `JOB_MEMORY` dan `JOB_CPUS` untuk semua job, serta
+`JOB_MEMORY_<JOB>` / `JOB_CPUS_<JOB>` untuk satu job, dengan `<JOB>` adalah
+target dalam huruf besar dan setiap karakter di luar `A-Z0-9` diganti `_`
+(`JOB_MEMORY_REPORTING_EXPORTS_DISPATCH=2g` untuk
+`reporting:exports:dispatch`). Memori berbentuk `<angka>[b|k|m|g]`, CPU berupa
+bilangan positif. Nilai yang salah bentuk, batas nol (Docker membaca `0`, `00`, `0.0` sebagai tanpa batas), atau `JOB_USER` yang root dalam ejaan apa pun (`0`, `00`, `000:0`, `root`; user atau grup),
+**menolak run (exit 1)** alih-alih jatuh ke nilai bawaan. Job yang dimatikan
+karena melebihi memori keluar dengan `137` jauh sebelum batas waktunya; runner
+lalu mencatat `KILLED: ... likely out of memory` dengan nama variabel yang perlu
+dinaikkan, bukan `TIMEOUT` yang menyesatkan.
+
+**User job dan direktori data.** Container berjalan sebagai `JOB_USER` (bawaan
+`1000:1000`, user `bun` pada image). Direktori data yang dibuat rilis
+sebelumnya dimiliki root, sehingga job artefak tidak bisa lagi menulis. Runner
+memeriksa direktori itu sebelum mulai (hanya bentuk numerik `uid:gid`): dua job
+yang menulis di sana **ditolak** beserta perintah `chown` yang tepat; job lain
+hanya mencatat peringatan dan tetap berjalan.
+
+**Tindakan operator, sekali per host, sebelum memasang `run-job.sh` baru:**
+
+```bash
+chown -R 1000:1000 "${AWCMS_JOBS_DATA_DIR:-/var/lib/awcms-jobs}"   # atau set JOB_USER ke pemilik direktori
+```
+
+Lalu pasang `run-job.sh` (runner menolak bila berbeda dari image jobs), amati
+satu tick setiap job, dan naikkan `JOB_MEMORY_<JOB>` untuk job yang mencatat
+`KILLED`. Rollback: pasang `run-job.sh` sebelumnya bersama image-nya.
+
+**Stage jobs distroless: dievaluasi, belum dikerjakan.** Memindahkan stage
+`jobs` ke `oven/bun:<pin>-distroless` (seperti image aplikasi pada Issue #1785)
+akan menghilangkan userland Debian dari container yang memegang kredensial,
+tetapi tiga hal di runner bergantung pada shell dan `coreutils` yang tidak ada
+di image distroless, sehingga ia bukan pengganti langsung:
+
+1. `bun run <target>` menjalankan script `package.json` lewat `/bin/sh` di POSIX;
+   tanpa shell ia gagal. Runner harus memetakan tiap target ke berkasnya dan
+   menjalankan `bun scripts/<berkas>.ts` (sumber kebenaran kedua di samping
+   `package.json`, yang harus dijaga `modules:jobs:check`).
+2. Pemeriksaan drift Issue #1131 memakai `--entrypoint sha256sum`; ia butuh
+   one-liner `bun` sebagai gantinya.
+3. Stage itu perlu `scripts/`, `src/`, dan `node_modules` yang disalin dari stage
+   build tanpa `RUN`, seperti `runtime`, dan tidak punya `apt`/`curl`/`sh` untuk
+   men-debug job yang gagal.
+
+Manfaat dibanding perubahan ini: kapabilitas, filesystem, sumber daya, dan user
+sudah dibatasi flag di atas, jadi sisa keuntungannya adalah paket OS yang lebih
+sedikit (kelas temuan yang sama dengan yang diukur Issue #1785 pada image
+aplikasi, tidak diukur ulang untuk `jobs`). Rekomendasi: kerjakan sebagai
+perubahan tersendiri, setelah perubahan ini berjalan di produksi, dengan tiga
+butir di atas sebagai kriteria penerimaan dan gladi seperti di §Image runtime
+distroless. Tidak ada yang dibangun atau diukur untuk evaluasi ini.
 
 ### Image jobs membawa runner dan kedua berkas env; runner menolak bila berbeda (Issue #1131, L5)
 

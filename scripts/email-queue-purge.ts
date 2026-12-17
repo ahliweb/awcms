@@ -28,6 +28,7 @@
  * has ever counted. Seeing that number before it happens is worth one flag.
  */
 import { getWorkerDatabaseClient } from "../src/lib/database/client";
+import { fetchRetentionTenants } from "../src/lib/jobs/batching";
 import { withTenantOrThrow } from "../src/lib/database/tenant-context";
 import { logScriptFailure } from "../src/lib/logging/error-log";
 import { log } from "../src/lib/logging/logger";
@@ -44,7 +45,6 @@ import {
 
 const MAX_PASSES_PER_TENANT = 50;
 
-type TenantRow = { id: string };
 type CountRow = { total: number };
 
 /**
@@ -170,9 +170,7 @@ async function main() {
       );
     }
 
-    const tenants = (await sql`
-      SELECT id FROM awcms_tenants WHERE status = 'active'
-    `) as TenantRow[];
+    const tenants = await fetchRetentionTenants(sql);
 
     let totalAttempts = 0;
     let totalMessages = 0;

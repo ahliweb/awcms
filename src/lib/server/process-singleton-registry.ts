@@ -68,6 +68,10 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Short negative cache of a failed OIDC fetch; each process retries on its own clock, bounded by the TTL.",
     "Cache negatif singkat untuk pengambilan OIDC yang gagal; tiap proses mencoba ulang dengan jamnya sendiri, dibatasi TTL."
   ),
+  "src/lib/auth/password-hash-gate.ts#gate": pure(
+    "The auth_hash gate caps THIS process's concurrent argon2id work; its size is the node's vCPUs divided by APP_PROCESS_COUNT, so the processes on a node together run at most one hash per vCPU (Issue #1962).",
+    "Gerbang auth_hash membatasi kerja argon2id serentak di proses INI; ukurannya jumlah vCPU node dibagi APP_PROCESS_COUNT, sehingga proses-proses di satu node bersama-sama menjalankan paling banyak satu hash per vCPU (Issue #1962)."
+  ),
   "src/lib/database/circuit-breaker.ts#providerCircuitBreakers": bounded(
     "One breaker per provider per process; each opens on its own failure sample and half-open lets one probe per process. Accepted by design in ADR-0172; processes may disagree for seconds.",
     "Satu breaker per provider per proses; masing-masing membuka dari sampel kegagalannya sendiri dan half-open meloloskan satu probe per proses. Diterima oleh desain di ADR-0172; proses dapat berbeda pendapat beberapa detik."
@@ -79,6 +83,10 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
   "src/lib/database/client.ts#sharedClients": pure(
     "Connection pools are per process by design; the node-wide total is processes x pool max and is checked by database:capacity:check (ADR-0172 Decision 3.3).",
     "Pool koneksi per proses menurut desain; total seluruh node adalah proses x pool max dan diperiksa database:capacity:check (ADR-0172 Keputusan 3.3)."
+  ),
+  "src/lib/database/client.ts#directAppClient": pure(
+    "Memoized direct (non-PgBouncer) app-role pool used only by scheduled runJob jobs; the web process never opens it, and a pool is per process by design (ADR-0172 Decision 3.3).",
+    "Pool role app langsung (tanpa PgBouncer) yang dimemoisasi dan hanya dipakai job runJob terjadwal; proses web tidak pernah membukanya, dan pool per proses menurut desain (ADR-0172 Keputusan 3.3)."
   ),
   "src/lib/database/email-senders-verify-client.ts#client": pure(
     "Memoized dedicated-role pool used only by the email:senders:verify job (a separate container, never the app process); per process by design.",
@@ -99,6 +107,14 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
   "src/lib/database/telegram-engagement-dispatch-client.ts#client": pure(
     "Memoized dedicated-role pool used only by a job (a separate container, never the app process); per process by design.",
     "Pool peran khusus yang dimemo dan hanya dipakai satu job (container terpisah, bukan proses aplikasi); per proses menurut desain."
+  ),
+  "src/lib/database/crm-leads-rekey-client.ts#client": pure(
+    "Memoized dedicated-role pool used only by the crm-leads:contacts:rekey job (a separate container, never the app process); per process by design.",
+    "Pool peran khusus yang dimemo dan hanya dipakai job crm-leads:contacts:rekey (container terpisah, bukan proses aplikasi); per proses menurut desain."
+  ),
+  "src/lib/database/workflow-purge-client.ts#client": pure(
+    "Memoized dedicated-role pool used only by the workflow:purge job (a separate container, never the app process); per process by design.",
+    "Pool peran khusus yang dimemo dan hanya dipakai job workflow:purge (container terpisah, bukan proses aplikasi); per proses menurut desain."
   ),
   "src/lib/database/work-class.ts#gates": pure(
     "Work-class gates cap THIS process's concurrency; sizes stay per process and non-tunable (ADR-0172 Decision 6).",

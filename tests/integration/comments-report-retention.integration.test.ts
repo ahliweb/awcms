@@ -517,7 +517,6 @@ suite("comments report retention (integration, Issue #1933)", () => {
       const blocked = await withTenantOrThrow(asApp(), TENANT_A, (tx) =>
         reportComment(tx, TENANT_A, commentByTenant.get(TENANT_A)!, {
           reporterIpHash: hash,
-          reporterEmailHash: null,
           reason: "spam",
           detail: "again"
         })
@@ -535,7 +534,6 @@ suite("comments report retention (integration, Issue #1933)", () => {
         await withTenantOrThrow(asApp(), TENANT_A, (tx) =>
           reportComment(tx, TENANT_A, commentByTenant.get(TENANT_A)!, {
             reporterIpHash: hash,
-            reporterEmailHash: null,
             reason: "spam",
             detail: "again"
           })

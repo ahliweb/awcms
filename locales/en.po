@@ -7007,6 +7007,9 @@ msgstr ""
 msgid "Rule versions"
 msgstr ""
 
+msgid "Checked documents finalised from {from} to {to}."
+msgstr ""
+
 msgid "Run reconciliation"
 msgstr ""
 
@@ -7868,6 +7871,9 @@ msgid "Yes, this is me"
 msgstr ""
 
 msgid "No, this is not me"
+msgstr ""
+
+msgid "Your access is limited to part of the business, so the event and delivery lists are not shown. Ask someone with tenant-wide access to inspect the outbox."
 msgstr ""
 
 msgid "Your Telegram chat is linked and receives your alerts:"
@@ -13638,4 +13644,175 @@ msgid "Download {label}"
 msgstr ""
 
 msgid "Only public objects that are verified or attached resolve"
+msgstr ""
+
+msgid "Add allowed move"
+msgstr ""
+
+msgid "Add at least one stage."
+msgstr ""
+
+msgid "Add stage"
+msgstr ""
+
+msgid "A lead can only move along these edges. A condition is checked every time a lead is moved."
+msgstr ""
+
+msgid "Allowed moves"
+msgstr ""
+
+msgid "An allowed move must change the stage."
+msgstr ""
+
+msgid "An IANA time zone, for example Asia/Jakarta."
+msgstr ""
+
+msgid "A published revision never changes. A change is a new revision; leads in a removed stage are moved by an explicit, audited migration."
+msgstr ""
+
+msgid "A stage key cannot be changed once published."
+msgstr ""
+
+msgid "A stage key must start with a lower case letter and use only lower case letters, digits and underscores."
+msgstr ""
+
+msgid "A stage to move leads out of is not part of the current revision. Reload the page and try again."
+msgstr ""
+
+msgid "Back to the pipeline settings"
+msgstr ""
+
+msgid "Choose the stage leads start in."
+msgstr ""
+
+msgid "Confirm that you understand the revision cannot be changed once published."
+msgstr ""
+
+msgid "Could not save the pipeline. Please try again."
+msgstr ""
+
+msgid "Create a lead pipeline with its first published revision: the stages, their categories and the moves a lead may make."
+msgstr ""
+
+msgid "Create pipeline"
+msgstr ""
+
+msgid "Each stage has a category from a fixed list, so reports never depend on the names you choose. A lead cannot start in a converted stage."
+msgstr ""
+
+msgid "Enter a code (lower case letters, digits, - and _, 2 to 40 characters) and a name."
+msgstr ""
+
+msgid "Every allowed move needs a from and a to stage."
+msgstr ""
+
+msgid "Every stage needs a name."
+msgstr ""
+
+msgid "If leads are in a stage you removed, choose the stage they move to. Each moved lead gets an audited transition. A converted lead can only move to another converted stage."
+msgstr ""
+
+msgid "I understand that a published revision cannot be changed."
+msgstr ""
+
+msgid "Kept in the audit log of the revision."
+msgstr ""
+
+msgid "Leads are in stages this revision removes. Choose where they move to for:"
+msgstr ""
+
+msgid "Leads cannot be moved into or out of a converted stage this way. Record a conversion or its reversal instead:"
+msgstr ""
+
+msgid "Leads cannot start in a converted stage: conversion is recorded, never assumed."
+msgstr ""
+
+msgid "Leads in removed stages"
+msgstr ""
+
+msgid "Leads start here"
+msgstr ""
+
+msgid "Lower case letters, digits, - and _, starting with a letter. Unique in the tenant and not changeable later."
+msgstr ""
+
+msgid "Lower case letters, digits and underscores, starting with a letter."
+msgstr ""
+
+msgid "Move leads of {stage} to"
+msgstr ""
+
+msgid "New pipeline"
+msgstr ""
+
+msgid "New revision"
+msgstr ""
+
+msgid "New revision of {name}"
+msgstr ""
+
+msgid "No leads to move"
+msgstr ""
+
+msgid "No pipeline exists yet."
+msgstr ""
+
+msgid "Pipeline {code}"
+msgstr ""
+
+msgid "Publish a new revision of the stages and allowed moves. A published revision never changes; leads keep the revision they moved under."
+msgstr ""
+
+msgid "Removed stages move their leads through an audited migration. Undoing this means publishing another revision."
+msgstr ""
+
+msgid "Remove stage {name}"
+msgstr ""
+
+msgid "Remove this allowed move"
+msgstr ""
+
+msgid "Revision {number}"
+msgstr ""
+
+msgid "Revision {number} (current)"
+msgstr ""
+
+msgid "Revision {number} replaces revision {current}"
+msgstr ""
+
+msgid "Revisions of {name}"
+msgstr ""
+
+msgid "Some of the details are not valid. Check the pipeline and try again."
+msgstr ""
+
+msgid "Someone else changed this pipeline. Reload the page and try again."
+msgstr ""
+
+msgid "Stage key"
+msgstr ""
+
+msgid "Stage name"
+msgstr ""
+
+msgid "Stages"
+msgstr ""
+
+msgid "That pipeline is no longer available."
+msgstr ""
+
+msgid "The business scope does not exist in this tenant."
+msgstr ""
+
+msgid "This pipeline code is already in use."
+msgstr ""
+
+msgid "Two allowed moves are the same."
+msgstr ""
+
+msgid "Two stages have the same key."
+msgstr ""
+
+msgid "Your access is limited to part of the business, so you cannot create a pipeline for the whole tenant."
 msgstr ""

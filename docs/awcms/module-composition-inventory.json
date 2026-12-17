@@ -162,11 +162,27 @@
         "domain_event_runtime",
         "profile_identity"
       ],
-      "capabilitiesProvided": ["crm_lead"],
-      "capabilitiesConsumed": [],
-      "permissionCount": 20,
-      "navigationCount": 4,
-      "jobCount": 1,
+      "capabilitiesProvided": ["crm_lead", "lead_consent_reference"],
+      "capabilitiesConsumed": [
+        {
+          "capability": "profile_entity_link",
+          "providedBy": "profile_identity",
+          "optional": false
+        },
+        {
+          "capability": "website_source",
+          "providedBy": "website_engagement",
+          "optional": true
+        },
+        {
+          "capability": "telegram_bot_source",
+          "providedBy": "telegram_engagement",
+          "optional": true
+        }
+      ],
+      "permissionCount": 26,
+      "navigationCount": 5,
+      "jobCount": 3,
       "hasHealthCheck": false,
       "hasReadinessCheck": false,
       "deploymentProfiles": null
@@ -343,7 +359,7 @@
       "capabilitiesConsumed": [],
       "permissionCount": 12,
       "navigationCount": 1,
-      "jobCount": 0,
+      "jobCount": 1,
       "hasHealthCheck": false,
       "hasReadinessCheck": false,
       "deploymentProfiles": null
@@ -499,7 +515,7 @@
       "status": "active",
       "type": null,
       "dependencies": ["tenant_admin"],
-      "capabilitiesProvided": [],
+      "capabilitiesProvided": ["profile_entity_link"],
       "capabilitiesConsumed": [],
       "permissionCount": 5,
       "navigationCount": 1,
@@ -541,7 +557,7 @@
       "capabilitiesConsumed": [],
       "permissionCount": 7,
       "navigationCount": 1,
-      "jobCount": 2,
+      "jobCount": 3,
       "hasHealthCheck": false,
       "hasReadinessCheck": false,
       "deploymentProfiles": null
@@ -716,7 +732,7 @@
         "domain_event_runtime",
         "channel_accounts"
       ],
-      "capabilitiesProvided": ["consent_state"],
+      "capabilitiesProvided": ["consent_state", "telegram_bot_source"],
       "capabilitiesConsumed": [],
       "permissionCount": 5,
       "navigationCount": 0,
@@ -816,7 +832,7 @@
         "domain_event_runtime",
         "profile_identity"
       ],
-      "capabilitiesProvided": [],
+      "capabilitiesProvided": ["website_source"],
       "capabilitiesConsumed": [],
       "permissionCount": 5,
       "navigationCount": 2,
@@ -867,7 +883,7 @@
       "capabilitiesConsumed": [],
       "permissionCount": 14,
       "navigationCount": 1,
-      "jobCount": 1,
+      "jobCount": 2,
       "hasHealthCheck": false,
       "hasReadinessCheck": false,
       "deploymentProfiles": null

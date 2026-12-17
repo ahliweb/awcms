@@ -81,18 +81,18 @@ const screen = await loadAdminScreen({
     activityCode: "schedules",
     action: "read"
   },
-  load: async ({ tx, can }) => {
-    const canCreate = await can({
+  load: async ({ tx, can, canShow }) => {
+    const canCreate = await canShow({
       moduleKey: "booking",
       activityCode: "schedules",
       action: "create"
     });
-    const canUpdate = await can({
+    const canUpdate = await canShow({
       moduleKey: "booking",
       activityCode: "schedules",
       action: "update"
     });
-    const canDelete = await can({
+    const canDelete = await canShow({
       moduleKey: "booking",
       activityCode: "schedules",
       action: "delete"

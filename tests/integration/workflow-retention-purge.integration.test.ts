@@ -399,18 +399,22 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
       expect(rows[0]!.n).toBe(0);
     });
 
-    test("the job role holds NO table privilege at all, and cannot read or delete a workflow table", async () => {
+    test("the job role holds no workflow table privilege at all (only the tenant ids and its own audit INSERT, sql/947), and cannot read or delete a workflow table", async () => {
       const rows = (await getAdminSql()`
         SELECT count(*)::int AS n FROM information_schema.role_table_grants
         WHERE grantee = ${JOB} AND table_schema = 'public'
       `) as { n: number }[];
       const columns = (await getAdminSql()`
-        SELECT count(*)::int AS n FROM information_schema.column_privileges
+        SELECT DISTINCT table_name FROM information_schema.column_privileges
         WHERE grantee = ${JOB} AND table_schema = 'public'
-      `) as { n: number }[];
+        ORDER BY 1
+      `) as { table_name: string }[];
 
       expect(rows[0]!.n).toBe(0);
-      expect(columns[0]!.n).toBe(0);
+      expect(columns.map((row) => row.table_name)).toEqual([
+        "awcms_audit_events",
+        "awcms_tenants"
+      ]);
 
       const tree = await seedTree({ months: 30 });
 
@@ -463,7 +467,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
 
     test("only the job role (and the owner) may execute the two functions; the runtime role, the worker and PUBLIC may not", async () => {
       for (const fn of [
-        "awcms_workflow_purge_candidates(uuid,integer)",
+        "awcms_workflow_purge_candidates(uuid,integer,timestamp with time zone,uuid)",
         "awcms_workflow_purge_instance(uuid,uuid)"
       ]) {
         const rows = (await getAdminSql()`

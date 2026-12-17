@@ -826,6 +826,34 @@ suite("procurement HTTP surface (Issue #888)", () => {
         unlinkedLedgerMovements: number;
       }>(reconcile, { path: "/api/v1/procurement/documents/reconciliation" });
       expect(recon.body.data!.reconciled).toBe(true);
+
+      // Issue #1989: the endpoint is bounded by finalisation date.
+      for (const query of [
+        "from=2026-02-01&to=2026-01-01",
+        "from=2020-01-01&to=2026-12-31",
+        "from=not-a-date"
+      ]) {
+        const rejected = await call(reconcile, {
+          path: "/api/v1/procurement/documents/reconciliation",
+          query
+        });
+
+        expect(rejected.status).toBe(400);
+      }
+
+      const ranged = await call<{ range: { from: string; to: string } | null }>(
+        reconcile,
+        {
+          path: "/api/v1/procurement/documents/reconciliation",
+          query: "from=2020-01-01&to=2020-01-31"
+        }
+      );
+
+      expect(ranged.status).toBe(200);
+      expect(ranged.body.data!.range).toEqual({
+        from: "2020-01-01",
+        to: "2020-01-31"
+      });
       expect(recon.body.data!.linesChecked).toBe(2);
       expect(recon.body.data!.unlinkedLedgerMovements).toBe(0);
     });

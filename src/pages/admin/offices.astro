@@ -75,11 +75,11 @@ const screen = await loadAdminScreen({
     activityCode: "office_management",
     action: "read"
   },
-  load: async ({ tx, can }) => {
+  load: async ({ tx, can, canShow }) => {
     // One transaction, one awaited query at a time. Concurrent queries on a
     // single transaction connection leak it, so nothing here runs in parallel.
     const page = await listOffices(tx, ssr.tenantId, null);
-    const canCreate = await can({
+    const canCreate = await canShow({
       moduleKey: "tenant_admin",
       activityCode: "office_management",
       action: "create"
@@ -89,7 +89,7 @@ const screen = await loadAdminScreen({
       activityCode: "office_management",
       action: "update"
     });
-    const canDelete = await can({
+    const canDelete = await canShow({
       moduleKey: "tenant_admin",
       activityCode: "office_management",
       action: "delete"

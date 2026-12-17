@@ -775,6 +775,20 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "503":
+          description: >-
+            Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is
+            full (answered before any password is checked, identically for a
+            known and an unknown identifier, and never counted as a failed
+            attempt), or `DATABASE_BUSY` when the database refuses new work.
+            Retry after the `Retry-After` seconds.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/auth/session/tenant:
     post:
       operationId: postAuthSessionTenant
@@ -1127,6 +1141,19 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "503":
+          description: >-
+            Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is
+            full (answered before the password is checked or hashed and nothing
+            is written), or `DATABASE_BUSY` when the database refuses new work.
+            Retry after the `Retry-After` seconds.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/auth/mfa/totp/enroll/verify:
     post:
       operationId: postAuthMfaEnrollVerify
@@ -1338,6 +1365,12 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "409":
           description: No active MFA.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "500":
+          description: The recovery-code pepper ring (AUTH_MFA_RECOVERY_PEPPER_KEYS) is missing or invalid (misconfigured); nothing changed and the existing recovery codes still work.
           content:
             application/json:
               schema:
@@ -1706,6 +1739,19 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "503":
+          description: >-
+            Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is
+            full (answered before the new password is hashed; the link is not
+            spent and stays usable), or `DATABASE_BUSY` when the database
+            refuses new work. Retry after the `Retry-After` seconds.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/auth/password/change:
     post:
       operationId: changeOwnAuthPassword
@@ -1814,6 +1860,19 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           description: Too many password change attempts from this source, or the person is locked out by failed password attempts (a wrong currentPassword counts toward the same principal lockout as a failed login).
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: >-
+            Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is
+            full (answered before the password is checked or hashed and nothing
+            is written), or `DATABASE_BUSY` when the database refuses new work.
+            Retry after the `Retry-After` seconds.
           headers:
             Retry-After:
               $ref: "#/components/headers/RetryAfter"
@@ -4094,6 +4153,19 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "503":
+          description: >-
+            Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is
+            full (answered before the password is checked or hashed and nothing
+            is written), or `DATABASE_BUSY` when the database refuses new work.
+            Retry after the `Retry-After` seconds.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/auth/sessions/{id}:
     delete:
       operationId: revokeOwnAuthSession
@@ -5463,6 +5535,19 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           description: Rate limited (RATE_LIMITED). Carries `retry-after`.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: >-
+            Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is
+            full (answered before the password is checked or hashed and nothing
+            is written), or `DATABASE_BUSY` when the database refuses new work.
+            Retry after the `Retry-After` seconds.
           headers:
             Retry-After:
               $ref: "#/components/headers/RetryAfter"

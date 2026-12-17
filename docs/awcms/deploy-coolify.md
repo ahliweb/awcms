@@ -134,7 +134,7 @@ Mandatory rules per application:
 - **Its own domain/subdomain**, its own env vars/secrets, its own deployment config in Coolify (separate project/app, not one app with many domains).
 - **A separate database per application**, or at minimum a separate schema + role with limited privileges when sharing one PostgreSQL cluster (see §PostgreSQL options below). NEVER share one database/schema between different applications — for a multi-client ERP, this also means one client's financial/HR data never shares a physical database with another client unless an explicit isolation policy allows it.
 - **`IDEMPOTENCY_HMAC_SECRET` is required in production** (>= 32 characters, e.g. `openssl rand -base64 48`; ADR-0145). It keys the HMAC of every idempotency request hash. Without it idempotent mutations are refused (fail closed) and `config:validate` fails. To rotate: set the new value and redeploy; retries of requests recorded before the change answer `409 IDEMPOTENCY_CONFLICT` (safe, never a double run), so rotate in a quiet period.
-- **Do not reuse secrets** across applications: `AUTH_IP_HASH_SECRET`, `IDEMPOTENCY_HMAC_SECRET`, `AWCMS_SYNC_HMAC_SECRET`, `AUTH_MFA_SECRET_ENCRYPTION_KEY`, external integration credentials (payment gateway/marketplace/Coretax/logistics), and database role passwords must be unique per application.
+- **Do not reuse secrets** across applications: `AUTH_IP_HASH_SECRET`, `IDEMPOTENCY_HMAC_SECRET`, `AWCMS_SYNC_HMAC_SECRET`, `AUTH_MFA_SECRET_ENCRYPTION_KEY`, `AUTH_MFA_RECOVERY_PEPPER_KEYS`, external integration credentials (payment gateway/marketplace/Coretax/logistics), and database role passwords must be unique per application.
 - **Do not share the default superuser/`postgres` role** for any app runtime — every application still uses the two-role model (§Two-role model in `deployment-profiles.md`): a privileged migration role separate from the least-privilege app role (`awcms_app` or another app-specific role per application).
 - **App-to-DB uses the internal network/internal hostname**, not a public URL, exactly as in the single-app topology above.
 - **Backup and restore per application/database** — retention and schedule may differ per application, but every application must be restorable selectively without touching another application's data (see §Backup below).
@@ -296,7 +296,7 @@ docker run --rm --network container:<container-db> \
   -v /opt/awcms/deploy/backup:/scripts:ro \
   -e DATABASE_URL="postgres://<owner>:<pw>@127.0.0.1:5432/<db>" \
   -e BACKUP_DIR=/backup \
-  postgres:18.7 bash /scripts/backup-postgres.sh
+  postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 bash /scripts/backup-postgres.sh
 
 # 2. prove the dump really can be restored — a verify-only drill:
 #    restore into a throwaway database, inspect it, then DROP it.
@@ -305,7 +305,7 @@ docker run --rm --network container:<container-db> \
   -v /var/backups/awcms:/backup \
   -v /opt/awcms/deploy/backup:/scripts:ro \
   -e DATABASE_URL="postgres://<owner>:<pw>@127.0.0.1:5432/<db>" \
-  postgres:18.7 bash /scripts/restore-postgres.sh /backup/awcms_<db>_<timestamp>.dump
+  postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328 bash /scripts/restore-postgres.sh /backup/awcms_<db>_<timestamp>.dump
 ```
 
 Step 2 is not optional: `backup-postgres.sh` only proves **the file** is readable, `restore-postgres.sh` is what proves **its contents** become a database again — including that tables with `FORCE ROW LEVEL SECURITY` survive the round-trip. Tenant isolation lost during a restore is a silent failure: everything looks healthy, and not one tenant is separated. The role in `DATABASE_URL` is the same **owner/privileged** role that runs migrations (the drill creates and drops its own scratch database), not `awcms_app`. Record the dump file name, its `sha256`, and the drill time in the deploy notes. Full procedure with its migration context: [`database-migrations.md`](database-migrations.md) §Step 0.
@@ -332,7 +332,7 @@ cd /opt/awcms-jobs && bun install --frozen-lockfile --production
 docker run --rm --network container:<container-db> \
   -v /opt/awcms-jobs:/app -w /app \
   --env-file /opt/awcms-jobs/.env.jobs \
-  oven/bun:1.4.5-alpine \
+  oven/bun:1.4.5-alpine@sha256:da816670775f4c2b4e990b6b1847cf5540dcdc721a42033dd331ce7a88ba6a3b \
   bun run email:dispatch
 ```
 
@@ -372,7 +372,7 @@ After `bun run db:migrate` (`sql/316`, `sql/317`) and replacing `ops/run-job.sh`
 
 Copy both next to `run-job.sh` on the host (or point `AWCMS_JOBS_ENV_GLOBAL` and `AWCMS_JOBS_ENV_SCOPED` at them). Since Issue #1131 (L5) the jobs image carries the same two files and `run-job.sh`, and the runner refuses to run when the host copies differ from the image's; see the next sections.
 
-**What is scoped, what is web-only, and what stays global.** `JOB_SCOPED` holds the secrets a few jobs read: the push keys and FCM credentials (`push:dispatch`, `push:auth-secret:*`), the Telegram rings and bot token (`telegram:dispatch`, `telegram:chat:rekey`), the WhatsApp tokens and recipient hash ring (`whatsapp:dispatch`, `booking:reminders:dispatch`), the Cloudflare DNS token (`tenant-domain:dns:sync`), the Mailketing token (`email:*`), the Redis connection string (`redis:health`), the edge-cache purge token (`edge-cache:purge` only), the OMES GitHub token, and the two R2 credential pairs (the news-media pair goes to `blog:publish:scheduled` and `news-media:reconcile`; the `sync-storage` pair goes to `sync:objects:dispatch`, and also to `blog:publish:scheduled`, whose managed-media readiness check compares the two pairs); the private-media pair, `NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID` and `NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY` (ADR-0186), goes to `news-media:reconcile` alone (it reconciles the private bucket; no other job container receives it), while the private bucket NAME, `NEWS_MEDIA_R2_PRIVATE_BUCKET`, is plain configuration that the jobs may read). Secrets that no job reads (the MFA, SSO, URL-parameter and subscriber encryption keys, the comment timing secret, the sync HMAC secret, the Turnstile secret and the visitor-analytics hash salt) are web-only and reach no job container. A job gets a secret only if its import graph reaches a file that reads it, so a config module that mixes settings with a secret is split: `blog:ads:ingest` and `blog:legacy:import` receive no R2 credential, `blog:publish:scheduled` no purge token and `analytics:purge` no salt, because each imports only the non-secret half (`media-r2-public-config.ts`, `media-reference-safety.ts`, `edge-cache/mode.ts`, `visitor-analytics-settings.ts`). What stays in the global list is plain configuration plus three secrets (Issue #1132 decided the last two rows): `WORKER_DATABASE_URL`, which every job that opens the database needs; `DATABASE_URL`, which `ops/run-job.sh` withholds at run time from every job that never opens the `awcms_app` connection whenever the app container has a non-blank `WORKER_DATABASE_URL` (the worker client falls back to `DATABASE_URL` only when that is blank, so a host without a worker role is unchanged, and the one-off scripts that run as `awcms_app` on purpose, such as `telegram:chat:rekey`, `blog:legacy:import` and the backfills, keep it; exactly one scheduled job does, `hr-commission:intents:post` (ADR-0147, Issue #1189), which posts the commission intake queue into the accrual ledger and so must run as the only role the payroll boundary allows, while the event consumer that feeds that queue stays the worker with `INSERT` only, and `appConnectionTargets()` derives the list from each target's import closure into a generated block in `run-job.sh`); and `IDEMPOTENCY_HMAC_SECRET`, which stays global **by recorded decision**: the only request-hashing code reachable from a scheduled job is booking's `BookingPort` adapter, which the module registry imports and which a consumer's job (for example a domain-event consumer that books) is meant to call, so a file-level trace cannot separate callers from loaders. A missing key is loud, not silent (production throws `IdempotencyConfigurationError`). The residual risk is that a compromised job container holding the key and `awcms_worker`'s `SELECT` on `awcms_idempotency_keys` could test guesses of low-entropy request bodies offline. Narrowing it needs the adapter to be resolved lazily; then scope the key to `domain-events:dispatch`. Replacing `run-job.sh` is required for the `DATABASE_URL` withholding, and the image-drift check below enforces that the host copy matches the image. A few names that only look like secrets (public URLs, TTLs, public keys) also stay, each with a written reason in `GLOBAL_SECRETS`. `bun run jobs:env-allowlist:check` fails when any other name that matches the secret-looking pattern (`SECRET`, `TOKEN`, `_KEY(S)`, `PASSWORD`, `CREDENTIAL`, `PRIVATE`, `SALT`, `_URL`, `_DSN`, `ACCESS_KEY`, `PEPPER`, `HMAC`, `_AUTH`) is left in the global list without such a reason.
+**What is scoped, what is web-only, and what stays global.** `JOB_SCOPED` holds the secrets a few jobs read: the push keys and FCM credentials (`push:dispatch`, `push:auth-secret:*`), the Telegram rings and bot token (`telegram:dispatch`, `telegram:chat:rekey`), the two crm_leads contact-point rings and the rekey job's own login (`crm-leads:contacts:rekey` only, Issue #1683), the WhatsApp tokens and recipient hash ring (`whatsapp:dispatch`, `booking:reminders:dispatch`), the Cloudflare DNS token (`tenant-domain:dns:sync`), the Mailketing token (`email:*`), the Redis connection string (`redis:health`), the edge-cache purge token (`edge-cache:purge` only), the OMES GitHub token, the direct app-role login `APP_DIRECT_DATABASE_URL` (`hr-commission:intents:post`, `omnichannel-inbox:sla` and `channel-accounts:oauth-state:sweep` only, for deployments with `DATABASE_PGBOUNCER=true`; Issue #2102), and the two R2 credential pairs (the news-media pair goes to `blog:publish:scheduled` and `news-media:reconcile`; the `sync-storage` pair goes to `sync:objects:dispatch`, and also to `blog:publish:scheduled`, whose managed-media readiness check compares the two pairs); the private-media pair, `NEWS_MEDIA_R2_PRIVATE_ACCESS_KEY_ID` and `NEWS_MEDIA_R2_PRIVATE_SECRET_ACCESS_KEY` (ADR-0186), goes to `news-media:reconcile` alone (it reconciles the private bucket; no other job container receives it), while the private bucket NAME, `NEWS_MEDIA_R2_PRIVATE_BUCKET`, is plain configuration that the jobs may read). Secrets that no job reads (the MFA, SSO, URL-parameter and subscriber encryption keys, the comment reply-subscription hash ring (`COMMENTS_EMAIL_HASH_KEYS`, ADR-0179), the comment timing secret, the sync HMAC secret, the Turnstile secret and the visitor-analytics hash salt) are web-only and reach no job container. A job gets a secret only if its import graph reaches a file that reads it, so a config module that mixes settings with a secret is split: `blog:ads:ingest` and `blog:legacy:import` receive no R2 credential, `blog:publish:scheduled` no purge token and `analytics:purge` no salt, because each imports only the non-secret half (`media-r2-public-config.ts`, `media-reference-safety.ts`, `edge-cache/mode.ts`, `visitor-analytics-settings.ts`). What stays in the global list is plain configuration plus three secrets (Issue #1132 decided the last two rows): `WORKER_DATABASE_URL`, which every job that opens the database needs; `DATABASE_URL`, which `ops/run-job.sh` withholds at run time from every job that never opens the `awcms_app` connection whenever the app container has a non-blank `WORKER_DATABASE_URL` (the worker client falls back to `DATABASE_URL` only when that is blank, so a host without a worker role is unchanged, and the one-off scripts that run as `awcms_app` on purpose, such as `telegram:chat:rekey`, `blog:legacy:import` and the backfills, keep it; exactly one scheduled job does, `hr-commission:intents:post` (ADR-0147, Issue #1189), which posts the commission intake queue into the accrual ledger and so must run as the only role the payroll boundary allows, while the event consumer that feeds that queue stays the worker with `INSERT` only, and `appConnectionTargets()` derives the list from each target's import closure into a generated block in `run-job.sh`); and `IDEMPOTENCY_HMAC_SECRET`, which stays global **by recorded decision**: the only request-hashing code reachable from a scheduled job is booking's `BookingPort` adapter, which the module registry imports and which a consumer's job (for example a domain-event consumer that books) is meant to call, so a file-level trace cannot separate callers from loaders. A missing key is loud, not silent (production throws `IdempotencyConfigurationError`). The residual risk is that a compromised job container holding the key and `awcms_worker`'s `SELECT` on `awcms_idempotency_keys` could test guesses of low-entropy request bodies offline. Narrowing it needs the adapter to be resolved lazily; then scope the key to `domain-events:dispatch`. Replacing `run-job.sh` is required for the `DATABASE_URL` withholding, and the image-drift check below enforces that the host copy matches the image. A few names that only look like secrets (public URLs, TTLs, public keys) also stay, each with a written reason in `GLOBAL_SECRETS`. `bun run jobs:env-allowlist:check` fails when any other name that matches the secret-looking pattern (`SECRET`, `TOKEN`, `_KEY(S)`, `PASSWORD`, `CREDENTIAL`, `PRIVATE`, `SALT`, `_URL`, `_DSN`, `ACCESS_KEY`, `PEPPER`, `HMAC`, `_AUTH`) is left in the global list without such a reason.
 
 **Deploy order: replace all three files together.** The new global file is deliberately NOT called `awcms-jobs.env-allowlist`, so the two runner generations cannot be confused:
 
@@ -454,6 +454,101 @@ and `synthetic-check.sh` together (the runner refuses on drift from the jobs
 image). `timeout` and `flock` are from util-linux/coreutils and already present.
 A job that legitimately runs longer than its limit needs `AWCMS_JOB_MAX_SECONDS`
 on its own crontab line.
+
+### Hardened job containers (Issue #1997)
+
+The job container used to run with Docker's default capabilities, a writable root
+filesystem and no memory, CPU or process bound, while holding the database and
+worker credentials. `ops/run-job.sh` now starts it with:
+
+```text
+--read-only --tmpfs /tmp:rw,nosuid,nodev,size=64m
+--cap-drop ALL --security-opt no-new-privileges --pids-limit 256
+--memory ${JOB_MEMORY:-512m} --cpus ${JOB_CPUS:-1} --user ${JOB_USER:-1000:1000}
+-e HOME=/tmp -e TMPDIR=/tmp -e BUN_INSTALL_CACHE_DIR=/tmp/.bun-cache
+-e BUN_RUNTIME_TRANSPILER_CACHE_PATH=0
+```
+
+The image checksum probe of Issue #1131 (`--network none --entrypoint sha256sum`)
+carries the same flags (`--pids-limit 64 --memory 64m`). A `docker run` that is
+not hardened is a test failure unless it is a written exception
+(`tests/jobs-runner-container-hardening.test.ts`; the only exceptions are the
+three legacy lines of `deploy/cron/awcms.crontab`, a manifest an operator applies
+by hand and `run-job.sh` does not install; they run as container root against
+bind mounts owned by other users, so `--cap-drop ALL` would break their writes
+unless the operator also chooses a `--user`).
+
+**Writable paths.** With a read-only root a job can write only to `/tmp` (tmpfs)
+and to the mounted data volume (`$AWCMS_JOBS_DATA_DIR` at
+`/home/bun/app/var`). Inventory of the filesystem writes reachable from the 46
+job targets of `ops/awcms-jobs.crontab` (transitive imports of every
+`scripts/*.ts` they run; searched for `Bun.write`, `writeFile`, `mkdir`,
+`createWriteStream`, `rename`, `mkdtemp`, `tmpdir`):
+
+| Writer                                                        | Target                                                                     | Under                     |
+| ------------------------------------------------------------- | -------------------------------------------------------------------------- | ------------------------- |
+| `data-lifecycle:archive-purge` (`local-archive-adapter.ts`)   | `DATA_LIFECYCLE_ARCHIVE_ROOT_PATH`, default `./var/data-lifecycle-archive` | the volume                |
+| `reporting:exports:dispatch` (`local-export-adapter.ts`)      | `REPORTING_EXPORT_ROOT_PATH`, default `./var/reporting-exports`            | the volume                |
+| any job with `--json-output=<path>` (`writeJobTelemetry`)     | the path given; no crontab line passes it                                  | `/tmp` or the volume only |
+| the Bun runtime (transpiler cache, install cache, temp files) | redirected by the `-e` flags above                                         | `/tmp`                    |
+
+No other job writes to the filesystem (the object-sync, news-media and OMES
+jobs only read). A `*_ROOT_PATH` set outside `var/` was already logged as a
+warning by the runner; with a read-only root it now also fails at the first
+write, so the warning is the early signal. `/tmp` is a 64 MB tmpfs and counts
+against the memory limit.
+
+**Memory and CPU limits.** Defaults 512 MB and 1 CPU for every job, set on the
+host (the cron environment): `JOB_MEMORY` and `JOB_CPUS` for all jobs, and
+`JOB_MEMORY_<JOB>` / `JOB_CPUS_<JOB>` for one job, where `<JOB>` is the target
+upper-cased with every character outside `A-Z0-9` turned into `_`
+(`JOB_MEMORY_REPORTING_EXPORTS_DISPATCH=2g` for `reporting:exports:dispatch`).
+Memory is `<digits>[b|k|m|g]`, CPUs a positive number. A malformed value, a zero limit (Docker reads `0`, `00`, `0.0` as unlimited), or a
+`JOB_USER` that is root in any spelling (`0`, `00`, `000:0`, `root`; user or group), **refuses the run (exit 1)** instead of falling back to
+the default. A job killed for exceeding its memory exits `137` well before its
+time limit; the runner then logs `KILLED: ... likely out of memory` naming the
+variable to raise, instead of the misleading `TIMEOUT`.
+
+**The job user and the data directory.** The container runs as `JOB_USER`
+(default `1000:1000`, the `bun` user of the image). A data directory created by
+an earlier release is owned by root, so the artefact jobs could no longer write.
+The runner checks the directory before starting (numeric `uid:gid` only): the two
+jobs that write there are **refused** with the exact `chown`; every other job
+only logs the warning and runs.
+
+**Operator action, once per host, before installing the new `run-job.sh`:**
+
+```bash
+chown -R 1000:1000 "${AWCMS_JOBS_DATA_DIR:-/var/lib/awcms-jobs}"   # or set JOB_USER to the directory's owner
+```
+
+Then install `run-job.sh` (the runner refuses on drift from the jobs image),
+watch one tick of every job, and raise `JOB_MEMORY_<JOB>` for any job that logs
+`KILLED`. Rollback: install the previous `run-job.sh` together with its image.
+
+**Distroless jobs stage: evaluated, not done.** Moving the `jobs` stage to
+`oven/bun:<pin>-distroless` (as the application image did in Issue #1785) would
+remove the Debian userland from the container that holds the credentials, but
+three things in the runner depend on a shell and `coreutils` that a distroless
+image does not have, so it is not a drop-in:
+
+1. `bun run <target>` runs a `package.json` script through `/bin/sh` on POSIX; with no
+   shell it fails. The runner would have to resolve each target to its file and
+   run `bun scripts/<file>.ts` (a second source of truth beside `package.json`,
+   which `modules:jobs:check` would have to guard).
+2. The drift check of Issue #1131 uses `--entrypoint sha256sum`; it would need a
+   `bun` one-liner instead.
+3. The stage needs `scripts/`, `src/` and `node_modules` copied from a build stage
+   with no `RUN`, as `runtime` already does, and has no `apt`/`curl`/`sh` to
+   debug a failing job with.
+
+Benefit versus this change: capabilities, filesystem, resources and user are
+already bounded by the flags above, so the remaining gain is fewer OS packages
+(the same class of findings Issue #1785 measured on the app image, not
+re-measured for `jobs`). Recommendation: do it as its own change, after this
+one has run in production, with the three items above as its acceptance
+criteria and a rehearsal like the one in §Distroless runtime image. Nothing was
+built or measured for this evaluation.
 
 ### The jobs image carries the runner and both env files; the runner refuses on drift (Issue #1131, L5)
 

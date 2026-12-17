@@ -25,10 +25,13 @@ import { listModules } from "../src/modules";
 import { eventRetentionBoundProblems } from "../src/modules/visitor-analytics/domain/session-retention-windows";
 import { parsePositiveInt as parseVisitorAnalyticsInt } from "../src/modules/visitor-analytics/domain/visitor-analytics-settings";
 import { BOOL_VALUES, RULES, type Rule } from "./lib/env-rules";
+import { looksLikePoolerUrl } from "../src/lib/database/worker-pooler-guard";
 import { descriptorEnvironmentRules } from "./lib/module-environment";
 import { evaluatePrivateMediaReadiness } from "../src/modules/media-library/domain/private-media-readiness";
+import { resolveRecoveryPepperRing } from "../src/lib/auth/mfa-recovery-code";
 import { resolvePasskeyRpConfig } from "../src/modules/identity-access/domain/passkey-rp-config";
 import { resolveEmailRecipientRing } from "../src/modules/email/domain/email-recipient-ring-env";
+import { resolveCommentsEmailHashRing } from "../src/modules/comments/domain/subscriber-email-hash";
 import { describeIdempotencySecretProblem } from "../src/lib/security/idempotency-hmac";
 import {
   isDeclaredAppUrl,
@@ -464,6 +467,44 @@ export function emailRecipientKeyProblems(env: EnvBag): string[] {
 }
 
 /**
+ * The comments reply-subscription hash ring problems (ADR-0179 slice 3, ADR-0137
+ * section 3, Issue #1663). Optional: with no ring no reply subscription is
+ * recorded (fail closed), so an empty value is not an error here
+ * (`collectEnvWarnings` says what it costs). A PRESENT ring must parse strictly
+ * (exactly 32 random bytes, canonical base64, no placeholder) and share no key
+ * with any other ring or secret of the deployment, the subscriber ENCRYPTION key
+ * of the same table included: a leaked hash key must expose one dataset only. No
+ * value is ever echoed.
+ */
+export function commentsEmailHashKeyProblems(env: EnvBag): string[] {
+  if ((env.COMMENTS_EMAIL_HASH_KEYS ?? "").trim() === "") return [];
+
+  const ring = resolveCommentsEmailHashRing(env as NodeJS.ProcessEnv);
+
+  if (!ring.ok) {
+    return [
+      `${ring.reason} The comments reply-subscription hash ring is invalid (without a valid key no reply subscription is recorded; there is no unkeyed fallback).`
+    ];
+  }
+
+  const problems: string[] = [];
+
+  for (const other of secretForeignKeyVariables(["COMMENTS_EMAIL_HASH_KEYS"])) {
+    const shares = foreignKeyMaterialOf(env, other).some((material) =>
+      ring.keys.some((key) => key.key.equals(material))
+    );
+
+    if (shares) {
+      problems.push(
+        `COMMENTS_EMAIL_HASH_KEYS and ${other} must not share a key; every dataset uses its own key (ADR-0179 section 2).`
+      );
+    }
+  }
+
+  return problems;
+}
+
+/**
  * The identifier-protection rings, one pair per dataset (ADR-0182, Issue
  * #1704). Never one ring: a hash key that is also an encryption key would make
  * the keyed hash a function of the key material protecting the ciphertext, and
@@ -600,6 +641,77 @@ export function telegramDispatchLoginProblems(env: EnvBag): string[] {
 }
 
 /**
+ * Issue #1973: the worker connection must be direct to PostgreSQL. `runJob`
+ * holds a session-level advisory lock, which is unsafe behind PgBouncer
+ * transaction pooling, so `runJob` refuses at run time; this reports the same
+ * condition at configuration time. The detection rule (web through PgBouncer
+ * stays valid when `WORKER_DATABASE_URL` is direct) lives in
+ * `src/lib/database/worker-pooler-guard.ts`. No URL is echoed.
+ */
+export function workerPoolerViolationForEnv(env: EnvBag): string | null {
+  const workerUrl = (env.WORKER_DATABASE_URL ?? "").trim();
+
+  // A configured worker URL is judged on its own; the global
+  // `DATABASE_PGBOUNCER` flag describes the web role and is ignored.
+  if (workerUrl !== "") {
+    return looksLikePoolerUrl(workerUrl)
+      ? "WORKER_DATABASE_URL points at a PgBouncer endpoint"
+      : null;
+  }
+
+  // No worker URL: workers fall back to the web connection.
+  if (env.DATABASE_PGBOUNCER?.trim() === "true") {
+    return "DATABASE_PGBOUNCER=true and WORKER_DATABASE_URL is not set, so workers would use the pooled DATABASE_URL";
+  }
+
+  return looksLikePoolerUrl((env.DATABASE_URL ?? "").trim())
+    ? "WORKER_DATABASE_URL is not set and DATABASE_URL points at a PgBouncer endpoint"
+    : null;
+}
+
+export function workerPoolerProblems(env: EnvBag): string[] {
+  const reason = workerPoolerViolationForEnv(env);
+  const problems = reason
+    ? [
+        `${reason}: scheduled jobs (runJob) use session-level advisory locks that are unsafe behind PgBouncer transaction pooling. Set WORKER_DATABASE_URL to a direct PostgreSQL URL (the web role may keep using PgBouncer).`
+      ]
+    : [];
+
+  const appReason = appRoleJobPoolerViolationForEnv(env);
+
+  if (appReason) {
+    problems.push(
+      `${appReason}: the app-role scheduled jobs (hr-commission:intents:post, omnichannel-inbox:sla, channel-accounts:oauth-state:sweep) use session-level advisory locks that are unsafe behind PgBouncer transaction pooling. Set APP_DIRECT_DATABASE_URL to a direct awcms_app PostgreSQL URL (not PgBouncer); the web role may keep using PgBouncer.`
+    );
+  }
+
+  return problems;
+}
+
+/**
+ * Issue #2102: the three app-role `runJob` jobs open
+ * `getJobAppDatabaseClient()`, which under `DATABASE_PGBOUNCER=true` needs a
+ * direct `APP_DIRECT_DATABASE_URL`. Without the flag the variable is not used,
+ * so only a value that points at a PgBouncer endpoint is reported then. No URL
+ * is echoed.
+ */
+export function appRoleJobPoolerViolationForEnv(env: EnvBag): string | null {
+  const directUrl = (env.APP_DIRECT_DATABASE_URL ?? "").trim();
+
+  if (directUrl !== "") {
+    return looksLikePoolerUrl(directUrl)
+      ? "APP_DIRECT_DATABASE_URL points at a PgBouncer endpoint"
+      : null;
+  }
+
+  if (env.DATABASE_PGBOUNCER?.trim() === "true") {
+    return "DATABASE_PGBOUNCER=true and APP_DIRECT_DATABASE_URL is not set, so the app-role jobs would use the pooled DATABASE_URL";
+  }
+
+  return null;
+}
+
+/**
  * Issue #1479 (ADR-0162 O1): the sender-verify job's login must be its OWN role
  * (`awcms_email_senders_verify`, sql/460). Checked only when a value is set: a
  * deployment that has not activated the role yet is warned about
@@ -612,6 +724,38 @@ export function emailSendersVerifyLoginProblems(env: EnvBag): string[] {
     "EMAIL_SENDERS_VERIFY_DATABASE_URL harus berupa URL postgres dengan user (role awcms_email_senders_verify, sql/460).",
     (name) =>
       `EMAIL_SENDERS_VERIFY_DATABASE_URL memakai user yang sama dengan ${name}; job verifikasi sender wajib login sebagai role-nya sendiri (awcms_email_senders_verify).`
+  );
+}
+
+/**
+ * Issue #1818 (ADR-0185 S3): the workflow purge job's login must be its OWN role
+ * (`awcms_workflow_purge`, sql/792, sql/947). Checked only when a value is set:
+ * the job is off by default and a deployment that has not activated the role
+ * simply has no value.
+ */
+export function workflowPurgeLoginProblems(env: EnvBag): string[] {
+  return dedicatedLoginProblems(
+    env,
+    "WORKFLOW_PURGE_DATABASE_URL",
+    "WORKFLOW_PURGE_DATABASE_URL harus berupa URL postgres dengan user (role awcms_workflow_purge, sql/792).",
+    (name) =>
+      `WORKFLOW_PURGE_DATABASE_URL memakai user yang sama dengan ${name}; job purge workflow wajib login sebagai role-nya sendiri (awcms_workflow_purge).`
+  );
+}
+
+/**
+ * Issue #1683: the crm_leads contact-point rekey job's login must be its OWN
+ * role (`awcms_crm_lead_rekey`, sql/954). Checked only when a value is set: the
+ * job is operator-run and a deployment that has not activated the role simply
+ * has no value.
+ */
+export function crmLeadsRekeyLoginProblems(env: EnvBag): string[] {
+  return dedicatedLoginProblems(
+    env,
+    "CRM_LEADS_REKEY_DATABASE_URL",
+    "CRM_LEADS_REKEY_DATABASE_URL harus berupa URL postgres dengan user (role awcms_crm_lead_rekey, sql/954).",
+    (name) =>
+      `CRM_LEADS_REKEY_DATABASE_URL memakai user yang sama dengan ${name}; job rekey titik kontak crm_leads wajib login sebagai role-nya sendiri (awcms_crm_lead_rekey).`
   );
 }
 
@@ -853,6 +997,19 @@ export function collectEnvWarnings(env: EnvBag): string[] {
   ) {
     warnings.push(
       "EMAIL_ENABLED=true tanpa EMAIL_RECIPIENT_HASH_KEYS: tanpa fallback hash tanpa kunci, pengiriman uji, pengumuman, daftar suppression, dan provider events menolak menulis (503 KEY_RING_UNAVAILABLE), surel otentikasi/workflow/newsletter TIDAK diantrekan (surel security termasuk: tidak ada pengecualian), dan job pengantre (crm-follow-up:dispatch, omnichannel-inbox:sla, domain-events:dispatch) menolak berjalan (ADR-0179 bagian 4.5, Issue #1663). Di produksi ini adalah KESALAHAN config:validate; siapkan cincin ini (openssl rand -base64 32)."
+    );
+  }
+
+  // ADR-0179 slice 3 (Issue #1663): reply subscriptions need the subscriber
+  // ENCRYPTION key (to be deliverable) and the HASH ring (to be recorded at all).
+  // With the encryption key set and no ring every subscribe is dropped without a
+  // trace to the visitor, so say so. Not an error: the ring is optional.
+  if (
+    (env.COMMENTS_SUBSCRIBER_ENCRYPTION_KEY ?? "").trim() !== "" &&
+    (env.COMMENTS_EMAIL_HASH_KEYS ?? "").trim() === ""
+  ) {
+    warnings.push(
+      "COMMENTS_SUBSCRIBER_ENCRYPTION_KEY is set but COMMENTS_EMAIL_HASH_KEYS is empty: comment reply subscriptions are NOT recorded (there is no unkeyed hash fallback), so no reply notification is ever sent. Provide the ring (openssl rand -base64 32, k1:<base64>); ADR-0179 slice 3, Issue #1663."
     );
   }
 
@@ -1277,9 +1434,20 @@ export function validateEnv(
   if ((env.EMAIL_SENDERS_VERIFY_DATABASE_URL ?? "").trim() !== "") {
     problems.push(...emailSendersVerifyLoginProblems(env));
   }
+
+  // Issue #1818: the same for the workflow purge job's login.
+  if ((env.WORKFLOW_PURGE_DATABASE_URL ?? "").trim() !== "") {
+    problems.push(...workflowPurgeLoginProblems(env));
+  }
+
+  // Issue #1683: the same for the crm_leads contact-point rekey job's login.
+  if ((env.CRM_LEADS_REKEY_DATABASE_URL ?? "").trim() !== "") {
+    problems.push(...crmLeadsRekeyLoginProblems(env));
+  }
   // ADR-0174 slice S2: the app secret never in this environment, the token
   // job's own login, and the Facebook exchange switch.
   problems.push(...socialAppSecretPlacementProblems(env));
+  problems.push(...workerPoolerProblems(env));
   problems.push(...socialTokenExchangeProblems(env));
   problems.push(...socialInstagramConnectorProblems(env));
   problems.push(...privateMediaConfigProblems(env));
@@ -1376,6 +1544,9 @@ export function validateEnv(
   // email recipient-hash ring (ADR-0179, Issue #1663): optional, but a PRESENT
   // ring must parse strictly and share no key with another ring.
   problems.push(...emailRecipientKeyProblems(env));
+  // comments reply-subscription hash ring (ADR-0179 slice 3, Issue #1663):
+  // optional, but a PRESENT ring must parse strictly and share no key.
+  problems.push(...commentsEmailHashKeyProblems(env));
   // identifier protection (ADR-0182, Issue #1704): TWO rings per dataset
   // (profile_identity, procurement), each pair set together, parsing, sharing no
   // key within or across pairs or with any other ring. Optional as a whole.
@@ -1515,6 +1686,20 @@ export function validateEnv(
     } else if (!isBase32ByteKey(key)) {
       problems.push(
         "AUTH_MFA_SECRET_ENCRYPTION_KEY harus 32 byte base64 (mis. `openssl rand -base64 32`)."
+      );
+    }
+  }
+
+  // MFA recovery codes (Issue #1960): a recovery code bypasses the second
+  // factor, so its stored hash is keyed by a server-side pepper ring. Required
+  // with MFA for the same reason as the key above: with no usable ring every
+  // enrollment and regeneration fails closed at runtime.
+  if (env.AUTH_MFA_ENABLED === "true") {
+    const pepper = resolveRecoveryPepperRing(env);
+
+    if (!pepper.ok) {
+      problems.push(
+        `AUTH_MFA_RECOVERY_PEPPER_KEYS is required when AUTH_MFA_ENABLED=true: ${pepper.reason}`
       );
     }
   }

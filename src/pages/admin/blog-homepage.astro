@@ -56,6 +56,7 @@
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
 import RowActions from "../../components/RowActions.astro";
+import CheckboxChoiceList from "../../components/CheckboxChoiceList.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -85,7 +86,7 @@ const screen = await loadAdminScreen({
     activityCode: "homepage_sections",
     action: "read"
   },
-  load: async ({ tx, can }) => ({
+  load: async ({ tx, can, canShow }) => ({
     // One transaction, one awaited query at a time. Concurrent queries on a
     // single transaction connection leak it, so nothing here runs in parallel.
     sections: await listHomepageSections(tx, ssr.tenantId),
@@ -98,7 +99,7 @@ const screen = await loadAdminScreen({
         pageSize: REFERENCE_POST_PAGE_SIZE
       })
     ).items,
-    canConfigure: await can({
+    canConfigure: await canShow({
       moduleKey: "blog_content",
       activityCode: "homepage_sections",
       action: "configure"
@@ -533,23 +534,20 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
         >
           <legend>{t("Category grid")}</legend>
           <div class="form-row">
-            <label for="config-grid-categories">{t("Categories")}</label>
-            <select
-              id="config-grid-categories"
+            <CheckboxChoiceList
               name="gridCategorySlugs"
-              multiple
-              size="6"
-            >
-              {categories.map((term) => (
-                <option
-                  value={term.slug}
-                  selected={selectedSlugs.includes(term.slug)}
-                >
-                  {term.name}
-                </option>
-              ))}
-            </select>
-            <p class="form-hint">{t("Between 1 and 8 categories.")}</p>
+              idPrefix="config-grid-categories"
+              describedby="config-grid-categories-hint"
+              legend={t("Categories")}
+              options={categories.map((term) => ({
+                value: term.slug,
+                label: term.name,
+                checked: selectedSlugs.includes(term.slug)
+              }))}
+            />
+            <p class="form-hint" id="config-grid-categories-hint">
+              {t("Between 1 and 8 categories.")}
+            </p>
           </div>
           <div class="form-row">
             <label for="config-grid-per-category">
@@ -703,6 +701,9 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
     sendJson
   } from "../../lib/ui/admin-form-client";
   import { confirmAction } from "../../lib/ui/confirm-dialog-client";
+  import { initChoiceLists } from "../../lib/ui/checkbox-choice-list-client";
+
+  initChoiceLists();
 
   const actionError = messageBox("homepage-action-error");
   const formError = messageBox("homepage-form-error");
@@ -753,14 +754,12 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
       case "curated":
         return { postIds: lines(inputValue("config-curated-post-ids")) };
       case "category_grid": {
-        const select = document.getElementById(
-          "config-grid-categories"
-        ) as HTMLSelectElement | null;
+        const checked = document.querySelectorAll<HTMLInputElement>(
+          'input[name="gridCategorySlugs"]:checked'
+        );
 
         return {
-          categorySlugs: select
-            ? [...select.selectedOptions].map((option) => option.value)
-            : [],
+          categorySlugs: [...checked].map((input) => input.value),
           postsPerCategory: integerValue("config-grid-per-category", 3)
         };
       }

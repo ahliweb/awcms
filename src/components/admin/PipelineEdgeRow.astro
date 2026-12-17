@@ -1,0 +1,66 @@
+---
+/**
+ * One allowed-move row of the pipeline editor (Issue #1670): from a stage, to a
+ * stage, with the guards from the CLOSED set (no expression language). The two
+ * selects are filled and kept in step with the stage rows by the script.
+ */
+import { getTranslatorFor } from "../../lib/i18n";
+import { transitionGuardLabel } from "../../lib/i18n/labels/crm-leads";
+import { TRANSITION_GUARDS } from "../../modules/crm-leads/domain/crm-leads-constants";
+
+interface Props {
+  uid: string;
+  stages: { key: string; name: string }[];
+  from?: string;
+  to?: string;
+  guards?: readonly string[];
+}
+
+const { t } = getTranslatorFor(Astro.locals.locale);
+const { uid, stages, from = "", to = "", guards = [] } = Astro.props;
+---
+
+<li class="pipeline-editor-row" data-edge-row>
+  <div class="admin-field">
+    <label for={`crm-edge-from-${uid}`}>{t("From")}</label>
+    <select id={`crm-edge-from-${uid}`} data-edge-from>
+      {stages.map((stage) => (
+        <option value={stage.key} selected={stage.key === from}>
+          {stage.name || stage.key}
+        </option>
+      ))}
+    </select>
+  </div>
+  <div class="admin-field">
+    <label for={`crm-edge-to-${uid}`}>{t("To")}</label>
+    <select id={`crm-edge-to-${uid}`} data-edge-to>
+      {stages.map((stage) => (
+        <option value={stage.key} selected={stage.key === to}>
+          {stage.name || stage.key}
+        </option>
+      ))}
+    </select>
+  </div>
+  <div class="pipeline-editor-guards" role="group" aria-label={t("Conditions")}>
+    {TRANSITION_GUARDS.map((guard) => (
+      <label>
+        <input
+          type="checkbox"
+          data-edge-guard={guard}
+          checked={guards.includes(guard)}
+        />
+        {transitionGuardLabel(t, guard)}
+      </label>
+    ))}
+  </div>
+  <div>
+    <button
+      type="button"
+      class="btn btn-secondary"
+      data-remove-row
+      aria-label={t("Remove this allowed move")}
+    >
+      {t("Remove")}
+    </button>
+  </div>
+</li>
