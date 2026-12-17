@@ -622,3 +622,36 @@ describe("comments timing secret with more than one effective instance (#1578)",
     ).toBe(false);
   });
 });
+
+describe("validateEnv: route rate limit (ADR-0193)", () => {
+  test("the defaults and the documented mode values are valid", () => {
+    expect(validateEnv({ ...base, ROUTE_RATE_LIMIT_MODE: "report" })).toEqual(
+      []
+    );
+    expect(validateEnv({ ...base, ROUTE_RATE_LIMIT_MODE: "enforce" })).toEqual(
+      []
+    );
+  });
+
+  test("a mode typo, a zero budget and a bad deadline are refused", () => {
+    expect(
+      validateEnv({ ...base, ROUTE_RATE_LIMIT_MODE: "enfroce" }).length
+    ).toBeGreaterThan(0);
+    expect(
+      validateEnv({ ...base, ROUTE_WRITE_RATE_LIMIT_MAX: "0" }).length
+    ).toBeGreaterThan(0);
+    expect(
+      validateEnv({ ...base, ROUTE_RATE_LIMIT_REPORT_UNTIL: "soon" }).some(
+        (p) => p.includes("ROUTE_RATE_LIMIT_REPORT_UNTIL")
+      )
+    ).toBe(true);
+  });
+
+  test("a costly_write ceiling above the write ceiling is refused", () => {
+    expect(
+      validateEnv({ ...base, ROUTE_COSTLY_WRITE_RATE_LIMIT_MAX: "500" }).some(
+        (p) => p.includes("costly_write")
+      )
+    ).toBe(true);
+  });
+});

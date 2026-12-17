@@ -1,0 +1,507 @@
+import { log } from "../../lib/logging/logger";
+import { recordCounter } from "../../lib/observability/metrics-port";
+import {
+  RATE_LIMIT_UNAVAILABLE_RETRY_AFTER_SEC,
+  checkRateLimit,
+  checkSharedRateLimit,
+  rateLimitKeyForIp,
+  resolveClientIp,
+  type RateLimitConfig,
+  type RateLimitResult
+} from "../../lib/security/rate-limit";
+import { recordAuditEvent } from "../logging/application/audit-log";
+
+import { fail } from "./api-response";
+
+/**
+ * ADR-0193 — the default per-principal rate limit of the authenticated route
+ * factories (`defineTenantRoute`, `defineSelfServiceTenantRoute`,
+ * `defineClientCredentialTenantRoute`).
+ *
+ * Step 1 of the migration plan: the MECHANISM, with no behavior change. The
+ * mode defaults to `report`, in which the limiter counts and logs what it WOULD
+ * refuse and refuses nothing. Enforcement is a later, per-class decision of the
+ * owner after reading real distributions.
+ *
+ * ## Where it runs
+ *
+ * After authorization ALLOWED the request, before the handler, inside the
+ * tenant transaction (ADR-0193 section 5): a denied request never charges, and
+ * a 429 never records an idempotency row.
+ *
+ * ## The key
+ *
+ * `route-default:{tenantId}:{principalKind}:{principalId}:{class}`, never the
+ * token or its hash. `costly_write` also carries the method and route template.
+ */
+
+export const ROUTE_RATE_CLASSES = [
+  "write",
+  "sensitive_write",
+  "costly_write",
+  "heavy_read",
+  "machine_bulk"
+] as const;
+
+export type RouteRateClass = (typeof ROUTE_RATE_CLASSES)[number];
+
+/**
+ * The `rateLimit` field of a factory route config (ADR-0193 section 7).
+ *
+ * Three shapes, so a typo or a half-declared override is a compile error:
+ * an opt-out (with its reason), a class declaration, or a class plus a `max`
+ * override that must carry a `reason`. The reason RULES (minimum length,
+ * placeholders, the ledger) are step 2 and are not enforced here.
+ */
+export type RouteRateLimitConfig =
+  | {
+      /** Why this route must not be limited by default. */
+      optOut: string;
+      class?: undefined;
+      max?: undefined;
+      reason?: undefined;
+    }
+  | {
+      optOut?: undefined;
+      class?: RouteRateClass;
+      max?: undefined;
+      reason?: undefined;
+    }
+  | {
+      optOut?: undefined;
+      class?: RouteRateClass;
+      /** Replaces the class budget for this route. */
+      max: number;
+      /** Why this route needs more (or less) than the class default. */
+      reason: string;
+    };
+
+export const DEFAULT_ROUTE_WRITE_RATE_LIMIT_MAX = 120;
+export const DEFAULT_ROUTE_SENSITIVE_WRITE_RATE_LIMIT_MAX = 20;
+export const DEFAULT_ROUTE_COSTLY_WRITE_RATE_LIMIT_MAX = 10;
+export const DEFAULT_ROUTE_HEAVY_READ_RATE_LIMIT_MAX = 30;
+export const DEFAULT_ROUTE_MACHINE_BULK_RATE_LIMIT_MAX = 600;
+export const DEFAULT_ROUTE_RATE_LIMIT_WINDOW_SEC = 60;
+
+export type RouteRateLimitMode = "report" | "enforce";
+
+export type RouteRateLimitSettings = {
+  mode: RouteRateLimitMode;
+  windowSec: number;
+  budgets: Record<RouteRateClass, number>;
+};
+
+function parseCeiling(raw: string | undefined, fallback: number): number {
+  const trimmed = raw?.trim();
+
+  if (!trimmed) return fallback;
+
+  const parsed = Number.parseInt(trimmed, 10);
+
+  return Number.isInteger(parsed) && parsed >= 1 ? parsed : fallback;
+}
+
+/**
+ * Reads the named parameters. Every variable is written out in full (never
+ * `env[name]`) so `config:env:coverage:check` sees it. A malformed mode reads
+ * as `report`, the mode that refuses nothing; `config:validate` is what rejects
+ * the typo.
+ */
+export function readRouteRateLimitSettings(
+  env: NodeJS.ProcessEnv = process.env
+): RouteRateLimitSettings {
+  const mode: RouteRateLimitMode =
+    env.ROUTE_RATE_LIMIT_MODE?.trim().toLowerCase() === "enforce"
+      ? "enforce"
+      : "report";
+
+  return {
+    mode,
+    windowSec: parseCeiling(
+      env.ROUTE_RATE_LIMIT_WINDOW_SEC,
+      DEFAULT_ROUTE_RATE_LIMIT_WINDOW_SEC
+    ),
+    budgets: {
+      write: parseCeiling(
+        env.ROUTE_WRITE_RATE_LIMIT_MAX,
+        DEFAULT_ROUTE_WRITE_RATE_LIMIT_MAX
+      ),
+      sensitive_write: parseCeiling(
+        env.ROUTE_SENSITIVE_WRITE_RATE_LIMIT_MAX,
+        DEFAULT_ROUTE_SENSITIVE_WRITE_RATE_LIMIT_MAX
+      ),
+      costly_write: parseCeiling(
+        env.ROUTE_COSTLY_WRITE_RATE_LIMIT_MAX,
+        DEFAULT_ROUTE_COSTLY_WRITE_RATE_LIMIT_MAX
+      ),
+      heavy_read: parseCeiling(
+        env.ROUTE_HEAVY_READ_RATE_LIMIT_MAX,
+        DEFAULT_ROUTE_HEAVY_READ_RATE_LIMIT_MAX
+      ),
+      machine_bulk: parseCeiling(
+        env.ROUTE_MACHINE_BULK_RATE_LIMIT_MAX,
+        DEFAULT_ROUTE_MACHINE_BULK_RATE_LIMIT_MAX
+      )
+    }
+  };
+}
+
+/**
+ * Cross-checks of the effective budgets, shared by `config:validate`. A
+ * `costly_write` or `sensitive_write` ceiling above the `write` ceiling is
+ * nonsensical: the class exists to be tighter.
+ */
+export function routeRateLimitBudgetProblems(
+  settings: RouteRateLimitSettings
+): string[] {
+  const problems: string[] = [];
+  const { budgets } = settings;
+
+  for (const tighter of ["costly_write", "sensitive_write"] as const) {
+    if (budgets[tighter] > budgets.write) {
+      problems.push(
+        `The ${tighter} route rate limit (${budgets[tighter]}) is above the write ceiling (${budgets.write}); that class exists to be tighter than an ordinary write.`
+      );
+    }
+  }
+
+  return problems;
+}
+
+/**
+ * The effective class of a request, or `null` when the factory does not limit
+ * it. Derived from the method unless the route declares one, so existing routes
+ * need no edit: `GET`/`HEAD` are not limited unless the route declares a class
+ * (a heavy read opts in); a machine credential on a mutation is `machine_bulk`
+ * unless the route declares a stricter class.
+ */
+export function resolveRouteRateClass(input: {
+  method: string;
+  declared?: RouteRateClass;
+  viaMachineCredential?: boolean;
+}): RouteRateClass | null {
+  if (input.declared) {
+    if (input.declared === "write" && input.viaMachineCredential) {
+      return "machine_bulk";
+    }
+
+    return input.declared;
+  }
+
+  const method = input.method.toUpperCase();
+
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") {
+    return null;
+  }
+
+  return input.viaMachineCredential ? "machine_bulk" : "write";
+}
+
+export type RouteRatePrincipal = {
+  kind: "user" | "machine" | "source";
+  /** A tenant user id, a machine credential id, or (client-credential factory only) a rate-limit key of the source address. Never a token or its hash. */
+  id: string;
+};
+
+/**
+ * `/api/v1/things/{id}` from a concrete path and the route's params, so the
+ * `costly_write` key and the log carry the template, not the concrete id.
+ */
+export function routeTemplateFor(
+  pathname: string,
+  params: Record<string, string | undefined>
+): string {
+  let template = pathname;
+
+  for (const [name, value] of Object.entries(params)) {
+    if (!value) continue;
+
+    template = template
+      .split("/")
+      .map((segment) => (segment === value ? `[${name}]` : segment))
+      .join("/");
+  }
+
+  return template;
+}
+
+export function routeRateLimitKey(input: {
+  tenantId: string;
+  principal: RouteRatePrincipal;
+  class: RouteRateClass;
+  method: string;
+  routeTemplate: string;
+}): string {
+  const base = `route-default:${input.tenantId}:${input.principal.kind}:${input.principal.id}:${input.class}`;
+
+  // Two provider-costing endpoints are two spending decisions.
+  return input.class === "costly_write"
+    ? `${base}:${input.method.toUpperCase()}:${input.routeTemplate}`
+    : base;
+}
+
+/** A principal reference that is safe to log: enough to correlate, not to look up. */
+export function maskPrincipalId(id: string): string {
+  return id.length <= 8 ? `${id.slice(0, 2)}...` : `${id.slice(0, 8)}...`;
+}
+
+export type RouteRateLimitDeps = {
+  settings?: RouteRateLimitSettings;
+  now?: number;
+  check?: (
+    key: string,
+    config: RateLimitConfig,
+    now: number,
+    options: {
+      onBackendError: "local" | "deny";
+      onBackendFailure: () => void;
+    }
+  ) => Promise<RateLimitResult>;
+  /** Once per principal per window; defaults to a shared counter of one. */
+  firstInWindowShared?: (
+    key: string,
+    windowMs: number,
+    now: number
+  ) => Promise<boolean>;
+  recordAudit?: typeof recordAuditEvent;
+};
+
+export type RouteRateLimitInput = {
+  tenantId: string;
+  principal: RouteRatePrincipal;
+  class: RouteRateClass;
+  method: string;
+  routeTemplate: string;
+  /** Per-route override (already reasoned in the route config). */
+  max?: number;
+  clientIp: string;
+  /** The tenant transaction, for the audit row of an enforced sensitive/costly refusal. */
+  tx: Bun.SQL;
+  correlationId?: string;
+};
+
+async function defaultCheck(
+  key: string,
+  config: RateLimitConfig,
+  now: number,
+  options: {
+    onBackendError: "local" | "deny";
+    onBackendFailure: () => void;
+  }
+): Promise<RateLimitResult> {
+  return checkSharedRateLimit(key, config, now, options);
+}
+
+async function defaultFirstInWindowShared(
+  key: string,
+  windowMs: number,
+  now: number
+): Promise<boolean> {
+  const result = await checkSharedRateLimit(
+    key,
+    { maxAttempts: 1, windowMs },
+    now,
+    { onBackendError: "local" }
+  );
+
+  return result.allowed;
+}
+
+/** Log sampling is per process: a log line needs no cross-instance agreement. */
+function firstInWindowLocal(
+  key: string,
+  windowMs: number,
+  now: number
+): boolean {
+  return checkRateLimit(key, { maxAttempts: 1, windowMs }, now).allowed;
+}
+
+/**
+ * Charges the default budget and decides. Returns a `Response` only to refuse
+ * (`429`, or `503` for `costly_write` when the shared counter is down), and
+ * only in `enforce` mode: `report` mode records what would have happened and
+ * returns `undefined`.
+ */
+export async function applyRouteRateLimit(
+  input: RouteRateLimitInput,
+  deps: RouteRateLimitDeps = {}
+): Promise<Response | undefined> {
+  const settings = deps.settings ?? readRouteRateLimitSettings();
+  const now = deps.now ?? Date.now();
+  const windowMs = settings.windowSec * 1000;
+  const max = input.max ?? settings.budgets[input.class];
+  const key = routeRateLimitKey(input);
+  const failClosed = input.class === "costly_write";
+
+  let backendFailed = false;
+
+  const result = await (deps.check ?? defaultCheck)(
+    key,
+    { maxAttempts: max, windowMs },
+    now,
+    {
+      onBackendError: failClosed ? "deny" : "local",
+      onBackendFailure: () => {
+        backendFailed = true;
+      }
+    }
+  );
+
+  if (backendFailed && !failClosed) {
+    recordCounter("route_rate_limit_decisions_total", {
+      class: input.class,
+      outcome: "degraded_local"
+    });
+  }
+
+  if (result.allowed) return undefined;
+
+  const unavailable = result.unavailable === true;
+  const enforce = settings.mode === "enforce";
+
+  recordCounter("route_rate_limit_decisions_total", {
+    class: input.class,
+    outcome: !enforce
+      ? "allowed_report_only"
+      : unavailable
+        ? "closed_unavailable"
+        : "refused"
+  });
+
+  // One line per principal per window, so a loop cannot flood the log. The
+  // client address is recorded for forensics; never the token or its hash.
+  if (firstInWindowLocal(`${key}:log`, windowMs, now)) {
+    log(
+      "warning",
+      enforce
+        ? "security.route_rate_limit.refused"
+        : "security.route_rate_limit.would_refuse",
+      {
+        class: input.class,
+        outcome: unavailable ? "unavailable" : "over_budget",
+        mode: settings.mode,
+        method: input.method.toUpperCase(),
+        routeTemplate: input.routeTemplate,
+        principalKind: input.principal.kind,
+        principalRef: maskPrincipalId(input.principal.id),
+        clientAddress: input.clientIp,
+        windowSec: settings.windowSec
+      }
+    );
+  }
+
+  if (!enforce) return undefined;
+
+  // Plain write refusals are log and metric only; sensitive and costly ones are
+  // audit events, once per principal per window (ADR-0193 section 9).
+  if (
+    !unavailable &&
+    (input.class === "sensitive_write" || input.class === "costly_write")
+  ) {
+    const first = await (
+      deps.firstInWindowShared ?? defaultFirstInWindowShared
+    )(`${key}:audit`, windowMs, now);
+
+    if (first) {
+      try {
+        await (deps.recordAudit ?? recordAuditEvent)(input.tx, {
+          tenantId: input.tenantId,
+          actorTenantUserId:
+            input.principal.kind === "user" ? input.principal.id : undefined,
+          moduleKey: "security",
+          action: "route_rate_limited",
+          resourceType: "route_rate_limit",
+          severity: "warning",
+          message: "A route rate limit refused a request.",
+          attributes: {
+            class: input.class,
+            method: input.method.toUpperCase(),
+            routeTemplate: input.routeTemplate,
+            principalKind: input.principal.kind,
+            principalRef: maskPrincipalId(input.principal.id),
+            windowSec: settings.windowSec
+          },
+          correlationId: input.correlationId
+        });
+      } catch (error) {
+        log("error", "security.route_rate_limit.audit_failed", {
+          class: input.class,
+          error: error instanceof Error ? error.name : "unknown"
+        });
+      }
+    }
+  }
+
+  if (unavailable) {
+    return fail(
+      503,
+      "RATE_LIMIT_UNAVAILABLE",
+      "Rate limiting is temporarily unavailable. Try again shortly.",
+      {},
+      undefined,
+      { "Retry-After": String(RATE_LIMIT_UNAVAILABLE_RETRY_AFTER_SEC) }
+    );
+  }
+
+  return fail(429, "RATE_LIMITED", "Too many requests.", {}, undefined, {
+    "Retry-After": String(result.retryAfterSec)
+  });
+}
+
+/**
+ * The factory-facing wrapper: resolves the class from the route config and the
+ * request, skips an opt-out and an unlimited method without touching Redis, and
+ * names the principal.
+ */
+export async function chargeFactoryRouteRateLimit(
+  input: {
+    config: RouteRateLimitConfig | undefined;
+    request: Request;
+    url: URL;
+    params: Record<string, string | undefined>;
+    clientAddress: string | undefined;
+    tenantId: string;
+    principal: RouteRatePrincipal | null;
+    tx: Bun.SQL;
+    correlationId?: string;
+  },
+  deps: RouteRateLimitDeps = {}
+): Promise<Response | undefined> {
+  if (input.config?.optOut) return undefined;
+
+  if (!input.principal) return undefined;
+
+  const rateClass = resolveRouteRateClass({
+    method: input.request.method,
+    declared: input.config?.class,
+    viaMachineCredential: input.principal.kind === "machine"
+  });
+
+  if (!rateClass) return undefined;
+
+  return applyRouteRateLimit(
+    {
+      tenantId: input.tenantId,
+      principal: input.principal,
+      class: rateClass,
+      method: input.request.method,
+      routeTemplate: routeTemplateFor(input.url.pathname, input.params),
+      max: input.config?.max,
+      clientIp: resolveClientIp(input.request, input.clientAddress),
+      tx: input.tx,
+      correlationId: input.correlationId
+    },
+    deps
+  );
+}
+
+/** The bucket identity of a source address, for the client-credential factory only. */
+export function sourcePrincipal(
+  request: Request,
+  clientAddress: string | undefined
+): RouteRatePrincipal {
+  return {
+    kind: "source",
+    id: rateLimitKeyForIp(resolveClientIp(request, clientAddress))
+  };
+}

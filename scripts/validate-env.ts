@@ -22,6 +22,10 @@ import {
 } from "../src/lib/server/app-process-count";
 import { parseShutdownTimeoutMs } from "../src/lib/server/graceful-shutdown";
 import { listModules } from "../src/modules";
+import {
+  readRouteRateLimitSettings,
+  routeRateLimitBudgetProblems
+} from "../src/modules/_shared/route-rate-limit";
 import { eventRetentionBoundProblems } from "../src/modules/visitor-analytics/domain/session-retention-windows";
 import { parsePositiveInt as parseVisitorAnalyticsInt } from "../src/modules/visitor-analytics/domain/visitor-analytics-settings";
 import { BOOL_VALUES, RULES, type Rule } from "./lib/env-rules";
@@ -1778,6 +1782,22 @@ export function validateEnv(
   if (isProduction && (env.TRUSTED_PROXY_ENABLED ?? "").trim() === "") {
     problems.push(
       "TRUSTED_PROXY_ENABLED wajib diset eksplisit di produksi: `true` bila ada proxy tepercaya di depan (mis. profil nginx), `false` bila app terekspos langsung."
+    );
+  }
+
+  // ADR-0193: the effective per-class route budgets must be coherent, and the
+  // report-mode deadline must be a real date.
+  for (const problem of routeRateLimitBudgetProblems(
+    readRouteRateLimitSettings(env)
+  )) {
+    problems.push(problem);
+  }
+
+  const reportUntil = (env.ROUTE_RATE_LIMIT_REPORT_UNTIL ?? "").trim();
+
+  if (reportUntil !== "" && Number.isNaN(Date.parse(reportUntil))) {
+    problems.push(
+      `ROUTE_RATE_LIMIT_REPORT_UNTIL (${reportUntil}) is not a valid ISO date (for example 2027-03-01).`
     );
   }
 

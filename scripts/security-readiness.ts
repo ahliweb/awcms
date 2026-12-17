@@ -183,6 +183,7 @@ import {
 import { DATA_LIFECYCLE_PERMISSIONS } from "../src/modules/data-lifecycle/domain/data-lifecycle-permissions";
 import { evaluateLoginAttempt } from "../src/modules/identity-access/domain/login-policy";
 import { checkRateLimit } from "../src/lib/security/rate-limit";
+import { readRouteRateLimitSettings } from "../src/modules/_shared/route-rate-limit";
 import { buildSecurityHeaders } from "../src/lib/security/security-headers";
 import {
   isTurnstileEnabled,
@@ -14242,6 +14243,80 @@ export function checkLoginRateLimitImplemented(): SecurityCheckResult {
 }
 
 // ---------------------------------------------------------------------------
+// 12b. The default route rate limit is enforcing (warning) — ADR-0193
+// ---------------------------------------------------------------------------
+
+/**
+ * Reports the mode of the default per-principal route rate limit, and flags a
+ * production profile still in `report` once the deadline has passed.
+ *
+ * The deadline is `ROUTE_RATE_LIMIT_REPORT_UNTIL`, an ISO date the operator sets
+ * to the step-1 deploy date plus 60 days (ADR-0193, owner decision 2026-12-17).
+ * It is configuration, not a constant in code, because the deploy date is not
+ * known when the code is written. A production profile in `report` with NO
+ * deadline is reported too, so the 60-day rule cannot be avoided by not setting
+ * it. Warning severity: a stale `report` is a finding, not a go-live blocker.
+ */
+export function checkRouteRateLimitMode(
+  env: NodeJS.ProcessEnv = process.env,
+  now: Date = new Date()
+): SecurityCheckResult {
+  const name =
+    "Default route rate limit is enforcing, not stuck in report mode";
+  const severity: CheckSeverity = "warning";
+  const mode = readRouteRateLimitSettings(env).mode;
+
+  if (mode === "enforce") {
+    return {
+      name,
+      severity,
+      status: "pass",
+      evidence:
+        "ROUTE_RATE_LIMIT_MODE=enforce: the per-principal route rate limit refuses requests over budget."
+    };
+  }
+
+  if (env.APP_ENV !== "production") {
+    return {
+      name,
+      severity,
+      status: "pass",
+      evidence:
+        "ROUTE_RATE_LIMIT_MODE is report (the default): the limiter counts and logs and refuses nothing. Not a finding outside production."
+    };
+  }
+
+  const until = (env.ROUTE_RATE_LIMIT_REPORT_UNTIL ?? "").trim();
+  const untilMs = until === "" ? Number.NaN : Date.parse(until);
+
+  if (Number.isNaN(untilMs)) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence:
+        "Production runs the route rate limit in report mode (it refuses nothing) with no valid ROUTE_RATE_LIMIT_REPORT_UNTIL deadline. Set it to the step-1 deploy date plus 60 days, read the report-only distributions, then promote classes to enforce."
+    };
+  }
+
+  if (now.getTime() > untilMs) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Production is still in ROUTE_RATE_LIMIT_MODE=report after the deadline ${until}: the per-principal route rate limit refuses nothing. Promote the classes to enforce (costly_write and sensitive_write first) or move the deadline with a recorded reason.`
+    };
+  }
+
+  return {
+    name,
+    severity,
+    status: "pass",
+    evidence: `Production is in report mode until ${until}; after that date this check fails until the mode is enforce.`
+  };
+}
+
+// ---------------------------------------------------------------------------
 // 13. Security response headers are built (warning)
 // ---------------------------------------------------------------------------
 
@@ -18113,6 +18188,7 @@ export async function runSecurityReadinessChecks(): Promise<
     checkTurnstileReady(),
     checkCrmLeadsScopeEnforced(),
     checkLoginRateLimitImplemented(),
+    checkRouteRateLimitMode(),
     checkSecurityHeadersBuilt(),
     await checkResponseCompressionOwnership(),
     await checkPushAuthSecretsEncryptedAtRest(),

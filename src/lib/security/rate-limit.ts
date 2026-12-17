@@ -52,7 +52,22 @@ export type RateLimitConfig = {
 };
 
 export type RateLimitResult =
-  { allowed: true } | { allowed: false; retryAfterSec: number };
+  | { allowed: true }
+  | {
+      allowed: false;
+      retryAfterSec: number;
+      /**
+       * Set only by `onBackendError: "deny"` (ADR-0193): the refusal does NOT
+       * mean the caller exceeded a budget, it means the shared counter could
+       * not be consulted and the caller asked for fail-closed. A caller that
+       * answers `429` for every `allowed: false` would blame the client for
+       * an outage; it must answer `503` instead.
+       */
+      unavailable?: true;
+    };
+
+/** The `Retry-After` of an `unavailable` refusal: short, because Redis may be back within seconds. */
+export const RATE_LIMIT_UNAVAILABLE_RETRY_AFTER_SEC = 5;
 
 /**
  * `windowMs` is stored per bucket, not read from the caller's config, because
@@ -470,8 +485,19 @@ export async function checkSharedRateLimit(
      *   effective limit is N x the configured one, but it is never "no limit":
      *   for an endpoint whose only brake on a bearer-link mint is this limiter, an
      *   attacker who can make Redis unreachable must not also lose the limit.
+     * - `"deny"` (ADR-0193): fail CLOSED. Returns `{ allowed: false, unavailable:
+     *   true }` so the caller can answer `503` rather than `429`. For a route
+     *   whose every call spends at an external provider, where an unmetered
+     *   Redis outage would be an unmetered bill.
      */
-    onBackendError?: "allow" | "local";
+    onBackendError?: "allow" | "local" | "deny";
+    /**
+     * Called once when the shared backend failed and `onBackendError` decided
+     * the outcome instead (any of the three modes). Lets a caller count the
+     * degraded state without parsing the result. Must not throw; a throw is
+     * swallowed.
+     */
+    onBackendFailure?: () => void;
   } = {}
 ): Promise<RateLimitResult> {
   const client = deps.client === undefined ? getRedisClient() : deps.client;
@@ -533,10 +559,8 @@ export async function checkSharedRateLimit(
 
     if (!Number.isFinite(count)) {
       // Not a counter we can trust: allow, as every other failure here does
-      // (or count locally, for a caller that asked for that).
-      return deps.onBackendError === "local"
-        ? checkRateLimit(key, config, now)
-        : { allowed: true };
+      // (or count locally / refuse, for a caller that asked for that).
+      return backendFailed(key, config, now, deps);
     }
 
     if (!bornWithTtl && count === 1) {
@@ -567,15 +591,45 @@ export async function checkSharedRateLimit(
 
     return { allowed: true };
   } catch {
-    if (deps.onBackendError === "local") {
-      return checkRateLimit(key, config, now);
-    }
-
-    // Fail OPEN. See the header: the DB-enforced per-identity lockout is
-    // unaffected by a Redis outage, and failing closed here would make an
-    // outage an attacker-triggerable lockout of every user.
-    return { allowed: true };
+    return backendFailed(key, config, now, deps);
   }
+}
+
+/**
+ * What a failed shared backend turns into, by the caller's `onBackendError`.
+ *
+ * The default is fail OPEN. See the header: the DB-enforced per-identity
+ * lockout is unaffected by a Redis outage, and failing closed on the login path
+ * would make an outage an attacker-triggerable lockout of every user.
+ */
+function backendFailed(
+  key: string,
+  config: RateLimitConfig,
+  now: number,
+  deps: {
+    onBackendError?: "allow" | "local" | "deny";
+    onBackendFailure?: () => void;
+  }
+): RateLimitResult {
+  try {
+    deps.onBackendFailure?.();
+  } catch {
+    // A broken observer must not change the limiter's answer.
+  }
+
+  if (deps.onBackendError === "deny") {
+    return {
+      allowed: false,
+      retryAfterSec: RATE_LIMIT_UNAVAILABLE_RETRY_AFTER_SEC,
+      unavailable: true
+    };
+  }
+
+  if (deps.onBackendError === "local") {
+    return checkRateLimit(key, config, now);
+  }
+
+  return { allowed: true };
 }
 
 /**
