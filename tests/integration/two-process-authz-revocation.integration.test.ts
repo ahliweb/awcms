@@ -163,7 +163,33 @@ type Fixture = {
 
 let fixture: Fixture | null = null;
 
+/** Bound on whole-fixture restarts after losing the probe-to-bind port race. */
+const PORT_RACE_MAX_ATTEMPTS = 5;
+
+/**
+ * `pickPorts` can only probe: another process may take a port between the probe
+ * closing its listener and a worker binding it. That surfaces as a worker that
+ * exits with "Failed to start server. Is port N in use?". The probe cannot be
+ * made atomic, so on exactly that failure the whole fixture is started again
+ * on a freshly probed range. Any other failure is thrown unchanged.
+ */
 async function startFixture(): Promise<Fixture> {
+  for (let attempt = 1; ; attempt += 1) {
+    try {
+      return await startFixtureOnce();
+    } catch (err) {
+      const portTaken =
+        err instanceof Error && /Is port \d+ in use/i.test(err.message);
+
+      if (!portTaken || attempt >= PORT_RACE_MAX_ATTEMPTS) throw err;
+      console.warn(
+        `fixture start lost a port race (attempt ${attempt}/${PORT_RACE_MAX_ATTEMPTS}); retrying on a new range`
+      );
+    }
+  }
+}
+
+async function startFixtureOnce(): Promise<Fixture> {
   const { shared, base } = await pickPorts();
   const proc = Bun.spawn(["bun", "tests/fixtures/app-coherence/primary.ts"], {
     env: {
