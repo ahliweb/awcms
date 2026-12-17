@@ -525,17 +525,22 @@ export function defineSelfServiceTenantRoute<
               routePattern,
               clientAddress,
               tenantId,
+              // A savepoint: if this lookup fails inside Postgres the
+              // transaction would be aborted and the fail-open catch could
+              // not recover; the savepoint keeps the request usable.
               resolvePrincipal: async () => {
-                const session = await resolveActiveSession(
-                  tx,
-                  tenantId,
-                  tokenHash,
-                  requestContext.now,
-                  { countsAsActivity: false }
+                const session = await tx.savepoint((sp) =>
+                  resolveActiveSession(
+                    sp,
+                    tenantId,
+                    tokenHash,
+                    requestContext.now,
+                    { countsAsActivity: false }
+                  )
                 );
 
                 return session
-                  ? { kind: "user", id: session.identity_id }
+                  ? { kind: "identity", id: session.identity_id }
                   : null;
               },
               tx,

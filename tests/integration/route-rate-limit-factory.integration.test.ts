@@ -32,6 +32,7 @@ import {
 } from "./harness";
 import { hashSessionToken } from "../../src/lib/auth/session-token";
 import { resetRateLimitForTests } from "../../src/lib/security/rate-limit";
+import { setRouteRateLimitFenceGapForTests } from "../../src/modules/_shared/route-rate-limit";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
 import { POST as postPool } from "../../src/pages/api/v1/booking/resource-pools/index";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
@@ -61,6 +62,7 @@ function createPool(token: string, key: string) {
       "idempotency-key": key
     },
     body: { code: `rl${sequence}`, name: `Pool ${sequence}` },
+    routePattern: "/api/v1/booking/resource-pools",
     locals: { correlationId: crypto.randomUUID() }
   });
 }
@@ -156,17 +158,22 @@ suite(
     });
 
     afterEach(() => {
+      setRouteRateLimitFenceGapForTests(null);
       restoreEnv();
       resetRateLimitForTests();
     });
 
     afterAll(async () => {
+      setRouteRateLimitFenceGapForTests(null);
       restoreEnv();
       await teardownHandlerDatabase();
     });
 
     test("enforce: an exhausted budget is a 429 with Retry-After, no idempotency row, no write", async () => {
       process.env.ROUTE_RATE_LIMIT_MODE = "enforce";
+      // The runtime fence clamps enforce to report while the 429 gap is open;
+      // this seam (not settable from the environment) opens it for the test.
+      setRouteRateLimitFenceGapForTests(0);
       process.env.ROUTE_WRITE_RATE_LIMIT_MAX = "2";
       resetRateLimitForTests();
 
@@ -189,12 +196,27 @@ suite(
 
     test("enforce: a request the guard denies never charges the budget", async () => {
       process.env.ROUTE_RATE_LIMIT_MODE = "enforce";
+      // The runtime fence clamps enforce to report while the 429 gap is open;
+      // this seam (not settable from the environment) opens it for the test.
+      setRouteRateLimitFenceGapForTests(0);
       process.env.ROUTE_WRITE_RATE_LIMIT_MAX = "2";
       resetRateLimitForTests();
 
       for (let i = 0; i < 6; i += 1) {
         // Always 403, never 429: a charged denial would exhaust the budget of 2.
         expect((await createPool(noRoleToken, `deny-${i}`)).status).toBe(403);
+      }
+    });
+
+    test("enforce without the seam is clamped to report by the runtime fence", async () => {
+      process.env.ROUTE_RATE_LIMIT_MODE = "enforce";
+      process.env.ROUTE_WRITE_RATE_LIMIT_MAX = "1";
+      resetRateLimitForTests();
+
+      for (let i = 0; i < 3; i += 1) {
+        expect(
+          (await createPool(ownerToken, `fence-${i}`)).status
+        ).toBeLessThan(300);
       }
     });
 

@@ -872,6 +872,8 @@ export type InvokeOptions = {
   body?: unknown;
   params?: Record<string, string>;
   locals?: Record<string, unknown>;
+  /** Astro's static route pattern (`context.routePattern`), for a route that reads it. */
+  routePattern?: string;
   cookies?: CookieJar;
   /**
    * Public-form challenge (Issue #1353). By default `invoke` adds a SOLVED
@@ -998,6 +1000,7 @@ export async function invoke<T = unknown>(
     url,
     params: options.params ?? {},
     locals: options.locals ?? {},
+    routePattern: options.routePattern,
     cookies: options.cookies ?? createCookieJar(),
     clientAddress: "127.0.0.1"
   } as unknown as APIContext;

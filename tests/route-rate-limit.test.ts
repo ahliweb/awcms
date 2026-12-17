@@ -17,7 +17,9 @@ import {
 import {
   applyRouteRateLimit,
   chargeFactoryRouteRateLimit,
+  readEffectiveRouteRateLimitSettings,
   readRouteRateLimitSettings,
+  setRouteRateLimitFenceGapForTests,
   resolveRouteRateClass,
   routeRateLimitBudgetProblems,
   routeRateLimitKey,
@@ -111,6 +113,17 @@ describe("settings", () => {
     expect(
       routeRateLimitBudgetProblems(readRouteRateLimitSettings({}))
     ).toEqual([]);
+  });
+});
+
+describe("runtime fence", () => {
+  test("enforce is clamped to report while the 429 gap is open, and passes when it is closed", () => {
+    const env = { ROUTE_RATE_LIMIT_MODE: "enforce" };
+    expect(readRouteRateLimitSettings(env).mode).toBe("enforce");
+    expect(readEffectiveRouteRateLimitSettings(env).mode).toBe("report");
+    setRouteRateLimitFenceGapForTests(0);
+    expect(readEffectiveRouteRateLimitSettings(env).mode).toBe("enforce");
+    setRouteRateLimitFenceGapForTests(null);
   });
 });
 
@@ -406,6 +419,30 @@ describe("factory wrapper", () => {
       throwing
     );
     expect(closed?.status).toBe(503);
+  });
+
+  test("an identity principal is never written to the tenant-user audit column", async () => {
+    const audits: any[] = [];
+    const deps: RouteRateLimitDeps = {
+      settings: settings({
+        mode: "enforce",
+        budgets: { ...settings().budgets, sensitive_write: 1 }
+      }),
+      check: checkOver(null),
+      now: 4_000,
+      firstInWindowShared: async () => true,
+      recordAudit: (async (_tx: unknown, event: unknown) => {
+        audits.push(event);
+      }) as RouteRateLimitDeps["recordAudit"]
+    };
+    const request = input({
+      class: "sensitive_write",
+      principal: { kind: "identity", id: "idid-1234567" }
+    });
+    await applyRouteRateLimit(request, deps);
+    await applyRouteRateLimit(request, deps);
+    expect(audits[0].actorTenantUserId).toBeUndefined();
+    expect(audits[0].attributes.principalKind).toBe("identity");
   });
 
   test("a failing audit insert does not change the 429 and runs in a savepoint", async () => {

@@ -11,6 +11,10 @@ import {
 import { recordAuditEvent } from "../logging/application/audit-log";
 
 import { fail } from "./api-response";
+import {
+  FACTORY_LIMITED_OPERATIONS_WITHOUT_429,
+  enforceFenceProblem
+} from "./route-rate-limit-contract-gap";
 
 /**
  * ADR-0193 — the default per-principal rate limit of the authenticated route
@@ -44,8 +48,24 @@ import { fail } from "./api-response";
  * request is served; in `enforce` mode `costly_write` answers 503 (the class
  * policy) and the other classes fail open.
  *
+ * ## Two budgets per person (step 1, deliberate)
+ *
+ * The principal is a `user` (tenant user id) on `defineTenantRoute` and an
+ * `identity` (the session's identity id) on `defineSelfServiceTenantRoute`, so
+ * one person has a separate allowance per class on each of the two factories
+ * (effectively doubled). The keys are NOT unified in step 1; the self-service
+ * lookup is the cheapest principal available and a tenant-user lookup would add
+ * queries. Only a `user` principal is recorded as the audit actor.
+ *
+ * ## Enforce is fenced at runtime too
+ *
+ * `readEffectiveRouteRateLimitSettings` clamps `enforce` to `report` (and logs
+ * one structured error per process) while the committed 429 gap is above zero,
+ * so a deploy that skipped `config:validate` still cannot refuse requests the
+ * contract does not describe (ADR-0193 amendment).
+ *
  * ## The key
- * *
+ *
  * `route-default:{tenantId}:{principalKind}:{principalId}:{class}`, never the
  * token or its hash. `costly_write` also carries the method and route template.
  */
@@ -161,6 +181,43 @@ export function readRouteRateLimitSettings(
   };
 }
 
+let fenceGapOverrideForTests: number | null = null;
+let warnedAboutFence = false;
+
+/** Test-only: the 429 gap the runtime fence sees (`null` restores the committed constant). Cannot be set from the environment. */
+export function setRouteRateLimitFenceGapForTests(gap: number | null): void {
+  fenceGapOverrideForTests = gap;
+  warnedAboutFence = false;
+}
+
+/**
+ * The settings the RUNTIME uses: `enforce` is clamped to `report` while the
+ * contract fence is closed. `config:validate` and `security:readiness` read the
+ * raw settings so they can report the refusal.
+ */
+export function readEffectiveRouteRateLimitSettings(
+  env: NodeJS.ProcessEnv = process.env
+): RouteRateLimitSettings {
+  const settings = readRouteRateLimitSettings(env);
+
+  if (settings.mode !== "enforce") return settings;
+
+  const fence = enforceFenceProblem(
+    fenceGapOverrideForTests ?? FACTORY_LIMITED_OPERATIONS_WITHOUT_429
+  );
+
+  if (!fence) return settings;
+
+  if (!warnedAboutFence) {
+    warnedAboutFence = true;
+    log("error", "security.route_rate_limit.enforce_fenced", {
+      reason: fence
+    });
+  }
+
+  return { ...settings, mode: "report" };
+}
+
 /**
  * A strict `YYYY-MM-DD` calendar date as epoch milliseconds (UTC midnight), or
  * `null`. `Date.parse` alone accepts far too much ("soon" aside, "1", "2027",
@@ -229,7 +286,7 @@ export function resolveRouteRateClass(input: {
 }
 
 export type RouteRatePrincipal = {
-  kind: "user" | "machine";
+  kind: "user" | "identity" | "machine";
   /** A tenant user id (or, on the self-service factory, the session's identity id) or a machine credential id. Never a token or its hash. */
   id: string;
 };
@@ -336,7 +393,7 @@ export async function applyRouteRateLimit(
   input: RouteRateLimitInput,
   deps: RouteRateLimitDeps = {}
 ): Promise<Response | undefined> {
-  const settings = deps.settings ?? readRouteRateLimitSettings();
+  const settings = deps.settings ?? readEffectiveRouteRateLimitSettings();
   const now = deps.now ?? Date.now();
   const windowMs = settings.windowSec * 1000;
   const max = input.max ?? settings.budgets[input.class];
@@ -551,7 +608,7 @@ export async function chargeFactoryRouteRateLimit(
 
     // Enforce mode follows the class backend-error policy: only a declared
     // `costly_write` fails closed.
-    const mode = (deps.settings ?? readRouteRateLimitSettings()).mode;
+    const mode = (deps.settings ?? readEffectiveRouteRateLimitSettings()).mode;
 
     return mode === "enforce" && declared === "costly_write"
       ? fail(

@@ -211,7 +211,7 @@ export function routeTemplate(file: string, root = repoRoot()): string {
 }
 
 /**
- * ADR-0193: the three route factories carry a default per-principal limiter, so
+ * ADR-0193: the two charging route factories carry a default per-principal limiter, so
  * a handler built by one of them can answer `429` without naming a helper.
  *
  * `FACTORY_RATE_LIMITED` is deliberately SEPARATE from `RATE_LIMITED`. The
@@ -226,8 +226,9 @@ export function routeTemplate(file: string, root = repoRoot()): string {
  * fence on `ROUTE_RATE_LIMIT_MODE=enforce`; the committed count is held honest by
  * `tests/route-rate-limit-factory-wiring.test.ts`.
  *
- * It matches a declaration that calls a charging factory (`defineClientCredentialTenantRoute` does not charge in step 1), unless that declaration is
- * a `GET`/`HEAD` with no declared class, or opts out. A declaration under another
+ * It matches a declaration that calls a charging factory
+ * (`defineClientCredentialTenantRoute` does not charge in step 1), unless that
+ * declaration is a `GET`/`HEAD` with no declared class, or opts out. A declaration under another
  * name (`const handler = defineTenantRoute(...)`, exported as `GET`) cannot be
  * told by method here and counts as limited; that over-requirement is the
  * conservative direction named in the limits above.
