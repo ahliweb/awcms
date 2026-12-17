@@ -90,7 +90,7 @@ Sebuah changeset juga ditegakkan sebagai CI check **terpisah dan wajib**
 ### Seluruh job CI di mesin sendiri: `bun run ci:local`
 
 `bun run check` hanya mencakup job `quality`. Job lain di GitHub Actions — repo
-hygiene, kebijakan changeset, tes integrasi Postgres, lantai Bun 1.3.0, dan E2E
+hygiene, kebijakan changeset, tes integrasi Postgres, lantai Bun 1.4.0, dan E2E
 Playwright — punya padanan lokal di **`bun run ci:local`**
 ([`scripts/ci-local.ts`](scripts/ci-local.ts)), yang menjalankan perintah
 workflow yang sama dengan urutan yang sama lalu mencetak satu tabel ringkasan:
@@ -103,7 +103,7 @@ CI_LOCAL_DATABASE_URL=postgres://postgres:...@127.0.0.1:5432/postgres \
 ```
 
 - Job yang tidak bisa jalan di mesin Anda (tanpa URL Postgres, tanpa Chromium,
-  tanpa Bun 1.3.0) dilaporkan **`SKIPPED (alasan)`**, tidak pernah `PASS`. Exit
+  tanpa Bun 1.4.0) dilaporkan **`SKIPPED (alasan)`**, tidak pernah `PASS`. Exit
   code: `0` semua lulus, `1` ada yang gagal, `2` tidak ada yang gagal tetapi ada
   yang dilewati (belum terverifikasi).
 - Job `integration`/`e2e` membuat database sementara bernama unik di server

@@ -435,7 +435,7 @@ the security job (`keamanan.yml`: OpenGrep SAST + gitleaks, ADR-0173), GitGuardi
 **Before you push: `bun run ci:local`** ([`ci-local.md`](ci-local.md), Issue
 #1001). `bun run check` is only the `quality` job; `ci:local` also runs repo
 hygiene, the changeset policy, the DB-gated integration suites against a
-throwaway database, the Bun 1.3.0 floor and the Playwright smoke, with the
+throwaway database, the Bun 1.4.0 floor and the Playwright smoke, with the
 workflows' own commands in their order, and prints one table. A job it cannot run
 here is reported `SKIPPED (reason)` and the exit code is non-zero — never a
 silent pass. `tests/ci-local-parity.test.ts` keeps its job list in step with

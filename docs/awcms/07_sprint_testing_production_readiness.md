@@ -198,7 +198,7 @@ The pyramid: many unit tests at the base, few end-to-end at the top; security & 
 > (harness suite) + the legacy ad-hoc file list, each against a throwaway database
 > it creates and drops; `e2e` = build, start the server, seed through
 > `POST /api/v1/setup/initialize`, `bun run test:e2e`; `minimum-supported` = the
-> Bun 1.3.0 floor; plus `hygiene`, `changesets` and `quality`. A job it cannot run
+> Bun 1.4.0 floor; plus `hygiene`, `changesets` and `quality`. A job it cannot run
 > on that machine is `SKIPPED (reason)` and the exit code is non-zero, so "the
 > integration tests were skipped" can never read as "they passed". It is the
 > verification before a push; GitHub's required checks
