@@ -267,6 +267,14 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Each process holds its own wake listener (one extra connection each); streams resume by cursor on any process (ADR-0154).",
     "Tiap proses memegang listener wake-nya sendiri (satu koneksi tambahan masing-masing); stream dilanjutkan lewat cursor di proses mana pun (ADR-0154)."
   ),
+  "src/modules/_shared/route-rate-limit.ts#fenceGapOverrideForTests": pure(
+    "Test seam for the 429 contract gap the runtime fence sees; null in production and cannot be set from the environment.",
+    "Seam uji untuk celah kontrak 429 yang dilihat pagar runtime; null di produksi dan tidak dapat diatur dari environment."
+  ),
+  "src/modules/_shared/route-rate-limit.ts#warnedAboutFence": pure(
+    "Warn-once flag; one notice per process.",
+    "Penanda peringatan-sekali; satu pemberitahuan per proses."
+  ),
   "src/modules/site-search/application/search-facet-cache.ts#entries": bounded(
     "30 s TTL cache of public facet counts, tenant-first key, at most 500 entries, dropped per tenant when this process writes the index; another process sees an index change within the TTL (#1980). Memory is N times the entries.",
     "Cache TTL 30 dtk untuk hitungan facet publik, kunci berawalan tenant, paling banyak 500 entri, dibuang per tenant saat proses ini menulis indeks; proses lain melihat perubahan indeks dalam TTL (#1980). Memori N kali jumlah entri."

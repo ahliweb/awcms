@@ -829,6 +829,18 @@ export const METRIC_DEFINITIONS = {
     allowedLabelKeys: ["state"],
     approxCardinality: "Exactly 3 code-defined states.",
     privacyNote: PRIVACY_NOTE_CODE_DEFINED_ENUM
+  },
+  route_rate_limit_decisions_total: {
+    name: "route_rate_limit_decisions_total",
+    type: "counter",
+    description:
+      "Decisions of the default per-principal route rate limit that the route factories apply (ADR-0193), by route class and outcome: allowed_report_only (over budget, but the mode is report so the request was served), refused (429), degraded_local (the shared counter failed and the in-process one decided), closed_unavailable (503, costly_write only).",
+    allowedLabelKeys: ["class", "outcome"],
+    approxCardinality:
+      "5 route classes (write, sensitive_write, costly_write, heavy_read, machine_bulk) x 4 outcomes = 20 series bound, times at most N `workerId` values when `APP_PROCESS_COUNT` is above 1.",
+    privacyNote:
+      "Both label values come from fixed, code-defined enums (the route class and the decision outcome). There is deliberately no tenant, principal, route or address label: a per-principal label is unbounded and identifies a person, and the per-route breakdown lives in the sampled log line instead. " +
+      PRIVACY_NOTE_CODE_DEFINED_ENUM
   }
 } as const satisfies Record<string, MetricDefinition>;
 

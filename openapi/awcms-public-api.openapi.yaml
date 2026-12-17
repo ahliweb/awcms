@@ -308,7 +308,7 @@ paths:
               examples:
                 roleNotWithinHoldings:
                   summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 section 1)
-                  description: Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce` (the default `report` records the audit event `grant_bound_would_refuse` and grants as before). The granter holds less, tenant-wide, than the grant confers. The response names no permission key.
+                  description: Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce` (the default `report` records the audit event `grant_bound_would_refuse` and grants as before). `enforce` is partial until ADR-0191 step 3b (other grant paths bypass the bound) and must not be enabled before then. The granter holds less, tenant-wide, than the grant confers. The response names no permission key.
                   value:
                     success: false
                     error:
@@ -33153,7 +33153,7 @@ paths:
               examples:
                 roleNotWithinHoldings:
                   summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 section 1)
-                  description: Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce` (the default `report` records the audit event `grant_bound_would_refuse` and grants as before). The granter does not hold the permission being added tenant-wide. The response names no permission key.
+                  description: Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce` (the default `report` records the audit event `grant_bound_would_refuse` and grants as before). `enforce` is partial until ADR-0191 step 3b (other grant paths bypass the bound) and must not be enabled before then. The granter does not hold the permission being added tenant-wide. The response names no permission key.
                   value:
                     success: false
                     error:

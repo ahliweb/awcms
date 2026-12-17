@@ -4,6 +4,11 @@ import type { APIContext, APIRoute, AstroCookies } from "astro";
 import { resolveClientIp } from "../../lib/security/rate-limit";
 
 import { fail } from "./api-response";
+import {
+  chargeFactoryRouteRateLimit,
+  type RouteRateLimitConfig
+} from "./route-rate-limit";
+import { resolveActiveSession } from "../identity-access/application/session-lookup";
 import type { BusinessScopeHierarchyPort } from "./ports/business-scope-hierarchy-port";
 import type { SoDRuleDescriptor } from "./module-contract";
 import {
@@ -172,6 +177,13 @@ export type TenantRouteHandlerContext<
 
 export type TenantRouteConfig<TPrepared, TProof = undefined> = {
   /**
+   * ADR-0193 — the default per-principal rate limit. Omit it to take the
+   * default (a class derived from the method; see `route-rate-limit.ts`).
+   * Declare a `class`, a reasoned `max`, or a reasoned `optOut`. Step 1 ships
+   * the mechanism in `ROUTE_RATE_LIMIT_MODE=report`, which refuses nothing.
+   */
+  rateLimit?: RouteRateLimitConfig;
+  /**
    * REQUIRED — no default. See this file's header: the whole point is that an
    * implicit `"interactive"` becomes a written, reviewable classification.
    */
@@ -315,6 +327,13 @@ export type SelfServiceTenantRouteConfig<
   TProof = undefined
 > = {
   /**
+   * ADR-0193 — the default per-principal rate limit. Omit it to take the
+   * default (a class derived from the method; see `route-rate-limit.ts`).
+   * Declare a `class`, a reasoned `max`, or a reasoned `optOut`. Step 1 ships
+   * the mechanism in `ROUTE_RATE_LIMIT_MODE=report`, which refuses nothing.
+   */
+  rateLimit?: RouteRateLimitConfig;
+  /**
    * ADR-0073 — WHY this route stays reachable while the tenant is suspended.
    *
    * Omitting it refuses, which is the default a new route inherits and the
@@ -433,7 +452,15 @@ export function defineSelfServiceTenantRoute<
   TPrepared = undefined,
   TProof = undefined
 >(config: SelfServiceTenantRouteConfig<TPrepared, TProof>): APIRoute {
-  return async ({ request, cookies, url, params, locals, clientAddress }) => {
+  return async ({
+    request,
+    cookies,
+    url,
+    params,
+    locals,
+    clientAddress,
+    routePattern
+  }) => {
     const { tenantId, token } = resolveAuthInputs(request, cookies);
 
     if (!token) return config.onUnauthenticated("token");
@@ -485,11 +512,49 @@ export function defineSelfServiceTenantRoute<
 
           if (suspended) return suspended;
 
+          const tokenHash = hashSessionToken(token);
+
+          // ADR-0193: charge once per request (not again on the second pass of
+          // outside work). The principal is the session's identity (ONE query,
+          // `resolveActiveSession`, no activity stamp); an unauthenticated
+          // caller has none and is the handler's to answer.
+          if (proof === undefined) {
+            const limited = await chargeFactoryRouteRateLimit({
+              config: config.rateLimit,
+              request,
+              routePattern,
+              clientAddress,
+              tenantId,
+              // A savepoint: if this lookup fails inside Postgres the
+              // transaction would be aborted and the fail-open catch could
+              // not recover; the savepoint keeps the request usable.
+              resolvePrincipal: async () => {
+                const session = await tx.savepoint((sp) =>
+                  resolveActiveSession(
+                    sp,
+                    tenantId,
+                    tokenHash,
+                    requestContext.now,
+                    { countsAsActivity: false }
+                  )
+                );
+
+                return session
+                  ? { kind: "identity", id: session.identity_id }
+                  : null;
+              },
+              tx,
+              correlationId: locals.correlationId
+            });
+
+            if (limited) return limited;
+          }
+
           return config.handler({
             ...requestContext,
             tx,
             token,
-            tokenHash: hashSessionToken(token),
+            tokenHash,
             prepared,
             proof
           });
@@ -528,6 +593,12 @@ export function defineSelfServiceTenantRoute<
  * it is authenticating, not in a shared default that would flatten it.
  */
 export type ClientCredentialTenantRouteConfig = {
+  /**
+   * No `rateLimit` here, by design (ADR-0193 section 5): this factory has no
+   * authenticated principal before the handler, so the default limiter does not
+   * charge it. Its route owns its own per-source limiter; step 2 records the
+   * reasoned opt-out.
+   */
   /**
    * ADR-0073 — see `SelfServiceTenantRouteConfig`. Omitting it refuses.
    *
@@ -926,7 +997,15 @@ export function defineTenantRoute<TPrepared = undefined, TProof = undefined>(
     assertOwnershipGrantIsReadOnly(config.authorize);
   }
 
-  return async ({ request, cookies, url, params, locals, clientAddress }) => {
+  return async ({
+    request,
+    cookies,
+    url,
+    params,
+    locals,
+    clientAddress,
+    routePattern
+  }) => {
     const { tenantId, token } = resolveAuthInputs(request, cookies);
 
     if (!tenantId) {
@@ -1099,6 +1178,33 @@ export function defineTenantRoute<TPrepared = undefined, TProof = undefined>(
 
           if (!auth.allowed) {
             return auth.denied;
+          }
+
+          // ADR-0193: after ALLOW (a denied request never charges), before the
+          // handler and before idempotency (a replay is still a request). Only
+          // the first pass of outside work charges. The principal is the
+          // resolved tenant user or the machine credential id, never the token.
+          if (proof === undefined) {
+            const limited = await chargeFactoryRouteRateLimit({
+              config: config.rateLimit,
+              request,
+              routePattern,
+              clientAddress,
+              tenantId,
+              resolvePrincipal: async () =>
+                auth.context.viaMachineCredential
+                  ? {
+                      kind: "machine",
+                      id:
+                        auth.context.machineCredentialId ??
+                        auth.context.tenantUserId
+                    }
+                  : { kind: "user", id: auth.context.tenantUserId },
+              tx,
+              correlationId: auth.context.correlationId
+            });
+
+            if (limited) return limited;
           }
 
           // Allowed — so the caller is entitled to be told what is wrong with

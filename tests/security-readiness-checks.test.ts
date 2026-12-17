@@ -20,6 +20,7 @@ import {
   checkEnvConfigValid,
   checkLoginLockoutImplemented,
   checkLoginRateLimitImplemented,
+  checkRouteRateLimitMode,
   checkSecurityHeadersBuilt,
   checkSyncHmacSecretNotDefault,
   printReport,
@@ -186,5 +187,49 @@ describe("out-of-scope items", () => {
       expect(item.name.length).toBeGreaterThan(0);
       expect(item.reason.length).toBeGreaterThan(20);
     }
+  });
+});
+
+describe("checkRouteRateLimitMode (ADR-0193)", () => {
+  const now = new Date("2027-03-01T00:00:00Z");
+
+  test("outside production, report mode is not a finding", () => {
+    expect(
+      checkRouteRateLimitMode({ APP_ENV: "development" }, now).status
+    ).toBe("pass");
+  });
+
+  test("production in report mode before the deadline passes, after it fails", () => {
+    const env = {
+      APP_ENV: "production",
+      ROUTE_RATE_LIMIT_REPORT_UNTIL: "2027-04-01"
+    };
+    expect(checkRouteRateLimitMode(env, now).status).toBe("pass");
+    expect(
+      checkRouteRateLimitMode(
+        { ...env, ROUTE_RATE_LIMIT_REPORT_UNTIL: "2027-02-01" },
+        now
+      ).status
+    ).toBe("fail");
+  });
+
+  test("production in report mode with no deadline is a finding; enforce is fenced", () => {
+    expect(checkRouteRateLimitMode({ APP_ENV: "production" }, now).status).toBe(
+      "fail"
+    );
+    // The fence (ADR-0193 amendment): enforce while factory-limited operations
+    // lack 429 is a critical finding.
+    const enforce = checkRouteRateLimitMode(
+      { APP_ENV: "production", ROUTE_RATE_LIMIT_MODE: "enforce" },
+      now
+    );
+    expect(enforce.status).toBe("fail");
+    expect(enforce.severity).toBe("critical");
+  });
+
+  test("a stale report mode is a warning, never a go-live blocker", () => {
+    expect(
+      checkRouteRateLimitMode({ APP_ENV: "production" }, now).severity
+    ).toBe("warning");
   });
 });
