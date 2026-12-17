@@ -297,6 +297,8 @@ export function countKeysOverBound(
   return over;
 }
 
+export type GranterHoldings = { isOwner: boolean; bound: Set<string> };
+
 /**
  * How many of `targets` the granter's CURRENT tenant-wide holdings do not
  * cover: the one place the owner exception, the tenant-wide bound and the
@@ -304,8 +306,6 @@ export function countKeysOverBound(
  * ({@link assertRolesWithinGranterBounds}) and the read-only impact report
  * (ADR-0191 step 4) call it, so the report cannot drift from the check.
  */
-export type GranterHoldings = { isOwner: boolean; bound: Set<string> };
-
 export async function countKeysOverGranterBound(
   tx: Bun.SQL,
   tenantId: string,

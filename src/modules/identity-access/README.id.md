@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:e9a9f6bb57f502c438dd8f8fcf80e50aeefebffd3ff507b57c979b98a389c8e4 -->
+<!-- i18n-source-hash: sha256:14975ff406d790d3e5849698b258ec0a31d6870cef85e2ea0c3fb33b059bdb6d -->
 
 # Identity & Access
 
@@ -133,7 +133,7 @@ action ter-seed:
   ADR-0191): laporan dampak per tenant (langkah 4) mendaftar undangan tertunda dan
   pemberian terdelegasi belum ditebus yang melebihi pegangan pembuatnya SAAT
   INI. Runbook enforce: jalankan `bun run identity-access:granter-bounds:report
--- --tenant <uuid> [--days 30] [--json]` (hanya-baca; hanya hitungan dan id
+-- --tenant <uuid> [--days 30] [--max 200] [--json]` (hanya-baca; `--max` 1 sampai 5000 membatasi artefak tertunda yang diperiksa per jenis, yang belum kedaluwarsa lebih dulu; hanya hitungan dan id
   tersamar; ia mendaftar setiap undangan tertunda, yang kedaluwarsa terpisah, dan juga mendaftar pemberi yang punya baris `grant_bound_would_refuse`
   dalam jendela), cabut dan terbitkan ulang yang terdaftar atau perluas pegangan
   pemberi, jalankan ulang sampai baris VERDICT aman, lalu beralih ke `enforce`,

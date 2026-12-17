@@ -204,11 +204,17 @@ describe("granter-bounds impact report: formatting and arguments", () => {
     });
     expect("error" in parseArgs(["--tenant", A, "--days", "0"])).toBe(true);
     expect("error" in parseArgs(["--tenant", A, "--bogus"])).toBe(true);
+    expect("error" in parseArgs(["--tenant", A, "--max", "5001"])).toBe(true);
+    expect("error" in parseArgs(["--tenant", A, "--max", "0"])).toBe(true);
+    expect(parseArgs(["--tenant", A, "--max", "50"])).toMatchObject({
+      max: 50
+    });
     expect(
       parseArgs(["--tenant", A.toUpperCase(), "--days", "7", "--json"])
     ).toEqual({
       tenantId: A,
       days: 7,
+      max: 200,
       json: true
     });
   });

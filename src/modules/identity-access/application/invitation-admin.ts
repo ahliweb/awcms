@@ -634,6 +634,9 @@ export async function resendInvitation(
   now: Date,
   options: InvitationDeliveryOptions
 ): Promise<ResendInvitationResult> {
+  // At the resend ceiling nothing is renewed (the UPDATE below stays
+  // authoritative), so the bound is not run: report-mode rows then count only
+  // attempts that would otherwise succeed.
   const policyRows = (await tx`
     SELECT DISTINCT ip.role_id::text AS role_id
     FROM awcms_invitations i
@@ -642,6 +645,7 @@ export async function resendInvitation(
     WHERE i.tenant_id = ${tenantId}
       AND i.id = ${invitationId}
       AND i.status = 'pending'
+      AND i.resend_count < ${INVITATION_MAX_RESEND_COUNT}
   `) as { role_id: string }[];
 
   if (policyRows.length > 0) {

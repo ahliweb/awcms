@@ -46,6 +46,8 @@ type Sql = Bun.SQL;
 
 export const DEFAULT_WINDOW_DAYS = 30;
 export const MAX_WINDOW_DAYS = 365;
+/** Upper bound for the script's `--max` flag. */
+export const MAX_EXAMINED_CEILING = 5_000;
 /** At most this many pending artifacts are examined per kind; the rest are counted. */
 export const MAX_EXAMINED_ARTIFACTS = 200;
 /** At most this many assigners are listed. */
@@ -285,7 +287,11 @@ async function evaluatePending(
   }>,
   maxExamined: number = MAX_EXAMINED_ARTIFACTS
 ): Promise<PendingArtifactSection> {
-  const examined = rows.slice(0, maxExamined);
+  // Unexpired artifacts first, so the live risk is examined before the cap bites.
+  const ordered = [...rows].sort(
+    (a, b) => Number(a.expired) - Number(b.expired)
+  );
+  const examined = ordered.slice(0, maxExamined);
   const items: PendingArtifactImpact[] = [];
   const memo = new Map<string, GranterHoldings>();
 
