@@ -1,0 +1,392 @@
+/**
+ * The impact report of ADR-0191 step 4: what would break for a tenant when
+ * `IDENTITY_ACCESS_GRANTER_BOUND_MODE` moves from `report` to `enforce`,
+ * computed BEFORE it is switched. Read-only: it issues no INSERT, UPDATE or
+ * DELETE and takes no row lock. It follows the shape of the ADR-0181 scope
+ * impact report (one tenant per run, counts, a deliberate upper bound).
+ *
+ * ## What it answers
+ *
+ *   1. Assigners whose recent grants exceed their holdings: the
+ *      `grant_bound_would_refuse` audit rows of the window, grouped by acting
+ *      person (a masked id, never the full one) with the attempt count, the
+ *      grant paths and the largest number of keys over the bound.
+ *   2. Pending artifacts (ADR-0191 amendment 1, decision B): still-pending
+ *      invitations and unredeemed delegated grants whose named roles exceed
+ *      their creator's CURRENT tenant-wide holdings. They are not re-checked
+ *      when redeemed, so an operator revokes and reissues them BEFORE `enforce`.
+ *      The arithmetic is the write path's own ({@link countKeysOverGranterBound}).
+ *   3. A verdict: whether it is safe to switch to `enforce`.
+ *
+ * ## What it deliberately does not do
+ *
+ * No permission key, no e-mail, no name: counts and masked ids only. It does
+ * not re-evaluate every existing grant against its granter (a grant records no
+ * granter), so (1) reflects what was ATTEMPTED in the window; a tenant with
+ * little recent grant activity should widen `--days`. Lists are capped; the
+ * remainder is counted, not examined.
+ */
+import {
+  countKeysOverGranterBound,
+  fetchTargetPermissions,
+  resolveGranterBoundMode,
+  type GranterBoundMode
+} from "./granter-bounds";
+
+type Sql = Bun.SQL;
+
+export const DEFAULT_WINDOW_DAYS = 30;
+export const MAX_WINDOW_DAYS = 365;
+/** At most this many pending artifacts are examined per kind; the rest are counted. */
+export const MAX_EXAMINED_ARTIFACTS = 200;
+/** At most this many assigners are listed. */
+export const MAX_LISTED_ASSIGNERS = 100;
+
+export type AuditRow = {
+  actor: string | null;
+  action: string;
+  path: string | null;
+  attempts: number;
+  maxKeysOverBound: number;
+};
+
+export type AssignerImpact = {
+  /** First 8 characters of the acting person's id: enough to search the audit trail. */
+  assigner: string;
+  attempts: number;
+  maxKeysOverBound: number;
+  paths: Record<string, number>;
+};
+
+export type PendingArtifactImpact = {
+  /** Masked id of the invitation or delegated grant. */
+  id: string;
+  /** Masked id of the person who created it. */
+  creator: string;
+  roles: number;
+  keysOverBound: number;
+};
+
+export type PendingArtifactSection = {
+  pending: number;
+  overBound: number;
+  /** Pending artifacts beyond {@link MAX_EXAMINED_ARTIFACTS}: counted, not examined. */
+  notExamined: number;
+  items: PendingArtifactImpact[];
+};
+
+export type GranterBoundsImpactReport = {
+  tenantId: string;
+  generatedAt: string;
+  mode: GranterBoundMode;
+  windowDays: number;
+  recent: {
+    wouldRefuseAttempts: number;
+    assigners: number;
+    /** Assigners beyond {@link MAX_LISTED_ASSIGNERS}, counted in `assigners` but not listed. */
+    assignersNotListed: number;
+    items: AssignerImpact[];
+    /** Rows already refused in the window (`enforce` was on at some point): informational. */
+    refusedAttempts: number;
+  };
+  pendingInvitations: PendingArtifactSection;
+  unredeemedDelegatedGrants: PendingArtifactSection;
+  verdict: { ready: boolean; reasons: string[] };
+};
+
+export function maskId(id: string | null): string {
+  return id === null ? "unknown" : id.slice(0, 8);
+}
+
+/** Groups the audit rows of the window by acting person. Pure. */
+export function aggregateAuditRows(rows: readonly AuditRow[]): {
+  wouldRefuseAttempts: number;
+  refusedAttempts: number;
+  assigners: AssignerImpact[];
+} {
+  let refusedAttempts = 0;
+  let wouldRefuseAttempts = 0;
+  const byActor = new Map<string, AssignerImpact>();
+
+  for (const row of rows) {
+    if (row.action === "grant_bound_refused") {
+      refusedAttempts += row.attempts;
+      continue;
+    }
+
+    if (row.action !== "grant_bound_would_refuse") continue;
+
+    wouldRefuseAttempts += row.attempts;
+
+    const key = maskId(row.actor);
+    const entry = byActor.get(key) ?? {
+      assigner: key,
+      attempts: 0,
+      maxKeysOverBound: 0,
+      paths: {}
+    };
+
+    entry.attempts += row.attempts;
+    entry.maxKeysOverBound = Math.max(
+      entry.maxKeysOverBound,
+      row.maxKeysOverBound
+    );
+
+    const path = row.path ?? "unknown";
+
+    entry.paths[path] = (entry.paths[path] ?? 0) + row.attempts;
+    byActor.set(key, entry);
+  }
+
+  const assigners = [...byActor.values()].sort(
+    (a, b) => b.attempts - a.attempts || a.assigner.localeCompare(b.assigner)
+  );
+
+  return { wouldRefuseAttempts, refusedAttempts, assigners };
+}
+
+/** Whether `enforce` is safe, and why not. Pure. */
+export function buildVerdict(input: {
+  wouldRefuseAttempts: number;
+  pendingInvitationsOverBound: number;
+  delegatedGrantsOverBound: number;
+  notExamined: number;
+}): { ready: boolean; reasons: string[] } {
+  const reasons: string[] = [];
+
+  if (input.wouldRefuseAttempts > 0) {
+    reasons.push(
+      `${input.wouldRefuseAttempts} grant attempt(s) in the window would be refused: resolve with the assigners or widen their holdings`
+    );
+  }
+
+  if (input.pendingInvitationsOverBound > 0) {
+    reasons.push(
+      `${input.pendingInvitationsOverBound} pending invitation(s) exceed their creator's holdings: revoke and reissue`
+    );
+  }
+
+  if (input.delegatedGrantsOverBound > 0) {
+    reasons.push(
+      `${input.delegatedGrantsOverBound} unredeemed delegated grant(s) exceed their creator's holdings: revoke and reissue`
+    );
+  }
+
+  if (input.notExamined > 0) {
+    reasons.push(
+      `${input.notExamined} pending artifact(s) were not examined (cap): clear the queue and rerun`
+    );
+  }
+
+  return { ready: reasons.length === 0, reasons };
+}
+
+/** Human-readable output. Pure. */
+export function formatReport(report: GranterBoundsImpactReport): string[] {
+  const lines = [
+    `identity-access:granter-bounds:report tenant=${report.tenantId} (dry run: nothing was changed)`,
+    `  mode=${report.mode} windowDays=${report.windowDays} generatedAt=${report.generatedAt}`,
+    `  recentWouldRefuse=${report.recent.wouldRefuseAttempts} assigners=${report.recent.assigners} alreadyRefused=${report.recent.refusedAttempts}`
+  ];
+
+  for (const item of report.recent.items) {
+    lines.push(
+      `    assigner=${item.assigner} attempts=${item.attempts} maxKeysOverBound=${item.maxKeysOverBound} paths=${Object.entries(
+        item.paths
+      )
+        .map(([path, n]) => `${path}:${n}`)
+        .join(",")}`
+    );
+  }
+
+  if (report.recent.assignersNotListed > 0) {
+    lines.push(
+      `    (+${report.recent.assignersNotListed} assigner(s) not listed)`
+    );
+  }
+
+  for (const [label, section] of [
+    ["pendingInvitations", report.pendingInvitations],
+    ["unredeemedDelegatedGrants", report.unredeemedDelegatedGrants]
+  ] as const) {
+    lines.push(
+      `  ${label}: pending=${section.pending} overCreatorHoldings=${section.overBound} notExamined=${section.notExamined}`
+    );
+
+    for (const item of section.items) {
+      lines.push(
+        `    id=${item.id} creator=${item.creator} roles=${item.roles} keysOverBound=${item.keysOverBound}`
+      );
+    }
+  }
+
+  lines.push(
+    "  Counts and masked ids only. Recent attempts reflect activity in the window, not every existing grant."
+  );
+  lines.push(
+    report.verdict.ready
+      ? "  VERDICT: safe to switch IDENTITY_ACCESS_GRANTER_BOUND_MODE to enforce."
+      : "  VERDICT: not yet safe to switch to enforce."
+  );
+
+  for (const reason of report.verdict.reasons) lines.push(`    - ${reason}`);
+
+  return lines;
+}
+
+async function evaluatePending(
+  tx: Sql,
+  tenantId: string,
+  rows: ReadonlyArray<{ id: string; creator: string; roleIds: string[] }>
+): Promise<PendingArtifactSection> {
+  const examined = rows.slice(0, MAX_EXAMINED_ARTIFACTS);
+  const items: PendingArtifactImpact[] = [];
+
+  for (const row of examined) {
+    const targets = await fetchTargetPermissions(
+      tx,
+      tenantId,
+      row.roleIds,
+      [],
+      { lock: false }
+    );
+    const over = await countKeysOverGranterBound(
+      tx,
+      tenantId,
+      row.creator,
+      targets
+    );
+
+    if (over > 0) {
+      items.push({
+        id: maskId(row.id),
+        creator: maskId(row.creator),
+        roles: row.roleIds.length,
+        keysOverBound: over
+      });
+    }
+  }
+
+  return {
+    pending: rows.length,
+    overBound: items.length,
+    notExamined: Math.max(0, rows.length - examined.length),
+    items
+  };
+}
+
+/** Reads one tenant under its own row-level security. `now` judges expiry. */
+export async function buildGranterBoundsImpactReport(
+  tx: Sql,
+  tenantId: string,
+  now: Date,
+  windowDays: number = DEFAULT_WINDOW_DAYS,
+  mode: GranterBoundMode = resolveGranterBoundMode()
+): Promise<GranterBoundsImpactReport> {
+  const days = Math.min(Math.max(1, Math.floor(windowDays)), MAX_WINDOW_DAYS);
+  const since = new Date(now.getTime() - days * 86_400_000);
+
+  const auditRows = (
+    (await tx`
+      SELECT actor_tenant_user_id::text AS actor,
+             action,
+             attributes->>'path' AS path,
+             count(*)::int AS attempts,
+             COALESCE(max((attributes->>'keysOverBound')::int), 0)::int AS max_over
+      FROM awcms_audit_events
+      WHERE tenant_id = ${tenantId}
+        AND module_key = 'identity_access'
+        AND action IN ('grant_bound_would_refuse', 'grant_bound_refused')
+        AND created_at >= ${since}
+      GROUP BY actor_tenant_user_id, action, attributes->>'path'
+    `) as Array<{
+      actor: string | null;
+      action: string;
+      path: string | null;
+      attempts: number;
+      max_over: number;
+    }>
+  ).map((row): AuditRow => ({
+    actor: row.actor,
+    action: row.action,
+    path: row.path,
+    attempts: row.attempts,
+    maxKeysOverBound: row.max_over
+  }));
+  const aggregate = aggregateAuditRows(auditRows);
+
+  const invitationRows = (
+    (await tx`
+      SELECT i.id::text AS id,
+             i.invited_by_tenant_user_id::text AS creator,
+             array_agg(DISTINCT ip.role_id::text) AS role_ids
+      FROM awcms_invitations i
+      JOIN awcms_invitation_policies ip
+        ON ip.tenant_id = i.tenant_id AND ip.invitation_id = i.id
+      WHERE i.tenant_id = ${tenantId}
+        AND i.status = 'pending'
+        AND i.expires_at > ${now}
+      GROUP BY i.id, i.invited_by_tenant_user_id, i.created_at
+      ORDER BY i.created_at, i.id
+    `) as Array<{ id: string; creator: string; role_ids: string[] }>
+  ).map((row) => ({
+    id: row.id,
+    creator: row.creator,
+    roleIds: row.role_ids
+  }));
+
+  const delegatedRows = (
+    (await tx`
+      SELECT id::text AS id,
+             approved_by_tenant_user_id::text AS creator,
+             role_id::text AS role_id
+      FROM awcms_delegated_access_grants
+      WHERE tenant_id = ${tenantId}
+        AND redeemed_at IS NULL
+        AND revoked_at IS NULL
+        AND expires_at > ${now}
+      ORDER BY created_at, id
+    `) as Array<{ id: string; creator: string; role_id: string }>
+  ).map((row) => ({
+    id: row.id,
+    creator: row.creator,
+    roleIds: [row.role_id]
+  }));
+
+  const pendingInvitations = await evaluatePending(
+    tx,
+    tenantId,
+    invitationRows
+  );
+  const unredeemedDelegatedGrants = await evaluatePending(
+    tx,
+    tenantId,
+    delegatedRows
+  );
+
+  return {
+    tenantId,
+    generatedAt: now.toISOString(),
+    mode,
+    windowDays: days,
+    recent: {
+      wouldRefuseAttempts: aggregate.wouldRefuseAttempts,
+      assigners: aggregate.assigners.length,
+      assignersNotListed: Math.max(
+        0,
+        aggregate.assigners.length - MAX_LISTED_ASSIGNERS
+      ),
+      items: aggregate.assigners.slice(0, MAX_LISTED_ASSIGNERS),
+      refusedAttempts: aggregate.refusedAttempts
+    },
+    pendingInvitations,
+    unredeemedDelegatedGrants,
+    verdict: buildVerdict({
+      wouldRefuseAttempts: aggregate.wouldRefuseAttempts,
+      pendingInvitationsOverBound: pendingInvitations.overBound,
+      delegatedGrantsOverBound: unredeemedDelegatedGrants.overBound,
+      notExamined:
+        pendingInvitations.notExamined + unredeemedDelegatedGrants.notExamined
+    })
+  };
+}

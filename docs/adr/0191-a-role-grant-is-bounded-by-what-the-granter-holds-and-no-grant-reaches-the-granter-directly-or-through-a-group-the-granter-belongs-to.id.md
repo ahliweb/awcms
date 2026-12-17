@@ -1,11 +1,11 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0191-a-role-grant-is-bounded-by-what-the-granter-holds-and-no-grant-reaches-the-granter-directly-or-through-a-group-the-granter-belongs-to.md)
 
-<!-- i18n-source-hash: sha256:ff512cbcee6014bdf189d334126f284ac82c42e3fbead8a2eba09fe5740d2dd6 -->
+<!-- i18n-source-hash: sha256:e19ea936db42fbbe9007ba9877037a6143be5c3a6603d865d894451f7c887ce2 -->
 
 # ADR-0191 — Pemberian peran dibatasi oleh apa yang dipegang pemberinya, dan tidak ada pemberian yang sampai ke pemberinya sendiri, langsung maupun lewat grup yang ia ikuti
 
 - **Status:** Diterima
-- **Tinjauan:** pemilik memilih kelima jawaban yang direkomendasikan pada 2026-12-11 (dicatat di PR #2042) dan menerima ADR ini pada 2026-12-17 lewat dialog pilihan baku (dicatat di Issue #2162). Langkah 1 sampai 3 sudah diimplementasikan (PR #2024, #2163, #2166 dan #2170); langkah 4 sampai 6 (laporan dampak, flag picker, dokumen) masih akan datang, dan `enforce` sebaiknya tidak diaktifkan sebelum langkah 4.
+- **Tinjauan:** pemilik memilih kelima jawaban yang direkomendasikan pada 2026-12-11 (dicatat di PR #2042) dan menerima ADR ini pada 2026-12-17 lewat dialog pilihan baku (dicatat di Issue #2162). Langkah 1 sampai 4 sudah diimplementasikan (PR #2024, #2163, #2166 dan #2170; langkah 4, laporan dampak `bun run identity-access:granter-bounds:report`, di PR yang merujuk Issue #2162); langkah 5 dan 6 (flag picker, dokumen) masih akan datang. Jalankan laporan dampak sebelum mengaktifkan `enforce`.
 - **Tanggal:** 2026-12-11
 - **Pengambil keputusan:** ahliweb (pemilik). Diterima 2026-12-17. Arahan pemilik 2026-12-11 adalah aturan subset ketat dengan pengecualian untuk peran `owner`, ditambah penolakan pemberian peran ke grup yang memuat pelaku; rincian di bawah adalah rancangan yang diajukan untuk persetujuan itu.
 - **Terkait:** [ADR-0004](0004-rbac-abac-default-deny.id.md) (RBAC + ABAC default-deny), [ADR-0030](0030-business-scope-hierarchy-generic-authorization-layer.id.md) (business scope, yang sudah menolak assignment yang diberikan ke diri sendiri), [ADR-0031](0031-segregation-of-duties-conflict-enforcement.id.md) (SoD), [ADR-0053](0053-platform-scoped-permissions.id.md) (permission lingkup platform), [ADR-0078](0078-a-grant-carries-its-own-scope.id.md) dan [ADR-0079](0079-the-legacy-grant-table-becomes-read-only-history.id.md) (satu tabel grant, satu fragmen pembaca), [ADR-0081](0081-a-user-group-is-a-subject-that-grants-roles.id.md) (grup adalah subjek yang memegang peran), [ADR-0082](0082-an-invitation-carries-its-own-policy.id.md) (undangan menyebut peran), [ADR-0090](0090-delegated-access-prints-a-real-tenant-user.id.md) (akses terdelegasi), dan PR #2024 (menolak assignment peran per orang yang targetnya adalah pelaku).

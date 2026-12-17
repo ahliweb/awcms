@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:ff4515c729101e7745a77a5c48b39b10ebab6b55ee0ec5b20bf09d6dc87d21e3 -->
+<!-- i18n-source-hash: sha256:70636a3d4e1c86aa1f58c94a7ef5a1baaa10cd17ebf1428afcb03e67e5cb507d -->
 
 # Identity & Access
 
@@ -130,10 +130,14 @@ action ter-seed:
   karena pemulihan menghidupkannya bagi semua pemegang saat ini); assignment
   business scope belum dibatasi (Q5). Undangan dan pemberian terdelegasi yang
   dibuat sebelum `enforce` TIDAK diperiksa ulang saat ditebus (amandemen 1
-  ADR-0191): laporan dampak per tenant (langkah 4, belum ada) harus mendaftar
-  undangan tertunda dan pemberian terdelegasi belum ditebus yang melebihi
-  pegangan pembuatnya, dan runbook enforce mencabut serta menerbitkan ulang
-  keduanya. Baca dulu yang dicatat `report` sebelum beralih ke `enforce`. Penolakan menambah diri
+  ADR-0191): laporan dampak per tenant (langkah 4) mendaftar undangan tertunda dan
+  pemberian terdelegasi belum ditebus yang melebihi pegangan pembuatnya SAAT
+  INI. Runbook enforce: jalankan `bun run identity-access:granter-bounds:report
+-- --tenant <uuid> [--days 30] [--json]` (hanya-baca; hanya hitungan dan id
+  tersamar; ia juga mendaftar pemberi yang punya baris `grant_bound_would_refuse`
+  dalam jendela), cabut dan terbitkan ulang yang terdaftar atau perluas pegangan
+  pemberi, jalankan ulang sampai baris VERDICT aman, lalu beralih ke `enforce`,
+  dan pertahankan saklar satu rilis lagi sebagai rollback. Penolakan menambah diri
   (`SELF_ASSIGN_DENIED`) tetap di luar saklar. Nilai mode tak dikenal yang tidak kosong jatuh tertutup ke
   `enforce` (dicatat sekali). Pemeriksaan memakai beberapa query di jalur
   administratif, bukan di otorisasi permintaan.
