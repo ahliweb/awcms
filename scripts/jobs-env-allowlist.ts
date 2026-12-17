@@ -1790,6 +1790,11 @@ export const WEB_ONLY: readonly { name: string; reason: string }[] = [
       "encrypts comment subscriber e-mail addresses; read by the comment routes only"
   },
   {
+    name: "IDENTITY_ACCESS_GRANTER_BOUND_MODE",
+    reason:
+      "switch of the role-grant bound (ADR-0191 step 3a); read only by the access-assignment and role-permission routes. No job grants a role on behalf of an acting administrator"
+  },
+  {
     name: "COMMENTS_EMAIL_HASH_KEYS",
     reason:
       "keys the hash of a comment reply-subscription address (ADR-0179 slice 3, Issue #1663); read by the comment routes only. No job holds it: the only job that touches the table (comments:retention) deletes by age and never matches an address"

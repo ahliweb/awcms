@@ -1,0 +1,346 @@
+/**
+ * The bound on a role grant: what a granter hands out may not exceed what the
+ * granter holds (ADR-0191 section 1, step 3a).
+ *
+ * ## The rule
+ *
+ * The permission keys a target role confers MUST be a subset of the granter's
+ * BOUND, which is the set of keys the granter holds through TENANT-WIDE grants
+ * in force now, directly or through a group. A key held only inside one business
+ * scope is not in the bound: the grants these paths write are tenant-wide, so
+ * counting it would hand a scope-confined permission out tenant-wide (ADR-0080).
+ * ABAC allow and deny policies are conditions, not sets, and are not compared.
+ *
+ * ## The `owner` exception
+ *
+ * A granter who holds the `owner` system role through a tenant-wide grant in
+ * force has as bound every permission a role of THIS tenant may hold (the
+ * predicate `grantPermissionToRole` already applies): all tenant-scoped
+ * permissions, and platform-scoped ones only in the platform tenant. The owner's
+ * own seeded set omits keys a custom role may legitimately carry, so a plain
+ * subset test would stop the owner composing such a role at all. System roles
+ * stay unassignable and platform scope stays confined; this widens neither.
+ *
+ * ## The three-state switch
+ *
+ * `IDENTITY_ACCESS_GRANTER_BOUND_MODE`: `off` skips the check, `report` runs it
+ * and records what it would have refused without refusing, `enforce` refuses with
+ * {@link RoleNotWithinHoldingsError} (the caller maps it to 409
+ * `ROLE_NOT_WITHIN_HOLDINGS`). Default `report` (ADR-0191 section 5 item 4: one
+ * release in report mode first). `enforce` is PARTIAL until ADR-0191 step 3b:
+ * membership of others, invitations, delegated grants and registration approval
+ * do not call this check yet. The self-assignment refusals of section 2 are
+ * NOT behind this switch.
+ *
+ * ## What the audit row carries
+ *
+ * The actor, the grant subject, the role or permission id, the path, and the
+ * COUNT of keys over the bound. Never the keys themselves: the row and the 409
+ * must not become a way to enumerate what the granter lacks.
+ *
+ * ## Why the refusal's audit row survives
+ *
+ * The routes catch the refusal INSIDE `withTenant`, which COMMITs on a normal
+ * return, so the row written just before the throw persists. A caller that lets
+ * the error escape `withTenant` loses the row with the rollback; none do.
+ *
+ * ## Concurrency
+ *
+ * The target role row is locked `FOR SHARE` while a grant of it is checked, and
+ * `grantPermissionToRole` locks it `FOR UPDATE`, so a permission added
+ * concurrently either precedes the check or waits for it.
+ */
+import { resolvePlatformTenant } from "../../../lib/tenant/platform-tenant";
+import { recordAuditEvent } from "../../logging/application/audit-log";
+import { activeRoleGrants } from "./grant-source";
+import { log } from "../../../lib/logging/logger";
+
+const AUDIT_MODULE_KEY = "identity_access";
+
+export const GRANTER_BOUND_MODE_ENV = "IDENTITY_ACCESS_GRANTER_BOUND_MODE";
+
+export const GRANTER_BOUND_MODES = ["off", "report", "enforce"] as const;
+export type GranterBoundMode = (typeof GRANTER_BOUND_MODES)[number];
+
+export const DEFAULT_GRANTER_BOUND_MODE: GranterBoundMode = "report";
+
+const warnedModeValues = new Set<string>();
+
+/**
+ * Reads the switch. Unset or empty is the default (`report`). The value is
+ * trimmed and must then match EXACTLY one of `off`, `report`, `enforce` (the
+ * same lowercase spelling `config:validate` accepts). A non-empty value that
+ * matches none FAILS CLOSED to `enforce` and is logged once per process: a typo
+ * of `enforce` must not silently leave the bound in report mode.
+ */
+export function resolveGranterBoundMode(
+  env: NodeJS.ProcessEnv = process.env
+): GranterBoundMode {
+  const raw = (env.IDENTITY_ACCESS_GRANTER_BOUND_MODE ?? "").trim();
+
+  if (raw === "") return DEFAULT_GRANTER_BOUND_MODE;
+
+  if ((GRANTER_BOUND_MODES as readonly string[]).includes(raw)) {
+    return raw as GranterBoundMode;
+  }
+
+  if (!warnedModeValues.has(raw)) {
+    warnedModeValues.add(raw);
+    log("warning", "identity_access.granter_bound.invalid_mode", {
+      moduleKey: "identity_access",
+      envVar: GRANTER_BOUND_MODE_ENV,
+      value: raw.slice(0, 40),
+      using: "enforce",
+      reason: "not one of off, report, enforce; failing closed"
+    });
+  }
+
+  return "enforce";
+}
+
+/**
+ * The grant would hand out more than the granter holds. Raised before any write.
+ * The caller maps it to 409 `ROLE_NOT_WITHIN_HOLDINGS`. Names no permission key.
+ */
+export class RoleNotWithinHoldingsError extends Error {
+  constructor() {
+    super("The role confers more than you hold.");
+    this.name = "RoleNotWithinHoldingsError";
+  }
+}
+
+/** Which grant path asked; recorded in the audit row. */
+export type GranterBoundPath =
+  "assign_role" | "assign_role_to_group" | "grant_permission_to_role";
+
+export type GranterBoundInput = {
+  tenantId: string;
+  granterTenantUserId: string;
+  /** Roles about to be granted: the keys they confer must be within the bound. */
+  roleIds?: readonly string[];
+  /** Single permissions about to be added to a custom role. */
+  permissionIds?: readonly string[];
+  path: GranterBoundPath;
+  /** The audit row's subject: the person, group or role that receives. */
+  resourceType: string;
+  resourceId: string;
+  correlationId?: string;
+};
+
+export type TargetPermission = { id: string; key: string; scope: string };
+
+function keyOf(row: {
+  module_key: string;
+  activity_code: string;
+  action: string;
+}): string {
+  return `${row.module_key}.${row.activity_code}.${row.action}`;
+}
+
+/** The keys the granter holds through TENANT-WIDE grants in force now. */
+export async function fetchTenantWidePermissionKeySet(
+  tx: Bun.SQL,
+  tenantId: string,
+  tenantUserId: string
+): Promise<Set<string>> {
+  const rows = (await tx`
+    SELECT DISTINCT p.module_key, p.activity_code, p.action
+    FROM (${activeRoleGrants(tx, tenantId)}) grants
+    JOIN awcms_role_permissions rp ON rp.role_id = grants.role_id AND rp.tenant_id = ${tenantId}
+    JOIN awcms_permissions p ON p.id = rp.permission_id
+    JOIN awcms_roles r ON r.id = grants.role_id AND r.tenant_id = ${tenantId}
+    WHERE grants.tenant_user_id = ${tenantUserId}
+      AND grants.scope_type = 'tenant'
+      AND r.deleted_at IS NULL
+  `) as Array<{ module_key: string; activity_code: string; action: string }>;
+
+  return new Set(rows.map(keyOf));
+}
+
+/** Whether the granter holds the `owner` system role through a tenant-wide grant in force. */
+export async function holdsOwnerRoleTenantWide(
+  tx: Bun.SQL,
+  tenantId: string,
+  tenantUserId: string
+): Promise<boolean> {
+  const rows = (await tx`
+    SELECT 1
+    FROM (${activeRoleGrants(tx, tenantId)}) grants
+    JOIN awcms_roles r ON r.id = grants.role_id AND r.tenant_id = ${tenantId}
+    WHERE grants.tenant_user_id = ${tenantUserId}
+      AND grants.scope_type = 'tenant'
+      AND r.deleted_at IS NULL
+      AND r.is_system = true
+      AND r.role_code = 'owner'
+    LIMIT 1
+  `) as unknown[];
+
+  return rows.length > 0;
+}
+
+async function fetchTargetPermissions(
+  tx: Bun.SQL,
+  tenantId: string,
+  roleIds: readonly string[],
+  permissionIds: readonly string[]
+): Promise<TargetPermission[]> {
+  const found = new Map<string, TargetPermission>();
+
+  if (roleIds.length > 0) {
+    // Lock the role rows first (FOR SHARE) so a permission added concurrently
+    // by `grantPermissionToRole` (which takes FOR UPDATE) either precedes this
+    // read or waits for the grant to finish.
+    await tx`
+      SELECT 1 FROM awcms_roles
+      WHERE tenant_id = ${tenantId} AND id = ANY(${roleIds as string[]}::uuid[])
+      ORDER BY id
+      FOR SHARE
+    `;
+
+    const rows = (await tx`
+      SELECT DISTINCT p.id, p.module_key, p.activity_code, p.action, p.scope
+      FROM awcms_role_permissions rp
+      JOIN awcms_permissions p ON p.id = rp.permission_id
+      WHERE rp.tenant_id = ${tenantId}
+        AND rp.role_id = ANY(${roleIds as string[]}::uuid[])
+    `) as Array<{
+      id: string;
+      module_key: string;
+      activity_code: string;
+      action: string;
+      scope: string;
+    }>;
+
+    for (const row of rows) {
+      found.set(row.id, { id: row.id, key: keyOf(row), scope: row.scope });
+    }
+  }
+
+  if (permissionIds.length > 0) {
+    const rows = (await tx`
+      SELECT id, module_key, activity_code, action, scope
+      FROM awcms_permissions
+      WHERE id = ANY(${permissionIds as string[]}::uuid[])
+    `) as Array<{
+      id: string;
+      module_key: string;
+      activity_code: string;
+      action: string;
+      scope: string;
+    }>;
+
+    for (const row of rows) {
+      found.set(row.id, { id: row.id, key: keyOf(row), scope: row.scope });
+    }
+  }
+
+  return [...found.values()];
+}
+
+/**
+ * How many of the target's keys the granter may not hand out. Pure set
+ * arithmetic over already-read facts, so the unit tests exercise every case
+ * (subset, equal, one over, owner, scope-confined, group-derived) without a
+ * database.
+ *
+ * `mayHold` is the owner-bound predicate: platform-scoped keys only in the
+ * platform tenant.
+ */
+export function countKeysOverBound(
+  targets: readonly TargetPermission[],
+  bound: ReadonlySet<string>,
+  owner: { isOwner: boolean; tenantIsPlatform: boolean }
+): number {
+  let over = 0;
+
+  for (const target of targets) {
+    if (owner.isOwner) {
+      if (target.scope === "platform" && !owner.tenantIsPlatform) over += 1;
+      continue;
+    }
+
+    if (!bound.has(target.key)) over += 1;
+  }
+
+  return over;
+}
+
+/**
+ * Refuses (`enforce`) or reports (`report`) a grant that exceeds the granter's
+ * bound. Run inside the transaction, after the target checks and before the
+ * first write. A no-op in `off`.
+ *
+ * @throws {RoleNotWithinHoldingsError} `enforce` only, when at least one key the
+ *   grant confers is outside the granter's bound.
+ */
+export async function assertRolesWithinGranterBounds(
+  tx: Bun.SQL,
+  input: GranterBoundInput,
+  mode: GranterBoundMode = resolveGranterBoundMode()
+): Promise<void> {
+  if (mode === "off") return;
+
+  const targets = await fetchTargetPermissions(
+    tx,
+    input.tenantId,
+    input.roleIds ?? [],
+    input.permissionIds ?? []
+  );
+
+  if (targets.length === 0) return;
+
+  const isOwner = await holdsOwnerRoleTenantWide(
+    tx,
+    input.tenantId,
+    input.granterTenantUserId
+  );
+  const bound = isOwner
+    ? new Set<string>()
+    : await fetchTenantWidePermissionKeySet(
+        tx,
+        input.tenantId,
+        input.granterTenantUserId
+      );
+
+  let tenantIsPlatform = false;
+
+  if (isOwner && targets.some((target) => target.scope === "platform")) {
+    const platformTenant = await resolvePlatformTenant(tx);
+
+    tenantIsPlatform =
+      platformTenant !== null && platformTenant.tenantId === input.tenantId;
+  }
+
+  const over = countKeysOverBound(targets, bound, {
+    isOwner,
+    tenantIsPlatform
+  });
+
+  if (over === 0) return;
+
+  const enforcing = mode === "enforce";
+
+  await recordAuditEvent(tx, {
+    tenantId: input.tenantId,
+    actorTenantUserId: input.granterTenantUserId,
+    moduleKey: AUDIT_MODULE_KEY,
+    action: enforcing ? "grant_bound_refused" : "grant_bound_would_refuse",
+    resourceType: input.resourceType,
+    resourceId: input.resourceId,
+    severity: "warning",
+    message: enforcing
+      ? "Grant refused: it confers more than the granter holds."
+      : "Grant would be refused: it confers more than the granter holds (report mode).",
+    attributes: {
+      rule: "role_not_within_holdings",
+      mode,
+      path: input.path,
+      roleIds: input.roleIds ?? [],
+      permissionIds: input.permissionIds ?? [],
+      keysOverBound: over
+    },
+    correlationId: input.correlationId
+  });
+
+  if (enforcing) throw new RoleNotWithinHoldingsError();
+}

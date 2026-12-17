@@ -18,6 +18,7 @@ import {
   PermissionNotFoundError,
   revokePermissionFromRole
 } from "../../../../../modules/identity-access/application/role-admin";
+import { RoleNotWithinHoldingsError } from "../../../../../modules/identity-access/application/granter-bounds";
 import { validatePermissionRefInput } from "../../../../../modules/identity-access/domain/role-admin-validation";
 
 // Role↔permission management authorizes on `configure` ("Manage roles and role
@@ -114,6 +115,9 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
       // valid and the 4xx commits normally.
       if (error instanceof DuplicateRolePermissionError) {
         return fail(409, "ROLE_PERMISSION_ALREADY_GRANTED", error.message);
+      }
+      if (error instanceof RoleNotWithinHoldingsError) {
+        return fail(409, "ROLE_NOT_WITHIN_HOLDINGS", error.message);
       }
       if (error instanceof PermissionNotFoundError) {
         return fail(400, "VALIDATION_ERROR", error.message, {}, [
