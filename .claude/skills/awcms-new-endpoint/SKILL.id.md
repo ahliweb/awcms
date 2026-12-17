@@ -5,7 +5,7 @@ description: Tambah atau ubah endpoint REST AWCMS di /api/v1 dengan benar. Gunak
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:615e19e1dd18d798954bbde37d846e23a0b1486ab884a29737ddd333f644b6df -->
+<!-- i18n-source-hash: sha256:f7d94784bf1124306cc41f0e2ea4d16ae08f2960e5b66754984f47e628a92d5d -->
 
 # AWCMS — New / Changed API Endpoint
 
@@ -52,6 +52,19 @@ export const GET = defineTenantRoute({
   **Jangan pernah menambah baris ke daftar itu.**
 - Migrasi rute lama: satu modul per PR, tanpa perubahan perilaku, hapus barisnya
   dari daftar.
+- **`machineWrite` WAJIB pada rute yang guard-nya bisa `create` atau `update`**
+  (ADR-0092 sebagaimana diamandemen ADR-0193, Issue #2184). Factory meneruskan
+  alamat klien, sehingga rute yang tidak menyatakannya MENERIMA kredensial mesin
+  kelas tulis (ADR-0092) di dalam CIDR-nya. Tulis `machineWrite: "refuse"` (access
+  guard menolaknya: baris deny dengan `machine_credential_write_forbidden`, `403
+ACCESS_DENIED`, tidak ada yang dibebankan rate limiter) untuk apa pun yang
+  mengubah akses, kredensial, rahasia, pengaturan tenant, modul, webhook,
+  integrasi, pesan keluar atau memberi otoritas, atau
+  `machineWrite: { admit: "<alasan>" }` untuk data bisnis biasa yang memang
+  dimaksudkan dikelola kredensial tulis. Pemeriksaan `viaMachineCredential`
+  buatan-tangan di handler bukan caranya (ia mencatat allow dan sudah
+  membebankan). `api:tenant-route:check` menggagalkan pernyataan yang hilang,
+  tidak perlu, atau tak terbaca.
 - **Layar admin belum bisa dimigrasi:** helper `defineAdminScreen` belum ada (ia
   Gelombang 1 dari #423). Sampai ia mendarat, jangan menambah layar `/admin/*`
   yang membuka transaksinya sendiri — gate akan menolaknya, dan itu disengaja.

@@ -1,5 +1,4 @@
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { refuseMachineWrite } from "../../../../../modules/_shared/machine-write-refusal";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { authorizeInTransaction } from "../../../../../modules/identity-access/application/access-guard";
 import {
@@ -46,6 +45,7 @@ type PreviewPrepared = {
  */
 export const POST = defineTenantRoute<PreviewPrepared>({
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: async ({ request }) => {
     const bodyRead = await readJsonBody(request, "large");
 
@@ -56,11 +56,7 @@ export const POST = defineTenantRoute<PreviewPrepared>({
     return { validation: validateAnnouncementInput(bodyRead.value) };
   },
   authorize: NOTIFICATION_GUARD,
-  handler: async ({ tx, tenantId, auth, tokenHash, now, prepared }) => {
-    const refused = refuseMachineWrite(auth);
-
-    if (refused) return refused;
-
+  handler: async ({ tx, tenantId, tokenHash, now, prepared }) => {
     const { validation } = prepared;
 
     if (!validation.valid) {

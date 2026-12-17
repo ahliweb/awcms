@@ -108,3 +108,11 @@ The write class gets a new sentinel, `machine_credential_write_forbidden`.
 - **A CIDR parser that widens when in doubt.**
 - **Recycling the `machine_credential_readonly` sentinel.**
 - **A one-year lifetime for write credentials.**
+
+## Amendments
+
+### 2026-12-17: a route may refuse the write class itself, at this gate (Issue #2184)
+
+The gate above gained a second input: `authorizeInTransaction` takes the route's declared `machineWrite` posture, and a route that declares `"refuse"` has a credential that holds write actions refused for every action beyond `read`, in the same `if` and above the permission lookup. The answer is the one this ADR already specifies for the write class: a DENY row with `machine_credential_write_forbidden` and the credential's id, `403 ACCESS_DENIED`, and nothing charged against the rate limit. The absence of an address stays a refusal. The default is unchanged: a route that declares nothing, or `{ admit: "<reason>" }`, meets the gate exactly as before.
+
+Why. The route factory passes the caller's address, so a route moved onto it from a hand-rolled opening, which passed none and therefore refused every write-class credential by accident, would otherwise start admitting one inside its CIDR for `create` and `update`. A refusal written in the handler runs after the decision is logged as an allow and after the charge. `api:tenant-route:check` now requires every factory route whose guard can be `create` or `update` to declare its posture. Rationale and the classification of the routes found are in [ADR-0193](0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md).

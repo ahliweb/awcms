@@ -3,7 +3,6 @@ import {
   jsonResponse,
   ok
 } from "../../../../../modules/_shared/api-response";
-import { refuseMachineWrite } from "../../../../../modules/_shared/machine-write-refusal";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { authorizeInTransaction } from "../../../../../modules/identity-access/application/access-guard";
 import {
@@ -91,6 +90,7 @@ type AnnouncementPrepared = {
 
 export const POST = defineTenantRoute<AnnouncementPrepared>({
   workClass: "interactive",
+  machineWrite: "refuse",
   rateLimit: { class: "costly_write" },
   prepare: async ({ request }) => {
     const bodyRead = await readJsonBody(request, "large");
@@ -116,13 +116,6 @@ export const POST = defineTenantRoute<AnnouncementPrepared>({
     locals,
     prepared
   }) => {
-    // Main passed no client address here, so a write-class machine credential
-    // was refused; the factory passes it, so the refusal is explicit (ADR-0193
-    // step 4, wave 2 audit). A leaked credential must not be able to send mail.
-    const refused = refuseMachineWrite(auth);
-
-    if (refused) return refused;
-
     const { idempotencyKey, validation } = prepared;
     const correlationId = locals.correlationId ?? crypto.randomUUID();
 

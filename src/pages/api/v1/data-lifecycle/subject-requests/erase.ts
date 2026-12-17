@@ -63,6 +63,10 @@ type Prepared = {
 
 export const POST = defineTenantRoute<Prepared>({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "maker half of a maker/checker erasure: records a request and erases nothing; execution needs a distinct permission (ADR-0094)"
+  },
   prepare: async ({ request }) => {
     const idempotencyKey = request.headers.get("idempotency-key");
 

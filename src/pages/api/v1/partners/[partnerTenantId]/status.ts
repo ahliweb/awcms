@@ -45,6 +45,7 @@ type StatusBody = { status: PartnerStatus };
 
 export const PATCH = defineTenantRoute<StatusBody>({
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: async ({ request }) => {
     const body = await readJsonBody(request);
 

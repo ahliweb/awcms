@@ -33,6 +33,10 @@ import {
  */
 export const POST = defineTenantRoute<OAuthStartInput>({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "the handler refuses machine credentials with INTERACTIVE_SESSION_REQUIRED (commonRefusal, documented in OpenAPI); a guard-level refuse would change that code (owner decision, #2184)"
+  },
   prepare: async ({ request }) =>
     readValidatedBody(request, validateOAuthStart),
   authorize: CHANNEL_ACCOUNTS_GUARDS.connect,

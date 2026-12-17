@@ -70,6 +70,10 @@ export const GET = defineTenantRoute({
 /** `PATCH /api/v1/blog/institutions/{id}` — update; only supplied fields change, an explicit `null` clears. */
 export const PATCH = defineTenantRoute({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "blog institution records (public bylines); content data that ADR-0092 write credentials may maintain"
+  },
   prepare: async ({ request }): Promise<UpdateInstitutionInput | Response> => {
     const bodyRead = await readJsonBody(request);
 

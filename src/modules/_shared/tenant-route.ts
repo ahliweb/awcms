@@ -29,6 +29,7 @@ import {
 import { resolveTenantContext } from "../identity-access/application/auth-context";
 import { createAuthorizationReadCache } from "../identity-access/application/authorization-read-cache";
 import type { AccessRequest } from "../identity-access/domain/access-control";
+import type { MachineWritePosture } from "../identity-access/domain/machine-credential";
 import { MFA_ENROLMENT_REQUIRED_CODE } from "../identity-access/domain/mfa-enrolment-refusal";
 import {
   isSuspensionExemptTenant,
@@ -247,6 +248,32 @@ export type TenantRouteConfig<TPrepared, TProof = undefined> = {
     hierarchyPort?: BusinessScopeHierarchyPort;
     sodRules?: readonly SoDRuleDescriptor[];
   };
+  /**
+   * ADR-0092 / ADR-0193 step 4 (issue #2184) — what this route says about a
+   * WRITE-class machine credential. The factory passes the caller's address to
+   * the guard, so a route that moved from a hand-rolled opening (which passed
+   * none, and therefore refused every such credential by accident) would
+   * otherwise start ADMITTING one inside its CIDR for `create` and `update`.
+   *
+   * - `"refuse"` — the access guard refuses the credential at its
+   *   machine-credential gate for every action beyond `read`: a DENY row with
+   *   the `machine_credential_write_forbidden` sentinel, `403 ACCESS_DENIED`,
+   *   decided BEFORE the rate limiter, so nothing is charged. It also precedes
+   *   a held `prepare` refusal: an invalid body from a machine credential
+   *   answers 403, not 400. It covers the route's own `authorize` guard(s); a
+   *   handler that makes a further `authorizeInTransaction` call with a
+   *   `clientIp` must pass the posture itself.
+   * - `{ admit: "<reason>" }` — a plain business-data route where ADR-0092
+   *   intends write credentials. Changes nothing at runtime; the reason is
+   *   reviewed text (`api:tenant-route:check`).
+   * - omitted — the ADR-0092 gate alone, exactly as before this option.
+   *
+   * `api:tenant-route:check` requires every route whose guard can be `create`
+   * or `update` (or that it cannot read) to declare one. A human session is
+   * never affected. The function form of `authorize` runs only after a valid
+   * `prepare`, so an invalid body still answers 4xx before the guard there.
+   */
+  machineWrite?: MachineWritePosture;
   /**
    * An ownership basis for the guard (ADR-0063), for a route whose subject can
    * be "my own record" — `hr_workforce` is the first (an employee reads their
@@ -994,12 +1021,37 @@ export function assertOwnershipGrantIsReadOnly(
   }
 }
 
+/**
+ * An `admit` posture without a reason is a declaration that explains nothing,
+ * which is the failure the posture exists to prevent. Refused AT DEFINITION
+ * TIME, like `assertOwnershipGrantIsReadOnly`: the build and every test that
+ * imports the route fail, not a request in production.
+ */
+export function assertMachineWritePosture(
+  posture: MachineWritePosture | undefined
+): void {
+  if (posture === undefined || posture === "refuse") return;
+
+  if (
+    typeof posture !== "object" ||
+    posture === null ||
+    typeof posture.admit !== "string" ||
+    posture.admit.trim() === ""
+  ) {
+    throw new Error(
+      'defineTenantRoute: machineWrite must be "refuse" or { admit: "<reason>" } with a non-empty reason.'
+    );
+  }
+}
+
 export function defineTenantRoute<TPrepared = undefined, TProof = undefined>(
   config: TenantRouteConfig<TPrepared, TProof>
 ): APIRoute {
   if (config.ownershipGrant) {
     assertOwnershipGrantIsReadOnly(config.authorize);
   }
+
+  assertMachineWritePosture(config.machineWrite);
 
   return async ({
     request,
@@ -1157,6 +1209,9 @@ export function defineTenantRoute<TPrepared = undefined, TProof = undefined>(
           const authorizeOptions = {
             ...config.authorizeOptions,
             ...(ownershipGrant ? { ownershipGrant } : {}),
+            ...(config.machineWrite
+              ? { machineWrite: config.machineWrite }
+              : {}),
             clientIp: resolveClientIp(request, clientAddress),
             readCache: createAuthorizationReadCache()
           };

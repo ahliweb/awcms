@@ -40,6 +40,10 @@ export const GET = defineTenantRoute({
 /** `PATCH /api/v1/user-groups/{id}` — rename a LOCAL group (`{ groupName, description? }`). */
 export const PATCH = defineTenantRoute({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "pending owner decision (#2184): admits write credentials today to changing user groups, which carry access grants"
+  },
   prepare: async ({
     request,
     params

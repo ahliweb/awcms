@@ -106,6 +106,40 @@ export function isMachineCredentialWriteRefused(input: {
 }
 
 /**
+ * What a route says about a write-class machine credential (ADR-0092 as
+ * amended by issue #2184).
+ *
+ * - `"refuse"`: the access guard refuses a credential that holds write actions
+ *   for every action beyond `read`, whatever its CIDR and whatever it was
+ *   granted. The refusal is a DENY row in the decision log with the ADR-0092
+ *   sentinel, and it happens before anything is charged.
+ * - `{ admit: "<reason>" }`: the route is plain business data and ADR-0092
+ *   intends write credentials there. It changes nothing at runtime; the reason
+ *   is reviewed text that `api:tenant-route:check` requires.
+ * - absent: today's behavior (the ADR-0092 gate alone).
+ */
+export type MachineWritePosture = "refuse" | { admit: string };
+
+/**
+ * Deny-only, like {@link isMachineCredentialWriteRefused}: `true` means REFUSE.
+ *
+ * `read` is never refused by a route posture (a write-class credential reads
+ * wherever its permissions let it). Every other action is, under `"refuse"`,
+ * and this is evaluated for a machine credential only: a human session never
+ * reaches it. An action outside the ADR-0092 ceiling is already refused by the
+ * gate above it, so this changes nothing for `delete`, `approve` and the rest.
+ */
+export function isMachineWriteRefusedByRoute(input: {
+  action: AccessAction;
+  posture: MachineWritePosture | undefined;
+}): boolean {
+  return (
+    input.posture === "refuse" &&
+    !isMachineCredentialAllowedAction(input.action)
+  );
+}
+
+/**
  * IPv4/IPv6 membership, exact-match or CIDR, with no dependency.
  *
  * Unparseable input is NOT a match. That direction is deliberate: a malformed

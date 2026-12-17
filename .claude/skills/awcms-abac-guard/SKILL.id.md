@@ -5,7 +5,7 @@ description: Terapkan kontrol akses RBAC+ABAC default-deny plus RLS pada endpoin
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:a61b007be1e90bf668ee851ae117997ae061a6fd8c3b929981ccf9b3d6d90cfb -->
+<!-- i18n-source-hash: sha256:0d1555b67487a7e369b17dc537caa29d13ab4504386f1f4759b058c9b9d2ea83 -->
 
 # AWCMS — ABAC Guard & Tenant Isolation
 
@@ -72,6 +72,19 @@ RBAC.
 **JANGAN** menulis `if (ownership.granted) return allowed` di guard — itu
 memotong keempat lapisan, lolos setiap test perilaku, dan digerbangi kontrak
 teks-sumber.
+
+### Kredensial mesin kelas tulis? Nyatakan postur di rute
+
+Kredensial mesin hanya boleh `create`/`update` bila kelas tulis dan memanggil dari
+dalam CIDR-nya (ADR-0092). Route factory meneruskan alamat klien, sehingga rute
+yang guard-nya bisa `create` atau `update` harus menyatakan apa yang dilakukannya
+terhadap kredensial semacam itu: `machineWrite: "refuse"` (dievaluasi di
+`authorizeInTransaction`, pada gerbang kredensial mesin: baris deny dengan
+`machine_credential_write_forbidden`, `403 ACCESS_DENIED`, sebelum rate limiter
+membebankan) atau `machineWrite: { admit: "<alasan>" }`. Jangan menolak
+buatan-tangan di handler. Lihat
+[ADR-0193](../../../docs/adr/0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md)
+(amandemen Issue #2184); `api:tenant-route:check` menegakkannya.
 
 Dua pengecualian sah, keduanya terdaftar di `access:chokepoint:check`:
 **pra-autentikasi** (`auth/login.ts#POST` — belum ada subjek) dan **introspeksi

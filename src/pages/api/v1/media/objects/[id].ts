@@ -299,6 +299,10 @@ function touchesRoutineRightsField(input: MediaRightsUpdateInput): boolean {
 
 export const PATCH = defineTenantRoute<RightsPrepared>({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "media metadata update; the rights adjudication action is outside the ADR-0092 ceiling and stays refused by the guard"
+  },
   prepare: async ({ request }) => {
     const idempotencyKey = request.headers.get("idempotency-key");
 

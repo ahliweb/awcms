@@ -59,7 +59,9 @@ import { extractBearerToken } from "./session-lookup";
 import { resolveActiveMachineCredential } from "./machine-credential-lookup";
 import {
   isMachineCredentialWriteRefused,
-  narrowPermissionKeys
+  isMachineWriteRefusedByRoute,
+  narrowPermissionKeys,
+  type MachineWritePosture
 } from "../domain/machine-credential";
 import {
   isMachineCredentialHash,
@@ -255,6 +257,18 @@ export async function authorizeInTransaction(
      */
     clientIp?: string;
     /**
+     * Issue #2184 — the route's posture towards a WRITE-class machine
+     * credential, evaluated at the machine-credential gate below.
+     *
+     * `"refuse"` makes the guard refuse such a credential for every action
+     * beyond `read`, whatever its CIDR: the same DENY row and the same
+     * `machine_credential_write_forbidden` sentinel as the CIDR refusal, before
+     * anything is charged. `{ admit }` and absent change nothing. Only
+     * `defineTenantRoute` forwards it; a hand-written route that wants the same
+     * answer passes it itself.
+     */
+    machineWrite?: MachineWritePosture;
+    /**
      * `false` suppresses the `awcms_abac_decision_logs` row of THIS call only,
      * and ONLY when the decision is an ALLOW: a deny, MFA refusal or SoD block
      * is logged regardless (#1363 audit).
@@ -438,14 +452,24 @@ export async function authorizeInTransaction(
   // Two sentinels, not one. `machine_credential_readonly` is kept VERBATIM
   // because it is in decision-log history and in ADR-0049; recycling it for the
   // write refusal would rewrite the past for every consumer of that log.
+  //
+  // Issue #2184: a route may also declare `machineWrite: "refuse"`. It is
+  // evaluated HERE, at the same gate, so the refusal is a deny row, with the
+  // same sentinel, decided before the rate limiter is reached. A handler-level
+  // refusal records an allow first, has already been charged, and answers in
+  // another voice.
   if (
     machine &&
-    isMachineCredentialWriteRefused({
+    (isMachineCredentialWriteRefused({
       action: guard.action,
       allowedWriteActions: machine.allowedWriteActions,
       allowedIpCidrs: machine.allowedIpCidrs,
       clientIp: options?.clientIp
-    })
+    }) ||
+      isMachineWriteRefusedByRoute({
+        action: guard.action,
+        posture: options?.machineWrite
+      }))
   ) {
     const writeClass = machine.allowedWriteActions.length > 0;
 

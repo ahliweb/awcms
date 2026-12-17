@@ -96,6 +96,7 @@ type SubmitPrepared =
 
 export const POST = defineTenantRoute<SubmitPrepared>({
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: async ({ request }): Promise<SubmitPrepared> => {
     const idempotencyKey = request.headers.get("idempotency-key");
 

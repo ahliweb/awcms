@@ -55,6 +55,10 @@ export const PATCH = defineTenantRoute<{
   patch: SchedulePatchInput;
 }>({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "booking business data (resources, schedules, reservations); ADR-0092 write credentials are meant for reservation integrations"
+  },
   prepare: async ({ request, params }) => {
     const id = asUuid(params.id);
 

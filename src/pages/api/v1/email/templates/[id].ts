@@ -1,5 +1,4 @@
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { refuseMachineWrite } from "../../../../../modules/_shared/machine-write-refusal";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
@@ -65,6 +64,7 @@ type UpdatePrepared = {
  */
 export const PATCH = defineTenantRoute<UpdatePrepared>({
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: async ({ request }) => {
     const bodyRead = await readJsonBody(request, "large");
 
@@ -76,10 +76,6 @@ export const PATCH = defineTenantRoute<UpdatePrepared>({
   },
   authorize: UPDATE_GUARD,
   handler: async ({ tx, tenantId, auth, prepared, params, locals }) => {
-    const refused = refuseMachineWrite(auth);
-
-    if (refused) return refused;
-
     const templateId = params.id;
     const { validation } = prepared;
     const correlationId = locals.correlationId;

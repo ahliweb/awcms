@@ -142,6 +142,10 @@ type PostPrepared = { idempotencyKey: string; input: PostMovementInput };
  */
 export const POST = defineTenantRoute<PostPrepared>({
   workClass: "critical_transaction",
+  machineWrite: {
+    admit:
+      "inventory ledger data (locations, movements); ADR-0092 write credentials are meant for warehouse integrations"
+  },
   prepare: async ({ request }) => {
     const idempotencyKey = readIdempotencyKey(request);
 

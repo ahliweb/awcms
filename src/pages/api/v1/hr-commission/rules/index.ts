@@ -85,6 +85,10 @@ type CreatePrepared = { idempotencyKey: string; input: CreateRuleInput };
  */
 export const POST = defineTenantRoute<CreatePrepared>({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "commission rule data; admitted today as business data, and a rule only takes effect through its separate publish action"
+  },
   prepare: async ({ request }) => {
     const idempotencyKey = readIdempotencyKey(request);
 
