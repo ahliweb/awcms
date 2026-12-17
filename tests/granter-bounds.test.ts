@@ -253,7 +253,10 @@ describe("assignRole: ordering", () => {
         ROLE
       )
     ).rejects.toThrow("cannot be assigned to yourself");
-    expect(queries).toEqual([]);
+    // The only statement is the refusal's own audit row (ADR-0191 section 3):
+    // no grant, role or holdings data is read before the refusal.
+    expect(queries).toHaveLength(1);
+    expect(queries[0]).toContain("INSERT INTO awcms_audit_events");
   });
 });
 

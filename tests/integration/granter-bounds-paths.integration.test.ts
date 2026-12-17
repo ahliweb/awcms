@@ -39,7 +39,11 @@ import {
   resendInvitation
 } from "../../src/modules/identity-access/application/invitation-admin";
 import { approveRegistrationRequest } from "../../src/modules/identity-access/application/self-registration";
-import { SelfAssignmentError } from "../../src/modules/identity-access/application/user-admin";
+import {
+  SelfAssignmentError,
+  assignRole,
+  assignRoleToGroup
+} from "../../src/modules/identity-access/application/user-admin";
 import { addUserGroupMember } from "../../src/modules/identity-access/application/user-group-admin";
 import type { AuthNotificationPort } from "../../src/modules/_shared/ports/auth-notification-port";
 
@@ -706,6 +710,150 @@ suite("the bound on the remaining grant paths (ADR-0191 step 3b)", () => {
         "approved"
       );
       expect(await boundAudits()).toEqual([]);
+    });
+  });
+
+  describe("self-assignment refusals are audited (ADR-0191 section 3)", () => {
+    /**
+     * Runs a refused grant the way the routes do: the refusal is caught INSIDE
+     * the transaction, so it commits. Returns what the caller observed.
+     */
+    async function refused(
+      run: (tx: Bun.TransactionSQL) => Promise<unknown>
+    ): Promise<"refused" | "granted"> {
+      return withTenantOrThrow(getRuntimeSql(), TENANT, async (tx) => {
+        try {
+          await run(tx);
+
+          return "granted" as const;
+        } catch (error) {
+          if (error instanceof SelfAssignmentError) return "refused" as const;
+          throw error;
+        }
+      });
+    }
+
+    async function selfAssignAudits(): Promise<
+      Array<{
+        severity: string;
+        actor_tenant_user_id: string;
+        resource_type: string;
+        resource_id: string;
+        message: string;
+        attributes: any;
+      }>
+    > {
+      return (await getAdminSql()`
+        SELECT severity, actor_tenant_user_id, resource_type, resource_id,
+               message, attributes
+        FROM awcms_audit_events
+        WHERE tenant_id = ${TENANT} AND action = 'grant_self_assign_refused'
+        ORDER BY created_at
+      `) as Array<any>;
+    }
+
+    async function policyCount(): Promise<number> {
+      const rows = (await getAdminSql()`
+        SELECT count(*)::int AS n FROM awcms_access_policies
+        WHERE tenant_id = ${TENANT}
+      `) as { n: number }[];
+
+      return rows[0]!.n;
+    }
+
+    for (const mode of ["off", "report", "enforce"]) {
+      test(`${mode}: assigning a role to yourself is refused, audited once, and writes no grant`, async () => {
+        process.env[MODE] = mode;
+
+        const before = await policyCount();
+
+        expect(
+          await refused((tx) =>
+            assignRole(tx, TENANT, HOLDER, HOLDER, ROLE_SMALL)
+          )
+        ).toBe("refused");
+
+        const rows = await selfAssignAudits();
+
+        expect(rows).toHaveLength(1);
+        expect(rows[0]).toMatchObject({
+          severity: "warning",
+          actor_tenant_user_id: HOLDER,
+          resource_type: "tenant_user",
+          resource_id: HOLDER,
+          attributes: {
+            rule: "self_assign",
+            path: "assign_role",
+            roleId: ROLE_SMALL
+          }
+        });
+        expect(JSON.stringify(rows[0])).not.toContain(K[0]!);
+        expect(await policyCount()).toBe(before);
+        expect(await boundAudits()).toEqual([]);
+      });
+    }
+
+    test("granting a role to a group the actor belongs to is refused, audited once, and writes no grant", async () => {
+      await getAdminSql()`
+        INSERT INTO awcms_user_group_members (tenant_id, user_group_id, tenant_user_id)
+        VALUES (${TENANT}, ${GROUP_EMPTY}, ${HOLDER})
+      `;
+
+      const before = await policyCount();
+
+      expect(
+        await refused((tx) =>
+          assignRoleToGroup(tx, TENANT, HOLDER, GROUP_EMPTY, ROLE_SMALL)
+        )
+      ).toBe("refused");
+
+      const rows = await selfAssignAudits();
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        severity: "warning",
+        actor_tenant_user_id: HOLDER,
+        resource_type: "user_group",
+        resource_id: GROUP_EMPTY,
+        attributes: {
+          rule: "self_assign",
+          path: "assign_role_to_group",
+          roleId: ROLE_SMALL
+        }
+      });
+      expect(await policyCount()).toBe(before);
+    });
+
+    test("adding yourself to a role-holding group is refused, audited once, and adds no member", async () => {
+      expect(
+        await refused((tx) =>
+          addUserGroupMember(tx, TENANT, HOLDER, {
+            userGroupId: GROUP_SMALL,
+            tenantUserId: HOLDER
+          })
+        )
+      ).toBe("refused");
+
+      const rows = await selfAssignAudits();
+
+      expect(rows).toHaveLength(1);
+      expect(rows[0]).toMatchObject({
+        severity: "warning",
+        actor_tenant_user_id: HOLDER,
+        resource_type: "user_group",
+        resource_id: GROUP_SMALL,
+        attributes: { rule: "self_assign", path: "add_group_member" }
+      });
+      expect(await isMember(GROUP_SMALL, HOLDER)).toBe(false);
+    });
+
+    test("a permitted grant writes no refusal row", async () => {
+      expect(
+        await refused((tx) =>
+          assignRole(tx, TENANT, HOLDER, TARGET, ROLE_SMALL)
+        )
+      ).toBe("granted");
+      expect(await selfAssignAudits()).toEqual([]);
     });
   });
 });
