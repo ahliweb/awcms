@@ -1428,6 +1428,12 @@ export const OPERATOR_ONLY_TARGETS: readonly {
       "the operator-run readiness report; resolves the platform tenant (PLATFORM_TENANT_ID is web-only)"
   },
   {
+    target: "identity-access:granter-bounds:report",
+    kind: "needs-web-only",
+    reason:
+      "the operator-run ADR-0191 impact report; it must read the application's IDENTITY_ACCESS_GRANTER_BOUND_MODE and resolves the platform tenant (PLATFORM_TENANT_ID), both web-only, so it runs where the web environment is loaded"
+  },
+  {
     target: "telegram:webhook:register",
     kind: "needs-web-only",
     reason:
