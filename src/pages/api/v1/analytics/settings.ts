@@ -1,5 +1,5 @@
 import { fail, ok } from "../../../../modules/_shared/api-response";
-import { refuseMachineCredential } from "../../../../modules/_shared/machine-credential-refusal";
+import { refuseMachineWrite } from "../../../../modules/_shared/machine-write-refusal";
 import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
@@ -79,7 +79,7 @@ export const PATCH = defineTenantRoute<PatchPrepared>({
   },
   authorize: UPDATE_GUARD,
   handler: async ({ tx, tenantId, auth, prepared, locals }) => {
-    const refused = refuseMachineCredential(auth);
+    const refused = refuseMachineWrite(auth);
 
     if (refused) return refused;
 

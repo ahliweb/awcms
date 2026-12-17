@@ -3,7 +3,7 @@ import {
   jsonResponse,
   ok
 } from "../../../../../modules/_shared/api-response";
-import { refuseMachineCredential } from "../../../../../modules/_shared/machine-credential-refusal";
+import { refuseMachineWrite } from "../../../../../modules/_shared/machine-write-refusal";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { authorizeInTransaction } from "../../../../../modules/identity-access/application/access-guard";
 import {
@@ -119,7 +119,7 @@ export const POST = defineTenantRoute<AnnouncementPrepared>({
     // Main passed no client address here, so a write-class machine credential
     // was refused; the factory passes it, so the refusal is explicit (ADR-0193
     // step 4, wave 2 audit). A leaked credential must not be able to send mail.
-    const refused = refuseMachineCredential(auth);
+    const refused = refuseMachineWrite(auth);
 
     if (refused) return refused;
 

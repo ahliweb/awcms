@@ -518,7 +518,7 @@ suite(
       expect(refused.body.error?.code).toBe("RATE_LIMITED");
       expect(
         (
-          (await admin()`SELECT count(*)::int AS n FROM awcms_idempotency_keys WHERE tenant_id = ${tenantId} AND idempotency_key = 'w2-hold-refused'`) as {
+          (await admin()`SELECT count(*)::int AS n FROM awcms_idempotency_keys WHERE tenant_id = ${tenantId} AND idempotency_key = 'w2-purge-refused'`) as {
             n: number;
           }[]
         )[0]!.n

@@ -3440,15 +3440,14 @@ Tenant enable/disable, settings updates, health checks and preset applies record
 
 **Responses**
 
-| Status | Description                                                                                                                                                                                                                                     | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Module health report.                                                                                                                                                                                                                           | object                                 |
-| 400    | Validation error.                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
-| 503    | RATE_LIMIT_UNAVAILABLE. The shared rate limiter could not be reached and this operation fails closed (an operation that sends to or spends at an external provider does not run unmetered); retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Module health report.                                                                                          | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/modules/{moduleKey}/jobs` — The module's declared operational commands (documentation only).
 

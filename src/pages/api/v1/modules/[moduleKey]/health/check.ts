@@ -17,14 +17,13 @@ const CHECK_GUARD = {
  * are explicit" rule — never invoked automatically from a business
  * transaction path.
  *
- * ADR-0193 step 4: a `costly_write` (it can call a provider over the network),
- * so it carries the strict class budget and fails closed when the shared
- * limiter is down. The `check` action is outside the ADR-0092 write ceiling,
+ * ADR-0193 step 4: default `write` class (the work is local: the provider
+ * health signal is `not_applicable` today, so nothing leaves the process). The
+ * `check` action is outside the ADR-0092 write ceiling,
  * so a machine credential is refused as before.
  */
 export const POST = defineTenantRoute({
   workClass: "interactive",
-  rateLimit: { class: "costly_write" },
   authorize: CHECK_GUARD,
   handler: async ({ tx, tenantId, auth, params, locals }) => {
     const moduleKey = params.moduleKey;

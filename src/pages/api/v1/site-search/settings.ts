@@ -13,7 +13,7 @@ import {
   saveIdempotencyRecord,
   userIdempotencyActor
 } from "../../../../modules/_shared/idempotency";
-import { refuseMachineCredential } from "../../../../modules/_shared/machine-credential-refusal";
+import { refuseMachineWrite } from "../../../../modules/_shared/machine-write-refusal";
 import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import { recordAuditEvent } from "../../../../modules/logging/application/audit-log";
 import {
@@ -67,7 +67,7 @@ export const PUT = defineTenantRoute<SettingsPrepared>({
     // Main passed no client address here, so a write-class machine credential
     // was refused; the factory passes it, so the refusal is explicit (ADR-0193
     // step 4, wave 2 audit).
-    const refused = refuseMachineCredential(auth);
+    const refused = refuseMachineWrite(auth);
 
     if (refused) return refused;
 

@@ -8,6 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { lex } from "../scripts/lib/route-rate-limit-gate";
 import {
   FACTORY_CHARGED,
   FACTORY_COSTLY_WRITE,
@@ -52,7 +53,7 @@ const WAVE: ReadonlyArray<readonly [string, string, RateClass, boolean]> = [
   ["tenant/modules/[moduleKey]/enable.ts", "POST", "write", false],
   ["tenant/modules/[moduleKey]/disable.ts", "POST", "write", false],
   ["tenant/modules/[moduleKey]/settings.ts", "PATCH", "write", true],
-  ["modules/[moduleKey]/health/check.ts", "POST", "costly_write", false]
+  ["modules/[moduleKey]/health/check.ts", "POST", "write", false]
 ];
 
 /**
@@ -65,6 +66,54 @@ const WAVE1_FIXES: readonly string[] = [
   "email/announcements/index.ts",
   "site-search/settings.ts"
 ];
+
+/**
+ * The first statement of the exported handler `method`'s `handler` function, as
+ * lexed tokens (comments and strings are skipped by the lexer, so a comment or
+ * a TODO cannot stand in for the call).
+ */
+function firstHandlerStatement(source: string, method: string): string {
+  const tokens = lex(source);
+
+  if (!tokens) throw new Error("cannot lex route file");
+
+  const start = tokens.findIndex(
+    (t, i) =>
+      t.type === "ident" &&
+      t.value === method &&
+      tokens[i - 1]?.value === "const" &&
+      tokens[i - 2]?.value === "export"
+  );
+
+  if (start < 0) throw new Error(`no exported ${method}`);
+
+  const handler = tokens.findIndex(
+    (t, i) =>
+      i > start &&
+      t.type === "ident" &&
+      t.value === "handler" &&
+      tokens[i + 1]?.value === ":"
+  );
+  let arrow = handler;
+
+  while (
+    arrow < tokens.length &&
+    !(tokens[arrow]!.value === "=" && tokens[arrow + 1]?.value === ">")
+  ) {
+    arrow += 1;
+  }
+
+  if (tokens[arrow + 2]?.value !== "{") throw new Error("no block body");
+
+  const out: string[] = [];
+
+  for (let i = arrow + 3; i < tokens.length; i += 1) {
+    out.push(String(tokens[i]!.value));
+    if (tokens[i]!.value === ";") break;
+  }
+
+  return out.join(" ");
+}
 
 describe("the wave 2 routes reach a limiter, with the class the ADR assigns", () => {
   for (const [file, method, rateClass] of WAVE) {
@@ -114,20 +163,25 @@ describe("the wave 2 routes reach a limiter, with the class the ADR assigns", ()
 
 describe("machine credentials stay refused where main refused them (audit M-1 lesson)", () => {
   for (const [file, method, , refuses] of WAVE) {
-    test(`${method} ${file}: explicit refusal ${refuses ? "present" : "not needed (action outside the write ceiling)"}`, () => {
-      const source = read(`src/pages/api/v1/${file}`);
-
+    test(`${method} ${file}: explicit refusal ${refuses ? "is the first statement of the handler" : "not needed (action outside the write ceiling)"}`, () => {
       if (refuses) {
-        expect(source).toContain("refuseMachineCredential(auth)");
+        expect(
+          firstHandlerStatement(read(`src/pages/api/v1/${file}`), method)
+        ).toBe("const refused = refuseMachineWrite ( auth ) ;");
       }
     });
   }
 
   test("the wave 1 routes with a create or update guard refuse a machine credential explicitly", () => {
+    const methods: Record<string, string> = {
+      "email/announcements/index.ts": "POST",
+      "site-search/settings.ts": "PUT"
+    };
+
     for (const file of WAVE1_FIXES) {
-      expect(read(`src/pages/api/v1/${file}`)).toContain(
-        "refuseMachineCredential(auth)"
-      );
+      expect(
+        firstHandlerStatement(read(`src/pages/api/v1/${file}`), methods[file]!)
+      ).toBe("const refused = refuseMachineWrite ( auth ) ;");
     }
   });
 
@@ -141,7 +195,13 @@ describe("machine credentials stay refused where main refused them (audit M-1 le
       // wave file belong to the write handler, which must carry the refusal.
       if (writesCeilingAction) {
         expect(refuses).toBe(true);
-        expect(source).toContain("refuseMachineCredential(auth)");
+        for (const [f, method, , r] of WAVE) {
+          if (f === file && r) {
+            expect(firstHandlerStatement(source, method)).toBe(
+              "const refused = refuseMachineWrite ( auth ) ;"
+            );
+          }
+        }
       }
     }
   });

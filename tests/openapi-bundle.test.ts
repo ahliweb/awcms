@@ -507,9 +507,9 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         // than documenting one the handlers already applied, so the behaviour is
         // stricter and recorded in the changeset; shape-wise it is additive.
         "/api/v1/offices":
-          "#2016 officeName maxLength 200 + shared-rule description on POST (new keys; newly enforced bound); ADR-0193 step 4 added the shared 429 RateLimited on PATCH (additive)",
+          "#2016 officeName maxLength 200 + shared-rule description on POST (new keys; newly enforced bound)",
         "/api/v1/offices/{id}":
-          "#2016 officeName maxLength 200 + shared-rule description on PATCH (new keys; newly enforced bound); ADR-0193 step 4 added the shared 429 RateLimited on PATCH (additive)",
+          "#2016 officeName maxLength 200 + shared-rule description on PATCH (new keys; newly enforced bound)",
         // Turnstile #186 adds an OPTIONAL `turnstileToken` to the request body.
         "/api/v1/auth/login":
           "#186 optional turnstileToken (backward-compatible)",
@@ -608,8 +608,7 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         "/api/v1/auth/mfa/admin/reset":
           "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
         // ADR-0193 step 4 (#1993) wave 2: more hand-rolled routes moved onto a
-        // charging factory gain the shared `429 RateLimited` response (and the
-        // fail-closed health check the shared `503 RateLimitUnavailable`).
+        // charging factory gain the shared `429 RateLimited` response.
         // Existing strings are unchanged.
         "/api/v1/email/templates":
           "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
@@ -628,7 +627,7 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         "/api/v1/data-lifecycle/legal-holds/{id}/release":
           "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
         "/api/v1/modules/{moduleKey}/health/check":
-          "ADR-0193 step 4 added the shared 429 RateLimited and 503 RateLimitUnavailable responses (additive)",
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
         "/api/v1/tenant/modules/{moduleKey}/disable":
           "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
         "/api/v1/tenant/modules/{moduleKey}/enable":

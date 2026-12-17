@@ -1,5 +1,5 @@
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { refuseMachineCredential } from "../../../../../modules/_shared/machine-credential-refusal";
+import { refuseMachineWrite } from "../../../../../modules/_shared/machine-write-refusal";
 import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { authorizeInTransaction } from "../../../../../modules/identity-access/application/access-guard";
 import {
@@ -57,7 +57,7 @@ export const POST = defineTenantRoute<PreviewPrepared>({
   },
   authorize: NOTIFICATION_GUARD,
   handler: async ({ tx, tenantId, auth, tokenHash, now, prepared }) => {
-    const refused = refuseMachineCredential(auth);
+    const refused = refuseMachineWrite(auth);
 
     if (refused) return refused;
 

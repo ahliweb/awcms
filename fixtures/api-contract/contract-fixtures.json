@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "e2854f0c8ba142688b5fec7b04fc1a8c192cfbee20d110205f09167d9a3ebf42",
-  "contentSha256": "d834634808d54a14a81316e3935e8d6457501e3ffa5be0e709846f3c09765927",
+  "contractSha256": "5c677ab7093e907b44611927e87ec2291b36aaf5b6dc7b09783466ca1ff0cd17",
+  "contentSha256": "c1ed508af0432d6c52ecdb392561bddd02af5ddfc2137cac47f9a50bcc2b18af",
   "summary": {
     "operations": 790,
     "fixtures": 1961,
@@ -30230,9 +30230,6 @@
         },
         "429": {
           "$ref": "#/sharedResponses/RateLimited"
-        },
-        "503": {
-          "$ref": "#/sharedResponses/RateLimitUnavailable"
         }
       },
       "operationId": "checkModuleHealth"

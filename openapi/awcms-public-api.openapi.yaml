@@ -26524,8 +26524,6 @@ paths:
           $ref: "#/components/responses/NotFound"
         "429":
           $ref: "#/components/responses/RateLimited"
-        "503":
-          $ref: "#/components/responses/RateLimitUnavailable"
   /api/v1/modules/{moduleKey}/jobs:
     get:
       operationId: listModuleJobs
