@@ -89,73 +89,34 @@ action:
   `assignRole`/`unassignRole`) — assign/unassign role↔user. Gate **`assign`**.
   Assign is idempotent on the unique index `(tenant_id, tenant_user_id, role_id)`
   (23505→409); a missing target → 404 before the write (anti existence-oracle).
-  Assigning a role to the acting tenant user is refused first, before any
-  query: 409 `SELF_ASSIGN_DENIED`.
-  The same code refuses a role grant to a group the acting tenant user belongs
-  to (local or directory-managed), and `POST /api/v1/user-groups/members` when
-  the acting tenant user adds themselves to a group that holds an unrevoked,
-  unexpired role grant (including one on a soft-deleted role or one not yet in
-  effect), owner included (ADR-0191). Both take a row lock on the group first,
-  so the two checks cannot pass in parallel. Adding yourself to an empty group, and
-  adding other people, stay allowed.
-  **Grant bound (ADR-0191 section 1, steps 3a and 3b).** `assignRole`,
-  `assignRoleToGroup`, `grantPermissionToRole`
-  (`POST /api/v1/roles/{id}/permissions`), `addUserGroupMember` for ANOTHER
-  person (every live role the group holds must be within the actor's holdings;
-  re-adding an existing member is a no-op and is not checked), `createInvitation`
-  (bounded by the inviter, at creation), `approveRegistrationRequest` (bounded by
-  the reviewer) and `POST /api/v1/access/delegated-grants` (bounded by the
-  approver, in the route, before its savepoint) call
-  `assertRolesWithinGranterBounds` (`application/granter-bounds.ts`): the
-  permission keys a grant confers must be a subset of what the granter holds
-  through tenant-wide grants in force (direct or through a group; a holding
-  confined to one business scope does not count). A granter holding the `owner`
-  system role is bounded by what a role of the tenant may hold instead. It sits
-  behind `IDENTITY_ACCESS_GRANTER_BOUND_MODE` = `off` / `report` (default) /
-  `enforce`: in `report` the audit event `grant_bound_would_refuse` is recorded
-  and the grant proceeds; in `enforce` the audit event `grant_bound_refused` is
-  recorded and the request is refused with 409 `ROLE_NOT_WITHIN_HOLDINGS`. Neither
-  row, nor the response, lists permission keys. The target role row is locked
-  `FOR SHARE` during the check (`FOR UPDATE` in `grantPermissionToRole`; the
-  group row `FOR SHARE` when adding a member). Invitation acceptance and
-  delegated-access redemption apply roles already bounded where they were
-  chosen. The static gate `bun run access:granter-bounds:check` fails when a
-  file that causes a grant neither calls the helper nor is a named exception.
-  After step 3b `enforce` covers every ADR-0191 section 1 path plus role restore
-  (invitation resend is bounded by the resender, ADR-0191 amendment 2; `restoreRole`: the restorer must hold every permission of the role, because
-  restoring revives it for all current holders); business-scope assignment is
-  not yet bounded (Q5). Invitations and delegated grants created before
-  `enforce` are NOT re-checked at redemption (ADR-0191 amendment 1): the
-  per-tenant impact report (step 4) lists pending invitations and unredeemed
-  delegated grants that exceed their creator's CURRENT holdings. Enforce
-  runbook: run `bun run identity-access:granter-bounds:report -- --tenant <uuid>
-[--days 30] [--max 200] [--json]` (read-only; `--max` 1 to 5000 caps the pending artifacts examined per kind, unexpired first; counts and masked ids only; it lists every still-pending invitation, expired ones separately, and also lists
-  the assigners with `grant_bound_would_refuse` rows in the window), revoke and
-  reissue what it lists or widen the assigner's holdings, rerun until the
-  VERDICT line says safe, then switch to `enforce`, and keep the switch for one
-  further release as the rollback. The self-add refusal (`SELF_ASSIGN_DENIED`) stays
-  outside the switch. An unrecognized non-empty mode
-  value fails closed to `enforce` (logged once). The check costs a few queries
-  on an administrative path, not on request authorization.
-
-  **`assignable` on the role list (ADR-0191 step 5).** `GET /api/v1/roles`
-  (and `listRoles` / `listRolesPage` when given the acting tenant user) adds an
-  advisory boolean `assignable` to each role: false for a system role, and false
-  when the role confers a key outside the caller's tenant-wide holdings (the
-  `owner` exception included). It reuses `countKeysOverGranterBound`
-  (`application/role-assignability.ts` only reads each role's keys, in one query
-  for the whole page, plus the actor's holdings once; no lock is taken on a
-  read, the write path re-checks under `FOR SHARE`). It is computed in every
-  switch mode. The role pickers of `/admin/users`, `/admin/invitations`,
-  `/admin/registrations` and `/admin/partners` MARK non-assignable roles
-  instead of hiding them. Only in `enforce` are they disabled (with a visible
-  reason); in `report` and `off` they stay enabled with a visible warning note,
-  because the server still accepts the grant (ADR-0191 Amendment 3). System roles
-  are not offered.
+  Granting rules (self-grant refusal, the granter bound, the `assignable` flag)
+  are described once, in "Granter bounds and self-grant refusal" below.
 
 The admin client uses the `sendJson(method, url, body?)` helper
 (`src/lib/ui/admin-form-client.ts`) for PATCH/DELETE — an external script
 (CSP-safe).
+
+## Granter bounds and self-grant refusal (ADR-0191)
+
+A person who may hand out roles cannot hand out more than they hold, and nobody decides their own access.
+
+- **Self-grant refusal (`409 SELF_ASSIGN_DENIED`).** Refused before any write, outside the switch, owner included:
+  - assigning a role to the acting tenant user (`POST /api/v1/access/assignments`, before any query);
+  - assigning a role to a group the acting tenant user belongs to, local or directory-managed (`assignRoleToGroup`);
+  - the acting tenant user adding themselves to a group that holds an unrevoked, unexpired role grant, including one on a soft-deleted role or one not yet in effect (`POST /api/v1/user-groups/members`).
+  - Both group checks take a row lock on the group first, so they cannot pass in parallel. Adding yourself to an empty group, and adding other people, stay allowed.
+- **Granter bound (`409 ROLE_NOT_WITHIN_HOLDINGS`).** `assertRolesWithinGranterBounds` (`application/granter-bounds.ts`): the permission keys a grant confers must be a subset of what the granter holds through tenant-wide grants in force now, direct or through a group. A holding confined to one business scope does not count. A granter holding the `owner` system role is bounded by what a role of the tenant may hold. ABAC conditions are not compared. Neither the response nor the audit row lists permission keys (a count only). The target role row is locked `FOR SHARE` during the check (`FOR UPDATE` in `grantPermissionToRole`; the group row `FOR SHARE` when adding a member).
+  - Paths covered: `assignRole`, `assignRoleToGroup`, `grantPermissionToRole` (`POST /api/v1/roles/{id}/permissions`), `addUserGroupMember` for another person (every live role the group holds must be within the actor's holdings; re-adding an existing member is a no-op), `createInvitation` (bounded by the inviter), `resendInvitation` (bounded by the resender), `approveRegistrationRequest` (bounded by the reviewer), `POST /api/v1/access/delegated-grants` (bounded by the approver, in the route, before its savepoint) and `restoreRole` (`POST /api/v1/roles/{id}/restore`: the restorer must hold every permission of the role).
+  - Named exceptions: platform bootstrap (`bootstrapPlatformTenant`, `createTenantWithOwner`); invitation acceptance and delegated-access redemption, which apply a role bounded where it was chosen and are NOT re-checked at redemption (ADR-0191 Amendment 1, decision B); business-scope assignment, not yet bounded (ADR-0191 Question 5, follow-up issue #2176).
+- **Switch.** `IDENTITY_ACCESS_GRANTER_BOUND_MODE` = `off` / `report` (default) / `enforce`. In `report` the audit event `grant_bound_would_refuse` is recorded (severity `warning`) and the grant proceeds; in `enforce` the audit event `grant_bound_refused` is recorded and the request is refused. An unrecognized non-empty value fails closed to `enforce` (logged once). The self-grant refusals are not behind it. The check costs a few queries on an administrative path, not on request authorization.
+- **Static gate.** `bun run access:granter-bounds:check` fails when a source file that writes a grant table or calls a grant function neither calls the helper nor is a named exception with a reason. The gate is file-granular; `tests/granter-bounds-writers-gate.test.ts` pins each bounded function by name.
+- **Impact report (enforce runbook).** `bun run identity-access:granter-bounds:report -- --tenant <uuid> [--days 30] [--max 200] [--json]` is read-only and prints counts and masked ids only:
+  - the assigners with `grant_bound_would_refuse` rows in the window, and the earliest such row (to confirm `report` mode covered the window);
+  - every still-pending invitation (expired ones counted separately, because a resend revives them) and every unredeemed delegated grant whose role exceeds its creator's CURRENT holdings; `--max` (1 to 5000) caps the pending artifacts examined per kind, unexpired first;
+  - a VERDICT line, which is not safe while the switch is `off`.
+  - Revoke and reissue what it lists, or widen the assigner's holdings, rerun until the verdict is safe, then switch to `enforce`, and keep the switch for one further release as the rollback.
+- **`assignable` on the role list.** `GET /api/v1/roles` (and `listRoles` / `listRolesPage` when given the acting tenant user) adds an advisory boolean `assignable` to each role: false for a system role, and false when the role confers a key outside the caller's tenant-wide holdings (`owner` exception included). It reuses `countKeysOverGranterBound` (`application/role-assignability.ts`: one query for a page's role keys plus the actor's holdings once; no lock on a read, the write path re-checks under `FOR SHARE`) and is computed in every switch mode. It does not reflect `SELF_ASSIGN_DENIED`. The role pickers of `/admin/users`, `/admin/invitations`, `/admin/registrations` and `/admin/partners` MARK non-assignable roles instead of hiding them: only in `enforce` are they disabled (with a visible reason); in `report` and `off` they stay enabled with a visible warning note, because the server still accepts the grant (ADR-0191 Amendment 3). System roles are not offered.
+- **Residual risks.** Point-in-time check (later changes to the granter's access do not cascade); ABAC conditions are not compared; and the self-grant refusals are audited (`grant_self_assign_refused`, PR #2178; described with the assignments bullet above). See the threat model, `docs/awcms/20_threat_model_security_architecture.md`.
 
 ## Auth flow
 
