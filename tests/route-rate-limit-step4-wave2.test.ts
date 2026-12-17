@@ -8,7 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { lex } from "../scripts/lib/route-rate-limit-gate";
+import { extractMachineWritePostures } from "../scripts/lib/machine-write-posture-gate";
 import {
   FACTORY_CHARGED,
   FACTORY_COSTLY_WRITE,
@@ -68,51 +68,19 @@ const WAVE1_FIXES: readonly string[] = [
 ];
 
 /**
- * The first statement of the exported handler `method`'s `handler` function, as
- * lexed tokens (comments and strings are skipped by the lexer, so a comment or
- * a TODO cannot stand in for the call).
+ * The machine-write posture a route file declares for the exported handler
+ * `method` (issue #2184), read by the same lexer `api:tenant-route:check` uses.
+ * `undefined` when the handler declares none.
  */
-function firstHandlerStatement(source: string, method: string): string {
-  const tokens = lex(source);
-
-  if (!tokens) throw new Error("cannot lex route file");
-
-  const start = tokens.findIndex(
-    (t, i) =>
-      t.type === "ident" &&
-      t.value === method &&
-      tokens[i - 1]?.value === "const" &&
-      tokens[i - 2]?.value === "export"
+function declaredPosture(file: string, method: string): string | undefined {
+  const source = read(`src/pages/api/v1/${file}`);
+  const route = extractMachineWritePostures(file, source).routes.find((r) =>
+    r.where.endsWith(`(${method})`)
   );
 
-  if (start < 0) throw new Error(`no exported ${method}`);
+  if (!route) throw new Error(`no ${method} route in ${file}`);
 
-  const handler = tokens.findIndex(
-    (t, i) =>
-      i > start &&
-      t.type === "ident" &&
-      t.value === "handler" &&
-      tokens[i + 1]?.value === ":"
-  );
-  let arrow = handler;
-
-  while (
-    arrow < tokens.length &&
-    !(tokens[arrow]!.value === "=" && tokens[arrow + 1]?.value === ">")
-  ) {
-    arrow += 1;
-  }
-
-  if (tokens[arrow + 2]?.value !== "{") throw new Error("no block body");
-
-  const out: string[] = [];
-
-  for (let i = arrow + 3; i < tokens.length; i += 1) {
-    out.push(String(tokens[i]!.value));
-    if (tokens[i]!.value === ";") break;
-  }
-
-  return out.join(" ");
+  return route.declaration?.kind;
 }
 
 describe("the wave 2 routes reach a limiter, with the class the ADR assigns", () => {
@@ -161,47 +129,43 @@ describe("the wave 2 routes reach a limiter, with the class the ADR assigns", ()
   });
 });
 
-describe("machine credentials stay refused where main refused them (audit M-1 lesson)", () => {
+describe("machine credentials stay refused where main refused them (audit M-1 lesson), now at the guard (#2184)", () => {
   for (const [file, method, , refuses] of WAVE) {
-    test(`${method} ${file}: explicit refusal ${refuses ? "is the first statement of the handler" : "not needed (action outside the write ceiling)"}`, () => {
-      if (refuses) {
-        expect(
-          firstHandlerStatement(read(`src/pages/api/v1/${file}`), method)
-        ).toBe("const refused = refuseMachineWrite ( auth ) ;");
-      }
+    test(`${method} ${file}: ${refuses ? 'declares machineWrite: "refuse"' : "needs no declaration (action outside the write ceiling)"}`, () => {
+      expect(declaredPosture(file, method)).toBe(
+        refuses ? "refuse" : undefined
+      );
     });
   }
 
-  test("the wave 1 routes with a create or update guard refuse a machine credential explicitly", () => {
+  test("the wave 1 routes with a create or update guard declare the refusal too", () => {
     const methods: Record<string, string> = {
       "email/announcements/index.ts": "POST",
       "site-search/settings.ts": "PUT"
     };
 
     for (const file of WAVE1_FIXES) {
-      expect(
-        firstHandlerStatement(read(`src/pages/api/v1/${file}`), methods[file]!)
-      ).toBe("const refused = refuseMachineWrite ( auth ) ;");
+      expect(declaredPosture(file, methods[file]!)).toBe("refuse");
     }
   });
 
-  test("every create or update guard in a wave route refuses a machine credential explicitly", () => {
+  test("no wave route keeps a handler-level refusal: the guard owns it", () => {
+    for (const [file] of WAVE) {
+      expect(read(`src/pages/api/v1/${file}`)).not.toContain(
+        "refuseMachineWrite"
+      );
+    }
+  });
+
+  test("every create or update guard in a wave route declares a posture", () => {
     for (const [file] of WAVE) {
       const refuses = WAVE.some(([f, , , r]) => f === file && r);
       const source = read(`src/pages/api/v1/${file}`);
-      const writesCeilingAction = /action:\s*"(create|update)"/.test(source);
 
       // Reads in the same file are `read`; the only create/update guards in a
-      // wave file belong to the write handler, which must carry the refusal.
-      if (writesCeilingAction) {
+      // wave file belong to the write handler, which must carry the posture.
+      if (/action:\s*"(create|update)"/.test(source)) {
         expect(refuses).toBe(true);
-        for (const [f, method, , r] of WAVE) {
-          if (f === file && r) {
-            expect(firstHandlerStatement(source, method)).toBe(
-              "const refused = refuseMachineWrite ( auth ) ;"
-            );
-          }
-        }
       }
     }
   });

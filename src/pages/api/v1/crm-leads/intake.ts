@@ -55,6 +55,10 @@ export const POST = defineTenantRoute<{
   input: MachineIntakeInput;
 }>({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "the one route a machine credential is meant to write: lead intake for integrations (Issue #1685, ADR-0092)"
+  },
   prepare: ({ request }) =>
     prepareMutation(request, (raw) => validateMachineIntake(raw)),
   authorize: CRM_LEADS_GUARDS.createLeads,

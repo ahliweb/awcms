@@ -59,7 +59,9 @@ import { extractBearerToken } from "./session-lookup";
 import { resolveActiveMachineCredential } from "./machine-credential-lookup";
 import {
   isMachineCredentialWriteRefused,
-  narrowPermissionKeys
+  isMachineWriteRefusedByRoute,
+  narrowPermissionKeys,
+  type MachineRoutePosture
 } from "../domain/machine-credential";
 import {
   isMachineCredentialHash,
@@ -255,6 +257,20 @@ export async function authorizeInTransaction(
      */
     clientIp?: string;
     /**
+     * Issue #2184 — the route's posture towards a machine credential,
+     * evaluated at the machine-credential gate below.
+     *
+     * `"refuse"` refuses a machine credential for EVERY action, `read`
+     * included. `"refuse-write"` refuses every action but `read`. Both are the
+     * same DENY row, with the `machine_credential_write_forbidden` sentinel
+     * (a read-only credential refused on a non-read action keeps its own
+     * `machine_credential_readonly`), before anything is charged. `{ admit }`
+     * and absent change nothing. `defineTenantRoute` forwards it and defaults
+     * an undeclared route to `"refuse-write"`; a hand-written route that wants
+     * the same answer passes it itself.
+     */
+    machineWrite?: MachineRoutePosture;
+    /**
      * `false` suppresses the `awcms_abac_decision_logs` row of THIS call only,
      * and ONLY when the decision is an ALLOW: a deny, MFA refusal or SoD block
      * is logged regardless (#1363 audit).
@@ -438,16 +454,36 @@ export async function authorizeInTransaction(
   // Two sentinels, not one. `machine_credential_readonly` is kept VERBATIM
   // because it is in decision-log history and in ADR-0049; recycling it for the
   // write refusal would rewrite the past for every consumer of that log.
+  //
+  // Issue #2184: a route may also declare `machineWrite: "refuse"`. It is
+  // evaluated HERE, at the same gate, so the refusal is a deny row, with the
+  // same sentinel, decided before the rate limiter is reached. A handler-level
+  // refusal records an allow first, has already been charged, and answers in
+  // another voice.
+  const refusedByRoute =
+    machine !== null &&
+    isMachineWriteRefusedByRoute({
+      action: guard.action,
+      posture: options?.machineWrite
+    });
+
   if (
     machine &&
-    isMachineCredentialWriteRefused({
+    (isMachineCredentialWriteRefused({
       action: guard.action,
       allowedWriteActions: machine.allowedWriteActions,
       allowedIpCidrs: machine.allowedIpCidrs,
       clientIp: options?.clientIp
-    })
+    }) ||
+      refusedByRoute)
   ) {
-    const writeClass = machine.allowedWriteActions.length > 0;
+    // The read-only sentence is about a non-read action. A route posture can
+    // also refuse a `read` (`"refuse"`: no machine credential at all), and
+    // there the read-only sentence would be false, so that refusal keeps the
+    // write-forbidden sentinel whatever the credential's class.
+    const writeClass =
+      machine.allowedWriteActions.length > 0 ||
+      (refusedByRoute && guard.action === "read");
 
     const decision = {
       allowed: false,

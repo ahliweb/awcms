@@ -100,6 +100,7 @@ type Prepared = { input: SetupInitializeInput; idempotencyKey: string };
 
 export const POST = defineTenantRoute<Prepared, string>({
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: async ({ request }) => {
     const idempotencyKey = request.headers.get("idempotency-key");
 

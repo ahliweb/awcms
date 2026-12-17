@@ -16,6 +16,10 @@ import {
  */
 export const POST = defineTenantRoute({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "the handler refuses machine credentials with INTERACTIVE_SESSION_REQUIRED (refuseNonInteractive, documented in OpenAPI); a guard-level refuse would change that code (owner decision, #2184)"
+  },
   authorize: {
     moduleKey: "telegram_delivery",
     activityCode: "links",

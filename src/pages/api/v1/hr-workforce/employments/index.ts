@@ -131,6 +131,10 @@ type CreatePrepared = { idempotencyKey: string; input: CreateEmploymentInput };
  */
 export const POST = defineTenantRoute<CreatePrepared>({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "workforce operations data (rosters, clock events, corrections); ADR-0092 write credentials are meant for time-clock and rostering integrations"
+  },
   prepare: async ({ request }) => {
     const idempotencyKey = readIdempotencyKey(request);
 

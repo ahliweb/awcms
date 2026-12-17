@@ -21,12 +21,12 @@ export const MIN_RATE_LIMIT_REASON_LENGTH = 40;
 const RATE_LIMIT_REASON_PLACEHOLDER =
   /\b(todo|tbd|fixme|xxx|temporary|temporarily|legacy|later|for now|placeholder|n\/a)\b/i;
 
-type Token =
+export type Token =
   | { type: "ident"; value: string }
   | { type: "string"; value: string | undefined }
   | { type: "punct"; value: string };
 
-type Positioned = Token & { index: number };
+export type Positioned = Token & { index: number };
 
 const IDENT_START = /[A-Za-z_$]/;
 const IDENT_PART = /[A-Za-z0-9_$]/;
@@ -220,16 +220,16 @@ export type RateLimitExtraction = {
   unparseable: string[];
 };
 
-const keyName = (token: Token | undefined): string | undefined =>
+export const keyName = (token: Token | undefined): string | undefined =>
   token?.type === "ident" || token?.type === "string"
     ? (token.value ?? undefined)
     : undefined;
 
-const isPunct = (token: Token | undefined, value: string): boolean =>
+export const isPunct = (token: Token | undefined, value: string): boolean =>
   token?.type === "punct" && token.value === value;
 
 /** Index of the token closing the brace group opened at `open`. */
-function matchBrace(tokens: Positioned[], open: number): number {
+export function matchBrace(tokens: Positioned[], open: number): number {
   let depth = 0;
 
   for (let i = open; i < tokens.length; i += 1) {
@@ -244,7 +244,7 @@ function matchBrace(tokens: Positioned[], open: number): number {
 }
 
 /** Top-level `key: value` entries of the object whose braces are `open`..`close`. */
-function objectEntries(
+export function objectEntries(
   tokens: Positioned[],
   open: number,
   close: number
@@ -290,7 +290,10 @@ function objectEntries(
 }
 
 /** The literal reason at `valueAt`, requiring the chain to end at `,` or `}`. */
-function readReason(tokens: Positioned[], valueAt: number): string | undefined {
+export function readReason(
+  tokens: Positioned[],
+  valueAt: number
+): string | undefined {
   let reason = "";
   let i = valueAt;
 

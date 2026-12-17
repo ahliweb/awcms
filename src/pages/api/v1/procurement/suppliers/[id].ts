@@ -40,6 +40,10 @@ type PatchPrepared = { id: string; patch: UpdateSupplierInput };
  */
 export const PATCH = defineTenantRoute<PatchPrepared>({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "procurement documents and supplier master data; ADR-0092 write credentials are meant for ERP integrations"
+  },
   prepare: async ({ request, params }) => {
     const id = asUuid(params.id);
 

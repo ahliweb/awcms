@@ -87,6 +87,10 @@ export const GET = defineTenantRoute<ListPrepared>({
  */
 export const POST = defineTenantRoute<CreateSupplierInput>({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "procurement documents and supplier master data; ADR-0092 write credentials are meant for ERP integrations"
+  },
   prepare: ({ request }) => readValidatedBody(request, validateCreateSupplier),
   authorize: PROCUREMENT_GUARDS.suppliers.create,
   handler: async ({ tx, tenantId, auth, prepared, locals }) => {

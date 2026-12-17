@@ -96,6 +96,7 @@ type SubmitPrepared =
 
 export const POST = defineTenantRoute<SubmitPrepared>({
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: async ({ request }): Promise<SubmitPrepared> => {
     const idempotencyKey = request.headers.get("idempotency-key");
 
@@ -154,6 +155,7 @@ export const POST = defineTenantRoute<SubmitPrepared>({
   // `deployments.read` is used as the floor so the refusal is still
   // authorization-gated rather than reachable pre-auth (mirrors the
   // documented `heldPrepareRefusal` carve-out).
+  authorizeUnprepared: OMES_GUARDS.deployments.read,
   authorize: ({ prepared }) =>
     prepared.valid
       ? OMES_OPERATION_GUARD[prepared.input.operation as OmesOperationCode]

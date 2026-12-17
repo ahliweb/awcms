@@ -71,8 +71,10 @@ import {
   ROUTE_RATE_LIMIT_HELPER_LEDGER,
   ROUTE_RATE_LIMIT_LEDGER
 } from "./lib/route-rate-limit-ledger";
+import { evaluateMachineWritePosture } from "./lib/machine-write-posture-gate";
 
 // Re-exported so the gate's tests keep one import site.
+export { evaluateMachineWritePosture };
 export {
   MIN_RATE_LIMIT_REASON_LENGTH,
   evaluateRateLimitHelperLedger,
@@ -488,11 +490,22 @@ async function main(): Promise<void> {
     rateLimit.unparseable.length +
     rateLimit.duplicate.length;
 
+  // Issue #2184: every factory route whose guard can be `create` or `update`
+  // declares its machine-credential posture. Read over the same `src` walk, so
+  // a route built inside a module is covered as well.
+  const posture = evaluateMachineWritePosture(rateLimitFiles);
+  const postureFailures =
+    posture.missing.length +
+    posture.needless.length +
+    posture.badReason.length +
+    posture.unparseable.length;
+
   if (
     unlisted.length === 0 &&
     stale.length === 0 &&
     handRolledSuspension.length === 0 &&
-    rateLimitFailures === 0
+    rateLimitFailures === 0 &&
+    postureFailures === 0
   ) {
     console.log(
       `api:tenant-route:check OK — ${files.length} berkas di ` +
@@ -503,7 +516,9 @@ async function main(): Promise<void> {
         `${Object.keys(ROUTE_RATE_LIMIT_LEDGER).length} rate limit opt-out/override ` +
         "entries (ADR-0193), all reasoned and ledgered; " +
         `${Object.keys(ROUTE_RATE_LIMIT_HELPER_LEDGER).length} hand-rolled routes ` +
-        "limited through checkRouteRateLimit, all ledgered with an issue."
+        "limited through checkRouteRateLimit, all ledgered with an issue; " +
+        `${posture.inspected} defineTenantRoute routes read, ${posture.refused} refuse and ` +
+        `${posture.admitted} admit write-class machine credentials, each declared (issue #2184).`
     );
     process.exit(0);
   }
@@ -587,10 +602,39 @@ async function main(): Promise<void> {
     );
   }
 
+  for (const where of posture.missing) {
+    console.error(
+      `${where} — a create/update guard (or one the gate cannot read) with no machine-credential posture. ` +
+        'Declare `machineWrite: "refuse"` (a write-class credential must not reach it) or ' +
+        '`machineWrite: { admit: "<reason>" }` (plain business data that ADR-0092 intends ' +
+        "write credentials for). The factory passes the client address, so an undeclared route " +
+        "ADMITS a write-class credential inside its CIDR (ADR-0092, issue #2184)."
+    );
+  }
+
+  for (const where of posture.needless) {
+    console.error(
+      `${where} — declares machineWrite: { admit }, but every guard of this route is known and none is a ` +
+        "create/update action, so the declaration changes nothing and reads as a control that is " +
+        "not one (the ADR-0092 ceiling already refuses every other action). Remove it."
+    );
+  }
+
+  for (const { where, problem } of posture.badReason) {
+    console.error(`${where} — machineWrite admit reason rejected: ${problem}.`);
+  }
+
+  for (const problem of posture.unparseable) {
+    console.error(
+      `${problem}. The machine-write posture gate fails closed on what it cannot read.`
+    );
+  }
+
   console.error(
     `\napi:tenant-route:check GAGAL — ${rateLimitFailures} rate limit ledger problems (ADR-0193), ${unlisted.length} berkas membuka transaksinya sendiri tanpa terdaftar, ` +
       `${stale.length} entri allowlist basi, ` +
-      `${handRolledSuspension.length} berkas menyalin penangguhan ADR-0073.`
+      `${handRolledSuspension.length} berkas menyalin penangguhan ADR-0073, ` +
+      `${postureFailures} machine-write posture problems (issue #2184).`
   );
 
   process.exit(1);

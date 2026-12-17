@@ -82,6 +82,10 @@ export const GET = defineTenantRoute({
  */
 export const POST = defineTenantRoute({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "blog institution records (public bylines); content data that ADR-0092 write credentials may maintain"
+  },
   prepare: async ({ request }): Promise<CreateInstitutionInput | Response> => {
     const bodyRead = await readJsonBody(request);
 

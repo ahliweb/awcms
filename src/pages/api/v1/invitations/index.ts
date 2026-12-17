@@ -158,6 +158,7 @@ export const GET = defineTenantRoute<ListPrepared>({
 export const POST = defineTenantRoute<CreatePrepared>({
   rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
+  machineWrite: "refuse",
   // Body parsing belongs in `prepare`: `await request.json()` waits on the
   // CLIENT, so reading it inside the transaction would hold a reserved pool
   // connection for as long as the caller chooses to take (#504).

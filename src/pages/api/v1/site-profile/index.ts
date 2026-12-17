@@ -63,6 +63,7 @@ type Prepared = { idempotencyKey: string; input: SiteProfileInput };
 
 export const PUT = defineTenantRoute<Prepared>({
   workClass: "interactive",
+  machineWrite: "refuse",
   // Body read and validation happen here, BEFORE the tenant transaction opens:
   // neither touches the database, so an unauthorized caller costs an in-memory
   // parse rather than a pooled connection, and nothing is written before

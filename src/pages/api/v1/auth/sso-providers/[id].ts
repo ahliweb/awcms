@@ -12,18 +12,6 @@ import {
 } from "../../../../../modules/identity-access/application/auth-provider-directory";
 import { validateUpdateAuthProviderInput } from "../../../../../modules/identity-access/domain/tenant-sso-policy";
 
-/**
- * Main passed no `clientIp` to `authorizeInTransaction` here, so
- * `isMachineCredentialWriteRefused` refused EVERY machine credential on these
- * writes. The factory passes the client address, which would admit a
- * write-class credential inside its CIDR and let a leaked credential install an
- * attacker's identity provider, so the refusal is kept explicitly (ADR-0193
- * step 4, audit M-1). The same sentence the guard uses for a read-only
- * credential, so the answer does not change.
- */
-const MACHINE_WRITE_REFUSAL =
-  "Machine credentials may only perform read-only actions.";
-
 const READ_GUARD = {
   moduleKey: "identity_access",
   activityCode: "sso_providers",
@@ -75,6 +63,7 @@ type UpdatePrepared = {
  */
 export const PATCH = defineTenantRoute<UpdatePrepared>({
   workClass: "interactive",
+  machineWrite: "refuse",
   rateLimit: { class: "sensitive_write" },
   prepare: async ({ request }) => {
     const bodyRead = await readJsonBody(request);
@@ -87,10 +76,6 @@ export const PATCH = defineTenantRoute<UpdatePrepared>({
   },
   authorize: UPDATE_GUARD,
   handler: async ({ tx, tenantId, auth, prepared, params, locals }) => {
-    if (auth.context.viaMachineCredential) {
-      return fail(403, "ACCESS_DENIED", MACHINE_WRITE_REFUSAL);
-    }
-
     const providerId = params.id;
     const correlationId = locals.correlationId;
     const { validation } = prepared;
@@ -169,10 +154,6 @@ export const DELETE = defineTenantRoute<{ reason: string }>({
   },
   authorize: DELETE_GUARD,
   handler: async ({ tx, tenantId, auth, prepared, params, locals }) => {
-    if (auth.context.viaMachineCredential) {
-      return fail(403, "ACCESS_DENIED", MACHINE_WRITE_REFUSAL);
-    }
-
     const providerId = params.id;
     const correlationId = locals.correlationId;
     const { reason } = prepared;

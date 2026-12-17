@@ -45,6 +45,7 @@ type StatusBody = { status: PartnerStatus };
 
 export const PATCH = defineTenantRoute<StatusBody>({
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: async ({ request }) => {
     const body = await readJsonBody(request);
 
@@ -64,6 +65,13 @@ export const PATCH = defineTenantRoute<StatusBody>({
     }
 
     return { status: raw };
+  },
+  // The guard a refused-body request from a machine credential is decided on
+  // (the function form below needs a valid body and so cannot run for it).
+  authorizeUnprepared: {
+    moduleKey: "identity_access",
+    activityCode: "partner_registry",
+    action: "disable"
   },
   authorize: ({ prepared }) =>
     prepared.status === "suspended"
