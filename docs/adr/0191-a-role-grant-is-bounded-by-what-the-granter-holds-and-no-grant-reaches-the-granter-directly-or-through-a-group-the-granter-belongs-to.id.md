@@ -1,13 +1,13 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0191-a-role-grant-is-bounded-by-what-the-granter-holds-and-no-grant-reaches-the-granter-directly-or-through-a-group-the-granter-belongs-to.md)
 
-<!-- i18n-source-hash: sha256:94d96a13f2883a6c673aee8e0c048b0c1db3f9d7bcf156f65647fb34888ade1c -->
+<!-- i18n-source-hash: sha256:1adcae6a4410a34a5a889cef6dc6f49d78effe70ab324ec9d61e328341f7546c -->
 
 # ADR-0191 — Pemberian peran dibatasi oleh apa yang dipegang pemberinya, dan tidak ada pemberian yang sampai ke pemberinya sendiri, langsung maupun lewat grup yang ia ikuti
 
-- **Status:** Diusulkan
-- **Tinjauan:** menjadi Diterima hanya setelah pemilik menyetujuinya. Sampai saat itu ia adalah rekomendasi: tidak ada isi ADR ini yang diimplementasikan, dan kode di `main` berperilaku seperti dijelaskan di Konteks. Perubahan ini hanya dokumen: tanpa kode, migrasi, OpenAPI, AsyncAPI, permission, atau entri registry modul.
+- **Status:** Diterima
+- **Tinjauan:** pemilik memilih kelima jawaban yang direkomendasikan pada 2026-12-11 (dicatat di PR #2042) dan menerima ADR ini pada 2026-12-17 lewat dialog pilihan baku (dicatat di Issue #2162). Implementasi mengikuti bagian 5, satu PR per langkah; sampai semuanya mendarat, kode di `main` berperilaku seperti dijelaskan di Konteks, kecuali langkah 1 (PR #2024, sudah merge).
 - **Tanggal:** 2026-12-11
-- **Pengambil keputusan:** ahliweb (pemilik), menunggu persetujuan. Arahan pemilik 2026-12-11 adalah aturan subset ketat dengan pengecualian untuk peran `owner`, ditambah penolakan pemberian peran ke grup yang memuat pelaku; rincian di bawah adalah rancangan yang diajukan untuk persetujuan itu.
+- **Pengambil keputusan:** ahliweb (pemilik). Diterima 2026-12-17. Arahan pemilik 2026-12-11 adalah aturan subset ketat dengan pengecualian untuk peran `owner`, ditambah penolakan pemberian peran ke grup yang memuat pelaku; rincian di bawah adalah rancangan yang diajukan untuk persetujuan itu.
 - **Terkait:** [ADR-0004](0004-rbac-abac-default-deny.id.md) (RBAC + ABAC default-deny), [ADR-0030](0030-business-scope-hierarchy-generic-authorization-layer.id.md) (business scope, yang sudah menolak assignment yang diberikan ke diri sendiri), [ADR-0031](0031-segregation-of-duties-conflict-enforcement.id.md) (SoD), [ADR-0053](0053-platform-scoped-permissions.id.md) (permission lingkup platform), [ADR-0078](0078-a-grant-carries-its-own-scope.id.md) dan [ADR-0079](0079-the-legacy-grant-table-becomes-read-only-history.id.md) (satu tabel grant, satu fragmen pembaca), [ADR-0081](0081-a-user-group-is-a-subject-that-grants-roles.id.md) (grup adalah subjek yang memegang peran), [ADR-0082](0082-an-invitation-carries-its-own-policy.id.md) (undangan menyebut peran), [ADR-0090](0090-delegated-access-prints-a-real-tenant-user.id.md) (akses terdelegasi), dan PR #2024 (menolak assignment peran per orang yang targetnya adalah pelaku).
 
 ## Konteks
@@ -115,8 +115,10 @@ Setiap jalur yang menambah apa yang boleh dilakukan sebuah subjek dibatasi oleh 
 
 ## Pertanyaan untuk pemilik
 
-1. Menolak penambahan diri ke grup yang sudah memegang peran (disarankan), atau hanya menolak pemberian peran ke grup seperti itu?
-2. Mempertahankan penolakan assignment ke diri sendiri juga untuk `owner` (disarankan), dengan konsekuensi tenant satu orang membutuhkan orang kedua untuk key terkecuali seperti key konfigurasi geolokasi; atau mengizinkan owner meng-assign diri hanya peran yang membawa pengecualian grant owner, dengan step-up dan event audit kritis?
-3. Mengirim batas dalam mode `report` satu rilis dahulu (disarankan), atau langsung ditegakkan?
-4. Membandingkan hanya kepemilikan seluruh tenant (disarankan), atau semua kepemilikan?
-5. Membawa peran assignment business scope ke batas yang sama dalam pekerjaan ini, atau memperlakukannya sebagai tindak lanjut (disarankan, karena ADR-0030 sudah menolak assignment ke diri sendiri dan membatasinya per scope)?
+Dijawab pemilik pada 2026-12-11 dengan semua opsi yang direkomendasikan (PR #2042); ADR ini diterima pada 2026-12-17.
+
+1. Menolak penambahan diri ke grup yang sudah memegang peran (disarankan), atau hanya menolak pemberian peran ke grup seperti itu? **Jawaban:** tolak penambahan diri ke grup yang sudah memegang peran.
+2. Mempertahankan penolakan assignment ke diri sendiri juga untuk `owner` (disarankan), dengan konsekuensi tenant satu orang membutuhkan orang kedua untuk key terkecuali seperti key konfigurasi geolokasi; atau mengizinkan owner meng-assign diri hanya peran yang membawa pengecualian grant owner, dengan step-up dan event audit kritis? **Jawaban:** penolakan tetap berlaku untuk `owner`.
+3. Mengirim batas dalam mode `report` satu rilis dahulu (disarankan), atau langsung ditegakkan? **Jawaban:** mode `report` satu rilis dahulu.
+4. Membandingkan hanya kepemilikan seluruh tenant (disarankan), atau semua kepemilikan? **Jawaban:** hanya kepemilikan seluruh tenant.
+5. Membawa peran assignment business scope ke batas yang sama dalam pekerjaan ini, atau memperlakukannya sebagai tindak lanjut (disarankan, karena ADR-0030 sudah menolak assignment ke diri sendiri dan membatasinya per scope)? **Jawaban:** tindak lanjut.
