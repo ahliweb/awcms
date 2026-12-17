@@ -28,17 +28,18 @@ invented here.
 
 ## 2. Users and jobs
 
-| User                                    | Job                                                                                          | Evidence |
-| --------------------------------------- | -------------------------------------------------------------------------------------------- | -------- |
-| **Agency staff (uploader)**             | Put a file in a folder, find it again, replace it with a new version, recover a deleted one. | A-1      |
-| **Team lead (sharer)**                  | Share a folder or file with colleagues or a group as viewer or editor, and withdraw it.      | A-2      |
-| **Agency admin**                        | Create spaces, assign members, set quotas, see usage and audit for the agency.               | A-3      |
-| **Records (arsip) officer**             | Classify files, apply retention and legal hold, find what must be kept.                      | A-4      |
-| **External recipient of a public link** | Open or download one shared file without an account, until the link expires or is revoked.   | A-5      |
-| **Platform operator**                   | Run the module, the storage backend and the scanner; keep capacity and backups healthy.      | A-6      |
-| **Auditor**                             | Reconstruct who opened, shared, changed or deleted a file and why access was allowed.        | A-7      |
+| User                                           | Job                                                                                                                                       | Evidence |
+| ---------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | -------- |
+| **Agency staff (uploader)**                    | Put a file in a folder, find it again, replace it with a new version, recover a deleted one.                                              | A-1      |
+| **Team lead (sharer)**                         | Share a folder or file with colleagues or a group as viewer or editor, and withdraw it.                                                   | A-2      |
+| **Agency admin**                               | Create spaces, assign members, set quotas, see usage and audit for the agency.                                                            | A-3      |
+| **Records (arsip) officer**                    | Classify files, apply retention and legal hold, find what must be kept.                                                                   | A-4      |
+| **External recipient of a public link**        | Open or download one shared file without an account, until the link expires or is revoked.                                                | A-5      |
+| **Platform operator**                          | Run the module, the storage backend and the scanner; keep capacity and backups healthy.                                                   | A-6      |
+| **Auditor**                                    | Reconstruct who opened, shared, changed or deleted a file and why access was allowed.                                                     | A-7      |
+| **Integrated application (machine principal)** | Create folders, upload, download, read versions and share files on behalf of its own service account, through the same API as the web UI. | A-8      |
 
-Assumptions that most need validation: A-1 staff expect folder trees like a
+Assumptions that most need validation: A-8 other applications need to store and read files through an API (which application comes first, and acting as itself or for a user: OQ-18, OQ-19); A-1 staff expect folder trees like a
 consumer drive and will not accept a flat list; A-2 sharing is mostly inside one
 agency, sometimes across agencies (OQ-7); A-4 the records officer needs
 classification and retention in the first release, not later (OQ-3); A-5
@@ -59,6 +60,7 @@ external recipients exist and need a link, not an account.
    existing chokepoints.
 6. **G6.** The module runs on **self-hosted object storage** with no dependency
    on Cloudflare R2, behind a storage-driver abstraction.
+7. **G7.** One API-first surface serves both people (web UI) and other applications (machine to machine), with the same authorization, audit and limits.
 
 ## 4. Non-goals (first slice)
 
@@ -73,6 +75,8 @@ external recipients exist and need a link, not an account.
 - Cross-tenant sharing (OQ-7) unless the owner decides otherwise.
 - Choosing the storage backend or the antivirus engine (OQ-5, OQ-6).
 - Any live agency data and any production traffic.
+- Native mobile and desktop clients (they would use ADR-0171, OAuth with PKCE, later); the API must not block them.
+- Outbound webhooks to external applications (P1, see FR-33) and acting on behalf of a user (OQ-19).
 
 ## 5. Requirements
 
@@ -139,6 +143,29 @@ permissions in the repo style `file_drive.<activity>.<action>` (for example
 | FR-24 | Access to storage goes through a **storage-driver port**; the first driver is S3-compatible. No code outside the driver names a vendor, and `media_library` is not changed by this module. |
 | FR-25 | Every table is tenant scoped with FORCE RLS (ADR-0003) and classified; metadata that identifies people is classified as personal data.                                                     |
 
+### 5.7 API-first surface and integrated applications (P0 unless noted)
+
+The module has **one** API surface. The web UI calls the same public API as any
+other application; there is no UI-only endpoint that skips authorization. The
+contract is one OpenAPI fragment owned by the module (ADR-0007, under
+`openapi/modules/`), under the repo's `/api/v1` versioning. Machine access builds
+on ADR-0049 (a machine credential is bound to a service account, an
+`awcms_tenant_users` row, and authorized through the same permission engine,
+ABAC and decision log) and ADR-0092 (a machine write is the intersection of a
+global action list and the credential's own list). The list of `file_drive`
+actions a machine may write is **proposed here, not decided** (OQ-22).
+
+| ID    | Requirement                                                                                                                                                                                                                                                                                                                           |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| FR-27 | The web UI and other applications use the same public API; the contract is a single module-owned OpenAPI fragment (ADR-0007), and no endpoint exists only for the UI or bypasses `authorizeInTransaction()`.                                                                                                                          |
+| FR-28 | An integrated application, acting as its own service account, can create a space or folder under a space it is allowed in, start an upload session (the same presigned multipart or tus session, finalize and scan as a user), download through a one-time ticket issued to the machine principal, read versions, and share to users. |
+| FR-29 | Every write operation requires an `Idempotency-Key` (ADR-0129, scoped per actor by ADR-0145), for people and machines alike.                                                                                                                                                                                                          |
+| FR-30 | Rate limits are per principal (ADR-0193), and each application or service account has its **own quota**, separate from users and from other applications. Numbers are open (OQ-21).                                                                                                                                                   |
+| FR-31 | Every machine action is audited with the credential identity (service account and credential id), never only with a generic actor.                                                                                                                                                                                                    |
+| FR-32 | File changes (created, version added, shared, trashed, purged, scan result) are recorded as domain events through the outbox (ADR-0006, ADR-0077) and the channels are registered in AsyncAPI.                                                                                                                                        |
+| FR-33 | **P1.** Delivery to external applications (outbound webhook) follows ADR-0169: a domain-owned outbox and delivery, not a generic integration hub. Whether it enters the first slice is open (OQ-20).                                                                                                                                  |
+| FR-34 | Sharing between agencies, when decided (OQ-7), uses the existing delegated-access mechanism of ADR-0090 (delegated access becomes a real tenant user); this PRD links it and does not decide it.                                                                                                                                      |
+
 ## 6. Non-functional requirements
 
 | ID     | Requirement                                                                                                                                                                                                                                      |
@@ -152,6 +179,10 @@ permissions in the repo style `file_drive.<activity>.<action>` (for example
 | NFR-07 | **Isolation.** Object-store and scanner credentials are separate from other services on the same host and from the application's other secrets (OQ-11); staging and production never share buckets, credentials or data (OQ-13).                 |
 | NFR-08 | **Operability.** Backup and restore of database and objects have a named operator and a restore proof before go-live (OQ-14).                                                                                                                    |
 | NFR-09 | **Internationalisation.** UI strings go through the repo's i18n catalog (English source, Indonesian mirror).                                                                                                                                     |
+| NFR-10 | **Credential kind.** The machine API surface rejects a user credential, and the user surface rejects a machine credential, with the same refusal shape.                                                                                          |
+| NFR-11 | **Secrets in transit.** Tokens, ticket secrets and link secrets never appear in a URL (path or query); they travel in headers or the request body.                                                                                               |
+| NFR-12 | **Errors.** Error responses never echo input (file names, paths, tokens) back to the caller or into logs.                                                                                                                                        |
+| NFR-13 | **Versioning.** API versioning follows the repo convention (`/api/v1`, contract-governed changes); no breaking change inside a version.                                                                                                          |
 
 ## 7. Success measures (hypotheses, unmeasured)
 
@@ -176,23 +207,26 @@ permissions in the repo style `file_drive.<activity>.<action>` (for example
 - **Scanner service** (engine and memory budget: OQ-6, OQ-10) reachable only
   from the job runner.
 - **Key management** for wrapped per-document keys (ADR-0137 as precedent).
+- **Machine credentials** (ADR-0049, ADR-0092) with the proposed `file_drive` write-action list, and a scope naming format for machines (OQ-22).
+- **Native clients** later: ADR-0171 (OAuth PKCE), a non-goal now.
 - **Host and environments**: dinkes-prod, domains `sskdata.dinkes.top` and
   `sskdata-staging.dinkes.top`; flow step 13 (staging) applies.
 
 ## 9. Risks
 
-| ID   | Risk                                                                                                      | Direction of mitigation (not a decision)                                |
-| ---- | --------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| R-1  | A shared host with other agency services lets a fault or compromise elsewhere reach files or credentials. | Separate credentials and network; OQ-11.                                |
-| R-2  | Disk or memory on the host is too small for objects plus scanner; the scanner starves other services.     | Measure first (OQ-10); cap scanner resources.                           |
-| R-3  | Staging and production on one host blur data separation.                                                  | Separate buckets, credentials and databases; no prod data (OQ-13).      |
-| R-4  | A candidate backend is single-node, lacks versioning or is young; data loss on failure.                   | Versions in PostgreSQL; backend choice and replication per OQ-5, OQ-14. |
-| R-5  | AGPL licence of a candidate backend raises obligations for a deployed modification.                       | Counsel review before choosing.                                         |
-| R-6  | Scanner failure blocks users or, worse, is bypassed.                                                      | Fail-closed, operator signal, no auto-release.                          |
-| R-7  | Public links leak a sensitive file.                                                                       | Class ceiling, keyed hash secret, expiry required, audit.               |
-| R-8  | Government retention duties are unknown, so purge could destroy records that must be kept.                | Legal hold and no purge defaults until OQ-3 is answered.                |
-| R-9  | Scope creep toward a full Drive clone before a pilot proves the need.                                     | First slice only; every non-goal needs a new decision.                  |
-| R-10 | Needs are assumptions; the pilot may want different behaviour.                                            | Validate at step 4 before step 5.                                       |
+| ID   | Risk                                                                                                      | Direction of mitigation (not a decision)                                                             |
+| ---- | --------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| R-1  | A shared host with other agency services lets a fault or compromise elsewhere reach files or credentials. | Separate credentials and network; OQ-11.                                                             |
+| R-2  | Disk or memory on the host is too small for objects plus scanner; the scanner starves other services.     | Measure first (OQ-10); cap scanner resources.                                                        |
+| R-3  | Staging and production on one host blur data separation.                                                  | Separate buckets, credentials and databases; no prod data (OQ-13).                                   |
+| R-4  | A candidate backend is single-node, lacks versioning or is young; data loss on failure.                   | Versions in PostgreSQL; backend choice and replication per OQ-5, OQ-14.                              |
+| R-5  | AGPL licence of a candidate backend raises obligations for a deployed modification.                       | Counsel review before choosing.                                                                      |
+| R-6  | Scanner failure blocks users or, worse, is bypassed.                                                      | Fail-closed, operator signal, no auto-release.                                                       |
+| R-7  | Public links leak a sensitive file.                                                                       | Class ceiling, keyed hash secret, expiry required, audit.                                            |
+| R-8  | Government retention duties are unknown, so purge could destroy records that must be kept.                | Legal hold and no purge defaults until OQ-3 is answered.                                             |
+| R-9  | Scope creep toward a full Drive clone before a pilot proves the need.                                     | First slice only; every non-goal needs a new decision.                                               |
+| R-10 | Needs are assumptions; the pilot may want different behaviour.                                            | Validate at step 4 before step 5.                                                                    |
+| R-11 | A machine credential with broad write actions can fill quota or leak files.                               | Per-credential write list, per-application quota and rate limit, audit by credential (OQ-21, OQ-22). |
 
 ## 10. First-slice proposal
 
@@ -202,10 +236,11 @@ behind the storage-driver port, frontend against mock from the contract):
 1. **Spaces and folders** (FR-01 to FR-03, FR-23, FR-25).
 2. **Upload, finalize and scan** (FR-04 to FR-06, FR-09, FR-22 partial).
 3. **Download tickets** and the personal-data class path (FR-07, FR-08, FR-10).
-4. **Sharing** (FR-11 to FR-14).
-5. **Versions and trash** (FR-15 to FR-18, FR-26).
-6. **Quotas** (FR-19) and **name search** (FR-20).
-7. **Previews** (FR-21).
+4. **Machine API access and events** (FR-27 to FR-32; FR-33 only if OQ-20 says so).
+5. **Sharing** (FR-11 to FR-14, FR-34 after OQ-7).
+6. **Versions and trash** (FR-15 to FR-18, FR-26).
+7. **Quotas** (FR-19) and **name search** (FR-20).
+8. **Previews** (FR-21).
 
 Migration numbers are assigned by the orchestrator at that time; **this pack
 reserves none**. Parallel with step 3-8 artifacts: the admission ADR and the

@@ -90,21 +90,38 @@ decision 2026-12-17".
    restoring an older version creates a new version; quota counts every stored
    version. See FR-15, FR-16, FR-19, FR-26 in the PRD.
 
+7. **Direct users and other applications through one API** (added
+   2026-12-17). `file_drive` serves people (web UI for agency staff) and other
+   applications (machine to machine) through the same API-first surface and a
+   single module-owned OpenAPI fragment (ADR-0007); machine access builds on
+   ADR-0049 and ADR-0092, file events go through the outbox and AsyncAPI, and
+   outbound webhooks follow ADR-0169. Native clients later use ADR-0171 (not in
+   the first slice, but the API must not block them). Agency-to-agency sharing
+   links to ADR-0090 and stays an open question (OQ-7). See FR-27 to FR-34 and
+   NFR-10 to NFR-13 in the PRD.
+
 ## Related ADRs
 
-| ADR                                                                                                                                                                | Why it matters here                                                           |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------- |
-| [0003](../../adr/0003-postgresql-rls-multi-tenant.md)                                                                                                              | Tenant RLS (`withTenant`, FORCE RLS) for every file table                     |
-| [0004](../../adr/0004-rbac-abac-default-deny.md)                                                                                                                   | RBAC + ABAC default deny; sharing must go through the chokepoint              |
-| [0006](../../adr/0006-offline-first-sync-outbox.md)                                                                                                                | Outbox pattern; providers (storage, scanner) are called outside a transaction |
-| [0012](../../adr/0012-module-admission-and-trusted-registry-boundary.md)                                                                                           | Module admission process for `file_drive`                                     |
-| [0017](../../adr/0017-document-infrastructure-module-admission.md)                                                                                                 | Versions and classification foundation (not implemented)                      |
-| [0036](../../adr/0036-media-library-module-admission-ownership-inversion.md)                                                                                       | `media_library` ownership; public images stay there                           |
-| [0037](../../adr/0037-data-lifecycle-module-admission.md)                                                                                                          | Retention, legal hold                                                         |
-| [0055](../../adr/0055-development-confined-to-awcms-and-awcms-astro.md)                                                                                            | New capability is built here, with its own admission ADR                      |
-| [0137](../../adr/0137-payout-account-encryption-at-rest-and-keyed-hashing.md)                                                                                      | Field encryption and keyed hashing precedent                                  |
-| [0186](../../adr/0186-private-media-objects-are-a-visibility-class-of-the-registry-served-only-by-a-bounded-presigned-get-under-a-separate-download-permission.md) | Private objects, separate download permission, bounded presigned GET          |
-| [0193](../../adr/0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md)               | Per-principal rate limits for write and heavy routes                          |
+| ADR                                                                                                                                                                              | Why it matters here                                                           |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [0003](../../adr/0003-postgresql-rls-multi-tenant.md)                                                                                                                            | Tenant RLS (`withTenant`, FORCE RLS) for every file table                     |
+| [0004](../../adr/0004-rbac-abac-default-deny.md)                                                                                                                                 | RBAC + ABAC default deny; sharing must go through the chokepoint              |
+| [0006](../../adr/0006-offline-first-sync-outbox.md)                                                                                                                              | Outbox pattern; providers (storage, scanner) are called outside a transaction |
+| [0012](../../adr/0012-module-admission-and-trusted-registry-boundary.md)                                                                                                         | Module admission process for `file_drive`                                     |
+| [0017](../../adr/0017-document-infrastructure-module-admission.md)                                                                                                               | Versions and classification foundation (not implemented)                      |
+| [0036](../../adr/0036-media-library-module-admission-ownership-inversion.md)                                                                                                     | `media_library` ownership; public images stay there                           |
+| [0037](../../adr/0037-data-lifecycle-module-admission.md)                                                                                                                        | Retention, legal hold                                                         |
+| [0055](../../adr/0055-development-confined-to-awcms-and-awcms-astro.md)                                                                                                          | New capability is built here, with its own admission ADR                      |
+| [0137](../../adr/0137-payout-account-encryption-at-rest-and-keyed-hashing.md)                                                                                                    | Field encryption and keyed hashing precedent                                  |
+| [0186](../../adr/0186-private-media-objects-are-a-visibility-class-of-the-registry-served-only-by-a-bounded-presigned-get-under-a-separate-download-permission.md)               | Private objects, separate download permission, bounded presigned GET          |
+| [0193](../../adr/0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md)                             | Per-principal rate limits for write and heavy routes                          |
+| [0007](../../adr/0007-openapi-asyncapi-contracts.md)                                                                                                                             | One OpenAPI fragment per module; AsyncAPI channels                            |
+| [0049](../../adr/0049-machine-credentials-and-session-introspection.md)                                                                                                          | Machine credentials bound to a service account                                |
+| [0090](../../adr/0090-delegated-access-prints-a-real-tenant-user.md)                                                                                                             | Delegated access as a real tenant user (cross-agency sharing, open)           |
+| [0092](../../adr/0092-machine-credentials-may-write.md)                                                                                                                          | Machine writes are an intersection of action lists                            |
+| [0129](../../adr/0129-idempotency-key-is-a-shared-openapi-parameter-component.md), [0145](../../adr/0145-idempotency-keys-are-scoped-per-actor-and-the-request-hash-is-keyed.md) | `Idempotency-Key` for writes, scoped per actor                                |
+| [0169](../../adr/0169-integration-hub-admission-is-unimplemented-and-the-provider-boundary-already-lives-in-domain-owned-ports-and-outboxes.md)                                  | Outbound delivery is a domain-owned outbox, not an integration hub            |
+| [0171](../../adr/0171-native-clients-authenticate-with-authorization-code-pkce-app-links-rotating-refresh-tokens-and-dpop-bound-device-sessions.md)                              | Native clients (later): OAuth PKCE                                            |
 
 Also reused (no new decision needed): ADR-0033 (ABAC decision log), ADR-0077
 (domain-event outbox), ADR-0094 (data subject per tenant), ADR-0129
@@ -175,6 +192,11 @@ None of these is assumed. Answers are owner, agency or legal decisions.
 | OQ-15 | Does the limit of 10 versions apply equally to every file type and data class, or do some need more or fewer?                                                                                                             | Owner, records officer         |
 | OQ-16 | Can the limit be configured per agency (and within what bounds)?                                                                                                                                                          | Owner                          |
 | OQ-17 | Is an age limit for versions needed in addition to the count limit?                                                                                                                                                       | Owner, legal review            |
+| OQ-18 | Which application integrates first? (No application is named or assumed.)                                                                                                                                                 | Owner                          |
+| OQ-19 | Does an application act as itself (service account) or on behalf of a user (delegation or token exchange)? Delegation on behalf of a user has no ADR yet.                                                                 | Owner, ADR                     |
+| OQ-20 | Do outbound webhooks enter the first slice or stay P1?                                                                                                                                                                    | Owner                          |
+| OQ-21 | Quota and rate limit per application or service account: values and who sets them.                                                                                                                                        | Owner, capacity baseline       |
+| OQ-22 | Naming format of permission scopes for machines, and the proposed list of `file_drive` actions a machine may write (ADR-0092).                                                                                            | Owner, security review         |
 
 ## What is NOT done and must not be claimed
 

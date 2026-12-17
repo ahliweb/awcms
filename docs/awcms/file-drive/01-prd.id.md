@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](01-prd.md)
 
-<!-- i18n-source-hash: sha256:10af30e5ad6dcb533fc23a6c1a64974d7805d9233ec42f0e63df943507e8845e -->
+<!-- i18n-source-hash: sha256:bd79bea77269e6c952e8d6c52fdbbe8f17d8849c189cfa1330724ddeeb7a5df9 -->
 
 # 01. PRD — file drive (`file_drive`), irisan pertama
 
@@ -31,17 +31,18 @@ wawancara, kutipan, angka, atau nama instansi yang dikarang di sini.
 
 ## 2. Pengguna dan tugas
 
-| Pengguna                             | Tugas                                                                                                  | Bukti |
-| ------------------------------------ | ------------------------------------------------------------------------------------------------------ | ----- |
-| **Staf instansi (pengunggah)**       | Menaruh berkas di folder, menemukannya lagi, menggantinya dengan versi baru, memulihkan yang terhapus. | A-1   |
-| **Ketua tim (pembagi)**              | Membagikan folder atau berkas ke rekan atau grup sebagai viewer atau editor, dan menariknya.           | A-2   |
-| **Admin instansi**                   | Membuat space, menetapkan anggota, mengatur kuota, melihat pemakaian dan audit instansi.               | A-3   |
-| **Petugas arsip**                    | Mengklasifikasikan berkas, menerapkan retensi dan legal hold, menemukan yang wajib disimpan.           | A-4   |
-| **Penerima eksternal tautan publik** | Membuka atau mengunduh satu berkas tanpa akun, sampai tautan kedaluwarsa atau dicabut.                 | A-5   |
-| **Operator platform**                | Menjalankan modul, backend storage, dan pemindai; menjaga kapasitas dan cadangan tetap sehat.          | A-6   |
-| **Auditor**                          | Merekonstruksi siapa membuka, membagikan, mengubah, atau menghapus berkas dan mengapa akses diizinkan. | A-7   |
+| Pengguna                                       | Tugas                                                                                                                                             | Bukti |
+| ---------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- | ----- |
+| **Staf instansi (pengunggah)**                 | Menaruh berkas di folder, menemukannya lagi, menggantinya dengan versi baru, memulihkan yang terhapus.                                            | A-1   |
+| **Ketua tim (pembagi)**                        | Membagikan folder atau berkas ke rekan atau grup sebagai viewer atau editor, dan menariknya.                                                      | A-2   |
+| **Admin instansi**                             | Membuat space, menetapkan anggota, mengatur kuota, melihat pemakaian dan audit instansi.                                                          | A-3   |
+| **Petugas arsip**                              | Mengklasifikasikan berkas, menerapkan retensi dan legal hold, menemukan yang wajib disimpan.                                                      | A-4   |
+| **Penerima eksternal tautan publik**           | Membuka atau mengunduh satu berkas tanpa akun, sampai tautan kedaluwarsa atau dicabut.                                                            | A-5   |
+| **Operator platform**                          | Menjalankan modul, backend storage, dan pemindai; menjaga kapasitas dan cadangan tetap sehat.                                                     | A-6   |
+| **Auditor**                                    | Merekonstruksi siapa membuka, membagikan, mengubah, atau menghapus berkas dan mengapa akses diizinkan.                                            | A-7   |
+| **Integrated application (machine principal)** | Membuat folder, mengunggah, mengunduh, membaca versi, dan membagikan berkas atas nama akun layanannya sendiri, lewat API yang sama dengan UI web. | A-8   |
 
-Asumsi yang paling perlu divalidasi: A-1 staf mengharapkan pohon folder seperti
+Asumsi yang paling perlu divalidasi: A-8 aplikasi lain butuh menyimpan dan membaca berkas lewat API (aplikasi mana yang pertama, dan bertindak atas nama sendiri atau pengguna: OQ-18, OQ-19); A-1 staf mengharapkan pohon folder seperti
 drive konsumen dan tidak menerima daftar datar; A-2 berbagi sebagian besar di
 dalam satu instansi, kadang lintas instansi (OQ-7); A-4 petugas arsip butuh
 klasifikasi dan retensi sejak rilis pertama, bukan nanti (OQ-3); A-5 penerima
@@ -63,6 +64,7 @@ eksternal ada dan butuh tautan, bukan akun.
    chokepoint yang sudah ada.
 6. **G6.** Modul berjalan di **object storage self-hosted** tanpa bergantung
    pada Cloudflare R2, di balik abstraksi storage-driver.
+7. **G7.** Satu permukaan API-first melayani manusia (UI web) dan aplikasi lain (mesin-ke-mesin), dengan otorisasi, audit, dan batas yang sama.
 
 ## 4. Non-tujuan (irisan pertama)
 
@@ -77,6 +79,8 @@ eksternal ada dan butuh tautan, bukan akun.
 - Berbagi lintas tenant (OQ-7) kecuali pemilik memutuskan lain.
 - Memilih backend storage atau mesin antivirus (OQ-5, OQ-6).
 - Data instansi nyata dan lalu lintas produksi apa pun.
+- Klien native mobile dan desktop (kelak memakai ADR-0171, OAuth dengan PKCE); API tidak boleh menghalanginya.
+- Webhook keluar ke aplikasi eksternal (P1, lihat FR-33) dan bertindak atas nama pengguna (OQ-19).
 
 ## 5. Kebutuhan
 
@@ -143,6 +147,29 @@ permission bergaya repo `file_drive.<activity>.<action>` (misalnya
 | FR-24 | Akses ke storage lewat **port storage-driver**; driver pertama S3-compatible. Tidak ada kode di luar driver yang menyebut vendor, dan `media_library` tidak diubah modul ini. |
 | FR-25 | Setiap tabel berskop tenant dengan FORCE RLS (ADR-0003) dan diklasifikasi; metadata yang mengidentifikasi orang diklasifikasi sebagai data pribadi.                           |
 
+### 5.7 Permukaan API-first dan aplikasi terintegrasi (P0 kecuali dinyatakan lain)
+
+Modul punya **satu** permukaan API. UI web memanggil API publik yang sama dengan
+aplikasi lain; tidak ada endpoint khusus UI yang melewati otorisasi. Kontraknya
+satu fragmen OpenAPI milik modul (ADR-0007, di bawah `openapi/modules/`), dengan
+versioning `/api/v1` repo. Akses mesin dibangun di atas ADR-0049 (kredensial
+mesin terikat ke akun layanan, baris `awcms_tenant_users`, dan diotorisasi lewat
+mesin izin, ABAC, dan log keputusan yang sama) dan ADR-0092 (aksi tulis mesin
+adalah irisan daftar aksi global dan daftar milik kredensial). Daftar aksi
+`file_drive` yang boleh ditulis mesin **diusulkan di sini, belum diputuskan**
+(OQ-22).
+
+| ID    | Kebutuhan                                                                                                                                                                                                                                                                                                                                                         |
+| ----- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| FR-27 | UI web dan aplikasi lain memakai API publik yang sama; kontraknya satu fragmen OpenAPI milik modul (ADR-0007), dan tidak ada endpoint yang hanya untuk UI atau melewati `authorizeInTransaction()`.                                                                                                                                                               |
+| FR-28 | Aplikasi terintegrasi, bertindak sebagai akun layanannya sendiri, dapat membuat space atau folder di bawah space yang diizinkan, memulai sesi unggah (sesi multipart presigned atau tus yang sama, finalisasi dan pindai seperti pengguna), mengunduh lewat tiket sekali pakai yang diterbitkan untuk principal mesin, membaca versi, dan membagikan ke pengguna. |
+| FR-29 | Setiap operasi tulis mewajibkan `Idempotency-Key` (ADR-0129, per aktor menurut ADR-0145), untuk manusia maupun mesin.                                                                                                                                                                                                                                             |
+| FR-30 | Batas laju per principal (ADR-0193), dan setiap aplikasi atau akun layanan punya **kuota sendiri**, terpisah dari pengguna dan aplikasi lain. Angkanya terbuka (OQ-21).                                                                                                                                                                                           |
+| FR-31 | Setiap aksi mesin diaudit dengan identitas kredensial (akun layanan dan id kredensial), tidak hanya aktor generik.                                                                                                                                                                                                                                                |
+| FR-32 | Perubahan berkas (dibuat, versi ditambah, dibagikan, disampahkan, dipurge, hasil pindai) dicatat sebagai domain event lewat outbox (ADR-0006, ADR-0077) dan kanalnya didaftarkan di AsyncAPI.                                                                                                                                                                     |
+| FR-33 | **P1.** Pengiriman ke aplikasi eksternal (webhook keluar) mengikuti ADR-0169: outbox dan pengiriman milik domain, bukan integration hub generik. Apakah masuk irisan pertama masih terbuka (OQ-20).                                                                                                                                                               |
+| FR-34 | Berbagi antarinstansi, bila diputuskan (OQ-7), memakai mekanisme akses terdelegasi ADR-0090 (akses terdelegasi menjadi pengguna tenant sungguhan); PRD ini menautkan dan tidak memutuskannya.                                                                                                                                                                     |
+
 ## 6. Kebutuhan non-fungsional
 
 | ID     | Kebutuhan                                                                                                                                                                                                                                                                |
@@ -156,6 +183,10 @@ permission bergaya repo `file_drive.<activity>.<action>` (misalnya
 | NFR-07 | **Isolasi.** Kredensial object store dan pemindai terpisah dari layanan lain di host yang sama dan dari rahasia aplikasi lainnya (OQ-11); staging dan produksi tidak pernah berbagi bucket, kredensial, atau data (OQ-13).                                               |
 | NFR-08 | **Operabilitas.** Cadangan dan restore database dan objek punya operator bernama dan bukti restore sebelum go-live (OQ-14).                                                                                                                                              |
 | NFR-09 | **Internasionalisasi.** String UI lewat katalog i18n repo (sumber Inggris, cermin Indonesia).                                                                                                                                                                            |
+| NFR-10 | **Jenis kredensial.** Permukaan API mesin menolak kredensial pengguna, dan permukaan pengguna menolak kredensial mesin, dengan bentuk penolakan yang sama.                                                                                                               |
+| NFR-11 | **Rahasia dalam perjalanan.** Token, rahasia tiket, dan rahasia tautan tidak pernah muncul di URL (path maupun query); mereka lewat header atau badan permintaan.                                                                                                        |
+| NFR-12 | **Galat.** Respons galat tidak pernah menggemakan masukan (nama berkas, path, token) ke pemanggil atau log.                                                                                                                                                              |
+| NFR-13 | **Versioning.** Versioning API mengikuti konvensi repo (`/api/v1`, perubahan diatur kontrak); tidak ada perubahan yang merusak di dalam satu versi.                                                                                                                      |
 
 ## 7. Ukuran keberhasilan (hipotesis, belum diukur)
 
@@ -181,23 +212,26 @@ permission bergaya repo `file_drive.<activity>.<action>` (misalnya
   terjangkau dari job runner.
 - **Manajemen kunci** untuk kunci per dokumen yang dibungkus (ADR-0137 sebagai
   preseden).
+- **Kredensial mesin** (ADR-0049, ADR-0092) dengan daftar aksi tulis `file_drive` yang diusulkan, dan format penamaan scope untuk mesin (OQ-22).
+- **Klien native** kelak: ADR-0171 (OAuth PKCE), non-tujuan saat ini.
 - **Host dan lingkungan**: dinkes-prod, domain `sskdata.dinkes.top` dan
   `sskdata-staging.dinkes.top`; langkah alur 13 (staging) berlaku.
 
 ## 9. Risiko
 
-| ID   | Risiko                                                                                                                      | Arah mitigasi (bukan keputusan)                                         |
-| ---- | --------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| R-1  | Host bersama dengan layanan instansi lain membuat kegagalan atau kompromi di tempat lain menjangkau berkas atau kredensial. | Kredensial dan jaringan terpisah; OQ-11.                                |
-| R-2  | Disk atau memori host terlalu kecil untuk objek ditambah pemindai; pemindai menghabiskan sumber daya layanan lain.          | Ukur dulu (OQ-10); batasi sumber daya pemindai.                         |
-| R-3  | Staging dan produksi di satu host mengaburkan pemisahan data.                                                               | Bucket, kredensial, dan database terpisah; tanpa data produksi (OQ-13). |
-| R-4  | Backend kandidat bersifat single-node, tanpa versioning, atau masih muda; data hilang saat gagal.                           | Versi di PostgreSQL; pilihan backend dan replikasi per OQ-5, OQ-14.     |
-| R-5  | Lisensi AGPL pada backend kandidat menimbulkan kewajiban untuk modifikasi yang dideploy.                                    | Tinjauan penasihat hukum sebelum memilih.                               |
-| R-6  | Kegagalan pemindai memblokir pengguna atau, lebih buruk, dilewati.                                                          | Fail-closed, sinyal operator, tanpa pelepasan otomatis.                 |
-| R-7  | Tautan publik membocorkan berkas sensitif.                                                                                  | Batas atas kelas, rahasia hash berkunci, kedaluwarsa wajib, audit.      |
-| R-8  | Kewajiban retensi pemerintah belum diketahui, sehingga purge bisa menghancurkan rekod yang wajib disimpan.                  | Legal hold dan tanpa bawaan purge sampai OQ-3 dijawab.                  |
-| R-9  | Perluasan lingkup menuju klon Drive penuh sebelum pilot membuktikan kebutuhan.                                              | Hanya irisan pertama; setiap non-tujuan butuh keputusan baru.           |
-| R-10 | Kebutuhan masih asumsi; pilot mungkin menginginkan perilaku berbeda.                                                        | Validasi di langkah 4 sebelum langkah 5.                                |
+| ID   | Risiko                                                                                                                      | Arah mitigasi (bukan keputusan)                                                                      |
+| ---- | --------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| R-1  | Host bersama dengan layanan instansi lain membuat kegagalan atau kompromi di tempat lain menjangkau berkas atau kredensial. | Kredensial dan jaringan terpisah; OQ-11.                                                             |
+| R-2  | Disk atau memori host terlalu kecil untuk objek ditambah pemindai; pemindai menghabiskan sumber daya layanan lain.          | Ukur dulu (OQ-10); batasi sumber daya pemindai.                                                      |
+| R-3  | Staging dan produksi di satu host mengaburkan pemisahan data.                                                               | Bucket, kredensial, dan database terpisah; tanpa data produksi (OQ-13).                              |
+| R-4  | Backend kandidat bersifat single-node, tanpa versioning, atau masih muda; data hilang saat gagal.                           | Versi di PostgreSQL; pilihan backend dan replikasi per OQ-5, OQ-14.                                  |
+| R-5  | Lisensi AGPL pada backend kandidat menimbulkan kewajiban untuk modifikasi yang dideploy.                                    | Tinjauan penasihat hukum sebelum memilih.                                                            |
+| R-6  | Kegagalan pemindai memblokir pengguna atau, lebih buruk, dilewati.                                                          | Fail-closed, sinyal operator, tanpa pelepasan otomatis.                                              |
+| R-7  | Tautan publik membocorkan berkas sensitif.                                                                                  | Batas atas kelas, rahasia hash berkunci, kedaluwarsa wajib, audit.                                   |
+| R-8  | Kewajiban retensi pemerintah belum diketahui, sehingga purge bisa menghancurkan rekod yang wajib disimpan.                  | Legal hold dan tanpa bawaan purge sampai OQ-3 dijawab.                                               |
+| R-9  | Perluasan lingkup menuju klon Drive penuh sebelum pilot membuktikan kebutuhan.                                              | Hanya irisan pertama; setiap non-tujuan butuh keputusan baru.                                        |
+| R-10 | Kebutuhan masih asumsi; pilot mungkin menginginkan perilaku berbeda.                                                        | Validasi di langkah 4 sebelum langkah 5.                                                             |
+| R-11 | Kredensial mesin dengan aksi tulis luas dapat menghabiskan kuota atau membocorkan berkas.                                   | Daftar tulis per kredensial, kuota dan batas laju per aplikasi, audit per kredensial (OQ-21, OQ-22). |
 
 ## 10. Usulan irisan pertama
 
@@ -207,10 +241,11 @@ PR, backend di balik port storage-driver, frontend terhadap mock dari kontrak):
 1. **Space dan folder** (FR-01 sampai FR-03, FR-23, FR-25).
 2. **Unggah, finalize, dan pindai** (FR-04 sampai FR-06, FR-09, sebagian FR-22).
 3. **Tiket unduh** dan jalur kelas data pribadi (FR-07, FR-08, FR-10).
-4. **Berbagi** (FR-11 sampai FR-14).
-5. **Versi dan tempat sampah** (FR-15 sampai FR-18, FR-26).
-6. **Kuota** (FR-19) dan **pencarian nama** (FR-20).
-7. **Pratinjau** (FR-21).
+4. **Akses API mesin dan event** (FR-27 sampai FR-32; FR-33 hanya bila OQ-20 menyatakannya).
+5. **Berbagi** (FR-11 sampai FR-14, FR-34 setelah OQ-7).
+6. **Versi dan tempat sampah** (FR-15 sampai FR-18, FR-26).
+7. **Kuota** (FR-19) dan **pencarian nama** (FR-20).
+8. **Pratinjau** (FR-21).
 
 Nomor migrasi ditetapkan orchestrator saat itu; **paket ini tidak mencadangkan
 satu pun**. Paralel dengan artefak langkah 3-8: ADR admission dan ADR

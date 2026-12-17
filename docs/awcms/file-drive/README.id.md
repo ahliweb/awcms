@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:6eb727d2b634aa497c036ccc842c56e79c015e4ef57a21c23ebbd22fbe25fd1b -->
+<!-- i18n-source-hash: sha256:d0f5e8e05bc9de4c68f48f3cc2e7511b4856dcd8393af1f72e34bd7c75d0df77 -->
 
 # File drive — draf Master Blueprint dan PRD (langkah alur 1-2)
 
@@ -93,21 +93,38 @@ Keputusan ini diambil lewat dialog pilihan baku pemilik. Kutip sebagai
    kuota menghitung setiap versi yang tersimpan. Lihat FR-15, FR-16, FR-19,
    FR-26 di PRD.
 
+7. **Pengguna langsung dan aplikasi lain lewat satu API** (ditambahkan
+   2026-12-17). `file_drive` melayani manusia (UI web untuk staf instansi) dan
+   aplikasi lain (mesin-ke-mesin) lewat permukaan API-first yang sama dan satu
+   fragmen OpenAPI milik modul (ADR-0007); akses mesin dibangun di atas ADR-0049
+   dan ADR-0092, event berkas lewat outbox dan AsyncAPI, dan webhook keluar
+   mengikuti ADR-0169. Klien native kelak memakai ADR-0171 (bukan irisan
+   pertama, tetapi API tidak boleh menghalanginya). Berbagi antarinstansi
+   ditautkan ke ADR-0090 dan tetap pertanyaan terbuka (OQ-7). Lihat FR-27
+   sampai FR-34 dan NFR-10 sampai NFR-13 di PRD.
+
 ## ADR terkait
 
-| ADR                                                                                                                                                                   | Mengapa relevan                                                       |
-| --------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
-| [0003](../../adr/0003-postgresql-rls-multi-tenant.id.md)                                                                                                              | RLS tenant (`withTenant`, FORCE RLS) untuk setiap tabel berkas        |
-| [0004](../../adr/0004-rbac-abac-default-deny.id.md)                                                                                                                   | RBAC + ABAC default deny; berbagi harus lewat chokepoint              |
-| [0006](../../adr/0006-offline-first-sync-outbox.id.md)                                                                                                                | Pola outbox; provider (storage, pemindai) dipanggil di luar transaksi |
-| [0012](../../adr/0012-module-admission-and-trusted-registry-boundary.id.md)                                                                                           | Proses admission modul untuk `file_drive`                             |
-| [0017](../../adr/0017-document-infrastructure-module-admission.id.md)                                                                                                 | Fondasi versi dan klasifikasi (belum diimplementasikan)               |
-| [0036](../../adr/0036-media-library-module-admission-ownership-inversion.id.md)                                                                                       | Kepemilikan `media_library`; gambar publik tetap di sana              |
-| [0037](../../adr/0037-data-lifecycle-module-admission.id.md)                                                                                                          | Retensi, legal hold                                                   |
-| [0055](../../adr/0055-development-confined-to-awcms-and-awcms-astro.id.md)                                                                                            | Kemampuan baru dibangun di sini, dengan ADR admission sendiri         |
-| [0137](../../adr/0137-payout-account-encryption-at-rest-and-keyed-hashing.id.md)                                                                                      | Preseden enkripsi field dan keyed hashing                             |
-| [0186](../../adr/0186-private-media-objects-are-a-visibility-class-of-the-registry-served-only-by-a-bounded-presigned-get-under-a-separate-download-permission.id.md) | Objek privat, permission unduh terpisah, presigned GET berbatas       |
-| [0193](../../adr/0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.id.md)               | Rate limit per principal untuk route tulis dan berat                  |
+| ADR                                                                                                                                                                                    | Mengapa relevan                                                                      |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------ |
+| [0003](../../adr/0003-postgresql-rls-multi-tenant.id.md)                                                                                                                               | RLS tenant (`withTenant`, FORCE RLS) untuk setiap tabel berkas                       |
+| [0004](../../adr/0004-rbac-abac-default-deny.id.md)                                                                                                                                    | RBAC + ABAC default deny; berbagi harus lewat chokepoint                             |
+| [0006](../../adr/0006-offline-first-sync-outbox.id.md)                                                                                                                                 | Pola outbox; provider (storage, pemindai) dipanggil di luar transaksi                |
+| [0012](../../adr/0012-module-admission-and-trusted-registry-boundary.id.md)                                                                                                            | Proses admission modul untuk `file_drive`                                            |
+| [0017](../../adr/0017-document-infrastructure-module-admission.id.md)                                                                                                                  | Fondasi versi dan klasifikasi (belum diimplementasikan)                              |
+| [0036](../../adr/0036-media-library-module-admission-ownership-inversion.id.md)                                                                                                        | Kepemilikan `media_library`; gambar publik tetap di sana                             |
+| [0037](../../adr/0037-data-lifecycle-module-admission.id.md)                                                                                                                           | Retensi, legal hold                                                                  |
+| [0055](../../adr/0055-development-confined-to-awcms-and-awcms-astro.id.md)                                                                                                             | Kemampuan baru dibangun di sini, dengan ADR admission sendiri                        |
+| [0137](../../adr/0137-payout-account-encryption-at-rest-and-keyed-hashing.id.md)                                                                                                       | Preseden enkripsi field dan keyed hashing                                            |
+| [0186](../../adr/0186-private-media-objects-are-a-visibility-class-of-the-registry-served-only-by-a-bounded-presigned-get-under-a-separate-download-permission.id.md)                  | Objek privat, permission unduh terpisah, presigned GET berbatas                      |
+| [0193](../../adr/0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.id.md)                                | Rate limit per principal untuk route tulis dan berat                                 |
+| [0007](../../adr/0007-openapi-asyncapi-contracts.id.md)                                                                                                                                | Satu fragmen OpenAPI per modul; kanal AsyncAPI                                       |
+| [0049](../../adr/0049-machine-credentials-and-session-introspection.id.md)                                                                                                             | Kredensial mesin terikat ke akun layanan                                             |
+| [0090](../../adr/0090-delegated-access-prints-a-real-tenant-user.id.md)                                                                                                                | Akses terdelegasi sebagai pengguna tenant sungguhan (berbagi antarinstansi, terbuka) |
+| [0092](../../adr/0092-machine-credentials-may-write.id.md)                                                                                                                             | Tulis mesin adalah irisan daftar aksi                                                |
+| [0129](../../adr/0129-idempotency-key-is-a-shared-openapi-parameter-component.id.md), [0145](../../adr/0145-idempotency-keys-are-scoped-per-actor-and-the-request-hash-is-keyed.id.md) | `Idempotency-Key` untuk tulis, per aktor                                             |
+| [0169](../../adr/0169-integration-hub-admission-is-unimplemented-and-the-provider-boundary-already-lives-in-domain-owned-ports-and-outboxes.id.md)                                     | Pengiriman keluar adalah outbox milik domain, bukan integration hub                  |
+| [0171](../../adr/0171-native-clients-authenticate-with-authorization-code-pkce-app-links-rotating-refresh-tokens-and-dpop-bound-device-sessions.id.md)                                 | Klien native (kelak): OAuth PKCE                                                     |
 
 Dipakai ulang juga (tanpa keputusan baru): ADR-0033 (decision log ABAC),
 ADR-0077 (outbox domain event), ADR-0094 (subjek data per tenant), ADR-0129
@@ -179,6 +196,11 @@ Tidak satu pun diasumsikan. Jawabannya adalah keputusan pemilik, instansi, atau 
 | OQ-15 | Apakah batas 10 versi berlaku sama untuk semua tipe berkas dan kelas data, atau ada yang perlu lebih atau kurang?                                                                                                          | Pemilik, petugas arsip           |
 | OQ-16 | Apakah batas itu dapat diatur per instansi (dan dalam rentang apa)?                                                                                                                                                        | Pemilik                          |
 | OQ-17 | Apakah perlu batas umur versi selain batas jumlah?                                                                                                                                                                         | Pemilik, tinjauan hukum          |
+| OQ-18 | Aplikasi mana yang pertama terintegrasi? (Tidak ada aplikasi yang disebut atau diasumsikan.)                                                                                                                               | Pemilik                          |
+| OQ-19 | Apakah aplikasi bertindak atas namanya sendiri (akun layanan) atau atas nama pengguna (delegasi atau token exchange)? Delegasi atas nama pengguna belum punya ADR.                                                         | Pemilik, ADR                     |
+| OQ-20 | Apakah webhook keluar masuk irisan pertama atau tetap P1?                                                                                                                                                                  | Pemilik                          |
+| OQ-21 | Kuota dan batas laju per aplikasi atau akun layanan: nilai dan siapa yang menetapkan.                                                                                                                                      | Pemilik, baseline kapasitas      |
+| OQ-22 | Format penamaan scope izin untuk mesin, dan daftar usulan aksi `file_drive` yang boleh ditulis mesin (ADR-0092).                                                                                                           | Pemilik, tinjauan keamanan       |
 
 ## Yang BELUM dikerjakan dan tidak boleh diklaim
 
