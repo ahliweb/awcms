@@ -50,6 +50,8 @@
  * writes is covered by construction — including whatever it is taught to write
  * next.
  */
+import * as prettier from "prettier";
+
 const README_PATH = "scripts/README.md";
 const BEGIN = "<!-- BEGIN GENERATED: script-inventory -->";
 const END = "<!-- END GENERATED: script-inventory -->";
@@ -294,9 +296,17 @@ async function main(): Promise<void> {
     const rendered = renderInventory(expected, locale);
 
     if (mode === "generate") {
+      // The block is rendered unpadded; prettier owns the column padding (see
+      // the header). Format through prettier's API here, so a regeneration is
+      // lint-clean on its own and no separate `bun run format` is needed (and
+      // no child process is spawned).
+      const options = (await prettier.resolveConfig(readmePath)) ?? {};
       await Bun.write(
         readmePath,
-        replaceInventoryBlock(readme, rendered, readmePath)
+        await prettier.format(
+          replaceInventoryBlock(readme, rendered, readmePath),
+          { ...options, filepath: readmePath }
+        )
       );
       console.log(
         `Updated: ${readmePath} — the script inventory block was regenerated.`
