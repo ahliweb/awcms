@@ -168,7 +168,7 @@ export const workflowApprovalModule = defineModule({
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:
-        "Standing authority this person handed to somebody else, or received. Four columns because a delegation names two people and its lifecycle names two more, and each is the subject of a different request. Retention basis (Issue #1818, ADR-0185 section 8, a later slice): eligible 24 months after it was revoked or ended, never while open-ended and active, and held while a surviving on-behalf decision of its window still rests on it; no purge of delegations exists yet."
+        "Standing authority this person handed to somebody else, or received. Four columns because a delegation names two people and its lifecycle names two more, and each is the subject of a different request. Retention basis (Issue #1818, ADR-0185 section 8, a later slice): eligible 24 months after it was revoked or ended, never while open-ended and active, and held while a surviving on-behalf decision of its window still rests on it, and by a legal hold (tenant-wide or on this descriptor) until 30 days after the hold was released or lapsed. The job `workflow:purge` purges delegations after the instances once the owner enables it (sql/956); a guard trigger stamps the revocation clock so no writer can age a delegation."
     },
     {
       key: "workflow.workflow_instances",

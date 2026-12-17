@@ -33,7 +33,10 @@ import type {
   PinnedPolicy,
   PinnedTrigger
 } from "../security-readiness";
-import { findDedicatedRoleTimeoutFindings } from "./dedicated-role-timeouts";
+import {
+  DEDICATED_ROLE_SESSION_TIMEOUTS,
+  findDedicatedRoleTimeoutFindings
+} from "./dedicated-role-timeouts";
 import { skipProbe } from "./readiness-probe-skips";
 
 export const WORKFLOW_PURGE_OWNER_ROLE = "awcms_workflow_purge_owner";
@@ -80,7 +83,7 @@ export const WORKFLOW_RETENTION_FUNCTIONS: readonly PinnedPlainFunction[] = [
     returns: "boolean",
     searchPath: "pg_catalog, public, pg_temp",
     executors: [WORKFLOW_PURGE_OWNER_ROLE],
-    body: "SELECT COALESCE(( SELECT i.status IN ('approved', 'rejected', 'cancelled') AND COALESCE(i.completed_at, i.updated_at) < now() - make_interval( months => GREATEST( 24, COALESCE( (SELECT r.min_retention_months FROM public.awcms_workflow_resource_retention r WHERE r.resource_type = i.resource_type), 24 ) ) ) AND NOT public.awcms_workflow_instance_referenced(i.tenant_id, i.id) AND NOT EXISTS ( SELECT 1 FROM public.awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = i.tenant_id AND h.starts_at <= clock_timestamp() AND ( (h.status = 'active' AND (h.ends_at IS NULL OR h.ends_at > now())) OR (h.status = 'released' AND h.released_at > clock_timestamp() - interval '30 days') ) AND (h.descriptor_key IS NULL OR h.descriptor_key LIKE 'workflow.%') ) FROM public.awcms_workflow_instances i WHERE i.tenant_id = p_tenant_id AND i.id = p_instance_id ), false)"
+    body: "SELECT COALESCE(( SELECT i.status IN ('approved', 'rejected', 'cancelled') AND COALESCE(i.completed_at, i.updated_at) < now() - make_interval( months => GREATEST( 24, COALESCE( (SELECT r.min_retention_months FROM public.awcms_workflow_resource_retention r WHERE r.resource_type = i.resource_type), 24 ) ) ) AND NOT public.awcms_workflow_instance_referenced(i.tenant_id, i.id) AND NOT EXISTS ( SELECT 1 FROM public.awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = i.tenant_id AND h.starts_at <= clock_timestamp() AND ( (h.status = 'active' AND (h.ends_at IS NULL OR h.ends_at > clock_timestamp() - interval '30 days')) OR (h.status = 'released' AND h.released_at > clock_timestamp() - interval '30 days') ) AND (h.descriptor_key IS NULL OR h.descriptor_key LIKE 'workflow.%') ) FROM public.awcms_workflow_instances i WHERE i.tenant_id = p_tenant_id AND i.id = p_instance_id ), false)"
   },
   {
     signature: "awcms_workflow_delegation_purge_eligible(uuid,uuid)",
@@ -89,7 +92,7 @@ export const WORKFLOW_RETENTION_FUNCTIONS: readonly PinnedPlainFunction[] = [
     returns: "boolean",
     searchPath: "pg_catalog, public, pg_temp",
     executors: [WORKFLOW_PURGE_OWNER_ROLE],
-    body: "SELECT COALESCE(( SELECT COALESCE(d.revoked_at, d.effective_to) IS NOT NULL AND COALESCE(d.revoked_at, d.effective_to) < now() - interval '24 months' AND NOT EXISTS ( SELECT 1 FROM public.awcms_workflow_decisions x WHERE x.tenant_id = d.tenant_id AND x.on_behalf_of_tenant_user_id = d.delegator_tenant_user_id AND x.decided_by_tenant_user_id = d.delegate_tenant_user_id AND x.created_at >= d.effective_from AND x.created_at <= COALESCE(d.revoked_at, d.effective_to) ) AND NOT EXISTS ( SELECT 1 FROM public.awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = d.tenant_id AND h.starts_at <= clock_timestamp() AND ( (h.status = 'active' AND (h.ends_at IS NULL OR h.ends_at > now())) OR (h.status = 'released' AND h.released_at > clock_timestamp() - interval '30 days') ) AND (h.descriptor_key IS NULL OR h.descriptor_key = 'workflow.workflow_delegations') ) FROM public.awcms_workflow_delegations d WHERE d.tenant_id = p_tenant_id AND d.id = p_delegation_id ), false)"
+    body: "SELECT COALESCE(( SELECT COALESCE(d.revoked_at, d.effective_to) IS NOT NULL AND COALESCE(d.revoked_at, d.effective_to) < now() - interval '24 months' AND NOT EXISTS ( SELECT 1 FROM public.awcms_workflow_decisions x WHERE x.tenant_id = d.tenant_id AND x.on_behalf_of_tenant_user_id = d.delegator_tenant_user_id AND x.decided_by_tenant_user_id = d.delegate_tenant_user_id AND x.created_at >= d.effective_from AND x.created_at <= COALESCE(d.revoked_at, d.effective_to) ) AND NOT EXISTS ( SELECT 1 FROM public.awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = d.tenant_id AND h.starts_at <= clock_timestamp() AND ( (h.status = 'active' AND (h.ends_at IS NULL OR h.ends_at > clock_timestamp() - interval '30 days')) OR (h.status = 'released' AND h.released_at > clock_timestamp() - interval '30 days') ) AND (h.descriptor_key IS NULL OR h.descriptor_key = 'workflow.workflow_delegations') ) FROM public.awcms_workflow_delegations d WHERE d.tenant_id = p_tenant_id AND d.id = p_delegation_id ), false)"
   }
 ];
 
@@ -215,7 +218,10 @@ export const WORKFLOW_RETENTION_TRIGGER_SETS: readonly {
   },
   {
     table: "awcms_workflow_delegations",
-    triggers: ["awcms_workflow_delegations_no_delete"]
+    triggers: [
+      "awcms_workflow_delegations_guard",
+      "awcms_workflow_delegations_no_delete"
+    ]
   }
 ];
 
@@ -259,6 +265,13 @@ export const WORKFLOW_PURGE_EXEMPTION_TRIGGERS: readonly PinnedTrigger[] = [
     searchPath: "pg_catalog, public, pg_temp",
     events: "delete",
     body: "BEGIN IF awcms_workflow_role_is_exempt(TG_RELID) THEN RETURN OLD; END IF; IF current_user = 'awcms_workflow_purge_owner' AND public.awcms_workflow_delegation_purge_eligible(OLD.tenant_id, OLD.id) THEN RETURN OLD; END IF; RAISE EXCEPTION 'awcms_workflow: awcms_workflow_delegations is deleted only by the retention purge (revoke by status)' USING ERRCODE = '55000'; END;"
+  },
+  {
+    table: "awcms_workflow_delegations",
+    trigger: "awcms_workflow_delegations_guard",
+    fn: "awcms_workflow_delegations_guard",
+    searchPath: "pg_catalog, public, pg_temp",
+    body: "BEGIN IF awcms_workflow_role_is_exempt(TG_RELID) THEN RETURN NEW; END IF; IF TG_OP = 'INSERT' THEN IF NEW.status <> 'active' OR NEW.revoked_at IS NOT NULL OR NEW.revoked_by_tenant_user_id IS NOT NULL OR NEW.revoke_reason IS NOT NULL THEN RAISE EXCEPTION 'awcms_workflow: WORKFLOW_DELEGATION_CLOCK: a delegation starts active and unrevoked' USING ERRCODE = '55000'; END IF; IF NEW.effective_to IS NOT NULL AND NEW.effective_to <= clock_timestamp() THEN RAISE EXCEPTION 'awcms_workflow: WORKFLOW_DELEGATION_CLOCK: a delegation cannot start already ended' USING ERRCODE = '55000'; END IF; NEW.created_at := clock_timestamp(); RETURN NEW; END IF; -- UPDATE: the revocation, and nothing else. IF OLD.status = 'active' AND NEW.status = 'revoked' AND (to_jsonb(NEW) - ARRAY['status', 'revoked_at', 'revoked_by_tenant_user_id', 'revoke_reason']) IS NOT DISTINCT FROM (to_jsonb(OLD) - ARRAY['status', 'revoked_at', 'revoked_by_tenant_user_id', 'revoke_reason']) AND OLD.revoked_at IS NULL THEN NEW.revoked_at := clock_timestamp(); RETURN NEW; END IF; RAISE EXCEPTION 'awcms_workflow: WORKFLOW_DELEGATION_CLOCK: a delegation changes only by being revoked once; its window and parties are fixed' USING ERRCODE = '55000'; END;"
   }
 ];
 
@@ -973,7 +986,12 @@ export async function pinWorkflowPurgeRoles(db: Bun.SQL): Promise<string[]> {
 
   // Session bounds (sql/947, the sql/428 convention).
   findings.push(
-    ...(await findDedicatedRoleTimeoutFindings(db, WORKFLOW_PURGE_JOB_ROLE))
+    ...(await findDedicatedRoleTimeoutFindings(
+      db,
+      WORKFLOW_PURGE_JOB_ROLE,
+      // sql/956: the job's session does its interval arithmetic in UTC.
+      { ...DEDICATED_ROLE_SESSION_TIMEOUTS, TimeZone: "UTC" }
+    ))
   );
 
   // What the owner owns.
@@ -1376,7 +1394,7 @@ export async function probeWorkflowRetentionExpand(
         await tx`
           UPDATE awcms_data_lifecycle_legal_holds
           SET released_at = clock_timestamp() - make_interval(days => ${days})
-          WHERE id = ${scoped}
+          WHERE tenant_id = ${tenant} AND status = 'released'
         `;
         await tx`SET LOCAL session_replication_role = origin`;
       };
@@ -1396,6 +1414,153 @@ export async function probeWorkflowRetentionExpand(
           "a hold released 31 days ago still holds the instance (the grace period is longer than 30 days)"
         );
       }
+
+      // An ACTIVE hold whose ends_at lapsed holds for the same 30 days after it.
+      const lapse = async (days: number): Promise<string> => {
+        await tx`SET LOCAL session_replication_role = replica`;
+
+        const rows = (await tx`
+          INSERT INTO awcms_data_lifecycle_legal_holds
+            (tenant_id, descriptor_key, scope_description, reason,
+             authority_reference, requested_by, starts_at, ends_at)
+          VALUES (${tenant}, NULL, 's', 'r', 'a', ${actor},
+                  now() - interval '200 days',
+                  clock_timestamp() - make_interval(days => ${days}))
+          RETURNING id
+        `) as { id: string }[];
+
+        await tx`SET LOCAL session_replication_role = origin`;
+
+        return rows[0]!.id;
+      };
+      const lapsed = await lapse(29);
+
+      if (await eligible(old)) {
+        findings.push(
+          "an active hold that lapsed 29 days ago did not hold the instance"
+        );
+      }
+
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`DELETE FROM awcms_data_lifecycle_legal_holds WHERE id = ${lapsed}`;
+      await tx`SET LOCAL session_replication_role = origin`;
+      await lapse(31);
+
+      if (!(await eligible(old))) {
+        findings.push(
+          "an active hold that lapsed 31 days ago still holds the instance"
+        );
+      }
+
+      // Delegations (sql/956): the control, the clock, the holds and the grace.
+      const delegation = async (
+        revokedMonths: number | null
+      ): Promise<string> => {
+        await tx`SET LOCAL session_replication_role = replica`;
+
+        const rows = (await tx`
+          INSERT INTO awcms_workflow_delegations
+            (tenant_id, delegator_tenant_user_id, delegate_tenant_user_id,
+             effective_from, reason, status, created_by_tenant_user_id, revoked_at)
+          VALUES (${tenant}, ${crypto.randomUUID()}, ${crypto.randomUUID()},
+                  now() - interval '90 months', 'probe',
+                  ${revokedMonths === null ? "active" : "revoked"}, ${actor},
+                  ${
+                    revokedMonths === null
+                      ? null
+                      : tx`now() - make_interval(months => ${revokedMonths})`
+                  })
+          RETURNING id
+        `) as { id: string }[];
+
+        await tx`SET LOCAL session_replication_role = origin`;
+
+        return rows[0]!.id;
+      };
+      const delegationEligible = async (
+        id: string | null,
+        forTenant: string | null = tenant
+      ): Promise<boolean> => {
+        const rows = (await tx`
+          SELECT awcms_workflow_delegation_purge_eligible(${forTenant}::uuid, ${id}::uuid) AS ok
+        `) as { ok: boolean }[];
+
+        return rows[0]!.ok;
+      };
+
+      // The earlier holds of this probe are on the same tenant: clear them so the
+      // delegation checks start from no hold at all.
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`DELETE FROM awcms_data_lifecycle_legal_holds WHERE tenant_id = ${tenant}`;
+      await tx`SET LOCAL session_replication_role = origin`;
+
+      const oldDelegation = await delegation(25);
+
+      if (!(await delegationEligible(oldDelegation))) {
+        findings.push(
+          "positive control failed: a delegation revoked 25 months ago is not eligible"
+        );
+      }
+      if (await delegationEligible(await delegation(23))) {
+        findings.push("a delegation revoked 23 months ago is eligible");
+      }
+      if (await delegationEligible(await delegation(null))) {
+        findings.push(
+          "an open-ended, never-revoked delegation is eligible (it must never be)"
+        );
+      }
+      if (await delegationEligible(oldDelegation, other)) {
+        findings.push("a delegation is eligible for another tenant's id");
+      }
+      if (
+        (await delegationEligible(null)) ||
+        (await delegationEligible(oldDelegation, null))
+      ) {
+        findings.push("a NULL argument made a delegation eligible");
+      }
+
+      const delegationHold = await hold(null);
+
+      if (await delegationEligible(oldDelegation)) {
+        findings.push("a tenant-wide active hold did not hold the delegation");
+      }
+
+      await release(delegationHold);
+
+      if (await delegationEligible(oldDelegation)) {
+        findings.push(
+          "a hold released a moment ago did not hold the delegation (the 30-day grace is gone)"
+        );
+      }
+
+      const backdateDelegationHold = async (days: number): Promise<void> => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          UPDATE awcms_data_lifecycle_legal_holds
+          SET released_at = clock_timestamp() - make_interval(days => ${days})
+          WHERE id = ${delegationHold}
+        `;
+        await tx`SET LOCAL session_replication_role = origin`;
+      };
+
+      await backdateDelegationHold(29);
+
+      if (await delegationEligible(oldDelegation)) {
+        findings.push(
+          "a hold released 29 days ago did not hold the delegation"
+        );
+      }
+
+      await backdateDelegationHold(31);
+
+      if (!(await delegationEligible(oldDelegation))) {
+        findings.push("a hold released 31 days ago still holds the delegation");
+      }
+
+      // The clock no writer can set: a forged revocation or window is refused
+      // for a role that is not the table owner. (The probe connection is a
+      // superuser, which is exempt, so the refusal is asserted in the
+      // integration suite as `awcms_app`; here the guard is only pinned.)
 
       throw new RollbackProbe();
     });

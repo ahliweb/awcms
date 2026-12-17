@@ -1513,17 +1513,17 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
         /permission denied/i
       );
 
-      if (appRoleActivated) {
-        await assertRejected(
-          inTenant(
-            getAppRoleSql(),
-            T1,
-            (tx) =>
-              tx`DELETE FROM awcms_workflow_delegations WHERE id = ${eligible}`
-          ),
-          /permission denied/i
-        );
-      }
+      // The precondition is asserted, not skipped: the harness activates awcms_app.
+      expect(appRoleActivated).toBe(true);
+      await assertRejected(
+        inTenant(
+          getAppRoleSql(),
+          T1,
+          (tx) =>
+            tx`DELETE FROM awcms_workflow_delegations WHERE id = ${eligible}`
+        ),
+        /permission denied/i
+      );
 
       // Another tenant's context is an error, not an empty answer.
       await assertRejected(
@@ -1564,6 +1564,253 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
         ),
         /cursor/i
       );
+    });
+
+    test("a clock no writer can set: as awcms_app, a delegation cannot be started revoked or already ended, its window and parties cannot change, the revocation stamps the database clock, and none of it ages a fresh delegation into the purge", async () => {
+      expect(appRoleActivated).toBe(true);
+
+      const app = getAppRoleSql();
+      const GUARD = /WORKFLOW_DELEGATION_CLOCK/;
+
+      // INSERT: already revoked, or already ended, is refused.
+      await assertRejected(
+        inTenant(
+          app,
+          T1,
+          (tx) => tx`
+            INSERT INTO awcms_workflow_delegations
+              (tenant_id, delegator_tenant_user_id, delegate_tenant_user_id, reason,
+               created_by_tenant_user_id, status, revoked_at)
+            VALUES (${T1}, ${DELEGATOR}, ${DELEGATE}, 'forged', ${DELEGATOR},
+                    'revoked', now() - interval '60 months')`
+        ),
+        GUARD
+      );
+      await assertRejected(
+        inTenant(
+          app,
+          T1,
+          (tx) => tx`
+            INSERT INTO awcms_workflow_delegations
+              (tenant_id, delegator_tenant_user_id, delegate_tenant_user_id, reason,
+               created_by_tenant_user_id, effective_from, effective_to)
+            VALUES (${T1}, ${DELEGATOR}, ${DELEGATE}, 'forged', ${DELEGATOR},
+                    now() - interval '90 months', now() - interval '60 months')`
+        ),
+        GUARD
+      );
+
+      // The statements the create and revoke paths of workflow-delegation-directory
+      // run still work, and created_at is the database clock whatever was sent.
+      const created = (await inTenant(
+        app,
+        T1,
+        (tx) => tx`
+          INSERT INTO awcms_workflow_delegations
+            (tenant_id, delegator_tenant_user_id, delegate_tenant_user_id, reason,
+             status, created_by_tenant_user_id, created_at)
+          VALUES (${T1}, ${DELEGATOR}, ${DELEGATE}, 'cover', 'active', ${DELEGATOR},
+                  now() - interval '60 months')
+          RETURNING id, created_at > now() - interval '1 hour' AS fresh`
+      )) as { id: string; fresh: boolean }[];
+      const id = created[0]!.id;
+
+      expect(created[0]!.fresh).toBe(true);
+
+      // UPDATE: the window, the parties, the tenant, created_at and the reason are fixed.
+      for (const statement of [
+        (tx: Bun.TransactionSQL) =>
+          tx`UPDATE awcms_workflow_delegations SET effective_from = now() - interval '90 months' WHERE id = ${id}`,
+        (tx: Bun.TransactionSQL) =>
+          tx`UPDATE awcms_workflow_delegations SET effective_to = now() + interval '1 day' WHERE id = ${id}`,
+        (tx: Bun.TransactionSQL) =>
+          tx`UPDATE awcms_workflow_delegations SET delegator_tenant_user_id = ${OTHER_DELEGATE} WHERE id = ${id}`,
+        (tx: Bun.TransactionSQL) =>
+          tx`UPDATE awcms_workflow_delegations SET delegate_tenant_user_id = ${OTHER_DELEGATE} WHERE id = ${id}`,
+        (tx: Bun.TransactionSQL) =>
+          tx`UPDATE awcms_workflow_delegations SET created_at = now() - interval '60 months' WHERE id = ${id}`,
+        (tx: Bun.TransactionSQL) =>
+          tx`UPDATE awcms_workflow_delegations SET reason = 'changed' WHERE id = ${id}`,
+        // Back-dating the revocation of a delegation that is still active.
+        (tx: Bun.TransactionSQL) =>
+          tx`UPDATE awcms_workflow_delegations SET revoked_at = now() - interval '60 months' WHERE id = ${id}`,
+        // Revoking while also moving the window.
+        (tx: Bun.TransactionSQL) =>
+          tx`UPDATE awcms_workflow_delegations SET status = 'revoked', effective_from = now() - interval '90 months' WHERE id = ${id}`
+      ]) {
+        await assertRejected(inTenant(app, T1, statement), GUARD);
+      }
+
+      // The one allowed change: the revocation, with a revoked_at the database stamps.
+      const revoked = (await inTenant(
+        app,
+        T1,
+        (tx) => tx`
+          UPDATE awcms_workflow_delegations
+          SET status = 'revoked', revoked_at = now() - interval '60 months',
+              revoked_by_tenant_user_id = ${DELEGATOR}, revoke_reason = 'done'
+          WHERE id = ${id} AND status = 'active'
+          RETURNING revoked_at > now() - interval '1 hour' AS fresh`
+      )) as { fresh: boolean }[];
+
+      expect(revoked[0]!.fresh).toBe(true);
+
+      // Once revoked it is final: no second revocation, no reactivation.
+      await assertRejected(
+        inTenant(
+          app,
+          T1,
+          (tx) =>
+            tx`UPDATE awcms_workflow_delegations SET revoked_at = now() - interval '60 months' WHERE id = ${id}`
+        ),
+        GUARD
+      );
+      await assertRejected(
+        inTenant(
+          app,
+          T1,
+          (tx) =>
+            tx`UPDATE awcms_workflow_delegations SET status = 'active', revoked_at = NULL WHERE id = ${id}`
+        ),
+        GUARD
+      );
+
+      // Nothing the application role could do made it purgeable.
+      expect((await runWorkflowDelegationDryRun(jobSql!, {})).eligible).toBe(0);
+      expect(
+        (await runWorkflowDelegationPurge(jobSql!, {})).totals.delegationsPurged
+      ).toBe(0);
+      expect(await delegationExists(id)).toBe(true);
+    });
+
+    test("the trigger layer and the RESTRICTIVE floor, as the purge owner and as a role that was re-granted DELETE", async () => {
+      const young = await seedDelegation({ revokedMonths: 5 });
+      const held = await seedDelegation({
+        revokedMonths: 30,
+        delegate: OTHER_DELEGATE
+      });
+      const free = await seedDelegation({ revokedMonths: 30 });
+
+      await insertHold(T1, "workflow.workflow_delegations");
+
+      // A re-granted DELETE on awcms_app is still refused by the trigger.
+      await getAdminSql()`GRANT DELETE ON awcms_workflow_delegations TO awcms_app`;
+      try {
+        expect(appRoleActivated).toBe(true);
+        await assertRejected(
+          inTenant(
+            getAppRoleSql(),
+            T1,
+            (tx) =>
+              tx`DELETE FROM awcms_workflow_delegations WHERE id = ${young}`
+          ),
+          /deleted only by the retention purge/
+        );
+        await assertRejected(
+          inTenant(
+            getAppRoleSql(),
+            T1,
+            (tx) =>
+              tx`DELETE FROM awcms_workflow_delegations WHERE id = ${free}`
+          ),
+          /deleted only by the retention purge/
+        );
+      } finally {
+        await getAdminSql()`REVOKE DELETE ON awcms_workflow_delegations FROM awcms_app`;
+      }
+
+      // The purge owner, logging in as itself: the floor hides a young row and a
+      // held one (zero rows, no error); once the hold is released and its grace
+      // has run, the eligible row is deleted.
+      const owner = await connectAs("awcms_workflow_purge_owner");
+
+      try {
+        for (const target of [young, held, free]) {
+          const gone = (await inTenant(
+            owner.sql,
+            T1,
+            (tx) =>
+              tx`DELETE FROM awcms_workflow_delegations WHERE id = ${target} RETURNING id`
+          )) as { id: string }[];
+
+          expect(gone).toEqual([]);
+          expect(await delegationExists(target)).toBe(true);
+        }
+
+        await getAdminSql()`
+          UPDATE awcms_data_lifecycle_legal_holds
+          SET status = 'released', released_by = ${REQUESTER}, release_reason = 'done'
+          WHERE tenant_id = ${T1} AND status = 'active'
+        `;
+        await getAdminSql().begin(async (tx) => {
+          await tx`SET LOCAL session_replication_role = replica`;
+          await tx`UPDATE awcms_data_lifecycle_legal_holds
+                   SET released_at = clock_timestamp() - interval '31 days'
+                   WHERE tenant_id = ${T1} AND status = 'released'`;
+        });
+
+        const gone = (await inTenant(
+          owner.sql,
+          T1,
+          (tx) =>
+            tx`DELETE FROM awcms_workflow_delegations WHERE id = ${free} RETURNING id`
+        )) as { id: string }[];
+
+        expect(gone).toHaveLength(1);
+        expect(await delegationExists(free)).toBe(false);
+        // The young one is still protected by the floor.
+        expect(
+          (await inTenant(
+            owner.sql,
+            T1,
+            (tx) =>
+              tx`DELETE FROM awcms_workflow_delegations WHERE id = ${young} RETURNING id`
+          )) as unknown[]
+        ).toEqual([]);
+      } finally {
+        await owner.sql.close({ timeout: 1 });
+        await getAdminSql().unsafe(
+          `ALTER ROLE awcms_workflow_purge_owner NOLOGIN PASSWORD NULL`
+        );
+      }
+    });
+
+    test("an active hold that lapsed 29 days ago still holds a delegation and an instance; one that lapsed 31 days ago does not (the same 30 days as a release)", async () => {
+      const delegation = await seedDelegation({ revokedMonths: 30 });
+      const instance = await seedInstance({ months: 30 });
+      const hold = (await getAdminSql()`
+        INSERT INTO awcms_data_lifecycle_legal_holds
+          (tenant_id, descriptor_key, scope_description, reason, authority_reference,
+           requested_by, starts_at, ends_at)
+        VALUES (${T1}, NULL, 's', 'r', 'a', ${REQUESTER},
+                now() - interval '200 days', now() - interval '29 days')
+        RETURNING id
+      `) as { id: string }[];
+      const setEnd = (days: number) =>
+        getAdminSql().begin(async (tx) => {
+          await tx`SET LOCAL session_replication_role = replica`;
+          await tx`UPDATE awcms_data_lifecycle_legal_holds
+                   SET ends_at = clock_timestamp() - make_interval(days => ${days})
+                   WHERE id = ${hold[0]!.id}`;
+        });
+
+      expect((await runWorkflowDelegationDryRun(jobSql!, {})).eligible).toBe(0);
+      expect((await runWorkflowPurgeDryRun(jobSql!, {})).eligible).toBe(0);
+
+      await setEnd(31);
+
+      expect((await runWorkflowDelegationDryRun(jobSql!, {})).eligible).toBe(1);
+      expect((await runWorkflowPurgeDryRun(jobSql!, {})).eligible).toBe(1);
+      expect(await delegationExists(delegation)).toBe(true);
+      expect(await exists(instance.instanceId)).toBe(true);
+    });
+
+    test("the job's session does its interval arithmetic in UTC", async () => {
+      const rows = (await jobSql!`
+        SELECT current_setting('TimeZone') AS tz
+      `) as { tz: string }[];
+
+      expect(rows[0]!.tz).toBe("UTC");
     });
   });
 

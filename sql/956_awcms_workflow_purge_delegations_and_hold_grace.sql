@@ -36,15 +36,32 @@
 --   1. PRIVILEGE: DELETE on the table is taken from `awcms_app` (nothing in the
 --      code deletes a delegation; revoke is a status change) and given to the purge
 --      owner only, with the column reads the predicate needs.
---   2. TRIGGER: a DELETE by anyone but the purge owner on an eligible row (or the
---      table owner or a superuser, the convention of sql/301) is refused.
+--   2. TRIGGER: every DELETE is refused, except the purge owner's on a row that
+--      `awcms_workflow_delegation_purge_eligible` says may go (and the table
+--      owner's or a superuser's, the convention of sql/301: migrations, tenant
+--      purge and fixtures).
 --   3. A RESTRICTIVE per-row DELETE floor TO the purge owner, ANDed with the tenant
 --      isolation, asking the same eligibility function.
 -- No tombstone: a delegation carries no evidence of its own beyond the decisions
 -- that cite it (which already left their digest in the instance's tombstone); the
 -- per-run audit row records the counts.
 --
--- ## 3. The job's second audit row
+-- ## 3. A clock no writer can set (the #1918 LOW-1 lesson, applied to delegations)
+--
+-- The delegation clock is `COALESCE(revoked_at, effective_to)` and the on-behalf
+-- match reads `effective_from` and the end; `awcms_app` holds UPDATE on the table
+-- (sql/019), so without a guard a compromised application login could age a fresh
+-- delegation past 24 months and shrink the window until no decision matched it,
+-- and the job would then delete it. `awcms_workflow_delegations_guard` (BEFORE
+-- INSERT OR UPDATE, the pattern of sql/710 and sql/755) closes that: an INSERT is
+-- `active` with no revocation, `created_at` is stamped by the database clock and an
+-- `effective_to` already in the past is refused; the ONLY update is the revocation
+-- (`active` to `revoked`), which stamps `revoked_at := clock_timestamp()` (the
+-- value the writer sent is ignored), while every other column, `effective_from`,
+-- `effective_to`, the tenant, the two users and `created_at` included, stays
+-- byte-identical. The table owner and superusers keep the convention of sql/301.
+--
+-- ## 4. The job's second audit row
 --
 -- The RESTRICTIVE audit policy of sql/947 bound the job role to ONE row shape. The
 -- delegation phase writes its own (action `purge_delegations`, three counters), so
@@ -80,7 +97,9 @@ AS $function$
         WHERE h.tenant_id = i.tenant_id
           AND h.starts_at <= clock_timestamp()
           AND (
-            (h.status = 'active' AND (h.ends_at IS NULL OR h.ends_at > now()))
+            (h.status = 'active'
+                AND (h.ends_at IS NULL
+                     OR h.ends_at > clock_timestamp() - interval '30 days'))
             OR (h.status = 'released'
                 AND h.released_at > clock_timestamp() - interval '30 days')
           )
@@ -92,7 +111,7 @@ AS $function$
 $function$;
 
 COMMENT ON FUNCTION awcms_workflow_instance_purge_eligible(uuid, uuid) IS
-  'Issue #1818, ADR-0185 section 4. True only for a finished (approved, rejected, cancelled) instance whose COALESCE(completed_at, updated_at) is older than 24 months and than its resource_type floor (awcms_workflow_resource_retention), that nothing references (awcms_workflow_instance_referenced) and that no legal hold covers (tenant-wide or workflow.*): an active hold in force, or a hold released less than 30 days ago by the database-stamped released_at (owner decision of 17 December 2026); false for an unknown instance or a NULL argument. A hold counts from its starts_at against clock_timestamp(), not the transaction start (Issue #2107). SECURITY INVOKER, read-only, STABLE.';
+  'Issue #1818, ADR-0185 section 4. True only for a finished (approved, rejected, cancelled) instance whose COALESCE(completed_at, updated_at) is older than 24 months and than its resource_type floor (awcms_workflow_resource_retention), that nothing references (awcms_workflow_instance_referenced) and that no legal hold covers (tenant-wide or workflow.*): an active hold in force or lapsed (ends_at) less than 30 days ago, or a hold released less than 30 days ago by the database-stamped released_at (owner decision of 17 December 2026); false for an unknown instance or a NULL argument. A hold counts from its starts_at against clock_timestamp(), not the transaction start (Issue #2107). SECURITY INVOKER, read-only, STABLE.';
 
 -- 2. What the purge owner reads and deletes for delegations. --------------------
 
@@ -135,7 +154,9 @@ AS $function$
         WHERE h.tenant_id = d.tenant_id
           AND h.starts_at <= clock_timestamp()
           AND (
-            (h.status = 'active' AND (h.ends_at IS NULL OR h.ends_at > now()))
+            (h.status = 'active'
+                AND (h.ends_at IS NULL
+                     OR h.ends_at > clock_timestamp() - interval '30 days'))
             OR (h.status = 'released'
                 AND h.released_at > clock_timestamp() - interval '30 days')
           )
@@ -148,7 +169,7 @@ AS $function$
 $function$;
 
 COMMENT ON FUNCTION awcms_workflow_delegation_purge_eligible(uuid, uuid) IS
-  'Issue #1818, ADR-0185 section 8. True only for a delegation whose COALESCE(revoked_at, effective_to) is older than 24 months (an open-ended, never-revoked one is never eligible), that no surviving decision cites (same tenant, delegator as on_behalf_of, delegate as decider, created_at inside the delegation window) and that no legal hold covers (tenant-wide or workflow.workflow_delegations): an active hold in force, or one released less than 30 days ago by the database-stamped released_at. False for an unknown delegation or a NULL argument. SECURITY INVOKER, read-only, STABLE.';
+  'Issue #1818, ADR-0185 section 8. True only for a delegation whose COALESCE(revoked_at, effective_to) is older than 24 months (an open-ended, never-revoked one is never eligible), that no surviving decision cites (same tenant, delegator as on_behalf_of, delegate as decider, created_at inside the delegation window) and that no legal hold covers (tenant-wide or workflow.workflow_delegations): an active hold in force or lapsed (ends_at) less than 30 days ago, or one released less than 30 days ago by the database-stamped released_at. False for an unknown delegation or a NULL argument. SECURITY INVOKER, read-only, STABLE.';
 
 REVOKE ALL ON FUNCTION awcms_workflow_delegation_purge_eligible(uuid, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION awcms_workflow_delegation_purge_eligible(uuid, uuid)
@@ -189,6 +210,62 @@ CREATE POLICY awcms_workflow_delegations_purge_floor
   ON awcms_workflow_delegations AS RESTRICTIVE FOR DELETE
   TO awcms_workflow_purge_owner
   USING (awcms_workflow_delegation_purge_eligible(tenant_id, id));
+
+-- 4b. The guard: a clock no writer can set. -----------------------------------
+
+CREATE OR REPLACE FUNCTION awcms_workflow_delegations_guard()
+RETURNS trigger
+LANGUAGE plpgsql
+SET search_path = pg_catalog, public, pg_temp
+AS $$
+BEGIN
+  IF awcms_workflow_role_is_exempt(TG_RELID) THEN
+    RETURN NEW;
+  END IF;
+
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'active'
+       OR NEW.revoked_at IS NOT NULL
+       OR NEW.revoked_by_tenant_user_id IS NOT NULL
+       OR NEW.revoke_reason IS NOT NULL THEN
+      RAISE EXCEPTION
+        'awcms_workflow: WORKFLOW_DELEGATION_CLOCK: a delegation starts active and unrevoked'
+        USING ERRCODE = '55000';
+    END IF;
+
+    IF NEW.effective_to IS NOT NULL AND NEW.effective_to <= clock_timestamp() THEN
+      RAISE EXCEPTION
+        'awcms_workflow: WORKFLOW_DELEGATION_CLOCK: a delegation cannot start already ended'
+        USING ERRCODE = '55000';
+    END IF;
+
+    NEW.created_at := clock_timestamp();
+
+    RETURN NEW;
+  END IF;
+
+  -- UPDATE: the revocation, and nothing else.
+  IF OLD.status = 'active' AND NEW.status = 'revoked'
+     AND (to_jsonb(NEW) - ARRAY['status', 'revoked_at', 'revoked_by_tenant_user_id', 'revoke_reason'])
+         IS NOT DISTINCT FROM
+         (to_jsonb(OLD) - ARRAY['status', 'revoked_at', 'revoked_by_tenant_user_id', 'revoke_reason'])
+     AND OLD.revoked_at IS NULL THEN
+    NEW.revoked_at := clock_timestamp();
+
+    RETURN NEW;
+  END IF;
+
+  RAISE EXCEPTION
+    'awcms_workflow: WORKFLOW_DELEGATION_CLOCK: a delegation changes only by being revoked once; its window and parties are fixed'
+    USING ERRCODE = '55000';
+END;
+$$;
+
+DROP TRIGGER IF EXISTS awcms_workflow_delegations_guard
+  ON awcms_workflow_delegations;
+CREATE TRIGGER awcms_workflow_delegations_guard
+  BEFORE INSERT OR UPDATE ON awcms_workflow_delegations
+  FOR EACH ROW EXECUTE FUNCTION awcms_workflow_delegations_guard();
 
 -- 5. The two definer functions of the delegation purge. ------------------------
 
@@ -366,3 +443,15 @@ CREATE POLICY awcms_audit_events_workflow_purge_insert
       )
     )
   );
+
+-- 7. Interval arithmetic in UTC. -----------------------------------------------
+--
+-- The eligibility functions add `interval '24 months'` and `interval '30 days'`
+-- to timestamptz values, which PostgreSQL does in the SESSION time zone: across a
+-- daylight-saving change a "30 days" can be 29 days 23 hours or 30 days 1 hour. The
+-- job's session is pinned to UTC at login (like the session bounds of sql/947),
+-- and `security:readiness` pins the setting, so the arithmetic has no DST step.
+-- (A function-level SET would add a second `proconfig` entry to functions whose
+-- single `search_path` entry the readiness pin checks exactly.)
+
+ALTER ROLE awcms_workflow_purge SET timezone = 'UTC';

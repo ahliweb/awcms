@@ -461,7 +461,11 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 # document or an OMES request still references, that a legal hold covers, or
 # that is not yet old enough is never touched; the function re-decides inside
 # the database. A dry run unless --commit and WORKFLOW_PURGE_ENABLED=true are
-# both present.
+# both present. After the instances it purges delegations 24 months after they
+# ended (ADR-0185 S4); a legal hold released, or lapsed, less than 30 days ago
+# still holds both (owner decision of 17 December 2026). The dry run
+# UNDER-REPORTS delegations: a real run purges instances first and frees the
+# delegations that only those instances' decisions held.
 #   FIRST RUN: Deletes finished approvals whole and irreversibly: the first pass
 #   reaches every approved, rejected or cancelled instance already older than 24
 #   months (longer for a governed resource type), because the clock is a fact

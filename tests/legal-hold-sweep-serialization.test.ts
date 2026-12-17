@@ -572,6 +572,16 @@ describe("sweeps whose hold check lives inside a SQL function", () => {
       "src/modules/workflow-approval/application/workflow-retention-purge.ts",
       "listWorkflowPurgeCandidates",
       "awcms_workflow_purge_candidates("
+    ],
+    [
+      "src/modules/workflow-approval/application/workflow-delegation-purge.ts",
+      "purgeWorkflowDelegation",
+      "awcms_workflow_purge_delegation("
+    ],
+    [
+      "src/modules/workflow-approval/application/workflow-delegation-purge.ts",
+      "listWorkflowDelegationPurgeCandidates",
+      "awcms_workflow_delegation_purge_candidates("
     ]
   ];
 
@@ -592,7 +602,9 @@ describe("sweeps whose hold check lives inside a SQL function", () => {
       "awcms_crm_lead_retention_sweep(",
       "awcms_anonymize_retained_profiles(",
       "awcms_workflow_purge_instance(",
-      "awcms_workflow_purge_candidates("
+      "awcms_workflow_purge_candidates(",
+      "awcms_workflow_purge_delegation(",
+      "awcms_workflow_delegation_purge_candidates("
     ];
     const wrapperPaths = new Set(SQL_FUNCTION_WRAPPERS.map(([path]) => path));
 

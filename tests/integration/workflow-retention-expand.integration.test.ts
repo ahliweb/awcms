@@ -319,7 +319,7 @@ async function placeHold(
     descriptorKey: string | null;
     status?: "active" | "released";
     startsAtSql?: "future";
-    endsAtSql?: "past" | "future";
+    endsAtSql?: "lapsed29" | "lapsed31" | "future";
   }
 ): Promise<string> {
   const sql = getAdminSql();
@@ -331,8 +331,8 @@ async function placeHold(
     VALUES (
       ${tenant}, ${spec.descriptorKey}, 'scope', 'reason', 'ref',
       ${released ? "released" : "active"},
-      ${spec.startsAtSql === "future" ? sql`now() + interval '1 day'` : sql`now() - interval '2 days'`},
-      ${spec.endsAtSql === "past" ? sql`now() - interval '1 day'` : spec.endsAtSql === "future" ? sql`now() + interval '30 days'` : null},
+      ${spec.startsAtSql === "future" ? sql`now() + interval '1 day'` : spec.endsAtSql === "lapsed29" || spec.endsAtSql === "lapsed31" ? sql`now() - interval '200 days'` : sql`now() - interval '2 days'`},
+      ${spec.endsAtSql === "lapsed31" ? sql`now() - interval '31 days'` : spec.endsAtSql === "lapsed29" ? sql`now() - interval '29 days'` : spec.endsAtSql === "future" ? sql`now() + interval '30 days'` : null},
       ${REQUESTER},
       ${released ? sql`now()` : null},
       ${released ? REQUESTER : null},
@@ -929,12 +929,15 @@ suite("workflow retention expand (Issue #1818, ADR-0185 S1)", () => {
       expect(await eligible(T1, id)).toBe(false);
     });
 
-    test("a hold that has expired, or has not started, does not hold", async () => {
+    test("a hold that expired more than 30 days ago, or has not started, does not hold; one that lapsed 29 days ago still does (same 30-day grace as a release)", async () => {
       const id = await oldInstance();
 
-      await placeHold(T1, { descriptorKey: null, endsAtSql: "past" });
+      await placeHold(T1, { descriptorKey: null, endsAtSql: "lapsed31" });
       await placeHold(T1, { descriptorKey: null, startsAtSql: "future" });
       expect(await eligible(T1, id)).toBe(true);
+
+      await placeHold(T1, { descriptorKey: null, endsAtSql: "lapsed29" });
+      expect(await eligible(T1, id)).toBe(false);
 
       await placeHold(T1, { descriptorKey: null, endsAtSql: "future" });
       expect(await eligible(T1, id)).toBe(false);
