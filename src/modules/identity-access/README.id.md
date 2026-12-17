@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:3d8245485e912ea80ff3672454a08ae54c99de66ca34e64211b9eb20f269cda2 -->
+<!-- i18n-source-hash: sha256:a4923f4b8fab234a4ef826b06477fe60f04f5fd12e8b999a91d39e6ed9692dfc -->
 
 # Identity & Access
 
@@ -92,7 +92,13 @@ action ter-seed:
   Assign idempotent di unique index `(tenant_id, tenant_user_id, role_id)`
   (23505→409); target tak ada → 404 sebelum tulis (anti existence-oracle).
   Menetapkan peran ke tenant user yang sedang bertindak ditolak lebih dulu,
-  sebelum query apa pun: 409 `SELF_ASSIGN_DENIED`.
+  sebelum query apa pun: 409 `SELF_ASSIGN_DENIED`. Setiap penolakan pemberian ke
+  diri sendiri (yang ini, peran yang diberikan ke grup yang dimasuki pelaku, dan
+  pelaku yang menambahkan dirinya ke grup yang memegang peran) mencatat event
+  audit `grant_self_assign_refused` (`warning`; atribut `rule: self_assign`,
+  `path`, dan id peran bila ada peran yang diberikan; subjeknya orang atau grup;
+  tidak pernah kunci izin, email, atau nama). Rute menangkap penolakan di dalam
+  transaksi, sehingga barisnya ter-commit.
   Kode yang sama menolak pemberian peran ke grup yang dimasuki tenant user yang
   sedang bertindak (lokal maupun dikelola direktori), dan
   `POST /api/v1/user-groups/members` saat tenant user yang sedang bertindak

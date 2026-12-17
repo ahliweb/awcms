@@ -21,7 +21,10 @@
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { revokeAllSessionsForIdentity } from "./session-revocation";
 import { activeRoleGrants } from "./grant-source";
-import { assertRolesWithinGranterBounds } from "./granter-bounds";
+import {
+  assertRolesWithinGranterBounds,
+  recordSelfAssignRefusal
+} from "./granter-bounds";
 import {
   grantGroupRolePolicy,
   grantRolePolicy,
@@ -365,6 +368,17 @@ export async function assignRole(
   correlationId?: string
 ): Promise<AssignmentRecord> {
   if (actorTenantUserId === tenantUserId) {
+    // Audited before the throw; the route catches inside `withTenant`, which
+    // commits on a normal return, so the row persists (ADR-0191 section 3).
+    await recordSelfAssignRefusal(tx, {
+      tenantId,
+      actorTenantUserId,
+      path: "assign_role",
+      resourceType: "tenant_user",
+      resourceId: tenantUserId,
+      roleId,
+      correlationId
+    });
     throw new SelfAssignmentError();
   }
 
@@ -510,6 +524,15 @@ export async function assignRoleToGroup(
   `) as unknown[];
 
   if (ownMembership.length > 0) {
+    await recordSelfAssignRefusal(tx, {
+      tenantId,
+      actorTenantUserId,
+      path: "assign_role_to_group",
+      resourceType: "user_group",
+      resourceId: userGroupId,
+      roleId,
+      correlationId
+    });
     throw new SelfAssignmentError(
       "A role cannot be assigned to a group you belong to."
     );

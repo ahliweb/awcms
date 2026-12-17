@@ -463,3 +463,50 @@ export async function assertRolesWithinGranterBounds(
 
   if (enforcing) throw new RoleNotWithinHoldingsError();
 }
+
+/** The grant paths that can raise a self-assignment refusal (ADR-0191 section 2). */
+export type SelfAssignPath =
+  "assign_role" | "assign_role_to_group" | "add_group_member";
+
+export type SelfAssignRefusalInput = {
+  tenantId: string;
+  actorTenantUserId: string;
+  path: SelfAssignPath;
+  /** The record that would have received the grant: a person or a group. */
+  resourceType: "tenant_user" | "user_group";
+  resourceId: string;
+  /** The role being granted. Omitted when adding a member (the group holds the roles). */
+  roleId?: string;
+  correlationId?: string;
+};
+
+/**
+ * Records a self-assignment refusal (ADR-0191 section 3): the actor, the target,
+ * the rule, warning severity, and no permission list. Called by the caller
+ * immediately BEFORE it throws `SelfAssignmentError`; the route catches that
+ * error inside `withTenant`, which commits on a normal return, so the row
+ * persists (same reasoning as `assertRolesWithinGranterBounds`). Not behind the
+ * report/enforce switch: the refusal itself is not.
+ */
+export async function recordSelfAssignRefusal(
+  tx: Bun.SQL,
+  input: SelfAssignRefusalInput
+): Promise<void> {
+  await recordAuditEvent(tx, {
+    tenantId: input.tenantId,
+    actorTenantUserId: input.actorTenantUserId,
+    moduleKey: AUDIT_MODULE_KEY,
+    action: "grant_self_assign_refused",
+    resourceType: input.resourceType,
+    resourceId: input.resourceId,
+    severity: "warning",
+    message:
+      "Grant refused: a role cannot reach the actor directly or through a group.",
+    attributes: {
+      rule: "self_assign",
+      path: input.path,
+      ...(input.roleId === undefined ? {} : { roleId: input.roleId })
+    },
+    correlationId: input.correlationId
+  });
+}

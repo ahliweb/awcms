@@ -90,7 +90,13 @@ action:
   Assign is idempotent on the unique index `(tenant_id, tenant_user_id, role_id)`
   (23505→409); a missing target → 404 before the write (anti existence-oracle).
   Assigning a role to the acting tenant user is refused first, before any
-  query: 409 `SELF_ASSIGN_DENIED`.
+  query: 409 `SELF_ASSIGN_DENIED`. Every self-assignment refusal (this one, a role
+  granted to a group the actor belongs to, and the actor adding themselves to a
+  group that holds a role) records the audit event `grant_self_assign_refused`
+  (`warning`; attributes `rule: self_assign`, `path`, and the role id when one is
+  being granted; the subject is the person or group; never a permission key,
+  email or name). The route catches the refusal inside the transaction, so the
+  row commits.
   The same code refuses a role grant to a group the acting tenant user belongs
   to (local or directory-managed), and `POST /api/v1/user-groups/members` when
   the acting tenant user adds themselves to a group that holds an unrevoked,
