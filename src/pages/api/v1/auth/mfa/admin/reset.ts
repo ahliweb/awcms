@@ -1,15 +1,11 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { requireStepUp } from "../../../../../../modules/identity-access/application/mfa-session-assurance";
 import { adminResetMfa } from "../../../../../../modules/identity-access/application/mfa";
+import {
+  bodyTooLargeResponse,
+  readJsonBody
+} from "../../../../../../lib/security/request-body-limit";
 import { recordAuditEvent } from "../../../../../../modules/logging/application/audit-log";
 
 const RESET_GUARD = {
@@ -34,31 +30,30 @@ type AdminResetBody = { identityId?: unknown; reason?: unknown };
  * take away a colleague's second factor may take away *the* second factor, and
  * the same step-up + reason + `critical` audit already stand in front of it. What
  * the widening does add is the `crossTenantReach` attribute below.
+ *
+ * ADR-0193 step 4: a `sensitive_write` on `defineTenantRoute` (it removes a
+ * second factor), so the default per-principal limit applies with the strict
+ * class budget. The body is parsed in `prepare`, outside the transaction; a
+ * malformed one reads as `null` and is answered `400` only after the
+ * permission check, as before. The read is now bounded (`readJsonBody`), where
+ * the old `request.json()` buffered a body of any size; an oversize body is
+ * answered `413` after the permission check.
  */
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const POST = defineTenantRoute<AdminResetBody | null>({
+  workClass: "interactive",
+  rateLimit: { class: "sensitive_write" },
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody<AdminResetBody>(request);
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
+    }
 
-  const body = (await request
-    .json()
-    .catch(() => null)) as AdminResetBody | null;
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      RESET_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    return bodyRead.malformed ? null : (bodyRead.value ?? null);
+  },
+  authorize: RESET_GUARD,
+  handler: async ({ tx, tenantId, tokenHash, auth, prepared, locals }) => {
+    const body = prepared;
 
     if (
       !body ||
@@ -78,7 +73,11 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
 
     // Step-up gate (Issue #184 F3): even a permission-holding admin must have a
     // FRESH second-factor proof to reset another user's MFA.
-    const stepUp = await requireStepUp(tx, tenantId, tokenHash, now);
+    const checkedAt = new Date();
+    // A fresh clock, not the factory's request-start `now`: the step-up
+    // freshness and the session expiry are judged when they are checked, after
+    // the body read, as before the migration (ADR-0193 step 4 audit L-1).
+    const stepUp = await requireStepUp(tx, tenantId, tokenHash, checkedAt);
     if (!stepUp.ok) return stepUp.denied;
 
     if (auth.context.identityId === targetIdentityId) {
@@ -89,7 +88,12 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
       );
     }
 
-    const result = await adminResetMfa(tx, tenantId, targetIdentityId, now);
+    const result = await adminResetMfa(
+      tx,
+      tenantId,
+      targetIdentityId,
+      checkedAt
+    );
 
     if (!result.ok) {
       return fail(404, result.code, "Target identity not found.");
@@ -120,5 +124,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
     });
 
     return ok({ reset: true, hadFactor: result.hadFactor });
-  });
-};
+  }
+});

@@ -158,6 +158,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/reports/exports/{id}/disable:
     post:
       tags:
@@ -212,6 +214,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/reports/exports/runs:
     get:
       tags:
@@ -336,6 +340,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/RateLimitUnavailable"
   /api/v1/reports/module-usage:
     get:
       tags:
@@ -480,6 +488,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/RateLimitUnavailable"
   /api/v1/reports/projections/{key}/rebuild/cancel:
     post:
       tags:
@@ -522,6 +534,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/reports/projections/{key}/reconcile:
     post:
       tags:
@@ -557,6 +571,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/reports/sync-health:
     get:
       tags:

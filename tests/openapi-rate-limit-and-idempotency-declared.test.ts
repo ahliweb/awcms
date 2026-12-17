@@ -51,6 +51,11 @@ const LIMITER = RATE_LIMIT_HELPER;
 // A `retry-after` header counts only in a function that also builds a `429`,
 // so an unrelated `retry-after` elsewhere in a deep call graph (a provider
 // client, a queue) does not make a handler "send" it.
+const ROUTE_HELPER = {
+  test: (body: string) => /\bcheckRouteRateLimit\(/.test(body),
+  source: "check-route-rate-limit"
+};
+
 const RETRY_AFTER = {
   test: (body: string) => /retry-after/i.test(body) && /\b429\b/.test(body),
   source: "retry-after-with-429"
@@ -160,9 +165,13 @@ describe("rate limiting is declared where a handler applies it (#1385, F-09)", (
         const referencesShared =
           h.op.responses?.["429"]?.$ref ===
           "#/components/responses/RateLimited";
+        // `checkRouteRateLimit` (ADR-0193 step 4) refuses through the same shared
+        // `fail(429, ..., { "Retry-After" })` as the factories do.
         const sends =
           reaches(RETRY_AFTER, h.file, h.name) ||
-          (referencesShared && reaches(FACTORY_CHARGED, h.file, h.name));
+          (referencesShared &&
+            (reaches(FACTORY_CHARGED, h.file, h.name) ||
+              reaches(ROUTE_HELPER, h.file, h.name)));
         if (sends && !declares) wrong.push(`${h.key}: sends, does not declare`);
         if (!sends && declares) wrong.push(`${h.key}: declares, never sends`);
       }

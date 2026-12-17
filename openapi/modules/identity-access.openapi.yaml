@@ -1506,6 +1506,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/auth/mfa/policy:
     get:
       operationId: getAuthMfaPolicy
@@ -4647,6 +4649,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "500":
           description: The credential encryption key is not configured (SSO_MISCONFIGURED).
           content:
@@ -4749,6 +4753,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "500":
           description: The credential encryption key is not configured (SSO_MISCONFIGURED).
           content:
@@ -4806,6 +4812,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/auth/sso-policy:
     get:
       operationId: getSsoPolicy

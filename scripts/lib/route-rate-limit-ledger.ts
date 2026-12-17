@@ -46,3 +46,23 @@ export const ROUTE_RATE_LIMIT_LEDGER: Readonly<
       "Client-credential redemption has no authenticated principal when a default limiter would charge, so a per-principal key does not exist; the route is an authentication surface that owns its own per-IP limiter (checkSharedRateLimit, handoff-redeem) and the code is single-use."
   }
 };
+
+/**
+ * Hand-rolled routes that are high-risk, cannot move onto a route factory yet,
+ * and therefore call `checkRouteRateLimit` explicitly (ADR-0193 migration plan
+ * step 4). Checked by `bun run api:tenant-route:check` in BOTH directions: a
+ * route that calls the helper and is not listed fails, and an entry whose route
+ * no longer calls it fails (delete the line when the route migrates to a
+ * factory). Each entry names the issue that tracks the migration.
+ *
+ * The key is `<repo-relative file>#<exported handler name>`.
+ */
+export const ROUTE_RATE_LIMIT_HELPER_LEDGER: Readonly<
+  Record<string, { issue: number; reason: string }>
+> = {
+  "src/pages/api/v1/reports/exports/trigger.ts#POST": {
+    issue: 1993,
+    reason:
+      "The export file is written outside any database transaction, between two separate tenant transactions (pre-check, then audit and idempotency save), a shape defineTenantRoute does not express; the helper charges the same costly_write budget inside the first transaction, after the permission decision and before the idempotency lookup."
+  }
+};

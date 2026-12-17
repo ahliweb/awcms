@@ -6,6 +6,7 @@ import { resolveClientIp } from "../../lib/security/rate-limit";
 import { fail } from "./api-response";
 import {
   chargeFactoryRouteRateLimit,
+  principalFromAuth,
   type RouteRateLimitConfig
 } from "./route-rate-limit";
 import { resolveActiveSession } from "../identity-access/application/session-lookup";
@@ -1194,15 +1195,7 @@ export function defineTenantRoute<TPrepared = undefined, TProof = undefined>(
               routePattern,
               clientAddress,
               tenantId,
-              resolvePrincipal: async () =>
-                auth.context.viaMachineCredential
-                  ? {
-                      kind: "machine",
-                      id:
-                        auth.context.machineCredentialId ??
-                        auth.context.tenantUserId
-                    }
-                  : { kind: "user", id: auth.context.tenantUserId },
+              resolvePrincipal: async () => principalFromAuth(auth),
               tx,
               correlationId: auth.context.correlationId
             });
