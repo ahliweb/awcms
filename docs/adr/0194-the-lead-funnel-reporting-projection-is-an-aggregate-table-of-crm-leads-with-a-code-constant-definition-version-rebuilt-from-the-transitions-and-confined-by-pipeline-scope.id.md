@@ -1,12 +1,12 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0194-the-lead-funnel-reporting-projection-is-an-aggregate-table-of-crm-leads-with-a-code-constant-definition-version-rebuilt-from-the-transitions-and-confined-by-pipeline-scope.md)
 
-<!-- i18n-source-hash: sha256:9ffe4f58804e6a63543c0ce19532d619bb359efe05d1486baef60b99b2fa526f -->
+<!-- i18n-source-hash: sha256:0b3061a255333d66871591b340e4fe87c4855b26a77c9e05d5f3ea227f8ff67f -->
 
 # ADR-0194 — Proyeksi pelaporan funnel lead adalah tabel agregat milik `crm_leads` dengan versi definisi berupa konstanta di kode, dibangun ulang dari transisi, dan dibatasi oleh cakupan pipeline
 
-- **Status:** Diusulkan (2026-12-16)
+- **Status:** Diterima (2026-12-17)
 - **Tanggal:** 2026-12-16
-- **Pengambil keputusan:** ahliweb (pemilik). Keempat keputusan di bawah diambil pemilik pada 2026-12-16 lewat dialog pilihan baku (kedua opsi yang direkomendasikan) dan dicatat di Issue #1681. ADR ini adalah "ADR singkat lebih dulu" yang diminta pemilik; statusnya tetap `Diusulkan` sampai pemilik menerimanya.
+- **Pengambil keputusan:** ahliweb (pemilik). Keempat keputusan di bawah diambil pemilik pada 2026-12-16 lewat dialog pilihan baku (kedua opsi yang direkomendasikan) dan dicatat di Issue #1681. ADR ini adalah "ADR singkat lebih dulu" yang diminta pemilik; pemilik menerimanya pada 2026-12-17 lewat dialog pilihan baku, setelah implementasinya mendarat di PR #2149 sesuai uraian di sini (dicatat di Issue #1681).
 - **Dibangun di atas:** [ADR-0153](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md) (bagian 4 "Metrik dapat dibuktikan", L10, uji T-R1), [ADR-0181](0181-crm-lead-access-is-confined-by-the-business-scope-of-its-pipeline-evaluated-at-the-chokepoint-with-uniform-refusal.md) (bagian 5, daftar; bagian 8 menyerahkan "bucket pelaporan" ke keputusan berikutnya, yaitu ini), [ADR-0189](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.md) (pola fungsi definer).
 - **Terkait:** Isu [#1681](https://github.com/ahliweb/awcms/issues/1681), Isu #1166.
 
