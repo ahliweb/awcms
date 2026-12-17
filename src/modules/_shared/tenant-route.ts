@@ -17,6 +17,7 @@ import {
   type OutsideTransactionWork
 } from "../../lib/auth/outside-transaction-work";
 import { hashSessionToken } from "../../lib/auth/session-token";
+import { isMachineCredentialToken } from "../../lib/auth/machine-credential-token";
 import { getDatabaseClient } from "../../lib/database/client";
 import { withTenant } from "../../lib/database/tenant-context";
 import type { WorkClass } from "../../lib/database/work-class";
@@ -250,30 +251,46 @@ export type TenantRouteConfig<TPrepared, TProof = undefined> = {
   };
   /**
    * ADR-0092 / ADR-0193 step 4 (issue #2184) — what this route says about a
-   * WRITE-class machine credential. The factory passes the caller's address to
-   * the guard, so a route that moved from a hand-rolled opening (which passed
-   * none, and therefore refused every such credential by accident) would
+   * machine credential. The factory passes the caller's address to the guard,
+   * so a route that moved from a hand-rolled opening (which passed none, and
+   * therefore refused every write-class credential by accident) would
    * otherwise start ADMITTING one inside its CIDR for `create` and `update`.
    *
-   * - `"refuse"` — the access guard refuses the credential at its
-   *   machine-credential gate for every action beyond `read`: a DENY row with
-   *   the `machine_credential_write_forbidden` sentinel, `403 ACCESS_DENIED`,
-   *   decided BEFORE the rate limiter, so nothing is charged. It also precedes
-   *   a held `prepare` refusal: an invalid body from a machine credential
-   *   answers 403, not 400. It covers the route's own `authorize` guard(s); a
-   *   handler that makes a further `authorizeInTransaction` call with a
-   *   `clientIp` must pass the posture itself.
+   * - `"refuse"` — no machine credential at all on this route. The access
+   *   guard refuses it for EVERY action, `read` included (so an any-of array or
+   *   a function form that can resolve to `read` is not a way in): a DENY row
+   *   with the `machine_credential_write_forbidden` sentinel, `403
+   *   ACCESS_DENIED`, decided BEFORE the rate limiter, so nothing is charged.
+   *   It also precedes a held `prepare` refusal: an invalid body from a machine
+   *   credential answers 403, not 400 (for the function form of `authorize`,
+   *   see `authorizeUnprepared`). It covers the route's own `authorize`
+   *   guard(s); a handler that makes a further `authorizeInTransaction` call
+   *   with a `clientIp` must pass the posture itself.
    * - `{ admit: "<reason>" }` — a plain business-data route where ADR-0092
-   *   intends write credentials. Changes nothing at runtime; the reason is
-   *   reviewed text (`api:tenant-route:check`).
-   * - omitted — the ADR-0092 gate alone, exactly as before this option.
+   *   intends write credentials. The reason is reviewed text
+   *   (`api:tenant-route:check`).
+   * - omitted — `"refuse-write"`: every action but `read` is refused for a
+   *   machine credential, `read` is not. Beyond `read` the ADR-0092 gate
+   *   already refuses everything but `create` and `update`, and the gate below
+   *   requires every route whose guard can be `create` or `update` to declare,
+   *   so the default changes no existing route.
    *
    * `api:tenant-route:check` requires every route whose guard can be `create`
    * or `update` (or that it cannot read) to declare one. A human session is
-   * never affected. The function form of `authorize` runs only after a valid
-   * `prepare`, so an invalid body still answers 4xx before the guard there.
+   * never affected.
    */
   machineWrite?: MachineWritePosture;
+  /**
+   * The guard to evaluate for a machine credential when `prepare` refused and
+   * `authorize` is a FUNCTION (which needs a prepared body and so cannot run).
+   * Required for a function-form route that declares `machineWrite: "refuse"`
+   * (refused at definition time otherwise): without it a refused-body request
+   * from a machine credential would answer the held 4xx, which describes the
+   * schema, and leave no decision-log row. With it the credential gets the
+   * guard's own 403 and a deny row. A caller that is not a machine credential
+   * is unaffected and still gets the held refusal.
+   */
+  authorizeUnprepared?: AccessRequest;
   /**
    * An ownership basis for the guard (ADR-0063), for a route whose subject can
    * be "my own record" — `hr_workforce` is the first (an employee reads their
@@ -1053,6 +1070,16 @@ export function defineTenantRoute<TPrepared = undefined, TProof = undefined>(
 
   assertMachineWritePosture(config.machineWrite);
 
+  if (
+    config.machineWrite === "refuse" &&
+    typeof config.authorize === "function" &&
+    !config.authorizeUnprepared
+  ) {
+    throw new Error(
+      'defineTenantRoute: a function-form authorize with machineWrite: "refuse" needs authorizeUnprepared, the guard a refused-body machine request is decided on.'
+    );
+  }
+
   return async ({
     request,
     cookies,
@@ -1139,6 +1166,42 @@ export function defineTenantRoute<TPrepared = undefined, TProof = undefined>(
      * carve-out to a third name.
      */
     if (heldPrepareRefusal && typeof config.authorize === "function") {
+      // Issue #2184: a machine credential on a route that refuses machine
+      // credentials is decided by the guard even though the body is invalid,
+      // so it gets the 403 and a deny row, never the schema-describing 4xx.
+      if (
+        config.machineWrite === "refuse" &&
+        config.authorizeUnprepared &&
+        isMachineCredentialToken(token)
+      ) {
+        const refusal = heldPrepareRefusal;
+        const unprepared = config.authorizeUnprepared;
+
+        return withTenant<Response>(
+          getDatabaseClient(),
+          tenantId,
+          async (tx) => {
+            const result = await authorizeInTransaction(
+              tx,
+              tenantId,
+              hashSessionToken(token),
+              requestContext.now,
+              unprepared,
+              {
+                machineWrite: "refuse",
+                clientIp: resolveClientIp(request, clientAddress)
+              }
+            );
+
+            return result.allowed ? refusal : result.denied;
+          },
+          {
+            workClass: config.workClass,
+            queueTimeoutMs: config.queueTimeoutMs
+          }
+        );
+      }
+
       return heldPrepareRefusal;
     }
 
@@ -1209,9 +1272,9 @@ export function defineTenantRoute<TPrepared = undefined, TProof = undefined>(
           const authorizeOptions = {
             ...config.authorizeOptions,
             ...(ownershipGrant ? { ownershipGrant } : {}),
-            ...(config.machineWrite
-              ? { machineWrite: config.machineWrite }
-              : {}),
+            // An undeclared route refuses every non-read action for a machine
+            // credential; `read` is never refused by the default.
+            machineWrite: config.machineWrite ?? ("refuse-write" as const),
             clientIp: resolveClientIp(request, clientAddress),
             readCache: createAuthorizationReadCache()
           };

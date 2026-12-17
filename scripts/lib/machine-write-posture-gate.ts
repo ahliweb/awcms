@@ -449,6 +449,98 @@ function readDeclaration(
   return undefined;
 }
 
+const FACTORY_MODULE = /(^|\/)tenant-route(\.ts)?$/;
+
+/**
+ * `import { defineTenantRoute } from "..."` (also `, type X`): the one
+ * non-call mention that is allowed. An `as` after it, or a surrounding
+ * `export { ... }`, is not.
+ */
+function isPlainImportSpecifier(tokens: Positioned[], at: number): boolean {
+  const next = tokens[at + 1];
+  const previous = tokens[at - 1];
+
+  if (
+    !(isPunct(next, ",") || isPunct(next, "}")) ||
+    !(isPunct(previous, "{") || isPunct(previous, ","))
+  ) {
+    return false;
+  }
+
+  let open = at - 1;
+
+  while (open >= 0 && !isPunct(tokens[open], "{")) open -= 1;
+
+  if (open < 1) return false;
+
+  const before = tokens[open - 1];
+  const beforeThat = tokens[open - 2];
+
+  return (
+    (before?.type === "ident" && before.value === "import") ||
+    (before?.type === "ident" &&
+      before.value === "type" &&
+      beforeThat?.type === "ident" &&
+      beforeThat.value === "import")
+  );
+}
+
+/**
+ * The module-level spellings that carry the factory without naming it: a
+ * namespace import, `export * from`, a dynamic `import()` or a `require()` of
+ * the factory module. Each would hide a route from the gate.
+ */
+function moduleSurfaceProblems(
+  file: string,
+  content: string,
+  tokens: Positioned[]
+): string[] {
+  const problems: string[] = [];
+  const report = (token: Positioned, what: string) =>
+    problems.push(
+      `${file}:${lineOf(content, token.index)} - ${what} of the route factory module hides ${ROUTE_FACTORY_NAME} from the machine-write posture gate. Import { ${ROUTE_FACTORY_NAME} } and call it directly.`
+    );
+
+  const isIdent = (token: Positioned | undefined, value: string) =>
+    token?.type === "ident" && token.value === value;
+
+  for (let i = 0; i < tokens.length; i += 1) {
+    const token = tokens[i]!;
+
+    if (
+      token.type !== "string" ||
+      !token.value ||
+      !FACTORY_MODULE.test(token.value)
+    ) {
+      continue;
+    }
+
+    if (isIdent(tokens[i - 1], "from")) {
+      // `import * as ns from "<factory module>"` and `export * as ns from`.
+      if (
+        tokens[i - 2]?.type === "ident" &&
+        isIdent(tokens[i - 3], "as") &&
+        isPunct(tokens[i - 4], "*")
+      ) {
+        report(token, "a namespace import");
+      }
+
+      // `export * from "<factory module>"`.
+      if (isPunct(tokens[i - 2], "*")) report(token, "`export *`");
+    }
+
+    // `import("<factory module>")` and `require("<factory module>")`.
+    if (
+      isPunct(tokens[i - 1], "(") &&
+      (isIdent(tokens[i - 2], "import") || isIdent(tokens[i - 2], "require"))
+    ) {
+      report(token, "a dynamic import or require");
+    }
+  }
+
+  return problems;
+}
+
 /** Every `defineTenantRoute(...)` call in one source file. */
 export function extractMachineWritePostures(
   file: string,
@@ -458,7 +550,12 @@ export function extractMachineWritePostures(
   const routes: RoutePosture[] = [];
   const unparseable: string[] = [];
 
-  if (!content.includes(ROUTE_FACTORY_NAME)) return { routes, unparseable };
+  if (
+    !content.includes(ROUTE_FACTORY_NAME) &&
+    !content.includes("tenant-route")
+  ) {
+    return { routes, unparseable };
+  }
 
   const tokens = lex(content);
 
@@ -471,6 +568,8 @@ export function extractMachineWritePostures(
     };
   }
 
+  unparseable.push(...moduleSurfaceProblems(file, content, tokens));
+
   for (let i = 0; i < tokens.length; i += 1) {
     const token = tokens[i]!;
 
@@ -478,9 +577,11 @@ export function extractMachineWritePostures(
 
     const previous = tokens[i - 1];
 
-    // The definition itself, a type query or an import specifier.
+    // The definition itself.
     if (previous?.type === "ident" && previous.value === "function") continue;
-    if (isPunct(previous, ".")) continue;
+
+    // A plain named import, `import { defineTenantRoute } from "..."`.
+    if (isPlainImportSpecifier(tokens, i)) continue;
 
     // Skip an optional type-argument list: `defineTenantRoute<{ id: string }>(`.
     let paren = i + 1;
@@ -500,7 +601,20 @@ export function extractMachineWritePostures(
       }
     }
 
-    if (!isPunct(tokens[paren], "(")) continue;
+    // Hard fail on any use that is not a direct call: an alias, a member of a
+    // namespace, an assignment, a re-export, a type query. The posture is read
+    // from `defineTenantRoute(<object literal>)`; a route built through any
+    // other spelling would never be read, and the gate would pass it.
+    if (
+      !isPunct(tokens[paren], "(") ||
+      isPunct(previous, ".") ||
+      (previous?.type === "ident" && previous.value === "as")
+    ) {
+      unparseable.push(
+        `${file}:${lineOf(content, token.index)} - ${ROUTE_FACTORY_NAME} is used other than as a direct call (an alias, a member access, an assignment, a re-export or a type query); the machine-write posture of what it builds cannot be read. Call ${ROUTE_FACTORY_NAME}({ ... }) directly.`
+      );
+      continue;
+    }
 
     const where = `${file}:${lineOf(content, token.index)} (${handlerAt(tokens, i)})`;
 
@@ -629,7 +743,10 @@ export function evaluateMachineWritePosture(
         continue;
       }
 
-      if (!needs && route.declaration) {
+      // `"refuse"` is "no machine credential at all" and is meaningful on any
+      // route (a read route too); an `admit` on a route that cannot write
+      // changes nothing and reads as a control that is not one.
+      if (!needs && route.declaration?.kind === "admit") {
         result.needless.push(route.where);
         continue;
       }

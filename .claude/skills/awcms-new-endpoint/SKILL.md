@@ -52,19 +52,20 @@ export const GET = defineTenantRoute({
   from the list.
 - **`machineWrite` is MANDATORY on a route whose guard can be `create` or `update`**
   (ADR-0092 as amended by ADR-0193, Issue #2184). The factory passes the client
-  address, so an undeclared route ADMITS a write-class machine credential
-  (ADR-0092) inside its CIDR. Write `machineWrite: "refuse"` (the access guard
-  refuses it: deny row with `machine_credential_write_forbidden`, `403
-ACCESS_DENIED`, nothing charged by the rate limiter) for anything that changes
-  access, credentials, secrets, tenant settings, modules, webhooks,
-  integrations, outbound messages or confers authority, or
-  `machineWrite: { admit: "<reason>" }` for plain business data that write
-  credentials are meant to maintain. A hand-rolled `viaMachineCredential` check
-  in the handler is not the way (it records an allow and has already charged).
-  `api:tenant-route:check` fails a missing, needless or unreadable declaration.
-- **Admin screens cannot be migrated yet:** the `defineAdminScreen` helper does not exist yet (it is
-  Wave 1 of #423). Until it lands, do not add an `/admin/*` screen
-  that opens its own transaction — the gate will reject it, and that is deliberate.
+  address, so an undeclared route would ADMIT a write-class machine credential
+  (ADR-0092) inside its CIDR. Write `machineWrite: "refuse"` (no machine
+  credential at all: refused for every action, `read` included; a deny row with
+  `machine_credential_write_forbidden`, `403 ACCESS_DENIED`, nothing charged by the
+  rate limiter) for administrative routes and for any route whose guard can
+  resolve to `read` next to a write, or `machineWrite: { admit: "<reason>" }` for
+  plain business data that write credentials are meant to maintain. A route that
+  declares neither refuses every non-read action. A function-form `authorize`
+  with `"refuse"` also needs `authorizeUnprepared` (the guard an invalid body is
+  decided on). A hand-rolled `viaMachineCredential` check in the handler is not
+  the way (it records an allow and has already charged). Use
+  `defineTenantRoute({ ... })` as a direct call: an alias, a namespace member or a
+  re-export is a gate failure. `api:tenant-route:check` fails a missing, needless
+  or unreadable declaration.
 
 ## Rules
 

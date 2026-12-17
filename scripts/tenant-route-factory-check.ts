@@ -614,7 +614,7 @@ async function main(): Promise<void> {
 
   for (const where of posture.needless) {
     console.error(
-      `${where} — declares machineWrite, but every guard of this route is known and none is a ` +
+      `${where} — declares machineWrite: { admit }, but every guard of this route is known and none is a ` +
         "create/update action, so the declaration changes nothing and reads as a control that is " +
         "not one (the ADR-0092 ceiling already refuses every other action). Remove it."
     );

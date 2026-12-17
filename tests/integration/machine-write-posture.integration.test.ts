@@ -68,6 +68,11 @@ import { POST as recordWhatsappConsent } from "../../src/pages/api/v1/whatsapp/c
 import { POST as createWhatsappSuppression } from "../../src/pages/api/v1/whatsapp/suppressions/index";
 import { PUT as updateSiteProfile } from "../../src/pages/api/v1/site-profile/index";
 
+import {
+  POST as submitOperation,
+  GET as listOperations
+} from "../../src/pages/api/v1/omes/operations/index";
+
 // Built at runtime: GitGuardian scans every committed literal.
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
 
@@ -221,7 +226,8 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
       "blog_content.institutions.create",
       "identity_access.sso_providers.create",
       "identity_access.sso_providers.update",
-      "identity_access.sso_providers.delete"
+      "identity_access.sso_providers.delete",
+      "omes_control.deployments.read"
     ];
 
     writeToken = generateMachineCredentialToken(tenantId);
@@ -508,7 +514,7 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
         "POST",
         "/api/v1/auth/sso-providers",
         writeToken,
-        { providerKey: "attacker-idp" }
+        { providerKey: "provider-a" }
       ),
       await call(
         patchSsoProvider,
@@ -557,11 +563,10 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
     expect(providers[0]!.n).toBe(0);
   });
 
-  // Owner decision of 2026-12-17: these route families refuse a write-class
-  // machine credential. One table, one assertion shape.
+  // Routes that declare `machineWrite: "refuse"` (owner decision 2026-12-17).
+  // One table, one assertion shape.
   const SAMPLE_ID = "00000000-0000-4000-8000-0000000000ee";
-  const REFUSED_FAMILIES: {
-    name: string;
+  const REFUSING_ROUTES: {
     handler: Parameters<typeof invoke>[0];
     method: string;
     pattern: string;
@@ -570,7 +575,6 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
     guard: [moduleKey: string, activityCode: string, action: string];
   }[] = [
     {
-      name: "mint a credential (read-only body)",
       handler: issueMachineCredential,
       method: "POST",
       pattern: "/api/v1/access/machine-credentials",
@@ -583,7 +587,6 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
       guard: ["identity_access", "machine_credentials", "create"]
     },
     {
-      name: "mint a credential (write-class body)",
       handler: issueMachineCredential,
       method: "POST",
       pattern: "/api/v1/access/machine-credentials",
@@ -598,7 +601,6 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
       guard: ["identity_access", "machine_credentials_write", "create"]
     },
     {
-      name: "invitations",
       handler: createInvitation,
       method: "POST",
       pattern: "/api/v1/invitations",
@@ -606,7 +608,6 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
       guard: ["identity_access", "invitations", "create"]
     },
     {
-      name: "invitation resend",
       handler: resendInvitation,
       method: "POST",
       pattern: "/api/v1/invitations/[id]/resend",
@@ -615,7 +616,6 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
       guard: ["identity_access", "invitations", "create"]
     },
     {
-      name: "user group create",
       handler: createUserGroup,
       method: "POST",
       pattern: "/api/v1/user-groups",
@@ -623,7 +623,6 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
       guard: ["identity_access", "user_groups", "create"]
     },
     {
-      name: "user group update",
       handler: updateUserGroup,
       method: "PATCH",
       pattern: "/api/v1/user-groups/[id]",
@@ -632,7 +631,6 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
       guard: ["identity_access", "user_groups", "update"]
     },
     {
-      name: "partners",
       handler: registerPartner,
       method: "POST",
       pattern: "/api/v1/partners",
@@ -640,7 +638,6 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
       guard: ["identity_access", "partner_registry", "create"]
     },
     {
-      name: "tenant provisioning",
       handler: provisionTenant,
       method: "POST",
       pattern: "/api/v1/tenants",
@@ -648,7 +645,6 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
       guard: ["tenant_admin", "tenant_provisioning", "create"]
     },
     {
-      name: "whatsapp consents",
       handler: recordWhatsappConsent,
       method: "POST",
       pattern: "/api/v1/whatsapp/consents",
@@ -656,7 +652,6 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
       guard: ["whatsapp_delivery", "consents", "create"]
     },
     {
-      name: "whatsapp suppressions",
       handler: createWhatsappSuppression,
       method: "POST",
       pattern: "/api/v1/whatsapp/suppressions",
@@ -664,7 +659,6 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
       guard: ["whatsapp_delivery", "suppressions", "create"]
     },
     {
-      name: "site profile",
       handler: updateSiteProfile,
       method: "PUT",
       pattern: "/api/v1/site-profile",
@@ -673,13 +667,14 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
     }
   ];
 
-  test("the access, tenant, partner, consent and site-profile route families refuse a write-class credential inside its CIDR: 403 and exactly one deny row with the sentinel, never an allow row", async () => {
+  test("every route that declares refuse refuses a write-class credential inside its CIDR: 403, a deny row with the sentinel, never an allow row", async () => {
     if (!ready) return;
 
     process.env.ROUTE_RATE_LIMIT_MODE = "report";
     resetRateLimitForTests();
 
-    for (const route of REFUSED_FAMILIES) {
+    for (const [index, route] of REFUSING_ROUTES.entries()) {
+      const label = `${route.method} ${route.pattern} #${index + 1}`;
       const result = await call(
         route.handler,
         route.method,
@@ -689,16 +684,16 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
         route.params
       );
 
-      expect([route.name, result.status]).toEqual([route.name, 403]);
-      expect([route.name, result.body.error?.code]).toEqual([
-        route.name,
+      expect([label, result.status]).toEqual([label, 403]);
+      expect([label, result.body.error?.code]).toEqual([
+        label,
         "ACCESS_DENIED"
       ]);
 
       const rows = await decisionsFor(writeCredentialId, ...route.guard);
 
       // The two minting bodies hit different guards, every other route one.
-      expect([route.name, rows.length >= 1]).toEqual([route.name, true]);
+      expect([label, rows.length >= 1]).toEqual([label, true]);
       for (const row of rows) {
         expect(row.decision).toBe("deny");
         expect(row.matched_policy).toBe("machine_credential_write_forbidden");
@@ -714,5 +709,110 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
     `) as { n: number }[];
 
     expect(allows[0]!.n).toBe(0);
+  });
+
+  test("a malformed body from a machine credential on a function-form refuse route is decided by the guard: 403 and a deny row, never the held 4xx; a person still gets the 4xx", async () => {
+    if (!ready) return;
+
+    process.env.ROUTE_RATE_LIMIT_MODE = "report";
+    resetRateLimitForTests();
+
+    const pattern = "/api/v1/access/machine-credentials";
+    const before = (
+      await decisionsFor(
+        writeCredentialId,
+        "identity_access",
+        "machine_credentials_write",
+        "create"
+      )
+    ).length;
+
+    for (const token of [writeToken, readOnlyToken]) {
+      for (const body of [{}, { name: 7 }, "not an object"]) {
+        const result = await call(
+          issueMachineCredential,
+          "POST",
+          pattern,
+          token,
+          body
+        );
+
+        expect(result.status).toBe(403);
+        expect(result.body.error?.code).toBe("ACCESS_DENIED");
+      }
+    }
+
+    const rows = await decisionsFor(
+      writeCredentialId,
+      "identity_access",
+      "machine_credentials_write",
+      "create"
+    );
+
+    // Three malformed bodies from the write-class credential, three new rows.
+    expect(rows.length - before).toBe(3);
+    for (const row of rows) {
+      expect(row.decision).toBe("deny");
+      expect(row.matched_policy).toBe("machine_credential_write_forbidden");
+    }
+
+    const person = await call(
+      issueMachineCredential,
+      "POST",
+      pattern,
+      ownerToken,
+      {}
+    );
+
+    expect(person.status).toBe(422);
+  });
+
+  test("refuse means no machine credential at all: a body that resolves to a READ guard on a refuse route is refused too, and the same read on a route that declares nothing is not", async () => {
+    if (!ready) return;
+
+    process.env.ROUTE_RATE_LIMIT_MODE = "report";
+    resetRateLimitForTests();
+
+    for (const [token, credentialId] of [
+      [writeToken, writeCredentialId],
+      [readOnlyToken, readOnlyCredentialId]
+    ] as const) {
+      const result = await call(
+        submitOperation,
+        "POST",
+        "/api/v1/omes/operations",
+        token,
+        { operation: "status" }
+      );
+
+      expect(result.status).toBe(403);
+      expect(result.body.error?.code).toBe("ACCESS_DENIED");
+
+      const rows = await decisionsFor(
+        credentialId,
+        "omes_control",
+        "deployments",
+        "read"
+      );
+
+      expect(rows.length).toBeGreaterThanOrEqual(1);
+      expect(rows.every((row) => row.decision === "deny")).toBe(true);
+      expect(
+        rows.every(
+          (row) => row.matched_policy === "machine_credential_write_forbidden"
+        )
+      ).toBe(true);
+    }
+
+    // The default (an undeclared route) never refuses a read.
+    const listed = await call(
+      listOperations,
+      "GET",
+      "/api/v1/omes/operations",
+      writeToken,
+      undefined
+    );
+
+    expect(listed.status).not.toBe(403);
   });
 });

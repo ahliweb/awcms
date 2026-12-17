@@ -20,10 +20,14 @@ import { readFileSync } from "node:fs";
 
 import {
   MACHINE_CREDENTIAL_WRITE_ALLOWED_ACTIONS,
+  isMachineCredentialWriteRefused,
   isMachineWriteRefusedByRoute
 } from "../src/modules/identity-access/domain/machine-credential";
 import type { AccessAction } from "../src/modules/identity-access/domain/access-control";
-import { assertMachineWritePosture } from "../src/modules/_shared/tenant-route";
+import {
+  assertMachineWritePosture,
+  defineTenantRoute
+} from "../src/modules/_shared/tenant-route";
 import {
   buildGuardIndex,
   evaluateMachineWritePosture,
@@ -41,15 +45,23 @@ describe("isMachineWriteRefusedByRoute", () => {
     "approve"
   ];
 
-  test("refuse refuses every action beyond read, and never read", () => {
+  test('"refuse" refuses every action, read included: no machine credential at all', () => {
     for (const action of actions) {
       expect(isMachineWriteRefusedByRoute({ action, posture: "refuse" })).toBe(
-        action !== "read"
+        true
       );
     }
   });
 
-  test("admit and an absent posture refuse nothing: today's behavior is the default", () => {
+  test('"refuse-write", the default of an undeclared route, refuses every action beyond read and never read', () => {
+    for (const action of actions) {
+      expect(
+        isMachineWriteRefusedByRoute({ action, posture: "refuse-write" })
+      ).toBe(action !== "read");
+    }
+  });
+
+  test("admit and an absent posture refuse nothing: a hand-written call keeps the ADR-0092 gate alone", () => {
     for (const action of actions) {
       expect(
         isMachineWriteRefusedByRoute({
@@ -63,11 +75,32 @@ describe("isMachineWriteRefusedByRoute", () => {
     }
   });
 
-  test("the whole write ceiling is covered, derived from the live constant", () => {
+  test("the whole write ceiling is covered by both refusing postures, derived from the live constant", () => {
     for (const action of MACHINE_CREDENTIAL_WRITE_ALLOWED_ACTIONS) {
-      expect(isMachineWriteRefusedByRoute({ action, posture: "refuse" })).toBe(
-        true
-      );
+      for (const posture of ["refuse", "refuse-write"] as const) {
+        expect(isMachineWriteRefusedByRoute({ action, posture })).toBe(true);
+      }
+    }
+  });
+
+  test("the default changes no existing route: beyond read the ADR-0092 gate already refuses every action outside create and update", () => {
+    const outside = actions.filter(
+      (action) =>
+        action !== "read" &&
+        !MACHINE_CREDENTIAL_WRITE_ALLOWED_ACTIONS.has(action)
+    );
+
+    expect(outside.length).toBeGreaterThan(0);
+
+    for (const action of outside) {
+      expect(
+        isMachineCredentialWriteRefused({
+          action,
+          allowedWriteActions: ["create", "update"],
+          allowedIpCidrs: ["127.0.0.0/8"],
+          clientIp: "127.0.0.1"
+        })
+      ).toBe(true);
     }
   });
 });
@@ -81,14 +114,16 @@ describe("the posture is evaluated INSIDE the access guard, at the machine-crede
   );
 
   test("it shares the ADR-0092 `if`, above the permission lookup, so a refusal is a deny row decided first", () => {
-    const gateAt = body.indexOf("isMachineCredentialWriteRefused({");
     const postureAt = body.indexOf("isMachineWriteRefusedByRoute({");
+    const ifAt = body.indexOf("refusedByRoute)\n  ) {");
+    const gateAt = body.indexOf("isMachineCredentialWriteRefused({", postureAt);
     const fetchAt = body.indexOf("const accountPermissionKeys =");
     const logAt = body.indexOf('"machine_credential_write_forbidden"');
 
-    expect(gateAt).toBeGreaterThan(-1);
-    expect(postureAt).toBeGreaterThan(gateAt);
-    expect(postureAt).toBeLessThan(logAt);
+    expect(postureAt).toBeGreaterThan(-1);
+    expect(gateAt).toBeGreaterThan(postureAt);
+    expect(ifAt).toBeGreaterThan(gateAt);
+    expect(ifAt).toBeLessThan(logAt);
     expect(logAt).toBeLessThan(fetchAt);
   });
 
@@ -99,17 +134,31 @@ describe("the posture is evaluated INSIDE the access guard, at the machine-crede
 
   test("only a machine credential reaches the posture: a session never does", () => {
     const at = body.indexOf("isMachineWriteRefusedByRoute({");
-    const before = body.slice(Math.max(0, at - 400), at);
+    const before = body.slice(Math.max(0, at - 200), at);
 
-    expect(before).toContain("machine &&");
+    expect(before).toContain("machine !== null &&");
   });
 });
 
 describe("defineTenantRoute forwards the posture, and rejects an unexplained admit", () => {
   const source = read("src/modules/_shared/tenant-route.ts");
 
-  test("the posture reaches authorizeInTransaction on the one path that has a guard", () => {
-    expect(source).toContain("machineWrite: config.machineWrite");
+  test("the posture reaches authorizeInTransaction on the one path that has a guard, and an undeclared route defaults to refuse-write", () => {
+    expect(source).toContain(
+      'machineWrite: config.machineWrite ?? ("refuse-write" as const)'
+    );
+  });
+
+  test("a refused-body machine request on a function-form refuse route is decided by the guard, not answered with the held refusal", () => {
+    const at = source.indexOf(
+      'if (heldPrepareRefusal && typeof config.authorize === "function")'
+    );
+    const block = source.slice(at, at + 1400);
+
+    expect(block).toContain('config.machineWrite === "refuse"');
+    expect(block).toContain("isMachineCredentialToken(token)");
+    expect(block).toContain("authorizeInTransaction(");
+    expect(block).toContain("result.allowed ? refusal : result.denied");
   });
 
   test("assertMachineWritePosture accepts refuse, a reasoned admit and nothing", () => {
@@ -117,6 +166,32 @@ describe("defineTenantRoute forwards the posture, and rejects an unexplained adm
     expect(() => assertMachineWritePosture("refuse")).not.toThrow();
     expect(() =>
       assertMachineWritePosture({ admit: "plain business data" })
+    ).not.toThrow();
+  });
+
+  test("a function-form authorize with refuse must name the guard a refused-body machine request is decided on, at definition time", () => {
+    const guard = {
+      moduleKey: "m",
+      activityCode: "a",
+      action: "create"
+    } as const;
+    const base = {
+      workClass: "interactive" as const,
+      machineWrite: "refuse" as const,
+      authorize: () => guard,
+      handler: async () => new Response()
+    };
+
+    expect(() => defineTenantRoute(base)).toThrow(/authorizeUnprepared/);
+    expect(() =>
+      defineTenantRoute({ ...base, authorizeUnprepared: guard })
+    ).not.toThrow();
+    // A static guard needs none, and neither does an admit.
+    expect(() =>
+      defineTenantRoute({ ...base, authorize: guard })
+    ).not.toThrow();
+    expect(() =>
+      defineTenantRoute({ ...base, machineWrite: { admit: "a stated reason" } })
     ).not.toThrow();
   });
 
@@ -224,17 +299,24 @@ describe("api:tenant-route:check: the machine-write posture gate fails in both d
     expect(result.needless).toEqual([]);
   });
 
-  test("the reverse direction: a posture on a route whose guards are all KNOWN non-writes fails as needless", () => {
-    for (const posture of [
-      'machineWrite: "refuse",',
-      `machineWrite: { admit: "${REASON}" },`
-    ]) {
-      const result = evaluate(
-        route(`${posture} authorize: READ_GUARD,`, "GET")
-      );
+  test("the reverse direction: an admit on a route whose guards are all KNOWN non-writes fails as needless", () => {
+    const result = evaluate(
+      route(
+        `machineWrite: { admit: "${REASON}" }, authorize: READ_GUARD,`,
+        "GET"
+      )
+    );
 
-      expect(result.needless).toHaveLength(1);
-    }
+    expect(result.needless).toHaveLength(1);
+  });
+
+  test('"refuse" is "no machine credential at all" and is allowed on a read route too', () => {
+    const result = evaluate(
+      route('machineWrite: "refuse", authorize: READ_GUARD,', "GET")
+    );
+
+    expect(result.needless).toEqual([]);
+    expect(result.refused).toBe(1);
   });
 
   test("an action outside the ADR-0092 ceiling needs no posture either (the guard refuses it anyway)", () => {
@@ -254,7 +336,9 @@ describe("api:tenant-route:check: the machine-write posture gate fails in both d
     expect(missing.missing).toHaveLength(1);
 
     const fine = evaluate(
-      route("authorize: [READ_GUARD, READ_GUARD], machineWrite: " + '"refuse",')
+      route(
+        `authorize: [READ_GUARD, READ_GUARD], machineWrite: { admit: "${REASON}" },`
+      )
     );
 
     expect(fine.needless).toHaveLength(1);
@@ -401,6 +485,62 @@ describe("api:tenant-route:check: the machine-write posture gate fails in both d
     expect(generic.inspected).toBe(1);
     expect(generic.missing).toHaveLength(1);
   });
+  test("a use of the factory that is not a direct call fails closed: an alias, a namespace member, an assignment, a re-export", () => {
+    const spellings = [
+      `import { defineTenantRoute as makeRoute } from "../../_shared/tenant-route";\nexport const POST = makeRoute({ authorize: CREATE_GUARD, handler: h });`,
+      `import * as tr from "../../_shared/tenant-route";\nexport const POST = tr.defineTenantRoute({ authorize: CREATE_GUARD, handler: h });`,
+      `import { defineTenantRoute } from "../../_shared/tenant-route";\nconst make = defineTenantRoute;\nexport const POST = make({ authorize: CREATE_GUARD, handler: h });`,
+      `import { defineTenantRoute } from "../../_shared/tenant-route";\nexport { defineTenantRoute };`,
+      `export { defineTenantRoute } from "../../_shared/tenant-route";`,
+      `import { defineTenantRoute } from "../../_shared/tenant-route";\nexport { defineTenantRoute as route };`,
+      `export { route as defineTenantRoute } from "./other";`,
+      `import { defineTenantRoute } from "../../_shared/tenant-route";\nexport const POST = defineTenantRoute.bind(null)({ authorize: CREATE_GUARD, handler: h });`,
+      `import { defineTenantRoute } from "../../_shared/tenant-route";\ntype T = typeof defineTenantRoute;`
+    ];
+
+    for (const source of spellings) {
+      const result = evaluate(source);
+
+      expect([source, result.unparseable.length > 0]).toEqual([source, true]);
+    }
+  });
+
+  test("a namespace import, export-star, dynamic import or require of the factory module fails closed", () => {
+    const spellings = [
+      `import * as factory from "../../_shared/tenant-route";\nexport const P = factory;`,
+      `export * from "../../_shared/tenant-route";`,
+      `export * as factory from "../../_shared/tenant-route";`,
+      `const f = await import("../../_shared/tenant-route");`,
+      `const f = require("../../_shared/tenant-route");`
+    ];
+
+    for (const source of spellings) {
+      const result = evaluate(source);
+
+      expect([source, result.unparseable.length > 0]).toEqual([source, true]);
+    }
+  });
+
+  test("the plain spellings are not flagged: a named import, a type-only import of another name, a generic direct call", () => {
+    const result = evaluate(
+      `import { defineTenantRoute, type TenantRouteConfig } from "../../_shared/tenant-route";\n` +
+        `import type { AuthorizedAccess } from "../../_shared/tenant-route";\n` +
+        `const CREATE_GUARD = { moduleKey: "m", activityCode: "a", action: "create" as const };\n` +
+        `export const POST = defineTenantRoute<{ a: string }>({ machineWrite: "refuse", authorize: CREATE_GUARD, handler: h });\n`
+    );
+
+    expect(result.unparseable).toEqual([]);
+    expect(result.missing).toEqual([]);
+    expect(result.refused).toBe(1);
+  });
+
+  test("a mention in a comment or a string is still not a use", () => {
+    const result = evaluate(
+      `// import { defineTenantRoute as x } from "y"\nconst note = "tr.defineTenantRoute";\n`
+    );
+
+    expect(result.unparseable).toEqual([]);
+  });
 });
 
 describe("the real tree", () => {
@@ -458,7 +598,27 @@ describe("the real tree", () => {
     }
   });
 
-  test("the owner decision of 2026-12-17 is in code: the access, tenant, partner, consent and site-profile route families declare refuse", () => {
+  test("the two routes whose guard is a function of the body declare refuse and name the guard a refused body is decided on", () => {
+    for (const file of [
+      "access/machine-credentials/index.ts",
+      "omes/operations/index.ts",
+      "partners/[partnerTenantId]/status.ts"
+    ]) {
+      const path = `src/pages/api/v1/${file}`;
+      const source = read(path);
+      const found = extractMachineWritePostures(path, source).routes.find(
+        (candidate) => candidate.declaration !== undefined
+      );
+
+      expect([path, found?.declaration?.kind]).toEqual([path, "refuse"]);
+      expect([path, source.includes("authorizeUnprepared:")]).toEqual([
+        path,
+        true
+      ]);
+    }
+  });
+
+  test("the routes of the owner decision of 2026-12-17 declare refuse", () => {
     const refused: [string, string][] = [
       ["access/machine-credentials/index.ts", "POST"],
       ["invitations/index.ts", "POST"],

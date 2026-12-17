@@ -106,35 +106,49 @@ export function isMachineCredentialWriteRefused(input: {
 }
 
 /**
- * What a route says about a write-class machine credential (ADR-0092 as
- * amended by issue #2184).
+ * What a route says about a machine credential (ADR-0092 as amended by
+ * issue #2184). This is the DECLARED form, the one a route file writes.
  *
- * - `"refuse"`: the access guard refuses a credential that holds write actions
- *   for every action beyond `read`, whatever its CIDR and whatever it was
- *   granted. The refusal is a DENY row in the decision log with the ADR-0092
- *   sentinel, and it happens before anything is charged.
+ * - `"refuse"`: no machine credential at all on this route. The access guard
+ *   refuses it for EVERY action, `read` included, whatever its class, CIDR and
+ *   grants. Meant for administrative routes, and for any route whose guard
+ *   can resolve to `read` next to a write (an any-of array, a function form).
  * - `{ admit: "<reason>" }`: the route is plain business data and ADR-0092
- *   intends write credentials there. It changes nothing at runtime; the reason
- *   is reviewed text that `api:tenant-route:check` requires.
- * - absent: today's behavior (the ADR-0092 gate alone).
+ *   intends write credentials there. Nothing is refused by the posture; the
+ *   reason is reviewed text that `api:tenant-route:check` requires.
+ *
+ * A route that declares neither gets {@link MachineRoutePosture}
+ * `"refuse-write"` from the route factory.
  */
 export type MachineWritePosture = "refuse" | { admit: string };
 
 /**
+ * What the access guard evaluates. The declared forms plus `"refuse-write"`,
+ * which is the factory's default for a route that declares nothing: refuse
+ * every action beyond `read`, and never `read`. Beyond `read` the ADR-0092
+ * gate already refuses everything but `create` and `update`, so the default
+ * only ever matters for a `create` or `update` guard, and the gate requires
+ * those routes to declare. A hand-written `authorizeInTransaction` call that
+ * passes nothing gets the ADR-0092 gate alone, as before.
+ */
+export type MachineRoutePosture = MachineWritePosture | "refuse-write";
+
+/**
  * Deny-only, like {@link isMachineCredentialWriteRefused}: `true` means REFUSE.
  *
- * `read` is never refused by a route posture (a write-class credential reads
- * wherever its permissions let it). Every other action is, under `"refuse"`,
- * and this is evaluated for a machine credential only: a human session never
- * reaches it. An action outside the ADR-0092 ceiling is already refused by the
- * gate above it, so this changes nothing for `delete`, `approve` and the rest.
+ * `"refuse"` refuses every action, `read` included. `"refuse-write"` refuses
+ * every action but `read`. `{ admit }` and an absent posture refuse nothing.
+ * This is evaluated for a machine credential only: a human session never
+ * reaches it.
  */
 export function isMachineWriteRefusedByRoute(input: {
   action: AccessAction;
-  posture: MachineWritePosture | undefined;
+  posture: MachineRoutePosture | undefined;
 }): boolean {
+  if (input.posture === "refuse") return true;
+
   return (
-    input.posture === "refuse" &&
+    input.posture === "refuse-write" &&
     !isMachineCredentialAllowedAction(input.action)
   );
 }

@@ -70,15 +70,16 @@ allow.
 short-circuits all four layers, passes every behavioural test, and is gated by a
 source-text contract.
 
-### A write-class machine credential? Declare the posture on the route
+### A machine credential? Declare the posture on the route
 
 A machine credential may `create`/`update` only if it is write-class and calls
 from inside its CIDR (ADR-0092). The route factory passes the client address, so a
 route whose guard can be `create` or `update` must say what it does with one:
-`machineWrite: "refuse"` (evaluated in `authorizeInTransaction`, at the
-machine-credential gate: a deny row with `machine_credential_write_forbidden`,
-`403 ACCESS_DENIED`, before the rate limiter charges) or
-`machineWrite: { admit: "<reason>" }`. Never refuse by hand in the handler. See
+`machineWrite: "refuse"` (no machine credential at all, `read` included; evaluated
+in `authorizeInTransaction` at the machine-credential gate: a deny row with
+`machine_credential_write_forbidden`, `403 ACCESS_DENIED`, before the rate limiter
+charges) or `machineWrite: { admit: "<reason>" }`. A route that declares neither
+refuses every non-read action. Never refuse by hand in the handler. See
 [ADR-0193](../../../docs/adr/0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md)
 (Issue #2184 amendment); `api:tenant-route:check` enforces it.
 
