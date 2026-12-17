@@ -1917,6 +1917,7 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
       expect(b.instancesFinishedPast24m).toBe(6);
       expect(b.instancesHeldByFloor).toBe(1);
       expect(b.instancesHeldByReferrer).toBe(3);
+      expect(b.instancesHeldByOtherReferrer).toBe(0);
       expect(b.referrerHrAttendanceCorrection).toBe(2);
       expect(b.referrerProcurementDocument).toBe(1);
       expect(b.referrerOmesOperationRequest).toBe(1);
@@ -1936,6 +1937,63 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
       expect((await runWorkflowPurgeDryRun(jobSql!, {})).eligible).toBe(
         b.instancesEligible
       );
+    });
+
+    test("the scan is bounded: a capped tenant answers a lower bound over the OLDEST rows and says so", async () => {
+      await seedInstance({ months: 50 });
+      await seedInstance({ months: 40 });
+      await seedInstance({ months: 30 });
+
+      const capped = await inTenant(jobSql!, T1, (tx) =>
+        readWorkflowPurgeBreakdown(tx as unknown as Bun.SQL, T1, 2)
+      );
+
+      expect(capped.capped).toBe(true);
+      expect(capped.instancesFinishedPast24m).toBe(2);
+      expect(capped.instancesEligible).toBe(2);
+
+      const exact = await inTenant(jobSql!, T1, (tx) =>
+        readWorkflowPurgeBreakdown(tx as unknown as Bun.SQL, T1, 3)
+      );
+
+      expect(exact.capped).toBe(false);
+      expect(exact.instancesEligible).toBe(3);
+
+      // Delegations are bounded the same way.
+      await seedEndedDelegation(30);
+      await seedEndedDelegation(31);
+      await seedEndedDelegation(32);
+
+      const delegations = await inTenant(jobSql!, T1, (tx) =>
+        readWorkflowPurgeBreakdown(tx as unknown as Bun.SQL, T1, 2)
+      );
+
+      expect(delegations.capped).toBe(true);
+      expect(delegations.delegationsEndedPast24m).toBe(2);
+    });
+
+    test("the cap is clamped like the candidate limit", async () => {
+      await seedInstance({ months: 30 });
+
+      const rows = (await inTenant(
+        jobSql!,
+        T1,
+        (tx) =>
+          tx`SELECT scan_capped, instances_eligible FROM awcms_workflow_purge_dry_run_breakdown(${T1}::uuid, ${-5}::integer)`
+      )) as { scan_capped: boolean; instances_eligible: string }[];
+
+      expect(rows[0]).toEqual({ scan_capped: false, instances_eligible: "1" });
+    });
+
+    test("an instance held by a referrer counts as referenced and, for a known kind, in no 'other' bucket", async () => {
+      const held = await seedInstance({ months: 200 });
+
+      await seedReferrer("procurement", held.instanceId);
+
+      const b = await breakdown();
+
+      expect(b.instancesHeldByReferrer).toBe(1);
+      expect(b.instancesHeldByOtherReferrer).toBe(0);
     });
 
     test("the OMES egress approval kind is counted", async () => {
@@ -2079,8 +2137,8 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
 
       expect(rows).toHaveLength(1);
       for (const [key, value] of Object.entries(rows[0]!)) {
-        expect(key).toMatch(/^(instances|referrer|delegations)_/);
-        expect(String(value)).toMatch(/^\d+$/);
+        expect(key).toMatch(/^(instances|referrer|delegations|scan)_/);
+        expect(String(value)).toMatch(/^(\d+|true|false)$/);
       }
     });
 

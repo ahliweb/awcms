@@ -17,14 +17,26 @@ import {
 } from "../../../lib/jobs/batching";
 import { log } from "../../../lib/logging/logger";
 import {
+  WORKFLOW_PURGE_BATCH_LIMIT,
+  WORKFLOW_PURGE_MAX_PASSES,
   sqlStateOf,
   type WorkflowPurgeOptions
 } from "./workflow-retention-purge";
+
+/**
+ * The scan bound: the same passes x batch limit the dry run's candidate scan has,
+ * so the breakdown costs what the dry run costs and holds the shared retention
+ * lock no longer than a purge page does. A tenant with more rows gets a lower bound.
+ */
+export const WORKFLOW_PURGE_BREAKDOWN_ROW_CAP =
+  WORKFLOW_PURGE_BATCH_LIMIT * WORKFLOW_PURGE_MAX_PASSES;
 
 export type WorkflowPurgeBreakdown = {
   instancesFinishedPast24m: number;
   instancesHeldByFloor: number;
   instancesHeldByReferrer: number;
+  /** Referenced, but by none of the four known kinds below (a referrer added later). */
+  instancesHeldByOtherReferrer: number;
   referrerHrAttendanceCorrection: number;
   referrerProcurementDocument: number;
   referrerOmesOperationRequest: number;
@@ -42,6 +54,7 @@ export const EMPTY_WORKFLOW_PURGE_BREAKDOWN: WorkflowPurgeBreakdown = {
   instancesFinishedPast24m: 0,
   instancesHeldByFloor: 0,
   instancesHeldByReferrer: 0,
+  instancesHeldByOtherReferrer: 0,
   referrerHrAttendanceCorrection: 0,
   referrerProcurementDocument: 0,
   referrerOmesOperationRequest: 0,
@@ -55,13 +68,14 @@ export const EMPTY_WORKFLOW_PURGE_BREAKDOWN: WorkflowPurgeBreakdown = {
   delegationsEligible: 0
 };
 
-type BreakdownRow = Record<string, string | number | bigint | null>;
+type BreakdownRow = Record<string, string | number | bigint | boolean | null>;
 
 const COLUMN_BY_FIELD: Readonly<Record<keyof WorkflowPurgeBreakdown, string>> =
   {
     instancesFinishedPast24m: "instances_finished_past_24m",
     instancesHeldByFloor: "instances_held_by_floor",
     instancesHeldByReferrer: "instances_held_by_referrer",
+    instancesHeldByOtherReferrer: "instances_held_by_other_referrer",
     referrerHrAttendanceCorrection: "referrer_hr_attendance_correction",
     referrerProcurementDocument: "referrer_procurement_document",
     referrerOmesOperationRequest: "referrer_omes_operation_request",
@@ -94,6 +108,13 @@ export function parseWorkflowPurgeBreakdownRow(
   return out;
 }
 
+/** The scan flag of one row (`scan_capped`): more rows existed than the cap read. */
+export function parseWorkflowPurgeBreakdownCapped(
+  row: BreakdownRow | undefined
+): boolean {
+  return row?.scan_capped === true || row?.scan_capped === "t";
+}
+
 export function addWorkflowPurgeBreakdowns(
   a: WorkflowPurgeBreakdown,
   b: WorkflowPurgeBreakdown
@@ -110,20 +131,32 @@ export function addWorkflowPurgeBreakdowns(
 /** One tenant's breakdown: the shared retention lock first, then the definer function. */
 export async function readWorkflowPurgeBreakdown(
   tx: Bun.SQL,
-  tenantId: string
-): Promise<WorkflowPurgeBreakdown> {
+  tenantId: string,
+  rowCap: number = WORKFLOW_PURGE_BREAKDOWN_ROW_CAP
+): Promise<WorkflowPurgeBreakdown & { capped: boolean }> {
   await lockTenantRetentionShared(tx, tenantId);
 
   const rows = (await tx`
-    SELECT * FROM awcms_workflow_purge_dry_run_breakdown(${tenantId}::uuid)
+    SELECT * FROM awcms_workflow_purge_dry_run_breakdown(
+      ${tenantId}::uuid, ${rowCap}::integer
+    )
   `) as BreakdownRow[];
 
-  return parseWorkflowPurgeBreakdownRow(rows[0]);
+  return {
+    ...parseWorkflowPurgeBreakdownRow(rows[0]),
+    capped: parseWorkflowPurgeBreakdownCapped(rows[0])
+  };
 }
 
 export type WorkflowPurgeBreakdownReport = {
   tenantsChecked: number;
-  perTenant: { tenantId: string; breakdown: WorkflowPurgeBreakdown }[];
+  perTenant: {
+    tenantId: string;
+    breakdown: WorkflowPurgeBreakdown;
+    capped: boolean;
+  }[];
+  /** Tenants whose numbers are a lower bound (more rows than the scan bound). */
+  cappedTenants: string[];
   totals: WorkflowPurgeBreakdown;
   failed: TenantBatchFailure[];
   aborted: boolean;
@@ -142,6 +175,7 @@ export async function runWorkflowPurgeBreakdown(
   const report: WorkflowPurgeBreakdownReport = {
     tenantsChecked: tenants.length,
     perTenant: [],
+    cappedTenants: [],
     totals: { ...EMPTY_WORKFLOW_PURGE_BREAKDOWN },
     failed: [],
     aborted: false
@@ -154,14 +188,15 @@ export async function runWorkflowPurgeBreakdown(
     }
 
     try {
-      const breakdown = await withTenantOrThrow(
+      const { capped, ...breakdown } = await withTenantOrThrow(
         sql,
         tenant.id,
         (tx) => readWorkflowPurgeBreakdown(tx, tenant.id),
         { workClass: "maintenance" }
       );
 
-      report.perTenant.push({ tenantId: tenant.id, breakdown });
+      report.perTenant.push({ tenantId: tenant.id, breakdown, capped });
+      if (capped) report.cappedTenants.push(tenant.id);
       report.totals = addWorkflowPurgeBreakdowns(report.totals, breakdown);
     } catch (error) {
       // tx-swallow-ok: the read ran in its own withTenantOrThrow transaction,
@@ -184,14 +219,16 @@ export async function runWorkflowPurgeBreakdown(
 /** One human-readable line per scope (a tenant id or "TOTAL"). */
 export function formatWorkflowPurgeBreakdownLine(
   scope: string,
-  b: WorkflowPurgeBreakdown
+  b: WorkflowPurgeBreakdown,
+  lowerBound = false
 ): string {
   return (
-    `workflow:purge BREAKDOWN ${scope} — ` +
+    `workflow:purge BREAKDOWN ${scope}${lowerBound ? " (LOWER BOUND: scan bound reached)" : ""} — ` +
     `instances finishedPast24m=${b.instancesFinishedPast24m} ` +
     `heldByFloor=${b.instancesHeldByFloor} ` +
     `heldByReferrer=${b.instancesHeldByReferrer} ` +
-    `(hrAttendanceCorrection=${b.referrerHrAttendanceCorrection} ` +
+    `(otherReferrer=${b.instancesHeldByOtherReferrer}) ` +
+    `known referrers (hrAttendanceCorrection=${b.referrerHrAttendanceCorrection} ` +
     `procurementDocument=${b.referrerProcurementDocument} ` +
     `omesOperationRequest=${b.referrerOmesOperationRequest} ` +
     `omesAiEgressApproval=${b.referrerOmesAiEgressApproval}) ` +
@@ -215,11 +252,22 @@ export function formatWorkflowPurgeBreakdownReport(
         breakdown.instancesFinishedPast24m + breakdown.delegationsEndedPast24m >
         0
     )
-    .map(({ tenantId, breakdown }) =>
-      formatWorkflowPurgeBreakdownLine(`tenant=${tenantId}`, breakdown)
+    .map(({ tenantId, breakdown, capped }) =>
+      formatWorkflowPurgeBreakdownLine(`tenant=${tenantId}`, breakdown, capped)
     );
 
-  lines.push(formatWorkflowPurgeBreakdownLine("TOTAL", report.totals));
+  lines.push(
+    formatWorkflowPurgeBreakdownLine(
+      "TOTAL",
+      report.totals,
+      report.cappedTenants.length > 0
+    )
+  );
+  for (const failure of report.failed) {
+    lines.push(
+      `workflow:purge BREAKDOWN unavailable for tenant=${failure.tenantId} (${failure.errorClass}); the dry run above is unaffected`
+    );
+  }
 
   return lines;
 }
