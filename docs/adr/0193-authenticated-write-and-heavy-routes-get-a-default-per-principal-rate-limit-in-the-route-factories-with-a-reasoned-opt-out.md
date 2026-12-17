@@ -208,6 +208,18 @@ Accepted by the owner on 2026-12-17 (standard choice dialog, the recommended opt
 4. May the implementation add `"deny"` to `checkSharedRateLimit`'s `onBackendError` (the only change to the limiter itself)? **Answer:** yes.
 5. Which date makes a production profile still in `report` mode a readiness finding? **Answer:** 60 days after migration plan step 1 is deployed.
 
+## Amendments
+
+### 2026-12-17: step 1 defers the 429 contract wiring to step 3, with a fence
+
+Owner decision of 2026-12-17. Migration plan step 1 said to teach the 429 contract gates about the factory. Doing that in step 1 would demand `429` on 253 factory-limited operations at once (249 of which lack it in the bundle), although the factory refuses nothing in `report` mode. Step 1 therefore keeps the helper-only `RATE_LIMIT_HELPER` for every gate that decides a 429 requirement, and adds a separate factory-aware pattern used only to COUNT the gap. The 429 declarations move to step 3.
+
+The fence that keeps this safe: `ROUTE_RATE_LIMIT_MODE=enforce` is refused by `config:validate`, and reported as a critical finding by `security:readiness`, while the count of factory-limited operations lacking a `429` is above zero. The count is the committed constant `FACTORY_LIMITED_OPERATIONS_WITHOUT_429` (`src/modules/_shared/route-rate-limit-contract-gap.ts`), cheap to read at runtime; `tests/route-rate-limit-factory-wiring.test.ts` recomputes it from the real bundle and route files and fails when the constant differs in either direction, so it can only be lowered by declaring `429`.
+
+Also recorded: `defineClientCredentialTenantRoute` does not charge in step 1 (it has no authenticated principal at charge time, section 5); step 2 gives it a reasoned opt-out.
+
+Two more recorded points: the runtime clamps `enforce` to `report` (one structured error per process) while the gap is above zero, so a deploy that skips `config:validate` still cannot enforce; and in step 1 a person has one allowance per class on `defineTenantRoute` (keyed by tenant user id) and another on `defineSelfServiceTenantRoute` (keyed by identity id), so the effective allowance is doubled per person until the keys are unified.
+
 ## Appendix A — authenticated write and heavy routes with no limiter today
 
 **How it was derived.** Reading code at `origin/main` `1a3b5e2df`, with a throwaway Bun script (not committed: the repo has inventory generators for counts, but none for per-route limiter coverage, and a list that is regenerated per classification PR is better produced by the reviewer running the same walker than by a committed generated file that rots) that:

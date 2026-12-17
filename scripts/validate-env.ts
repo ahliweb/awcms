@@ -22,6 +22,12 @@ import {
 } from "../src/lib/server/app-process-count";
 import { parseShutdownTimeoutMs } from "../src/lib/server/graceful-shutdown";
 import { listModules } from "../src/modules";
+import {
+  parseStrictIsoDate,
+  readRouteRateLimitSettings,
+  routeRateLimitBudgetProblems
+} from "../src/modules/_shared/route-rate-limit";
+import { enforceFenceProblem } from "../src/modules/_shared/route-rate-limit-contract-gap";
 import { eventRetentionBoundProblems } from "../src/modules/visitor-analytics/domain/session-retention-windows";
 import { parsePositiveInt as parseVisitorAnalyticsInt } from "../src/modules/visitor-analytics/domain/visitor-analytics-settings";
 import { BOOL_VALUES, RULES, type Rule } from "./lib/env-rules";
@@ -1779,6 +1785,37 @@ export function validateEnv(
     problems.push(
       "TRUSTED_PROXY_ENABLED wajib diset eksplisit di produksi: `true` bila ada proxy tepercaya di depan (mis. profil nginx), `false` bila app terekspos langsung."
     );
+  }
+
+  // ADR-0193: the effective per-class route budgets must be coherent, and the
+  // report-mode deadline must be a real date.
+  for (const problem of routeRateLimitBudgetProblems(
+    readRouteRateLimitSettings(env)
+  )) {
+    problems.push(problem);
+  }
+
+  const reportUntil = (env.ROUTE_RATE_LIMIT_REPORT_UNTIL ?? "").trim();
+
+  if (reportUntil !== "") {
+    const parsed = parseStrictIsoDate(reportUntil);
+    const horizonMs = Date.now() + 365 * 86_400_000;
+
+    if (parsed === null) {
+      problems.push(
+        `ROUTE_RATE_LIMIT_REPORT_UNTIL (${reportUntil}) must be a strict YYYY-MM-DD date (for example 2027-03-01).`
+      );
+    } else if (parsed > horizonMs) {
+      problems.push(
+        `ROUTE_RATE_LIMIT_REPORT_UNTIL (${reportUntil}) is more than 365 days away; the report-mode deadline is the step-1 deploy date plus 60 days.`
+      );
+    }
+  }
+
+  if (readRouteRateLimitSettings(env).mode === "enforce") {
+    const fence = enforceFenceProblem();
+
+    if (fence) problems.push(fence);
   }
 
   // Plafon per-SUMBER wajib >= plafon login per-tenant (#447). Kalau lebih

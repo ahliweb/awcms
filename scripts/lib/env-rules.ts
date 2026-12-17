@@ -123,6 +123,43 @@ export const RULES: readonly Rule[] = [
     type: "int",
     min: 1
   },
+  // ADR-0193: the default per-principal route rate limit of the route
+  // factories. `report` (the default) counts and logs and refuses nothing.
+  {
+    name: "ROUTE_RATE_LIMIT_MODE",
+    required: false,
+    type: "enum",
+    values: ["report", "enforce"]
+  },
+  { name: "ROUTE_RATE_LIMIT_WINDOW_SEC", required: false, type: "int", min: 1 },
+  { name: "ROUTE_WRITE_RATE_LIMIT_MAX", required: false, type: "int", min: 1 },
+  {
+    name: "ROUTE_SENSITIVE_WRITE_RATE_LIMIT_MAX",
+    required: false,
+    type: "int",
+    min: 1
+  },
+  {
+    name: "ROUTE_COSTLY_WRITE_RATE_LIMIT_MAX",
+    required: false,
+    type: "int",
+    min: 1
+  },
+  {
+    name: "ROUTE_HEAVY_READ_RATE_LIMIT_MAX",
+    required: false,
+    type: "int",
+    min: 1
+  },
+  {
+    name: "ROUTE_MACHINE_BULK_RATE_LIMIT_MAX",
+    required: false,
+    type: "int",
+    min: 1
+  },
+  // Deadline (an ISO date) after which a production profile still in `report`
+  // mode is a security:readiness finding. Set it to the step-1 deploy date + 60 days.
+  { name: "ROUTE_RATE_LIMIT_REPORT_UNTIL", required: false, type: "string" },
   { name: "SETUP_RATE_LIMIT_MAX", required: false, type: "int", min: 1 },
   { name: "SETUP_RATE_LIMIT_WINDOW_SEC", required: false, type: "int", min: 1 },
   { name: "APP_INSTANCE_COUNT", required: false, type: "int", min: 1 },
