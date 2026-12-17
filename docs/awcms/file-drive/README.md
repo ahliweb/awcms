@@ -33,18 +33,18 @@ editing, content search) is additive.
 
 ## Flow position
 
-| Step | Artifact                                 | Status                                                                             |
-| ---- | ---------------------------------------- | ---------------------------------------------------------------------------------- |
-| 1    | Master Blueprint (this README)           | **Draft (this PR)**                                                                |
-| 2    | PRD ([01-prd.md](01-prd.md))             | **Draft (this PR)**, needs user evidence; **revised step 3 (findings F-1 to F-6)** |
-| 3    | Threat model and privacy analysis (DPIA) | **Draft in review** ([05](05-threat-model.md), [06](06-dpia-draft.md)), unsigned   |
-| 4    | UX/UI visualisation and validated flows  | Not started                                                                        |
-| 5    | ERD and data dictionary                  | Not started                                                                        |
-| 6    | RBAC + ABAC + RLS matrix                 | Not started                                                                        |
-| 7    | Domain and verification algorithm spec   | Not started                                                                        |
-| 8    | API contract (OpenAPI + AsyncAPI) + mock | Not started                                                                        |
-| 9    | Cross-spec review / Definition of Ready  | **Not passed**, owner decision                                                     |
-| 13   | Deploy staging                           | Applies (staging exists, see decision 5)                                           |
+| Step | Artifact                                 | Status                                                                                     |
+| ---- | ---------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 1    | Master Blueprint (this README)           | **Draft (this PR)**                                                                        |
+| 2    | PRD ([01-prd.md](01-prd.md))             | **Draft (this PR)**, needs user evidence; **revised step 3 (findings F-1 to F-6)**         |
+| 3    | Threat model and privacy analysis (DPIA) | **Draft in review** ([05](05-threat-model.md), [06](06-dpia-draft.md)), unsigned           |
+| 4    | UX/UI visualisation and validated flows  | **Flows drafted** ([02](02-ux-flows.md)); prototype validation **pending**, no session yet |
+| 5    | ERD and data dictionary                  | Not started                                                                                |
+| 6    | RBAC + ABAC + RLS matrix                 | Not started                                                                                |
+| 7    | Domain and verification algorithm spec   | Not started                                                                                |
+| 8    | API contract (OpenAPI + AsyncAPI) + mock | Not started                                                                                |
+| 9    | Cross-spec review / Definition of Ready  | **Not passed**, owner decision                                                             |
+| 13   | Deploy staging                           | Applies (staging exists, see decision 5)                                                   |
 
 ## Owner decisions (recorded 2026-12-17)
 
@@ -85,6 +85,15 @@ decision 2026-12-17".
    deployment is open (OQ-12) and the host's capacity and isolation are open
    questions, not facts.
 
+   **Domains and DNS (owner instruction 2026-12-17, reinforces this decision).**
+   Production is `https://sskdata.dinkes.top` and staging is
+   `https://sskdata-staging.dinkes.top`. DNS status checked 2026-12-17 from a
+   server with a public resolver: **neither name has a record yet**. The zone
+   `dinkes.top` is on Cloudflare and its apex is proxied. The owner creates the
+   records with a per-purpose Cloudflare token; agents do not change DNS. The
+   records are a **deploy dependency, not something that exists**. Requirements:
+   PRD section 5.9 (NFR-20 to NFR-25), risk R-15, open questions OQ-52 to OQ-55.
+
 6. **Version history keeps the last 10 versions per file** (added 2026-12-17).
    Every re-upload or replacement creates an append-only version (ADR-0017
    basis); at most 10 versions per file (the active one plus nine earlier). The
@@ -102,6 +111,27 @@ decision 2026-12-17".
    the first slice, but the API must not block them). Agency-to-agency sharing
    links to ADR-0090 and stays an open question (OQ-7). See FR-27 to FR-34 and
    NFR-10 to NFR-13 in the PRD.
+
+8. **Application name: "SSK Data"** (added 2026-12-17). Use it as the product
+   name in UI text and document titles (for example "SSK Data — file
+   management"). Code identifiers stay `file_drive`. The domain stays
+   `sskdata.dinkes.top` and staging `sskdata-staging.dinkes.top`.
+
+9. **Object storage uses the MaxIO instance already running on dinkes-prod**
+   (added 2026-12-17). This replaces the research recommendation that MaxIO is
+   only for development and CI (decision 3 lists it as a candidate; it is now
+   chosen for this deployment). Read-only facts observed 2026-12-17: managed by
+   Coolify (project `dinkes-kobar-1`, service `maxio`); image
+   `ghcr.io/coollabsio/maxio:latest` (digest `sha256:2e7fc2a32d66...`, probably
+   v0.4.2, **not confirmed**); data in a Docker volume on a disk of about 2.7 TB
+   (about 2.3 TB free); its own Docker network, **port not published to the
+   host**; host with 8 vCPU and 23 GiB RAM. Consequences, in the PRD: pin the
+   image (NFR-17), separate buckets and IAM users with minimal policy (NFR-18),
+   periodic backup of the data volume and the SSE key (NFR-19), versions and
+   trash stay in PostgreSQL (FR-15, FR-26) and MaxIO bucket versioning is **not**
+   relied on (its status is reported `Suspended`), and the v0.4.x limits are a
+   risk (R-14: single node, no Object Lock, no replication, no notifications).
+   New open questions: OQ-48 to OQ-51.
 
 ## Related ADRs
 
@@ -157,23 +187,24 @@ Also reused (no new decision needed): ADR-0033 (ABAC decision log), ADR-0077
 | [01-prd.md](01-prd.md)                   | 1, 2      | Problem, evidence status, users and jobs, goals, non-goals, requirements, risks, slice plan.                          |
 | [05-threat-model.md](05-threat-model.md) | 3         | STRIDE threat model: 72 threats in eight areas, mitigations mapped to FR and NFR, residual risk, tests, PRD findings. |
 | [06-dpia-draft.md](06-dpia-draft.md)     | 3         | DPIA draft: data and assumptions, purposes, retention, recipients, transfers, rights, risks. Unsigned, no law cited.  |
+| [02-ux-flows.md](02-ux-flows.md)         | 4         | UX flows, screen inventory (FD-xx, FP-01), states, copy guidelines, prototype validation plan (no session yet).       |
 
-Files 02 to 04 (UX flows, ERD and data dictionary, API and events) and the
-remaining artifacts of steps 4 to 8 do not exist yet (see the checklist below).
+Files 03 and 04 (ERD and data dictionary, API and events) and the
+remaining artifacts of steps 5 to 8 do not exist yet (see the checklist below).
 
 ## Artifact checklist for steps 3-8
 
-| Artifact                                                      | Step  | Status                                                   |
-| ------------------------------------------------------------- | ----- | -------------------------------------------------------- |
-| Threat model (uploads, sharing links, tickets, scanner, keys) | 3     | **Draft in review** ([05](05-threat-model.md)), unsigned |
-| DPIA draft (personal data in files, retention, sharing)       | 3     | **Draft in review** ([06](06-dpia-draft.md)), unsigned   |
-| UX flows and validated prototype                              | 4     | Not started                                              |
-| ERD and data dictionary (`awcms_file_drive_*`)                | 5     | Not started                                              |
-| Permission, ABAC and RLS matrix (`file_drive.*`)              | 6     | Not started                                              |
-| Domain spec (state machines, scan, ticket, reconcile)         | 7     | Not started                                              |
-| API (OpenAPI) and events (AsyncAPI) plus mock                 | 8     | Not started                                              |
-| Admission ADR for `file_drive`                                | pre-9 | To be drafted                                            |
-| Storage-driver abstraction ADR                                | pre-9 | To be drafted                                            |
+| Artifact                                                      | Step  | Status                                                                 |
+| ------------------------------------------------------------- | ----- | ---------------------------------------------------------------------- |
+| Threat model (uploads, sharing links, tickets, scanner, keys) | 3     | **Draft in review** ([05](05-threat-model.md)), unsigned               |
+| DPIA draft (personal data in files, retention, sharing)       | 3     | **Draft in review** ([06](06-dpia-draft.md)), unsigned                 |
+| UX flows and validated prototype                              | 4     | **Flows drafted** ([02](02-ux-flows.md)); prototype validation pending |
+| ERD and data dictionary (`awcms_file_drive_*`)                | 5     | Not started                                                            |
+| Permission, ABAC and RLS matrix (`file_drive.*`)              | 6     | Not started                                                            |
+| Domain spec (state machines, scan, ticket, reconcile)         | 7     | Not started                                                            |
+| API (OpenAPI) and events (AsyncAPI) plus mock                 | 8     | Not started                                                            |
+| Admission ADR for `file_drive`                                | pre-9 | To be drafted                                                          |
+| Storage-driver abstraction ADR                                | pre-9 | To be drafted                                                          |
 
 ## Open questions register (needs human confirmation)
 
@@ -218,6 +249,38 @@ None of these is assumed. Answers are owner, agency or legal decisions.
 | OQ-35 | Is a formal DPIA required for this deployment, who signs it, who is the DPO or responsible officer, and what is the breach notification route and deadline?                                                                                                                                                                                 | Counsel, agency                       |
 | OQ-36 | Staff privacy: is auditing which staff opened which file acceptable, under which rules, and who may read those records?                                                                                                                                                                                                                     | Counsel, agency                       |
 | OQ-37 | Values for the controls added in step 3: per-file version creation rate (FR-40), session life and open-session cap (FR-35), the unusual download volume threshold (FR-37).                                                                                                                                                                  | Owner, capacity baseline              |
+| OQ-38 | May a user empty the trash or purge one item early (FR-17 allows purge only by job)? See [02](02-ux-flows.md) section 11.                                                                                                                                                                                                                   | Owner, records officer                |
+| OQ-39 | Default when an uploaded name already exists: new version, keep both, or ask each time?                                                                                                                                                                                                                                                     | Owner, step 4 validation              |
+| OQ-40 | Who chooses the data class of an upload: inherited ceiling, uploader, or the stricter of both?                                                                                                                                                                                                                                              | Owner, privacy review                 |
+| OQ-41 | Channel and audience of scan failure, quarantine, quota and pruning notices (in-app or e-mail through the outbox).                                                                                                                                                                                                                          | Owner                                 |
+| OQ-42 | May a viewer see who else has access, and how far may the people and group picker search?                                                                                                                                                                                                                                                   | Owner, privacy review                 |
+| OQ-43 | Are multi-select actions and folder download as an archive in the first slice?                                                                                                                                                                                                                                                              | Owner, step 4 validation              |
+| OQ-44 | Who may read the reason of a legal hold?                                                                                                                                                                                                                                                                                                    | Records officer, counsel              |
+| OQ-45 | Who approves the consent text of the validation sessions, and how long may raw notes or recordings be kept?                                                                                                                                                                                                                                 | Owner, agency, counsel                |
+| OQ-46 | What does a link recipient see before the password step (agency name, file name, size)?                                                                                                                                                                                                                                                     | Owner, privacy review                 |
+| OQ-47 | Do design system rules 8 and 9 (mandatory reason, step-up) apply unchanged to file actions such as trash, revoke and sharing?                                                                                                                                                                                                               | Owner, security review                |
+| OQ-48 | Who else already uses the MaxIO instance on dinkes-prod (applications, owners, buckets), so that credentials and capacity are not shared by accident?                                                                                                                                                                                       | Host operator, owner                  |
+| OQ-49 | Exact MaxIO version running (the digest is known, the version is not confirmed) and the plan to move to a tagged 1.0.                                                                                                                                                                                                                       | Host operator, owner                  |
+| OQ-50 | Does the browser reach the MaxIO endpoint for presigned upload (FR-42, OQ-24)? Today the port is not published, so the path would be through the application or a dedicated domain.                                                                                                                                                         | Host operator, owner, security review |
+| OQ-51 | Where does the off-host backup of the MaxIO data volume and the SSE key live, and who operates it (see OQ-14, OQ-31)?                                                                                                                                                                                                                       | Owner, host operator                  |
+| OQ-52 | Are the two names proxied by Cloudflare or DNS-only? (Proxying brings the request body limit of NFR-25; DNS-only does not.)                                                                                                                                                                                                                 | Owner, host operator                  |
+| OQ-53 | Who creates the DNS records and the certificates, and with which per-purpose token?                                                                                                                                                                                                                                                         | Owner                                 |
+| OQ-54 | Does staging need restricted access (for example Cloudflare Access or an allowlist of agency addresses)?                                                                                                                                                                                                                                    | Owner, security review                |
+| OQ-55 | Which Cloudflare plan is the `dinkes.top` zone on? The plan sets the request body limit (NFR-25) and is not known.                                                                                                                                                                                                                          | Owner                                 |
+
+## Follow-ups returned by decisions 8 and 9 (threat model not edited here)
+
+The threat model ([05](05-threat-model.md), on another branch) was written
+before decision 9 and is **not changed by this pack**. These threats need a
+re-review against the actual MaxIO deployment (single node, young release,
+shared host, internal Docker network, no published port) when file 05 is next
+revised: T-58 (a co-tenant reaches buckets or credentials, now also any other
+user of the same MaxIO), T-59 (exposed endpoint; the port is not published
+today, which changes the premise), T-60 (staging and production separation,
+parent-domain cookies under `dinkes.top`), T-61 (disk and memory on the shared
+host), T-62 (immature backend), T-63 (backups and replicas), T-50 to T-52 (key
+ring and wrapped keys, if SSE is used), T-19 and T-56 (storage-side encryption
+is assumed, not verified).
 
 ## What is NOT done and must not be claimed
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:ec37c8ee8b90ec4c0442b0812f242d1e9e58348b72e5a2f1d3bc074fe0418c24 -->
+<!-- i18n-source-hash: sha256:14f5d0bda82f5e0b911d0309bb843e36f137cef8bfafad9c08f5e6d23c1ae1f1 -->
 
 # File drive — draf Master Blueprint, PRD, model ancaman, dan DPIA (langkah alur 1-3)
 
@@ -40,7 +40,7 @@ tambahan.
 | 1       | Master Blueprint (README ini)               | **Draf (PR ini)**                                                                                      |
 | 2       | PRD ([01-prd.id.md](01-prd.id.md))          | **Draf (PR ini)**, butuh bukti pengguna; **direvisi langkah 3 (temuan F-1 sampai F-6)**                |
 | 3       | Threat model dan analisis privasi (DPIA)    | **Draf dalam tinjauan** ([05](05-threat-model.id.md), [06](06-dpia-draft.id.md)), belum ditandatangani |
-| 4       | Visualisasi UX/UI dan alur tervalidasi      | Belum dimulai                                                                                          |
+| 4       | Visualisasi UX/UI dan alur tervalidasi      | **Alur sudah didraf** ([02](02-ux-flows.id.md)); validasi prototipe **menunggu**, belum ada sesi       |
 | 5       | ERD dan data dictionary                     | Belum dimulai                                                                                          |
 | 6       | Matriks RBAC + ABAC + RLS                   | Belum dimulai                                                                                          |
 | 7       | Spesifikasi domain dan algoritma verifikasi | Belum dimulai                                                                                          |
@@ -87,6 +87,16 @@ Keputusan ini diambil lewat dialog pilihan baku pemilik. Kutip sebagai
    (OQ-12), dan kapasitas serta isolasi host adalah pertanyaan terbuka, bukan
    fakta.
 
+   **Domain dan DNS (instruksi pemilik 2026-12-17, memperkuat keputusan ini).**
+   Produksi adalah `https://sskdata.dinkes.top` dan staging adalah
+   `https://sskdata-staging.dinkes.top`. Status DNS dicek 2026-12-17 dari server
+   dengan resolver publik: **kedua nama belum punya record**. Zona `dinkes.top`
+   berada di Cloudflare dan apex-nya diproksikan. Pemilik membuat record dengan
+   token Cloudflare per-tujuan; agent tidak mengubah DNS. Record adalah
+   **dependensi deploy, bukan sesuatu yang sudah ada**. Requirement: PRD bagian
+   5.9 (NFR-20 sampai NFR-25), risiko R-15, pertanyaan terbuka OQ-52 sampai
+   OQ-55.
+
 6. **Riwayat versi menyimpan 10 versi terakhir per berkas** (ditambahkan
    2026-12-17). Setiap unggah ulang atau penggantian membuat versi append-only
    (dasar ADR-0017); paling banyak 10 versi per berkas (versi aktif ditambah
@@ -105,6 +115,27 @@ Keputusan ini diambil lewat dialog pilihan baku pemilik. Kutip sebagai
    pertama, tetapi API tidak boleh menghalanginya). Berbagi antarinstansi
    ditautkan ke ADR-0090 dan tetap pertanyaan terbuka (OQ-7). Lihat FR-27
    sampai FR-34 dan NFR-10 sampai NFR-13 di PRD.
+
+8. **Nama aplikasi: "SSK Data"** (ditambahkan 2026-12-17). Dipakai sebagai nama
+   produk di teks UI dan judul dokumen (contoh: "SSK Data — manajemen berkas").
+   Identifier kode tetap `file_drive`. Domain tetap `sskdata.dinkes.top` dan
+   staging `sskdata-staging.dinkes.top`.
+
+9. **Penyimpanan objek memakai MaxIO yang sudah berjalan di dinkes-prod**
+   (ditambahkan 2026-12-17). Ini mengganti rekomendasi riset bahwa MaxIO hanya
+   untuk dev dan CI (keputusan 3 mencantumkannya sebagai kandidat; kini dipilih
+   untuk deployment ini). Fakta baca-saja 2026-12-17: dikelola Coolify (proyek
+   `dinkes-kobar-1`, layanan `maxio`); image `ghcr.io/coollabsio/maxio:latest`
+   (digest `sha256:2e7fc2a32d66...`, kemungkinan v0.4.2, **belum dipastikan**);
+   data di volume Docker pada disk sekitar 2,7 TB (sekitar 2,3 TB bebas);
+   jaringan Docker sendiri, **port tidak dipublikasikan ke host**; host 8 vCPU
+   dan RAM 23 GiB. Konsekuensi di PRD: image dipin (NFR-17), bucket dan
+   pengguna IAM terpisah dengan kebijakan minimal (NFR-18), cadangan berkala
+   volume data dan kunci SSE (NFR-19), versi dan sampah tetap di PostgreSQL
+   (FR-15, FR-26) dan versioning bucket MaxIO **tidak** diandalkan (statusnya
+   dilaporkan `Suspended`), dan batasan v0.4.x menjadi risiko (R-14: satu node,
+   tanpa Object Lock, replikasi, dan notifikasi). Pertanyaan terbuka baru:
+   OQ-48 sampai OQ-51.
 
 ## ADR terkait
 
@@ -161,9 +192,10 @@ ADR-0077 (outbox domain event), ADR-0094 (subjek data per tenant), ADR-0129
 | [01-prd.id.md](01-prd.id.md)                   | 1, 2         | Masalah, status bukti, pengguna dan tugas, tujuan, non-tujuan, kebutuhan, risiko, rencana irisan.                          |
 | [05-threat-model.id.md](05-threat-model.id.md) | 3            | Model ancaman STRIDE: 72 ancaman dalam delapan area, mitigasi dipetakan ke FR dan NFR, risiko sisa, uji, temuan untuk PRD. |
 | [06-dpia-draft.id.md](06-dpia-draft.id.md)     | 3            | Draf DPIA: data dan asumsi, tujuan, retensi, penerima, transfer, hak, risiko. Belum ditandatangani, tanpa kutipan hukum.   |
+| [02-ux-flows.id.md](02-ux-flows.id.md)         | 4            | Alur UX, inventaris layar (FD-xx, FP-01), state, panduan teks, rencana validasi prototipe (belum ada sesi).                |
 
-Berkas 02 sampai 04 (alur UX, ERD dan data dictionary, API dan event) dan artefak
-langkah 4 sampai 8 lainnya belum ada (lihat daftar periksa di bawah).
+Berkas 03 dan 04 (ERD dan data dictionary, API dan event) dan artefak
+langkah 5 sampai 8 lainnya belum ada (lihat daftar periksa di bawah).
 
 ## Daftar periksa artefak langkah 3-8
 
@@ -171,7 +203,7 @@ langkah 4 sampai 8 lainnya belum ada (lihat daftar periksa di bawah).
 | --------------------------------------------------------------- | --------- | --------------------------------------------------------------------------- |
 | Threat model (unggah, tautan berbagi, tiket, pemindai, kunci)   | 3         | **Draf dalam tinjauan** ([05](05-threat-model.id.md)), belum ditandatangani |
 | Draf DPIA (data pribadi di berkas, retensi, berbagi)            | 3         | **Draf dalam tinjauan** ([06](06-dpia-draft.id.md)), belum ditandatangani   |
-| Alur UX dan prototipe tervalidasi                               | 4         | Belum dimulai                                                               |
+| Alur UX dan prototipe tervalidasi                               | 4         | **Alur didraf** ([02](02-ux-flows.id.md)); validasi prototipe menunggu      |
 | ERD dan data dictionary (`awcms_file_drive_*`)                  | 5         | Belum dimulai                                                               |
 | Matriks permission, ABAC, dan RLS (`file_drive.*`)              | 6         | Belum dimulai                                                               |
 | Spesifikasi domain (state machine, pindai, tiket, rekonsiliasi) | 7         | Belum dimulai                                                               |
@@ -222,6 +254,38 @@ Tidak satu pun diasumsikan. Jawabannya adalah keputusan pemilik, instansi, atau 
 | OQ-35 | Apakah DPIA formal diperlukan untuk penerapan ini, siapa yang menandatangani, siapa DPO atau pejabat penanggung jawab, dan bagaimana jalur serta tenggat pemberitahuan kebocoran?                                                                                                                                                                | Penasihat hukum, instansi                 |
 | OQ-36 | Privasi staf: apakah mengaudit staf mana membuka berkas mana dapat diterima, di bawah aturan apa, dan siapa yang boleh membaca catatan itu?                                                                                                                                                                                                      | Penasihat hukum, instansi                 |
 | OQ-37 | Nilai untuk kontrol yang ditambahkan di langkah 3: laju pembuatan versi per berkas (FR-40), umur sesi dan batas sesi terbuka (FR-35), ambang volume unduhan tidak wajar (FR-37).                                                                                                                                                                 | Pemilik, baseline kapasitas               |
+| OQ-38 | Bolehkah pengguna mengosongkan tempat sampah atau menghapus permanen satu item lebih awal (FR-17 hanya mengizinkan purge oleh job)? Lihat [02](02-ux-flows.id.md) bagian 11.                                                                                                                                                                     | Pemilik, petugas arsip                    |
+| OQ-39 | Bawaan bila nama berkas yang diunggah sudah ada: versi baru, simpan keduanya, atau tanya setiap kali?                                                                                                                                                                                                                                            | Pemilik, validasi langkah 4               |
+| OQ-40 | Siapa yang memilih kelas data unggahan: batas turun-temurun, pengunggah, atau yang lebih ketat dari keduanya?                                                                                                                                                                                                                                    | Pemilik, tinjauan privasi                 |
+| OQ-41 | Kanal dan penerima notifikasi pemindaian gagal, karantina, kuota, dan pemangkasan (dalam aplikasi atau e-mail lewat outbox).                                                                                                                                                                                                                     | Pemilik                                   |
+| OQ-42 | Bolehkah penonton melihat siapa lagi yang punya akses, dan seberapa jauh pemilih orang dan grup boleh mencari?                                                                                                                                                                                                                                   | Pemilik, tinjauan privasi                 |
+| OQ-43 | Apakah aksi multi-pilih dan unduh folder sebagai arsip masuk irisan pertama?                                                                                                                                                                                                                                                                     | Pemilik, validasi langkah 4               |
+| OQ-44 | Siapa yang boleh membaca alasan penahanan hukum?                                                                                                                                                                                                                                                                                                 | Petugas arsip, penasihat hukum            |
+| OQ-45 | Siapa yang menyetujui teks persetujuan sesi validasi, dan berapa lama catatan mentah atau rekaman boleh disimpan?                                                                                                                                                                                                                                | Pemilik, instansi, penasihat hukum        |
+| OQ-46 | Apa yang dilihat penerima tautan sebelum langkah kata sandi (nama instansi, nama berkas, ukuran)?                                                                                                                                                                                                                                                | Pemilik, tinjauan privasi                 |
+| OQ-47 | Apakah aturan 8 dan 9 design system (alasan wajib, step-up) berlaku apa adanya untuk aksi berkas seperti tempat sampah, pencabutan, dan berbagi?                                                                                                                                                                                                 | Pemilik, tinjauan keamanan                |
+| OQ-48 | Siapa lagi yang sudah memakai instance MaxIO di dinkes-prod (aplikasi, pemilik, bucket), agar kredensial dan kapasitas tidak terbagi tanpa sengaja?                                                                                                                                                                                              | Operator host, pemilik                    |
+| OQ-49 | Versi persis MaxIO yang berjalan (digest diketahui, versi belum dipastikan) dan rencana naik ke 1.0 bertag.                                                                                                                                                                                                                                      | Operator host, pemilik                    |
+| OQ-50 | Apakah browser menjangkau endpoint MaxIO untuk unggah presigned (FR-42, OQ-24)? Saat ini port tidak dipublikasikan, sehingga jalurnya lewat aplikasi atau domain tersendiri.                                                                                                                                                                     | Operator host, pemilik, tinjauan keamanan |
+| OQ-51 | Di mana cadangan luar-host volume data MaxIO dan kunci SSE disimpan, dan siapa yang mengoperasikannya (lihat OQ-14, OQ-31)?                                                                                                                                                                                                                      | Pemilik, operator host                    |
+| OQ-52 | Apakah kedua nama diproksikan Cloudflare atau hanya DNS? (Proksi membawa batas ukuran badan permintaan NFR-25; hanya-DNS tidak.)                                                                                                                                                                                                                 | Pemilik, operator host                    |
+| OQ-53 | Siapa yang membuat record DNS dan sertifikat, dan dengan token per-tujuan yang mana?                                                                                                                                                                                                                                                             | Pemilik                                   |
+| OQ-54 | Apakah staging perlu akses terbatas (misalnya Cloudflare Access atau allowlist alamat instansi)?                                                                                                                                                                                                                                                 | Pemilik, tinjauan keamanan                |
+| OQ-55 | Zona `dinkes.top` memakai paket Cloudflare yang mana? Paket menentukan batas ukuran badan permintaan (NFR-25) dan belum diketahui.                                                                                                                                                                                                               | Pemilik                                   |
+
+## Tindak lanjut dari keputusan 8 dan 9 (threat model tidak diedit di sini)
+
+Threat model ([05](05-threat-model.id.md), di branch lain) ditulis sebelum
+keputusan 9 dan **tidak diubah oleh paket ini**. Ancaman berikut perlu ditinjau
+ulang terhadap deployment MaxIO nyata (satu node, rilis muda, host bersama,
+jaringan Docker internal, port tidak dipublikasikan) pada revisi berikutnya
+berkas 05: T-58 (layanan sehost menjangkau bucket atau kredensial, kini juga
+pengguna MaxIO yang sama), T-59 (endpoint terbuka; port tidak dipublikasikan saat
+ini, sehingga premisnya berubah), T-60 (pemisahan staging dan produksi, cookie
+domain induk di bawah `dinkes.top`), T-61 (disk dan memori host bersama), T-62
+(backend belum matang), T-63 (cadangan dan replika), T-50 sampai T-52 (cincin
+kunci dan kunci terbungkus, bila SSE dipakai), T-19 dan T-56 (enkripsi sisi
+storage diasumsikan, belum diverifikasi).
 
 ## Yang BELUM dikerjakan dan tidak boleh diklaim
 
