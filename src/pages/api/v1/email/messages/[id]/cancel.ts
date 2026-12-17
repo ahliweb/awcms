@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { log } from "../../../../../../lib/logging/logger";
 import { recordAuditEvent } from "../../../../../../modules/logging/application/audit-log";
 import { cancelEmailMessage } from "../../../../../../modules/email/application/email-message-directory";
@@ -25,39 +17,22 @@ const CANCEL_GUARD = {
  * the dispatcher claims it. A message already `sending`/`sent`/`failed`/
  * `cancelled`/`suppressed` reports `409 NOT_CANCELLABLE` rather than a
  * silent no-op, so an operator racing the dispatcher gets an honest answer.
+ *
+ * ADR-0193 step 4: default `write` class, deliberately not `sensitive_write`:
+ * it is a containment action (stop a queued send), so an operator cancelling
+ * messages in bulk during an incident must not share the 20 per minute budget
+ * with grants and invitations (owner decision 2026-12-17). A machine credential
+ * cannot cancel (outside the ADR-0092 write ceiling), as before.
  */
-export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const messageId = params.id;
+export const POST = defineTenantRoute({
+  workClass: "interactive",
+  authorize: CANCEL_GUARD,
+  handler: async ({ tx, tenantId, auth, params, locals }) => {
+    const messageId = params.id;
+    const correlationId = locals.correlationId;
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!messageId) {
-    return fail(400, "VALIDATION_ERROR", "Message id is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CANCEL_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (!messageId) {
+      return fail(400, "VALIDATION_ERROR", "Message id is required.");
     }
 
     const result = await cancelEmailMessage(tx, tenantId, messageId);
@@ -95,5 +70,5 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
     });
 
     return ok(result.entry);
-  });
-};
+  }
+});

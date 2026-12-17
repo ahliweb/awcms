@@ -1,17 +1,10 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../lib/database/client";
-import { withTenant } from "../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../lib/auth/session-token";
+import { refuseMachineCredential } from "../../../../modules/_shared/machine-credential-refusal";
+import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../lib/security/request-body-limit";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../modules/identity-access/application/access-guard";
 import {
   fetchTenantSettings,
   updateTenantSettings
@@ -29,58 +22,45 @@ const UPDATE_GUARD = {
   action: "update" as const
 };
 
-export const GET: APIRoute = async ({ request, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
-
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId }) => {
     const settings = await fetchTenantSettings(tx, tenantId);
+
     if (!settings) return fail(404, "RESOURCE_NOT_FOUND", "Tenant not found.");
 
     return ok(settings);
-  });
+  }
+});
+
+type PatchPrepared = {
+  validation: ReturnType<typeof validateUpdateTenantSettingsInput>;
 };
 
-export const PATCH: APIRoute = async ({ request, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+/**
+ * `PATCH /api/v1/settings` — update this tenant's settings.
+ *
+ * ADR-0193 step 4: default `write` class. The route configures the tenant, and
+ * main passed no client address, so every write-class machine credential was
+ * refused; the factory passes it, so the refusal is kept explicitly.
+ */
+export const PATCH = defineTenantRoute<PatchPrepared>({
+  workClass: "interactive",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
+    return { validation: validateUpdateTenantSettingsInput(bodyRead.value) };
+  },
+  authorize: UPDATE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared }) => {
+    const refused = refuseMachineCredential(auth);
 
-  const validation = validateUpdateTenantSettingsInput(bodyRead.value);
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
+    if (refused) return refused;
 
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      UPDATE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    const { validation } = prepared;
 
     if (!validation.valid) {
       return fail(
@@ -98,8 +78,9 @@ export const PATCH: APIRoute = async ({ request, cookies }) => {
       auth.context.tenantUserId,
       validation.value
     );
+
     if (!settings) return fail(404, "RESOURCE_NOT_FOUND", "Tenant not found.");
 
     return ok(settings);
-  });
-};
+  }
+});

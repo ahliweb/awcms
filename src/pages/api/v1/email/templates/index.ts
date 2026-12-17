@@ -1,13 +1,6 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { refuseMachineCredential } from "../../../../../modules/_shared/machine-credential-refusal";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -32,80 +25,49 @@ const CREATE_GUARD = {
 };
 
 /** `GET /api/v1/email/templates` — list tenant templates (non-deleted, active by default, limit 100, newest first). `?includeInactive=true` also returns inactive templates. */
-export const GET: APIRoute = async ({ request, cookies, url }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const includeInactive = url.searchParams.get("includeInactive") === "true";
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
-    }
-
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId, url }) => {
+    const includeInactive = url.searchParams.get("includeInactive") === "true";
     const templates = await listEmailTemplates(tx, tenantId, {
       includeInactive
     });
 
     return ok({ templates });
-  });
+  }
+});
+
+type CreatePrepared = {
+  validation: ReturnType<typeof validateCreateEmailTemplateInput>;
 };
 
-/** `POST /api/v1/email/templates` — create a template. Not idempotent (no `Idempotency-Key`) — a network retry duplicating a template create is caught by the `(tenant_id, template_key)` partial unique index (409-equivalent DB error), not silently duplicated data. */
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+/**
+ * `POST /api/v1/email/templates` — create a template. Not idempotent (no `Idempotency-Key`) — a network retry duplicating a template create is caught by the `(tenant_id, template_key)` partial unique index (409-equivalent DB error), not silently duplicated data.
+ *
+ * ADR-0193 step 4: default `write` class. A machine credential is refused
+ * explicitly (main passed no client address, so every write-class credential
+ * was refused; the factory passes it).
+ */
+export const POST = defineTenantRoute<CreatePrepared>({
+  workClass: "interactive",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request, "large");
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody(request, "large");
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const validation = validateCreateEmailTemplateInput(bodyRead.value);
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CREATE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    return { validation: validateCreateEmailTemplateInput(bodyRead.value) };
+  },
+  authorize: CREATE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const refused = refuseMachineCredential(auth);
+
+    if (refused) return refused;
+
+    const { validation } = prepared;
+    const correlationId = locals.correlationId;
 
     if (!validation.valid) {
       return fail(
@@ -152,5 +114,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
     });
 
     return ok(template);
-  });
-};
+  }
+});

@@ -357,12 +357,13 @@ Clears the delete stamps and records restored_at/restored_by. 404 when the id is
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Updated tenant settings.    | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Updated tenant settings.                                                                                       | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/setup/initialize` — Bootstrap the first tenant, owner, office, role, and access assignment. Rejected once already locked.
 
@@ -3439,13 +3440,15 @@ Tenant enable/disable, settings updates, health checks and preset applies record
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Module health report.       | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                     | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Module health report.                                                                                                                                                                                                                           | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 503    | RATE_LIMIT_UNAVAILABLE. The shared rate limiter could not be reached and this operation fails closed (an operation that sends to or spends at an external provider does not run unmetered); retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/modules/{moduleKey}/jobs` — The module's declared operational commands (documentation only).
 
@@ -3531,14 +3534,15 @@ Tenant enable/disable, settings updates, health checks and preset applies record
 
 **Responses**
 
-| Status | Description                                          | Schema                                 |
-| ------ | ---------------------------------------------------- | -------------------------------------- |
-| 200    | Module disabled.                                     | object                                 |
-| 400    | Validation error.                                    | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                          | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                          | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                  | [`ApiError`](#standard-error-envelope) |
-| 409    | Rejected — core module or active reverse dependency. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Module disabled.                                                                                               | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | Rejected — core module or active reverse dependency.                                                           | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/tenant/modules/{moduleKey}/enable` — Enable a module for the current tenant (dependency-validated).
 
@@ -3553,14 +3557,15 @@ Tenant enable/disable, settings updates, health checks and preset applies record
 
 **Responses**
 
-| Status | Description                           | Schema                                 |
-| ------ | ------------------------------------- | -------------------------------------- |
-| 200    | Module enabled.                       | object                                 |
-| 400    | Validation error.                     | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.           | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.           | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                   | [`ApiError`](#standard-error-envelope) |
-| 409    | Rejected — dependency/state conflict. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Module enabled.                                                                                                | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | Rejected — dependency/state conflict.                                                                          | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/tenant/modules/{moduleKey}/settings` — Effective tenant module settings (defaults + tenant override).
 
@@ -3598,13 +3603,14 @@ Tenant enable/disable, settings updates, health checks and preset applies record
 
 **Responses**
 
-| Status | Description                   | Schema                                 |
-| ------ | ----------------------------- | -------------------------------------- |
-| 200    | Updated module settings view. | object                                 |
-| 400    | Validation error.             | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.   | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.   | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.           | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Updated module settings view.                                                                                  | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/tenant/modules/matrix` — Every module by what matters for this tenant, in two queries.
 
@@ -4485,6 +4491,7 @@ Requires Idempotency-Key. email.notification.create for every request; email.ann
 | 403    | Access denied by RBAC/ABAC.                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
 | 404    | Resource not found.                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
 | 422    | TEMPLATE_CATEGORY_RESERVED (Issue #1161) - the `templateKey` is a security category (`auth.*`, `system.security_notice`), which is never sent as an announcement.                                         | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                            | [`ApiError`](#standard-error-envelope) |
 | 503    | KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179). | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/email/messages` — Email delivery-queue diagnostics (masked recipient only, keyset-paginated).
@@ -4523,14 +4530,15 @@ Requires Idempotency-Key. email.notification.create for every request; email.ann
 
 **Responses**
 
-| Status | Description                              | Schema                                 |
-| ------ | ---------------------------------------- | -------------------------------------- |
-| 200    | Message cancelled.                       | object                                 |
-| 400    | Validation error.                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.              | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                      | [`ApiError`](#standard-error-envelope) |
-| 409    | The message is past a cancellable state. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Message cancelled.                                                                                             | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | The message is past a cancellable state.                                                                       | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/email/progress` — Snapshot of the tenant's email delivery progress (the stream's REST snapshot and polling fallback)
 
@@ -4748,6 +4756,7 @@ Issue #1521 (follow-up of #1162). Queues ONE fixed test message (category `syste
 | 400    | Validation error.                                                                                                                                                                                         | [`ApiError`](#standard-error-envelope) |
 | 401    | Missing or invalid session.                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
 | 403    | Access denied by RBAC/ABAC.                                                                                                                                                                               | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                            | [`ApiError`](#standard-error-envelope) |
 | 503    | KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179). | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/email/suppressions/{id}` — Remove a suppression entry (hard delete, audited).
@@ -4764,12 +4773,13 @@ Issue #1521 (follow-up of #1162). Queues ONE fixed test message (category `syste
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Suppression entry removed.  | object                                 |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Suppression entry removed.                                                                                     | object                                 |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/email/templates` — List tenant email templates (active by default, newest first).
 
@@ -4809,13 +4819,14 @@ Issue #1521 (follow-up of #1162). Queues ONE fixed test message (category `syste
 
 **Responses**
 
-| Status | Description                                            | Schema                                 |
-| ------ | ------------------------------------------------------ | -------------------------------------- |
-| 200    | Template created.                                      | object                                 |
-| 400    | Validation error.                                      | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                            | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                            | [`ApiError`](#standard-error-envelope) |
-| 409    | An active template already exists for the templateKey. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Template created.                                                                                              | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | An active template already exists for the templateKey.                                                         | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/email/templates/{id}` — Get one email template (full locale map).
 
@@ -4854,13 +4865,14 @@ Issue #1521 (follow-up of #1162). Queues ONE fixed test message (category `syste
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Template updated.           | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Template updated.                                                                                              | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/email/templates/{id}` — Soft-delete an email template (reason required, audited).
 
@@ -4878,13 +4890,14 @@ Issue #1521 (follow-up of #1162). Queues ONE fixed test message (category `syste
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Template soft-deleted.      | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Template soft-deleted.                                                                                         | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/email/templates/{id}/preview` — Render a template with synthetic sample data (never a real recipient).
 
@@ -4902,12 +4915,13 @@ Issue #1521 (follow-up of #1162). Queues ONE fixed test message (category `syste
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Rendered preview.           | object                                 |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Rendered preview.                                                                                              | object                                 |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/email/templates/{id}/restore` — Restore a soft-deleted email template (audited).
 
@@ -4923,12 +4937,13 @@ Issue #1521 (follow-up of #1162). Queues ONE fixed test message (category `syste
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Template restored.          | object                                 |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Template restored.                                                                                             | object                                 |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/email/test-recipients` — The tenant's test-recipient list, addresses masked.
 
@@ -8281,13 +8296,14 @@ Gated by visitor_analytics.retention.purge. Destructive, high-risk: requires Ide
 
 **Responses**
 
-| Status | Description                                                                     | Schema                                 |
-| ------ | ------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Purge complete (or replay of a prior identical request).                        | object                                 |
-| 400    | Validation error.                                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                     | [`ApiError`](#standard-error-envelope) |
-| 409    | The Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Purge complete (or replay of a prior identical request).                                                       | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | The Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).                                | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/analytics/security` — Bot/crawler traffic breakdown
 
@@ -8375,14 +8391,15 @@ Gated by visitor_analytics.settings.update. Shallow JSON-merge patch. Secret-sha
 
 **Responses**
 
-| Status | Description                                           | Schema                                 |
-| ------ | ----------------------------------------------------- | -------------------------------------- |
-| 200    | Settings updated.                                     | object                                 |
-| 400    | Validation error.                                     | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                           | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                           | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                   | [`ApiError`](#standard-error-envelope) |
-| 413    | Request body exceeds the size limit (BODY_TOO_LARGE). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Settings updated.                                                                                              | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 413    | Request body exceeds the size limit (BODY_TOO_LARGE).                                                          | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/analytics/summary` — Aggregate visitor summary for a range
 
@@ -8559,13 +8576,14 @@ Gated by data_lifecycle.plan.analyze. Zero mutation and zero persistence — no 
 
 **Responses**
 
-| Status | Description                                | Schema                                 |
-| ------ | ------------------------------------------ | -------------------------------------- |
-| 200    | The dry-run plan for the named descriptor. | object                                 |
-| 400    | Validation error.                          | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                        | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The dry-run plan for the named descriptor.                                                                     | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/data-lifecycle/legal-holds` — List legal holds
 
@@ -8645,6 +8663,7 @@ Gated by data_lifecycle.legal_hold.release — a DISTINCT permission from create
 | 403    | Access denied by RBAC/ABAC.                                                                                                         | [`ApiError`](#standard-error-envelope) |
 | 404    | Resource not found.                                                                                                                 | [`ApiError`](#standard-error-envelope) |
 | 409    | The hold is already released (ALREADY_RELEASED), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT). | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                      | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/data-lifecycle/registry` — List the high-volume table lifecycle registry
 

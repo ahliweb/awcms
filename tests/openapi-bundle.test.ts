@@ -463,14 +463,14 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         // never previewed or sent as announcements. Every existing field and
         // response is preserved.
         "/api/v1/email/announcements/preview":
-          "#1161 added 422 TEMPLATE_CATEGORY_RESERVED; #1663 added 503 KEY_RING_UNAVAILABLE (additive)",
+          "#1161 added 422 TEMPLATE_CATEGORY_RESERVED; #1663 added 503 KEY_RING_UNAVAILABLE; ADR-0193 step 4 added the shared 429 RateLimited (additive)",
         // #1663 (ADR-0179 slice 2b) adds a 503 KEY_RING_UNAVAILABLE to the
         // creation of a suppression (and, in the two entries above, to the
         // announcement send and its preview): with no recipient-hash ring nothing
         // is written under an unkeyed hash. Every existing field and response is
         // preserved.
         "/api/v1/email/suppressions":
-          "#1663 added 503 KEY_RING_UNAVAILABLE on POST (additive)",
+          "#1663 added 503 KEY_RING_UNAVAILABLE on POST; ADR-0193 step 4 added the shared 429 RateLimited on POST (additive)",
         // #1727 adds OPTIONAL search and keyset-paging query parameters and the
         // nextCursor/prevCursor page pointers to three System list reads; every
         // existing parameter, field and response is preserved.
@@ -499,7 +499,7 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         // As above, this PR introduces the bound rather than documenting an
         // existing one.
         "/api/v1/settings":
-          "#2016 tenantName/legalName maxLength 200 + shared-rule description (new keys; newly enforced bound)",
+          "#2016 tenantName/legalName maxLength 200 + shared-rule description (new keys; newly enforced bound); ADR-0193 step 4 added the shared 429 RateLimited on PATCH (additive)",
         // #2016 extends the same shared name rule to the two other writers of
         // `office_name`: a `maxLength: 200` and a description on `officeName` of
         // the create and update bodies (new keys only). As with `/settings` and
@@ -507,9 +507,9 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         // than documenting one the handlers already applied, so the behaviour is
         // stricter and recorded in the changeset; shape-wise it is additive.
         "/api/v1/offices":
-          "#2016 officeName maxLength 200 + shared-rule description on POST (new keys; newly enforced bound)",
+          "#2016 officeName maxLength 200 + shared-rule description on POST (new keys; newly enforced bound); ADR-0193 step 4 added the shared 429 RateLimited on PATCH (additive)",
         "/api/v1/offices/{id}":
-          "#2016 officeName maxLength 200 + shared-rule description on PATCH (new keys; newly enforced bound)",
+          "#2016 officeName maxLength 200 + shared-rule description on PATCH (new keys; newly enforced bound); ADR-0193 step 4 added the shared 429 RateLimited on PATCH (additive)",
         // Turnstile #186 adds an OPTIONAL `turnstileToken` to the request body.
         "/api/v1/auth/login":
           "#186 optional turnstileToken (backward-compatible)",
@@ -606,6 +606,38 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         "/api/v1/reports/projections/{key}/reconcile":
           "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
         "/api/v1/auth/mfa/admin/reset":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        // ADR-0193 step 4 (#1993) wave 2: more hand-rolled routes moved onto a
+        // charging factory gain the shared `429 RateLimited` response (and the
+        // fail-closed health check the shared `503 RateLimitUnavailable`).
+        // Existing strings are unchanged.
+        "/api/v1/email/templates":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/email/templates/{id}":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/email/templates/{id}/restore":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/email/templates/{id}/preview":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/email/suppressions/{id}":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/email/messages/{id}/cancel":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/data-lifecycle/dry-run":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/data-lifecycle/legal-holds/{id}/release":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/modules/{moduleKey}/health/check":
+          "ADR-0193 step 4 added the shared 429 RateLimited and 503 RateLimitUnavailable responses (additive)",
+        "/api/v1/tenant/modules/{moduleKey}/disable":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/tenant/modules/{moduleKey}/enable":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/tenant/modules/{moduleKey}/settings":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/analytics/settings":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/analytics/retention/purge":
           "ADR-0193 step 4 added the shared 429 RateLimited response (additive)"
       };
 

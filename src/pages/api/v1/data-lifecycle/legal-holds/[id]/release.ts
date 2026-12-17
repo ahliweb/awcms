@@ -1,17 +1,9 @@
-import type { APIRoute } from "astro";
-
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import {
   computeRequestHash,
   findIdempotencyRecord,
@@ -30,59 +22,51 @@ type ReleaseLegalHoldBody = {
   releaseReason?: unknown;
 };
 
+type ReleasePrepared = {
+  idempotencyKey: string | null;
+  malformed: boolean;
+  body: ReleaseLegalHoldBody;
+};
+
 /**
  * `POST /api/v1/data-lifecycle/legal-holds/{id}/release` (ADR-0037) — end an
  * active legal hold. Deliberately a DISTINCT permission
  * (`data_lifecycle.legal_hold.release`) from `.create` — "default-deny release":
  * holding `create` does not imply the ability to `release`. High-risk mutation:
  * requires `Idempotency-Key`, reason-required, audited `critical`.
+ *
+ * ADR-0193 step 4: a `sensitive_write` (it lifts a retention freeze). The
+ * `release` action is outside the ADR-0092 write ceiling, so a machine
+ * credential is refused as before.
  */
-export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
-  const holdId = params.id;
-  if (!holdId) {
-    return fail(400, "VALIDATION_ERROR", "Legal hold id is required.");
-  }
+export const POST = defineTenantRoute<ReleasePrepared>({
+  workClass: "interactive",
+  rateLimit: { class: "sensitive_write" },
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody<ReleaseLegalHoldBody>(request);
 
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
+    }
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const idempotencyKey = request.headers.get("idempotency-key");
-
-  const bodyRead = await readJsonBody<ReleaseLegalHoldBody>(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const body = (bodyRead.value ?? {}) as ReleaseLegalHoldBody;
-
-  const releaseReason =
-    typeof body.releaseReason === "string" ? body.releaseReason : "";
-  const requestHash = computeRequestHash({
-    ...body,
-    id: holdId,
+    return {
+      idempotencyKey: request.headers.get("idempotency-key"),
+      malformed: Boolean(bodyRead.malformed),
+      body: (bodyRead.value ?? {}) as ReleaseLegalHoldBody
+    };
+  },
+  authorize: {
+    moduleKey: "data_lifecycle",
+    activityCode: "legal_hold",
     action: "release"
-  });
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
+  },
+  handler: async ({ tx, tenantId, auth, prepared, params, locals }) => {
+    const holdId = params.id;
+    const { idempotencyKey, malformed, body } = prepared;
+    const correlationId = locals.correlationId;
 
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(tx, tenantId, tokenHash, now, {
-      moduleKey: "data_lifecycle",
-      activityCode: "legal_hold",
-      action: "release"
-    });
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (!holdId) {
+      return fail(400, "VALIDATION_ERROR", "Legal hold id is required.");
     }
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
@@ -95,9 +79,17 @@ export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
       );
     }
 
-    if (bodyRead.malformed) {
+    if (malformed) {
       return fail(400, "VALIDATION_ERROR", "Request body must be valid JSON.");
     }
+
+    const releaseReason =
+      typeof body.releaseReason === "string" ? body.releaseReason : "";
+    const requestHash = computeRequestHash({
+      ...body,
+      id: holdId,
+      action: "release"
+    });
 
     const existingIdempotency = await findIdempotencyRecord(
       tx,
@@ -160,5 +152,5 @@ export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
     );
 
     return successResponse;
-  });
-};
+  }
+});
