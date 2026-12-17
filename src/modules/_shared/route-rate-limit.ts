@@ -600,6 +600,9 @@ export async function chargeFactoryRouteRateLimit(
       deps
     );
   } catch (error) {
+    // tx-swallow-ok: every statement this try runs on the request transaction
+    // is inside a savepoint (the principal lookup in tenant-route.ts and the
+    // audit insert above), so a failure here leaves the transaction usable.
     // Principal resolution or the limiter threw. Never fail the request on the
     // limiter's account: log and serve it (ADR-0193, report mode).
     log("error", "security.route_rate_limit.charge_failed", {
