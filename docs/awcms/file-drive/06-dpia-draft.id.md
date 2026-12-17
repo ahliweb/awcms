@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](06-dpia-draft.md)
 
-<!-- i18n-source-hash: sha256:ba265fda66d6d0bbe397fb5ad20bcce486f05e1c7039e68a5b8169b9d316ff32 -->
+<!-- i18n-source-hash: sha256:b2d0e587dd765452794cd54ce22e15430d03f1810d7a24fe256152dec5549e58 -->
 
 # 06. Draf DPIA — file drive (`file_drive`), irisan pertama
 
@@ -30,22 +30,26 @@
   dengan tiap instansi (OQ-2). Tidak ada statistik, nama instansi, wawancara, atau
   kutipan yang dikarang di sini.
 
+Instans DPIA suatu deployment tertentu (instansi bernama, host-nya, dan
+kepemilikan datanya yang konkret) disimpan di dokumentasi privat organisasi yang
+men-deploy. Berkas ini adalah draf generik untuk modul.
+
 ## 1. Data pribadi apa yang akan ada di sistem?
 
 Modul menyimpan **berkas instansi**, yang maknanya tidak dapat diperiksa modul.
 Apakah sebuah berkas memuat data pribadi adalah fakta tentang dokumen instansi
 (OQ-2), bukan tentang kode.
 
-| Asumsi | Pernyataan yang harus divalidasi                                                                                                                                                               |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| A-9    | Dokumen instansi dapat menyebut atau menggambarkan orang: staf, warga, pasien, pemohon (nama, alamat, nomor identitas, kontak, foto, tanda tangan).                                            |
-| A-10   | Sebagian dokumen dapat memuat **data kesehatan** (pengguna pertama yang disebut adalah dinas kesehatan kabupaten), kategori khusus yang butuh kelas dan penanganan paling ketat (OQ-2, OQ-33). |
-| A-11   | Dokumen administrasi kepegawaian dapat disimpan, sehingga staf juga adalah subjek data.                                                                                                        |
-| A-12   | Sebagian dokumen dapat menyangkut anak di bawah umur.                                                                                                                                          |
-| A-13   | Nama berkas dan folder sering memuat nama orang (praktik umum, tidak diukur).                                                                                                                  |
-| A-14   | Penerima tautan publik anonim; sistem hanya mengetahui alamat dan id tautan.                                                                                                                   |
-| A-15   | Instansi menerima bahwa akses staf ke berkas diaudit (pertanyaan privasi staf, OQ-36).                                                                                                         |
-| A-16   | Tidak ada fitur AI yang menyentuh berkas pada irisan ini; data pribadi tidak pernah masuk konteks AI.                                                                                          |
+| Asumsi | Pernyataan yang harus divalidasi                                                                                                                                                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| A-9    | Dokumen instansi dapat menyebut atau menggambarkan orang: staf, warga, pasien, pemohon (nama, alamat, nomor identitas, kontak, foto, tanda tangan).                                              |
+| A-10   | Sebagian dokumen dapat memuat **data kesehatan** (pengguna pertama dapat berupa kantor pemerintah bidang kesehatan), kategori khusus yang butuh kelas dan penanganan paling ketat (OQ-2, OQ-33). |
+| A-11   | Dokumen administrasi kepegawaian dapat disimpan, sehingga staf juga adalah subjek data.                                                                                                          |
+| A-12   | Sebagian dokumen dapat menyangkut anak di bawah umur.                                                                                                                                            |
+| A-13   | Nama berkas dan folder sering memuat nama orang (praktik umum, tidak diukur).                                                                                                                    |
+| A-14   | Penerima tautan publik anonim; sistem hanya mengetahui alamat dan id tautan.                                                                                                                     |
+| A-15   | Instansi menerima bahwa akses staf ke berkas diaudit (pertanyaan privasi staf, OQ-36).                                                                                                           |
+| A-16   | Tidak ada fitur AI yang menyentuh berkas pada irisan ini; data pribadi tidak pernah masuk konteks AI.                                                                                            |
 
 | Data                                                                        | Di mana (diusulkan)                             | Dari siapa                           | Dilihat siapa                                                                        |
 | --------------------------------------------------------------------------- | ----------------------------------------------- | ------------------------------------ | ------------------------------------------------------------------------------------ |
@@ -139,7 +143,7 @@ arsip pemerintah adalah pertanyaan hukum terbuka (OQ-3).
 - **Tautan publik:** penerima anonim menerima satu berkas `clean` di bawah plafon
   kelas sampai tautan kedaluwarsa atau dicabut; tidak ada yang mencegah orang itu
   menyalinnya.
-- **Operator dan host:** siapa pun yang memegang root di `dinkes-prod` dan cincin
+- **Operator dan host:** siapa pun yang memegang root di host deployment dan cincin
   kunci dapat membaca isi; desain tidak menyembunyikan isi dari operator (berkas
   05, T-50, T-64). Siapa orang-orang itu belum diketahui (OQ-11).
 - **Backend storage dan pemindai:** keduanya berjalan di host instansi dan
@@ -156,7 +160,7 @@ arsip pemerintah adalah pertanyaan hukum terbuka (OQ-3).
 Menurut desain, modul tidak mengirim apa pun ke pihak ketiga: storage self-hosted
 di host instansi, tanpa Cloudflare R2 dan tanpa object store pihak ketiga
 (keputusan pemilik 3). Itu **pernyataan desain, bukan fakta terukur**: lokasi
-fisik `dinkes-prod`, penempatan lingkungan staging (OQ-13), dan setiap cadangan
+fisik host deployment, penempatan lingkungan staging (OQ-13), dan setiap cadangan
 atau replika luar-host (OQ-14, OQ-31) adalah fakta penerapan yang hanya dapat
 dinyatakan operator host. Replika luar-host, cadangan cloud, webhook keluar, atau
 storage milik aplikasi terintegrasi masing-masing akan menjadi transfer yang tidak
