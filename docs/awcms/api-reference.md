@@ -2903,7 +2903,7 @@ Idempotent by intent: re-adding somebody already in the group answers 200 with `
   - Description: Resource not found.
   - Schema: [`ApiError`](#standard-error-envelope)
 - **409**
-  - Description: `GROUP_EXTERNALLY_MANAGED` - the group is directory-managed; or `SELF_ASSIGN_DENIED` - the target is the acting tenant user and the group holds at least one live role grant. Adding yourself to a group that holds no role is allowed. Refused before the write; another holder of `identity_access.user_groups.assign` adds the member.
+  - Description: `GROUP_EXTERNALLY_MANAGED` - the group is directory-managed; or `SELF_ASSIGN_DENIED` - the target is the acting tenant user and the group holds at least one unrevoked, unexpired role grant (including one on a soft-deleted role or one not yet in effect). Adding yourself to a group that holds no role is allowed. Refused before the write; another holder of `identity_access.user_groups.assign` adds the member.
   - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `DELETE /api/v1/user-groups/members` — Remove a tenant user from a group (identity_access.user_groups.assign, audited).

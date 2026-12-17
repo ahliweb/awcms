@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:88d313671efb83cc48ebfe98177f1d25ddb04570d459f317ecbdaedd97a03afd -->
+<!-- i18n-source-hash: sha256:9cb9636c70506e67e6db0ef5c9c3299c3f1bc5e41578203c879f1f4bbcbb2c9f -->
 
 # Identity & Access
 
@@ -96,8 +96,10 @@ action ter-seed:
   Kode yang sama menolak pemberian peran ke grup yang dimasuki tenant user yang
   sedang bertindak (lokal maupun dikelola direktori), dan
   `POST /api/v1/user-groups/members` saat tenant user yang sedang bertindak
-  menambahkan dirinya ke grup yang memegang pemberian peran aktif, termasuk
-  `owner` (ADR-0191). Menambahkan diri ke grup kosong, dan menambahkan orang
+  menambahkan dirinya ke grup yang memegang pemberian peran yang belum dicabut
+  dan belum kedaluwarsa (termasuk pada peran yang dihapus lunak atau yang belum
+  berlaku), termasuk `owner` (ADR-0191). Keduanya mengunci baris grup lebih dulu,
+  sehingga kedua pemeriksaan tidak bisa lolos bersamaan. Menambahkan diri ke grup kosong, dan menambahkan orang
   lain, tetap diizinkan.
 
 Klien admin memakai helper `sendJson(method, url, body?)`

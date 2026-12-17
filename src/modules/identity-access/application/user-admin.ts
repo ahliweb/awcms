@@ -82,9 +82,11 @@ export class SystemRoleAssignmentError extends Error {
 }
 
 /**
- * The assignment would give the caller a role of their own: an actor does not
- * decide their own access, so another holder of the assignment permission does
- * it. Raised before any read or write. The caller maps it to 409.
+ * The grant would give the caller a role of their own: an actor does not decide
+ * their own access, so another holder of the permission does it. Raised for a
+ * role assigned to the caller, to a group the caller belongs to, and for the
+ * caller adding themselves to a group that holds a role (ADR-0191 section 2).
+ * Raised before any write. The caller maps it to 409 `SELF_ASSIGN_DENIED`.
  */
 export class SelfAssignmentError extends Error {
   constructor(message = "A role cannot be assigned to yourself.") {
@@ -463,9 +465,26 @@ export async function assignRoleToGroup(
 ): Promise<{ id: string; userGroupId: string; roleId: string }> {
   // ADR-0191 section 2: a role granted to a group reaches every member, so the
   // acting tenant user may not grant one to a group they belong to (local or
-  // directory-managed alike; both live in the same membership table). Checked
-  // first: it names only the actor's own membership, so it is no existence
-  // oracle, and nothing has been written yet.
+  // directory-managed alike; both live in the same membership table).
+  //
+  // The group row is locked FOR UPDATE first. `addUserGroupMember` takes the
+  // same lock before its own held-roles check, so the two checks serialize:
+  // without it a caller holding both permissions could run "grant R to G" and
+  // "add me to G" in parallel, each passing its check under READ COMMITTED
+  // because the other has not committed, and end up holding R through G. A row
+  // lock (rather than an advisory lock) is used because the membership INSERT
+  // already takes FOR KEY SHARE on this row through its foreign key, so every
+  // other writer of membership also waits, and nothing has to agree on a key.
+  // An unknown or soft-deleted group locks nothing, the check below finds no
+  // membership, and the existing 404 path answers exactly as before, so the
+  // lock is no existence oracle.
+  await tx`
+    SELECT 1 FROM awcms_user_groups
+    WHERE tenant_id = ${tenantId} AND id = ${userGroupId}
+      AND deleted_at IS NULL
+    FOR UPDATE
+  `;
+
   const ownMembership = (await tx`
     SELECT 1 FROM awcms_user_group_members
     WHERE tenant_id = ${tenantId}

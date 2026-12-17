@@ -93,8 +93,10 @@ action:
   query: 409 `SELF_ASSIGN_DENIED`.
   The same code refuses a role grant to a group the acting tenant user belongs
   to (local or directory-managed), and `POST /api/v1/user-groups/members` when
-  the acting tenant user adds themselves to a group that holds a live role
-  grant, owner included (ADR-0191). Adding yourself to an empty group, and
+  the acting tenant user adds themselves to a group that holds an unrevoked,
+  unexpired role grant (including one on a soft-deleted role or one not yet in
+  effect), owner included (ADR-0191). Both take a row lock on the group first,
+  so the two checks cannot pass in parallel. Adding yourself to an empty group, and
   adding other people, stay allowed.
 
 The admin client uses the `sendJson(method, url, body?)` helper
