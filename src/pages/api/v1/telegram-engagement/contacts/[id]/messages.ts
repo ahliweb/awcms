@@ -31,6 +31,7 @@ import { canUseBotAccount } from "../../../../../../modules/telegram-engagement/
  * `Idempotency-Key` required; audited (ids and the purpose, never the text).
  */
 export const POST = defineTenantRoute<{ key: string; body: SendMessageInput }>({
+  rateLimit: { class: "costly_write" },
   workClass: "interactive",
   prepare: async ({ request }) => {
     const disabled = disabledResponse();

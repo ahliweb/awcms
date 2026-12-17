@@ -488,6 +488,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omes/servers/{id}/enrollment-challenges:
     post:
       tags:
@@ -628,6 +630,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omes/deployments:
     get:
       tags:
@@ -1019,6 +1023,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omes/jobs/{id}/approve:
     post:
       tags:
@@ -1065,6 +1071,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omes/health:
     get:
       tags:
@@ -1930,6 +1938,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       tags:
         - OMES Control Center
@@ -1967,6 +1977,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
 components:
   schemas:
     OmesServer:

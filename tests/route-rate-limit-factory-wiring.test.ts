@@ -10,6 +10,7 @@ import { parse } from "yaml";
 
 import { FACTORY_LIMITED_OPERATIONS_WITHOUT_429 } from "../src/modules/_shared/route-rate-limit-contract-gap";
 import {
+  FACTORY_CHARGED,
   FACTORY_RATE_LIMITED,
   RATE_LIMITED,
   discoverRouteHandlers,
@@ -64,7 +65,7 @@ test("the walker treats the factory as a boundary, not as a limiter helper", () 
   const handler = discoverRouteHandlers(ROOT).find(
     (h) =>
       h.method === "POST" &&
-      reaches(FACTORY_RATE_LIMITED, h.file, "POST") &&
+      reaches(FACTORY_CHARGED, h.file, "POST") &&
       !reaches(RATE_LIMITED, h.file, "POST")
   );
   expect(handler).toBeDefined();
@@ -83,16 +84,19 @@ describe("the enforce fence is kept honest by the real contract", () => {
     for (const h of discoverRouteHandlers(ROOT)) {
       const op = bundle.paths?.[h.template]?.[h.method.toLowerCase()];
       if (!op) continue;
+      // Helper-limited operations are held by the whole-bundle sweep; this
+      // counts every operation a limiter (helper or factory) can refuse.
       if (
         reaches(FACTORY_RATE_LIMITED, h.file, h.method) &&
-        !reaches(RATE_LIMITED, h.file, h.method) &&
         !op.responses?.["429"]
       ) {
         missing.push(h.key);
       }
     }
 
-    // Lower the constant when 429 is declared (step 3); never raise it to pass.
+    // Step 3 declared every 429, so the committed constant is zero and the
+    // list of offenders is what a failure prints. Never raise the constant to pass.
+    expect(missing).toEqual([]);
     expect(FACTORY_LIMITED_OPERATIONS_WITHOUT_429).toBe(missing.length);
   }, 60_000);
 
@@ -112,5 +116,6 @@ describe("the enforce fence is kept honest by the real contract", () => {
     expect(reaches(RATE_LIMITED, file, "POST")).toBe(true);
     expect(reaches(RATE_LIMITED, file, "PUT")).toBe(false);
     expect(reaches(FACTORY_RATE_LIMITED, file, "PUT")).toBe(true);
+    expect(reaches(FACTORY_CHARGED, file, "PUT")).toBe(true);
   });
 });

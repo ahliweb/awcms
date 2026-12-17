@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { setEnforceFenceGapForTests } from "../src/modules/_shared/route-rate-limit-contract-gap";
 import { randomBytes } from "node:crypto";
 
 import {
@@ -644,9 +645,23 @@ describe("validateEnv: route rate limit (ADR-0193)", () => {
     ).toBe(true);
   });
 
-  test("enforce is refused while factory-limited operations lack 429 (the fence)", () => {
-    const problems = validateEnv({ ...base, ROUTE_RATE_LIMIT_MODE: "enforce" });
-    expect(problems.some((p) => p.includes("429"))).toBe(true);
+  test("enforce is refused while factory-limited operations lack 429 (the fence), and accepted once none do", () => {
+    setEnforceFenceGapForTests(3);
+    try {
+      const problems = validateEnv({
+        ...base,
+        ROUTE_RATE_LIMIT_MODE: "enforce"
+      });
+      expect(problems.some((p) => p.includes("429"))).toBe(true);
+    } finally {
+      setEnforceFenceGapForTests(null);
+    }
+    // The committed gap is zero after ADR-0193 step 3.
+    expect(
+      validateEnv({ ...base, ROUTE_RATE_LIMIT_MODE: "enforce" }).some((p) =>
+        p.includes("429")
+      )
+    ).toBe(false);
   });
 
   test("the deadline is a strict date within 365 days", () => {

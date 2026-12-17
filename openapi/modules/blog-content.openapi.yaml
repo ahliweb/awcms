@@ -1359,6 +1359,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/blog/pages/{id}/archive:
     parameters:
       - name: id
@@ -1403,6 +1405,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/blog/pages/{id}/restore:
     parameters:
       - name: id
@@ -1447,6 +1451,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/blog/pages/{id}/purge:
     parameters:
       - name: id
@@ -1502,6 +1508,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/blog/terms:
     get:
       tags:
@@ -1773,6 +1781,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/blog/institutions/{id}:
     parameters:
       - name: id
@@ -1860,6 +1870,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       tags:
         - Blog Content
@@ -1909,6 +1921,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/blog/institutions/{id}/restore:
     parameters:
       - name: id
@@ -1956,6 +1970,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/blog/institutions/{id}/purge:
     parameters:
       - name: id
@@ -2019,6 +2035,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/blog/search:
     get:
       tags:

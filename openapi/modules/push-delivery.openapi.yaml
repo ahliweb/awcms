@@ -119,6 +119,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: >-
             Code PUSH_MISCONFIGURED. A web_push registration needs the
@@ -178,6 +180,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/push/diagnostics:
     get:
       operationId: getPushDiagnostics
@@ -312,6 +316,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/push/stream:
     get:
       operationId: streamPushQueueSummary
@@ -552,6 +558,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "503":
+          $ref: "#/components/responses/RateLimitUnavailable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
 components:
   schemas:
     PushDeliveryProgressCounts:

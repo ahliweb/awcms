@@ -267,10 +267,11 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Each process holds its own wake listener (one extra connection each); streams resume by cursor on any process (ADR-0154).",
     "Tiap proses memegang listener wake-nya sendiri (satu koneksi tambahan masing-masing); stream dilanjutkan lewat cursor di proses mana pun (ADR-0154)."
   ),
-  "src/modules/_shared/route-rate-limit.ts#fenceGapOverrideForTests": pure(
-    "Test seam for the 429 contract gap the runtime fence sees; null in production and cannot be set from the environment.",
-    "Seam uji untuk celah kontrak 429 yang dilihat pagar runtime; null di produksi dan tidak dapat diatur dari environment."
-  ),
+  "src/modules/_shared/route-rate-limit-contract-gap.ts#gapOverrideForTests":
+    pure(
+      "Test seam for the 429 contract gap the enforce fence sees; null in production and cannot be set from the environment.",
+      "Seam uji untuk celah kontrak 429 yang dilihat pagar enforce; null di produksi dan tidak dapat diatur dari environment."
+    ),
   "src/modules/_shared/route-rate-limit.ts#warnedAboutFence": pure(
     "Warn-once flag; one notice per process.",
     "Penanda peringatan-sekali; satu pemberitahuan per proses."

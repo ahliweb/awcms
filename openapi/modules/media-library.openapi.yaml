@@ -429,6 +429,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     patch:
       operationId: mediaObjectRightsUpdate
       tags:
@@ -488,6 +490,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/media/objects/{id}/restore:
     post:
       operationId: mediaObjectRestore
@@ -536,6 +540,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/media/objects/{id}/purge:
     post:
       operationId: mediaObjectPurge
@@ -586,6 +592,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/media/objects/{id}/download-url:
     post:
       operationId: mediaObjectDownloadUrl

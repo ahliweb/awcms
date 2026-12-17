@@ -85,6 +85,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description:
             "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)
@@ -188,6 +190,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description:
             "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)
@@ -312,6 +316,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description:
             "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)
@@ -482,6 +488,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description:
             "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)
@@ -671,6 +679,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -1024,6 +1034,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description:
             "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)
@@ -1142,6 +1154,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description:
             "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)
@@ -1219,6 +1233,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description:
             "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)
@@ -1292,6 +1308,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description:
             "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)
@@ -1375,6 +1393,8 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description:
             "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)
@@ -1567,8 +1587,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
@@ -1965,6 +1990,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -2057,6 +2084,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -2195,6 +2224,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -2293,6 +2324,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -2468,6 +2501,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -2633,6 +2668,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -2756,6 +2793,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -2929,6 +2968,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -3027,6 +3068,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description:
             "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)
@@ -3118,6 +3161,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description:
             "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)
@@ -3266,6 +3311,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description:
             "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)
@@ -3399,6 +3446,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description:
             "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)
@@ -3490,6 +3539,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description:
             "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)
@@ -3582,6 +3633,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description:
             "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)
@@ -3651,6 +3704,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description:
             "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)
@@ -3831,6 +3886,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -4002,6 +4059,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -4153,6 +4212,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -4272,6 +4333,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization)."
           content:

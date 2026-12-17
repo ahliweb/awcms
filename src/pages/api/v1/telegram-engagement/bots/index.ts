@@ -61,6 +61,7 @@ export const GET = defineTenantRoute<null>({
  * High-risk: `Idempotency-Key`, conditional step-up, audited at warning.
  */
 export const POST = defineTenantRoute<{ key: string; body: RegisterBotInput }>({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: async ({ request }) => {
     const disabled = disabledResponse();

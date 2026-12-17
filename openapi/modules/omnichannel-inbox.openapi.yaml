@@ -161,6 +161,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omnichannel-inbox/conversations/{id}/eligible-assignees:
     get:
       operationId: listOmnichannelInboxEligibleAssignees
@@ -271,6 +273,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omnichannel-inbox/conversations/{id}/notes:
     get:
       operationId: listOmnichannelInboxNotes
@@ -388,6 +392,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omnichannel-inbox/conversations/{id}/responses:
     post:
       operationId: recordOmnichannelInboxResponse
@@ -438,6 +444,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omnichannel-inbox/conversations/{id}/tags:
     put:
       operationId: setOmnichannelInboxConversationTags
@@ -495,6 +503,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omnichannel-inbox/tags:
     get:
       operationId: listOmnichannelInboxTags
@@ -561,6 +571,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omnichannel-inbox/tags/{id}:
     delete:
       operationId: deleteOmnichannelInboxTag
@@ -608,6 +620,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omnichannel-inbox/sla-policies:
     get:
       operationId: listOmnichannelInboxSlaPolicies
@@ -688,6 +702,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omnichannel-inbox/sla-policies/{id}/retire:
     post:
       operationId: retireOmnichannelInboxSlaPolicy
@@ -735,6 +751,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omnichannel-inbox/projection/rebuild:
     post:
       operationId: rebuildOmnichannelInboxProjection
@@ -799,6 +817,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "503":
+          $ref: "#/components/responses/RateLimitUnavailable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/omnichannel-inbox/progress:
     get:
       operationId: getOmnichannelInboxProgress

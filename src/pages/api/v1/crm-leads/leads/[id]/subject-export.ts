@@ -82,6 +82,7 @@ export const POST = defineTenantRoute<{
   idempotencyKey: string;
   input: LeadSubjectExportInput & { reasonCode: SubjectExportReasonCode };
 }>({
+  rateLimit: { class: "costly_write" },
   workClass: "interactive",
   prepare: async ({ request }) => {
     const prepared = await prepareMutation(request, validateLeadSubjectExport);

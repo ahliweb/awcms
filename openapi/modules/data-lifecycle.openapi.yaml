@@ -424,6 +424,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "503":
+          $ref: "#/components/responses/RateLimitUnavailable"
+        "429":
+          $ref: "#/components/responses/RateLimited"
 
   /api/v1/data-lifecycle/subject-requests/erase:
     post:
@@ -484,6 +488,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
 
   /api/v1/data-lifecycle/subject-requests/{id}/decide:
     post:
@@ -561,6 +567,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
 
 components:
   schemas:

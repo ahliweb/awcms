@@ -47,6 +47,7 @@ type ApproveBody = {
  * second call reports `not_found` rather than a second identity.
  */
 export const POST = defineTenantRoute({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: async ({ request, params }) => {
     const requestId = params.id;

@@ -402,11 +402,15 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         sortDeep((before.components as AnyRecord).securitySchemes)
       );
       // Root responses: frozen, EXCEPT the two admitted rate-limit components
-      // (Issue #1385) — the only additions allowed.
+      // (Issue #1385) and `RateLimitUnavailable` (ADR-0193 step 3) — the only additions allowed.
       const afterResponses = {
         ...((after.components as AnyRecord).responses as AnyRecord)
       };
-      for (const name of ["RateLimited", "RateLimitedNoRetryAfter"]) {
+      for (const name of [
+        "RateLimited",
+        "RateLimitedNoRetryAfter",
+        "RateLimitUnavailable"
+      ]) {
         expect(afterResponses[name]).toBeDefined();
         delete afterResponses[name];
       }

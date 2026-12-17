@@ -211,34 +211,33 @@ export function routeTemplate(file: string, root = repoRoot()): string {
 }
 
 /**
- * ADR-0193: the two charging route factories carry a default per-principal limiter, so
- * a handler built by one of them can answer `429` without naming a helper.
+ * ADR-0193: the two charging route factories carry a default per-principal
+ * limiter, so a handler built by one of them can answer `429` without naming a
+ * helper.
  *
- * `FACTORY_RATE_LIMITED` is deliberately SEPARATE from `RATE_LIMITED`. The
- * factory limiter ships in `report` mode (it refuses nothing), so by owner
- * decision (2026-12-17) the 429 declarations are deferred to migration plan
- * step 3. Everything that decides a 429 requirement today keeps the
- * helper-only `RATE_LIMITED`: the whole-bundle sweep
- * (`tests/openapi-rate-limit-and-idempotency-declared.test.ts`) AND
- * `api:contract:policy:check` (`scripts/api-contract-policy.ts`).
- * `FACTORY_RATE_LIMITED` is used only to COUNT the factory-limited operations
- * that still lack `429` (`FACTORY_LIMITED_OPERATIONS_WITHOUT_429`), which is the
- * fence on `ROUTE_RATE_LIMIT_MODE=enforce`; the committed count is held honest by
- * `tests/route-rate-limit-factory-wiring.test.ts`.
+ * Step 1 shipped the limiter in `report` mode and, by owner decision
+ * (2026-12-17), deferred the `429` declarations to step 3 behind a fence on
+ * `ROUTE_RATE_LIMIT_MODE=enforce`. Step 3 declared them, so
+ * `FACTORY_RATE_LIMITED` (a helper OR a charging factory) is now the pattern
+ * that DECIDES a `429` requirement: the whole-bundle sweep
+ * (`tests/openapi-rate-limit-and-idempotency-declared.test.ts`),
+ * `api:contract:policy:check` (`scripts/api-contract-policy.ts`) and the count
+ * behind `FACTORY_LIMITED_OPERATIONS_WITHOUT_429` all use it. The helper-only
+ * `RATE_LIMITED` remains for the questions that are about a helper (the
+ * handler's own `Retry-After`).
  *
- * It matches a declaration that calls a charging factory
- * (`defineClientCredentialTenantRoute` does not charge in step 1), unless that
- * declaration is a `GET`/`HEAD` with no declared class, or opts out. A declaration under another
- * name (`const handler = defineTenantRoute(...)`, exported as `GET`) cannot be
- * told by method here and counts as limited; that over-requirement is the
- * conservative direction named in the limits above.
+ * `FACTORY_CHARGED` is the factory half alone: a declaration that calls a
+ * charging factory (`defineClientCredentialTenantRoute` does not charge)
+ * unless that declaration is a `GET`/`HEAD` with no declared class, or opts
+ * out. A declaration under another name (`const handler = defineTenantRoute(...)`,
+ * exported as `GET`) cannot be told by method here and counts as limited; that
+ * over-requirement is the conservative direction named in the limits above.
  */
 export const FACTORY_RATE_LIMIT_CALL =
   /\bdefine(?:SelfService)?TenantRoute(?:<[^>(]*>)?\(/;
 
-export const FACTORY_RATE_LIMITED: BodyPattern = {
+export const FACTORY_CHARGED: BodyPattern = {
   test: (body) => {
-    if (RATE_LIMIT_HELPER.test(body)) return true;
     if (!FACTORY_RATE_LIMIT_CALL.test(body)) return false;
     if (/\brateLimit\s*:\s*\{\s*optOut\s*:/.test(body)) return false;
 
@@ -249,7 +248,24 @@ export const FACTORY_RATE_LIMITED: BodyPattern = {
       !unlimitedMethod || /\brateLimit\s*:\s*\{[^}]*\bclass\s*:/.test(body)
     );
   },
+  source: "factory-charged"
+};
+
+export const FACTORY_RATE_LIMITED: BodyPattern = {
+  test: (body) => RATE_LIMIT_HELPER.test(body) || FACTORY_CHARGED.test(body),
   source: `factory|${RATE_LIMIT_HELPER.source}`
+};
+
+/**
+ * A route that declares `rateLimit: { class: "costly_write" }` fails CLOSED when
+ * the shared limiter is unreachable (`503 RATE_LIMIT_UNAVAILABLE`, ADR-0193
+ * section 6), so its operation must declare `503`.
+ */
+export const FACTORY_COSTLY_WRITE: BodyPattern = {
+  test: (body) =>
+    FACTORY_CHARGED.test(body) &&
+    /\brateLimit\s*:\s*\{[^}]*\bclass\s*:\s*["']costly_write["']/.test(body),
+  source: "factory-costly-write"
 };
 
 /** The `limiter` pattern in the shape `reaches` takes. */

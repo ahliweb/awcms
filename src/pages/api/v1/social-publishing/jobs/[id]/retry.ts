@@ -42,6 +42,7 @@ type Prepared = {
  * unknown id). `Idempotency-Key` required; audited.
  */
 export const POST = defineTenantRoute<Prepared>({
+  rateLimit: { class: "costly_write" },
   workClass: "interactive",
   prepare: async ({ request, params }) => {
     const id = asUuid(params.id);
