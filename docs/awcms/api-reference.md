@@ -811,13 +811,14 @@ ADR-0090. Mints a single-use redemption code, returned EXACTLY ONCE in this resp
 
 **Responses**
 
-| Status | Description                                                 | Schema                                 |
-| ------ | ----------------------------------------------------------- | -------------------------------------- |
-| 201    | Approved. `accessCode` appears here and nowhere else, ever. | object                                 |
-| 400    | Validation error.                                           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                 | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                 | [`ApiError`](#standard-error-envelope) |
-| 404    | No such partner engagement, or no such role in this tenant. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                              | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 201    | Approved. `accessCode` appears here and nowhere else, ever.                                                                                                                                                              | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 404    | No such partner engagement, or no such role in this tenant.                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 409    | `ROLE_NOT_WITHIN_HOLDINGS` - the role confers more than the approver holds tenant-wide (ADR-0191 section 1; returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`). The response names no permission key. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/access/delegated-grants/{id}` — Revoke delegated access immediately.
 

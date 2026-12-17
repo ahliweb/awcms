@@ -137,6 +137,16 @@ export const POST = defineTenantRoute({
         );
       }
 
+      if (result.outcome === "role_not_within_holdings") {
+        // ADR-0191 (`enforce` only): a chosen role confers more than the
+        // reviewer holds. Names no permission key.
+        return fail(
+          409,
+          "ROLE_NOT_WITHIN_HOLDINGS",
+          "The role confers more than you hold."
+        );
+      }
+
       return fail(400, "UNKNOWN_ROLE", "One or more roles do not exist.");
     }
 

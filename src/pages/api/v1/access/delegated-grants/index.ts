@@ -9,6 +9,10 @@ import {
   approveDelegatedAccess,
   listDelegatedGrants
 } from "../../../../../modules/identity-access/application/delegated-access-store";
+import {
+  assertRolesWithinGranterBounds,
+  RoleNotWithinHoldingsError
+} from "../../../../../modules/identity-access/application/granter-bounds";
 import { DELEGATED_ACCESS_MAX_TTL_DAYS } from "../../../../../modules/identity-access/domain/delegated-access";
 
 /**
@@ -119,6 +123,30 @@ export const POST = defineTenantRoute<ApprovePrepared>({
   },
   authorize: ASSIGN_GUARD,
   handler: async ({ tx, tenantId, auth, prepared, now, locals }) => {
+    // ADR-0191 section 1(f): the role a delegated grant names is bounded by the
+    // approver's holdings. Behind the report/enforce switch, and OUTSIDE the
+    // savepoint below on purpose: a refusal inside it would roll the audit row
+    // back with the savepoint. A role of another tenant resolves to no
+    // permissions here and still reaches the FK-backed 404 below. Redemption
+    // later applies the role chosen here and has no acting administrator.
+    try {
+      await assertRolesWithinGranterBounds(tx, {
+        tenantId,
+        granterTenantUserId: auth.context.tenantUserId,
+        roleIds: [prepared.roleId],
+        path: "approve_delegated_access",
+        resourceType: "delegated_access_grant",
+        correlationId: locals.correlationId
+      });
+    } catch (error) {
+      // tx-swallow-ok: raised by application code before any write; no
+      // database error is caught here, so the transaction is still healthy.
+      if (error instanceof RoleNotWithinHoldingsError) {
+        return fail(409, "ROLE_NOT_WITHIN_HOLDINGS", error.message);
+      }
+      throw error;
+    }
+
     let result;
     try {
       result = await tx.savepoint((sp) =>

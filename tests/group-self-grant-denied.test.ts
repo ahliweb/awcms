@@ -93,16 +93,37 @@ describe("addUserGroupMember: no self-add to a group that holds a role", () => {
     expect(queries[3]).toContain("INSERT INTO awcms_user_group_members");
   });
 
-  test("adding another person takes no lock and reads no grants", async () => {
+  test("adding another person takes no exclusive lock (only the FOR SHARE of the bound check)", async () => {
     const { tx, queries } = fakeTx({ heldRole: true });
     await addUserGroupMember(tx, TENANT, ACTOR, {
       userGroupId: GROUP,
       tenantUserId: OTHER
     });
     expect(queries.some((q) => q.includes("FOR UPDATE"))).toBe(false);
-    expect(queries.some((q) => q.includes("awcms_access_policies"))).toBe(
-      false
-    );
+    expect(queries.some((q) => q.includes("FOR SHARE"))).toBe(true);
+  });
+
+  test("the self-add refusal is unswitched: refused in every bound mode", async () => {
+    const previous = process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE;
+
+    try {
+      for (const mode of ["off", "report", "enforce"]) {
+        process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE = mode;
+        const { tx, writes } = fakeTx({ heldRole: true });
+
+        await expect(
+          addUserGroupMember(tx, TENANT, ACTOR, {
+            userGroupId: GROUP,
+            tenantUserId: ACTOR
+          })
+        ).rejects.toBeInstanceOf(SelfAssignmentError);
+        expect(writes).toEqual([]);
+      }
+    } finally {
+      if (previous === undefined)
+        delete process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE;
+      else process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE = previous;
+    }
   });
 
   test("allows adding yourself to a group that holds no role", async () => {

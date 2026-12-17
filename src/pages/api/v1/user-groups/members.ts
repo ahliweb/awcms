@@ -12,6 +12,7 @@ import {
   validateMembershipInput,
   type MembershipInput
 } from "../../../../modules/identity-access/application/user-group-admin";
+import { RoleNotWithinHoldingsError } from "../../../../modules/identity-access/application/granter-bounds";
 import { SelfAssignmentError } from "../../../../modules/identity-access/application/user-admin";
 
 /**
@@ -79,6 +80,9 @@ export const POST = defineTenantRoute({
       }
       if (error instanceof SelfAssignmentError) {
         return fail(409, "SELF_ASSIGN_DENIED", error.message);
+      }
+      if (error instanceof RoleNotWithinHoldingsError) {
+        return fail(409, "ROLE_NOT_WITHIN_HOLDINGS", error.message);
       }
       throw error;
     }

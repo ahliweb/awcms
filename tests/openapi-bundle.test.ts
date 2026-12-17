@@ -472,7 +472,8 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         // existing parameter, field and response is preserved.
         "/api/v1/logs/audit":
           "#1727 optional q, severity and cursor; nextCursor/prevCursor in data (additive)",
-        "/api/v1/invitations": "#1727 optional q and limit (additive)",
+        "/api/v1/invitations":
+          "#1727 optional q and limit (additive); ADR-0191 step 3b added an `examples` entry on the POST 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged)",
         "/api/v1/form-drafts":
           "#1727 optional q, limit and cursor; nextCursor in data (additive)",
         // #1727 (domain events) adds OPTIONAL `q`/`cursor`/`limit` and the
@@ -574,7 +575,13 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         "/api/v1/access/assignments":
           "ADR-0191 step 3a added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged)",
         "/api/v1/roles/{id}/permissions":
-          "ADR-0191 step 3a added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged)"
+          "ADR-0191 step 3a added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged)",
+        "/api/v1/user-groups/members":
+          "ADR-0191 step 3b added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged)",
+        "/api/v1/registration-requests/{id}/approve":
+          "ADR-0191 step 3b added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged)",
+        "/api/v1/access/delegated-grants":
+          "ADR-0191 step 3b added a 409 ROLE_NOT_WITHIN_HOLDINGS response on POST (additive; existing strings unchanged)"
       };
 
       // Per-operation contract: every pre-migration path is byte-identical now,

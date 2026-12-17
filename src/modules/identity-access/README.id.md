@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:688dbd1efe40279ab6c777bb65076e86acd22fc40af70395eafbc8a20474d546 -->
+<!-- i18n-source-hash: sha256:812fe1c3fd1ef3ff071fc63cabfc94d2427925c6844bfd7259bdb3cc8063c490 -->
 
 # Identity & Access
 
@@ -101,9 +101,14 @@ action ter-seed:
   berlaku), termasuk `owner` (ADR-0191). Keduanya mengunci baris grup lebih dulu,
   sehingga kedua pemeriksaan tidak bisa lolos bersamaan. Menambahkan diri ke grup kosong, dan menambahkan orang
   lain, tetap diizinkan.
-  **Batas pemberi (ADR-0191 bagian 1, langkah 3a).** `assignRole`,
-  `assignRoleToGroup` dan `grantPermissionToRole`
-  (`POST /api/v1/roles/{id}/permissions`) memanggil
+  **Batas pemberi (ADR-0191 bagian 1, langkah 3a dan 3b).** `assignRole`,
+  `assignRoleToGroup`, `grantPermissionToRole`
+  (`POST /api/v1/roles/{id}/permissions`), `addUserGroupMember` untuk orang LAIN
+  (setiap peran aktif grup harus berada dalam pegangan pelaku; menambahkan
+  anggota yang sudah ada adalah no-op dan tidak diperiksa), `createInvitation`
+  (dibatasi oleh pengundang, saat pembuatan), `approveRegistrationRequest`
+  (dibatasi oleh peninjau) dan `POST /api/v1/access/delegated-grants` (dibatasi
+  oleh penyetuju, di rute, sebelum savepoint-nya) memanggil
   `assertRolesWithinGranterBounds` (`application/granter-bounds.ts`): kunci
   izin yang diberikan harus himpunan bagian dari yang dipegang pemberi lewat
   pemberian tenant-wide yang berlaku (langsung atau lewat grup; pegangan yang
@@ -115,11 +120,15 @@ action ter-seed:
   `grant_bound_refused` dicatat dan permintaan ditolak dengan 409
   `ROLE_NOT_WITHIN_HOLDINGS`. Baris audit maupun respons tidak mendaftar kunci
   izin. Baris peran target dikunci `FOR SHARE` selama pemeriksaan (`FOR UPDATE`
-  di `grantPermissionToRole`). Jalur pemberian lain (keanggotaan orang lain,
-  undangan, pemberian terdelegasi, persetujuan registrasi) dan laporan dampak
-  per tenant adalah langkah ADR berikutnya, sehingga `enforce` PARSIAL sampai
-  langkah 3b mendarat (jalur itu melewati batas) dan tidak boleh diaktifkan
-  sebelum itu. Nilai mode tak dikenal yang tidak kosong jatuh tertutup ke
+  di `grantPermissionToRole`; baris grup `FOR SHARE` saat menambah anggota).
+  Penerimaan undangan dan penebusan akses terdelegasi menerapkan peran yang
+  sudah dibatasi di tempat peran itu dipilih. Gerbang statis
+  `bun run access:granter-bounds:check` gagal bila sebuah berkas yang
+  menyebabkan pemberian tidak memanggil helper dan bukan pengecualian
+  bernama. Setelah langkah 3b `enforce` mencakup semua jalur pemberian, tetapi
+  laporan dampak per tenant (ADR-0191 langkah 4) belum ada: baca dulu yang
+  dicatat `report` sebelum beralih ke `enforce`. Penolakan menambah diri
+  (`SELF_ASSIGN_DENIED`) tetap di luar saklar. Nilai mode tak dikenal yang tidak kosong jatuh tertutup ke
   `enforce` (dicatat sekali). Pemeriksaan memakai beberapa query di jalur
   administratif, bukan di otorisasi permintaan.
 

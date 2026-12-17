@@ -21,6 +21,7 @@
  * additionally tenant-filtered as defence in depth, and audits.
  */
 import { recordAuditEvent } from "../../logging/application/audit-log";
+import { assertRolesWithinGranterBounds } from "./granter-bounds";
 import { SelfAssignmentError } from "./user-admin";
 
 const AUDIT_MODULE_KEY = "identity_access";
@@ -477,6 +478,10 @@ export function validateMembershipInput(
  * The existence check runs as an INSERT ... SELECT with both joins, so an
  * unknown group and an unknown user produce the same "affected nothing" — no
  * pre-read, no oracle.
+ *
+ * @throws {RoleNotWithinHoldingsError} `enforce` mode only, adding ANOTHER
+ *   person: the group holds a role that confers more than the actor holds
+ *   (ADR-0191 section 1(c)). Raised before the INSERT.
  */
 export async function addUserGroupMember(
   tx: Bun.SQL,
@@ -526,6 +531,56 @@ export async function addUserGroupMember(
       throw new SelfAssignmentError(
         "You cannot add yourself to a group that holds a role."
       );
+    }
+  }
+
+  if (input.tenantUserId !== actorTenantUserId) {
+    // ADR-0191 section 1(c): adding ANOTHER person confers every live role the
+    // group holds, so those roles are bounded by the granter's holdings. Behind
+    // the report/enforce switch; runs before the INSERT. The group row is
+    // locked FOR SHARE so a role granted to the group concurrently
+    // (`assignRoleToGroup` takes FOR UPDATE) either precedes this read or waits
+    // for the add. A person who is already a member is skipped: re-adding
+    // changes nothing, so it must not be refused or reported. An unknown target
+    // person yields no roles, so the existing 404 path still answers.
+    await tx`
+      SELECT 1 FROM awcms_user_groups
+      WHERE tenant_id = ${tenantId} AND id = ${input.userGroupId}
+        AND deleted_at IS NULL
+      FOR SHARE
+    `;
+
+    const groupRoles = (await tx`
+      SELECT DISTINCT p.role_id
+      FROM awcms_access_policies p
+      JOIN awcms_roles r ON r.id = p.role_id AND r.tenant_id = p.tenant_id
+      JOIN awcms_tenant_users tu
+        ON tu.tenant_id = p.tenant_id AND tu.id = ${input.tenantUserId}
+      WHERE p.tenant_id = ${tenantId}
+        AND p.subject_type = 'user_group'
+        AND p.user_group_id = ${input.userGroupId}
+        AND p.status = 'active'
+        AND p.effective_from <= now()
+        AND (p.effective_to IS NULL OR p.effective_to > now())
+        AND r.deleted_at IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM awcms_user_group_members m
+          WHERE m.tenant_id = p.tenant_id
+            AND m.user_group_id = p.user_group_id
+            AND m.tenant_user_id = ${input.tenantUserId}
+        )
+    `) as Array<{ role_id: string }>;
+
+    if (groupRoles.length > 0) {
+      await assertRolesWithinGranterBounds(tx, {
+        tenantId,
+        granterTenantUserId: actorTenantUserId,
+        roleIds: groupRoles.map((row) => row.role_id),
+        path: "add_group_member",
+        resourceType: "user_group",
+        resourceId: input.userGroupId,
+        correlationId
+      });
     }
   }
 

@@ -27,10 +27,17 @@
  * and records what it would have refused without refusing, `enforce` refuses with
  * {@link RoleNotWithinHoldingsError} (the caller maps it to 409
  * `ROLE_NOT_WITHIN_HOLDINGS`). Default `report` (ADR-0191 section 5 item 4: one
- * release in report mode first). `enforce` is PARTIAL until ADR-0191 step 3b:
- * membership of others, invitations, delegated grants and registration approval
- * do not call this check yet. The self-assignment refusals of section 2 are
- * NOT behind this switch.
+ * release in report mode first). `enforce` covers every grant path
+ * (ADR-0191 step 3b): role to a person, role to a group, permission to a custom
+ * role, adding ANOTHER person to a group that holds roles, invitation creation,
+ * delegated-grant approval and registration approval. The impact report (step 4)
+ * is still to come and should be read before moving to `enforce`. The
+ * self-assignment refusals of section 2 are NOT behind this switch.
+ *
+ * Writers that apply a role chosen and checked EARLIER with no acting
+ * administrator at that moment (invitation acceptance, delegated-access
+ * redemption) are bounded where the role was chosen, not where it lands; the
+ * static gate `access:granter-bounds:check` pins that classification.
  *
  * ## What the audit row carries
  *
@@ -111,7 +118,13 @@ export class RoleNotWithinHoldingsError extends Error {
 
 /** Which grant path asked; recorded in the audit row. */
 export type GranterBoundPath =
-  "assign_role" | "assign_role_to_group" | "grant_permission_to_role";
+  | "assign_role"
+  | "assign_role_to_group"
+  | "grant_permission_to_role"
+  | "add_group_member"
+  | "create_invitation"
+  | "approve_delegated_access"
+  | "approve_registration";
 
 export type GranterBoundInput = {
   tenantId: string;
@@ -121,9 +134,13 @@ export type GranterBoundInput = {
   /** Single permissions about to be added to a custom role. */
   permissionIds?: readonly string[];
   path: GranterBoundPath;
-  /** The audit row's subject: the person, group or role that receives. */
+  /**
+   * The audit row's subject: the person, group, role or request that receives.
+   * Omitted when the receiving record does not exist yet (an invitation is
+   * checked before it is written).
+   */
   resourceType: string;
-  resourceId: string;
+  resourceId?: string;
   correlationId?: string;
 };
 
@@ -326,7 +343,7 @@ export async function assertRolesWithinGranterBounds(
     moduleKey: AUDIT_MODULE_KEY,
     action: enforcing ? "grant_bound_refused" : "grant_bound_would_refuse",
     resourceType: input.resourceType,
-    resourceId: input.resourceId,
+    ...(input.resourceId === undefined ? {} : { resourceId: input.resourceId }),
     severity: "warning",
     message: enforcing
       ? "Grant refused: it confers more than the granter holds."
