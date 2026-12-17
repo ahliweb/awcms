@@ -32,6 +32,11 @@ import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { listRoles } from "../../modules/identity-access/application/access-directory";
+import { resolveGranterBoundMode } from "../../modules/identity-access/application/granter-bounds";
+import {
+  rolePickerDisabled,
+  rolePickerLabel
+} from "../../lib/ui/role-picker-note";
 import {
   listPartnerEngagements,
   type PartnerEngagement
@@ -76,9 +81,13 @@ const screen = await loadAdminScreen({
     // that fails in the operator's face at the far end of an out-of-band code
     // handover — the worst possible moment to discover it.
     const roles = canAssign
-      ? (await listRoles(tx, ssr.tenantId))
+      ? (await listRoles(tx, ssr.tenantId, ssr.tenantUserId))
           .filter((role) => !role.isSystem)
-          .map((role) => ({ id: role.id, roleCode: role.roleCode }))
+          .map((role) => ({
+            id: role.id,
+            roleCode: role.roleCode,
+            assignable: role.assignable === true
+          }))
       : [];
 
     return { engagements, grants, roles, canConfigure, canAssign };
@@ -98,7 +107,8 @@ const engagements: PartnerEngagement[] =
   screen.state === "allowed" ? screen.data.engagements : [];
 const grants: DelegatedGrantSummary[] =
   screen.state === "allowed" ? screen.data.grants : [];
-const roles: { id: string; roleCode: string }[] =
+const boundMode = resolveGranterBoundMode();
+const roles: { id: string; roleCode: string; assignable: boolean }[] =
   screen.state === "allowed" ? screen.data.roles : [];
 const canConfigure = screen.state === "allowed" && screen.data.canConfigure;
 const canAssign = screen.state === "allowed" && screen.data.canAssign;
@@ -298,7 +308,15 @@ const maxExpiry = new Date(
             <label for="approve-role">{t("Role they will hold")}</label>
             <select id="approve-role" name="roleId" required>
               {roles.map((role) => (
-                <option value={role.id}>{role.roleCode}</option>
+                <option
+                  value={role.id}
+                  disabled={rolePickerDisabled(boundMode, role)}
+                  aria-disabled={
+                    rolePickerDisabled(boundMode, role) ? "true" : undefined
+                  }
+                >
+                  {rolePickerLabel(t, boundMode, role)}
+                </option>
               ))}
             </select>
 

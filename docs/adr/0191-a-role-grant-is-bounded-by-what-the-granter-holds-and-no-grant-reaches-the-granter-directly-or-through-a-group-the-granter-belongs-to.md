@@ -2,7 +2,7 @@
 
 # ADR-0191 — A role grant is bounded by what the granter holds, and no grant reaches the granter, directly or through a group the granter belongs to
 
-- **Status:** Accepted
+- **Status:** Accepted (step 5 done, PR #2174)
 - **Review:** the owner chose the five recommended answers on 2026-12-11 (recorded on PR #2042) and accepted the ADR on 2026-12-17 through the standard choice dialog (recorded on Issue #2162). Steps 1 to 4 are implemented (PRs #2024, #2163, #2166 and #2170; step 4, the impact report `bun run identity-access:granter-bounds:report`, in PR #2172); steps 5 and 6 (picker flag, documents) are still to come. Run the impact report before switching on `enforce`.
 - **Date:** 2026-12-11
 - **Decision maker:** ahliweb (owner). Accepted 2026-12-17. The owner's direction of 2026-12-11 is the strict subset rule with an exception for the `owner` role, plus refusal of role grants to a group that contains the actor; the details below are the design put forward for that approval.
@@ -136,3 +136,10 @@ Decided by the owner on 2026-12-17 through the standard choice dialog ("report a
 - **Finding.** A pending invitation is never moved to `expired`, and `resendInvitation` (`POST /api/v1/invitations/{id}/resend`) renews `expires_at` with no bound check, so it revives an invitation, with the roles its creator chose earlier, for whoever resends it.
 - **(A) Resend is bounded.** The roles of the invitation are bounded by the RESENDER's tenant-wide holdings: the same helper, the same switch, the same audit actions (path `resend_invitation`) and the same `owner` exception; `409 ROLE_NOT_WITHIN_HOLDINGS` on the resend route. Section 1 gains a path (i): resend an invitation. The refusal is returned as an outcome inside the transaction so its audit row commits.
 - **(B) The impact report lists every `status = 'pending'` invitation**, whatever its `expires_at`, with a separate count of those past their expiry (resendable), and they block the readiness verdict like any other over-bound invitation. The verdict is also not ready when the switch is `off`, and the report prints the earliest `grant_bound_would_refuse` in its window so the operator can confirm `report` mode covered it.
+
+## Amendment 3 (2026-12-17): how the role pickers behave while the bound is not enforced
+
+Decided by the owner on 2026-12-17 through the standard choice dialog, at the review of PR #2174 (step 5).
+
+- The `assignable` flag is advisory and is computed in every switch mode. In `report` and `off` the server still accepts a grant the flag marks false, so the pickers keep such roles ENABLED and show a visible warning note ("gives more access than you hold; will be refused once enforcement is on", and "not enforced" for `off`). Only in `enforce` are they disabled (`aria-disabled` plus a visible reason). The Assign-button guard of `/admin/users` and the empty state of `/admin/partners` follow the same rule.
+- System roles are not offered in any picker.

@@ -103,7 +103,9 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
     const page = await listRolesPage(tx, tenantId, {
       q: search.term,
       cursor,
-      limit
+      limit,
+      // ADR-0191: each item carries `assignable`, computed for THIS caller.
+      actorTenantUserId: auth.context.tenantUserId
     });
     return ok({
       items: page.items,

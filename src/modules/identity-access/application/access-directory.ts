@@ -27,6 +27,7 @@ import {
 } from "../../_shared/keyset-search";
 import { maskIdentifierValue } from "../../profile-identity/domain/identifier";
 import { activeRoleGrants } from "./grant-source";
+import { resolveAssignableRoleIds } from "./role-assignability";
 import { normalizePrincipalEmail } from "./principal-store";
 
 const LIST_LIMIT = 100;
@@ -299,6 +300,12 @@ export type RoleView = {
   roleName: string;
   isSystem: boolean;
   permissionCount: number;
+  /**
+   * Present only when the caller named the acting tenant user: whether that
+   * actor may hand the role to someone else (ADR-0191, advisory; see
+   * `role-assignability.ts`).
+   */
+  assignable?: boolean;
 };
 
 type RoleRow = {
@@ -319,6 +326,8 @@ export type ListRolesPageOptions = {
   limit?: number;
   /** Issue #1727 — `(role_code, id)` position and direction of travel. */
   cursor?: NameCursor | null;
+  /** The acting tenant user; when set, each item carries `assignable`. */
+  actorTenantUserId?: string;
 };
 
 export type RolesPage = {
@@ -382,13 +391,26 @@ export async function listRolesPage(
   const laterExists = going ? arrivedByCursor : hasMore;
   const earlierExists = going ? hasMore : arrivedByCursor;
 
+  const assignableIds =
+    options.actorTenantUserId === undefined
+      ? null
+      : await resolveAssignableRoleIds(
+          tx,
+          tenantId,
+          options.actorTenantUserId,
+          rows.map((row) => ({ id: row.id, isSystem: row.is_system }))
+        );
+
   return {
     items: rows.map((row) => ({
       id: row.id,
       roleCode: row.role_code,
       roleName: row.role_name,
       isSystem: row.is_system,
-      permissionCount: row.permission_count
+      permissionCount: row.permission_count,
+      ...(assignableIds === null
+        ? {}
+        : { assignable: assignableIds.has(row.id) })
     })),
     nextCursor:
       laterExists && last ? encodeNameCursor(last.role_code, last.id) : null,
@@ -401,9 +423,16 @@ export async function listRolesPage(
 
 export async function listRoles(
   tx: Bun.SQL,
-  tenantId: string
+  tenantId: string,
+  actorTenantUserId?: string
 ): Promise<RoleView[]> {
-  return (await listRolesPage(tx, tenantId)).items;
+  return (
+    await listRolesPage(
+      tx,
+      tenantId,
+      actorTenantUserId === undefined ? {} : { actorTenantUserId }
+    )
+  ).items;
 }
 
 export type AbacPolicyView = {

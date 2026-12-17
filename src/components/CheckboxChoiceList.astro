@@ -40,6 +40,12 @@ export type ChoiceOption = {
   searchText?: string;
   /** Ticked when the form first renders (an edit form restoring a value). */
   checked?: boolean;
+  /**
+   * Not selectable (a role the actor may not hand out, ADR-0191). Pair it with
+   * a `description` that says why: the reason must be visible, not only implied.
+   * A disabled box is never submitted, so it cannot slip into the form.
+   */
+  disabled?: boolean;
 };
 
 export type ChoiceGroup = { label: string; options: ChoiceOption[] };
@@ -132,6 +138,8 @@ let counter = 0;
                 name={name}
                 value={option.value}
                 checked={option.checked}
+                disabled={option.disabled}
+                aria-disabled={option.disabled ? "true" : undefined}
                 id={`${idPrefix}-${counter}`}
               />
               <span>
@@ -161,6 +169,8 @@ let counter = 0;
                   name={name}
                   value={option.value}
                   checked={option.checked}
+                  disabled={option.disabled}
+                  aria-disabled={option.disabled ? "true" : undefined}
                   id={`${idPrefix}-${counter}`}
                 />
                 <span>

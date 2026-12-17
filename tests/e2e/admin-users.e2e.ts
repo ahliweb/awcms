@@ -10,8 +10,8 @@
  * seeds a tenant + owner via `POST /api/v1/setup/initialize` and hands the
  * credentials through env vars. Skipped (not failed) when they are absent.
  *
- * The single seeded user is the owner, who already holds the only role, so the
- * assertion is deliberately non-destructive: re-assigning the already-held role
+ * The single seeded user is the owner, and nobody may be assigned a role by themselves, so the
+ * assertion is deliberately non-destructive: assigning a role to the own row
  * is rejected (409) and the client surfaces the generic error — proving the
  * external CSP-safe script, `sendJson`, and the guarded endpoint all round-trip
  * without deactivating the owner (which would revoke the running session).
@@ -45,17 +45,31 @@ test.describe("admin users write controls (authenticated)", () => {
     // Deactivate control renders for the active owner (configure gate).
     await expect(page.locator(".js-user-status").first()).toBeVisible();
 
-    // Assign the already-held role → 409 → the client shows the generic error.
+    // Assign a role to the owner's OWN row → 409 SELF_ASSIGN_DENIED → the
+    // client shows the generic error. Nobody may be handed a role by
+    // themselves (ADR-0191), whatever the role holds, so this stays a
+    // non-destructive rejection.
     //
-    // The role is SELECTED explicitly rather than left on whatever the dropdown
-    // defaults to, and that is the whole point of this block. The select lists
-    // every role in the tenant, so `admin-roles.e2e.ts` creating one — which it
-    // does, concurrently — changed the default to a role the owner does NOT
-    // hold. The assign then SUCCEEDED with 200 and this test failed asserting
-    // 409. That was the CI flake: shared tenant state, not a race in the page.
+    // A uniquely named custom role is created first and SELECTED explicitly
+    // rather than left on the dropdown default: the select lists every
+    // assignable role in the tenant, and `admin-roles.e2e.ts` creates roles
+    // concurrently in the same tenant, so the default is not stable. System
+    // roles (`owner`) are not offered in this picker at all (ADR-0191).
+    const roleCode = `qa-e2e-assign-${Date.now()}`;
+
+    await page.goto("/admin/roles");
+    await page.locator("#role-code").fill(roleCode);
+    await page.locator("#role-name").fill("E2E Assign Role");
+    await page.locator("#role-create-submit").click();
+    await expect(page.locator("#roles-table")).toContainText(roleCode);
+
+    await page.goto("/admin/users");
     const assignSelect = page.locator(".js-assign-role-select").first();
     await expect(assignSelect).toBeVisible();
-    await assignSelect.selectOption({ label: "owner" });
+    await expect(
+      assignSelect.locator("option", { hasText: /^owner/ })
+    ).toHaveCount(0);
+    await assignSelect.selectOption({ label: roleCode });
 
     const assignButton = page.locator(".js-assign-role").first();
     await expect(assignButton).toBeVisible();
