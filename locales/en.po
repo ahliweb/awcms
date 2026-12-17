@@ -37,7 +37,10 @@ msgstr ""
 msgid "Gives more access than you hold"
 msgstr ""
 
-msgid "Gives more access than you hold (not enforced yet)"
+msgid "Gives more access than you hold; will be refused once enforcement is on"
+msgstr ""
+
+msgid "Gives more access than you hold; not enforced"
 msgstr ""
 
 msgid "Notifications are blocked for this site. This page cannot ask again — allow them in the browser or iOS Settings for this site or app, then reload. No notification will be sent until you do."

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:02270b3d1542a1492186ff3578051c5ab245229e5bdb8e4c12c8ef4a3ef7dfd3 -->
+<!-- i18n-source-hash: sha256:3d8245485e912ea80ff3672454a08ae54c99de66ca34e64211b9eb20f269cda2 -->
 
 # Identity & Access
 
@@ -152,10 +152,11 @@ action ter-seed:
   sekali; pembacaan tidak mengunci, jalur tulis memeriksa ulang dengan
   `FOR SHARE`). Ia dihitung di setiap mode saklar. Pemilih peran di
   `/admin/users`, `/admin/invitations`, `/admin/registrations`, dan
-  `/admin/partners` MENANDAI peran yang tidak dapat di-assign (nonaktif, dengan
-  alasan yang terlihat) alih-alih menyembunyikannya; selama mode bukan `enforce`
-  alasannya menyebut aturan belum diberlakukan, karena server masih menerima
-  pemberiannya.
+  `/admin/partners` MENANDAI peran yang tidak dapat di-assign alih-alih
+  menyembunyikannya. Hanya pada `enforce` peran itu dinonaktifkan (dengan alasan
+  yang terlihat); pada `report` dan `off` peran tetap aktif dengan catatan
+  peringatan yang terlihat, karena server masih menerima pemberiannya (ADR-0191
+  Amandemen 3). Peran sistem tidak ditawarkan.
 
 Klien admin memakai helper `sendJson(method, url, body?)`
 (`src/lib/ui/admin-form-client.ts`) untuk PATCH/DELETE — script eksternal

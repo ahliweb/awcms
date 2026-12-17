@@ -33,7 +33,10 @@ import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { listRoles } from "../../modules/identity-access/application/access-directory";
 import { resolveGranterBoundMode } from "../../modules/identity-access/application/granter-bounds";
-import { rolePickerLabel, rolePickerNote } from "../../lib/ui/role-picker-note";
+import {
+  rolePickerDisabled,
+  rolePickerLabel
+} from "../../lib/ui/role-picker-note";
 import {
   listPartnerEngagements,
   type PartnerEngagement
@@ -307,8 +310,10 @@ const maxExpiry = new Date(
               {roles.map((role) => (
                 <option
                   value={role.id}
-                  disabled={!role.assignable}
-                  aria-disabled={role.assignable ? undefined : "true"}
+                  disabled={rolePickerDisabled(boundMode, role)}
+                  aria-disabled={
+                    rolePickerDisabled(boundMode, role) ? "true" : undefined
+                  }
                 >
                   {rolePickerLabel(t, boundMode, role)}
                 </option>

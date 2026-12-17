@@ -355,7 +355,12 @@ export async function countKeysOverGranterBound(
   tenantId: string,
   granterTenantUserId: string,
   targets: readonly TargetPermission[],
-  /** Optional per-granter memo for a caller that checks many targets (the read-only report). */
+  /**
+   * Optional per-granter memo for a caller that checks many targets (the
+   * read-only report, the `assignable` flag). Per call, per tenant, per
+   * transaction: never share one across tenants, requests or transactions, since
+   * it holds the holdings read at that moment and the platform-tenant answer.
+   */
   memo?: Map<string, GranterHoldings>
 ): Promise<number> {
   let holdings = memo?.get(granterTenantUserId);

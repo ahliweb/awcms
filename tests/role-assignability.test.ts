@@ -1,12 +1,18 @@
 import { describe, expect, test } from "bun:test";
 
+import {
+  countKeysOverGranterBound,
+  type TargetPermission
+} from "../src/modules/identity-access/application/granter-bounds";
 import { resolveAssignableRoleIds } from "../src/modules/identity-access/application/role-assignability";
 import {
+  rolePickerDisabled,
   rolePickerLabel,
   rolePickerNote
 } from "../src/lib/ui/role-picker-note";
 
 const TENANT = "00000000-0000-4000-8000-000000000001";
+const OTHER_TENANT = "00000000-0000-4000-8000-0000000000ff";
 const ACTOR = "00000000-0000-4000-8000-0000000000a1";
 
 type Key = [string, string, string];
@@ -134,26 +140,130 @@ describe("resolveAssignableRoleIds", () => {
     expect((await resolveAssignableRoleIds(tx, TENANT, ACTOR, [])).size).toBe(
       0
     );
-    expect(queries.length).toBeLessThanOrEqual(2);
+    expect(queries.length).toBe(0);
   });
 });
 
-describe("role picker labels", () => {
+describe("the shared memo", () => {
+  const platformKey: TargetPermission = {
+    id: "p",
+    key: "platform.x.read",
+    scope: "platform"
+  };
+  const tenantKey: TargetPermission = {
+    id: "t",
+    key: "a.b.read",
+    scope: "tenant"
+  };
+
+  async function run(platformTenantId: string | null, owner: boolean) {
+    const prior = process.env.PLATFORM_TENANT_ID;
+
+    process.env.PLATFORM_TENANT_ID = platformTenantId ?? OTHER_TENANT;
+
+    try {
+      return await runPinned(platformTenantId, owner);
+    } finally {
+      if (prior === undefined) delete process.env.PLATFORM_TENANT_ID;
+      else process.env.PLATFORM_TENANT_ID = prior;
+    }
+  }
+
+  async function runPinned(platformTenantId: string | null, owner: boolean) {
+    const queries: string[] = [];
+    const tx = ((strings: TemplateStringsArray) => {
+      const sql = strings.join("?");
+      queries.push(sql);
+      if (sql.includes("r.role_code = 'owner'")) {
+        return Promise.resolve(owner ? [{}] : []);
+      }
+      if (sql.includes("FROM awcms_tenants")) {
+        return Promise.resolve(
+          platformTenantId === null
+            ? []
+            : [{ id: platformTenantId, tenant_code: "platform" }]
+        );
+      }
+      return Promise.resolve([]);
+    }) as unknown as Bun.SQL;
+    const memo = new Map();
+    const first = await countKeysOverGranterBound(
+      tx,
+      TENANT,
+      ACTOR,
+      [tenantKey],
+      memo
+    );
+    const second = await countKeysOverGranterBound(
+      tx,
+      TENANT,
+      ACTOR,
+      [platformKey],
+      memo
+    );
+    const third = await countKeysOverGranterBound(
+      tx,
+      TENANT,
+      ACTOR,
+      [platformKey],
+      memo
+    );
+
+    return {
+      first,
+      second,
+      third,
+      queries,
+      memo,
+      lookups: queries.filter((sql) => sql.includes("FROM awcms_tenants"))
+        .length
+    };
+  }
+
+  test("an owner in a non-platform tenant may not hand out a platform key; the lookup runs once", async () => {
+    const result = await run(null, true);
+
+    expect(result.first).toBe(0);
+    expect(result.lookups).toBe(1);
+    expect(result.second).toBe(1);
+    expect(result.third).toBe(1);
+    expect(result.memo.get(ACTOR).tenantIsPlatform).toBe(false);
+  });
+
+  test("an owner in the platform tenant may", async () => {
+    const result = await run(TENANT, true);
+
+    expect(result.second).toBe(0);
+    expect(result.third).toBe(0);
+    expect(result.memo.get(ACTOR).tenantIsPlatform).toBe(true);
+  });
+});
+
+describe("role picker presentation", () => {
   const t = (msgid: string) => msgid;
   const role = { id: "x", roleCode: "editor", assignable: false };
 
-  test("an assignable role is the bare code", () => {
-    expect(rolePickerLabel(t, "enforce", { ...role, assignable: true })).toBe(
-      "editor"
-    );
+  test("an assignable role is the bare code and never disabled", () => {
+    const ok = { ...role, assignable: true };
+
+    expect(rolePickerLabel(t, "enforce", ok)).toBe("editor");
+    expect(rolePickerDisabled("enforce", ok)).toBe(false);
   });
 
-  test("a non-assignable role carries a visible reason, honest about the mode", () => {
-    expect(rolePickerLabel(t, "enforce", role)).toContain(
+  test("only enforce disables a non-assignable role", () => {
+    expect(rolePickerDisabled("enforce", role)).toBe(true);
+    expect(rolePickerDisabled("report", role)).toBe(false);
+    expect(rolePickerDisabled("off", role)).toBe(false);
+  });
+
+  test("the note is honest about the mode", () => {
+    expect(rolePickerNote(t, "enforce")).toBe(
       "Gives more access than you hold"
     );
-    expect(rolePickerNote(t, "enforce")).not.toContain("not enforced");
-    expect(rolePickerNote(t, "report")).toContain("not enforced yet");
-    expect(rolePickerNote(t, "off")).toContain("not enforced yet");
+    expect(rolePickerNote(t, "report")).toContain(
+      "will be refused once enforcement is on"
+    );
+    expect(rolePickerNote(t, "off")).toContain("not enforced");
+    expect(rolePickerLabel(t, "report", role)).toContain("editor");
   });
 });

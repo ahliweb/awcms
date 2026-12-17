@@ -148,9 +148,10 @@ action:
   read, the write path re-checks under `FOR SHARE`). It is computed in every
   switch mode. The role pickers of `/admin/users`, `/admin/invitations`,
   `/admin/registrations` and `/admin/partners` MARK non-assignable roles
-  (disabled, with a visible reason) instead of hiding them; while the mode is not
-  `enforce` the reason says the rule is not enforced yet, because the server
-  still accepts the grant.
+  instead of hiding them. Only in `enforce` are they disabled (with a visible
+  reason); in `report` and `off` they stay enabled with a visible warning note,
+  because the server still accepts the grant (ADR-0191 Amendment 3). System roles
+  are not offered.
 
 The admin client uses the `sendJson(method, url, body?)` helper
 (`src/lib/ui/admin-form-client.ts`) for PATCH/DELETE — an external script

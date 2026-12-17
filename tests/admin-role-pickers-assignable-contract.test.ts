@@ -20,12 +20,21 @@ describe("every role picker is computed for the acting user and marks the rest",
     test(`${page} passes the actor and renders a disabled, explained option`, async () => {
       const source = (await readFile(page, "utf8")).replace(/\s+/g, " ");
 
-      expect(source).toContain("listRoles(tx, ssr.tenantId, ssr.tenantUserId)");
+      expect(source).toMatch(
+        /listRoles\(\s*tx,\s*ssr\.tenantId,[^)]*ssr\.tenantUserId/
+      );
       expect(source).toContain("resolveGranterBoundMode()");
-      expect(source).toMatch(/disabled[=:]/);
+      expect(source).toMatch(/rolePickerDisabled\(/);
       expect(source).toMatch(/rolePicker(Label|Note)\(/);
     });
   }
+
+  test("the users picker offers no system role and passes the actor only with the assign permission", async () => {
+    const source = (await readFile(PICKERS[0]!, "utf8")).replace(/\s+/g, " ");
+
+    expect(source).toContain("filter((role) => !role.isSystem)");
+    expect(source).toContain("canAssign ? ssr.tenantUserId : undefined");
+  });
 
   test("the roles API computes the flag for the caller", async () => {
     const source = (

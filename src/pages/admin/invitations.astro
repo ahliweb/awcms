@@ -59,7 +59,10 @@ import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { listRoles } from "../../modules/identity-access/application/access-directory";
 import { resolveGranterBoundMode } from "../../modules/identity-access/application/granter-bounds";
-import { rolePickerLabel, rolePickerNote } from "../../lib/ui/role-picker-note";
+import {
+  rolePickerDisabled,
+  rolePickerNote
+} from "../../lib/ui/role-picker-note";
 import { getTranslatorFor } from "../../lib/i18n";
 import {
   DATA_PAGE_SIZES,
@@ -307,7 +310,7 @@ function isPending(invitation: InvitationView): boolean {
                 options={roles.map((role) => ({
                   value: role.id,
                   label: role.roleCode,
-                  disabled: !role.assignable,
+                  disabled: rolePickerDisabled(boundMode, role),
                   description: role.assignable
                     ? undefined
                     : rolePickerNote(t, boundMode)
