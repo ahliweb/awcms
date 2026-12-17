@@ -171,9 +171,8 @@ suite(
 
     test("enforce: an exhausted budget is a 429 with Retry-After, no idempotency row, no write", async () => {
       process.env.ROUTE_RATE_LIMIT_MODE = "enforce";
-      // The runtime fence clamps enforce to report while the 429 gap is open;
-      // this seam (not settable from the environment) opens it for the test.
-      setRouteRateLimitFenceGapForTests(0);
+      // The committed 429 gap is zero (ADR-0193 step 3), so the runtime fence is
+      // open and enforce refuses without any test seam.
       process.env.ROUTE_WRITE_RATE_LIMIT_MAX = "2";
       resetRateLimitForTests();
 
@@ -196,9 +195,8 @@ suite(
 
     test("enforce: a request the guard denies never charges the budget", async () => {
       process.env.ROUTE_RATE_LIMIT_MODE = "enforce";
-      // The runtime fence clamps enforce to report while the 429 gap is open;
-      // this seam (not settable from the environment) opens it for the test.
-      setRouteRateLimitFenceGapForTests(0);
+      // The committed 429 gap is zero (ADR-0193 step 3), so the runtime fence is
+      // open and enforce refuses without any test seam.
       process.env.ROUTE_WRITE_RATE_LIMIT_MAX = "2";
       resetRateLimitForTests();
 
@@ -208,9 +206,11 @@ suite(
       }
     });
 
-    test("enforce without the seam is clamped to report by the runtime fence", async () => {
+    test("enforce is clamped to report by the runtime fence while the 429 gap is open", async () => {
       process.env.ROUTE_RATE_LIMIT_MODE = "enforce";
       process.env.ROUTE_WRITE_RATE_LIMIT_MAX = "1";
+      // A non-zero gap through the test seam (restored by afterEach).
+      setRouteRateLimitFenceGapForTests(3);
       resetRateLimitForTests();
 
       for (let i = 0; i < 3; i += 1) {

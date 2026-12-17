@@ -12,8 +12,8 @@ import { recordAuditEvent } from "../logging/application/audit-log";
 
 import { fail } from "./api-response";
 import {
-  FACTORY_LIMITED_OPERATIONS_WITHOUT_429,
-  enforceFenceProblem
+  enforceFenceProblem,
+  setEnforceFenceGapForTests
 } from "./route-rate-limit-contract-gap";
 
 /**
@@ -181,12 +181,11 @@ export function readRouteRateLimitSettings(
   };
 }
 
-let fenceGapOverrideForTests: number | null = null;
 let warnedAboutFence = false;
 
 /** Test-only: the 429 gap the runtime fence sees (`null` restores the committed constant). Cannot be set from the environment. */
 export function setRouteRateLimitFenceGapForTests(gap: number | null): void {
-  fenceGapOverrideForTests = gap;
+  setEnforceFenceGapForTests(gap);
   warnedAboutFence = false;
 }
 
@@ -202,9 +201,7 @@ export function readEffectiveRouteRateLimitSettings(
 
   if (settings.mode !== "enforce") return settings;
 
-  const fence = enforceFenceProblem(
-    fenceGapOverrideForTests ?? FACTORY_LIMITED_OPERATIONS_WITHOUT_429
-  );
+  const fence = enforceFenceProblem();
 
   if (!fence) return settings;
 

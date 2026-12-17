@@ -27,7 +27,8 @@
  *    declares `429`. "Rate-limited" is NOT a text search: it is derived from the
  *    handler's own call graph (`scripts/lib/route-handler-graph.ts`, the walker
  *    behind the #1385 test), i.e. the handler reaches `checkRateLimit`,
- *    `checkSharedRateLimit` or `checkAuthRateLimit`. Its limits are recorded
+ *    `checkSharedRateLimit` or `checkAuthRateLimit`, or is built by a charging
+ *    route factory (ADR-0193 step 3). Its limits are recorded
  *    there. When the route handler of a new operation cannot be found, the rule
  *    FAILS (closed): "undetectable" must not read as "not limited".
  *
@@ -86,7 +87,7 @@ import {
 import { isRecord, seg } from "./api-contract-lint";
 import { BUNDLED_PATH } from "./openapi-bundle";
 import {
-  RATE_LIMITED,
+  FACTORY_RATE_LIMITED,
   discoverRouteHandlers,
   reaches
 } from "./lib/route-handler-graph";
@@ -643,7 +644,7 @@ export function createRouteRateLimitProbe(root?: string): RateLimitProbe {
   return (method, template) => {
     const handler = handlers.get(`${method} ${template}`);
     if (!handler) return undefined;
-    return reaches(RATE_LIMITED, handler.file, handler.method);
+    return reaches(FACTORY_RATE_LIMITED, handler.file, handler.method);
   };
 }
 

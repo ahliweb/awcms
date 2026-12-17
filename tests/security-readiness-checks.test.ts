@@ -13,6 +13,7 @@
  * semantics anyway.
  */
 import { describe, expect, test } from "bun:test";
+import { setEnforceFenceGapForTests } from "../src/modules/_shared/route-rate-limit-contract-gap";
 
 import {
   OUT_OF_SCOPE_ITEMS,
@@ -218,13 +219,17 @@ describe("checkRouteRateLimitMode (ADR-0193)", () => {
       "fail"
     );
     // The fence (ADR-0193 amendment): enforce while factory-limited operations
-    // lack 429 is a critical finding.
-    const enforce = checkRouteRateLimitMode(
-      { APP_ENV: "production", ROUTE_RATE_LIMIT_MODE: "enforce" },
-      now
-    );
-    expect(enforce.status).toBe("fail");
-    expect(enforce.severity).toBe("critical");
+    // lack 429 is a critical finding; with none left (step 3) it passes.
+    const env = { APP_ENV: "production", ROUTE_RATE_LIMIT_MODE: "enforce" };
+    setEnforceFenceGapForTests(3);
+    try {
+      const enforce = checkRouteRateLimitMode(env, now);
+      expect(enforce.status).toBe("fail");
+      expect(enforce.severity).toBe("critical");
+    } finally {
+      setEnforceFenceGapForTests(null);
+    }
+    expect(checkRouteRateLimitMode(env, now).status).toBe("pass");
   });
 
   test("a stale report mode is a warning, never a go-live blocker", () => {

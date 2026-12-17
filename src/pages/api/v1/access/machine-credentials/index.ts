@@ -70,6 +70,7 @@ export const GET = defineTenantRoute({
  * in one call. That is the cheaper failure.
  */
 export const POST = defineTenantRoute<IssueMachineCredentialInput>({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: async ({ request, now }) => {
     const body = await readJsonBody(request);

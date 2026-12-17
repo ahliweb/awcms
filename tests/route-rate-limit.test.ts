@@ -120,10 +120,21 @@ describe("runtime fence", () => {
   test("enforce is clamped to report while the 429 gap is open, and passes when it is closed", () => {
     const env = { ROUTE_RATE_LIMIT_MODE: "enforce" };
     expect(readRouteRateLimitSettings(env).mode).toBe("enforce");
-    expect(readEffectiveRouteRateLimitSettings(env).mode).toBe("report");
-    setRouteRateLimitFenceGapForTests(0);
-    expect(readEffectiveRouteRateLimitSettings(env).mode).toBe("enforce");
-    setRouteRateLimitFenceGapForTests(null);
+    try {
+      setRouteRateLimitFenceGapForTests(3);
+      expect(readEffectiveRouteRateLimitSettings(env).mode).toBe("report");
+      setRouteRateLimitFenceGapForTests(0);
+      expect(readEffectiveRouteRateLimitSettings(env).mode).toBe("enforce");
+    } finally {
+      setRouteRateLimitFenceGapForTests(null);
+    }
+  });
+
+  test("the committed gap is zero after ADR-0193 step 3, so the real fence is open to enforce", () => {
+    expect(
+      readEffectiveRouteRateLimitSettings({ ROUTE_RATE_LIMIT_MODE: "enforce" })
+        .mode
+    ).toBe("enforce");
   });
 });
 

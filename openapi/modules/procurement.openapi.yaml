@@ -136,6 +136,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/suppliers/{id}:
     get:
       operationId: procurementSupplierGet
@@ -233,6 +235,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "404": *id002
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: procurementSupplierDelete
       tags:
@@ -285,6 +289,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "404": *id002
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/suppliers/{id}/restore:
     post:
       operationId: procurementSupplierRestore
@@ -329,6 +335,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "404": *id002
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/suppliers/{id}/identifiers:
     get:
       operationId: procurementSupplierIdentifiersList
@@ -431,6 +439,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description:
             "`IDENTIFIER_PROTECTION_UNCONFIGURED`: the procurement identifier key rings are missing, malformed
@@ -489,6 +499,8 @@ paths:
                   meta:
                     type: object
         "404": *id002
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/suppliers/{id}/identifiers/{identifierId}/reveal:
     post:
       operationId: procurementSupplierIdentifierReveal
@@ -540,6 +552,8 @@ paths:
                     $ref: "#/components/schemas/ProcurementRevealedIdentifier"
                   meta:
                     type: object
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description:
             "`IDENTIFIER_PROTECTION_UNCONFIGURED`: the procurement identifier key rings are missing, malformed
@@ -683,6 +697,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/documents/reconciliation:
     get:
       operationId: procurementDocumentsReconcile
@@ -841,6 +857,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "404": *id002
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/documents/{id}/submit:
     post:
       operationId: procurementDocumentSubmit
@@ -893,6 +911,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "404": *id002
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/documents/{id}/finalise:
     post:
       operationId: procurementDocumentFinalise
@@ -969,6 +989,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "404": *id002
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/documents/{id}/cancel:
     post:
       operationId: procurementDocumentCancel
@@ -1023,6 +1045,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "404": *id002
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/documents/{id}/reversal:
     post:
       operationId: procurementDocumentReverse
@@ -1104,6 +1128,8 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "404": *id002
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/policy:
     get:
       operationId: procurementPolicyGet
@@ -1191,6 +1217,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/procurement/reports/suppliers:
     get:
       operationId: procurementReportSuppliers

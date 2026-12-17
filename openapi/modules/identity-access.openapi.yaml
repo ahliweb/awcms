@@ -663,6 +663,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/machine-credentials/{id}/revoke:
     parameters:
       - name: id
@@ -706,6 +708,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/auth/login:
     post:
       operationId: postAuthLogin
@@ -2130,6 +2134,8 @@ paths:
                     error:
                       code: ROLE_NOT_WITHIN_HOLDINGS
                       message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/registration-requests/{id}/reject:
     post:
       operationId: rejectRegistrationRequest
@@ -2170,6 +2176,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/identity/business-scope/assignments:
     get:
       operationId: listBusinessScopeAssignments
@@ -2647,6 +2655,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/identity/business-scope/exceptions/{id}/approve:
     post:
       operationId: approveSoDConflictException
@@ -3531,6 +3541,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/auth/session-handoff/issue:
     post:
       operationId: issueSessionHandoffCode
@@ -3577,7 +3589,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "429":
-          $ref: "#/components/responses/RateLimitedNoRetryAfter"
+          $ref: "#/components/responses/RateLimited"
   /api/v1/auth/session-handoff/redeem:
     post:
       operationId: redeemSessionHandoffCode
@@ -3829,6 +3841,9 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "429":
           description: Too many profile updates from this source.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
@@ -3997,6 +4012,9 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "429":
           description: Too many preference updates from this source.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
@@ -4970,6 +4988,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/user-groups/{id}:
     get:
       operationId: listUserGroupMembers
@@ -5079,6 +5099,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/user-groups/members:
     post:
       operationId: addUserGroupMember
@@ -5150,6 +5172,8 @@ paths:
                     error:
                       code: ROLE_NOT_WITHIN_HOLDINGS
                       message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: removeUserGroupMember
       tags:
@@ -5197,6 +5221,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/invitations:
     get:
       operationId: listInvitations
@@ -5344,6 +5370,8 @@ paths:
                     error:
                       code: ROLE_NOT_WITHIN_HOLDINGS
                       message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/invitations/{id}/revoke:
     post:
       operationId: revokeInvitation
@@ -5408,6 +5436,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/invitations/{id}/resend:
     post:
       operationId: resendInvitation
@@ -5483,6 +5513,8 @@ paths:
                     error:
                       code: ROLE_NOT_WITHIN_HOLDINGS
                       message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/auth/invitations/{token}:
     get:
       operationId: getAuthInvitationPreview
@@ -5770,6 +5802,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/partner-engagements/{id}:
     delete:
       operationId: severPartnerEngagement
@@ -5819,6 +5853,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/delegated-grants:
     get:
       operationId: listDelegatedGrants
@@ -5952,6 +5988,8 @@ paths:
                     error:
                       code: ROLE_NOT_WITHIN_HOLDINGS
                       message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/delegated-grants/{id}:
     delete:
       operationId: revokeDelegatedAccess
@@ -6001,6 +6039,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/partners:
     get:
       operationId: listRegisteredPartners
@@ -6108,6 +6148,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/partner/tenants:
     get:
       operationId: listManagedTenants
