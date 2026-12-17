@@ -480,18 +480,12 @@ async function main(): Promise<void> {
   const { unlisted, stale, handRolledSuspension } =
     evaluateTenantRouteMigration(files, NOT_YET_MIGRATED);
   // The rate limit gate reads every `.ts` file under src/ (route builders live
-  // in modules too), except the two files that DEFINE the mechanism.
+  // in modules too), including the files that DEFINE the mechanism, so a default
+  // injected there cannot hide.
   const rateLimitFiles: { path: string; content: string }[] = [];
 
   for await (const file of walk("src", [".ts"])) {
     const repoPath = file.split(path.sep).join("/");
-
-    if (
-      repoPath === "src/modules/_shared/tenant-route.ts" ||
-      repoPath === "src/modules/_shared/route-rate-limit.ts"
-    ) {
-      continue;
-    }
 
     rateLimitFiles.push({
       path: repoPath,

@@ -2,6 +2,10 @@
  * ADR-0193 section 7 (migration step 2): the reason rules and the opt-out
  * ledger for `rateLimit` declarations in route code.
  *
+ * `rateLimit` is a RESERVED key under ADR-0193: an unrelated settings object
+ * must use another name, or the gate reports it as unparseable. A file is lexed
+ * only when its text mentions `rateLimit`, `optOut` or `TenantRoute`.
+ *
  * The gate detects the TOKEN, not the shape: any `rateLimit` property key (bare,
  * quoted or shorthand) must be exactly `rateLimit: { ... }` with a body this
  * parser understands, otherwise it is recorded as `unparseable` and fails. A
@@ -388,6 +392,37 @@ export function extractRateLimitDeclarations(
     const previous = tokens[i - 1];
     const next = tokens[i + 1];
 
+    // `rateLimit` is a reserved key (ADR-0193). A member assignment
+    // (`x.rateLimit = ...`) or a quoted/computed use (`x["rateLimit"]`,
+    // `{ ["rateLimit"]: ... }`) writes a limiter the declaration rules never
+    // see, so it fails closed. Reads (`x.rateLimit`), optional type members
+    // (`rateLimit?: T`) and local variables are not declarations.
+    if (
+      token.type === "ident" &&
+      isPunct(previous, ".") &&
+      isPunct(next, "=") &&
+      !isPunct(tokens[i + 2], "=")
+    ) {
+      unparseable.push(
+        `${file}#${handlerAt(i)} — "rateLimit" is assigned as a member; declare it as rateLimit: { ... } in the route config`
+      );
+      continue;
+    }
+
+    if (
+      token.type === "string" &&
+      !(
+        (isPunct(previous, "{") || isPunct(previous, ",")) &&
+        isPunct(next, ":") &&
+        isPunct(tokens[i + 2], "{")
+      )
+    ) {
+      unparseable.push(
+        `${file}#${handlerAt(i)} — "rateLimit" is used as a quoted or computed key; write it as a bare rateLimit: { ... } property`
+      );
+      continue;
+    }
+
     // A property key: `{ rateLimit` or `, rateLimit`. Locals, members and
     // imports are not declarations.
     if (!(isPunct(previous, "{") || isPunct(previous, ","))) continue;
@@ -399,7 +434,7 @@ export function extractRateLimitDeclarations(
 
     if (!isPunct(next, ":") || !isPunct(tokens[i + 2], "{")) {
       unparseable.push(
-        `${where} — "rateLimit" must be written exactly as rateLimit: { ... } (no identifier, shorthand, ternary or call)`
+        `${where} — "rateLimit" is a reserved key (ADR-0193) and must be written exactly as rateLimit: { ... } (no identifier, shorthand, ternary or call); an unrelated object must use another name`
       );
       continue;
     }

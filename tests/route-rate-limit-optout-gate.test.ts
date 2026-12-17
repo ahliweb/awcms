@@ -121,20 +121,39 @@ describe("rate limit declarations in a route file", () => {
 });
 
 describe("escapes that a shape-based parser would miss now FAIL CLOSED", () => {
-  const cases: [string, string, string?][] = [
-    ["an identifier value", "rateLimit: LIMIT,"],
-    ["shorthand", "rateLimit,"],
-    ["a ternary", `rateLimit: c ? { optOut: "${REASON}" } : undefined,`],
-    ["a call", "rateLimit: makeLimit(),"],
-    ["a spread in the factory config", "...shared,"],
+  const cases: [string, string, string][] = [
+    ["an identifier value", "rateLimit: LIMIT,", ""],
+    ["shorthand", "rateLimit,", ""],
+    ["a ternary", `rateLimit: c ? { optOut: "${REASON}" } : undefined,`, ""],
+    ["a call", "rateLimit: makeLimit(),", ""],
+    [
+      "a member assignment",
+      "rateLimit: { class: 'write' },",
+      "x.rateLimit = LIMIT;"
+    ],
+    [
+      "a bracket assignment",
+      "rateLimit: { class: 'write' },",
+      'x["rateLimit"] = LIMIT;'
+    ],
+    [
+      "a computed key",
+      "rateLimit: { class: 'write' },",
+      'const y = { ["rateLimit"]: LIMIT };'
+    ],
+    ["a spread in the factory config", "...shared,", ""],
     [
       "a spread inside the rateLimit body",
-      `rateLimit: { ...base, optOut: "${REASON}" },`
+      `rateLimit: { ...base, optOut: "${REASON}" },`,
+      ""
     ]
   ];
 
-  test.each(cases)("%s is unparseable", (_name, line) => {
-    const { unparseable } = extractRateLimitDeclarations(FILE, route(line));
+  test.each(cases)("%s is unparseable", (_name, line, before) => {
+    const { unparseable } = extractRateLimitDeclarations(
+      FILE,
+      route(line, before)
+    );
 
     expect(unparseable.length).toBeGreaterThan(0);
   });
@@ -145,6 +164,21 @@ describe("escapes that a shape-based parser would miss now FAIL CLOSED", () => {
     expect(result.unlisted.length + result.unparseable.length).toBeGreaterThan(
       0
     );
+  });
+
+  test("a member read, an optional type member and a local variable are not declarations", () => {
+    const { declarations, unparseable } = extractRateLimitDeclarations(
+      FILE,
+      route(
+        "",
+        "type T = { rateLimit?: string };\nconst rateLimit = 1; const z = rateLimit + c.rateLimit;"
+      )
+    );
+
+    expect({ declarations, unparseable }).toEqual({
+      declarations: [],
+      unparseable: []
+    });
   });
 
   test("shorthand inner keys fail the literal-reason rule", () => {
@@ -298,11 +332,6 @@ describe("the real tree", () => {
   test("the committed ledger matches every declaration under src, with nothing unparseable", () => {
     const files = walk("src")
       .map((file) => file.split(path.sep).join("/"))
-      .filter(
-        (file) =>
-          file !== "src/modules/_shared/tenant-route.ts" &&
-          file !== "src/modules/_shared/route-rate-limit.ts"
-      )
       .map((file) => ({ path: file, content: readFileSync(file, "utf8") }));
 
     expect(files.length).toBeGreaterThan(1000);
