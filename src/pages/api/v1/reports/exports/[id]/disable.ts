@@ -1,16 +1,9 @@
-import type { APIRoute } from "astro";
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import {
   computeRequestHash,
   findIdempotencyRecord,
@@ -32,49 +25,49 @@ const IDEMPOTENCY_SCOPE = "reporting_scheduled_export_disable";
 
 type DisableBody = { reason?: unknown };
 
-/** `POST /api/v1/reports/exports/{id}/disable` (Issue #753) — disable (soft-delete) a scheduled export config. High-risk (`configure`), reason-required, `Idempotency-Key`-required, audited. */
-export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const id = params.id;
+type DisablePrepared = {
+  idempotencyKey: string | null;
+  malformed: boolean;
+  body: DisableBody;
+};
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-  if (!id) {
-    return fail(400, "VALIDATION_ERROR", "Scheduled export id is required.");
-  }
+/**
+ * `POST /api/v1/reports/exports/{id}/disable` (Issue #753) — disable
+ * (soft-delete) a scheduled export config. High-risk (`configure`),
+ * reason-required, `Idempotency-Key`-required, audited. On
+ * `defineTenantRoute` since ADR-0193 step 4 (default write rate limit).
+ */
+export const POST = defineTenantRoute<DisablePrepared>({
+  workClass: "interactive",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody<DisableBody>(request);
 
-  const idempotencyKey = request.headers.get("idempotency-key");
-
-  const bodyRead = await readJsonBody<DisableBody>(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const body = (bodyRead.value ?? {}) as DisableBody;
-
-  const reason = typeof body.reason === "string" ? body.reason.trim() : "";
-
-  const requestHash = computeRequestHash({ ...body, id, action: "disable" });
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(tx, tenantId, tokenHash, now, {
-      moduleKey: "reporting",
-      activityCode: "exports",
-      action: "configure"
-    });
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    return {
+      idempotencyKey: request.headers.get("idempotency-key"),
+      malformed: Boolean(bodyRead.malformed),
+      body: (bodyRead.value ?? {}) as DisableBody
+    };
+  },
+  authorize: {
+    moduleKey: "reporting",
+    activityCode: "exports",
+    action: "configure"
+  },
+  handler: async ({ tx, tenantId, auth, prepared, params, locals }) => {
+    const { idempotencyKey, body } = prepared;
+    const id = params.id;
+    const correlationId = locals.correlationId;
+
+    if (!id) {
+      return fail(400, "VALIDATION_ERROR", "Scheduled export id is required.");
+    }
+
+    const reason = typeof body.reason === "string" ? body.reason.trim() : "";
+    const requestHash = computeRequestHash({ ...body, id, action: "disable" });
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -86,7 +79,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
       );
     }
 
-    if (bodyRead.malformed) {
+    if (prepared.malformed) {
       return fail(400, "VALIDATION_ERROR", "Request body must be valid JSON.");
     }
 
@@ -166,5 +159,5 @@ export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
     );
 
     return successResponse;
-  });
-};
+  }
+});

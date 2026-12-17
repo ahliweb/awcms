@@ -1,16 +1,9 @@
-import type { APIRoute } from "astro";
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   computeRequestHash,
   findIdempotencyRecord,
@@ -35,32 +28,15 @@ import {
 const IDEMPOTENCY_SCOPE = "reporting_scheduled_export_create";
 
 /** `GET /api/v1/reports/exports` (Issue #753) — list scheduled export configs for the caller's tenant. */
-export const GET: APIRoute = async ({ request, cookies, url }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const projectionKey = url.searchParams.get("projectionKey") ?? undefined;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(tx, tenantId, tokenHash, now, {
-      moduleKey: "reporting",
-      activityCode: "exports",
-      action: "read"
-    });
-
-    if (!auth.allowed) {
-      return auth.denied;
-    }
-
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  authorize: {
+    moduleKey: "reporting",
+    activityCode: "exports",
+    action: "read"
+  },
+  handler: async ({ tx, tenantId, url }) => {
+    const projectionKey = url.searchParams.get("projectionKey") ?? undefined;
     const scheduledExports = await listScheduledExports(
       tx,
       tenantId,
@@ -68,8 +44,8 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
     );
 
     return ok({ scheduledExports });
-  });
-};
+  }
+});
 
 type CreateScheduledExportBody = {
   projectionKey?: unknown;
@@ -78,58 +54,60 @@ type CreateScheduledExportBody = {
   filter?: unknown;
 };
 
-/** `POST /api/v1/reports/exports` (Issue #753) — create a scheduled export config. High-risk (`configure`), `Idempotency-Key`-required, audited. */
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+type CreatePrepared = {
+  idempotencyKey: string | null;
+  malformed: boolean;
+  body: CreateScheduledExportBody;
+};
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
+/**
+ * `POST /api/v1/reports/exports` (Issue #753) — create a scheduled export
+ * config. High-risk (`configure`), `Idempotency-Key`-required, audited.
+ *
+ * ADR-0193 step 4: moved onto `defineTenantRoute`, so the default per-principal
+ * write limit applies. Every product answer is still decided AFTER the
+ * permission check (the factory holds the `prepare` refusal and the handler
+ * decides the rest), exactly as before.
+ */
+export const POST = defineTenantRoute<CreatePrepared>({
+  workClass: "interactive",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody<CreateScheduledExportBody>(request);
 
-  const idempotencyKey = request.headers.get("idempotency-key");
-
-  const bodyRead = await readJsonBody<CreateScheduledExportBody>(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const body = (bodyRead.value ?? {}) as CreateScheduledExportBody;
-
-  const projectionKey =
-    typeof body.projectionKey === "string" ? body.projectionKey : "";
-  const format =
-    body.format === "json" ? "json" : body.format === "csv" ? "csv" : null;
-  const scheduleIntervalMinutes =
-    typeof body.scheduleIntervalMinutes === "number"
-      ? body.scheduleIntervalMinutes
-      : NaN;
-  const filter =
-    body.filter && typeof body.filter === "object"
-      ? (body.filter as Record<string, unknown>)
-      : {};
-
-  const descriptor = findProjectionDescriptor(projectionKey);
-
-  const requestHash = computeRequestHash(body);
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(tx, tenantId, tokenHash, now, {
-      moduleKey: "reporting",
-      activityCode: "exports",
-      action: "configure"
-    });
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    return {
+      idempotencyKey: request.headers.get("idempotency-key"),
+      malformed: Boolean(bodyRead.malformed),
+      body: (bodyRead.value ?? {}) as CreateScheduledExportBody
+    };
+  },
+  authorize: {
+    moduleKey: "reporting",
+    activityCode: "exports",
+    action: "configure"
+  },
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { idempotencyKey, body } = prepared;
+    const correlationId = locals.correlationId;
+
+    const projectionKey =
+      typeof body.projectionKey === "string" ? body.projectionKey : "";
+    const format =
+      body.format === "json" ? "json" : body.format === "csv" ? "csv" : null;
+    const scheduleIntervalMinutes =
+      typeof body.scheduleIntervalMinutes === "number"
+        ? body.scheduleIntervalMinutes
+        : NaN;
+    const filter =
+      body.filter && typeof body.filter === "object"
+        ? (body.filter as Record<string, unknown>)
+        : {};
+
+    const descriptor = findProjectionDescriptor(projectionKey);
+    const requestHash = computeRequestHash(body);
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -141,7 +119,7 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
       );
     }
 
-    if (bodyRead.malformed) {
+    if (prepared.malformed) {
       return fail(400, "VALIDATION_ERROR", "Request body must be valid JSON.");
     }
 
@@ -247,5 +225,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
     );
 
     return successResponse;
-  });
-};
+  }
+});

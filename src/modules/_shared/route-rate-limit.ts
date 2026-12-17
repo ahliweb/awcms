@@ -622,3 +622,81 @@ export async function chargeFactoryRouteRateLimit(
       : undefined;
   }
 }
+
+/** The slice of an `authorizeInTransaction` ALLOW that names the principal. */
+export type RouteRateLimitAuth = {
+  context: {
+    tenantUserId: string;
+    viaMachineCredential?: boolean;
+    machineCredentialId?: string | null;
+    correlationId?: string;
+  };
+};
+
+/**
+ * The principal of an ALLOWED request: the machine credential id for a machine
+ * principal, the tenant user id otherwise. Never a token or its hash. One
+ * definition for the factory and for `checkRouteRateLimit`, so both key a
+ * person the same way.
+ */
+export function principalFromAuth(
+  auth: RouteRateLimitAuth
+): RouteRatePrincipal {
+  return auth.context.viaMachineCredential
+    ? {
+        kind: "machine",
+        id: auth.context.machineCredentialId ?? auth.context.tenantUserId
+      }
+    : { kind: "user", id: auth.context.tenantUserId };
+}
+
+/**
+ * ADR-0193 migration step 4: the explicit limiter call for a write handler that
+ * opens its own authentication chain and cannot move onto `defineTenantRoute`
+ * yet. It is `chargeFactoryRouteRateLimit` with the principal taken from the
+ * ALLOWED decision, so there is one charging path, one set of budgets, one mode
+ * switch (`ROUTE_RATE_LIMIT_MODE`) and one refusal shape for factory and
+ * hand-rolled routes.
+ *
+ * Call it INSIDE the tenant transaction, right after `authorizeInTransaction`
+ * ALLOWED the request (a denied request never charges) and BEFORE the
+ * idempotency lookup and any held input refusal (a replay is still a request):
+ *
+ * ```ts
+ * const limited = await checkRouteRateLimit({
+ *   rateLimit: { class: "costly_write" },
+ *   request, routePattern, clientAddress, tenantId, auth, tx
+ * });
+ * if (limited) return limited;
+ * ```
+ *
+ * `routePattern` is Astro's `context.routePattern`. A route that calls this is
+ * a ledgered exception (`ROUTE_RATE_LIMIT_HELPER_LEDGER`) until it migrates.
+ */
+export async function checkRouteRateLimit(
+  input: {
+    /** The class declaration, written as a literal so the contract gates can read it. */
+    rateLimit?: RouteRateLimitConfig;
+    request: Request;
+    routePattern: string | undefined;
+    clientAddress: string | undefined;
+    tenantId: string;
+    auth: RouteRateLimitAuth;
+    tx: Bun.TransactionSQL;
+  },
+  deps: RouteRateLimitDeps = {}
+): Promise<Response | undefined> {
+  return chargeFactoryRouteRateLimit(
+    {
+      config: input.rateLimit,
+      request: input.request,
+      routePattern: input.routePattern,
+      clientAddress: input.clientAddress,
+      tenantId: input.tenantId,
+      resolvePrincipal: async () => principalFromAuth(input.auth),
+      tx: input.tx,
+      correlationId: input.auth.context.correlationId
+    },
+    deps
+  );
+}

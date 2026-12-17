@@ -149,7 +149,7 @@
     {
       "path": "src/pages/api/v1/auth/mfa/admin/reset.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/auth/mfa/policy.ts",
@@ -199,12 +199,12 @@
     {
       "path": "src/pages/api/v1/auth/sso-providers/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/auth/sso-providers/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/auth/sso/[providerKey]/callback.ts",
@@ -1054,7 +1054,7 @@
     {
       "path": "src/pages/api/v1/email/announcements/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/email/announcements/preview.ts",
@@ -2044,12 +2044,12 @@
     {
       "path": "src/pages/api/v1/reports/exports/[id]/disable.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/reports/exports/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/reports/exports/runs.ts",
@@ -2079,17 +2079,17 @@
     {
       "path": "src/pages/api/v1/reports/projections/[key]/rebuild/cancel.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/reports/projections/[key]/rebuild/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/reports/projections/[key]/reconcile.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/reports/projections/index.ts",
@@ -2199,12 +2199,12 @@
     {
       "path": "src/pages/api/v1/site-search/index/rebuild.ts",
       "workClass": "reporting",
-      "source": "explicit"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/site-search/index/reconcile.ts",
       "workClass": "reporting",
-      "source": "explicit"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/site-search/index/status.ts",
@@ -2214,7 +2214,7 @@
     {
       "path": "src/pages/api/v1/site-search/settings.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/social-publishing/jobs/[id]/retry.ts",

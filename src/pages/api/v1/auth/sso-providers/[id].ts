@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -19,6 +11,18 @@ import {
   updateAuthProvider
 } from "../../../../../modules/identity-access/application/auth-provider-directory";
 import { validateUpdateAuthProviderInput } from "../../../../../modules/identity-access/domain/tenant-sso-policy";
+
+/**
+ * Main passed no `clientIp` to `authorizeInTransaction` here, so
+ * `isMachineCredentialWriteRefused` refused EVERY machine credential on these
+ * writes. The factory passes the client address, which would admit a
+ * write-class credential inside its CIDR and let a leaked credential install an
+ * attacker's identity provider, so the refusal is kept explicitly (ADR-0193
+ * step 4, audit M-1). The same sentence the guard uses for a read-only
+ * credential, so the answer does not change.
+ */
+const MACHINE_WRITE_REFUSAL =
+  "Machine credentials may only perform read-only actions.";
 
 const READ_GUARD = {
   moduleKey: "identity_access",
@@ -39,37 +43,14 @@ const DELETE_GUARD = {
 };
 
 /** `GET /api/v1/auth/sso-providers/{id}` (Issue #185). */
-export const GET: APIRoute = async ({ request, params, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const providerId = params.id;
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId, params }) => {
+    const providerId = params.id;
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!providerId) {
-    return fail(400, "VALIDATION_ERROR", "Provider id is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (!providerId) {
+      return fail(400, "VALIDATION_ERROR", "Provider id is required.");
     }
 
     const provider = await fetchAuthProviderById(tx, tenantId, providerId);
@@ -79,62 +60,56 @@ export const GET: APIRoute = async ({ request, params, cookies }) => {
     }
 
     return ok(provider);
-  });
+  }
+});
+
+type UpdatePrepared = {
+  validation: ReturnType<typeof validateUpdateAuthProviderInput>;
 };
 
-/** `PATCH /api/v1/auth/sso-providers/{id}` (Issue #185) — partial update. High-risk admin action: audited. */
-export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const providerId = params.id;
+/**
+ * `PATCH /api/v1/auth/sso-providers/{id}` (Issue #185) — partial update.
+ * High-risk admin action: audited. ADR-0193 step 4: a `sensitive_write` on
+ * `defineTenantRoute` (it can replace the client secret); input validation is
+ * held until after the permission check.
+ */
+export const PATCH = defineTenantRoute<UpdatePrepared>({
+  workClass: "interactive",
+  rateLimit: { class: "sensitive_write" },
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!providerId) {
-    return fail(400, "VALIDATION_ERROR", "Provider id is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const validation = validateUpdateAuthProviderInput(bodyRead.value);
-
-  if (!validation.valid) {
-    return fail(
-      400,
-      "VALIDATION_ERROR",
-      "SSO provider update is invalid.",
-      {},
-      validation.errors
-    );
-  }
-
-  const input = validation.value;
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      UPDATE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    return { validation: validateUpdateAuthProviderInput(bodyRead.value) };
+  },
+  authorize: UPDATE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, params, locals }) => {
+    if (auth.context.viaMachineCredential) {
+      return fail(403, "ACCESS_DENIED", MACHINE_WRITE_REFUSAL);
+    }
+
+    const providerId = params.id;
+    const correlationId = locals.correlationId;
+    const { validation } = prepared;
+
+    if (!providerId) {
+      return fail(400, "VALIDATION_ERROR", "Provider id is required.");
+    }
+
+    if (!validation.valid) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "SSO provider update is invalid.",
+        {},
+        validation.errors
+      );
+    }
+
+    const input = validation.value;
 
     const result = await updateAuthProvider(
       tx,
@@ -169,56 +144,41 @@ export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
     });
 
     return ok(result.provider);
-  });
-};
-
-/** `DELETE /api/v1/auth/sso-providers/{id}` (Issue #185) — soft delete. `reason` required. */
-export const DELETE: APIRoute = async ({
-  request,
-  params,
-  cookies,
-  locals
-}) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const providerId = params.id;
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
   }
+});
 
-  if (!providerId) {
-    return fail(400, "VALIDATION_ERROR", "Provider id is required.");
-  }
+/**
+ * `DELETE /api/v1/auth/sso-providers/{id}` (Issue #185) — soft delete.
+ * `reason` required. On `defineTenantRoute` since ADR-0193 step 4 (default
+ * write rate limit; removing a provider is containment).
+ */
+export const DELETE = defineTenantRoute<{ reason: string }>({
+  workClass: "interactive",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody<{ reason?: unknown }>(request);
 
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
+    }
 
-  const bodyRead = await readJsonBody<{ reason?: unknown }>(request);
+    const body = bodyRead.value;
 
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
+    return {
+      reason: typeof body?.reason === "string" ? body.reason.trim() : ""
+    };
+  },
+  authorize: DELETE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, params, locals }) => {
+    if (auth.context.viaMachineCredential) {
+      return fail(403, "ACCESS_DENIED", MACHINE_WRITE_REFUSAL);
+    }
 
-  const body = bodyRead.value;
-  const reason = typeof body?.reason === "string" ? body.reason.trim() : "";
+    const providerId = params.id;
+    const correlationId = locals.correlationId;
+    const { reason } = prepared;
 
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      DELETE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (!providerId) {
+      return fail(400, "VALIDATION_ERROR", "Provider id is required.");
     }
 
     if (reason.length === 0) {
@@ -253,5 +213,5 @@ export const DELETE: APIRoute = async ({
     });
 
     return ok({ id: providerId, deleted: true });
-  });
-};
+  }
+});
