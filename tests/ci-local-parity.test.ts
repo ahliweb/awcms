@@ -205,10 +205,17 @@ const workflows = new Map<string, Workflow>(
   WORKFLOW_FILES.map((file) => [file, loadWorkflow(file)])
 );
 
+/**
+ * Hosted-only jobs: they record what the other jobs did and have no local
+ * counterpart (Issue #2056, `scripts/ci-evidence.ts`). Pinned by name so a new
+ * job cannot slip through this list unnoticed.
+ */
+const HOSTED_ONLY_JOBS = [`${WORKFLOW_CI}#evidence`];
+
 function allWorkflowJobIds(): string[] {
   return WORKFLOW_FILES.flatMap((file) =>
     workflowJobsOf(workflows.get(file)!).map(([id]) => `${file}#${id}`)
-  );
+  ).filter((id) => !HOSTED_ONLY_JOBS.includes(id));
 }
 
 /** Job ids the workflows have that the runner lacks, and the reverse. */

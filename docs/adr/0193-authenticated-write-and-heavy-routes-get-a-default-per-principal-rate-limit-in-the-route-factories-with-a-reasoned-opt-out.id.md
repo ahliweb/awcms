@@ -1,13 +1,13 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md)
 
-<!-- i18n-source-hash: sha256:a0fdb276c02e225d497c8da584db64e1d09694a120ede0f5df10fe39322bd8d8 -->
+<!-- i18n-source-hash: sha256:156c0ff23b2071f7896bdce348e5a38cc6b048caf1557df029ca3828811b0d9b -->
 
 # ADR-0193 — Route tulis dan route berat yang terautentikasi mendapat rate limit bawaan per principal di factory route, dengan opt-out beralasan
 
-- **Status:** Diusulkan
-- **Tinjauan:** menjadi Diterima hanya setelah pemilik menyetujuinya. Sampai saat itu ia adalah rekomendasi: tidak ada isi ADR ini yang diimplementasikan, dan kode di `main` berperilaku seperti dijelaskan di Konteks. Perubahan ini hanya dokumen: tanpa kode, migrasi, OpenAPI, AsyncAPI, permission, variabel lingkungan, atau entri registry modul.
+- **Status:** Diterima
+- **Tinjauan:** diterima pemilik pada 2026-12-17 lewat dialog pilihan baku, dengan semua rekomendasi; jawaban atas kelima pertanyaan ada di bagian Keputusan pemilik. Penerimaan ini sendiri hanya mengubah dokumen: kode di `main` tetap berperilaku seperti dijelaskan di Konteks sampai langkah implementasi di Rencana migrasi mendarat, masing-masing dalam PR sendiri.
 - **Tanggal:** 2026-12-16
-- **Pengambil keputusan:** ahliweb (pemilik), menunggu persetujuan. Arahan pemilik 2026-12-16 (tercatat di issue #1993): ADR mengusulkan limiter BAWAAN di `defineTenantRoute`, per principal dan per kelas route, dengan opt-out yang eksplisit dan beralasan. Dua alternatif yang tidak dipilih pemilik ada di "Alternatif yang dipertimbangkan". Angka di bawah adalah usulan untuk persetujuan itu, bukan keputusan.
+- **Pengambil keputusan:** ahliweb (pemilik). Diterima 2026-12-17, dicatat di Issue #1993. Arahan pemilik 2026-12-16 (tercatat di issue #1993): ADR mengusulkan limiter BAWAAN di `defineTenantRoute`, per principal dan per kelas route, dengan opt-out yang eksplisit dan beralasan. Dua alternatif yang tidak dipilih pemilik ada di "Alternatif yang dipertimbangkan". Angka di bawah adalah usulan untuk persetujuan itu; pemilik menerimanya sebagai titik awal mode `report` (Keputusan pemilik).
 - **Terkait:** [ADR-0066](0066-shared-rate-limiting-and-full-auth-surface-coverage.id.md) (limiter bersama yang menjadi dasar ADR ini), [ADR-0073](0073-suspension-is-a-service-state-not-a-login-state.id.md) (field beralasan, default-tolak, pertama di factory: `allowedWhileTenantSuspended`), [ADR-0121](0121-tenant-route-authorize-any-of-array-form.id.md) (perluasan factory), [ADR-0049](0049-machine-credentials-and-session-introspection.id.md) (machine credential), Issue #255 (`defineTenantRoute`), Issue #1385 dan Issue #1395 (kontrak wajib mendeklarasikan `429`), Issue #1993 (issue ini).
 
 > **Nomor dan judul ADR acuan.** Brief issue menyebut "ADR-0073 (tenant route factory)". Factory-nya diperkenalkan Issue #255 dan tidak punya ADR sendiri; ADR-0073 adalah yang menambah field beralasan (`allowedWhileTenantSuspended`) yang polanya ditiru ADR ini. Nomor 0193 adalah yang berikutnya setelah 0191 dan 0192 yang dipakai PR #2105 yang terbuka; bila ADR lain mendarat lebih dulu, beri nomor ulang sebelum merge.
@@ -200,13 +200,15 @@ Berurutan, tiap langkah PR sendiri dengan review sendiri. Tidak ada yang mulai s
 - **Inventaris.** Lampiran A diregenerasi dengan metode di bawah pada tiap PR klasifikasi; jumlah handler tulis terautentikasi tanpa limiter hanya boleh turun, dan ledger opt-out harus menjelaskan setiap route yang tetap tanpa limiter.
 - **Gerbang dokumen untuk perubahan ini (hanya dokumen).** `bun run check:docs`, `bun run check:docs:translation`, `bun run docs:i18n:stamp:check`, `prettier --check` pada berkas yang berubah.
 
-## Pertanyaan untuk pemilik
+## Keputusan pemilik
 
-1. Budget awal di bagian 3 (120 / 20 / 10 / 30 / 600 per 60 d): dapat diterima sebagai titik awal mode `report`, atau usulkan keluarga nilai lain?
-2. Fail-closed hanya pada `costly_write` (bagian 6), atau `local` untuk setiap kelas?
-3. Audit-log penolakan `sensitive_write` dan `costly_write` (sekali per principal per jendela), dengan penolakan `write` biasa hanya log dan metrik (bagian 9)?
-4. Bolehkah implementasi menambah `"deny"` ke `onBackendError` milik `checkSharedRateLimit` (satu-satunya perubahan pada limiter itu)?
-5. Tanggal berapa yang menjadikan profil produksi yang masih mode `report` sebagai temuan readiness?
+Diterima pemilik pada 2026-12-17 (dialog pilihan baku, opsi yang direkomendasikan), dicatat di Issue #1993. Pertanyaan sebagaimana diajukan dipertahankan di bawah beserta jawabannya.
+
+1. Budget awal di bagian 3 (120 / 20 / 10 / 30 / 600 per 60 d): dapat diterima sebagai titik awal mode `report`, atau usulkan keluarga nilai lain? **Jawaban:** diterima sebagai titik awal mode `report`.
+2. Fail-closed hanya pada `costly_write` (bagian 6), atau `local` untuk setiap kelas? **Jawaban:** fail-closed hanya pada `costly_write`; kelas lain memakai `local`.
+3. Audit-log penolakan `sensitive_write` dan `costly_write` (sekali per principal per jendela), dengan penolakan `write` biasa hanya log dan metrik (bagian 9)? **Jawaban:** ya; penolakan `write` biasa hanya log dan metrik.
+4. Bolehkah implementasi menambah `"deny"` ke `onBackendError` milik `checkSharedRateLimit` (satu-satunya perubahan pada limiter itu)? **Jawaban:** ya.
+5. Tanggal berapa yang menjadikan profil produksi yang masih mode `report` sebagai temuan readiness? **Jawaban:** 60 hari setelah langkah 1 rencana migrasi dideploy.
 
 ## Lampiran A — route tulis dan berat terautentikasi tanpa limiter saat ini
 

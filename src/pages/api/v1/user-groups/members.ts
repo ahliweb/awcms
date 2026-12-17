@@ -12,6 +12,7 @@ import {
   validateMembershipInput,
   type MembershipInput
 } from "../../../../modules/identity-access/application/user-group-admin";
+import { SelfAssignmentError } from "../../../../modules/identity-access/application/user-admin";
 
 /**
  * `POST`/`DELETE /api/v1/user-groups/members` — membership, both verbs guarded
@@ -75,6 +76,9 @@ export const POST = defineTenantRoute({
       }
       if (error instanceof GroupMembershipTargetNotFoundError) {
         return fail(404, "RESOURCE_NOT_FOUND", error.message);
+      }
+      if (error instanceof SelfAssignmentError) {
+        return fail(409, "SELF_ASSIGN_DENIED", error.message);
       }
       throw error;
     }

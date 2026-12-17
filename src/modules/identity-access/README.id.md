@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c4209c3252144659aa9c40f234240f93a11b9c18a2f0e90e703792edc0476b35 -->
+<!-- i18n-source-hash: sha256:9cb9636c70506e67e6db0ef5c9c3299c3f1bc5e41578203c879f1f4bbcbb2c9f -->
 
 # Identity & Access
 
@@ -93,6 +93,14 @@ action ter-seed:
   (23505→409); target tak ada → 404 sebelum tulis (anti existence-oracle).
   Menetapkan peran ke tenant user yang sedang bertindak ditolak lebih dulu,
   sebelum query apa pun: 409 `SELF_ASSIGN_DENIED`.
+  Kode yang sama menolak pemberian peran ke grup yang dimasuki tenant user yang
+  sedang bertindak (lokal maupun dikelola direktori), dan
+  `POST /api/v1/user-groups/members` saat tenant user yang sedang bertindak
+  menambahkan dirinya ke grup yang memegang pemberian peran yang belum dicabut
+  dan belum kedaluwarsa (termasuk pada peran yang dihapus lunak atau yang belum
+  berlaku), termasuk `owner` (ADR-0191). Keduanya mengunci baris grup lebih dulu,
+  sehingga kedua pemeriksaan tidak bisa lolos bersamaan. Menambahkan diri ke grup kosong, dan menambahkan orang
+  lain, tetap diizinkan.
 
 Klien admin memakai helper `sendJson(method, url, body?)`
 (`src/lib/ui/admin-form-client.ts`) untuk PATCH/DELETE — script eksternal
