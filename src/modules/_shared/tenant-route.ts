@@ -596,9 +596,12 @@ export type ClientCredentialTenantRouteConfig = {
   /**
    * No `rateLimit` here, by design (ADR-0193 section 5): this factory has no
    * authenticated principal before the handler, so the default limiter does not
-   * charge it. Its route owns its own per-source limiter; step 2 records the
-   * reasoned opt-out.
+   * charge it. Its route owns its own per-source limiter and states that as a
+   * reasoned opt-out (ADR-0193 step 2), checked and ledgered by
+   * `api:tenant-route:check`. The field changes no behavior: it is the written
+   * reason, and the only value it accepts is an opt-out.
    */
+  rateLimit?: Extract<RouteRateLimitConfig, { optOut: string }>;
   /**
    * ADR-0073 — see `SelfServiceTenantRouteConfig`. Omitting it refuses.
    *

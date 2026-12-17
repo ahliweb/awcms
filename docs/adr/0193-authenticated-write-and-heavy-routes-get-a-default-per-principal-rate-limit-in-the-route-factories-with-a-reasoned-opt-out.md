@@ -220,6 +220,10 @@ Also recorded: `defineClientCredentialTenantRoute` does not charge in step 1 (it
 
 Two more recorded points: the runtime clamps `enforce` to `report` (one structured error per process) while the gap is above zero, so a deploy that skips `config:validate` still cannot enforce; and in step 1 a person has one allowance per class on `defineTenantRoute` (keyed by tenant user id) and another on `defineSelfServiceTenantRoute` (keyed by identity id), so the effective allowance is doubled per person until the keys are unified.
 
+### 2026-12-17: step 2 opts out the three self-service security-restoring routes
+
+Owner decision of 2026-12-17 (standard choice dialog, recommended option). `POST /api/v1/auth/sessions/end-everywhere`, `POST /api/v1/auth/sessions/revoke-all` and `DELETE /api/v1/auth/sessions/{id}` carry a reasoned opt-out in the step 2 ledger. They are security-restoring actions that must work during an incident, and the default principal key for a self-service route is the identity, which a victim shares with an attacker holding a stolen session: under `enforce`, a per-identity write budget would let the attacker exhaust it and keep the victim from ending the attacker's session. The routes stay behind session authentication. `POST /api/v1/auth/session-handoff/redeem` is the fourth ledger entry (no authenticated principal at charge time, section 5).
+
 ## Appendix A — authenticated write and heavy routes with no limiter today
 
 **How it was derived.** Reading code at `origin/main` `1a3b5e2df`, with a throwaway Bun script (not committed: the repo has inventory generators for counts, but none for per-route limiter coverage, and a list that is regenerated per classification PR is better produced by the reviewer running the same walker than by a committed generated file that rots) that:

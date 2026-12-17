@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](05_openapi_asyncapi_detail.md)
 
-<!-- i18n-source-hash: sha256:27adbd680f94bba3546025062656dcb1005bc00258826a57fc55a3b216eca943 -->
+<!-- i18n-source-hash: sha256:9ed7495c6269e5dc0e19d0267ee4fff1d09cb588dbda8fffbacc5e4a800cec3a -->
 
 # Bagian 5 — OpenAPI dan AsyncAPI Detail
 
@@ -130,6 +130,8 @@ Default response list/detail tidak menampilkan soft-deleted record. Detail soft-
 | `INTERNAL_ERROR`             |  500 | Error internal                                                                                      |
 
 Event audit rate limit route bawaan (ADR-0193): `security.route_rate_limited` (modul `security`, aksi `route_rate_limited`) ditulis saat mode `enforce` menolak request `sensitive_write` atau `costly_write`, sekali per principal per jendela. Ia tidak pernah memuat token, batas, atau hitungan.
+
+Mengecualikan sebuah route dari rate limit bawaan (ADR-0193 bagian 7): route mendeklarasikan `rateLimit: { optOut: "<alasan>" }`, atau override batas `rateLimit: { max, reason }`, dengan alasan minimal 40 karakter yang bukan kata penundaan (`TODO`, `temporary`, `legacy`, `later`, `for now`, `placeholder`). `bun run api:tenant-route:check` gagal pada alasan yang hilang, kosong, pendek, atau placeholder, dan pada deklarasi yang tidak ada di ledger terkomit `scripts/lib/route-rate-limit-ledger.ts` (kunci `<berkas>#<handler>`, teks alasan yang sama). Entri ledger yang route-nya tidak lagi mendeklarasikannya, atau memakai alasan berbeda, gagal dengan instruksi menghapus atau menyamakannya. Penundaan bukan opt-out: ia masuk tabel migrasi ADR-0193 dengan nomor issue. Saat ini ledger berisi empat entri: `POST /api/v1/auth/session-handoff/redeem` (tidak ada principal terautentikasi untuk mengunci batas; route punya limiter per IP sendiri dan kodenya sekali pakai) dan tiga route swalayan pemulih keamanan di `/api/v1/auth/sessions` (end-everywhere, revoke-all, hapus satu sesi), yang harus berfungsi saat insiden dan kunci identitasnya dibagi dengan penyerang pemegang sesi curian. Gerbang membaca setiap berkas `.ts` di `src/` dan gagal tertutup pada `rateLimit` yang tak bisa diparse (identifier, shorthand, ternary, spread).
 
 ## API endpoint summary per modul (rencana)
 

@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "01eda4ecc5b14f00a090fc6d3b2033bae869e9beb329500cb0c14180b2eed635",
-  "contentSha256": "2ed24e5d8e114d27ce8c1bc60bfbd2f542cec0264bc7985c33beb2786c18c007",
+  "contractSha256": "25c3f965961553cac294ca42278055b9beeb6ac0cfc1bac930162e05b5c13634",
+  "contentSha256": "1a6c684133920f355efb98b49e723b56040f32c3ea5bc2132369fb153dd5b596",
   "summary": {
     "operations": 790,
     "fixtures": 1959,
-    "declared": 72,
-    "generated": 1887,
+    "declared": 74,
+    "generated": 1885,
     "skipped": 8
   },
   "sharedResponses": {
@@ -255,16 +255,12 @@
         },
         "409": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "code": "ROLE_NOT_WITHIN_HOLDINGS",
+              "message": "The role confers more than you hold."
             }
           }
         }
@@ -36903,16 +36899,12 @@
         },
         "409": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "code": "ROLE_NOT_WITHIN_HOLDINGS",
+              "message": "The role confers more than you hold."
             }
           }
         }
