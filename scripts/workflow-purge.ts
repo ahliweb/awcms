@@ -16,7 +16,9 @@
  * ## It runs as its own role, `awcms_workflow_purge`
  *
  * Connected through `WORKFLOW_PURGE_DATABASE_URL`, with NO fallback. The role
- * holds EXECUTE on the two purge functions (`sql/795`, `sql/947`), the ids of
+ * holds EXECUTE on five definer functions (the instance and delegation candidate
+ * scans and purges, `sql/795`, `sql/947`, `sql/956`, and the read-only dry-run
+ * breakdown, `sql/957`), the ids of
  * `awcms_tenants` and the INSERT of its own audit rows, and no privilege on any
  * workflow table: the only way it removes anything is `awcms_workflow_purge_instance`,
  * a definer function owned by a NOLOGIN role that re-decides eligibility in the
@@ -31,7 +33,9 @@
  * database under the tenant's shared retention lock (Issue #1938).
  *
  * `--dry-run`: counts what a real run would reach per tenant by paging the same
- * candidate function, and deletes nothing.
+ * candidate function, and deletes nothing. It also prints the ADR-0185 section 10
+ * breakdown (why the rest is still there: floor, referrer, legal hold, citing
+ * decision) from `awcms_workflow_purge_dry_run_breakdown` (`sql/957`): counts only.
  */
 import {
   assertConnectedAsWorkflowPurgeRole,
@@ -58,6 +62,11 @@ import {
   runWorkflowPurge,
   runWorkflowPurgeDryRun
 } from "../src/modules/workflow-approval/application/workflow-retention-purge";
+import {
+  formatWorkflowPurgeBreakdownReport,
+  runWorkflowPurgeBreakdown,
+  workflowPurgeBreakdownItemCounts
+} from "../src/modules/workflow-approval/application/workflow-purge-breakdown";
 import { resolveWorkflowPurgeMode } from "../src/modules/workflow-approval/domain/workflow-purge-config";
 
 /**
@@ -115,8 +124,14 @@ async function main() {
             const delegationDry = await runWorkflowDelegationDryRun(sql, ctx, {
               onlyTenantId
             });
-            const failed =
-              dry.failed.length > 0 || delegationDry.failed.length > 0;
+            const breakdown = await runWorkflowPurgeBreakdown(sql, ctx, {
+              onlyTenantId
+            });
+            // The breakdown is an extra report: its failure (or a timeout on a
+            // large tenant) is printed as "unavailable" and never decides the
+            // job status or exit code, which come from the real dry run.
+            const failedList = [...dry.failed, ...delegationDry.failed];
+            const failed = failedList.length > 0;
 
             console.log(
               `workflow:purge DRY RUN — correlationId=${ctx.correlationId} ` +
@@ -131,9 +146,13 @@ async function main() {
                   ? ` (the delegation count is a lower bound for ${delegationDry.cappedTenants.length} tenant(s) that hit the scan bound)`
                   : "") +
                 (failed
-                  ? ` (FAILED for ${dry.failed.length} tenant(s): ${dry.failed.map((f) => f.tenantId).join(", ")})`
+                  ? ` (FAILED for ${failedList.length} tenant(s): ${failedList.map((f) => f.tenantId).join(", ")})`
                   : "")
             );
+
+            for (const line of formatWorkflowPurgeBreakdownReport(breakdown)) {
+              console.log(line);
+            }
 
             return {
               status:
@@ -145,13 +164,18 @@ async function main() {
                 eligible: dry.eligible,
                 delegationsEligible: delegationDry.eligible,
                 tenantsCapped: dry.cappedTenants.length,
-                failedTenants: dry.failed.length + delegationDry.failed.length
+                failedTenants: failedList.length,
+                breakdownUnavailableTenants: breakdown.failed.length,
+                breakdownCappedTenants: breakdown.cappedTenants.length,
+                ...workflowPurgeBreakdownItemCounts(breakdown.totals)
               },
               detail: failed
-                ? `Dry-run pass FAILED (error class logged, no message) for: ${[...dry.failed, ...delegationDry.failed].map((f) => f.tenantId).join(", ")}`
+                ? `Dry-run pass FAILED (error class logged, no message) for: ${failedList.map((f) => f.tenantId).join(", ")}`
                 : dry.aborted || delegationDry.aborted
                   ? "Cancelled before every tenant was visited."
-                  : undefined
+                  : breakdown.aborted
+                    ? "The breakdown was cancelled before every tenant was visited; the dry run itself completed."
+                    : undefined
             };
           }
 
