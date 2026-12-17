@@ -38,6 +38,12 @@ msgstr "Tutup tab, lalu buka AWCMS dari ikon baru di Layar Utama, kemudian masuk
 msgid "Come back to this page in the installed app and choose Enable on this device. iOS asks for permission only at that moment."
 msgstr "Kembali ke halaman ini di aplikasi yang terpasang dan pilih Aktifkan di perangkat ini. iOS baru meminta izin pada saat itu."
 
+msgid "Gives more access than you hold"
+msgstr "Memberi akses lebih banyak daripada yang Anda pegang"
+
+msgid "Gives more access than you hold (not enforced yet)"
+msgstr "Memberi akses lebih banyak daripada yang Anda pegang (belum diberlakukan)"
+
 msgid "Notifications are blocked for this site. This page cannot ask again — allow them in the browser or iOS Settings for this site or app, then reload. No notification will be sent until you do."
 msgstr "Notifikasi diblokir untuk situs ini. Halaman ini tidak dapat meminta lagi — izinkan di pengaturan peramban atau Pengaturan iOS untuk situs atau aplikasi ini, lalu muat ulang. Tidak ada notifikasi yang dikirim sampai Anda melakukannya."
 

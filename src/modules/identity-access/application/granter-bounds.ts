@@ -269,6 +269,45 @@ export async function fetchTargetPermissions(
   return [...found.values()];
 }
 
+/** Every listed role's permissions, grouped by role id, in a single query. */
+export async function fetchPermissionsByRole(
+  tx: Bun.SQL,
+  tenantId: string,
+  roleIds: readonly string[]
+): Promise<Map<string, TargetPermission[]>> {
+  const byRole = new Map<string, TargetPermission[]>();
+
+  if (roleIds.length === 0) return byRole;
+
+  const rows = (await tx`
+    SELECT rp.role_id, p.id, p.module_key, p.activity_code, p.action, p.scope
+    FROM awcms_role_permissions rp
+    JOIN awcms_permissions p ON p.id = rp.permission_id
+    WHERE rp.tenant_id = ${tenantId}
+      AND rp.role_id = ANY(${roleIds as string[]}::uuid[])
+  `) as Array<{
+    role_id: string;
+    id: string;
+    module_key: string;
+    activity_code: string;
+    action: string;
+    scope: string;
+  }>;
+
+  for (const row of rows) {
+    const list = byRole.get(row.role_id) ?? [];
+
+    list.push({
+      id: row.id,
+      key: `${row.module_key}.${row.activity_code}.${row.action}`,
+      scope: row.scope
+    });
+    byRole.set(row.role_id, list);
+  }
+
+  return byRole;
+}
+
 /**
  * How many of the target's keys the granter may not hand out. Pure set
  * arithmetic over already-read facts, so the unit tests exercise every case
@@ -297,7 +336,12 @@ export function countKeysOverBound(
   return over;
 }
 
-export type GranterHoldings = { isOwner: boolean; bound: Set<string> };
+export type GranterHoldings = {
+  isOwner: boolean;
+  bound: Set<string>;
+  /** Cached by the first owner check that needs it, so a memoized caller resolves it once. */
+  tenantIsPlatform?: boolean;
+};
 
 /**
  * How many of `targets` the granter's CURRENT tenant-wide holdings do not
@@ -338,13 +382,18 @@ export async function countKeysOverGranterBound(
 
   const { isOwner, bound } = holdings;
 
-  let tenantIsPlatform = false;
+  let tenantIsPlatform = holdings.tenantIsPlatform ?? false;
 
-  if (isOwner && targets.some((target) => target.scope === "platform")) {
+  if (
+    isOwner &&
+    holdings.tenantIsPlatform === undefined &&
+    targets.some((target) => target.scope === "platform")
+  ) {
     const platformTenant = await resolvePlatformTenant(tx);
 
     tenantIsPlatform =
       platformTenant !== null && platformTenant.tenantId === tenantId;
+    holdings.tenantIsPlatform = tenantIsPlatform;
   }
 
   return countKeysOverBound(targets, bound, { isOwner, tenantIsPlatform });

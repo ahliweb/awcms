@@ -28,6 +28,7 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import { listRolesPage } from "../../src/modules/identity-access/application/access-directory";
 import { RoleNotWithinHoldingsError } from "../../src/modules/identity-access/application/granter-bounds";
 import { grantPermissionToRole } from "../../src/modules/identity-access/application/role-admin";
 import { assertRolesWithinGranterBounds } from "../../src/modules/identity-access/application/granter-bounds";
@@ -530,6 +531,83 @@ suite(
           )
         ).toBe("granted");
         expect(await boundAudits()).toEqual([]);
+      });
+    });
+
+    describe("the `assignable` flag on the role list (ADR-0191 step 5)", () => {
+      async function flags(actor: string): Promise<Record<string, boolean>> {
+        const page = await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+          listRolesPage(tx, TENANT, { actorTenantUserId: actor })
+        );
+
+        return Object.fromEntries(
+          page.items.map((role) => [role.roleCode, role.assignable === true])
+        );
+      }
+
+      test("an actor with narrower holdings sees the broader role as not assignable", async () => {
+        const result = await flags(HOLDER);
+
+        expect(result.small).toBe(true);
+        expect(result.equal).toBe(true);
+        expect(result.empty).toBe(true);
+        expect(result.big).toBe(false);
+        expect(result.k3only).toBe(false);
+      });
+
+      test("a system role is never assignable, even to the owner", async () => {
+        expect((await flags(OWNER)).owner).toBe(false);
+      });
+
+      test("the owner sees every custom role as assignable", async () => {
+        const result = await flags(OWNER);
+
+        for (const code of ["big", "k3only", "small", "equal", "empty"]) {
+          expect(result[code]).toBe(true);
+        }
+      });
+
+      test("a holding derived from a group counts", async () => {
+        const result = await flags(VIA_GROUP);
+
+        expect(result.equal).toBe(true);
+        expect(result.big).toBe(false);
+      });
+
+      test("a holding confined to a business scope does not count", async () => {
+        const result = await flags(SCOPED);
+
+        expect(result.k3only).toBe(false);
+        expect(result.empty).toBe(true);
+      });
+
+      test("the flag is the write path's answer: enforce grants exactly the flagged roles", async () => {
+        const result = await flags(HOLDER);
+        const roles: Array<[string, string]> = [
+          ["small", ROLE_SMALL],
+          ["equal", ROLE_EQUAL],
+          ["big", ROLE_BIG],
+          ["k3only", ROLE_K3],
+          ["empty", ROLE_EMPTY]
+        ];
+
+        for (const [code, roleId] of roles) {
+          const outcome = await attempt((tx) =>
+            assignRole(tx, TENANT, HOLDER, TARGET_A, roleId)
+          );
+
+          expect(outcome === "granted").toBe(result[code]!);
+        }
+      });
+
+      test("no actor, no flag", async () => {
+        const page = await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+          listRolesPage(tx, TENANT)
+        );
+
+        expect(page.items.every((role) => role.assignable === undefined)).toBe(
+          true
+        );
       });
     });
   }

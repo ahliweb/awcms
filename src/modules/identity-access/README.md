@@ -138,6 +138,20 @@ action:
   value fails closed to `enforce` (logged once). The check costs a few queries
   on an administrative path, not on request authorization.
 
+  **`assignable` on the role list (ADR-0191 step 5).** `GET /api/v1/roles`
+  (and `listRoles` / `listRolesPage` when given the acting tenant user) adds an
+  advisory boolean `assignable` to each role: false for a system role, and false
+  when the role confers a key outside the caller's tenant-wide holdings (the
+  `owner` exception included). It reuses `countKeysOverGranterBound`
+  (`application/role-assignability.ts` only reads each role's keys, in one query
+  for the whole page, plus the actor's holdings once; no lock is taken on a
+  read, the write path re-checks under `FOR SHARE`). It is computed in every
+  switch mode. The role pickers of `/admin/users`, `/admin/invitations`,
+  `/admin/registrations` and `/admin/partners` MARK non-assignable roles
+  (disabled, with a visible reason) instead of hiding them; while the mode is not
+  `enforce` the reason says the rule is not enforced yet, because the server
+  still accepts the grant.
+
 The admin client uses the `sendJson(method, url, body?)` helper
 (`src/lib/ui/admin-form-client.ts`) for PATCH/DELETE — an external script
 (CSP-safe).

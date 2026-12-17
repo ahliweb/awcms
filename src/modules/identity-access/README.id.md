@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:14975ff406d790d3e5849698b258ec0a31d6870cef85e2ea0c3fb33b059bdb6d -->
+<!-- i18n-source-hash: sha256:02270b3d1542a1492186ff3578051c5ab245229e5bdb8e4c12c8ef4a3ef7dfd3 -->
 
 # Identity & Access
 
@@ -141,6 +141,21 @@ action ter-seed:
   (`SELF_ASSIGN_DENIED`) tetap di luar saklar. Nilai mode tak dikenal yang tidak kosong jatuh tertutup ke
   `enforce` (dicatat sekali). Pemeriksaan memakai beberapa query di jalur
   administratif, bukan di otorisasi permintaan.
+
+  **`assignable` pada daftar peran (ADR-0191 langkah 5).** `GET /api/v1/roles`
+  (dan `listRoles` / `listRolesPage` bila diberi tenant user yang bertindak)
+  menambah boolean penasihat `assignable` pada tiap peran: false untuk peran
+  sistem, dan false bila peran itu memberi kunci di luar pegangan tenant-wide
+  pemanggil (pengecualian `owner` termasuk). Ia memakai ulang
+  `countKeysOverGranterBound` (`application/role-assignability.ts` hanya membaca
+  kunci tiap peran, dalam satu query untuk satu halaman, ditambah pegangan pelaku
+  sekali; pembacaan tidak mengunci, jalur tulis memeriksa ulang dengan
+  `FOR SHARE`). Ia dihitung di setiap mode saklar. Pemilih peran di
+  `/admin/users`, `/admin/invitations`, `/admin/registrations`, dan
+  `/admin/partners` MENANDAI peran yang tidak dapat di-assign (nonaktif, dengan
+  alasan yang terlihat) alih-alih menyembunyikannya; selama mode bukan `enforce`
+  alasannya menyebut aturan belum diberlakukan, karena server masih menerima
+  pemberiannya.
 
 Klien admin memakai helper `sendJson(method, url, body?)`
 (`src/lib/ui/admin-form-client.ts`) untuk PATCH/DELETE — script eksternal

@@ -81,6 +81,8 @@ import {
   type TenantUsersPage,
   type TenantUserSortKey
 } from "../../modules/identity-access/application/access-directory";
+import { resolveGranterBoundMode } from "../../modules/identity-access/application/granter-bounds";
+import { rolePickerLabel } from "../../lib/ui/role-picker-note";
 
 const ssr = Astro.locals.ssrContext!;
 const { t, tn } = getTranslatorFor(Astro.locals.locale);
@@ -150,7 +152,7 @@ const screen = await loadAdminScreen({
         cursor: pageCursor,
         limit: query.limit
       }),
-      roles: await listRoles(tx, ssr.tenantId),
+      roles: await listRoles(tx, ssr.tenantId, ssr.tenantUserId),
       canConfigure: await canShow({
         moduleKey: "identity_access",
         activityCode: "access_control",
@@ -226,6 +228,8 @@ const canInvite =
 
 // role code -> role id, so a user's assigned role codes can be turned into
 // removable controls carrying the id the unassign endpoint expects.
+const boundMode = resolveGranterBoundMode();
+const anyAssignable = roles.some((role) => role.assignable === true);
 const roleIdByCode = new Map(roles.map((role) => [role.roleCode, role.id]));
 const showActions =
   canConfigure || canAssign || canReadSessions || canRevokeSessions;
@@ -488,14 +492,27 @@ const summary = filtered
                                   class="js-assign-role-select"
                                 >
                                   {roles.map((role) => (
-                                    <option value={role.id}>
-                                      {role.roleCode}
+                                    <option
+                                      value={role.id}
+                                      disabled={role.assignable !== true}
+                                      aria-disabled={
+                                        role.assignable === true
+                                          ? undefined
+                                          : "true"
+                                      }
+                                    >
+                                      {rolePickerLabel(t, boundMode, {
+                                        id: role.id,
+                                        roleCode: role.roleCode,
+                                        assignable: role.assignable === true
+                                      })}
                                     </option>
                                   ))}
                                 </select>
                                 <button
                                   type="button"
                                   class="btn-secondary admin-row-primary js-assign-role"
+                                  disabled={!anyAssignable}
                                   data-user-id={user.id}
                                   data-select-id={`assign-role-${user.id}`}
                                 >

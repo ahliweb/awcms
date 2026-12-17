@@ -34,6 +34,12 @@ msgstr ""
 msgid "Come back to this page in the installed app and choose Enable on this device. iOS asks for permission only at that moment."
 msgstr ""
 
+msgid "Gives more access than you hold"
+msgstr ""
+
+msgid "Gives more access than you hold (not enforced yet)"
+msgstr ""
+
 msgid "Notifications are blocked for this site. This page cannot ask again — allow them in the browser or iOS Settings for this site or app, then reload. No notification will be sent until you do."
 msgstr ""
 
