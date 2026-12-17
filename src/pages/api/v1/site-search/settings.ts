@@ -1,8 +1,3 @@
-import type { APIRoute } from "astro";
-
-import { hashSessionToken } from "../../../../lib/auth/session-token";
-import { getDatabaseClient } from "../../../../lib/database/client";
-import { withTenant } from "../../../../lib/database/tenant-context";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -18,10 +13,7 @@ import {
   saveIdempotencyRecord,
   userIdempotencyActor
 } from "../../../../modules/_shared/idempotency";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import { recordAuditEvent } from "../../../../modules/logging/application/audit-log";
 import {
   fetchSiteSearchSettings,
@@ -46,56 +38,33 @@ const UPDATE_GUARD = {
 const IDEMPOTENCY_SCOPE = "site_search_settings_update";
 
 /** `GET /api/v1/site-search/settings` — read this tenant's search config. */
-export const GET: APIRoute = async ({ request, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId }) =>
+    ok(await fetchSiteSearchSettings(tx, tenantId))
+});
 
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
+type SettingsPrepared = { value: unknown };
 
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
-    const settings = await fetchSiteSearchSettings(tx, tenantId);
-    return ok(settings);
-  });
-};
+/**
+ * `PUT /api/v1/site-search/settings` — update this tenant's search config
+ * (idempotency-keyed, audited). On `defineTenantRoute` since ADR-0193 step 4
+ * (default write rate limit).
+ */
+export const PUT = defineTenantRoute<SettingsPrepared>({
+  workClass: "interactive",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
 
-/** `PUT /api/v1/site-search/settings` — update this tenant's search config (idempotency-keyed, audited). */
-export const PUT: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  const idempotencyKey = request.headers.get("idempotency-key");
-
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      UPDATE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    return { value: bodyRead.value };
+  },
+  authorize: UPDATE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, request, locals }) => {
+    const idempotencyKey = request.headers.get("idempotency-key");
+    const correlationId = locals.correlationId;
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -108,7 +77,7 @@ export const PUT: APIRoute = async ({ request, cookies, locals }) => {
     }
 
     const current = await fetchSiteSearchSettings(tx, tenantId);
-    const validation = validateSiteSearchSettings(bodyRead.value, current);
+    const validation = validateSiteSearchSettings(prepared.value, current);
     if (!validation.ok) {
       return fail(
         400,
@@ -179,5 +148,5 @@ export const PUT: APIRoute = async ({ request, cookies, locals }) => {
       successBody
     );
     return successResponse;
-  });
-};
+  }
+});

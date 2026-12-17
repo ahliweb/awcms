@@ -47,7 +47,7 @@ export const ROUTE_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 /** The rate-limit helpers a handler calls. See the limits above. */
 export const RATE_LIMIT_HELPER =
-  /\b(checkRateLimit|checkSharedRateLimit|checkAuthRateLimit)\(/;
+  /\b(checkRateLimit|checkSharedRateLimit|checkAuthRateLimit|checkRouteRateLimit)\(/;
 
 export interface BodyPattern {
   test(body: string): boolean;
@@ -234,7 +234,7 @@ export function routeTemplate(file: string, root = repoRoot()): string {
  * over-requirement is the conservative direction named in the limits above.
  */
 export const FACTORY_RATE_LIMIT_CALL =
-  /\bdefine(?:SelfService)?TenantRoute(?:<[^>(]*>)?\(/;
+  /\bdefine(?:SelfService)?TenantRoute\s*[<(]/;
 
 export const FACTORY_CHARGED: BodyPattern = {
   test: (body) => {
@@ -257,13 +257,14 @@ export const FACTORY_RATE_LIMITED: BodyPattern = {
 };
 
 /**
- * A route that declares `rateLimit: { class: "costly_write" }` fails CLOSED when
+ * A route that declares `rateLimit: { class: "costly_write" }` (on a factory or
+ * on an explicit `checkRouteRateLimit` call, ADR-0193 step 4) fails CLOSED when
  * the shared limiter is unreachable (`503 RATE_LIMIT_UNAVAILABLE`, ADR-0193
  * section 6), so its operation must declare `503`.
  */
 export const FACTORY_COSTLY_WRITE: BodyPattern = {
   test: (body) =>
-    FACTORY_CHARGED.test(body) &&
+    (FACTORY_CHARGED.test(body) || /\bcheckRouteRateLimit\(/.test(body)) &&
     /\brateLimit\s*:\s*\{[^}]*\bclass\s*:\s*["']costly_write["']/.test(body),
   source: "factory-costly-write"
 };

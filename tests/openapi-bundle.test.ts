@@ -587,7 +587,26 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         "/api/v1/registration-requests/{id}/approve":
           "ADR-0191 step 3b added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged)",
         "/api/v1/access/delegated-grants":
-          "ADR-0191 step 3b added a 409 ROLE_NOT_WITHIN_HOLDINGS response on POST (additive; existing strings unchanged)"
+          "ADR-0191 step 3b added a 409 ROLE_NOT_WITHIN_HOLDINGS response on POST (additive; existing strings unchanged)",
+        // ADR-0193 step 4 (#1993) wave 1: hand-rolled routes moved onto a
+        // charging factory (or an explicit `checkRouteRateLimit` call) gain the
+        // shared `429 RateLimited` response, and the fail-closed costly_write
+        // routes the shared `503 RateLimitUnavailable` (or its `Retry-After`
+        // header on an existing 503). Existing strings are unchanged.
+        "/api/v1/reports/exports":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/reports/exports/trigger":
+          "ADR-0193 step 4 added the shared 429 RateLimited and 503 RateLimitUnavailable responses (additive)",
+        "/api/v1/reports/exports/{id}/disable":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/reports/projections/{key}/rebuild":
+          "ADR-0193 step 4 added the shared 429 RateLimited and 503 RateLimitUnavailable responses (additive)",
+        "/api/v1/reports/projections/{key}/rebuild/cancel":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/reports/projections/{key}/reconcile":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/auth/mfa/admin/reset":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)"
       };
 
       // Per-operation contract: every pre-migration path is byte-identical now,
