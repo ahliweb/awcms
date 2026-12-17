@@ -489,7 +489,7 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         // #1727 (roles) adds OPTIONAL `q`/`cursor`/`limit` and the
         // nextCursor/prevCursor page pointers to the role list.
         "/api/v1/roles":
-          "#1727 optional q, cursor and limit; nextCursor/prevCursor in data (additive)",
+          "#1727 optional q, cursor and limit; nextCursor/prevCursor in data (additive); ADR-0193 step 4 added the shared 429 RateLimited on the write methods (additive)",
         // #1727 (users) adds OPTIONAL `q`/`status`/`role`/`sort`/`dir`/`cursor`/
         // `limit` and the nextCursor/prevCursor page pointers to the user list.
         "/api/v1/users":
@@ -577,11 +577,11 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         "/api/v1/profiles/{id}/identifiers":
           "#1704 added 503 IDENTIFIER_PROTECTION_UNCONFIGURED + value byte bound description (additive)",
         "/api/v1/access/assignments":
-          "ADR-0191 step 3a added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged)",
+          "ADR-0191 step 3a added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged); ADR-0193 step 4 added the shared 429 RateLimited on the write methods (additive)",
         "/api/v1/roles/{id}/permissions":
-          "ADR-0191 step 3a added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged)",
+          "ADR-0191 step 3a added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged); ADR-0193 step 4 added the shared 429 RateLimited on the write methods (additive)",
         "/api/v1/roles/{id}/restore":
-          "ADR-0191 amendment added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged)",
+          "ADR-0191 amendment added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged); ADR-0193 step 4 added the shared 429 RateLimited on the write methods (additive)",
         "/api/v1/user-groups/members":
           "ADR-0191 step 3b added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged)",
         "/api/v1/registration-requests/{id}/approve":
@@ -637,6 +637,39 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         "/api/v1/analytics/settings":
           "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
         "/api/v1/analytics/retention/purge":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        // ADR-0193 step 4 (#1993) wave 3a: the access-control family moved onto
+        // the charging factory gains the shared `429 RateLimited` response on its
+        // write methods. Existing strings are unchanged.
+        "/api/v1/identity/business-scope/exceptions/{id}/approve":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/identity/business-scope/exceptions/{id}/revoke":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/identity/business-scope/exceptions/{id}/reject":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/identity/business-scope/exceptions":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/identity/business-scope/assignments/{id}/revoke":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/identity/business-scope/assignments":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/users/{id}":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/access/policies/{id}":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/access/policies/{id}/disable":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/access/policies/{id}/enable":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/access/policies/simulate":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/access/policies":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/abac/policies/{id}":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/abac/policies":
+          "ADR-0193 step 4 added the shared 429 RateLimited response (additive)",
+        "/api/v1/roles/{id}":
           "ADR-0193 step 4 added the shared 429 RateLimited response (additive)"
       };
 

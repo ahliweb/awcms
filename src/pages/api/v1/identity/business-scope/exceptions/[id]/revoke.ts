@@ -1,17 +1,9 @@
-import type { APIRoute } from "astro";
-
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../../../../modules/_shared/tenant-route";
 import {
   computeRequestHash,
   findIdempotencyRecord,
@@ -26,58 +18,66 @@ import {
 
 const IDEMPOTENCY_SCOPE = "identity_access_sod_conflict_exception_revoke";
 
+const REVOKE_GUARD = {
+  moduleKey: "identity_access",
+  activityCode: "business_scope_exceptions",
+  action: "revoke" as const
+};
+
 type RevokeExceptionBody = {
   revokeReason?: unknown;
 };
 
-/** `POST /api/v1/identity/business-scope/exceptions/{id}/revoke` (Issue #181) — revoke a previously approved SoD conflict exception, ending the override early (immediately ineffective at the next decision). Gated on `identity_access.business_scope_exceptions.revoke`, `Idempotency-Key` required, reason-required, audited `critical`. */
-export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
-  const exceptionId = params.id;
-  if (!exceptionId) {
-    return fail(400, "VALIDATION_ERROR", "Exception id is required.");
-  }
+type RevokePrepared = {
+  idempotencyKey: string | null;
+  malformed: boolean;
+  revokeReason: string;
+  requestHash: string;
+};
 
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const idempotencyKey = request.headers.get("idempotency-key");
-
-  const bodyRead = await readJsonBody<RevokeExceptionBody>(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const body = (bodyRead.value ?? {}) as RevokeExceptionBody;
-
-  const revokeReason =
-    typeof body.revokeReason === "string" ? body.revokeReason : "";
-  const requestHash = computeRequestHash({
-    ...body,
-    id: exceptionId,
-    action: "revoke"
-  });
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(tx, tenantId, tokenHash, now, {
-      moduleKey: "identity_access",
-      activityCode: "business_scope_exceptions",
-      action: "revoke"
-    });
-
-    if (!auth.allowed) {
-      return auth.denied;
+/**
+ * `POST /api/v1/identity/business-scope/exceptions/{id}/revoke` (Issue #181) — revoke a previously approved SoD conflict exception, ending the override early (immediately ineffective at the next decision). Gated on `identity_access.business_scope_exceptions.revoke`, `Idempotency-Key` required, reason-required, audited `critical`.
+ *
+ * ADR-0193 step 4: default `write` class (revocation is containment, per the
+ * 2026-12-17 owner decision). The route administers access, so it refuses every
+ * machine credential.
+ */
+export const POST = defineTenantRoute<RevokePrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request, params }) => {
+    const exceptionId = params.id;
+    if (!exceptionId) {
+      return fail(400, "VALIDATION_ERROR", "Exception id is required.");
     }
+
+    const idempotencyKey = request.headers.get("idempotency-key");
+
+    const bodyRead = await readJsonBody<RevokeExceptionBody>(request);
+
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
+    }
+
+    const body = (bodyRead.value ?? {}) as RevokeExceptionBody;
+
+    return {
+      idempotencyKey,
+      malformed: Boolean(bodyRead.malformed),
+      revokeReason:
+        typeof body.revokeReason === "string" ? body.revokeReason : "",
+      requestHash: computeRequestHash({
+        ...body,
+        id: exceptionId,
+        action: "revoke"
+      })
+    };
+  },
+  authorize: REVOKE_GUARD,
+  handler: async ({ tx, tenantId, auth, params, prepared, locals }) => {
+    const exceptionId = params.id as string;
+    const correlationId = locals.correlationId;
+    const { idempotencyKey, requestHash } = prepared;
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -89,7 +89,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
       );
     }
 
-    if (bodyRead.malformed) {
+    if (prepared.malformed) {
       return fail(400, "VALIDATION_ERROR", "Request body must be valid JSON.");
     }
 
@@ -119,7 +119,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
       tenantId,
       auth.context.tenantUserId,
       exceptionId,
-      { revokeReason },
+      { revokeReason: prepared.revokeReason },
       correlationId
     );
 
@@ -158,5 +158,5 @@ export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
     );
 
     return successResponse;
-  });
-};
+  }
+});
