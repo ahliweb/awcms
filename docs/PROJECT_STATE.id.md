@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:e0eaed63d07d6dd5ddce1661fdff910f5b85ee189f0afd2e3613a58f9362db63 -->
+<!-- i18n-source-hash: sha256:992b0662268acd7fc4e75297fd9b862a75e2eebe0915dc9692e5e764947a4fee -->
 
 # AWCMS — Project State & Continuation
 
@@ -137,7 +137,7 @@ Model tata kelola dipakai-langsung/tanpa-repo-turunan (ADR-0034 §2/§3) **tidak
 | Commit sejak rilis terakhir        | _jalankan perintah di kolom kanan_                                                                             | `git rev-list --count v11.0.0..HEAD`                                                    |
 | Modul base                         | **40** (lihat daftar di ARCHITECTURE.md)                                                                       | `src/modules/index.ts`                                                                  |
 | Migrasi                            | **428** (`sql/001`–`1001`)                                                                                     | `ls sql/`                                                                               |
-| ADR                                | **0000**–**0194** (`0000` = template; status ADR tertinggi: **Proposed (2026-12-16)**)                         | `ls docs/adr/`                                                                          |
+| ADR                                | **0000**–**0194** (`0000` = template; status ADR tertinggi: **Accepted (2026-12-17)**)                         | `ls docs/adr/`                                                                          |
 | Layar admin                        | **110** berkas `.astro` di `src/pages/admin/`; **1 dari 40** modul tanpa `navigation:` (`telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
 | Berkas `.astro`                    | **140** (82.625 baris) — soal typecheck lihat §6                                                               | `find src -name '*.astro'`                                                              |
 | Gerbang                            | **83** di rantai `bun run check`                                                                               | `scripts.check` di `package.json`, dipisah pada `&&`                                    |
