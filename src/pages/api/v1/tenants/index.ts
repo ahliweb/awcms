@@ -100,10 +100,7 @@ type Prepared = { input: SetupInitializeInput; idempotencyKey: string };
 
 export const POST = defineTenantRoute<Prepared, string>({
   workClass: "interactive",
-  machineWrite: {
-    admit:
-      "pending owner decision (#2184): admits write credentials today to provisioning tenants with an owner credential (platform scoped)"
-  },
+  machineWrite: "refuse",
   prepare: async ({ request }) => {
     const idempotencyKey = request.headers.get("idempotency-key");
 

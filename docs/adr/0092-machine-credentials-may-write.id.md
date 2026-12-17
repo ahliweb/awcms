@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0092-machine-credentials-may-write.md)
 
-<!-- i18n-source-hash: sha256:fac99cdcafa543d3c24afc6c91d54a1876fe4dac8bab40dda7d584c729ddf17a -->
+<!-- i18n-source-hash: sha256:f6b51c573604b6c311c0bfce2d48912abccd7ea3f33d12ebdd6a750b79e54c3f -->
 
 # ADR-0092 — Kredensial mesin boleh MENULIS, dan plafonnya tetap di kode
 
@@ -119,3 +119,5 @@ Kelas tulis mendapat sentinel baru, `machine_credential_write_forbidden`.
 Gerbang di atas mendapat masukan kedua: `authorizeInTransaction` menerima postur `machineWrite` yang dinyatakan route, dan route yang menyatakan `"refuse"` menolak kredensial yang memegang aksi tulis untuk setiap aksi di luar `read`, dalam `if` yang sama dan di atas pencarian permission. Jawabannya adalah yang sudah ditetapkan ADR ini untuk kelas tulis: baris DENY dengan `machine_credential_write_forbidden` dan id kredensialnya, `403 ACCESS_DENIED`, dan tidak ada yang dibebankan ke rate limit. Ketiadaan alamat tetap penolakan. Bawaannya tidak berubah: route yang tidak menyatakan apa pun, atau `{ admit: "<alasan>" }`, bertemu gerbang persis seperti sebelumnya.
 
 Mengapa. Route factory meneruskan alamat pemanggil, sehingga route yang dipindah ke sana dari pembukaan buatan-tangan, yang tidak meneruskan apa pun dan karena itu menolak setiap kredensial kelas tulis secara tidak sengaja, akan mulai menerimanya di dalam CIDR untuk `create` dan `update`. Penolakan yang ditulis di handler berjalan setelah keputusan dicatat sebagai allow dan setelah pembebanan. `api:tenant-route:check` kini mewajibkan setiap route factory yang guard-nya bisa `create` atau `update` menyatakan posturnya. Dasar pemikiran dan klasifikasi route yang ditemukan ada di [ADR-0193](0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md).
+
+Keputusan pemilik 2026-12-17: route dalam keluarga akses, tenant, partner, persetujuan, dan profil situs menyatakan `"refuse"`, sehingga kredensial kelas tulis ditolak di sana. Setiap route yang menyatakan `{ admit }` menyebut alasannya di kode.

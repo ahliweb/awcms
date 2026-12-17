@@ -72,10 +72,7 @@ export const GET = defineTenantRoute({
 
 export const POST = defineTenantRoute<RegisterPartnerInput>({
   workClass: "interactive",
-  machineWrite: {
-    admit:
-      "pending owner decision (#2184): admits write credentials today to registering delegation partners, which confer cross-tenant authority"
-  },
+  machineWrite: "refuse",
   prepare: async ({ request }) => {
     const body = await readJsonBody(request);
 

@@ -72,10 +72,7 @@ export const GET = defineTenantRoute({
 export const POST = defineTenantRoute<IssueMachineCredentialInput>({
   rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
-  machineWrite: {
-    admit:
-      "pending owner decision (#2184): admits write credentials today to minting machine credentials (the guard decides create versus create-write from the body)"
-  },
+  machineWrite: "refuse",
   prepare: async ({ request, now }) => {
     const body = await readJsonBody(request);
 

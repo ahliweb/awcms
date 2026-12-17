@@ -57,6 +57,17 @@ import {
   PATCH as patchSsoProvider
 } from "../../src/pages/api/v1/auth/sso-providers/[id]";
 
+import { POST as issueMachineCredential } from "../../src/pages/api/v1/access/machine-credentials/index";
+import { POST as createInvitation } from "../../src/pages/api/v1/invitations/index";
+import { POST as resendInvitation } from "../../src/pages/api/v1/invitations/[id]/resend";
+import { POST as createUserGroup } from "../../src/pages/api/v1/user-groups/index";
+import { PATCH as updateUserGroup } from "../../src/pages/api/v1/user-groups/[id]";
+import { POST as registerPartner } from "../../src/pages/api/v1/partners/index";
+import { POST as provisionTenant } from "../../src/pages/api/v1/tenants/index";
+import { POST as recordWhatsappConsent } from "../../src/pages/api/v1/whatsapp/consents/index";
+import { POST as createWhatsappSuppression } from "../../src/pages/api/v1/whatsapp/suppressions/index";
+import { PUT as updateSiteProfile } from "../../src/pages/api/v1/site-profile/index";
+
 // Built at runtime: GitGuardian scans every committed literal.
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
 
@@ -544,5 +555,164 @@ suite("the machine-write posture is decided inside the guard (#2184)", () => {
     `) as { n: number }[];
 
     expect(providers[0]!.n).toBe(0);
+  });
+
+  // Owner decision of 2026-12-17: these route families refuse a write-class
+  // machine credential. One table, one assertion shape.
+  const SAMPLE_ID = "00000000-0000-4000-8000-0000000000ee";
+  const REFUSED_FAMILIES: {
+    name: string;
+    handler: Parameters<typeof invoke>[0];
+    method: string;
+    pattern: string;
+    body: unknown;
+    params?: Record<string, string>;
+    guard: [moduleKey: string, activityCode: string, action: string];
+  }[] = [
+    {
+      name: "mint a credential (read-only body)",
+      handler: issueMachineCredential,
+      method: "POST",
+      pattern: "/api/v1/access/machine-credentials",
+      body: {
+        name: "minted",
+        tenantUserId: SAMPLE_ID,
+        allowedPermissionKeys: ["email.template.read"],
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString()
+      },
+      guard: ["identity_access", "machine_credentials", "create"]
+    },
+    {
+      name: "mint a credential (write-class body)",
+      handler: issueMachineCredential,
+      method: "POST",
+      pattern: "/api/v1/access/machine-credentials",
+      body: {
+        name: "minted write",
+        tenantUserId: SAMPLE_ID,
+        allowedPermissionKeys: ["email.template.read"],
+        allowedWriteActions: ["create"],
+        allowedIpCidrs: ["127.0.0.0/8"],
+        expiresAt: new Date(Date.now() + 86_400_000).toISOString()
+      },
+      guard: ["identity_access", "machine_credentials_write", "create"]
+    },
+    {
+      name: "invitations",
+      handler: createInvitation,
+      method: "POST",
+      pattern: "/api/v1/invitations",
+      body: {},
+      guard: ["identity_access", "invitations", "create"]
+    },
+    {
+      name: "invitation resend",
+      handler: resendInvitation,
+      method: "POST",
+      pattern: "/api/v1/invitations/[id]/resend",
+      body: {},
+      params: { id: SAMPLE_ID },
+      guard: ["identity_access", "invitations", "create"]
+    },
+    {
+      name: "user group create",
+      handler: createUserGroup,
+      method: "POST",
+      pattern: "/api/v1/user-groups",
+      body: {},
+      guard: ["identity_access", "user_groups", "create"]
+    },
+    {
+      name: "user group update",
+      handler: updateUserGroup,
+      method: "PATCH",
+      pattern: "/api/v1/user-groups/[id]",
+      body: {},
+      params: { id: SAMPLE_ID },
+      guard: ["identity_access", "user_groups", "update"]
+    },
+    {
+      name: "partners",
+      handler: registerPartner,
+      method: "POST",
+      pattern: "/api/v1/partners",
+      body: {},
+      guard: ["identity_access", "partner_registry", "create"]
+    },
+    {
+      name: "tenant provisioning",
+      handler: provisionTenant,
+      method: "POST",
+      pattern: "/api/v1/tenants",
+      body: {},
+      guard: ["tenant_admin", "tenant_provisioning", "create"]
+    },
+    {
+      name: "whatsapp consents",
+      handler: recordWhatsappConsent,
+      method: "POST",
+      pattern: "/api/v1/whatsapp/consents",
+      body: {},
+      guard: ["whatsapp_delivery", "consents", "create"]
+    },
+    {
+      name: "whatsapp suppressions",
+      handler: createWhatsappSuppression,
+      method: "POST",
+      pattern: "/api/v1/whatsapp/suppressions",
+      body: {},
+      guard: ["whatsapp_delivery", "suppressions", "create"]
+    },
+    {
+      name: "site profile",
+      handler: updateSiteProfile,
+      method: "PUT",
+      pattern: "/api/v1/site-profile",
+      body: {},
+      guard: ["site_profile", "profile", "update"]
+    }
+  ];
+
+  test("the access, tenant, partner, consent and site-profile route families refuse a write-class credential inside its CIDR: 403 and exactly one deny row with the sentinel, never an allow row", async () => {
+    if (!ready) return;
+
+    process.env.ROUTE_RATE_LIMIT_MODE = "report";
+    resetRateLimitForTests();
+
+    for (const route of REFUSED_FAMILIES) {
+      const result = await call(
+        route.handler,
+        route.method,
+        route.pattern,
+        writeToken,
+        route.body,
+        route.params
+      );
+
+      expect([route.name, result.status]).toEqual([route.name, 403]);
+      expect([route.name, result.body.error?.code]).toEqual([
+        route.name,
+        "ACCESS_DENIED"
+      ]);
+
+      const rows = await decisionsFor(writeCredentialId, ...route.guard);
+
+      // The two minting bodies hit different guards, every other route one.
+      expect([route.name, rows.length >= 1]).toEqual([route.name, true]);
+      for (const row of rows) {
+        expect(row.decision).toBe("deny");
+        expect(row.matched_policy).toBe("machine_credential_write_forbidden");
+      }
+    }
+
+    const allows = (await admin()`
+      SELECT count(*)::int AS n FROM awcms_abac_decision_logs
+      WHERE tenant_id = ${tenantId}
+        AND machine_credential_id = ${writeCredentialId}
+        AND module_key IN ('identity_access', 'tenant_admin', 'whatsapp_delivery', 'site_profile')
+        AND decision = 'allow'
+    `) as { n: number }[];
+
+    expect(allows[0]!.n).toBe(0);
   });
 });

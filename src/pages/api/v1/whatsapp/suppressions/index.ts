@@ -52,10 +52,7 @@ export const GET = defineTenantRoute<{ limit: number }>({
  */
 export const POST = defineTenantRoute<{ payload: unknown }>({
   workClass: "interactive",
-  machineWrite: {
-    admit:
-      "pending owner decision (#2184): admits write credentials today to manual suppressions, which switch outbound messaging off for a number"
-  },
+  machineWrite: "refuse",
   prepare: async ({ request }) => {
     const read = await readJsonBody(request);
 

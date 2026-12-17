@@ -458,8 +458,8 @@ describe("the real tree", () => {
     }
   });
 
-  test("the sensitive routes that admit write credentials today are labelled as pending an owner decision, not argued as business data", () => {
-    const pending: [string, string][] = [
+  test("the owner decision of 2026-12-17 is in code: the access, tenant, partner, consent and site-profile route families declare refuse", () => {
+    const refused: [string, string][] = [
       ["access/machine-credentials/index.ts", "POST"],
       ["invitations/index.ts", "POST"],
       ["invitations/[id]/resend.ts", "POST"],
@@ -472,16 +472,13 @@ describe("the real tree", () => {
       ["site-profile/index.ts", "PUT"]
     ];
 
-    for (const [file, method] of pending) {
+    for (const [file, method] of refused) {
       const path = `src/pages/api/v1/${file}`;
       const found = extractMachineWritePostures(path, read(path)).routes.find(
         (candidate) => candidate.where.endsWith(`(${method})`)
       );
 
-      expect(found?.declaration?.kind).toBe("admit");
-      expect(
-        found?.declaration?.kind === "admit" && found.declaration.reason
-      ).toContain("pending owner decision (#2184)");
+      expect([path, found?.declaration?.kind]).toEqual([path, "refuse"]);
     }
   });
 });

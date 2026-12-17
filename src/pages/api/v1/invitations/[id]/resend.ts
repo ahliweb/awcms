@@ -29,10 +29,7 @@ const UUID_PATTERN =
 export const POST = defineTenantRoute<string>({
   rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
-  machineWrite: {
-    admit:
-      "pending owner decision (#2184): admits write credentials today to resending invitations, which revives an expired invitation with its role"
-  },
+  machineWrite: "refuse",
   prepare: ({ params }): string | Response => {
     const id = params.id;
     if (!id || !UUID_PATTERN.test(id)) {
