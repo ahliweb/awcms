@@ -1,17 +1,9 @@
-import type { APIRoute } from "astro";
-
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../../../../modules/_shared/tenant-route";
 import {
   computeRequestHash,
   findIdempotencyRecord,
@@ -26,8 +18,21 @@ import {
 
 const IDEMPOTENCY_SCOPE = "identity_access_business_scope_assignment_revoke";
 
+const REVOKE_GUARD = {
+  moduleKey: "identity_access",
+  activityCode: "business_scope_assignments",
+  action: "revoke" as const
+};
+
 type RevokeAssignmentBody = {
   revokeReason?: unknown;
+};
+
+type RevokePrepared = {
+  idempotencyKey: string | null;
+  malformed: boolean;
+  revokeReason: string;
+  requestHash: string;
 };
 
 /**
@@ -41,54 +46,47 @@ type RevokeAssignmentBody = {
  * for hierarchy-aware segregation-of-duties matching at this chokepoint.
  * That is deliberately omitted here — #180 is the generic scope foundation;
  * #181 re-adds the SoD chokepoint to this route.
+ *
+ * ADR-0193 step 4: default `write` class (revocation is containment, per the
+ * 2026-12-17 owner decision). The route administers access, so it refuses every
+ * machine credential.
  */
-export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
-  const assignmentId = params.id;
-  if (!assignmentId) {
-    return fail(400, "VALIDATION_ERROR", "Assignment id is required.");
-  }
-
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const idempotencyKey = request.headers.get("idempotency-key");
-
-  const bodyRead = await readJsonBody<RevokeAssignmentBody>(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const body = (bodyRead.value ?? {}) as RevokeAssignmentBody;
-
-  const revokeReason =
-    typeof body.revokeReason === "string" ? body.revokeReason : "";
-  const requestHash = computeRequestHash({
-    ...body,
-    id: assignmentId,
-    action: "revoke"
-  });
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(tx, tenantId, tokenHash, now, {
-      moduleKey: "identity_access",
-      activityCode: "business_scope_assignments",
-      action: "revoke"
-    });
-
-    if (!auth.allowed) {
-      return auth.denied;
+export const POST = defineTenantRoute<RevokePrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request, params }) => {
+    const assignmentId = params.id;
+    if (!assignmentId) {
+      return fail(400, "VALIDATION_ERROR", "Assignment id is required.");
     }
+
+    const idempotencyKey = request.headers.get("idempotency-key");
+
+    const bodyRead = await readJsonBody<RevokeAssignmentBody>(request);
+
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
+    }
+
+    const body = (bodyRead.value ?? {}) as RevokeAssignmentBody;
+
+    return {
+      idempotencyKey,
+      malformed: Boolean(bodyRead.malformed),
+      revokeReason:
+        typeof body.revokeReason === "string" ? body.revokeReason : "",
+      requestHash: computeRequestHash({
+        ...body,
+        id: assignmentId,
+        action: "revoke"
+      })
+    };
+  },
+  authorize: REVOKE_GUARD,
+  handler: async ({ tx, tenantId, auth, params, prepared, locals }) => {
+    const assignmentId = params.id as string;
+    const correlationId = locals.correlationId;
+    const { idempotencyKey, requestHash } = prepared;
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -100,7 +98,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
       );
     }
 
-    if (bodyRead.malformed) {
+    if (prepared.malformed) {
       return fail(400, "VALIDATION_ERROR", "Request body must be valid JSON.");
     }
 
@@ -130,7 +128,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
       tenantId,
       auth.context.tenantUserId,
       assignmentId,
-      { revokeReason },
+      { revokeReason: prepared.revokeReason },
       correlationId
     );
 
@@ -169,5 +167,5 @@ export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
     );
 
     return successResponse;
-  });
-};
+  }
+});

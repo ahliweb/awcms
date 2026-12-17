@@ -1,13 +1,6 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../lib/database/client";
-import { withTenant } from "../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
+import { authorizeInTransaction } from "../../../../modules/identity-access/application/access-guard";
 import {
   decodeIdCursor,
   parseSearchTerm
@@ -50,27 +43,10 @@ const READ_GUARD = {
  * 9 December 2026). The cursor carries only an anchor user id, never a name or
  * an address.
  */
-export const GET: APIRoute = async ({ request, cookies, url }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
-
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId, tokenHash, now, url }) => {
     // Issue #1727 \u2014 every query parameter is validated AFTER the authorization
     // decision, so a caller who may not read users learns nothing about this
     // endpoint's query shape. A malformed cursor is a 400, never "page 1".
@@ -169,5 +145,5 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
       nextCursor: page.nextCursor,
       prevCursor: page.prevCursor
     });
-  });
-};
+  }
+});

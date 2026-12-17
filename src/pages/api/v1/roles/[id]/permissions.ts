@@ -1,17 +1,9 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
 import {
   DuplicateRolePermissionError,
   grantPermissionToRole,
@@ -29,40 +21,37 @@ const CONFIGURE_GUARD = {
   action: "configure" as const
 };
 
+type PermissionRefPrepared = {
+  validation: ReturnType<typeof validatePermissionRefInput>;
+};
+
 /**
  * `POST /api/v1/roles/{id}/permissions` — grant a catalogued permission
  * (`permissionId`) to the role (Issue #171). HIGH-RISK: gated on
  * `identity_access.access_control.configure`, audited by
  * `grantPermissionToRole`. 404 if the role is absent/deleted; 409 if the grant
  * already exists; 400 if `permissionId` is unknown.
+ *
+ * ADR-0193 step 4: `sensitive_write` (it grants a permission to a role). The
+ * route confers access, so it refuses every machine credential.
  */
-export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const roleId = params.id;
+export const POST = defineTenantRoute<PermissionRefPrepared>({
+  workClass: "interactive",
+  rateLimit: { class: "sensitive_write" },
+  machineWrite: "refuse",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!roleId) return fail(400, "VALIDATION_ERROR", "Role id is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+    return { validation: validatePermissionRefInput(bodyRead.value) };
+  },
+  authorize: CONFIGURE_GUARD,
+  handler: async ({ tx, tenantId, auth, params, prepared, locals }) => {
+    const roleId = params.id;
+    const { validation } = prepared;
+    const correlationId = locals.correlationId;
 
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
-
-  const validation = validatePermissionRefInput(bodyRead.value);
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CONFIGURE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    if (!roleId) return fail(400, "VALIDATION_ERROR", "Role id is required.");
 
     if (!validation.valid) {
       return fail(
@@ -109,10 +98,11 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
       // tx-swallow-ok: The savepoint-guarded write (Issue #1099) rolled the
       // failed statement back to its savepoint, so the transaction is valid
       // and the commit succeeds.
-      // Caught INSIDE `withTenant`. `DuplicateRolePermissionError` follows the
+      // Caught INSIDE the transaction. `DuplicateRolePermissionError` follows the
       // 23505 and `PermissionNotFoundError` the 23503 of an INSERT that
       // `grantPermissionToRole` ran in a savepoint — the transaction is still
-      // valid and the 4xx commits normally.
+      // valid and the 4xx commits normally. The refusal rows written before a
+      // granter-bound refusal (ADR-0191) commit with the 409.
       if (error instanceof DuplicateRolePermissionError) {
         return fail(409, "ROLE_PERMISSION_ALREADY_GRANTED", error.message);
       }
@@ -126,8 +116,8 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
       }
       throw error;
     }
-  });
-};
+  }
+});
 
 /**
  * `DELETE /api/v1/roles/{id}/permissions` — revoke a permission
@@ -135,39 +125,27 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
  * `identity_access.access_control.configure`, audited by
  * `revokePermissionFromRole`. 404 if the role is absent/deleted or the grant
  * does not exist.
+ *
+ * ADR-0193 step 4: default `write` class (revocation is containment, per the
+ * 2026-12-17 owner decision). The route administers access, so it refuses every
+ * machine credential.
  */
-export const DELETE: APIRoute = async ({
-  request,
-  params,
-  cookies,
-  locals
-}) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const roleId = params.id;
+export const DELETE = defineTenantRoute<PermissionRefPrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!roleId) return fail(400, "VALIDATION_ERROR", "Role id is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+    return { validation: validatePermissionRefInput(bodyRead.value) };
+  },
+  authorize: CONFIGURE_GUARD,
+  handler: async ({ tx, tenantId, auth, params, prepared, locals }) => {
+    const roleId = params.id;
+    const { validation } = prepared;
+    const correlationId = locals.correlationId;
 
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
-
-  const validation = validatePermissionRefInput(bodyRead.value);
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CONFIGURE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    if (!roleId) return fail(400, "VALIDATION_ERROR", "Role id is required.");
 
     if (!validation.valid) {
       return fail(
@@ -203,5 +181,5 @@ export const DELETE: APIRoute = async ({
     }
 
     return ok({ roleId, permissionId: validation.value.permissionId });
-  });
-};
+  }
+});

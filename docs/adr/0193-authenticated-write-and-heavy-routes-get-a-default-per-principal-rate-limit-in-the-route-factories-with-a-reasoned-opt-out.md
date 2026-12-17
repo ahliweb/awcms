@@ -303,6 +303,29 @@ Verification. `tests/machine-write-posture.test.ts` (the rule and the default, i
 
 Limits. Routes that refuse machine credentials only in the handler keep an `INTERACTIVE_SESSION_REQUIRED` answer that depends on that handler, not on the guard. Hand-rolled routes (the migration queue of step 4) are not covered by this gate until they move onto the factory. A handler that makes a further `authorizeInTransaction` call with a `clientIp` must pass the posture itself.
 
+### 2026-12-18: step 4 wave 3a moves the access-control family (22 hand-rolled write handlers) onto the factories
+
+Step 4, third wave, first half: the route files of the access-control family under `src/pages/api/v1/{access,roles,users,abac,identity}` that opened their own tenant transaction. Twenty-two files move onto `defineTenantRoute`, each with the permission checks, idempotency, audit rows and response shapes of main (the nine read handlers in those files move with them and are not charged). The ratchet goes from 175 to 153 files. Measured on the tree after the move: 115 hand-rolled write handlers remain (blog 31, workflows 13, auth 12, seo 11, sync 6, news-portal 6, theming 6, tenant 5, comments 5, and 20 in 8 smaller modules).
+
+Classes. Revocation and containment are `write` (owner decision on #2173); a route that confers a grant, or can lift a restriction, is `sensitive_write`.
+
+| Class             | Handlers                                                                                                                                                                                                                                                                                                                                      |
+| ----------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sensitive_write` | role assignment (POST), role permission grant (POST), role restore (POST), business-scope assignment create (POST), SoD exception approve (POST), ABAC policy update (PATCH), access policy update (PUT), access policy disable (POST)                                                                                                        |
+| `write`           | role assignment removal (DELETE), role create, rename and soft delete, role permission revoke, user update (PATCH, activate and deactivate share one handler, so the containment budget applies), ABAC and access policy create, access policy enable and simulate, business-scope assignment revoke, SoD exception create, reject and revoke |
+
+Machine credentials. Every migrated non-read handler declares `machineWrite: "refuse"` (issue #2184), including those whose guard action (`configure`, `assign`, `revoke`, `approve`, `reject`, `analyze`) the ADR-0092 ceiling already refused, so the refusal is stated at the guard and the decision log records the write-forbidden sentinel. The two `create` routes (business-scope assignment and exception) are the ones a write-class credential inside its CIDR would have been admitted to had they been left to the default posture of a route that declares `{ admit }`; an integration test pins the refusal there. The read handlers declare nothing, so a read-only credential keeps reading what it read before. No handler needs `authorizeUnprepared` (every guard is a static constant).
+
+Differences from main, all deliberate or inherent to the factory.
+
+1. Input validation, the body size answer, a missing path id and a malformed query value on the moved routes now come after the permission answer (held by `prepare`, or in the handler for a query), as in earlier waves. An unauthorized caller gets `403` and a decision-log row instead of a `400` or `413` that preceded the check.
+2. Policy cache. Six policy write routes refreshed the local policy cache after their transaction committed; the factory has no after-commit seam, so they now call `invalidatePolicyCache` in the handler just before the factory commits. The cache is checked against the database version on every use (issue #1482), so this is a local optimization with the same visible result, not a correctness dependency; a rolled-back write leaves the cache refreshed one request early at worst.
+3. The idempotent routes (role assignment, business-scope assignment, exception approve) keep their order: permission, `Idempotency-Key`, validation, replay or execute. The self-assignment and granter-bound refusals of ADR-0191 are still caught inside the transaction and answered `409`, so the audit rows recorded before the refusal still commit; the tests send a self-assignment and count the row.
+
+Left hand-rolled, with the reason: `POST /api/v1/access/evaluate` has no permission guard (a caller asks about their own access through `resolveTenantContext`, an existing chokepoint exemption). `defineSelfServiceTenantRoute` would add the suspended-tenant refusal and change its machine-credential behavior, so a move would not preserve behavior; it stays on the ratchet.
+
+Contract: the 22 newly limited operations reference the shared `RateLimited` (additive 429 only; no other response changes).
+
 ## Appendix A — authenticated write and heavy routes with no limiter today
 
 **How it was derived.** Reading code at `origin/main` `1a3b5e2df`, with a throwaway Bun script (not committed: the repo has inventory generators for counts, but none for per-route limiter coverage, and a list that is regenerated per classification PR is better produced by the reviewer running the same walker than by a committed generated file that rots) that:

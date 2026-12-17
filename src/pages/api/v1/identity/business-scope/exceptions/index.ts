@@ -1,17 +1,9 @@
-import type { APIRoute } from "astro";
-
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import {
   computeRequestHash,
   findIdempotencyRecord,
@@ -37,58 +29,63 @@ const IDEMPOTENCY_SCOPE = "identity_access_sod_conflict_exception_create";
 // exceptions.
 const SOD_RULES = collectSoDRuleDescriptors(listModules());
 
+const READ_GUARD = {
+  moduleKey: "identity_access",
+  activityCode: "business_scope_exceptions",
+  action: "read" as const
+};
+
+const CREATE_GUARD = {
+  moduleKey: "identity_access",
+  activityCode: "business_scope_exceptions",
+  action: "create" as const
+};
+
+type ExceptionStatus =
+  "pending" | "approved" | "rejected" | "expired" | "revoked";
+
+type ListPrepared = {
+  status: ExceptionStatus | null;
+  ruleKey: string | null;
+};
+
 /** `GET /api/v1/identity/business-scope/exceptions` (Issue #181) — list this tenant's SoD conflict exceptions, optionally filtered by `status`/`ruleKey`. Gated on `identity_access.business_scope_exceptions.read`. */
-export const GET: APIRoute = async ({ request, cookies, url }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const statusParam = url.searchParams.get("status");
-  const ruleKeyParam = url.searchParams.get("ruleKey");
-  const validStatuses = [
-    "pending",
-    "approved",
-    "rejected",
-    "expired",
-    "revoked"
-  ];
-  if (statusParam && !validStatuses.includes(statusParam)) {
-    return fail(
-      400,
-      "VALIDATION_ERROR",
-      `status must be one of ${validStatuses.join(", ")}.`
-    );
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(tx, tenantId, tokenHash, now, {
-      moduleKey: "identity_access",
-      activityCode: "business_scope_exceptions",
-      action: "read"
-    });
-
-    if (!auth.allowed) {
-      return auth.denied;
+export const GET = defineTenantRoute<ListPrepared>({
+  workClass: "interactive",
+  prepare: ({ url }) => {
+    const statusParam = url.searchParams.get("status");
+    const ruleKeyParam = url.searchParams.get("ruleKey");
+    const validStatuses = [
+      "pending",
+      "approved",
+      "rejected",
+      "expired",
+      "revoked"
+    ];
+    if (statusParam && !validStatuses.includes(statusParam)) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        `status must be one of ${validStatuses.join(", ")}.`
+      );
     }
 
+    // Passed through untouched, as before the move.
+    return {
+      status: statusParam as ExceptionStatus | null,
+      ruleKey: ruleKeyParam
+    };
+  },
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId, prepared }) => {
     const exceptions = await listSoDConflictExceptions(tx, tenantId, {
-      status: statusParam as
-        "pending" | "approved" | "rejected" | "expired" | "revoked" | undefined,
-      ruleKey: ruleKeyParam ?? undefined
+      status: prepared.status as ExceptionStatus | undefined,
+      ruleKey: prepared.ruleKey ?? undefined
     });
 
     return ok({ exceptions });
-  });
-};
+  }
+});
 
 type CreateExceptionBody = {
   ruleKey?: unknown;
@@ -100,61 +97,68 @@ type CreateExceptionBody = {
   effectiveTo?: unknown;
 };
 
-/** `POST /api/v1/identity/business-scope/exceptions` (Issue #181) — request a SoD conflict exception (`status: "pending"`, requires separate approval). Gated on `identity_access.business_scope_exceptions.create`. High-risk mutation: requires `Idempotency-Key`. */
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+type CreatePrepared = {
+  idempotencyKey: string | null;
+  malformed: boolean;
+  ruleKey: string;
+  subjectTenantUserId: string;
+  scopeType: string | null;
+  scopeId: string | null;
+  justification: string;
+  effectiveFrom: Date;
+  effectiveTo: Date;
+  requestHash: string;
+};
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
+/**
+ * `POST /api/v1/identity/business-scope/exceptions` (Issue #181) — request a SoD conflict exception (`status: "pending"`, requires separate approval). Gated on `identity_access.business_scope_exceptions.create`. High-risk mutation: requires `Idempotency-Key`.
+ *
+ * ADR-0193 step 4: default `write` class (the request is pending and confers
+ * nothing until a separate approval). The route administers access, and its
+ * `create` action is inside the ADR-0092 write ceiling, so the explicit
+ * refusal is what keeps a write-class machine credential out.
+ */
+export const POST = defineTenantRoute<CreatePrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request }) => {
+    const idempotencyKey = request.headers.get("idempotency-key");
 
-  const idempotencyKey = request.headers.get("idempotency-key");
+    const bodyRead = await readJsonBody<CreateExceptionBody>(request);
 
-  const bodyRead = await readJsonBody<CreateExceptionBody>(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const body = (bodyRead.value ?? {}) as CreateExceptionBody;
-
-  const ruleKey = typeof body.ruleKey === "string" ? body.ruleKey : "";
-  const subjectTenantUserId =
-    typeof body.subjectTenantUserId === "string"
-      ? body.subjectTenantUserId
-      : "";
-  const scopeType = typeof body.scopeType === "string" ? body.scopeType : null;
-  const scopeId = typeof body.scopeId === "string" ? body.scopeId : null;
-  const justification =
-    typeof body.justification === "string" ? body.justification : "";
-  const effectiveFrom =
-    typeof body.effectiveFrom === "string" && body.effectiveFrom.length > 0
-      ? new Date(body.effectiveFrom)
-      : new Date();
-  const effectiveTo =
-    typeof body.effectiveTo === "string" && body.effectiveTo.length > 0
-      ? new Date(body.effectiveTo)
-      : new Date(NaN);
-
-  const requestHash = computeRequestHash(body);
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(tx, tenantId, tokenHash, now, {
-      moduleKey: "identity_access",
-      activityCode: "business_scope_exceptions",
-      action: "create"
-    });
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    const body = (bodyRead.value ?? {}) as CreateExceptionBody;
+
+    return {
+      idempotencyKey,
+      malformed: Boolean(bodyRead.malformed),
+      ruleKey: typeof body.ruleKey === "string" ? body.ruleKey : "",
+      subjectTenantUserId:
+        typeof body.subjectTenantUserId === "string"
+          ? body.subjectTenantUserId
+          : "",
+      scopeType: typeof body.scopeType === "string" ? body.scopeType : null,
+      scopeId: typeof body.scopeId === "string" ? body.scopeId : null,
+      justification:
+        typeof body.justification === "string" ? body.justification : "",
+      effectiveFrom:
+        typeof body.effectiveFrom === "string" && body.effectiveFrom.length > 0
+          ? new Date(body.effectiveFrom)
+          : new Date(),
+      effectiveTo:
+        typeof body.effectiveTo === "string" && body.effectiveTo.length > 0
+          ? new Date(body.effectiveTo)
+          : new Date(NaN),
+      requestHash: computeRequestHash(body)
+    };
+  },
+  authorize: CREATE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const correlationId = locals.correlationId;
+    const { idempotencyKey, requestHash } = prepared;
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -166,11 +170,11 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
       );
     }
 
-    if (bodyRead.malformed) {
+    if (prepared.malformed) {
       return fail(400, "VALIDATION_ERROR", "Request body must be valid JSON.");
     }
 
-    if (!subjectTenantUserId) {
+    if (!prepared.subjectTenantUserId) {
       return fail(400, "VALIDATION_ERROR", "subjectTenantUserId is required.");
     }
 
@@ -199,14 +203,14 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
       tx,
       tenantId,
       auth.context.tenantUserId,
-      subjectTenantUserId,
+      prepared.subjectTenantUserId,
       {
-        ruleKey,
-        scopeType,
-        scopeId,
-        justification,
-        effectiveFrom,
-        effectiveTo
+        ruleKey: prepared.ruleKey,
+        scopeType: prepared.scopeType,
+        scopeId: prepared.scopeId,
+        justification: prepared.justification,
+        effectiveFrom: prepared.effectiveFrom,
+        effectiveTo: prepared.effectiveTo
       },
       SOD_RULES,
       correlationId
@@ -254,5 +258,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
     );
 
     return successResponse;
-  });
-};
+  }
+});

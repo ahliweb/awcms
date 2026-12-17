@@ -95,6 +95,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/abac/policies/{id}:
     patch:
       operationId: updateAbacPolicy
@@ -148,6 +150,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/assignments:
     post:
       operationId: createRoleAssignment
@@ -226,6 +230,8 @@ paths:
                     error:
                       code: ROLE_NOT_WITHIN_HOLDINGS
                       message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: deleteRoleAssignment
       tags:
@@ -275,6 +281,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/evaluate:
     post:
       operationId: accessEvaluate
@@ -381,6 +389,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/policies/simulate:
     post:
       operationId: accessSimulateAbacPolicy
@@ -414,6 +424,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/policies/{id}:
     parameters:
       - name: id
@@ -496,6 +508,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/policies/{id}/enable:
     parameters:
       - name: id
@@ -535,6 +549,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/policies/{id}/disable:
     parameters:
       - name: id
@@ -574,6 +590,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/machine-credentials:
     get:
       operationId: accessListMachineCredentials
@@ -2318,6 +2336,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/identity/business-scope/assignments/{id}/revoke:
     post:
       operationId: revokeBusinessScopeAssignment
@@ -2380,6 +2400,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/identity/business-scope/conflicts:
     get:
       operationId: listSoDConflictEvaluations
@@ -2578,6 +2600,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/partners/{partnerTenantId}/status:
     patch:
       operationId: setPartnerRegistryStatus
@@ -2731,6 +2755,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/identity/business-scope/exceptions/{id}/reject:
     post:
       operationId: rejectSoDConflictException
@@ -2790,6 +2816,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/identity/business-scope/exceptions/{id}/revoke:
     post:
       operationId: revokeSoDConflictException
@@ -2851,6 +2879,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/roles:
     get:
       operationId: listRoles
@@ -2978,6 +3008,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/roles/{id}:
     patch:
       operationId: updateRole
@@ -3024,6 +3056,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: deleteRole
       tags:
@@ -3080,6 +3114,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/roles/{id}/permissions:
     post:
       operationId: grantRolePermission
@@ -3157,6 +3193,8 @@ paths:
                     error:
                       code: ROLE_NOT_WITHIN_HOLDINGS
                       message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: revokeRolePermission
       tags:
@@ -3210,6 +3248,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/roles/{id}/restore:
     post:
       operationId: restoreRole
@@ -3266,6 +3306,8 @@ paths:
                     error:
                       code: ROLE_NOT_WITHIN_HOLDINGS
                       message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/users:
     get:
       operationId: listTenantUsers
@@ -3432,6 +3474,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/users/{id}/sessions:
     get:
       operationId: listTenantUserSessions

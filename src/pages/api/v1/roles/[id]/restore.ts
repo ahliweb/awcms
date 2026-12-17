@@ -1,14 +1,6 @@
-import type { APIRoute } from "astro";
-
 import { RoleNotWithinHoldingsError } from "../../../../../modules/identity-access/application/granter-bounds";
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   DuplicateRoleCodeError,
   restoreRole
@@ -29,30 +21,21 @@ const CONFIGURE_GUARD = {
  * `identity_access.access_control.configure`, audited by `restoreRole`. 404 if
  * the role is not currently soft-deleted (idempotent-safe on retry). 409 if its
  * `role_code` was re-used by a live role while it was deleted.
+ *
+ * ADR-0193 step 4: `sensitive_write` (a restored role confers its permissions
+ * on its holders again, so it is bounded by the granter's holdings like a
+ * grant). The route confers access, so it refuses every machine credential.
  */
-export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const roleId = params.id;
+export const POST = defineTenantRoute({
+  workClass: "interactive",
+  rateLimit: { class: "sensitive_write" },
+  machineWrite: "refuse",
+  authorize: CONFIGURE_GUARD,
+  handler: async ({ tx, tenantId, auth, params, locals }) => {
+    const roleId = params.id;
+    const correlationId = locals.correlationId;
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!roleId) return fail(400, "VALIDATION_ERROR", "Role id is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CONFIGURE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    if (!roleId) return fail(400, "VALIDATION_ERROR", "Role id is required.");
 
     try {
       const role = await restoreRole(
@@ -74,7 +57,7 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
       // tx-swallow-ok: The savepoint-guarded write (Issue #1099) rolled the
       // failed statement back to its savepoint, so the transaction is valid
       // and the commit succeeds.
-      // Caught INSIDE `withTenant`: the unique violation that produced this
+      // Caught INSIDE the transaction: the unique violation that produced this
       // error ran in a savepoint inside `restoreRole`, so the transaction is
       // still valid and the 409 commits normally.
       if (error instanceof RoleNotWithinHoldingsError) {
@@ -85,5 +68,5 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
       }
       throw error;
     }
-  });
-};
+  }
+});
