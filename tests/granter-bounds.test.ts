@@ -32,20 +32,22 @@ describe("resolveGranterBoundMode", () => {
     ).toBe("report");
   });
 
-  test("reads the three states, case and whitespace tolerant", () => {
+  test("reads the three states, trimming whitespace", () => {
     for (const mode of ["off", "report", "enforce"] as const) {
       expect(
         resolveGranterBoundMode({
-          IDENTITY_ACCESS_GRANTER_BOUND_MODE: ` ${mode.toUpperCase()} `
+          IDENTITY_ACCESS_GRANTER_BOUND_MODE: ` ${mode} `
         })
       ).toBe(mode);
     }
   });
 
-  test("an unrecognized value falls back to the default", () => {
-    expect(
-      resolveGranterBoundMode({ IDENTITY_ACCESS_GRANTER_BOUND_MODE: "enforse" })
-    ).toBe("report");
+  test("an unrecognized non-empty value fails closed to enforce", () => {
+    for (const value of ["enforse", "ENFORCE", "Report", "on", "0"]) {
+      expect(
+        resolveGranterBoundMode({ IDENTITY_ACCESS_GRANTER_BOUND_MODE: value })
+      ).toBe("enforce");
+    }
   });
 });
 

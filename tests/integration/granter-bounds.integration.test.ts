@@ -292,6 +292,77 @@ suite(
         ).toBe("refused");
       });
 
+      describe("holdings that do not count toward the bound", () => {
+        // TARGET_C holds K3 through a grant that is not in force; assigning ROLE_K3
+        // must be refused, exactly as if the granter held nothing.
+        async function expectNotHeld(): Promise<void> {
+          expect(
+            await attempt((tx) =>
+              assignRole(tx, TENANT, TARGET_C, TARGET_A, ROLE_K3)
+            )
+          ).toBe("refused");
+        }
+
+        test("a soft-deleted role", async () => {
+          const admin = getAdminSql();
+
+          await admin`
+          INSERT INTO awcms_access_policies
+            (tenant_id, subject_type, tenant_user_id, role_id, scope_type, scope_id)
+          VALUES (${TENANT}, 'tenant_user', ${TARGET_C}, ${ROLE_K3}, 'tenant', ${TENANT})
+        `;
+          await admin`
+          UPDATE awcms_roles SET deleted_at = now() WHERE id = ${ROLE_K3}
+        `;
+          // ROLE_K3 is soft-deleted, so grant a live twin of the same permission.
+          await seedRole(id(20), "k3twin", [K[2]!]);
+          expect(
+            await attempt((tx) =>
+              assignRole(tx, TENANT, TARGET_C, TARGET_A, id(20))
+            )
+          ).toBe("refused");
+        });
+
+        test("a soft-deleted group", async () => {
+          const admin = getAdminSql();
+          const group = (await admin`
+          INSERT INTO awcms_user_groups (tenant_id, group_code, group_name, deleted_at)
+          VALUES (${TENANT}, 'gone', 'Gone', now()) RETURNING id
+        `) as { id: string }[];
+
+          await admin`
+          INSERT INTO awcms_user_group_members (tenant_id, user_group_id, tenant_user_id)
+          VALUES (${TENANT}, ${group[0]!.id}, ${TARGET_C})
+        `;
+          await admin`
+          INSERT INTO awcms_access_policies
+            (tenant_id, subject_type, user_group_id, role_id, scope_type, scope_id)
+          VALUES (${TENANT}, 'user_group', ${group[0]!.id}, ${ROLE_K3}, 'tenant', ${TENANT})
+        `;
+          await expectNotHeld();
+        });
+
+        test("an expired grant", async () => {
+          await getAdminSql()`
+          INSERT INTO awcms_access_policies
+            (tenant_id, subject_type, tenant_user_id, role_id, scope_type, scope_id,
+             effective_from, effective_to)
+          VALUES (${TENANT}, 'tenant_user', ${TARGET_C}, ${ROLE_K3}, 'tenant', ${TENANT},
+                  now() - interval '2 days', now() - interval '1 day')
+        `;
+          await expectNotHeld();
+        });
+
+        test("a revoked grant", async () => {
+          await getAdminSql()`
+          INSERT INTO awcms_access_policies
+            (tenant_id, subject_type, tenant_user_id, role_id, scope_type, scope_id, status)
+          VALUES (${TENANT}, 'tenant_user', ${TARGET_C}, ${ROLE_K3}, 'tenant', ${TENANT}, 'revoked')
+        `;
+          await expectNotHeld();
+        });
+      });
+
       test("the owner is bounded by what a tenant role may hold, not by its own set", async () => {
         expect(
           await attempt((tx) =>
@@ -408,7 +479,13 @@ suite(
           await grantPermissionToRole(tx, TENANT, OWNER, ROLE_EQUAL, K[2]!);
         });
 
-        await expect(editB).rejects.toThrow();
+        const failure = await editB.then(
+          () => null,
+          (error: unknown) => error
+        );
+
+        // 55P03 = lock_not_available: the edit waited on the FOR SHARE lock.
+        expect(String((failure as { errno?: unknown })?.errno)).toBe("55P03");
         release();
         await holderA;
       });

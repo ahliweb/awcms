@@ -114,7 +114,10 @@ action:
   `FOR SHARE` during the check (`FOR UPDATE` in `grantPermissionToRole`). Other
   grant paths (membership of other people, invitations, delegated grants,
   registration approval) and the per-tenant impact report are later steps of the
-  ADR.
+  ADR, so `enforce` is PARTIAL until step 3b lands (those paths bypass the
+  bound) and must not be switched on before then. An unrecognized non-empty mode
+  value fails closed to `enforce` (logged once). The check costs a few queries
+  on an administrative path, not on request authorization.
 
 The admin client uses the `sendJson(method, url, body?)` helper
 (`src/lib/ui/admin-form-client.ts`) for PATCH/DELETE — an external script

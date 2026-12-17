@@ -27,7 +27,9 @@
  * and records what it would have refused without refusing, `enforce` refuses with
  * {@link RoleNotWithinHoldingsError} (the caller maps it to 409
  * `ROLE_NOT_WITHIN_HOLDINGS`). Default `report` (ADR-0191 section 5 item 4: one
- * release in report mode first). The self-assignment refusals of section 2 are
+ * release in report mode first). `enforce` is PARTIAL until ADR-0191 step 3b:
+ * membership of others, invitations, delegated grants and registration approval
+ * do not call this check yet. The self-assignment refusals of section 2 are
  * NOT behind this switch.
  *
  * ## What the audit row carries
@@ -51,6 +53,7 @@
 import { resolvePlatformTenant } from "../../../lib/tenant/platform-tenant";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { activeRoleGrants } from "./grant-source";
+import { log } from "../../../lib/logging/logger";
 
 const AUDIT_MODULE_KEY = "identity_access";
 
@@ -61,22 +64,38 @@ export type GranterBoundMode = (typeof GRANTER_BOUND_MODES)[number];
 
 export const DEFAULT_GRANTER_BOUND_MODE: GranterBoundMode = "report";
 
+const warnedModeValues = new Set<string>();
+
 /**
- * Reads the switch. Unset or empty is the default (`report`). An unrecognized
- * value also falls back to the default rather than throwing on a request path;
- * `config:validate` refuses it at startup, so it only gets here when validation
- * was skipped.
+ * Reads the switch. Unset or empty is the default (`report`). The value is
+ * trimmed and must then match EXACTLY one of `off`, `report`, `enforce` (the
+ * same lowercase spelling `config:validate` accepts). A non-empty value that
+ * matches none FAILS CLOSED to `enforce` and is logged once per process: a typo
+ * of `enforce` must not silently leave the bound in report mode.
  */
 export function resolveGranterBoundMode(
   env: NodeJS.ProcessEnv = process.env
 ): GranterBoundMode {
-  const raw = (env.IDENTITY_ACCESS_GRANTER_BOUND_MODE ?? "")
-    .trim()
-    .toLowerCase();
+  const raw = (env.IDENTITY_ACCESS_GRANTER_BOUND_MODE ?? "").trim();
 
-  return (GRANTER_BOUND_MODES as readonly string[]).includes(raw)
-    ? (raw as GranterBoundMode)
-    : DEFAULT_GRANTER_BOUND_MODE;
+  if (raw === "") return DEFAULT_GRANTER_BOUND_MODE;
+
+  if ((GRANTER_BOUND_MODES as readonly string[]).includes(raw)) {
+    return raw as GranterBoundMode;
+  }
+
+  if (!warnedModeValues.has(raw)) {
+    warnedModeValues.add(raw);
+    log("warning", "identity_access.granter_bound.invalid_mode", {
+      moduleKey: "identity_access",
+      envVar: GRANTER_BOUND_MODE_ENV,
+      value: raw.slice(0, 40),
+      using: "enforce",
+      reason: "not one of off, report, enforce; failing closed"
+    });
+  }
+
+  return "enforce";
 }
 
 /**

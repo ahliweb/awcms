@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:8e8dd10b7f05167ad93072da0080b7f7bf358eb400571b57e88023d250f9fa7e -->
+<!-- i18n-source-hash: sha256:688dbd1efe40279ab6c777bb65076e86acd22fc40af70395eafbc8a20474d546 -->
 
 # Identity & Access
 
@@ -117,7 +117,11 @@ action ter-seed:
   izin. Baris peran target dikunci `FOR SHARE` selama pemeriksaan (`FOR UPDATE`
   di `grantPermissionToRole`). Jalur pemberian lain (keanggotaan orang lain,
   undangan, pemberian terdelegasi, persetujuan registrasi) dan laporan dampak
-  per tenant adalah langkah ADR berikutnya.
+  per tenant adalah langkah ADR berikutnya, sehingga `enforce` PARSIAL sampai
+  langkah 3b mendarat (jalur itu melewati batas) dan tidak boleh diaktifkan
+  sebelum itu. Nilai mode tak dikenal yang tidak kosong jatuh tertutup ke
+  `enforce` (dicatat sekali). Pemeriksaan memakai beberapa query di jalur
+  administratif, bukan di otorisasi permintaan.
 
 Klien admin memakai helper `sendJson(method, url, body?)`
 (`src/lib/ui/admin-form-client.ts`) untuk PATCH/DELETE — script eksternal
