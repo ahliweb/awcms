@@ -31,7 +31,6 @@ const MAX_REASON_LENGTH = 500;
 type Prepared = { reason: string | null };
 
 export const POST = defineTenantRoute<Prepared>({
-  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: async ({ request }) => {
     const bodyRead = await readJsonBody<{ reason?: unknown }>(request);

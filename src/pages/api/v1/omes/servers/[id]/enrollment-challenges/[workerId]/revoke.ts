@@ -24,7 +24,6 @@ type Prepared = { idempotencyKey: string };
  * credential. Guarded by `omes_control.enrollments.manage`.
  */
 export const POST = defineTenantRoute<Prepared>({
-  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: ({ request }): Prepared | Response => {
     const idempotencyKey = request.headers.get("idempotency-key");

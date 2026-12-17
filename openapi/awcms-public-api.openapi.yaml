@@ -8457,9 +8457,6 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           description: HOLD_LIMIT_EXCEEDED.
-          headers:
-            Retry-After:
-              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
@@ -11579,9 +11576,6 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           description: "`TOO_MANY_PENDING`."
-          headers:
-            Retry-After:
-              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:

@@ -31,7 +31,6 @@ import { isTelegramRecordId } from "../../../../../../modules/telegram-delivery/
  * principal, which ends its binding on the next sweep.
  */
 export const POST = defineTenantRoute({
-  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   authorize: {
     moduleKey: "telegram_delivery",

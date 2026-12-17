@@ -2088,9 +2088,6 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           description: "`TOO_MANY_PENDING`."
-          headers:
-            Retry-After:
-              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:

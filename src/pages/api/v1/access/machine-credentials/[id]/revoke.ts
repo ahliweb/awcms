@@ -19,7 +19,6 @@ const UUID_PATTERN =
  * incident that ambiguity is the expensive kind.
  */
 export const POST = defineTenantRoute({
-  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   authorize: {
     moduleKey: "identity_access",

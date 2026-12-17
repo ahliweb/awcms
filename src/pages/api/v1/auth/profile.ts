@@ -168,7 +168,7 @@ export const PATCH = defineSelfServiceTenantRoute<{
           "Too many profile updates. Try again shortly.",
           {},
           undefined,
-          NO_STORE_HEADERS
+          { ...NO_STORE_HEADERS, "retry-after": String(limit.retryAfterSec) }
         );
   },
   // Body read BEFORE the transaction: `request.json()` waits on the CLIENT, and

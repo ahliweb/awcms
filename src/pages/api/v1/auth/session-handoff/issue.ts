@@ -66,7 +66,14 @@ export const POST = defineSelfServiceTenantRoute({
 
     return rate.allowed
       ? undefined
-      : fail(429, "RATE_LIMITED", "Too many requests. Try again shortly.");
+      : fail(
+          429,
+          "RATE_LIMITED",
+          "Too many requests. Try again shortly.",
+          {},
+          undefined,
+          { "retry-after": String(rate.retryAfterSec) }
+        );
   },
   handler: async ({ tx, tenantId, tokenHash, request, locals }) => {
     const bodyRead = await readJsonBody(request);

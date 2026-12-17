@@ -24,7 +24,6 @@ const SCOPE = "email_webhook_callback_revoke";
  * tenant's id and an account the caller cannot operate are the same `404`.
  */
 export const POST = defineTenantRoute<string>({
-  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: ({ request }) => readIdempotencyKey(request),
   authorize: EMAIL_WEBHOOK_GUARDS.configure,

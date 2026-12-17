@@ -36,7 +36,6 @@ const UUID_PATTERN =
 const NO_STORE_HEADERS = { "cache-control": "private, no-store" };
 
 export const POST = defineTenantRoute({
-  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   authorize: {
     moduleKey: "identity_access",

@@ -145,14 +145,53 @@ describe("rate limiting is declared where a handler applies it (#1385, F-09)", (
       const response = resolveRef(h.op.responses?.["429"]);
       if (!response) continue;
       const declares = Boolean(response.headers?.["Retry-After"]);
-      // The charging route factories send `Retry-After` on their own 429.
+      // The charging route factories send `Retry-After` on their own 429, but
+      // that counts only where the operation documents THAT 429, i.e. references
+      // the shared `RateLimited` response. An operation with its own inline 429
+      // (a domain refusal) is pinned in the test below instead, so this check is
+      // not vacuously true for every factory route.
+      const referencesShared =
+        h.op.responses?.["429"]?.$ref === "#/components/responses/RateLimited";
       const sends =
         reaches(RETRY_AFTER, h.file, h.name) ||
-        reaches(FACTORY_CHARGED, h.file, h.name);
+        (referencesShared && reaches(FACTORY_CHARGED, h.file, h.name));
       if (sends && !declares) wrong.push(`${h.key}: sends, does not declare`);
       if (!sends && declares) wrong.push(`${h.key}: declares, never sends`);
     }
     expect(wrong).toEqual([]);
+  });
+
+  test("factory-charged operations with their own inline 429 are exactly the known ones", () => {
+    // These keep a domain 429 (hold limit, pending connections) or a
+    // helper-specific one; the factory's RATE_LIMITED shares the status and is
+    // described in ADR-0193 section 8, not by a second response entry.
+    const own = handlers
+      .filter((h) => reaches(FACTORY_CHARGED, h.file, h.name))
+      .filter(
+        (h) =>
+          h.op.responses?.["429"] &&
+          h.op.responses["429"].$ref !== "#/components/responses/RateLimited"
+      )
+      .map((h) => h.key)
+      .sort();
+    expect(own).toEqual(
+      [
+        "PATCH /api/v1/auth/profile",
+        "POST /api/v1/auth/password/change",
+        "POST /api/v1/auth/preferences",
+        "POST /api/v1/booking/reservations",
+        "POST /api/v1/channel-accounts/connections/oauth/start",
+        "POST /api/v1/crm-leads/intake",
+        "POST /api/v1/crm-leads/leads/lookup",
+        "POST /api/v1/email/senders/{accountId}/test-send",
+        "POST /api/v1/omes/ai-privacy/egress-approvals",
+        "POST /api/v1/omes/backups/{id}/restore",
+        "POST /api/v1/omes/operations",
+        "POST /api/v1/omes/servers",
+        "POST /api/v1/omes/servers/{id}/enrollment-challenges",
+        "POST /api/v1/telegram/links"
+      ].sort()
+    );
   });
 
   test(

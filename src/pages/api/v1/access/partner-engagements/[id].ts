@@ -29,7 +29,6 @@ const CONFIGURE_GUARD = {
 } as const;
 
 export const DELETE = defineTenantRoute({
-  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   authorize: CONFIGURE_GUARD,
   handler: async ({ tx, tenantId, auth, params, now, locals }) => {

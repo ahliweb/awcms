@@ -24,7 +24,6 @@ const ASSIGN_GUARD = {
 const MAX_REASON_LENGTH = 500;
 
 export const DELETE = defineTenantRoute({
-  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   authorize: ASSIGN_GUARD,
   handler: async ({ tx, tenantId, auth, params, url, now, locals }) => {
