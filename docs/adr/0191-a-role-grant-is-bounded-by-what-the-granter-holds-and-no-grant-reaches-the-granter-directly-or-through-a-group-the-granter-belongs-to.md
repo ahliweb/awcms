@@ -2,7 +2,7 @@
 
 # ADR-0191 — A role grant is bounded by what the granter holds, and no grant reaches the granter, directly or through a group the granter belongs to
 
-- **Status:** Accepted (all six steps done: #2024, #2163, #2166, #2170, #2172, #2174, and #2177; follow-ups open)
+- **Status:** Accepted (all six steps done: #2024, #2163, #2166, #2170, #2172, #2174, #2177, and #2178 (the self-grant audit event); follow-ups open)
 - **Review:** the owner chose the five recommended answers on 2026-12-11 (recorded on PR #2042) and accepted the ADR on 2026-12-17 through the standard choice dialog (recorded on Issue #2162). All six steps of section 5 are implemented: step 1 PR #2024, step 2 PR #2163, step 3a PR #2166, step 3b PR #2170, step 4 (the impact report `bun run identity-access:granter-bounds:report`) PR #2172, step 5 (the `assignable` flag and marked pickers) PR #2174, step 6 (documents) PR #2177. Run the impact report before switching on `enforce`. The bound ships in `report`; the open follow-ups are listed at the end of this ADR.
 - **Date:** 2026-12-11
 - **Decision maker:** ahliweb (owner). Accepted 2026-12-17. The owner's direction of 2026-12-11 is the strict subset rule with an exception for the `owner` role, plus refusal of role grants to a group that contains the actor; the details below are the design put forward for that approval.
@@ -150,4 +150,4 @@ The plan of section 5 is complete; these remain, none of them blocking the ADR:
 
 - **Promote the bound from `report` to `enforce`.** An owner decision. Read the impact report for each tenant first, resolve what it lists, then switch; keep `IDENTITY_ACCESS_GRANTER_BOUND_MODE` for one further release as the rollback.
 - **Business-scope assignment is not bounded** (Question 5, issue #2176). It stays a named exception in the static gate.
-- **Recorded residual risks** (threat model, `docs/awcms/20_threat_model_security_architecture.md`): the check is point-in-time, ABAC conditions are not compared, the `assignable` flag does not reflect `SELF_ASSIGN_DENIED`, and the self-grant refusals write no audit row of their own (section 3 intended one).
+- **Recorded residual risks** (threat model, `docs/awcms/20_threat_model_security_architecture.md`): the check is point-in-time, ABAC conditions are not compared, the `assignable` flag does not reflect `SELF_ASSIGN_DENIED`. Each self-grant refusal writes the audit event `grant_self_assign_refused` since PR #2178.

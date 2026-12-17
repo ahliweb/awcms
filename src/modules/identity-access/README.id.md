@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c2e405fffb7be2d3969c8522e78c912de8f5a192002d358c1fe3fa8b40c25595 -->
+<!-- i18n-source-hash: sha256:16bfedb89f3806f1e07c4374bf91270ac01163563ae882cf19f3c67e89c1af27 -->
 
 # Identity & Access
 
@@ -119,7 +119,7 @@ Orang yang boleh membagikan peran tidak dapat membagikan lebih dari yang ia pega
   - baris VERDICT, yang tidak aman selama saklar `off`.
   - Cabut dan terbitkan ulang yang terdaftar, atau perluas pegangan pemberi, jalankan ulang sampai verdict aman, lalu beralih ke `enforce`, dan pertahankan saklar satu rilis lagi sebagai rollback.
 - **`assignable` pada daftar peran.** `GET /api/v1/roles` (dan `listRoles` / `listRolesPage` bila diberi tenant user yang bertindak) menambah boolean penasihat `assignable` pada tiap peran: false untuk peran sistem, dan false bila peran itu memberi kunci di luar pegangan tenant-wide pemanggil (pengecualian `owner` termasuk). Ia memakai ulang `countKeysOverGranterBound` (`application/role-assignability.ts`: satu query untuk kunci peran satu halaman ditambah pegangan pelaku sekali; pembacaan tidak mengunci, jalur tulis memeriksa ulang dengan `FOR SHARE`) dan dihitung di setiap mode saklar. Ia tidak mencerminkan `SELF_ASSIGN_DENIED`. Pemilih peran di `/admin/users`, `/admin/invitations`, `/admin/registrations`, dan `/admin/partners` MENANDAI peran yang tidak dapat di-assign alih-alih menyembunyikannya: hanya pada `enforce` peran itu dinonaktifkan (dengan alasan yang terlihat); pada `report` dan `off` peran tetap aktif dengan catatan peringatan yang terlihat, karena server masih menerima pemberiannya (ADR-0191 Amandemen 3). Peran sistem tidak ditawarkan.
-- **Risiko sisa.** Pemeriksaan sesaat (perubahan akses pemberi sesudahnya tidak merambat); kondisi ABAC tidak dibandingkan; penolakan pemberian ke diri sendiri belum menulis baris audit sendiri. Lihat threat model, `docs/awcms/20_threat_model_security_architecture.md`.
+- **Risiko sisa.** Pemeriksaan sesaat (perubahan akses pemberi sesudahnya tidak merambat); kondisi ABAC tidak dibandingkan; dan penolakan pemberian ke diri sendiri diaudit (`grant_self_assign_refused`, PR #2178; dijelaskan pada butir assignments di atas). Lihat threat model, `docs/awcms/20_threat_model_security_architecture.md`.
 
 ## Auth flow
 
