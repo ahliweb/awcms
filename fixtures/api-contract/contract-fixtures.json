@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "52fdd7135a1f5f98c7897a3327eadc794841364f9d5c17901d228cc592b291b6",
-  "contentSha256": "dd26c4a2a7eea769a69e46d5fc6ff09ff1a953f434042a95f6f828a103f59292",
+  "contractSha256": "e1887ab5a878248acc0ee953de307519a6d19ae8cd43c3298a2c3bfd1789d9c1",
+  "contentSha256": "7f21edb2baea5a8badbcd9b03bacc2bf0223c88484f87fb29a00319e14949e1e",
   "summary": {
     "operations": 790,
     "fixtures": 1960,
-    "declared": 79,
-    "generated": 1881,
+    "declared": 80,
+    "generated": 1880,
     "skipped": 8
   },
   "sharedResponses": {
@@ -28664,16 +28664,12 @@
         },
         "409": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "code": "ROLE_NOT_WITHIN_HOLDINGS",
+              "message": "The role confers more than you hold."
             }
           }
         }

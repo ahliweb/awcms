@@ -32,10 +32,11 @@
  * role, adding ANOTHER person to a group that holds roles, invitation creation,
  * delegated-grant approval, registration approval and role restore (ADR-0191
  * amendment 1). Business-scope assignment is NOT yet bounded (ADR-0191 Q5).
- * The impact report (step 4) is still to come and should be read before moving
- * to `enforce`; it must also list pending invitations and unredeemed delegated
- * grants that exceed their creator's holdings, because those are not re-checked
- * at redemption (amendment 1, decision B). The
+ * The impact report (step 4, `bun run identity-access:granter-bounds:report`,
+ * `granter-bounds-impact-report.ts`) must be read before moving to `enforce`;
+ * it also lists pending invitations and unredeemed delegated grants that exceed
+ * their creator's holdings, because those are not re-checked at redemption
+ * (amendment 1, decision B). The
  * self-assignment refusals of section 2 are NOT behind this switch.
  *
  * Writers that apply a role chosen and checked EARLIER with no acting
@@ -127,6 +128,7 @@ export type GranterBoundPath =
   | "grant_permission_to_role"
   | "add_group_member"
   | "create_invitation"
+  | "resend_invitation"
   | "approve_delegated_access"
   | "approve_registration"
   | "restore_role";
@@ -200,11 +202,17 @@ export async function holdsOwnerRoleTenantWide(
   return rows.length > 0;
 }
 
-async function fetchTargetPermissions(
+/**
+ * The permissions the target roles and single permissions confer. `lock`
+ * (default true) takes the role rows `FOR SHARE`; the read-only impact report
+ * (ADR-0191 step 4) passes `false` so it never locks anything.
+ */
+export async function fetchTargetPermissions(
   tx: Bun.SQL,
   tenantId: string,
   roleIds: readonly string[],
-  permissionIds: readonly string[]
+  permissionIds: readonly string[],
+  options: { lock?: boolean } = {}
 ): Promise<TargetPermission[]> {
   const found = new Map<string, TargetPermission>();
 
@@ -212,12 +220,14 @@ async function fetchTargetPermissions(
     // Lock the role rows first (FOR SHARE) so a permission added concurrently
     // by `grantPermissionToRole` (which takes FOR UPDATE) either precedes this
     // read or waits for the grant to finish.
-    await tx`
-      SELECT 1 FROM awcms_roles
-      WHERE tenant_id = ${tenantId} AND id = ANY(${roleIds as string[]}::uuid[])
-      ORDER BY id
-      FOR SHARE
-    `;
+    if (options.lock !== false) {
+      await tx`
+        SELECT 1 FROM awcms_roles
+        WHERE tenant_id = ${tenantId} AND id = ANY(${roleIds as string[]}::uuid[])
+        ORDER BY id
+        FOR SHARE
+      `;
+    }
 
     const rows = (await tx`
       SELECT DISTINCT p.id, p.module_key, p.activity_code, p.action, p.scope
@@ -287,6 +297,59 @@ export function countKeysOverBound(
   return over;
 }
 
+export type GranterHoldings = { isOwner: boolean; bound: Set<string> };
+
+/**
+ * How many of `targets` the granter's CURRENT tenant-wide holdings do not
+ * cover: the one place the owner exception, the tenant-wide bound and the
+ * platform-scope rule are combined. Both the write paths
+ * ({@link assertRolesWithinGranterBounds}) and the read-only impact report
+ * (ADR-0191 step 4) call it, so the report cannot drift from the check.
+ */
+export async function countKeysOverGranterBound(
+  tx: Bun.SQL,
+  tenantId: string,
+  granterTenantUserId: string,
+  targets: readonly TargetPermission[],
+  /** Optional per-granter memo for a caller that checks many targets (the read-only report). */
+  memo?: Map<string, GranterHoldings>
+): Promise<number> {
+  let holdings = memo?.get(granterTenantUserId);
+
+  if (holdings === undefined) {
+    const isOwner = await holdsOwnerRoleTenantWide(
+      tx,
+      tenantId,
+      granterTenantUserId
+    );
+
+    holdings = {
+      isOwner,
+      bound: isOwner
+        ? new Set<string>()
+        : await fetchTenantWidePermissionKeySet(
+            tx,
+            tenantId,
+            granterTenantUserId
+          )
+    };
+    memo?.set(granterTenantUserId, holdings);
+  }
+
+  const { isOwner, bound } = holdings;
+
+  let tenantIsPlatform = false;
+
+  if (isOwner && targets.some((target) => target.scope === "platform")) {
+    const platformTenant = await resolvePlatformTenant(tx);
+
+    tenantIsPlatform =
+      platformTenant !== null && platformTenant.tenantId === tenantId;
+  }
+
+  return countKeysOverBound(targets, bound, { isOwner, tenantIsPlatform });
+}
+
 /**
  * Refuses (`enforce`) or reports (`report`) a grant that exceeds the granter's
  * bound. Run inside the transaction, after the target checks and before the
@@ -311,32 +374,12 @@ export async function assertRolesWithinGranterBounds(
 
   if (targets.length === 0) return;
 
-  const isOwner = await holdsOwnerRoleTenantWide(
+  const over = await countKeysOverGranterBound(
     tx,
     input.tenantId,
-    input.granterTenantUserId
+    input.granterTenantUserId,
+    targets
   );
-  const bound = isOwner
-    ? new Set<string>()
-    : await fetchTenantWidePermissionKeySet(
-        tx,
-        input.tenantId,
-        input.granterTenantUserId
-      );
-
-  let tenantIsPlatform = false;
-
-  if (isOwner && targets.some((target) => target.scope === "platform")) {
-    const platformTenant = await resolvePlatformTenant(tx);
-
-    tenantIsPlatform =
-      platformTenant !== null && platformTenant.tenantId === input.tenantId;
-  }
-
-  const over = countKeysOverBound(targets, bound, {
-    isOwner,
-    tenantIsPlatform
-  });
 
   if (over === 0) return;
 

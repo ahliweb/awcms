@@ -89,7 +89,8 @@ export type RevokeInvitationResult =
 export type ResendInvitationResult =
   | { outcome: "resent"; resendCount: number; delivery: InvitationDelivery }
   | { outcome: "not_found" }
-  | { outcome: "resend_limit_reached" };
+  | { outcome: "resend_limit_reached" }
+  | { outcome: "role_not_within_holdings" };
 
 export type InvitationView = {
   id: string;
@@ -618,6 +619,12 @@ export async function revokeInvitation(
  * than by a read-then-write: two concurrent resends would both read the same
  * count and both pass a JS check, which is the shape that made the login
  * lockout counter non-atomic (#483).
+ *
+ * ADR-0191 amendment 2: a resend renews the expiry of a pending invitation (an
+ * invitation is never moved to `expired`), reviving the roles its creator chose
+ * earlier. The roles are therefore bounded by the RESENDER's tenant-wide
+ * holdings, behind the same report/enforce switch (path `resend_invitation`).
+ * The refusal is an outcome, so its audit row COMMITs.
  */
 export async function resendInvitation(
   tx: Bun.SQL,
@@ -627,6 +634,43 @@ export async function resendInvitation(
   now: Date,
   options: InvitationDeliveryOptions
 ): Promise<ResendInvitationResult> {
+  // At the resend ceiling nothing is renewed (the UPDATE below stays
+  // authoritative), so the bound is not run: report-mode rows then count only
+  // attempts that would otherwise succeed.
+  const policyRows = (await tx`
+    SELECT DISTINCT ip.role_id::text AS role_id
+    FROM awcms_invitations i
+    JOIN awcms_invitation_policies ip
+      ON ip.tenant_id = i.tenant_id AND ip.invitation_id = i.id
+    WHERE i.tenant_id = ${tenantId}
+      AND i.id = ${invitationId}
+      AND i.status = 'pending'
+      AND i.resend_count < ${INVITATION_MAX_RESEND_COUNT}
+  `) as { role_id: string }[];
+
+  if (policyRows.length > 0) {
+    try {
+      await assertRolesWithinGranterBounds(tx, {
+        tenantId,
+        granterTenantUserId: actorTenantUserId,
+        roleIds: policyRows.map((row) => row.role_id),
+        path: "resend_invitation",
+        resourceType: "invitation",
+        resourceId: invitationId,
+        ...(options.correlationId === undefined
+          ? {}
+          : { correlationId: options.correlationId })
+      });
+    } catch (error) {
+      // tx-swallow-ok: raised by application code before any write; no
+      // database error is caught here, so the transaction is still healthy.
+      if (error instanceof RoleNotWithinHoldingsError) {
+        return { outcome: "role_not_within_holdings" };
+      }
+      throw error;
+    }
+  }
+
   const rawToken = generateInviteToken();
   const expiresAt = new Date(
     now.getTime() + options.tokenTtlHours * 60 * 60 * 1000
