@@ -1,17 +1,9 @@
-import type { APIRoute } from "astro";
-
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import {
   computeRequestHash,
@@ -37,39 +29,20 @@ const IDEMPOTENCY_SCOPE = "visitor_analytics_retention_purge";
  * _RAW_DETAIL_RETENTION_DAYS / _ROLLUP_RETENTION_DAYS). Destructive,
  * high-risk mutation: requires `Idempotency-Key` and is audited `critical`.
  * See `application/retention-purge.ts` for the exact purge rules.
+ *
+ * ADR-0193 step 4: a `sensitive_write` (irreversible deletion, one bounded
+ * pass per call). The `purge` action is outside the ADR-0092 write ceiling,
+ * so a machine credential is refused as before.
  */
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const idempotencyKey = request.headers.get("idempotency-key");
-
-  const requestHash = computeRequestHash({ action: "retention_purge" });
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-  const config = resolveVisitorAnalyticsConfig();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      PURGE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
-    }
+export const POST = defineTenantRoute({
+  workClass: "interactive",
+  rateLimit: { class: "sensitive_write" },
+  authorize: PURGE_GUARD,
+  handler: async ({ tx, tenantId, auth, request, now, locals }) => {
+    const idempotencyKey = request.headers.get("idempotency-key");
+    const requestHash = computeRequestHash({ action: "retention_purge" });
+    const correlationId = locals.correlationId;
+    const config = resolveVisitorAnalyticsConfig();
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -145,5 +118,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
     );
 
     return successResponse;
-  });
-};
+  }
+});
