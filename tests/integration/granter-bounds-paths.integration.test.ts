@@ -34,7 +34,10 @@ import {
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { RoleNotWithinHoldingsError } from "../../src/modules/identity-access/application/granter-bounds";
 import { restoreRole } from "../../src/modules/identity-access/application/role-admin";
-import { createInvitation } from "../../src/modules/identity-access/application/invitation-admin";
+import {
+  createInvitation,
+  resendInvitation
+} from "../../src/modules/identity-access/application/invitation-admin";
 import { approveRegistrationRequest } from "../../src/modules/identity-access/application/self-registration";
 import { SelfAssignmentError } from "../../src/modules/identity-access/application/user-admin";
 import { addUserGroupMember } from "../../src/modules/identity-access/application/user-group-admin";
@@ -563,6 +566,75 @@ suite("the bound on the remaining grant paths (ADR-0191 step 3b)", () => {
 
       expect((await invite(HOLDER, [ROLE_BIG])).outcome).toBe("created");
       expect(await boundAudits()).toEqual([]);
+    });
+  });
+
+  describe("invitation resend (bounded by the RESENDER, ADR-0191 amendment 2)", () => {
+    function resend(actor: string, invitationId: string) {
+      return withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+        resendInvitation(tx, TENANT, invitationId, actor, new Date(), {
+          tokenTtlHours: 168,
+          invitationUrlBase: "https://example.test/accept-invitation",
+          notifications: invitePort([])
+        })
+      );
+    }
+
+    async function seedOverBoundInvitation(): Promise<string> {
+      expect((await invite(OWNER, [ROLE_BIG])).outcome).toBe("created");
+
+      const rows = (await getAdminSql()`
+        SELECT id FROM awcms_invitations WHERE tenant_id = ${TENANT}
+      `) as { id: string }[];
+
+      return rows[0]!.id;
+    }
+
+    async function resendCount(invitationId: string): Promise<number> {
+      const rows = (await getAdminSql()`
+        SELECT resend_count FROM awcms_invitations WHERE id = ${invitationId}
+      `) as { resend_count: number }[];
+
+      return rows[0]!.resend_count;
+    }
+
+    test("enforce: a resender holding less than the roles is refused, nothing is renewed, the refusal is audited", async () => {
+      const invitationId = await seedOverBoundInvitation();
+
+      expect((await resend(HOLDER, invitationId)).outcome).toBe(
+        "role_not_within_holdings"
+      );
+      expect(await resendCount(invitationId)).toBe(0);
+
+      const audits = await boundAudits();
+
+      expect(audits).toHaveLength(1);
+      expect(audits[0]!.action).toBe("grant_bound_refused");
+      expect(audits[0]!.attributes.path).toBe("resend_invitation");
+    });
+
+    test("enforce: the owner may resend", async () => {
+      const invitationId = await seedOverBoundInvitation();
+
+      expect((await resend(OWNER, invitationId)).outcome).toBe("resent");
+      expect(await resendCount(invitationId)).toBe(1);
+    });
+
+    test("report: audited as would-refuse and resent", async () => {
+      const invitationId = await seedOverBoundInvitation();
+
+      process.env[MODE] = "report";
+      expect((await resend(HOLDER, invitationId)).outcome).toBe("resent");
+      expect((await boundAudits())[0]!.action).toBe("grant_bound_would_refuse");
+    });
+
+    test("off: resent, no audit; an unknown invitation stays not_found", async () => {
+      const invitationId = await seedOverBoundInvitation();
+
+      process.env[MODE] = "off";
+      expect((await resend(HOLDER, invitationId)).outcome).toBe("resent");
+      expect(await boundAudits()).toEqual([]);
+      expect((await resend(HOLDER, id(999))).outcome).toBe("not_found");
     });
   });
 

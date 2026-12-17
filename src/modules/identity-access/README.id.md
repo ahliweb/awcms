@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:70636a3d4e1c86aa1f58c94a7ef5a1baaa10cd17ebf1428afcb03e67e5cb507d -->
+<!-- i18n-source-hash: sha256:e9a9f6bb57f502c438dd8f8fcf80e50aeefebffd3ff507b57c979b98a389c8e4 -->
 
 # Identity & Access
 
@@ -126,7 +126,7 @@ action ter-seed:
   `bun run access:granter-bounds:check` gagal bila sebuah berkas yang
   menyebabkan pemberian tidak memanggil helper dan bukan pengecualian
   bernama. Setelah langkah 3b `enforce` mencakup semua jalur bagian 1 ADR-0191 ditambah
-  pemulihan peran (`restoreRole`: pemulih harus memegang setiap izin peran itu,
+  pemulihan peran (kirim ulang undangan dibatasi oleh pengirim ulang, amandemen 2 ADR-0191; `restoreRole`: pemulih harus memegang setiap izin peran itu,
   karena pemulihan menghidupkannya bagi semua pemegang saat ini); assignment
   business scope belum dibatasi (Q5). Undangan dan pemberian terdelegasi yang
   dibuat sebelum `enforce` TIDAK diperiksa ulang saat ditebus (amandemen 1
@@ -134,7 +134,7 @@ action ter-seed:
   pemberian terdelegasi belum ditebus yang melebihi pegangan pembuatnya SAAT
   INI. Runbook enforce: jalankan `bun run identity-access:granter-bounds:report
 -- --tenant <uuid> [--days 30] [--json]` (hanya-baca; hanya hitungan dan id
-  tersamar; ia juga mendaftar pemberi yang punya baris `grant_bound_would_refuse`
+  tersamar; ia mendaftar setiap undangan tertunda, yang kedaluwarsa terpisah, dan juga mendaftar pemberi yang punya baris `grant_bound_would_refuse`
   dalam jendela), cabut dan terbitkan ulang yang terdaftar atau perluas pegangan
   pemberi, jalankan ulang sampai baris VERDICT aman, lalu beralih ke `enforce`,
   dan pertahankan saklar satu rilis lagi sebagai rollback. Penolakan menambah diri

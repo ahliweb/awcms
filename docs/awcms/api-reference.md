@@ -2424,14 +2424,14 @@ Capped at five resends per invitation by a database CHECK; past that, revoke and
 
 **Responses**
 
-| Status | Description                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------- | -------------------------------------- |
-| 200    | A fresh link was issued and the previous one is dead.          | object                                 |
-| 400    | Validation error.                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | The resend ceiling has been reached (INVITATION_RESEND_LIMIT). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                            | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | A fresh link was issued and the previous one is dead.                                                                                                                                                                                  | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | The resend ceiling has been reached (INVITATION_RESEND_LIMIT), or the invitation's roles exceed what the resender holds (ROLE_NOT_WITHIN_HOLDINGS, only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`; ADR-0191 amendment 2). | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/invitations/{id}/revoke` — Revoke a pending invitation (identity_access.invitations.revoke, audited).
 

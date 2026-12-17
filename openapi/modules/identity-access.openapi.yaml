@@ -5450,11 +5450,24 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The resend ceiling has been reached (INVITATION_RESEND_LIMIT).
+          description: >-
+            The resend ceiling has been reached (INVITATION_RESEND_LIMIT), or
+            the invitation's roles exceed what the resender holds
+            (ROLE_NOT_WITHIN_HOLDINGS, only when
+            `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`; ADR-0191
+            amendment 2).
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                roleNotWithinHoldings:
+                  summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 amendment 2)
+                  value:
+                    success: false
+                    error:
+                      code: ROLE_NOT_WITHIN_HOLDINGS
+                      message: The role confers more than you hold.
   /api/v1/auth/invitations/{token}:
     get:
       operationId: getAuthInvitationPreview

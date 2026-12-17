@@ -18,6 +18,14 @@
  *      The arithmetic is the write path's own ({@link countKeysOverGranterBound}).
  *   3. A verdict: whether it is safe to switch to `enforce`.
  *
+ * Invitations are never moved to `expired`, and a resend renews the expiry
+ * (bounded by the resender since ADR-0191 amendment 2, but an unbounded one
+ * issued before `enforce` is still revivable), so EVERY `status = 'pending'`
+ * invitation is listed whatever its `expires_at`, with the expired-but-
+ * resendable ones counted separately. Delegated grants past their expiry are not
+ * listed (redemption refuses them). Holdings are the creator's CURRENT ones
+ * whatever the creator's own status: a creator with no grant left is flagged.
+ *
  * ## What it deliberately does not do
  *
  * No permission key, no e-mail, no name: counts and masked ids only. It does
@@ -28,6 +36,7 @@
  */
 import {
   countKeysOverGranterBound,
+  type GranterHoldings,
   fetchTargetPermissions,
   resolveGranterBoundMode,
   type GranterBoundMode
@@ -48,6 +57,7 @@ export type AuditRow = {
   path: string | null;
   attempts: number;
   maxKeysOverBound: number;
+  firstAt?: string | null;
 };
 
 export type AssignerImpact = {
@@ -65,11 +75,16 @@ export type PendingArtifactImpact = {
   creator: string;
   roles: number;
   keysOverBound: number;
+  /** True when the artifact is past `expires_at` (an invitation can still be resent). */
+  expired: boolean;
 };
 
 export type PendingArtifactSection = {
   pending: number;
+  /** Over-bound items, expired ones included. */
   overBound: number;
+  /** Of `overBound`, how many are past their expiry (resendable invitations). */
+  overBoundExpired: number;
   /** Pending artifacts beyond {@link MAX_EXAMINED_ARTIFACTS}: counted, not examined. */
   notExamined: number;
   items: PendingArtifactImpact[];
@@ -88,6 +103,8 @@ export type GranterBoundsImpactReport = {
     items: AssignerImpact[];
     /** Rows already refused in the window (`enforce` was on at some point): informational. */
     refusedAttempts: number;
+    /** Earliest `grant_bound_would_refuse` in the window, or null: lets the operator confirm `report` mode covered the window. */
+    earliestWouldRefuseAt: string | null;
   };
   pendingInvitations: PendingArtifactSection;
   unredeemedDelegatedGrants: PendingArtifactSection;
@@ -102,8 +119,10 @@ export function maskId(id: string | null): string {
 export function aggregateAuditRows(rows: readonly AuditRow[]): {
   wouldRefuseAttempts: number;
   refusedAttempts: number;
+  earliestWouldRefuseAt: string | null;
   assigners: AssignerImpact[];
 } {
+  let earliestWouldRefuseAt: string | null = null;
   let refusedAttempts = 0;
   let wouldRefuseAttempts = 0;
   const byActor = new Map<string, AssignerImpact>();
@@ -117,6 +136,13 @@ export function aggregateAuditRows(rows: readonly AuditRow[]): {
     if (row.action !== "grant_bound_would_refuse") continue;
 
     wouldRefuseAttempts += row.attempts;
+
+    if (
+      row.firstAt != null &&
+      (earliestWouldRefuseAt === null || row.firstAt < earliestWouldRefuseAt)
+    ) {
+      earliestWouldRefuseAt = row.firstAt;
+    }
 
     const key = maskId(row.actor);
     const entry = byActor.get(key) ?? {
@@ -142,17 +168,30 @@ export function aggregateAuditRows(rows: readonly AuditRow[]): {
     (a, b) => b.attempts - a.attempts || a.assigner.localeCompare(b.assigner)
   );
 
-  return { wouldRefuseAttempts, refusedAttempts, assigners };
+  return {
+    wouldRefuseAttempts,
+    refusedAttempts,
+    earliestWouldRefuseAt,
+    assigners
+  };
 }
 
 /** Whether `enforce` is safe, and why not. Pure. */
 export function buildVerdict(input: {
+  mode: GranterBoundMode;
   wouldRefuseAttempts: number;
   pendingInvitationsOverBound: number;
+  pendingInvitationsOverBoundExpired: number;
   delegatedGrantsOverBound: number;
   notExamined: number;
 }): { ready: boolean; reasons: string[] } {
   const reasons: string[] = [];
+
+  if (input.mode === "off") {
+    reasons.push(
+      "the switch is `off`: nothing was recorded, so the absence of attempts is not evidence; set `report` and wait before trusting this report"
+    );
+  }
 
   if (input.wouldRefuseAttempts > 0) {
     reasons.push(
@@ -162,7 +201,7 @@ export function buildVerdict(input: {
 
   if (input.pendingInvitationsOverBound > 0) {
     reasons.push(
-      `${input.pendingInvitationsOverBound} pending invitation(s) exceed their creator's holdings: revoke and reissue`
+      `${input.pendingInvitationsOverBound} pending invitation(s) exceed their creator's holdings (${input.pendingInvitationsOverBoundExpired} of them expired but still resendable): revoke and reissue`
     );
   }
 
@@ -185,7 +224,8 @@ export function buildVerdict(input: {
 export function formatReport(report: GranterBoundsImpactReport): string[] {
   const lines = [
     `identity-access:granter-bounds:report tenant=${report.tenantId} (dry run: nothing was changed)`,
-    `  mode=${report.mode} windowDays=${report.windowDays} generatedAt=${report.generatedAt}`,
+    `  mode=${report.mode} (this script's environment: it must match the application's) windowDays=${report.windowDays} generatedAt=${report.generatedAt}`,
+    `  earliestWouldRefuse=${report.recent.earliestWouldRefuseAt ?? "none"} (confirm report mode covered the window)`,
     `  recentWouldRefuse=${report.recent.wouldRefuseAttempts} assigners=${report.recent.assigners} alreadyRefused=${report.recent.refusedAttempts}`
   ];
 
@@ -210,12 +250,12 @@ export function formatReport(report: GranterBoundsImpactReport): string[] {
     ["unredeemedDelegatedGrants", report.unredeemedDelegatedGrants]
   ] as const) {
     lines.push(
-      `  ${label}: pending=${section.pending} overCreatorHoldings=${section.overBound} notExamined=${section.notExamined}`
+      `  ${label}: pending=${section.pending} overCreatorHoldings=${section.overBound} ofWhichExpired=${section.overBoundExpired} notExamined=${section.notExamined}`
     );
 
     for (const item of section.items) {
       lines.push(
-        `    id=${item.id} creator=${item.creator} roles=${item.roles} keysOverBound=${item.keysOverBound}`
+        `    id=${item.id} creator=${item.creator} roles=${item.roles} keysOverBound=${item.keysOverBound}${item.expired ? " expired" : ""}`
       );
     }
   }
@@ -225,7 +265,7 @@ export function formatReport(report: GranterBoundsImpactReport): string[] {
   );
   lines.push(
     report.verdict.ready
-      ? "  VERDICT: safe to switch IDENTITY_ACCESS_GRANTER_BOUND_MODE to enforce."
+      ? "  VERDICT: no evidence of refusal in the window and no over-holdings pending artifact: enforce may be switched on."
       : "  VERDICT: not yet safe to switch to enforce."
   );
 
@@ -237,10 +277,17 @@ export function formatReport(report: GranterBoundsImpactReport): string[] {
 async function evaluatePending(
   tx: Sql,
   tenantId: string,
-  rows: ReadonlyArray<{ id: string; creator: string; roleIds: string[] }>
+  rows: ReadonlyArray<{
+    id: string;
+    creator: string;
+    roleIds: string[];
+    expired: boolean;
+  }>,
+  maxExamined: number = MAX_EXAMINED_ARTIFACTS
 ): Promise<PendingArtifactSection> {
-  const examined = rows.slice(0, MAX_EXAMINED_ARTIFACTS);
+  const examined = rows.slice(0, maxExamined);
   const items: PendingArtifactImpact[] = [];
+  const memo = new Map<string, GranterHoldings>();
 
   for (const row of examined) {
     const targets = await fetchTargetPermissions(
@@ -254,7 +301,8 @@ async function evaluatePending(
       tx,
       tenantId,
       row.creator,
-      targets
+      targets,
+      memo
     );
 
     if (over > 0) {
@@ -262,7 +310,8 @@ async function evaluatePending(
         id: maskId(row.id),
         creator: maskId(row.creator),
         roles: row.roleIds.length,
-        keysOverBound: over
+        keysOverBound: over,
+        expired: row.expired
       });
     }
   }
@@ -270,6 +319,7 @@ async function evaluatePending(
   return {
     pending: rows.length,
     overBound: items.length,
+    overBoundExpired: items.filter((item) => item.expired).length,
     notExamined: Math.max(0, rows.length - examined.length),
     items
   };
@@ -281,8 +331,12 @@ export async function buildGranterBoundsImpactReport(
   tenantId: string,
   now: Date,
   windowDays: number = DEFAULT_WINDOW_DAYS,
-  mode: GranterBoundMode = resolveGranterBoundMode()
+  mode: GranterBoundMode = resolveGranterBoundMode(),
+  maxExamined: number = MAX_EXAMINED_ARTIFACTS
 ): Promise<GranterBoundsImpactReport> {
+  // Belt and braces for "read-only": the database refuses any write from here on.
+  await tx`SET LOCAL transaction_read_only = on`;
+
   const days = Math.min(Math.max(1, Math.floor(windowDays)), MAX_WINDOW_DAYS);
   const since = new Date(now.getTime() - days * 86_400_000);
 
@@ -292,7 +346,8 @@ export async function buildGranterBoundsImpactReport(
              action,
              attributes->>'path' AS path,
              count(*)::int AS attempts,
-             COALESCE(max((attributes->>'keysOverBound')::int), 0)::int AS max_over
+             COALESCE(max((attributes->>'keysOverBound')::int), 0)::int AS max_over,
+             min(created_at) AS first_at
       FROM awcms_audit_events
       WHERE tenant_id = ${tenantId}
         AND module_key = 'identity_access'
@@ -305,13 +360,15 @@ export async function buildGranterBoundsImpactReport(
       path: string | null;
       attempts: number;
       max_over: number;
+      first_at: Date | string | null;
     }>
   ).map((row): AuditRow => ({
     actor: row.actor,
     action: row.action,
     path: row.path,
     attempts: row.attempts,
-    maxKeysOverBound: row.max_over
+    maxKeysOverBound: row.max_over,
+    firstAt: row.first_at === null ? null : new Date(row.first_at).toISOString()
   }));
   const aggregate = aggregateAuditRows(auditRows);
 
@@ -319,20 +376,26 @@ export async function buildGranterBoundsImpactReport(
     (await tx`
       SELECT i.id::text AS id,
              i.invited_by_tenant_user_id::text AS creator,
-             array_agg(DISTINCT ip.role_id::text) AS role_ids
+             array_agg(DISTINCT ip.role_id::text) AS role_ids,
+             (i.expires_at <= ${now}) AS expired
       FROM awcms_invitations i
       JOIN awcms_invitation_policies ip
         ON ip.tenant_id = i.tenant_id AND ip.invitation_id = i.id
       WHERE i.tenant_id = ${tenantId}
         AND i.status = 'pending'
-        AND i.expires_at > ${now}
-      GROUP BY i.id, i.invited_by_tenant_user_id, i.created_at
+      GROUP BY i.id, i.invited_by_tenant_user_id, i.created_at, i.expires_at
       ORDER BY i.created_at, i.id
-    `) as Array<{ id: string; creator: string; role_ids: string[] }>
+    `) as Array<{
+      id: string;
+      creator: string;
+      role_ids: string[];
+      expired: boolean;
+    }>
   ).map((row) => ({
     id: row.id,
     creator: row.creator,
-    roleIds: row.role_ids
+    roleIds: row.role_ids,
+    expired: row.expired
   }));
 
   const delegatedRows = (
@@ -350,18 +413,21 @@ export async function buildGranterBoundsImpactReport(
   ).map((row) => ({
     id: row.id,
     creator: row.creator,
-    roleIds: [row.role_id]
+    roleIds: [row.role_id],
+    expired: false
   }));
 
   const pendingInvitations = await evaluatePending(
     tx,
     tenantId,
-    invitationRows
+    invitationRows,
+    maxExamined
   );
   const unredeemedDelegatedGrants = await evaluatePending(
     tx,
     tenantId,
-    delegatedRows
+    delegatedRows,
+    maxExamined
   );
 
   return {
@@ -377,13 +443,16 @@ export async function buildGranterBoundsImpactReport(
         aggregate.assigners.length - MAX_LISTED_ASSIGNERS
       ),
       items: aggregate.assigners.slice(0, MAX_LISTED_ASSIGNERS),
-      refusedAttempts: aggregate.refusedAttempts
+      refusedAttempts: aggregate.refusedAttempts,
+      earliestWouldRefuseAt: aggregate.earliestWouldRefuseAt
     },
     pendingInvitations,
     unredeemedDelegatedGrants,
     verdict: buildVerdict({
+      mode,
       wouldRefuseAttempts: aggregate.wouldRefuseAttempts,
       pendingInvitationsOverBound: pendingInvitations.overBound,
+      pendingInvitationsOverBoundExpired: pendingInvitations.overBoundExpired,
       delegatedGrantsOverBound: unredeemedDelegatedGrants.overBound,
       notExamined:
         pendingInvitations.notExamined + unredeemedDelegatedGrants.notExamined

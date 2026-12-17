@@ -41,6 +41,10 @@ const ROLE_HOLDER = id(11);
 const ROLE_OWNER = id(12);
 const ROLE_SMALL = id(13); // {K1}
 const ROLE_BIG = id(14); // {K1, K2, K3}
+const ROLE_PLATFORM = id(15); // one platform-scoped permission
+const NOGRANT = id(3); // a creator with no grant left
+const GROUP_USER = id(4); // gets {K1, K2, K3} only through a group
+const GROUP = id(21);
 
 async function seedUser(userId: string, label: string): Promise<void> {
   const admin = getAdminSql();
@@ -91,6 +95,8 @@ async function seedBase(): Promise<void> {
   `;
   await seedUser(HOLDER, "holder");
   await seedUser(OWNER, "owner");
+  await seedUser(NOGRANT, "nogrant");
+  await seedUser(GROUP_USER, "groupuser");
 
   const perms = (await admin`
     SELECT id FROM awcms_permissions
@@ -105,6 +111,27 @@ async function seedBase(): Promise<void> {
   await seedRole(ROLE_OWNER, "owner", [], true);
   await seedRole(ROLE_SMALL, "small", [K[0]!]);
   await seedRole(ROLE_BIG, "big", [K[0]!, K[1]!, K[2]!]);
+
+  const platform = (await admin`
+    SELECT id FROM awcms_permissions WHERE scope = 'platform' LIMIT 1
+  `) as { id: string }[];
+
+  expect(platform).toHaveLength(1);
+  await seedRole(ROLE_PLATFORM, "platformrole", [platform[0]!.id]);
+
+  await admin`
+    INSERT INTO awcms_user_groups (id, tenant_id, group_code, group_name)
+    VALUES (${GROUP}, ${TENANT}, 'big-group', 'big-group')
+  `;
+  await admin`
+    INSERT INTO awcms_access_policies
+      (tenant_id, subject_type, user_group_id, role_id, scope_type, scope_id)
+    VALUES (${TENANT}, 'user_group', ${GROUP}, ${ROLE_BIG}, 'tenant', ${TENANT})
+  `;
+  await admin`
+    INSERT INTO awcms_user_group_members (tenant_id, user_group_id, tenant_user_id)
+    VALUES (${TENANT}, ${GROUP}, ${GROUP_USER})
+  `;
 
   for (const [user, role] of [
     [HOLDER, ROLE_HOLDER],
@@ -147,7 +174,11 @@ async function seedInvitation(
   return rows[0]!.id;
 }
 
-async function seedDelegated(creator: string, roleId: string): Promise<string> {
+async function seedDelegated(
+  creator: string,
+  roleId: string,
+  options: { expired?: boolean; revoked?: boolean } = {}
+): Promise<string> {
   const admin = getAdminSql();
 
   await admin`
@@ -166,10 +197,12 @@ async function seedDelegated(creator: string, roleId: string): Promise<string> {
   const rows = (await admin`
     INSERT INTO awcms_delegated_access_grants
       (tenant_id, partner_tenant_id, role_id, approved_by_tenant_user_id,
-       purpose, access_code_hash, created_at, expires_at)
+       purpose, access_code_hash, created_at, expires_at, revoked_at)
     VALUES (${TENANT}, ${PARTNER}, ${roleId}, ${creator}, 'incident 4711',
-            ${`code-${roleId}-${creator}`}, now() - interval '1 hour',
-            now() + interval '7 days')
+            ${`code-${roleId}-${creator}-${options.expired}-${options.revoked}`},
+            ${new Date(Date.now() - (options.expired ? 10 : 0.04) * 86_400_000)},
+            ${new Date(Date.now() + (options.expired ? -86_400_000 : 7 * 86_400_000))},
+            ${options.revoked ? new Date() : null})
     RETURNING id
   `) as { id: string }[];
 
@@ -192,12 +225,23 @@ async function seedAudit(
   `;
 }
 
-function report(tenantId: string) {
+function report(
+  tenantId: string,
+  mode: "off" | "report" | "enforce" = "report",
+  maxExamined?: number
+) {
   return withTenantOrThrow(
     getRuntimeSql(),
     tenantId,
     (tx) =>
-      buildGranterBoundsImpactReport(tx, tenantId, new Date(), 30, "report"),
+      buildGranterBoundsImpactReport(
+        tx,
+        tenantId,
+        new Date(),
+        30,
+        mode,
+        maxExamined
+      ),
     { workClass: "maintenance" }
   );
 }
@@ -268,21 +312,73 @@ suite("the granter-bounds impact report (ADR-0191 step 4)", () => {
     expect(await rowCounts()).toBe(before);
   });
 
-  test("an invitation within the creator's holdings, an owner's, and a dead one are not flagged", async () => {
+  test("within holdings, an owner's, group-derived, expired or revoked delegated: not flagged", async () => {
     await seedInvitation(HOLDER, ROLE_SMALL, "within@example.test");
     await seedInvitation(OWNER, ROLE_BIG, "owner@example.test");
-    await seedInvitation(HOLDER, ROLE_BIG, "expired@example.test", {
-      expired: true
-    });
+    await seedInvitation(GROUP_USER, ROLE_BIG, "group@example.test");
     await seedInvitation(HOLDER, ROLE_BIG, "revoked@example.test", {
       status: "revoked"
+    });
+    await seedDelegated(HOLDER, ROLE_BIG, { expired: true });
+    await seedDelegated(OWNER, ROLE_BIG, { revoked: true });
+
+    const result = await report(TENANT);
+
+    expect(result.pendingInvitations.pending).toBe(3);
+    expect(result.pendingInvitations.overBound).toBe(0);
+    expect(result.unredeemedDelegatedGrants.pending).toBe(0);
+    expect(result.verdict.ready).toBe(true);
+  });
+
+  test("an expired but still pending invitation is flagged, counted separately and blocks the verdict", async () => {
+    await seedInvitation(HOLDER, ROLE_BIG, "expired@example.test", {
+      expired: true
     });
 
     const result = await report(TENANT);
 
-    expect(result.pendingInvitations.pending).toBe(2);
-    expect(result.pendingInvitations.overBound).toBe(0);
-    expect(result.verdict.ready).toBe(true);
+    expect(result.pendingInvitations).toMatchObject({
+      pending: 1,
+      overBound: 1,
+      overBoundExpired: 1
+    });
+    expect(result.pendingInvitations.items[0]!.expired).toBe(true);
+    expect(result.verdict.ready).toBe(false);
+    expect(formatReport(result).join("\n")).toContain("expired");
+  });
+
+  test("a creator with no grant left is flagged; an owner is flagged only for a platform-scoped role", async () => {
+    await seedInvitation(NOGRANT, ROLE_SMALL, "nogrant@example.test");
+    await seedInvitation(OWNER, ROLE_PLATFORM, "platform@example.test");
+
+    const result = await report(TENANT);
+
+    expect(result.pendingInvitations.overBound).toBe(2);
+  });
+
+  test("the cap leaves the rest unexamined and blocks the verdict", async () => {
+    for (let n = 0; n < 3; n += 1) {
+      await seedInvitation(OWNER, ROLE_SMALL, `cap${n}@example.test`);
+    }
+
+    const result = await report(TENANT, "report", 2);
+
+    expect(result.pendingInvitations).toMatchObject({
+      pending: 3,
+      notExamined: 1,
+      overBound: 0
+    });
+    expect(result.verdict.ready).toBe(false);
+  });
+
+  test("mode off is never ready, and the earliest would-refuse time is reported", async () => {
+    expect((await report(TENANT, "off")).verdict.ready).toBe(false);
+
+    await seedAudit("grant_bound_would_refuse", HOLDER, "assign_role", 1);
+
+    const result = await report(TENANT);
+
+    expect(result.recent.earliestWouldRefuseAt).not.toBeNull();
   });
 
   test("a clean tenant is ready, and another tenant's rows never leak in", async () => {
@@ -295,6 +391,8 @@ suite("the granter-bounds impact report (ADR-0191 step 4)", () => {
     expect(result.pendingInvitations.pending).toBe(0);
     expect(result.unredeemedDelegatedGrants.pending).toBe(0);
     expect(result.verdict).toEqual({ ready: true, reasons: [] });
-    expect(formatReport(result).join("\n")).toContain("safe to switch");
+    expect(formatReport(result).join("\n")).toContain(
+      "enforce may be switched on"
+    );
   });
 });

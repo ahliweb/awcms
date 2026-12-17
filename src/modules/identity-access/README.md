@@ -122,14 +122,14 @@ action:
   chosen. The static gate `bun run access:granter-bounds:check` fails when a
   file that causes a grant neither calls the helper nor is a named exception.
   After step 3b `enforce` covers every ADR-0191 section 1 path plus role restore
-  (`restoreRole`: the restorer must hold every permission of the role, because
+  (invitation resend is bounded by the resender, ADR-0191 amendment 2; `restoreRole`: the restorer must hold every permission of the role, because
   restoring revives it for all current holders); business-scope assignment is
   not yet bounded (Q5). Invitations and delegated grants created before
   `enforce` are NOT re-checked at redemption (ADR-0191 amendment 1): the
   per-tenant impact report (step 4) lists pending invitations and unredeemed
   delegated grants that exceed their creator's CURRENT holdings. Enforce
   runbook: run `bun run identity-access:granter-bounds:report -- --tenant <uuid>
-[--days 30] [--json]` (read-only; counts and masked ids only; it also lists
+[--days 30] [--json]` (read-only; counts and masked ids only; it lists every still-pending invitation, expired ones separately, and also lists
   the assigners with `grant_bound_would_refuse` rows in the window), revoke and
   reissue what it lists or widen the assigner's holdings, rerun until the
   VERDICT line says safe, then switch to `enforce`, and keep the switch for one

@@ -59,6 +59,24 @@ describe("granter-bounds impact report: aggregation (ADR-0191 step 4)", () => {
     });
   });
 
+  test("keeps the earliest would-refuse timestamp", () => {
+    const row = (firstAt: string) => ({
+      actor: A,
+      action: "grant_bound_would_refuse",
+      path: "assign_role",
+      attempts: 1,
+      maxKeysOverBound: 1,
+      firstAt
+    });
+
+    expect(
+      aggregateAuditRows([
+        row("2026-12-12T00:00:00.000Z"),
+        row("2026-12-10T00:00:00.000Z")
+      ]).earliestWouldRefuseAt
+    ).toBe("2026-12-10T00:00:00.000Z");
+  });
+
   test("masks ids and tolerates a missing actor", () => {
     expect(maskId(A)).toBe("aaaaaaaa");
     expect(maskId(null)).toBe("unknown");
@@ -68,6 +86,7 @@ describe("granter-bounds impact report: aggregation (ADR-0191 step 4)", () => {
     expect(aggregateAuditRows([])).toEqual({
       wouldRefuseAttempts: 0,
       refusedAttempts: 0,
+      earliestWouldRefuseAt: null,
       assigners: []
     });
   });
@@ -75,14 +94,34 @@ describe("granter-bounds impact report: aggregation (ADR-0191 step 4)", () => {
 
 describe("granter-bounds impact report: verdict", () => {
   const clean = {
+    mode: "report" as const,
     wouldRefuseAttempts: 0,
     pendingInvitationsOverBound: 0,
+    pendingInvitationsOverBoundExpired: 0,
     delegatedGrantsOverBound: 0,
     notExamined: 0
   };
 
   test("a clean tenant is ready", () => {
     expect(buildVerdict(clean)).toEqual({ ready: true, reasons: [] });
+  });
+
+  test("mode off is never ready, whatever the counts", () => {
+    const verdict = buildVerdict({ ...clean, mode: "off" });
+
+    expect(verdict.ready).toBe(false);
+    expect(verdict.reasons[0]).toContain("`off`");
+  });
+
+  test("expired but resendable over-bound invitations count and are named", () => {
+    const verdict = buildVerdict({
+      ...clean,
+      pendingInvitationsOverBound: 2,
+      pendingInvitationsOverBoundExpired: 1
+    });
+
+    expect(verdict.ready).toBe(false);
+    expect(verdict.reasons[0]).toContain("1 of them expired");
   });
 
   test.each([
@@ -109,6 +148,7 @@ describe("granter-bounds impact report: formatting and arguments", () => {
       assigners: 1,
       assignersNotListed: 0,
       refusedAttempts: 0,
+      earliestWouldRefuseAt: "2026-12-10T00:00:00.000Z",
       items: [
         {
           assigner: "aaaaaaaa",
@@ -121,14 +161,22 @@ describe("granter-bounds impact report: formatting and arguments", () => {
     pendingInvitations: {
       pending: 1,
       overBound: 1,
+      overBoundExpired: 0,
       notExamined: 0,
       items: [
-        { id: "cccccccc", creator: "aaaaaaaa", roles: 1, keysOverBound: 2 }
+        {
+          id: "cccccccc",
+          creator: "aaaaaaaa",
+          roles: 1,
+          keysOverBound: 2,
+          expired: false
+        }
       ]
     },
     unredeemedDelegatedGrants: {
       pending: 0,
       overBound: 0,
+      overBoundExpired: 0,
       notExamined: 0,
       items: []
     },
@@ -139,13 +187,15 @@ describe("granter-bounds impact report: formatting and arguments", () => {
     const text = formatReport(report).join("\n");
 
     expect(text).toContain("not yet safe");
+    expect(text).toContain("earliestWouldRefuse=2026-12-10");
+    expect(text).toContain("must match the application");
     expect(text).toContain("assigner=aaaaaaaa");
     expect(text).not.toContain(A);
     expect(
       formatReport({ ...report, verdict: { ready: true, reasons: [] } }).join(
         "\n"
       )
-    ).toContain("safe to switch");
+    ).toContain("no evidence of refusal");
   });
 
   test("parseArgs requires a tenant uuid and validates --days", () => {

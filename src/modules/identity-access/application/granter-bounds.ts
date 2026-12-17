@@ -128,6 +128,7 @@ export type GranterBoundPath =
   | "grant_permission_to_role"
   | "add_group_member"
   | "create_invitation"
+  | "resend_invitation"
   | "approve_delegated_access"
   | "approve_registration"
   | "restore_role";
@@ -303,20 +304,39 @@ export function countKeysOverBound(
  * ({@link assertRolesWithinGranterBounds}) and the read-only impact report
  * (ADR-0191 step 4) call it, so the report cannot drift from the check.
  */
+export type GranterHoldings = { isOwner: boolean; bound: Set<string> };
+
 export async function countKeysOverGranterBound(
   tx: Bun.SQL,
   tenantId: string,
   granterTenantUserId: string,
-  targets: readonly TargetPermission[]
+  targets: readonly TargetPermission[],
+  /** Optional per-granter memo for a caller that checks many targets (the read-only report). */
+  memo?: Map<string, GranterHoldings>
 ): Promise<number> {
-  const isOwner = await holdsOwnerRoleTenantWide(
-    tx,
-    tenantId,
-    granterTenantUserId
-  );
-  const bound = isOwner
-    ? new Set<string>()
-    : await fetchTenantWidePermissionKeySet(tx, tenantId, granterTenantUserId);
+  let holdings = memo?.get(granterTenantUserId);
+
+  if (holdings === undefined) {
+    const isOwner = await holdsOwnerRoleTenantWide(
+      tx,
+      tenantId,
+      granterTenantUserId
+    );
+
+    holdings = {
+      isOwner,
+      bound: isOwner
+        ? new Set<string>()
+        : await fetchTenantWidePermissionKeySet(
+            tx,
+            tenantId,
+            granterTenantUserId
+          )
+    };
+    memo?.set(granterTenantUserId, holdings);
+  }
+
+  const { isOwner, bound } = holdings;
 
   let tenantIsPlatform = false;
 
