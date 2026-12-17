@@ -239,9 +239,10 @@ export async function runWorkflowDelegationPurge(
           ctx.correlationId
         );
       } catch (error) {
-        // tx-swallow-ok: the audit insert ran in its own withTenantOrThrow
-        // transaction, which has already rolled back; the purges it describes
-        // committed in earlier transactions and are not undone by this failure.
+        // tx-swallow-ok: `sql` here is the pooled job client, not a transaction:
+        // the audit insert ran in its own withTenantOrThrow transaction, which
+        // has already rolled back; the purges it describes committed in earlier
+        // transactions and are not undone by this failure.
         result.auditFailures.push(tenantId);
         log("error", "workflow.purge.delegation_audit_failed", {
           tenantId,
