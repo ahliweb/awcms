@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "4a6ed313b9921a7ae8eb197ac040058d073bf9acc8ec6ad8f2767c9edcfa2502",
-  "contentSha256": "20974ad1d29f90cffb5d1a922137bb3c7f9243d6b20fed26e983835453f4f915",
+  "contractSha256": "5c677ab7093e907b44611927e87ec2291b36aaf5b6dc7b09783466ca1ff0cd17",
+  "contentSha256": "c1ed508af0432d6c52ecdb392561bddd02af5ddfc2137cac47f9a50bcc2b18af",
   "summary": {
     "operations": 790,
     "fixtures": 1961,
@@ -1491,6 +1491,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "analyticsRetentionPurge"
@@ -1657,6 +1660,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "analyticsSettingsUpdate",
@@ -20041,6 +20047,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "dataLifecycleDryRunCreate",
@@ -20230,6 +20239,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "dataLifecycleLegalHoldsRelease",
@@ -21088,6 +21100,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -21174,6 +21189,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "emailCancelMessage"
@@ -21705,6 +21723,9 @@
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -21749,6 +21770,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "emailDeleteSuppression"
@@ -21808,6 +21832,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "emailCreateTemplate",
@@ -21867,6 +21894,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "emailUpdateTemplate",
@@ -21903,6 +21933,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "emailDeleteTemplate",
@@ -21932,6 +21965,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "emailPreviewTemplate",
@@ -21962,6 +21998,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "emailRestoreTemplate"
@@ -30188,6 +30227,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "checkModuleHealth"
@@ -38480,6 +38522,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "patchSettings",
@@ -43779,6 +43824,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "disableTenantModule",
@@ -43829,6 +43877,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "enableTenantModule"
@@ -43893,6 +43944,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "updateTenantModuleSettings",

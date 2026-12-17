@@ -109,7 +109,7 @@
     {
       "path": "src/pages/api/v1/analytics/retention/purge.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/analytics/security.ts",
@@ -124,7 +124,7 @@
     {
       "path": "src/pages/api/v1/analytics/settings.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/analytics/summary.ts",
@@ -969,7 +969,7 @@
     {
       "path": "src/pages/api/v1/data-lifecycle/dry-run.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/data-lifecycle/legal-holds.ts",
@@ -979,7 +979,7 @@
     {
       "path": "src/pages/api/v1/data-lifecycle/legal-holds/[id]/release.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/data-lifecycle/registry.ts",
@@ -1059,12 +1059,12 @@
     {
       "path": "src/pages/api/v1/email/announcements/preview.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/email/messages/[id]/cancel.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/email/messages/index.ts",
@@ -1104,32 +1104,32 @@
     {
       "path": "src/pages/api/v1/email/suppressions/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/email/suppressions/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/email/templates/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/email/templates/[id]/preview.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/email/templates/[id]/restore.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/email/templates/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/email/test-recipients/[id].ts",
@@ -1594,7 +1594,7 @@
     {
       "path": "src/pages/api/v1/modules/[moduleKey]/health/check.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/modules/[moduleKey]/jobs.ts",
@@ -2179,7 +2179,7 @@
     {
       "path": "src/pages/api/v1/settings/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/site-profile/composed.ts",
@@ -2479,17 +2479,17 @@
     {
       "path": "src/pages/api/v1/tenant/modules/[moduleKey]/disable.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/tenant/modules/[moduleKey]/enable.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/tenant/modules/[moduleKey]/settings.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/tenant/modules/index.ts",

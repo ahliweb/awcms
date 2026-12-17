@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import { deleteSuppression } from "../../../../../modules/email/application/suppression-directory";
 
@@ -17,44 +9,21 @@ const DELETE_GUARD = {
   action: "delete" as const
 };
 
-/** `DELETE /api/v1/email/suppressions/{id}` (Issue #499) — a hard delete, unlike template soft-delete: a suppression entry is a live operational flag (bounce/complaint/manual/unsubscribe), not master/config data with a restore workflow. */
-export const DELETE: APIRoute = async ({
-  request,
-  params,
-  cookies,
-  locals
-}) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const suppressionId = params.id;
+/**
+ * `DELETE /api/v1/email/suppressions/{id}` (Issue #499) — a hard delete, unlike template soft-delete: a suppression entry is a live operational flag (bounce/complaint/manual/unsubscribe), not master/config data with a restore workflow.
+ *
+ * ADR-0193 step 4: default `write` class. A machine credential cannot delete
+ * (outside the ADR-0092 write ceiling), as before.
+ */
+export const DELETE = defineTenantRoute({
+  workClass: "interactive",
+  authorize: DELETE_GUARD,
+  handler: async ({ tx, tenantId, auth, params, locals }) => {
+    const suppressionId = params.id;
+    const correlationId = locals.correlationId;
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!suppressionId) {
-    return fail(400, "VALIDATION_ERROR", "Suppression id is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      DELETE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (!suppressionId) {
+      return fail(400, "VALIDATION_ERROR", "Suppression id is required.");
     }
 
     const deleted = await deleteSuppression(tx, tenantId, suppressionId);
@@ -77,5 +46,5 @@ export const DELETE: APIRoute = async ({
     });
 
     return ok({ id: suppressionId, deleted: true });
-  });
-};
+  }
+});

@@ -1,13 +1,6 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { refuseMachineWrite } from "../../../../../modules/_shared/machine-write-refusal";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -32,38 +25,15 @@ const CREATE_GUARD = {
 };
 
 /** `GET /api/v1/email/suppressions` (Issue #499) — never returns a raw recipient address, only `recipientMasked`. */
-export const GET: APIRoute = async ({ request, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId }) =>
+    ok({ entries: await listSuppressions(tx, tenantId) })
+});
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
-    }
-
-    const entries = await listSuppressions(tx, tenantId);
-
-    return ok({ entries });
-  });
+type CreatePrepared = {
+  validation: ReturnType<typeof validateSuppressionInput>;
 };
 
 /**
@@ -74,43 +44,30 @@ export const GET: APIRoute = async ({ request, cookies }) => {
  * suppression" is the only write path this issue adds). Not idempotency-
  * wrapped: `ON CONFLICT ... DO NOTHING` in `createSuppression` already makes
  * a retry with the same recipient a safe no-op (`already_suppressed`).
+ *
+ * ADR-0193 step 4: default `write` class. A machine credential is refused
+ * explicitly (main passed no client address, so every write-class credential
+ * was refused; the factory passes it).
  */
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const POST = defineTenantRoute<CreatePrepared>({
+  workClass: "interactive",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const validation = validateSuppressionInput(bodyRead.value);
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CREATE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    return { validation: validateSuppressionInput(bodyRead.value) };
+  },
+  authorize: CREATE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const refused = refuseMachineWrite(auth);
+
+    if (refused) return refused;
+
+    const { validation } = prepared;
+    const correlationId = locals.correlationId;
 
     if (!validation.valid) {
       return fail(
@@ -179,5 +136,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
     });
 
     return ok(result.entry);
-  });
-};
+  }
+});

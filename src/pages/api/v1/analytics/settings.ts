@@ -1,17 +1,10 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../lib/database/client";
-import { withTenant } from "../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../lib/auth/session-token";
+import { refuseMachineWrite } from "../../../../modules/_shared/machine-write-refusal";
+import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../lib/security/request-body-limit";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../modules/identity-access/application/access-guard";
 import { recordAuditEvent } from "../../../../modules/logging/application/audit-log";
 import {
   fetchModuleSettingsView,
@@ -43,34 +36,10 @@ const UPDATE_GUARD = {
  * module's own already-seeded `visitor_analytics.settings.read`/`.update`
  * (migration 049) instead.
  */
-export const GET: APIRoute = async ({ request, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
-    }
-
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId }) => {
     const view = await fetchModuleSettingsView(tx, tenantId, MODULE_KEY);
 
     if (!view) {
@@ -78,7 +47,11 @@ export const GET: APIRoute = async ({ request, cookies }) => {
     }
 
     return ok(view);
-  });
+  }
+});
+
+type PatchPrepared = {
+  validation: ReturnType<typeof validateModuleSettingsPatch>;
 };
 
 /**
@@ -87,54 +60,41 @@ export const GET: APIRoute = async ({ request, cookies }) => {
  * `validateModuleSettingsPatch` rejects any secret-shaped key or value
  * before this ever reaches storage. Audited (`settings_updated`, diff of
  * changed key *names* only, never values).
+ *
+ * ADR-0193 step 4: default `write` class. A machine credential is refused
+ * explicitly (main passed no client address, so every write-class credential
+ * was refused; the factory passes it). Input validation is held until after
+ * the permission check.
  */
-export const PATCH: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const PATCH = defineTenantRoute<PatchPrepared>({
+  workClass: "interactive",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
+    }
 
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
+    return { validation: validateModuleSettingsPatch(bodyRead.value) };
+  },
+  authorize: UPDATE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const refused = refuseMachineWrite(auth);
 
-  const bodyRead = await readJsonBody(request);
+    if (refused) return refused;
 
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
+    const { validation } = prepared;
+    const correlationId = locals.correlationId;
 
-  const validation = validateModuleSettingsPatch(bodyRead.value);
-
-  if (!validation.valid) {
-    return fail(400, validation.code, validation.message);
-  }
-
-  const patch = validation.value;
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      UPDATE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (!validation.valid) {
+      return fail(400, validation.code, validation.message);
     }
 
     const result = await updateModuleSettings(
       tx,
       tenantId,
       MODULE_KEY,
-      patch,
+      validation.value,
       auth.context.tenantUserId
     );
 
@@ -156,5 +116,5 @@ export const PATCH: APIRoute = async ({ request, cookies, locals }) => {
     });
 
     return ok(result.view);
-  });
-};
+  }
+});
