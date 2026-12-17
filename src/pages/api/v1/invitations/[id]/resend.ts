@@ -63,6 +63,14 @@ export const POST = defineTenantRoute<string>({
       );
     }
 
+    if (result.outcome === "role_not_within_holdings") {
+      return fail(
+        409,
+        "ROLE_NOT_WITHIN_HOLDINGS",
+        "The role confers more than you hold."
+      );
+    }
+
     if (result.outcome === "resend_limit_reached") {
       return fail(
         409,

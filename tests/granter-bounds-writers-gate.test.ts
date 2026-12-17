@@ -292,6 +292,11 @@ describe("each bounded function calls the helper by name", () => {
       "export async function createInvitation("
     ],
     [
+      "resendInvitation",
+      "src/modules/identity-access/application/invitation-admin.ts",
+      "export async function resendInvitation("
+    ],
+    [
       "approveRegistrationRequest",
       "src/modules/identity-access/application/self-registration.ts",
       "export async function approveRegistrationRequest("

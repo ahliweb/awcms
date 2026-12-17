@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:ff4515c729101e7745a77a5c48b39b10ebab6b55ee0ec5b20bf09d6dc87d21e3 -->
+<!-- i18n-source-hash: sha256:14975ff406d790d3e5849698b258ec0a31d6870cef85e2ea0c3fb33b059bdb6d -->
 
 # Identity & Access
 
@@ -126,14 +126,18 @@ action ter-seed:
   `bun run access:granter-bounds:check` gagal bila sebuah berkas yang
   menyebabkan pemberian tidak memanggil helper dan bukan pengecualian
   bernama. Setelah langkah 3b `enforce` mencakup semua jalur bagian 1 ADR-0191 ditambah
-  pemulihan peran (`restoreRole`: pemulih harus memegang setiap izin peran itu,
+  pemulihan peran (kirim ulang undangan dibatasi oleh pengirim ulang, amandemen 2 ADR-0191; `restoreRole`: pemulih harus memegang setiap izin peran itu,
   karena pemulihan menghidupkannya bagi semua pemegang saat ini); assignment
   business scope belum dibatasi (Q5). Undangan dan pemberian terdelegasi yang
   dibuat sebelum `enforce` TIDAK diperiksa ulang saat ditebus (amandemen 1
-  ADR-0191): laporan dampak per tenant (langkah 4, belum ada) harus mendaftar
-  undangan tertunda dan pemberian terdelegasi belum ditebus yang melebihi
-  pegangan pembuatnya, dan runbook enforce mencabut serta menerbitkan ulang
-  keduanya. Baca dulu yang dicatat `report` sebelum beralih ke `enforce`. Penolakan menambah diri
+  ADR-0191): laporan dampak per tenant (langkah 4) mendaftar undangan tertunda dan
+  pemberian terdelegasi belum ditebus yang melebihi pegangan pembuatnya SAAT
+  INI. Runbook enforce: jalankan `bun run identity-access:granter-bounds:report
+-- --tenant <uuid> [--days 30] [--max 200] [--json]` (hanya-baca; `--max` 1 sampai 5000 membatasi artefak tertunda yang diperiksa per jenis, yang belum kedaluwarsa lebih dulu; hanya hitungan dan id
+  tersamar; ia mendaftar setiap undangan tertunda, yang kedaluwarsa terpisah, dan juga mendaftar pemberi yang punya baris `grant_bound_would_refuse`
+  dalam jendela), cabut dan terbitkan ulang yang terdaftar atau perluas pegangan
+  pemberi, jalankan ulang sampai baris VERDICT aman, lalu beralih ke `enforce`,
+  dan pertahankan saklar satu rilis lagi sebagai rollback. Penolakan menambah diri
   (`SELF_ASSIGN_DENIED`) tetap di luar saklar. Nilai mode tak dikenal yang tidak kosong jatuh tertutup ke
   `enforce` (dicatat sekali). Pemeriksaan memakai beberapa query di jalur
   administratif, bukan di otorisasi permintaan.
