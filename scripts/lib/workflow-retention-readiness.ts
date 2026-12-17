@@ -33,7 +33,10 @@ import type {
   PinnedPolicy,
   PinnedTrigger
 } from "../security-readiness";
-import { findDedicatedRoleTimeoutFindings } from "./dedicated-role-timeouts";
+import {
+  DEDICATED_ROLE_SESSION_TIMEOUTS,
+  findDedicatedRoleTimeoutFindings
+} from "./dedicated-role-timeouts";
 import { skipProbe } from "./readiness-probe-skips";
 
 export const WORKFLOW_PURGE_OWNER_ROLE = "awcms_workflow_purge_owner";
@@ -80,7 +83,16 @@ export const WORKFLOW_RETENTION_FUNCTIONS: readonly PinnedPlainFunction[] = [
     returns: "boolean",
     searchPath: "pg_catalog, public, pg_temp",
     executors: [WORKFLOW_PURGE_OWNER_ROLE],
-    body: "SELECT COALESCE(( SELECT i.status IN ('approved', 'rejected', 'cancelled') AND COALESCE(i.completed_at, i.updated_at) < now() - make_interval( months => GREATEST( 24, COALESCE( (SELECT r.min_retention_months FROM public.awcms_workflow_resource_retention r WHERE r.resource_type = i.resource_type), 24 ) ) ) AND NOT public.awcms_workflow_instance_referenced(i.tenant_id, i.id) AND NOT EXISTS ( SELECT 1 FROM public.awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = i.tenant_id AND h.status = 'active' AND h.starts_at <= clock_timestamp() AND (h.ends_at IS NULL OR h.ends_at > now()) AND (h.descriptor_key IS NULL OR h.descriptor_key LIKE 'workflow.%') ) FROM public.awcms_workflow_instances i WHERE i.tenant_id = p_tenant_id AND i.id = p_instance_id ), false)"
+    body: "SELECT COALESCE(( SELECT i.status IN ('approved', 'rejected', 'cancelled') AND COALESCE(i.completed_at, i.updated_at) < now() - make_interval( months => GREATEST( 24, COALESCE( (SELECT r.min_retention_months FROM public.awcms_workflow_resource_retention r WHERE r.resource_type = i.resource_type), 24 ) ) ) AND NOT public.awcms_workflow_instance_referenced(i.tenant_id, i.id) AND NOT EXISTS ( SELECT 1 FROM public.awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = i.tenant_id AND h.starts_at <= clock_timestamp() AND ( (h.status = 'active' AND (h.ends_at IS NULL OR h.ends_at > clock_timestamp() - interval '30 days')) OR (h.status = 'released' AND h.released_at > clock_timestamp() - interval '30 days') ) AND (h.descriptor_key IS NULL OR h.descriptor_key LIKE 'workflow.%') ) FROM public.awcms_workflow_instances i WHERE i.tenant_id = p_tenant_id AND i.id = p_instance_id ), false)"
+  },
+  {
+    signature: "awcms_workflow_delegation_purge_eligible(uuid,uuid)",
+    language: "sql",
+    volatility: "s",
+    returns: "boolean",
+    searchPath: "pg_catalog, public, pg_temp",
+    executors: [WORKFLOW_PURGE_OWNER_ROLE],
+    body: "SELECT COALESCE(( SELECT COALESCE(d.revoked_at, d.effective_to) IS NOT NULL AND COALESCE(d.revoked_at, d.effective_to) < now() - interval '24 months' AND NOT EXISTS ( SELECT 1 FROM public.awcms_workflow_decisions x WHERE x.tenant_id = d.tenant_id AND x.on_behalf_of_tenant_user_id = d.delegator_tenant_user_id AND x.decided_by_tenant_user_id = d.delegate_tenant_user_id AND x.created_at >= d.effective_from AND x.created_at <= COALESCE(d.revoked_at, d.effective_to) ) AND NOT EXISTS ( SELECT 1 FROM public.awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = d.tenant_id AND h.starts_at <= clock_timestamp() AND ( (h.status = 'active' AND (h.ends_at IS NULL OR h.ends_at > clock_timestamp() - interval '30 days')) OR (h.status = 'released' AND h.released_at > clock_timestamp() - interval '30 days') ) AND (h.descriptor_key IS NULL OR h.descriptor_key = 'workflow.workflow_delegations') ) FROM public.awcms_workflow_delegations d WHERE d.tenant_id = p_tenant_id AND d.id = p_delegation_id ), false)"
   }
 ];
 
@@ -203,6 +215,13 @@ export const WORKFLOW_RETENTION_TRIGGER_SETS: readonly {
       "awcms_workflow_join_arrivals_no_delete",
       "awcms_workflow_join_arrivals_no_truncate"
     ]
+  },
+  {
+    table: "awcms_workflow_delegations",
+    triggers: [
+      "awcms_workflow_delegations_guard",
+      "awcms_workflow_delegations_no_delete"
+    ]
   }
 ];
 
@@ -238,7 +257,22 @@ export const WORKFLOW_PURGE_EXEMPTION_TRIGGERS: readonly PinnedTrigger[] = [
     searchPath: "pg_catalog, public, pg_temp",
     events: "delete",
     body: "DECLARE v_instance uuid; BEGIN IF awcms_workflow_role_is_exempt(TG_RELID) THEN IF TG_OP = 'DELETE' THEN RETURN OLD; END IF; RETURN NULL; END IF; -- Issue #1818, ADR-0185: the purge owner deletes the children of an instance -- it is purging, and only those. IF TG_OP = 'DELETE' THEN IF current_user = 'awcms_workflow_purge_owner' THEN IF TG_TABLE_NAME = 'awcms_workflow_task_assignments' THEN SELECT t.workflow_instance_id INTO v_instance FROM public.awcms_workflow_tasks t WHERE t.id = OLD.workflow_task_id AND t.tenant_id = OLD.tenant_id; ELSIF TG_TABLE_NAME IN ('awcms_workflow_tasks', 'awcms_workflow_join_arrivals') THEN v_instance := OLD.workflow_instance_id; END IF; IF v_instance IS NOT NULL AND public.awcms_workflow_instance_purge_eligible(OLD.tenant_id, v_instance) THEN RETURN OLD; END IF; END IF; END IF; RAISE EXCEPTION 'awcms_workflow: % is never deleted or truncated by the runtime (retire by status)', TG_TABLE_NAME USING ERRCODE = '55000'; END;"
-  }))
+  })),
+  {
+    table: "awcms_workflow_delegations",
+    trigger: "awcms_workflow_delegations_no_delete",
+    fn: "awcms_workflow_delegations_reject_delete",
+    searchPath: "pg_catalog, public, pg_temp",
+    events: "delete",
+    body: "BEGIN IF awcms_workflow_role_is_exempt(TG_RELID) THEN RETURN OLD; END IF; -- Nested on purpose: PostgreSQL does not promise left-to-right evaluation of -- AND, and any other role may not call the predicate, so it must never be -- called for a role that is not the purge owner (it gets the refusal below). IF current_user = 'awcms_workflow_purge_owner' THEN IF public.awcms_workflow_delegation_purge_eligible(OLD.tenant_id, OLD.id) THEN RETURN OLD; END IF; END IF; RAISE EXCEPTION 'awcms_workflow: awcms_workflow_delegations is deleted only by the retention purge (revoke by status)' USING ERRCODE = '55000'; END;"
+  },
+  {
+    table: "awcms_workflow_delegations",
+    trigger: "awcms_workflow_delegations_guard",
+    fn: "awcms_workflow_delegations_guard",
+    searchPath: "pg_catalog, public, pg_temp",
+    body: "BEGIN IF awcms_workflow_role_is_exempt(TG_RELID) THEN RETURN NEW; END IF; IF TG_OP = 'INSERT' THEN IF NEW.status <> 'active' OR NEW.revoked_at IS NOT NULL OR NEW.revoked_by_tenant_user_id IS NOT NULL OR NEW.revoke_reason IS NOT NULL THEN RAISE EXCEPTION 'awcms_workflow: WORKFLOW_DELEGATION_CLOCK: a delegation starts active and unrevoked' USING ERRCODE = '55000'; END IF; IF NEW.effective_to IS NOT NULL AND NEW.effective_to <= clock_timestamp() THEN RAISE EXCEPTION 'awcms_workflow: WORKFLOW_DELEGATION_CLOCK: a delegation cannot start already ended' USING ERRCODE = '55000'; END IF; NEW.created_at := clock_timestamp(); RETURN NEW; END IF; -- UPDATE: the revocation, and nothing else. IF OLD.status = 'active' AND NEW.status = 'revoked' AND (to_jsonb(NEW) - ARRAY['status', 'revoked_at', 'revoked_by_tenant_user_id', 'revoke_reason']) IS NOT DISTINCT FROM (to_jsonb(OLD) - ARRAY['status', 'revoked_at', 'revoked_by_tenant_user_id', 'revoke_reason']) AND OLD.revoked_at IS NULL THEN NEW.revoked_at := clock_timestamp(); RETURN NEW; END IF; RAISE EXCEPTION 'awcms_workflow: WORKFLOW_DELEGATION_CLOCK: a delegation changes only by being revoked once; its window and parties are fixed' USING ERRCODE = '55000'; END;"
+  }
 ];
 
 /** The reviewed floors (sql/756), exactly. */
@@ -488,6 +522,24 @@ export const WORKFLOW_PURGE_FUNCTIONS: readonly PinnedDefinerFunction[] = [
     volatility: "v",
     returns: "set",
     body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); v_resource_type text; v_resource_id text; v_status text; v_completed_at timestamptz; v_legacy boolean; v_decisions integer; v_digest text; v_assignments integer; v_joins integer; v_tasks integer; v_instances integer; BEGIN -- Only the transaction's own tenant, checked HERE and not left to the row -- policies (they would answer \"not found\", which is a different thing to a -- caller than \"you named the wrong tenant\"). IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'a workflow instance is purged only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_instance_id IS NULL THEN RETURN QUERY SELECT false, 0, 0, 0, 0; RETURN; END IF; PERFORM pg_advisory_xact_lock( hashtextextended('awcms_workflow_purge_instance:' || p_instance_id::text, 0) ); SELECT i.resource_type, i.resource_id, i.status, COALESCE(i.completed_at, i.updated_at), i.completed_at IS NULL INTO v_resource_type, v_resource_id, v_status, v_completed_at, v_legacy FROM awcms_workflow_instances i WHERE i.tenant_id = p_tenant_id AND i.id = p_instance_id; -- Unknown, another tenant's, pending, too young, held, referenced: one answer. IF NOT FOUND OR NOT awcms_workflow_instance_purge_eligible(p_tenant_id, p_instance_id) THEN RETURN QUERY SELECT false, 0, 0, 0, 0; RETURN; END IF; WITH gone AS ( DELETE FROM awcms_workflow_decisions d WHERE d.tenant_id = p_tenant_id AND d.workflow_task_id IN ( SELECT t.id FROM awcms_workflow_tasks t WHERE t.tenant_id = p_tenant_id AND t.workflow_instance_id = p_instance_id) RETURNING d.id, d.decision, d.decided_by_tenant_user_id, d.on_behalf_of_tenant_user_id, d.created_at ) SELECT count(*)::integer, encode(sha256(convert_to(COALESCE(string_agg( g.decision || '|' || g.decided_by_tenant_user_id::text || '|' || COALESCE(g.on_behalf_of_tenant_user_id::text, '') || '|' || to_char(g.created_at AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"'), chr(10) ORDER BY g.id), ''), 'UTF8')), 'hex') INTO v_decisions, v_digest FROM gone g; WITH gone AS ( DELETE FROM awcms_workflow_task_assignments a WHERE a.tenant_id = p_tenant_id AND a.workflow_task_id IN ( SELECT t.id FROM awcms_workflow_tasks t WHERE t.tenant_id = p_tenant_id AND t.workflow_instance_id = p_instance_id) RETURNING 1 ) SELECT count(*)::integer INTO v_assignments FROM gone; WITH gone AS ( DELETE FROM awcms_workflow_join_arrivals j WHERE j.tenant_id = p_tenant_id AND j.workflow_instance_id = p_instance_id RETURNING 1 ) SELECT count(*)::integer INTO v_joins FROM gone; WITH gone AS ( DELETE FROM awcms_workflow_tasks t WHERE t.tenant_id = p_tenant_id AND t.workflow_instance_id = p_instance_id RETURNING 1 ) SELECT count(*)::integer INTO v_tasks FROM gone; -- A last look before the instance goes: something that began to point at it -- since the eligibility test above ends the purge with a clean error here -- rather than later. A row committed by another session AFTER this look is -- handled by the instance guard (sql/793) and the foreign keys (sql/796). IF awcms_workflow_instance_referenced(p_tenant_id, p_instance_id) THEN RAISE EXCEPTION 'a workflow instance began to be referenced while it was being purged' USING ERRCODE = '40001'; END IF; WITH gone AS ( DELETE FROM awcms_workflow_instances i WHERE i.tenant_id = p_tenant_id AND i.id = p_instance_id RETURNING 1 ) SELECT count(*)::integer INTO v_instances FROM gone; IF v_instances <> 1 THEN RAISE EXCEPTION 'the workflow instance was not deleted; the purge is rolled back' USING ERRCODE = '40001'; END IF; INSERT INTO awcms_workflow_purge_tombstones (tenant_id, instance_id, resource_type, resource_id, final_status, completed_at, completed_at_legacy, decisions_count, assignments_count, join_arrivals_count, tasks_count, decisions_digest) VALUES (p_tenant_id, p_instance_id, v_resource_type, v_resource_id, v_status, v_completed_at, v_legacy, v_decisions, v_assignments, v_joins, v_tasks, v_digest); RETURN QUERY SELECT true, v_decisions, v_assignments, v_joins, v_tasks; END;"
+  },
+  {
+    signature:
+      "awcms_workflow_delegation_purge_candidates(uuid,integer,timestamp with time zone,uuid)",
+    owner: WORKFLOW_PURGE_OWNER_ROLE,
+    executors: [WORKFLOW_PURGE_JOB_ROLE],
+    searchPath: "public, pg_temp",
+    returns: "set",
+    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'workflow delegation purge candidates are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF (p_after_ended_at IS NULL) <> (p_after_id IS NULL) THEN RAISE EXCEPTION 'a workflow purge cursor is an instant and an id together' USING ERRCODE = '22023'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; RETURN QUERY SELECT d.id, COALESCE(d.revoked_at, d.effective_to) FROM awcms_workflow_delegations d WHERE d.tenant_id = p_tenant_id AND COALESCE(d.revoked_at, d.effective_to) < now() - interval '24 months' AND (p_after_id IS NULL OR (COALESCE(d.revoked_at, d.effective_to), d.id) > (p_after_ended_at, p_after_id)) AND awcms_workflow_delegation_purge_eligible(d.tenant_id, d.id) ORDER BY COALESCE(d.revoked_at, d.effective_to), d.id LIMIT p_limit; END;"
+  },
+  {
+    signature: "awcms_workflow_purge_delegation(uuid,uuid)",
+    owner: WORKFLOW_PURGE_OWNER_ROLE,
+    executors: [WORKFLOW_PURGE_JOB_ROLE],
+    searchPath: "public, pg_temp",
+    volatility: "v",
+    returns: "boolean",
+    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); v_deleted integer; BEGIN IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'a workflow delegation is purged only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_delegation_id IS NULL THEN RETURN false; END IF; PERFORM pg_advisory_xact_lock( hashtextextended('awcms_workflow_purge_delegation:' || p_delegation_id::text, 0) ); -- Unknown, another tenant's, too young, still cited, held, open-ended: one answer. IF NOT awcms_workflow_delegation_purge_eligible(p_tenant_id, p_delegation_id) THEN RETURN false; END IF; WITH gone AS ( DELETE FROM awcms_workflow_delegations d WHERE d.tenant_id = p_tenant_id AND d.id = p_delegation_id RETURNING 1 ) SELECT count(*)::integer INTO v_deleted FROM gone; IF v_deleted <> 1 THEN RAISE EXCEPTION 'the workflow delegation was not deleted; the purge is rolled back' USING ERRCODE = '40001'; END IF; RETURN true; END;"
   }
 ];
 
@@ -538,6 +590,13 @@ export const WORKFLOW_PURGE_FLOOR_POLICIES: readonly PinnedPolicy[] = [
       "awcms_workflow_instance_purge_eligible(tenant_id, workflow_instance_id)"
   },
   {
+    table: "awcms_workflow_delegations",
+    policy: "awcms_workflow_delegations_purge_floor",
+    role: WORKFLOW_PURGE_OWNER_ROLE,
+    command: "d",
+    expression: "awcms_workflow_delegation_purge_eligible(tenant_id, id)"
+  },
+  {
     table: WORKFLOW_TOMBSTONES_TABLE,
     policy: "awcms_workflow_purge_tombstones_owner_floor",
     role: WORKFLOW_PURGE_OWNER_ROLE,
@@ -562,7 +621,14 @@ export const WORKFLOW_PURGE_OWNER_COLUMN_GRANTS: Readonly<
   >
 > = {
   awcms_data_lifecycle_legal_holds: {
-    SELECT: ["descriptor_key", "ends_at", "starts_at", "status", "tenant_id"],
+    SELECT: [
+      "descriptor_key",
+      "ends_at",
+      "released_at",
+      "starts_at",
+      "status",
+      "tenant_id"
+    ],
     INSERT: [],
     UPDATE: []
   },
@@ -595,6 +661,19 @@ export const WORKFLOW_PURGE_OWNER_COLUMN_GRANTS: Readonly<
       "on_behalf_of_tenant_user_id",
       "tenant_id",
       "workflow_task_id"
+    ],
+    INSERT: [],
+    UPDATE: []
+  },
+  awcms_workflow_delegations: {
+    SELECT: [
+      "delegate_tenant_user_id",
+      "delegator_tenant_user_id",
+      "effective_from",
+      "effective_to",
+      "id",
+      "revoked_at",
+      "tenant_id"
     ],
     INSERT: [],
     UPDATE: []
@@ -652,9 +731,10 @@ export const WORKFLOW_PURGE_OWNER_COLUMN_GRANTS: Readonly<
   }
 };
 
-/** The table-level privileges of the purge owner: DELETE on the five tables of the tree, nothing else. */
+/** The table-level privileges of the purge owner: DELETE on the five tables of the tree and on the delegations (sql/956), nothing else. */
 export const WORKFLOW_PURGE_OWNER_TABLE_DELETES: readonly string[] = [
   "awcms_workflow_decisions",
+  "awcms_workflow_delegations",
   "awcms_workflow_instances",
   "awcms_workflow_join_arrivals",
   "awcms_workflow_task_assignments",
@@ -708,7 +788,7 @@ export const WORKFLOW_PURGE_JOB_POLICIES: readonly PinnedPolicy[] = [
     command: "a",
     expression: "",
     withCheck:
-      "((module_key = 'workflow'::text) AND (action = 'purge'::text) AND (resource_type = 'workflow_purge'::text) AND (resource_id IS NULL) AND (severity = 'info'::text) AND (message = 'Workflow retention purge of a tenant batch.'::text) AND (actor_tenant_user_id IS NULL) AND (actor_tenant_id IS NULL) AND (delegated_grant_id IS NULL) AND ((correlation_id IS NULL) OR (correlation_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text)) AND (jsonb_typeof(attributes) = 'object'::text) AND ((attributes - ARRAY['instancesPurged'::text, 'decisionsDeleted'::text, 'assignmentsDeleted'::text, 'joinArrivalsDeleted'::text, 'tasksDeleted'::text, 'instancesSkipped'::text, 'passes'::text]) = '{}'::jsonb) AND (attributes ?& ARRAY['instancesPurged'::text, 'decisionsDeleted'::text, 'assignmentsDeleted'::text, 'joinArrivalsDeleted'::text, 'tasksDeleted'::text, 'instancesSkipped'::text, 'passes'::text]) AND (jsonb_typeof((attributes -> 'instancesPurged'::text)) = 'number'::text) AND (jsonb_typeof((attributes -> 'decisionsDeleted'::text)) = 'number'::text) AND (jsonb_typeof((attributes -> 'assignmentsDeleted'::text)) = 'number'::text) AND (jsonb_typeof((attributes -> 'joinArrivalsDeleted'::text)) = 'number'::text) AND (jsonb_typeof((attributes -> 'tasksDeleted'::text)) = 'number'::text) AND (jsonb_typeof((attributes -> 'instancesSkipped'::text)) = 'number'::text) AND (jsonb_typeof((attributes -> 'passes'::text)) = 'number'::text) AND ((attributes ->> 'instancesPurged'::text) ~ '^(0|[1-9][0-9]{0,8})$'::text) AND ((attributes ->> 'decisionsDeleted'::text) ~ '^(0|[1-9][0-9]{0,8})$'::text) AND ((attributes ->> 'assignmentsDeleted'::text) ~ '^(0|[1-9][0-9]{0,8})$'::text) AND ((attributes ->> 'joinArrivalsDeleted'::text) ~ '^(0|[1-9][0-9]{0,8})$'::text) AND ((attributes ->> 'tasksDeleted'::text) ~ '^(0|[1-9][0-9]{0,8})$'::text) AND ((attributes ->> 'instancesSkipped'::text) ~ '^(0|[1-9][0-9]{0,8})$'::text) AND ((attributes ->> 'passes'::text) ~ '^[1-9][0-9]{0,2}$'::text))"
+      "((module_key = 'workflow'::text) AND (resource_id IS NULL) AND (severity = 'info'::text) AND (actor_tenant_user_id IS NULL) AND (actor_tenant_id IS NULL) AND (delegated_grant_id IS NULL) AND ((correlation_id IS NULL) OR (correlation_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'::text)) AND (jsonb_typeof(attributes) = 'object'::text) AND (((action = 'purge'::text) AND (resource_type = 'workflow_purge'::text) AND (message = 'Workflow retention purge of a tenant batch.'::text) AND ((attributes - ARRAY['instancesPurged'::text, 'decisionsDeleted'::text, 'assignmentsDeleted'::text, 'joinArrivalsDeleted'::text, 'tasksDeleted'::text, 'instancesSkipped'::text, 'passes'::text]) = '{}'::jsonb) AND (attributes ?& ARRAY['instancesPurged'::text, 'decisionsDeleted'::text, 'assignmentsDeleted'::text, 'joinArrivalsDeleted'::text, 'tasksDeleted'::text, 'instancesSkipped'::text, 'passes'::text]) AND (jsonb_typeof((attributes -> 'instancesPurged'::text)) = 'number'::text) AND (jsonb_typeof((attributes -> 'decisionsDeleted'::text)) = 'number'::text) AND (jsonb_typeof((attributes -> 'assignmentsDeleted'::text)) = 'number'::text) AND (jsonb_typeof((attributes -> 'joinArrivalsDeleted'::text)) = 'number'::text) AND (jsonb_typeof((attributes -> 'tasksDeleted'::text)) = 'number'::text) AND (jsonb_typeof((attributes -> 'instancesSkipped'::text)) = 'number'::text) AND (jsonb_typeof((attributes -> 'passes'::text)) = 'number'::text) AND ((attributes ->> 'instancesPurged'::text) ~ '^(0|[1-9][0-9]{0,8})$'::text) AND ((attributes ->> 'decisionsDeleted'::text) ~ '^(0|[1-9][0-9]{0,8})$'::text) AND ((attributes ->> 'assignmentsDeleted'::text) ~ '^(0|[1-9][0-9]{0,8})$'::text) AND ((attributes ->> 'joinArrivalsDeleted'::text) ~ '^(0|[1-9][0-9]{0,8})$'::text) AND ((attributes ->> 'tasksDeleted'::text) ~ '^(0|[1-9][0-9]{0,8})$'::text) AND ((attributes ->> 'instancesSkipped'::text) ~ '^(0|[1-9][0-9]{0,8})$'::text) AND ((attributes ->> 'passes'::text) ~ '^[1-9][0-9]{0,2}$'::text)) OR ((action = 'purge_delegations'::text) AND (resource_type = 'workflow_delegation_purge'::text) AND (message = 'Workflow retention purge of delegations of a tenant batch.'::text) AND ((attributes - ARRAY['delegationsPurged'::text, 'delegationsSkipped'::text, 'passes'::text]) = '{}'::jsonb) AND (attributes ?& ARRAY['delegationsPurged'::text, 'delegationsSkipped'::text, 'passes'::text]) AND (jsonb_typeof((attributes -> 'delegationsPurged'::text)) = 'number'::text) AND (jsonb_typeof((attributes -> 'delegationsSkipped'::text)) = 'number'::text) AND (jsonb_typeof((attributes -> 'passes'::text)) = 'number'::text) AND ((attributes ->> 'delegationsPurged'::text) ~ '^(0|[1-9][0-9]{0,8})$'::text) AND ((attributes ->> 'delegationsSkipped'::text) ~ '^(0|[1-9][0-9]{0,8})$'::text) AND ((attributes ->> 'passes'::text) ~ '^[1-9][0-9]{0,2}$'::text))))"
   }
 ];
 
@@ -720,6 +800,7 @@ const OWNER_REACHED_TABLES: Readonly<Record<string, string>> = {
   awcms_omes_operation_requests: TENANT_ISOLATION_LENIENT,
   awcms_procurement_documents: TENANT_ISOLATION,
   awcms_workflow_decisions: TENANT_ISOLATION,
+  awcms_workflow_delegations: TENANT_ISOLATION,
   awcms_workflow_instances: TENANT_ISOLATION,
   awcms_workflow_join_arrivals: TENANT_ISOLATION,
   awcms_workflow_purge_tombstones: TENANT_ISOLATION,
@@ -905,7 +986,12 @@ export async function pinWorkflowPurgeRoles(db: Bun.SQL): Promise<string[]> {
 
   // Session bounds (sql/947, the sql/428 convention).
   findings.push(
-    ...(await findDedicatedRoleTimeoutFindings(db, WORKFLOW_PURGE_JOB_ROLE))
+    ...(await findDedicatedRoleTimeoutFindings(
+      db,
+      WORKFLOW_PURGE_JOB_ROLE,
+      // sql/956: the job's session does its interval arithmetic in UTC.
+      { ...DEDICATED_ROLE_SESSION_TIMEOUTS, TimeZone: "UTC" }
+    ))
   );
 
   // What the owner owns.
@@ -968,6 +1054,26 @@ export async function pinWorkflowPurgeRoles(db: Bun.SQL): Promise<string[]> {
     } else if (!pinnedFloors.has(row.policy)) {
       findings.push(
         `${row.table_name} has a RESTRICTIVE policy ${row.policy} that reaches ${WORKFLOW_PURGE_OWNER_ROLE} and is not a reviewed floor (it could hide a referencing row from the owner, so the instance would look free)`
+      );
+    }
+  }
+
+  // sql/956: the application role no longer deletes a delegation (a revocation
+  // is a status change); only the purge owner holds DELETE.
+  const appDelete = (await db`
+    SELECT has_table_privilege('awcms_app', 'awcms_workflow_delegations', 'DELETE') AS app_del,
+           has_table_privilege('awcms_worker', 'awcms_workflow_delegations', 'DELETE') AS worker_del,
+           has_table_privilege('public', 'awcms_workflow_delegations', 'DELETE') AS public_del
+  `) as { app_del: boolean; worker_del: boolean; public_del: boolean }[];
+
+  for (const [role, held] of [
+    ["awcms_app", appDelete[0]?.app_del],
+    ["awcms_worker", appDelete[0]?.worker_del],
+    ["PUBLIC", appDelete[0]?.public_del]
+  ] as const) {
+    if (held) {
+      findings.push(
+        `${role} holds DELETE on awcms_workflow_delegations; only ${WORKFLOW_PURGE_OWNER_ROLE} may (a revocation is a status change)`
       );
     }
   }
@@ -1293,9 +1399,234 @@ export async function probeWorkflowRetentionExpand(
 
       await release(scoped);
 
-      if (!(await eligible(old))) {
-        findings.push("a released hold still holds the instance");
+      // The grace period (sql/956, owner decision of 17 December 2026): a hold
+      // released moments ago STILL holds; one released 29 days ago still holds;
+      // one released 31 days ago no longer does. `released_at` is database-stamped
+      // and final, so the back-dating is done with triggers off, then restored.
+      if (await eligible(old)) {
+        findings.push(
+          "a hold released a moment ago did not hold the instance (the 30-day grace is gone)"
+        );
       }
+
+      const backdate = async (days: number): Promise<void> => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          UPDATE awcms_data_lifecycle_legal_holds
+          SET released_at = clock_timestamp() - make_interval(days => ${days})
+          WHERE tenant_id = ${tenant} AND status = 'released'
+        `;
+        await tx`SET LOCAL session_replication_role = origin`;
+      };
+
+      await backdate(29);
+
+      if (await eligible(old)) {
+        findings.push(
+          "a hold released 29 days ago did not hold the instance (the grace period is shorter than 30 days)"
+        );
+      }
+
+      await backdate(31);
+
+      if (!(await eligible(old))) {
+        findings.push(
+          "a hold released 31 days ago still holds the instance (the grace period is longer than 30 days)"
+        );
+      }
+
+      // An ACTIVE hold whose ends_at lapsed holds for the same 30 days after it.
+      const lapse = async (days: number): Promise<string> => {
+        await tx`SET LOCAL session_replication_role = replica`;
+
+        const rows = (await tx`
+          INSERT INTO awcms_data_lifecycle_legal_holds
+            (tenant_id, descriptor_key, scope_description, reason,
+             authority_reference, requested_by, starts_at, ends_at)
+          VALUES (${tenant}, NULL, 's', 'r', 'a', ${actor},
+                  now() - interval '200 days',
+                  clock_timestamp() - make_interval(days => ${days}))
+          RETURNING id
+        `) as { id: string }[];
+
+        await tx`SET LOCAL session_replication_role = origin`;
+
+        return rows[0]!.id;
+      };
+      const lapsed = await lapse(29);
+
+      if (await eligible(old)) {
+        findings.push(
+          "an active hold that lapsed 29 days ago did not hold the instance"
+        );
+      }
+
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`DELETE FROM awcms_data_lifecycle_legal_holds WHERE id = ${lapsed}`;
+      await tx`SET LOCAL session_replication_role = origin`;
+      await lapse(31);
+
+      if (!(await eligible(old))) {
+        findings.push(
+          "an active hold that lapsed 31 days ago still holds the instance"
+        );
+      }
+
+      // Delegations (sql/956): the control, the clock, the holds and the grace.
+      const delegation = async (
+        revokedMonths: number | null
+      ): Promise<string> => {
+        await tx`SET LOCAL session_replication_role = replica`;
+
+        const rows = (await tx`
+          INSERT INTO awcms_workflow_delegations
+            (tenant_id, delegator_tenant_user_id, delegate_tenant_user_id,
+             effective_from, reason, status, created_by_tenant_user_id, revoked_at)
+          VALUES (${tenant}, ${crypto.randomUUID()}, ${crypto.randomUUID()},
+                  now() - interval '90 months', 'probe',
+                  ${revokedMonths === null ? "active" : "revoked"}, ${actor},
+                  ${
+                    revokedMonths === null
+                      ? null
+                      : tx`now() - make_interval(months => ${revokedMonths})`
+                  })
+          RETURNING id
+        `) as { id: string }[];
+
+        await tx`SET LOCAL session_replication_role = origin`;
+
+        return rows[0]!.id;
+      };
+      const delegationEligible = async (
+        id: string | null,
+        forTenant: string | null = tenant
+      ): Promise<boolean> => {
+        const rows = (await tx`
+          SELECT awcms_workflow_delegation_purge_eligible(${forTenant}::uuid, ${id}::uuid) AS ok
+        `) as { ok: boolean }[];
+
+        return rows[0]!.ok;
+      };
+
+      // The earlier holds of this probe are on the same tenant: clear them so the
+      // delegation checks start from no hold at all.
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`DELETE FROM awcms_data_lifecycle_legal_holds WHERE tenant_id = ${tenant}`;
+      await tx`SET LOCAL session_replication_role = origin`;
+
+      const oldDelegation = await delegation(25);
+
+      if (!(await delegationEligible(oldDelegation))) {
+        findings.push(
+          "positive control failed: a delegation revoked 25 months ago is not eligible"
+        );
+      }
+      if (await delegationEligible(await delegation(23))) {
+        findings.push("a delegation revoked 23 months ago is eligible");
+      }
+      if (await delegationEligible(await delegation(null))) {
+        findings.push(
+          "an open-ended, never-revoked delegation is eligible (it must never be)"
+        );
+      }
+      if (await delegationEligible(oldDelegation, other)) {
+        findings.push("a delegation is eligible for another tenant's id");
+      }
+      if (
+        (await delegationEligible(null)) ||
+        (await delegationEligible(oldDelegation, null))
+      ) {
+        findings.push("a NULL argument made a delegation eligible");
+      }
+
+      const delegationHold = await hold(null);
+
+      if (await delegationEligible(oldDelegation)) {
+        findings.push("a tenant-wide active hold did not hold the delegation");
+      }
+
+      await release(delegationHold);
+
+      if (await delegationEligible(oldDelegation)) {
+        findings.push(
+          "a hold released a moment ago did not hold the delegation (the 30-day grace is gone)"
+        );
+      }
+
+      const backdateDelegationHold = async (days: number): Promise<void> => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          UPDATE awcms_data_lifecycle_legal_holds
+          SET released_at = clock_timestamp() - make_interval(days => ${days})
+          WHERE id = ${delegationHold}
+        `;
+        await tx`SET LOCAL session_replication_role = origin`;
+      };
+
+      await backdateDelegationHold(29);
+
+      if (await delegationEligible(oldDelegation)) {
+        findings.push(
+          "a hold released 29 days ago did not hold the delegation"
+        );
+      }
+
+      await backdateDelegationHold(31);
+
+      if (!(await delegationEligible(oldDelegation))) {
+        findings.push("a hold released 31 days ago still holds the delegation");
+      }
+
+      // The clock no writer can set (sql/956): as `awcms_app`, a forged INSERT
+      // (a window that already ended) and a forged UPDATE (moving
+      // `effective_from`) are refused by the guard trigger, with the triggers back
+      // ON for these two statements.
+      await tx`SET LOCAL session_replication_role = origin`;
+
+      const activeDelegation = await delegation(null);
+      const guardRefuses = async (
+        label: string,
+        statement: (db: Bun.SQL) => Promise<unknown>
+      ): Promise<void> => {
+        let message = "";
+
+        try {
+          await tx.savepoint(async (savepoint) => {
+            await savepoint.unsafe("SET LOCAL ROLE awcms_app");
+            await statement(savepoint);
+          });
+        } catch (error) {
+          // tx-swallow-ok: savepoint -- the guard refusing is the expected
+          // outcome; only a success (or another error) is a finding.
+          message = error instanceof Error ? error.message : String(error);
+        }
+
+        if (!message.includes("WORKFLOW_DELEGATION_CLOCK")) {
+          findings.push(
+            `${label}: expected the delegation clock guard to refuse it, got ${message === "" ? "success" : message.slice(0, 120)}`
+          );
+        }
+      };
+
+      await guardRefuses(
+        "awcms_app INSERT of a delegation that has already ended",
+        (db) => db`
+          INSERT INTO awcms_workflow_delegations
+            (tenant_id, delegator_tenant_user_id, delegate_tenant_user_id,
+             effective_from, effective_to, reason, created_by_tenant_user_id)
+          VALUES (${tenant}, ${crypto.randomUUID()}, ${crypto.randomUUID()},
+                  now() - interval '90 months', now() - interval '60 months',
+                  'forged', ${actor})
+        `
+      );
+      await guardRefuses(
+        "awcms_app UPDATE of effective_from on a delegation",
+        (db) => db`
+          UPDATE awcms_workflow_delegations
+          SET effective_from = now() - interval '120 months'
+          WHERE id = ${activeDelegation}
+        `
+      );
 
       throw new RollbackProbe();
     });

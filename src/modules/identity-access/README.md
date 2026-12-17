@@ -91,6 +91,13 @@ action:
   (23505→409); a missing target → 404 before the write (anti existence-oracle).
   Assigning a role to the acting tenant user is refused first, before any
   query: 409 `SELF_ASSIGN_DENIED`.
+  The same code refuses a role grant to a group the acting tenant user belongs
+  to (local or directory-managed), and `POST /api/v1/user-groups/members` when
+  the acting tenant user adds themselves to a group that holds an unrevoked,
+  unexpired role grant (including one on a soft-deleted role or one not yet in
+  effect), owner included (ADR-0191). Both take a row lock on the group first,
+  so the two checks cannot pass in parallel. Adding yourself to an empty group, and
+  adding other people, stay allowed.
 
 The admin client uses the `sendJson(method, url, body?)` helper
 (`src/lib/ui/admin-form-client.ts`) for PATCH/DELETE — an external script

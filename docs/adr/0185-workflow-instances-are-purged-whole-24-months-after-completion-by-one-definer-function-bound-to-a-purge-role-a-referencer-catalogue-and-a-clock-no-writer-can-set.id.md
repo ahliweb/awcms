@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0185-workflow-instances-are-purged-whole-24-months-after-completion-by-one-definer-function-bound-to-a-purge-role-a-referencer-catalogue-and-a-clock-no-writer-can-set.md)
 
-<!-- i18n-source-hash: sha256:94cba77f28732e65b7b46ca8c411cc1698d61b5bda8ac1683e17f9091967ef44 -->
+<!-- i18n-source-hash: sha256:0b8deb0e85a7aeb7a9e6c4928123190b475e491b8f01d710504c7b20f94328b4 -->
 
 # ADR-0185 — Instance workflow dipurge utuh, 24 bulan setelah selesai, oleh satu fungsi definer yang terikat ke role purge, katalog pereferensi, dan jam yang tidak dapat ditulis penulis mana pun
 
@@ -270,3 +270,7 @@ Dicatat bersama perubahan S3 (`sql/947`, `scripts/workflow-purge.ts`); keputusan
 - **Dua kunci, dry run bawaan.** `--commit` dan `WORKFLOW_PURGE_ENABLED` bagian 10 keduanya wajib untuk menghapus; `--commit` tanpa gerbang ditolak dengan exit 1; `--tenant=<uuid>` membatasi satu run pada satu tenant (keputusan pemilik 7). Baris crontab dikirim dikomentari.
 - **Yang belum dilaporkan dry run S3.** Bagian 10 meminta rincian hitungan layak menurut perujuk, lantai, legal hold dan keputusan on-behalf. Role job tidak punya hak tabel untuk membacanya, sehingga rincian itu butuh fungsi definer teruji ketiga; S3 hanya melaporkan hitungan layak dan instan penyelesaian tertua. Sisa untuk S5, bersama masa tenggang setelah legal hold dilepas (komentar di Issue #1818 setelah audit PR #1920) dan pengaktifan oleh pemilik.
 - **Baris audit** ditulis dalam transaksi sendiri setelah purge ter-commit: insert audit yang gagal tidak bisa membatalkan penghapusan yang tak terpulihkan, sehingga ia dicatat dan membuat run `partial`.
+
+## Amandemen
+
+- **2026-12-17 (Issue #1818, keputusan pemilik).** Legal hold yang dilepas kurang dari 30 hari lalu, menurut `released_at` yang dicap database, masih menahan purge (masa tenggang yang diminta audit keamanan PR #1920). 30 hari yang sama berlaku untuk hold `active` yang `ends_at`-nya sudah lewat: ia menahan sampai 30 hari setelah `ends_at`. Kedua aturan adalah `interval '30 days'` pada fungsi kelayakan (`sql/956`) dan berlaku untuk instance maupun delegasi. Irisan delegasi S4 (bagian 8) dikirim pada perubahan yang sama, dengan trigger penjaga yang membuat jam delegasi tidak dapat diatur penulis mana pun. Isi ADR di atas tidak ditulis ulang.

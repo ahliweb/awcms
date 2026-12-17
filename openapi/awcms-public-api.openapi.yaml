@@ -39297,7 +39297,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The group is directory-managed (GROUP_EXTERNALLY_MANAGED).
+          description: "`GROUP_EXTERNALLY_MANAGED` - the group is directory-managed; or `SELF_ASSIGN_DENIED` - the target is the acting tenant user and the group holds at least one unrevoked, unexpired role grant (including one on a soft-deleted role or one not yet in effect). Adding yourself to a group that holds no role is allowed. Refused before the write; another holder of `identity_access.user_groups.assign` adds the member."
           content:
             application/json:
               schema:

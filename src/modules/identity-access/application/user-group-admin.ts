@@ -21,6 +21,7 @@
  * additionally tenant-filtered as defence in depth, and audits.
  */
 import { recordAuditEvent } from "../../logging/application/audit-log";
+import { SelfAssignmentError } from "./user-admin";
 
 const AUDIT_MODULE_KEY = "identity_access";
 const POSTGRES_UNIQUE_VIOLATION = "23505";
@@ -485,6 +486,48 @@ export async function addUserGroupMember(
   correlationId?: string
 ): Promise<{ added: boolean }> {
   await assertGroupIsLocal(tx, tenantId, input.userGroupId);
+
+  // ADR-0191 section 2: adding yourself to a group that already holds a role
+  // grant is a self-grant through the group. Refused before the INSERT. Adding
+  // yourself to an empty group, and adding other people, stay allowed.
+  if (input.tenantUserId === actorTenantUserId) {
+    // Lock the group row first, the same lock `assignRoleToGroup` takes before
+    // its membership check, so "grant R to G" and "add me to G" cannot both
+    // pass their checks in parallel (READ COMMITTED would let them). Waiting
+    // here and then reading the grant afterwards sees the other commit. An
+    // unknown or soft-deleted group locks nothing, the grant read finds
+    // nothing, and the existing not-found path answers as before.
+    await tx`
+      SELECT 1 FROM awcms_user_groups
+      WHERE tenant_id = ${tenantId} AND id = ${input.userGroupId}
+        AND deleted_at IS NULL
+      FOR UPDATE
+    `;
+
+    // Deliberately NOT the predicate of `activeRoleGrants` (grant-source.ts):
+    // no `effective_from` filter and no join to `awcms_roles`. Refusing is the
+    // conservative side. `softDeleteRole` does not revoke its policies and
+    // `restoreRole` revives them, and a grant not yet in effect will be, so a
+    // self-add that raced past either would end as a self-grant. Only a
+    // revoked or elapsed grant stops blocking.
+    const heldRoles = (await tx`
+      SELECT 1 FROM awcms_access_policies p
+      JOIN awcms_user_groups g
+        ON g.tenant_id = p.tenant_id AND g.id = p.user_group_id
+      WHERE p.tenant_id = ${tenantId}
+        AND p.user_group_id = ${input.userGroupId}
+        AND g.deleted_at IS NULL
+        AND p.status = 'active'
+        AND (p.effective_to IS NULL OR p.effective_to > now())
+      LIMIT 1
+    `) as unknown[];
+
+    if (heldRoles.length > 0) {
+      throw new SelfAssignmentError(
+        "You cannot add yourself to a group that holds a role."
+      );
+    }
+  }
 
   const rows = (await tx`
     INSERT INTO awcms_user_group_members

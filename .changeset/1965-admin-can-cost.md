@@ -1,5 +1,0 @@
----
-"awcms": patch
----
-
-perf(identity-access): cheaper `can()` probes on admin screens (Issue #1965). Module availability and entitlement are now memoised in the per-render authorization read cache (keyed by tenant, module, required entitlement and the render clock), so N probes on one module issue one query instead of N. `loadAdminScreen` now also hands screens `canShow()`, a quiet sibling of `can()` that passes `recordDecision: false`, so a repeated ALLOW leaves no `awcms_abac_decision_logs` row; `can()` keeps logging every decision. Only boolean button/section visibility flags on admin pages use `canShow()`; any call whose result leads to a query stays on `can()`. A DENY, MFA refusal or SoD block is always logged, the entry decision and every endpoint still log. No authorization outcome changes. The quiet-allow allow-list gains exactly `src/lib/auth/admin-screen.ts`, and a per-page `can(`/`canShow(` budget test is added. Documented in `docs/awcms/16_backend_data_access_integration.md` (en/id). `canAll` was not added.

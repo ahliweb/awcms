@@ -1,0 +1,126 @@
+import { describe, expect, test } from "bun:test";
+
+import {
+  SelfAssignmentError,
+  assignRoleToGroup
+} from "../src/modules/identity-access/application/user-admin";
+import { addUserGroupMember } from "../src/modules/identity-access/application/user-group-admin";
+
+const TENANT = "00000000-0000-4000-8000-000000000001";
+const ACTOR = "00000000-0000-4000-8000-0000000000a1";
+const OTHER = "00000000-0000-4000-8000-0000000000a2";
+const GROUP = "00000000-0000-4000-8000-0000000000c1";
+const ROLE = "00000000-0000-4000-8000-0000000000b1";
+
+/** A fake transaction that answers by the table named in the SQL text. */
+function fakeTx(rows: { membership?: boolean; heldRole?: boolean }) {
+  const writes: string[] = [];
+  const queries: string[] = [];
+  const tx = ((strings: TemplateStringsArray): Promise<unknown[]> => {
+    const sql = strings.join("?");
+    queries.push(sql);
+    if (/^\s*(INSERT|UPDATE|DELETE)/i.test(sql)) writes.push(sql);
+    if (sql.includes("FOR UPDATE")) return Promise.resolve([{}]);
+    if (sql.includes("FROM awcms_user_group_members")) {
+      return Promise.resolve(rows.membership ? [{}] : []);
+    }
+    if (sql.includes("FROM awcms_access_policies p")) {
+      return Promise.resolve(rows.heldRole ? [{}] : []);
+    }
+    if (sql.includes("source <> 'local'")) {
+      return Promise.resolve([]);
+    }
+    if (sql.includes("group_exists")) {
+      return Promise.resolve([
+        { group_exists: false, role_exists: false, role_is_system: false }
+      ]);
+    }
+    if (sql.startsWith("\n    INSERT INTO awcms_user_group_members")) {
+      return Promise.resolve([{ id: "m1" }]);
+    }
+    return Promise.resolve([]);
+  }) as unknown as Bun.TransactionSQL;
+  return { tx, writes, queries };
+}
+
+describe("assignRoleToGroup: no role is granted to a group the actor belongs to", () => {
+  test("refuses when the actor is a current member, before any write", async () => {
+    const { tx, writes } = fakeTx({ membership: true });
+    await expect(
+      assignRoleToGroup(tx, TENANT, ACTOR, GROUP, ROLE)
+    ).rejects.toThrow(SelfAssignmentError);
+    expect(writes).toEqual([]);
+  });
+
+  test("locks the group row first, then reads membership, before any other query", async () => {
+    const { tx, queries } = fakeTx({ membership: true });
+    await assignRoleToGroup(tx, TENANT, ACTOR, GROUP, ROLE).catch(() => {});
+    expect(queries).toHaveLength(2);
+    expect(queries[0]).toContain("FROM awcms_user_groups");
+    expect(queries[0]).toContain("FOR UPDATE");
+    expect(queries[1]).toContain("FROM awcms_user_group_members");
+  });
+
+  test("a non-member is not refused for this reason", async () => {
+    const { tx } = fakeTx({ membership: false });
+    await expect(
+      assignRoleToGroup(tx, TENANT, ACTOR, GROUP, ROLE)
+    ).rejects.toThrow("does not reference a live record");
+  });
+});
+
+describe("addUserGroupMember: no self-add to a group that holds a role", () => {
+  test("refuses adding yourself to a group holding a live role grant", async () => {
+    const { tx, writes } = fakeTx({ heldRole: true });
+    await expect(
+      addUserGroupMember(tx, TENANT, ACTOR, {
+        userGroupId: GROUP,
+        tenantUserId: ACTOR
+      })
+    ).rejects.toThrow(SelfAssignmentError);
+    expect(writes).toEqual([]);
+  });
+
+  test("orders: directory check, lock, held-roles read, and only then the INSERT", async () => {
+    const { tx, queries } = fakeTx({ heldRole: false });
+    await addUserGroupMember(tx, TENANT, ACTOR, {
+      userGroupId: GROUP,
+      tenantUserId: ACTOR
+    });
+    expect(queries[0]).toContain("source <> 'local'");
+    expect(queries[1]).toContain("FOR UPDATE");
+    expect(queries[2]).toContain("FROM awcms_access_policies");
+    expect(queries[3]).toContain("INSERT INTO awcms_user_group_members");
+  });
+
+  test("adding another person takes no lock and reads no grants", async () => {
+    const { tx, queries } = fakeTx({ heldRole: true });
+    await addUserGroupMember(tx, TENANT, ACTOR, {
+      userGroupId: GROUP,
+      tenantUserId: OTHER
+    });
+    expect(queries.some((q) => q.includes("FOR UPDATE"))).toBe(false);
+    expect(queries.some((q) => q.includes("awcms_access_policies"))).toBe(
+      false
+    );
+  });
+
+  test("allows adding yourself to a group that holds no role", async () => {
+    const { tx, writes } = fakeTx({ heldRole: false });
+    const result = await addUserGroupMember(tx, TENANT, ACTOR, {
+      userGroupId: GROUP,
+      tenantUserId: ACTOR
+    });
+    expect(result).toEqual({ added: true });
+    expect(writes.length).toBeGreaterThan(0);
+  });
+
+  test("allows adding another person to a group that holds a role", async () => {
+    const { tx } = fakeTx({ heldRole: true });
+    const result = await addUserGroupMember(tx, TENANT, ACTOR, {
+      userGroupId: GROUP,
+      tenantUserId: OTHER
+    });
+    expect(result).toEqual({ added: true });
+  });
+});

@@ -14,6 +14,23 @@
  * the run to one tenant: the first commit run of an environment is limited to one
  * tenant by this flag (ADR-0185 owner decision 7).
  */
+/**
+ * How long a legal hold that was RELEASED keeps holding the purge (owner decision
+ * of 17 December 2026, Issue #1818: the audit of PR #1920 asked for a period in
+ * which the trace of a release can be read before the data it freed is
+ * destroyed). Measured against the database-stamped `released_at` of the hold.
+ *
+ * The rule itself lives in SQL, as the `interval '30 days'` literal of
+ * `awcms_workflow_instance_purge_eligible` and
+ * `awcms_workflow_delegation_purge_eligible` (sql/956): the database decides, not
+ * the job. This constant is the documented, named twin of that literal; the
+ * `security:readiness` pin and the tests compare it with the function bodies, so
+ * changing one without the other turns a check red. Changing the period is a new
+ * migration (the functions are replaced) and an owner decision, never a config
+ * value.
+ */
+export const WORKFLOW_PURGE_LEGAL_HOLD_RELEASE_GRACE_DAYS = 30;
+
 export type WorkflowPurgeMode =
   | {
       kind: "run";

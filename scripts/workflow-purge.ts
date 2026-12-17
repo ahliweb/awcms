@@ -50,6 +50,10 @@ import {
 } from "../src/lib/jobs/job-runner";
 import { logScriptFailure } from "../src/lib/logging/error-log";
 import {
+  runWorkflowDelegationDryRun,
+  runWorkflowDelegationPurge
+} from "../src/modules/workflow-approval/application/workflow-delegation-purge";
+import {
   WORKFLOW_PURGE_BATCH_LIMIT,
   runWorkflowPurge,
   runWorkflowPurgeDryRun
@@ -100,7 +104,7 @@ async function main() {
       {
         name: "workflow:purge",
         description:
-          "Removes finished workflow approvals (approved, rejected, cancelled) whole, 24 months after the database stamped their completion (longer for a governed resource type), through the reviewed definer function; a held, referenced or too-young instance is left alone. Dry run unless --commit and WORKFLOW_PURGE_ENABLED=true.",
+          "Removes finished workflow approvals (approved, rejected, cancelled) whole, 24 months after the database stamped their completion (longer for a governed resource type), and then delegations 24 months after they ended, through the reviewed definer functions; a held (a legal hold in force, or released less than 30 days ago), referenced, cited or too-young row is left alone. Dry run unless --commit and WORKFLOW_PURGE_ENABLED=true.",
         handler: async (ctx): Promise<JobHandlerResult> => {
           const onlyTenantId = mode.onlyTenantId;
 
@@ -108,15 +112,23 @@ async function main() {
             const dry = await runWorkflowPurgeDryRun(sql, ctx, {
               onlyTenantId
             });
-            const failed = dry.failed.length > 0;
+            const delegationDry = await runWorkflowDelegationDryRun(sql, ctx, {
+              onlyTenantId
+            });
+            const failed =
+              dry.failed.length > 0 || delegationDry.failed.length > 0;
 
             console.log(
               `workflow:purge DRY RUN — correlationId=${ctx.correlationId} ` +
                 `tenants=${dry.tenantsChecked} eligible=${dry.eligible} ` +
+                `delegationsEligible=${delegationDry.eligible} ` +
                 `oldestCompletedAt=${dry.oldestCompletedAt ?? "none"} ` +
                 `batchLimit=${WORKFLOW_PURGE_BATCH_LIMIT} (dry-run: nothing was deleted)` +
                 (dry.cappedTenants.length > 0
                   ? ` (the count is a lower bound for ${dry.cappedTenants.length} tenant(s) that hit the scan bound)`
+                  : "") +
+                (delegationDry.cappedTenants.length > 0
+                  ? ` (the delegation count is a lower bound for ${delegationDry.cappedTenants.length} tenant(s) that hit the scan bound)`
                   : "") +
                 (failed
                   ? ` (FAILED for ${dry.failed.length} tenant(s): ${dry.failed.map((f) => f.tenantId).join(", ")})`
@@ -124,46 +136,70 @@ async function main() {
             );
 
             return {
-              status: failed || dry.aborted ? "partial" : "success",
+              status:
+                failed || dry.aborted || delegationDry.aborted
+                  ? "partial"
+                  : "success",
               itemCounts: {
                 tenantsChecked: dry.tenantsChecked,
                 eligible: dry.eligible,
+                delegationsEligible: delegationDry.eligible,
                 tenantsCapped: dry.cappedTenants.length,
-                failedTenants: dry.failed.length
+                failedTenants: dry.failed.length + delegationDry.failed.length
               },
               detail: failed
-                ? `Dry-run pass FAILED (error class logged, no message) for: ${dry.failed.map((f) => f.tenantId).join(", ")}`
-                : dry.aborted
+                ? `Dry-run pass FAILED (error class logged, no message) for: ${[...dry.failed, ...delegationDry.failed].map((f) => f.tenantId).join(", ")}`
+                : dry.aborted || delegationDry.aborted
                   ? "Cancelled before every tenant was visited."
                   : undefined
             };
           }
 
           const purge = await runWorkflowPurge(sql, ctx, { onlyTenantId });
-          const failed = purge.failed.length > 0;
-          const backlog = purge.tenantsWithBacklog.length > 0;
-          const auditLost = purge.auditFailures.length > 0;
+          // After the instances: a delegation is held while a decision that
+          // cites it survives, and those decisions go with their instance.
+          const delegations = await runWorkflowDelegationPurge(sql, ctx, {
+            onlyTenantId
+          });
+          const failedIds = [...purge.failed, ...delegations.failed];
+          const backlogIds = [
+            ...purge.tenantsWithBacklog,
+            ...delegations.tenantsWithBacklog
+          ];
+          const auditLostIds = [
+            ...purge.auditFailures,
+            ...delegations.auditFailures
+          ];
+          const failed = failedIds.length > 0;
+          const backlog = backlogIds.length > 0;
+          const auditLost = auditLostIds.length > 0;
 
           console.log(
             `workflow:purge complete — correlationId=${ctx.correlationId} ` +
               `tenants=${purge.tenantsChecked} instancesPurged=${purge.totals.instancesPurged} ` +
               `decisions=${purge.totals.decisionsDeleted} assignments=${purge.totals.assignmentsDeleted} ` +
               `joinArrivals=${purge.totals.joinArrivalsDeleted} tasks=${purge.totals.tasksDeleted} ` +
-              `skipped=${purge.totals.instancesSkipped}` +
+              `skipped=${purge.totals.instancesSkipped} ` +
+              `delegationsPurged=${delegations.totals.delegationsPurged} ` +
+              `delegationsSkipped=${delegations.totals.delegationsSkipped}` +
               (failed
-                ? ` (FAILED for ${purge.failed.length} tenant pass(es): ${purge.failed.map((f) => f.tenantId).join(", ")})`
+                ? ` (FAILED for ${failedIds.length} tenant pass(es): ${failedIds.map((f) => f.tenantId).join(", ")})`
                 : "") +
               (backlog
-                ? ` (${purge.tenantsWithBacklog.length} tenant(s) hit the pass cap with candidates remaining; the next run continues them)`
+                ? ` (${backlogIds.length} tenant pass(es) hit the pass cap with candidates remaining; the next run continues them)`
                 : "") +
               (auditLost
-                ? ` (the audit row of ${purge.auditFailures.length} tenant(s) could not be written; the purges committed)`
+                ? ` (the audit row of ${auditLostIds.length} tenant pass(es) could not be written; the purges committed)`
                 : "")
           );
 
           return {
             status:
-              failed || backlog || auditLost || purge.aborted
+              failed ||
+              backlog ||
+              auditLost ||
+              purge.aborted ||
+              delegations.aborted
                 ? "partial"
                 : "success",
             itemCounts: {
@@ -174,17 +210,19 @@ async function main() {
               joinArrivalsDeleted: purge.totals.joinArrivalsDeleted,
               tasksDeleted: purge.totals.tasksDeleted,
               instancesSkipped: purge.totals.instancesSkipped,
-              failedTenants: purge.failed.length,
-              tenantsWithBacklog: purge.tenantsWithBacklog.length,
-              auditFailures: purge.auditFailures.length
+              delegationsPurged: delegations.totals.delegationsPurged,
+              delegationsSkipped: delegations.totals.delegationsSkipped,
+              failedTenants: failedIds.length,
+              tenantsWithBacklog: backlogIds.length,
+              auditFailures: auditLostIds.length
             },
             detail: failed
-              ? `Tenant pass FAILED (error class logged, no message) for: ${purge.failed.map((f) => f.tenantId).join(", ")}`
+              ? `Tenant pass FAILED (error class logged, no message) for: ${failedIds.map((f) => f.tenantId).join(", ")}`
               : auditLost
-                ? `The audit row could not be written for: ${purge.auditFailures.join(", ")}`
+                ? `The audit row could not be written for: ${auditLostIds.join(", ")}`
                 : backlog
-                  ? `Candidates remain after the pass cap for: ${purge.tenantsWithBacklog.join(", ")}`
-                  : purge.aborted
+                  ? `Candidates remain after the pass cap for: ${backlogIds.join(", ")}`
+                  : purge.aborted || delegations.aborted
                     ? "Cancelled before every tenant was visited; the remaining instances are unknown."
                     : undefined
           };

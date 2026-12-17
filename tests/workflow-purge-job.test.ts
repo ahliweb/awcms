@@ -247,6 +247,36 @@ describe("the job can delete only through the reviewed function", () => {
     expect(body).not.toContain("awcms_workflow_purge_instance");
   });
 
+  test("the delegation phase (sql/956) never deletes by its own statement, and its audit counters are the ones the policy admits", () => {
+    const delegations = read(
+      "src/modules/workflow-approval/application/workflow-delegation-purge.ts"
+    );
+    const migration = read(
+      "sql/956_awcms_workflow_purge_delegations_and_hold_grace.sql"
+    );
+
+    expect(delegations).not.toMatch(/DELETE\s+FROM/i);
+    expect(delegations).toContain("awcms_workflow_purge_delegation(");
+
+    const dryStart = delegations.indexOf(
+      "export async function runWorkflowDelegationDryRun"
+    );
+
+    expect(delegations.slice(dryStart)).not.toContain(
+      "purgeWorkflowDelegation("
+    );
+
+    for (const key of [
+      "delegationsPurged",
+      "delegationsSkipped",
+      "purge_delegations",
+      "workflow_delegation_purge"
+    ]) {
+      expect(delegations).toContain(key);
+      expect(migration).toContain(`'${key}'`);
+    }
+  });
+
   test("the audit row is written after the purges, in its own transaction, with counts only", () => {
     expect(app).toContain("recordAuditEvent(");
     expect(app.indexOf("purgeWorkflowInstance(tx")).toBeLessThan(
