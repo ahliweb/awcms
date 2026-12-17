@@ -1,8 +1,8 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:d0f5e8e05bc9de4c68f48f3cc2e7511b4856dcd8393af1f72e34bd7c75d0df77 -->
+<!-- i18n-source-hash: sha256:e0f67581d9f726c0f197aafc210cbfdc0ddd9d4830325c414fa405375105e31e -->
 
-# File drive — draf Master Blueprint dan PRD (langkah alur 1-2)
+# File drive — draf Master Blueprint, PRD, model ancaman, dan DPIA (langkah alur 1-3)
 
 > **Status: DRAF DESAIN, bukan deskripsi kode.** Per dokumen ini tidak ada
 > modul `file_drive`, tabel `awcms_file_drive_*`, migrasi, permission,
@@ -18,8 +18,11 @@
 > dan gerbang 15 tetap tindakan pemilik yang terpisah.
 
 Alur: [`../alur-pengembangan.id.md`](../alur-pengembangan.id.md) (v2, ADR-0156).
-Folder ini adalah **draf langkah 1 (Master Blueprint) dan langkah 2 (PRD)** untuk
-modul manajemen berkas self-hosted ala Google Drive bernama `file_drive`.
+Folder ini adalah **langkah 1 (Master Blueprint), langkah 2 (PRD), dan langkah 3
+(model ancaman dan draf DPIA)** untuk modul manajemen berkas self-hosted ala
+Google Drive bernama `file_drive`. Penomoran berkas mengikuti paket billing: 05
+dan 06 sudah ada, sedangkan 02 sampai 04 (alur UX, ERD dan data dictionary, API
+dan event) datang pada langkah alur 4 sampai 8.
 
 ## Tujuan
 
@@ -32,18 +35,18 @@ tambahan.
 
 ## Posisi dalam alur
 
-| Langkah | Artefak                                     | Status                                   |
-| ------- | ------------------------------------------- | ---------------------------------------- |
-| 1       | Master Blueprint (README ini)               | **Draf (PR ini)**                        |
-| 2       | PRD ([01-prd.id.md](01-prd.id.md))          | **Draf (PR ini)**, butuh bukti pengguna  |
-| 3       | Threat model dan analisis privasi (DPIA)    | Belum dimulai                            |
-| 4       | Visualisasi UX/UI dan alur tervalidasi      | Belum dimulai                            |
-| 5       | ERD dan data dictionary                     | Belum dimulai                            |
-| 6       | Matriks RBAC + ABAC + RLS                   | Belum dimulai                            |
-| 7       | Spesifikasi domain dan algoritma verifikasi | Belum dimulai                            |
-| 8       | Kontrak API (OpenAPI + AsyncAPI) + mock     | Belum dimulai                            |
-| 9       | Cross-spec review / Definition of Ready     | **Belum lolos**, keputusan pemilik       |
-| 13      | Deploy staging                              | Berlaku (staging ada, lihat keputusan 5) |
+| Langkah | Artefak                                     | Status                                                                                                 |
+| ------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
+| 1       | Master Blueprint (README ini)               | **Draf (PR ini)**                                                                                      |
+| 2       | PRD ([01-prd.id.md](01-prd.id.md))          | **Draf (PR ini)**, butuh bukti pengguna                                                                |
+| 3       | Threat model dan analisis privasi (DPIA)    | **Draf dalam tinjauan** ([05](05-threat-model.id.md), [06](06-dpia-draft.id.md)), belum ditandatangani |
+| 4       | Visualisasi UX/UI dan alur tervalidasi      | Belum dimulai                                                                                          |
+| 5       | ERD dan data dictionary                     | Belum dimulai                                                                                          |
+| 6       | Matriks RBAC + ABAC + RLS                   | Belum dimulai                                                                                          |
+| 7       | Spesifikasi domain dan algoritma verifikasi | Belum dimulai                                                                                          |
+| 8       | Kontrak API (OpenAPI + AsyncAPI) + mock     | Belum dimulai                                                                                          |
+| 9       | Cross-spec review / Definition of Ready     | **Belum lolos**, keputusan pemilik                                                                     |
+| 13      | Deploy staging                              | Berlaku (staging ada, lihat keputusan 5)                                                               |
 
 ## Keputusan pemilik (dicatat 2026-12-17)
 
@@ -153,54 +156,71 @@ ADR-0077 (outbox domain event), ADR-0094 (subjek data per tenant), ADR-0129
 
 ## Peta dokumen
 
-| Berkas                       | Langkah alur | Isi                                                                                               |
-| ---------------------------- | ------------ | ------------------------------------------------------------------------------------------------- |
-| [01-prd.id.md](01-prd.id.md) | 1, 2         | Masalah, status bukti, pengguna dan tugas, tujuan, non-tujuan, kebutuhan, risiko, rencana irisan. |
+| Berkas                                         | Langkah alur | Isi                                                                                                                        |
+| ---------------------------------------------- | ------------ | -------------------------------------------------------------------------------------------------------------------------- |
+| [01-prd.id.md](01-prd.id.md)                   | 1, 2         | Masalah, status bukti, pengguna dan tugas, tujuan, non-tujuan, kebutuhan, risiko, rencana irisan.                          |
+| [05-threat-model.id.md](05-threat-model.id.md) | 3            | Model ancaman STRIDE: 72 ancaman dalam delapan area, mitigasi dipetakan ke FR dan NFR, risiko sisa, uji, temuan untuk PRD. |
+| [06-dpia-draft.id.md](06-dpia-draft.id.md)     | 3            | Draf DPIA: data dan asumsi, tujuan, retensi, penerima, transfer, hak, risiko. Belum ditandatangani, tanpa kutipan hukum.   |
 
-Artefak langkah 3-8 belum ada (lihat daftar periksa di bawah).
+Berkas 02 sampai 04 (alur UX, ERD dan data dictionary, API dan event) dan artefak
+langkah 4 sampai 8 lainnya belum ada (lihat daftar periksa di bawah).
 
 ## Daftar periksa artefak langkah 3-8
 
-| Artefak                                                         | Langkah   | Status        |
-| --------------------------------------------------------------- | --------- | ------------- |
-| Threat model (unggah, tautan berbagi, tiket, pemindai, kunci)   | 3         | Belum dimulai |
-| Draf DPIA (data pribadi di berkas, retensi, berbagi)            | 3         | Belum dimulai |
-| Alur UX dan prototipe tervalidasi                               | 4         | Belum dimulai |
-| ERD dan data dictionary (`awcms_file_drive_*`)                  | 5         | Belum dimulai |
-| Matriks permission, ABAC, dan RLS (`file_drive.*`)              | 6         | Belum dimulai |
-| Spesifikasi domain (state machine, pindai, tiket, rekonsiliasi) | 7         | Belum dimulai |
-| API (OpenAPI) dan event (AsyncAPI) beserta mock                 | 8         | Belum dimulai |
-| ADR admission untuk `file_drive`                                | sebelum 9 | Akan disusun  |
-| ADR abstraksi storage-driver                                    | sebelum 9 | Akan disusun  |
+| Artefak                                                         | Langkah   | Status                                                                      |
+| --------------------------------------------------------------- | --------- | --------------------------------------------------------------------------- |
+| Threat model (unggah, tautan berbagi, tiket, pemindai, kunci)   | 3         | **Draf dalam tinjauan** ([05](05-threat-model.id.md)), belum ditandatangani |
+| Draf DPIA (data pribadi di berkas, retensi, berbagi)            | 3         | **Draf dalam tinjauan** ([06](06-dpia-draft.id.md)), belum ditandatangani   |
+| Alur UX dan prototipe tervalidasi                               | 4         | Belum dimulai                                                               |
+| ERD dan data dictionary (`awcms_file_drive_*`)                  | 5         | Belum dimulai                                                               |
+| Matriks permission, ABAC, dan RLS (`file_drive.*`)              | 6         | Belum dimulai                                                               |
+| Spesifikasi domain (state machine, pindai, tiket, rekonsiliasi) | 7         | Belum dimulai                                                               |
+| API (OpenAPI) dan event (AsyncAPI) beserta mock                 | 8         | Belum dimulai                                                               |
+| ADR admission untuk `file_drive`                                | sebelum 9 | Akan disusun                                                                |
+| ADR abstraksi storage-driver                                    | sebelum 9 | Akan disusun                                                                |
 
 ## Daftar pertanyaan terbuka (perlu konfirmasi manusia)
 
 Tidak satu pun diasumsikan. Jawabannya adalah keputusan pemilik, instansi, atau hukum.
 
-| ID    | Pertanyaan                                                                                                                                                                                                                 | Butuh                            |
-| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------- |
-| OQ-1  | Instansi mana yang menjadi pilot pertama, dan pengguna perwakilan siapa yang ikut validasi langkah 4?                                                                                                                      | Pemilik                          |
-| OQ-2  | Kelas data apa yang sebenarnya disimpan tiap instansi (berkas mana yang data pribadi, internal, publik)?                                                                                                                   | Instansi, tinjauan privasi       |
-| OQ-3  | Aturan retensi dan arsip untuk rekod pemerintah: apa yang berlaku, berapa lama, dan siapa yang boleh menghapus. Tidak ada peraturan yang dikutip di sini sampai diverifikasi ke sumber resmi.                              | Tinjauan hukum, petugas arsip    |
-| OQ-4  | Ukuran berkas maksimum dan total ukuran per sesi unggah.                                                                                                                                                                   | Pemilik, baseline kapasitas      |
-| OQ-5  | Backend storage mana (Garage, RustFS, Silo, MaxIO, atau lain) dan siapa yang mengoperasikannya, termasuk kewajiban upgrade dan patch keamanannya.                                                                          | Pemilik, ADR                     |
-| OQ-6  | Mesin antivirus mana, jalur pembaruan signature-nya, dan anggaran memorinya di host.                                                                                                                                       | Pemilik, tinjauan keamanan       |
-| OQ-7  | Berbagi lintas tenant atau instansi: boleh sama sekali? Bila ya, bagaimana model persetujuan dan auditnya, dan siapa pengendali berkas yang dibagikan?                                                                     | Pemilik, penasihat hukum         |
-| OQ-8  | Penyuntingan dokumen office di peramban (WOPI): diinginkan, dan editor yang mana?                                                                                                                                          | Pemilik                          |
-| OQ-9  | Kuota penyimpanan per instansi dan per pengguna, dan apa yang terjadi saat batas tercapai.                                                                                                                                 | Pemilik, instansi                |
-| OQ-10 | Kapasitas **dinkes-prod**: disk dan memori yang tersedia untuk penyimpanan objek self-hosted dan pemindai malware.                                                                                                         | Operator host, pengukuran        |
-| OQ-11 | Isolasi dari layanan lain di host yang sama: penyimpanan, kredensial, dan jaringan (kredensial bucket privat tidak boleh terjangkau layanan lain).                                                                         | Operator host, tinjauan keamanan |
-| OQ-12 | Bentuk deployment: instans awcms yang menyertakan modul `file_drive`, atau repo produk turunan. Keputusan pemilik di langkah berikutnya.                                                                                   | Pemilik                          |
-| OQ-13 | Apakah staging (`sskdata-staging.dinkes.top`) dan produksi (`sskdata.dinkes.top`) berada di host yang sama, dan apa akibatnya bagi pemisahan data (bucket, kredensial, database terpisah; tanpa data produksi di staging)? | Operator host, pemilik           |
-| OQ-14 | Siapa yang mengoperasikan cadangan dan replikasi penyimpanan objek dan database, dan bukti restore apa yang diperlukan sebelum go-live?                                                                                    | Pemilik, operator host           |
-| OQ-15 | Apakah batas 10 versi berlaku sama untuk semua tipe berkas dan kelas data, atau ada yang perlu lebih atau kurang?                                                                                                          | Pemilik, petugas arsip           |
-| OQ-16 | Apakah batas itu dapat diatur per instansi (dan dalam rentang apa)?                                                                                                                                                        | Pemilik                          |
-| OQ-17 | Apakah perlu batas umur versi selain batas jumlah?                                                                                                                                                                         | Pemilik, tinjauan hukum          |
-| OQ-18 | Aplikasi mana yang pertama terintegrasi? (Tidak ada aplikasi yang disebut atau diasumsikan.)                                                                                                                               | Pemilik                          |
-| OQ-19 | Apakah aplikasi bertindak atas namanya sendiri (akun layanan) atau atas nama pengguna (delegasi atau token exchange)? Delegasi atas nama pengguna belum punya ADR.                                                         | Pemilik, ADR                     |
-| OQ-20 | Apakah webhook keluar masuk irisan pertama atau tetap P1?                                                                                                                                                                  | Pemilik                          |
-| OQ-21 | Kuota dan batas laju per aplikasi atau akun layanan: nilai dan siapa yang menetapkan.                                                                                                                                      | Pemilik, baseline kapasitas      |
-| OQ-22 | Format penamaan scope izin untuk mesin, dan daftar usulan aksi `file_drive` yang boleh ditulis mesin (ADR-0092).                                                                                                           | Pemilik, tinjauan keamanan       |
+| ID    | Pertanyaan                                                                                                                                                                                                                                                                                                                                       | Butuh                                     |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------- |
+| OQ-1  | Instansi mana yang menjadi pilot pertama, dan pengguna perwakilan siapa yang ikut validasi langkah 4?                                                                                                                                                                                                                                            | Pemilik                                   |
+| OQ-2  | Kelas data apa yang sebenarnya disimpan tiap instansi (berkas mana yang data pribadi, internal, publik)?                                                                                                                                                                                                                                         | Instansi, tinjauan privasi                |
+| OQ-3  | Aturan retensi dan arsip untuk rekod pemerintah: apa yang berlaku, berapa lama, dan siapa yang boleh menghapus. Tidak ada peraturan yang dikutip di sini sampai diverifikasi ke sumber resmi.                                                                                                                                                    | Tinjauan hukum, petugas arsip             |
+| OQ-4  | Ukuran berkas maksimum dan total ukuran per sesi unggah.                                                                                                                                                                                                                                                                                         | Pemilik, baseline kapasitas               |
+| OQ-5  | Backend storage mana (Garage, RustFS, Silo, MaxIO, atau lain) dan siapa yang mengoperasikannya, termasuk kewajiban upgrade dan patch keamanannya.                                                                                                                                                                                                | Pemilik, ADR                              |
+| OQ-6  | Mesin antivirus mana, jalur pembaruan signature-nya, dan anggaran memorinya di host.                                                                                                                                                                                                                                                             | Pemilik, tinjauan keamanan                |
+| OQ-7  | Berbagi lintas tenant atau instansi: boleh sama sekali? Bila ya, bagaimana model persetujuan dan auditnya, dan siapa pengendali berkas yang dibagikan?                                                                                                                                                                                           | Pemilik, penasihat hukum                  |
+| OQ-8  | Penyuntingan dokumen office di peramban (WOPI): diinginkan, dan editor yang mana?                                                                                                                                                                                                                                                                | Pemilik                                   |
+| OQ-9  | Kuota penyimpanan per instansi dan per pengguna, dan apa yang terjadi saat batas tercapai.                                                                                                                                                                                                                                                       | Pemilik, instansi                         |
+| OQ-10 | Kapasitas **dinkes-prod**: disk dan memori yang tersedia untuk penyimpanan objek self-hosted dan pemindai malware.                                                                                                                                                                                                                               | Operator host, pengukuran                 |
+| OQ-11 | Isolasi dari layanan lain di host yang sama: penyimpanan, kredensial, dan jaringan (kredensial bucket privat tidak boleh terjangkau layanan lain).                                                                                                                                                                                               | Operator host, tinjauan keamanan          |
+| OQ-12 | Bentuk deployment: instans awcms yang menyertakan modul `file_drive`, atau repo produk turunan. Keputusan pemilik di langkah berikutnya.                                                                                                                                                                                                         | Pemilik                                   |
+| OQ-13 | Apakah staging (`sskdata-staging.dinkes.top`) dan produksi (`sskdata.dinkes.top`) berada di host yang sama, dan apa akibatnya bagi pemisahan data (bucket, kredensial, database terpisah; tanpa data produksi di staging)?                                                                                                                       | Operator host, pemilik                    |
+| OQ-14 | Siapa yang mengoperasikan cadangan dan replikasi penyimpanan objek dan database, dan bukti restore apa yang diperlukan sebelum go-live?                                                                                                                                                                                                          | Pemilik, operator host                    |
+| OQ-15 | Apakah batas 10 versi berlaku sama untuk semua tipe berkas dan kelas data, atau ada yang perlu lebih atau kurang?                                                                                                                                                                                                                                | Pemilik, petugas arsip                    |
+| OQ-16 | Apakah batas itu dapat diatur per instansi (dan dalam rentang apa)?                                                                                                                                                                                                                                                                              | Pemilik                                   |
+| OQ-17 | Apakah perlu batas umur versi selain batas jumlah?                                                                                                                                                                                                                                                                                               | Pemilik, tinjauan hukum                   |
+| OQ-18 | Aplikasi mana yang pertama terintegrasi? (Tidak ada aplikasi yang disebut atau diasumsikan.)                                                                                                                                                                                                                                                     | Pemilik                                   |
+| OQ-19 | Apakah aplikasi bertindak atas namanya sendiri (akun layanan) atau atas nama pengguna (delegasi atau token exchange)? Delegasi atas nama pengguna belum punya ADR.                                                                                                                                                                               | Pemilik, ADR                              |
+| OQ-20 | Apakah webhook keluar masuk irisan pertama atau tetap P1?                                                                                                                                                                                                                                                                                        | Pemilik                                   |
+| OQ-21 | Kuota dan batas laju per aplikasi atau akun layanan: nilai dan siapa yang menetapkan.                                                                                                                                                                                                                                                            | Pemilik, baseline kapasitas               |
+| OQ-22 | Format penamaan scope izin untuk mesin, dan daftar usulan aksi `file_drive` yang boleh ditulis mesin (ADR-0092).                                                                                                                                                                                                                                 | Pemilik, tinjauan keamanan                |
+| OQ-23 | Pengangkutan rahasia pembawa: NFR-11 dan FR-12 menyatakan rahasia tidak pernah muncul di URL, tetapi GET presigned membawa tanda tangannya di query. Pembawa apa yang dipakai URL presigned, tiket sekali pakai, dan rahasia tautan publik (misalnya fragmen yang ditukar dengan POST, header, atau transfer lewat aplikasi untuk setiap kelas)? | Pemilik, tinjauan keamanan, langkah 7     |
+| OQ-24 | Apakah browser menjangkau endpoint storage secara langsung (endpoint S3 terbuka ke publik di `dinkes-prod`), dan apakah byte berkas disajikan dari origin terpisah supaya cookie sesi tidak pernah berlaku?                                                                                                                                      | Operator host, pemilik, tinjauan keamanan |
+| OQ-25 | Apakah tautan publik mengunci satu versi atau mengikuti head, dan apakah versi baru atau klasifikasi ulang butuh persetujuan ulang sebelum tautan menyajikannya?                                                                                                                                                                                 | Pemilik                                   |
+| OQ-26 | Apakah diinginkan jeda antara tombstone dan penghancuran byte versi yang di-prune atau di-purge (melindungi dari pembanjiran versi dan kekeliruan), dan berapa lama?                                                                                                                                                                             | Pemilik, petugas arsip                    |
+| OQ-27 | Kebijakan pindai ulang: apakah berkas tersimpan dipindai ulang saat tanda tangan diperbarui, dan apa yang terjadi pada berkas yang ditemukan terinfeksi setelah disajikan atau dibagikan?                                                                                                                                                        | Pemilik, tinjauan keamanan                |
+| OQ-28 | Kustodi kunci: di mana cincin kunci berada pada host self-hosted, siapa memegangnya, bagaimana di-escrow terpisah dari cadangan data, dan apakah KMS atau HSM eksternal diinginkan.                                                                                                                                                              | Pemilik, operator host, tinjauan keamanan |
+| OQ-29 | Bolehkah administrator (ruang, instansi, operator platform) membaca isi, atau hanya penggunaan dan audit dengan jalur break-glass? Apakah unduhan kelas data pribadi butuh autentikasi step-up?                                                                                                                                                  | Pemilik, tinjauan keamanan                |
+| OQ-30 | Apakah nama berkas dan folder adalah data pribadi yang harus dilindungi menurut kelas (misalnya dienkripsi untuk kelas data pribadi)?                                                                                                                                                                                                            | Pemilik, tinjauan privasi                 |
+| OQ-31 | Apakah ada cadangan atau replika objek atau basis data yang meninggalkan `dinkes-prod` (salinan luar-host adalah transfer), dan organisasi mana yang mengoperasikannya?                                                                                                                                                                          | Pemilik, operator host                    |
+| OQ-32 | Dasar hukum per tujuan dan peran instansi, operator, pemilik host, dan vendor backend storage mana pun, beserta perjanjian pemrosesan; pengendali berkas yang dibagikan lintas instansi.                                                                                                                                                         | Penasihat hukum, instansi                 |
+| OQ-33 | Aturan mana yang berlaku untuk data kesehatan dan arsip pemerintah yang disimpan di drive; diidentifikasi di sumber resmi (misalnya portal JDIH), tidak dikutip sebelum diverifikasi.                                                                                                                                                            | Penasihat hukum, petugas arsip            |
+| OQ-34 | Permintaan subjek data: siapa menerimanya, bagaimana orang yang disebut di dalam dokumen ditemukan, dan bagaimana penghapusan bertemu retensi, sampah, versi, turunan, dan cadangan.                                                                                                                                                             | Penasihat hukum, instansi, pemilik        |
+| OQ-35 | Apakah DPIA formal diperlukan untuk penerapan ini, siapa yang menandatangani, siapa DPO atau pejabat penanggung jawab, dan bagaimana jalur serta tenggat pemberitahuan kebocoran?                                                                                                                                                                | Penasihat hukum, instansi                 |
+| OQ-36 | Privasi staf: apakah mengaudit staf mana membuka berkas mana dapat diterima, di bawah aturan apa, dan siapa yang boleh membaca catatan itu?                                                                                                                                                                                                      | Penasihat hukum, instansi                 |
 
 ## Yang BELUM dikerjakan dan tidak boleh diklaim
 
@@ -208,6 +228,7 @@ Tidak satu pun diasumsikan. Jawabannya adalah keputusan pemilik, instansi, atau 
   PRD adalah asumsi (`A-n`).
 - Belum ada backend storage, pemindai, atau desain pembungkusan kunci yang
   dipilih atau diuji.
+- Model ancaman dan DPIA adalah draf: tidak ada yang diukur, diuji penetrasi, ditandatangani, atau ditinjau penasihat hukum, DPO, atau pemeriksa keamanan; tidak ada undang-undang, pasal, atau masa retensi yang dikutip (OQ-3, OQ-32 sampai OQ-35).
 - Belum ada angka kapasitas, performa, atau ketersediaan yang diukur.
 - Gerbang 9, ADR admission, deployment staging, UAT, gerbang 15, dan produksi
   adalah tindakan pemilik yang tidak dilakukan atau disiratkan oleh folder ini.
