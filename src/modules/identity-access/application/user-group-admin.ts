@@ -21,6 +21,7 @@
  * additionally tenant-filtered as defence in depth, and audits.
  */
 import { recordAuditEvent } from "../../logging/application/audit-log";
+import { SelfAssignmentError } from "./user-admin";
 
 const AUDIT_MODULE_KEY = "identity_access";
 const POSTGRES_UNIQUE_VIOLATION = "23505";
@@ -485,6 +486,26 @@ export async function addUserGroupMember(
   correlationId?: string
 ): Promise<{ added: boolean }> {
   await assertGroupIsLocal(tx, tenantId, input.userGroupId);
+
+  // ADR-0191 section 2: adding yourself to a group that already holds a live
+  // role grant is a self-grant through the group. Refused before the INSERT.
+  // Adding yourself to an empty group, and adding other people, stay allowed.
+  if (input.tenantUserId === actorTenantUserId) {
+    const heldRoles = (await tx`
+      SELECT 1 FROM awcms_access_policies
+      WHERE tenant_id = ${tenantId}
+        AND user_group_id = ${input.userGroupId}
+        AND status = 'active'
+        AND (effective_to IS NULL OR effective_to > now())
+      LIMIT 1
+    `) as unknown[];
+
+    if (heldRoles.length > 0) {
+      throw new SelfAssignmentError(
+        "You cannot add yourself to a group that holds a role."
+      );
+    }
+  }
 
   const rows = (await tx`
     INSERT INTO awcms_user_group_members

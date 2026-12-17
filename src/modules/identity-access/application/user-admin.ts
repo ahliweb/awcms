@@ -87,8 +87,8 @@ export class SystemRoleAssignmentError extends Error {
  * it. Raised before any read or write. The caller maps it to 409.
  */
 export class SelfAssignmentError extends Error {
-  constructor() {
-    super("A role cannot be assigned to yourself.");
+  constructor(message = "A role cannot be assigned to yourself.") {
+    super(message);
     this.name = "SelfAssignmentError";
   }
 }
@@ -461,6 +461,25 @@ export async function assignRoleToGroup(
   roleId: string,
   correlationId?: string
 ): Promise<{ id: string; userGroupId: string; roleId: string }> {
+  // ADR-0191 section 2: a role granted to a group reaches every member, so the
+  // acting tenant user may not grant one to a group they belong to (local or
+  // directory-managed alike; both live in the same membership table). Checked
+  // first: it names only the actor's own membership, so it is no existence
+  // oracle, and nothing has been written yet.
+  const ownMembership = (await tx`
+    SELECT 1 FROM awcms_user_group_members
+    WHERE tenant_id = ${tenantId}
+      AND user_group_id = ${userGroupId}
+      AND tenant_user_id = ${actorTenantUserId}
+    LIMIT 1
+  `) as unknown[];
+
+  if (ownMembership.length > 0) {
+    throw new SelfAssignmentError(
+      "A role cannot be assigned to a group you belong to."
+    );
+  }
+
   const targets = (await tx`
     SELECT
       EXISTS (

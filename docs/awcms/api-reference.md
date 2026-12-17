@@ -757,14 +757,24 @@ Grants a role to a tenant user. Idempotent at the DB unique index — a repeat a
 
 **Responses**
 
-| Status | Description                                       | Schema                                 |
-| ------ | ------------------------------------------------- | -------------------------------------- |
-| 200    | The created assignment.                           | object                                 |
-| 400    | Validation error.                                 | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                       | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                       | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                               | [`ApiError`](#standard-error-envelope) |
-| 409    | The role is already assigned to this tenant user. | [`ApiError`](#standard-error-envelope) |
+- **200**
+  - Description: The created assignment.
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **404**
+  - Description: Resource not found.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: `ASSIGNMENT_ALREADY_EXISTS` - the role is already assigned; `ROLE_SYSTEM_PROTECTED` - the role is a system role; `SELF_ASSIGN_DENIED` - the target is the acting tenant user, or (group form) the acting tenant user is a current member of the target group, local or directory-managed. Refused before any write; another holder of `identity_access.access_control.assign` makes the assignment.
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `DELETE /api/v1/access/assignments` — Revoke a role from a tenant user (high-risk, audited).
 
@@ -2877,14 +2887,24 @@ Idempotent by intent: re-adding somebody already in the group answers 200 with `
 
 **Responses**
 
-| Status | Description                                                | Schema                                 |
-| ------ | ---------------------------------------------------------- | -------------------------------------- |
-| 200    | Membership after the call.                                 | object                                 |
-| 400    | Validation error.                                          | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                        | [`ApiError`](#standard-error-envelope) |
-| 409    | The group is directory-managed (GROUP_EXTERNALLY_MANAGED). | [`ApiError`](#standard-error-envelope) |
+- **200**
+  - Description: Membership after the call.
+  - Schema: object
+- **400**
+  - Description: Validation error.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **401**
+  - Description: Missing or invalid session.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **403**
+  - Description: Access denied by RBAC/ABAC.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **404**
+  - Description: Resource not found.
+  - Schema: [`ApiError`](#standard-error-envelope)
+- **409**
+  - Description: `GROUP_EXTERNALLY_MANAGED` - the group is directory-managed; or `SELF_ASSIGN_DENIED` - the target is the acting tenant user and the group holds at least one live role grant. Adding yourself to a group that holds no role is allowed. Refused before the write; another holder of `identity_access.user_groups.assign` adds the member.
+  - Schema: [`ApiError`](#standard-error-envelope)
 
 ### `DELETE /api/v1/user-groups/members` — Remove a tenant user from a group (identity_access.user_groups.assign, audited).
 
