@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { checkModuleEntitlementForEnable } from "../../../../../../modules/identity-access/application/entitlement-lookup";
 import { recordAuditEvent } from "../../../../../../modules/logging/application/audit-log";
 import { enableTenantModule } from "../../../../../../modules/module-management/application/tenant-module-lifecycle";
@@ -26,39 +18,19 @@ const ENABLE_GUARD = {
  * (unknown/globally-disabled module) is `404`; every other rejection reason
  * is a `409` conflict, not a validation error — the request is well-formed,
  * the current state just doesn't allow it.
+ *
+ * ADR-0193 step 4: default `write` class. A machine credential cannot enable a
+ * module (outside the ADR-0092 write ceiling), as before.
  */
-export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const moduleKey = params.moduleKey;
+export const POST = defineTenantRoute({
+  workClass: "interactive",
+  authorize: ENABLE_GUARD,
+  handler: async ({ tx, tenantId, auth, params, locals, now }) => {
+    const moduleKey = params.moduleKey;
+    const correlationId = locals.correlationId;
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!moduleKey) {
-    return fail(400, "VALIDATION_ERROR", "Module key is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      ENABLE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (!moduleKey) {
+      return fail(400, "VALIDATION_ERROR", "Module key is required.");
     }
 
     // ADR-0084 — COURTESY, not the control.
@@ -111,5 +83,5 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
     });
 
     return ok({ moduleKey, tenantEnabled: true });
-  });
-};
+  }
+});

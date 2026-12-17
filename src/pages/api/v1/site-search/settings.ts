@@ -13,6 +13,7 @@ import {
   saveIdempotencyRecord,
   userIdempotencyActor
 } from "../../../../modules/_shared/idempotency";
+import { refuseMachineWrite } from "../../../../modules/_shared/machine-write-refusal";
 import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import { recordAuditEvent } from "../../../../modules/logging/application/audit-log";
 import {
@@ -63,6 +64,13 @@ export const PUT = defineTenantRoute<SettingsPrepared>({
   },
   authorize: UPDATE_GUARD,
   handler: async ({ tx, tenantId, auth, prepared, request, locals }) => {
+    // Main passed no client address here, so a write-class machine credential
+    // was refused; the factory passes it, so the refusal is explicit (ADR-0193
+    // step 4, wave 2 audit).
+    const refused = refuseMachineWrite(auth);
+
+    if (refused) return refused;
+
     const idempotencyKey = request.headers.get("idempotency-key");
     const correlationId = locals.correlationId;
 

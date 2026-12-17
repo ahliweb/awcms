@@ -181,6 +181,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/modules/{moduleKey}/audit:
     get:
       operationId: getModuleAuditSummary
@@ -437,6 +439,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tenant/modules/{moduleKey}/enable:
     post:
       operationId: enableTenantModule
@@ -484,6 +488,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tenant/navigation/sidebar:
     get:
       operationId: getTenantSidebarArrangement
@@ -1043,6 +1049,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
 components:
   schemas:
     ModuleCatalogEntry:
