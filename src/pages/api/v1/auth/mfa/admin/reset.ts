@@ -52,7 +52,7 @@ export const POST = defineTenantRoute<AdminResetBody | null>({
     return bodyRead.malformed ? null : (bodyRead.value ?? null);
   },
   authorize: RESET_GUARD,
-  handler: async ({ tx, tenantId, tokenHash, now, auth, prepared, locals }) => {
+  handler: async ({ tx, tenantId, tokenHash, auth, prepared, locals }) => {
     const body = prepared;
 
     if (
@@ -73,7 +73,11 @@ export const POST = defineTenantRoute<AdminResetBody | null>({
 
     // Step-up gate (Issue #184 F3): even a permission-holding admin must have a
     // FRESH second-factor proof to reset another user's MFA.
-    const stepUp = await requireStepUp(tx, tenantId, tokenHash, now);
+    const checkedAt = new Date();
+    // A fresh clock, not the factory's request-start `now`: the step-up
+    // freshness and the session expiry are judged when they are checked, after
+    // the body read, as before the migration (ADR-0193 step 4 audit L-1).
+    const stepUp = await requireStepUp(tx, tenantId, tokenHash, checkedAt);
     if (!stepUp.ok) return stepUp.denied;
 
     if (auth.context.identityId === targetIdentityId) {
@@ -84,7 +88,12 @@ export const POST = defineTenantRoute<AdminResetBody | null>({
       );
     }
 
-    const result = await adminResetMfa(tx, tenantId, targetIdentityId, now);
+    const result = await adminResetMfa(
+      tx,
+      tenantId,
+      targetIdentityId,
+      checkedAt
+    );
 
     if (!result.ok) {
       return fail(404, result.code, "Target identity not found.");

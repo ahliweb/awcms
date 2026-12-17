@@ -37,6 +37,15 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
+import {
+  generateMachineCredentialToken,
+  hashMachineCredentialToken
+} from "../../src/lib/auth/machine-credential-token";
+import { toPostgresTextArray } from "../../src/modules/identity-access/application/machine-credential-directory";
+import {
+  PATCH as patchSsoProvider,
+  DELETE as deleteSsoProvider
+} from "../../src/pages/api/v1/auth/sso-providers/[id]";
 import { hashSessionToken } from "../../src/lib/auth/session-token";
 import { resetRateLimitForTests } from "../../src/lib/security/rate-limit";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
@@ -408,7 +417,7 @@ suite(
 
       // A stale second factor: the permission is held, the step-up is not.
       await admin()`
-        UPDATE awcms_sessions SET assurance_level = 'aal2', stepped_up_at = now() - interval '1 day'
+        UPDATE awcms_sessions SET assurance_level = 'aal2', stepped_up_method = 'totp', stepped_up_at = now() - interval '1 day'
         WHERE tenant_id = ${tenantId} AND token_hash = ${hashSessionToken(ownerToken)}
       `;
 
@@ -436,6 +445,93 @@ suite(
       });
 
       expect(oversize.status).toBe(403);
+    });
+
+    test("a write-class machine credential inside its CIDR is refused on SSO provider writes and the MFA reset (audit M-1)", async () => {
+      process.env.ROUTE_RATE_LIMIT_MODE = "report";
+      resetRateLimitForTests();
+
+      const ownerUser = (await admin()`
+        SELECT tu.id FROM awcms_tenant_users tu
+        JOIN awcms_sessions s ON s.identity_id = tu.identity_id AND s.tenant_id = tu.tenant_id
+        WHERE s.tenant_id = ${tenantId} AND s.token_hash = ${hashSessionToken(ownerToken)}
+      `) as { id: string }[];
+      const machineToken = generateMachineCredentialToken(tenantId);
+
+      // The harness requests come from 127.0.0.1, inside this CIDR, so the
+      // guard's own write gate would ADMIT the credential if it were given the
+      // client address (the factory gives it).
+      await admin()`
+        INSERT INTO awcms_machine_credentials
+          (tenant_id, tenant_user_id, name, token_hash, allowed_permission_keys,
+           allowed_write_actions, allowed_ip_cidrs, expires_at,
+           created_by_tenant_user_id)
+        VALUES (
+          ${tenantId}, ${ownerUser[0]!.id}, 'wave1 writer',
+          ${hashMachineCredentialToken(machineToken)},
+          ${toPostgresTextArray([
+            "identity_access.sso_providers.create",
+            "identity_access.sso_providers.update",
+            "identity_access.sso_providers.delete",
+            "identity_access.mfa_admin.reset"
+          ])}::text[],
+          ${toPostgresTextArray(["create", "update", "delete", "reset"])}::text[],
+          ${toPostgresTextArray(["127.0.0.0/8", "::1/128"])}::text[],
+          now() + interval '7 days', ${ownerUser[0]!.id}
+        )
+      `;
+
+      const providers = async () =>
+        (
+          (await admin()`SELECT count(*)::int AS n FROM awcms_auth_providers WHERE tenant_id = ${tenantId}`) as {
+            n: number;
+          }[]
+        )[0]!.n;
+      const before = await providers();
+      const created = await ssoCall(machineToken, {
+        providerKey: "attacker-idp",
+        displayName: "Attacker IdP",
+        issuerUrl: "https://idp.example.test",
+        clientId: "client",
+        clientSecret: "secret-value-for-test"
+      });
+      const id = "00000000-0000-4000-8000-0000000000aa";
+      const sso = (handler: Parameters<typeof invoke>[0], method: string) =>
+        invoke<Failure>(handler, {
+          method,
+          path: `/api/v1/auth/sso-providers/${id}`,
+          headers: {
+            "content-type": "application/json",
+            "x-awcms-tenant-id": tenantId,
+            authorization: `Bearer ${machineToken}`
+          },
+          body: { displayName: "x", reason: "wave 1 test" },
+          params: { id },
+          routePattern: "/api/v1/auth/sso-providers/[id]",
+          locals: { correlationId: crypto.randomUUID() }
+        });
+
+      for (const refused of [
+        created,
+        await sso(patchSsoProvider, "PATCH"),
+        await sso(deleteSsoProvider, "DELETE"),
+        await resetMfaCall(machineToken, {
+          identityId: id,
+          reason: "wave 1 test"
+        })
+      ]) {
+        expect(refused.status).toBe(403);
+        expect(refused.body.error?.code).toBe("ACCESS_DENIED");
+      }
+
+      expect(await providers()).toBe(before);
+      expect(
+        (
+          (await admin()`SELECT count(*)::int AS n FROM awcms_audit_events WHERE tenant_id = ${tenantId} AND action IN ('sso_provider_created', 'sso_provider_updated', 'sso_provider_deleted', 'mfa_admin_reset')`) as {
+            n: number;
+          }[]
+        )[0]!.n
+      ).toBe(0);
     });
 
     test("a migrated route that writes still writes within budget, and a replay still charges", async () => {
