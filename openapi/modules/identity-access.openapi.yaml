@@ -2901,6 +2901,21 @@ paths:
                         type: array
                         items:
                           $ref: "#/components/schemas/Role"
+                          type: object
+                          properties:
+                            assignable:
+                              type: boolean
+                              description: >-
+                                Whether the calling user may hand this role to
+                                someone else (ADR-0191): false for a system
+                                role, and false when the role confers a
+                                permission outside the caller's tenant-wide
+                                holdings (a caller holding the `owner` system
+                                role is bounded by what the tenant may hold).
+                                Advisory, computed in every
+                                `IDENTITY_ACCESS_GRANTER_BOUND_MODE` mode: in
+                                `report` or `off` the server still accepts a
+                                grant marked false.
                       nextCursor:
                         type: string
                         nullable: true

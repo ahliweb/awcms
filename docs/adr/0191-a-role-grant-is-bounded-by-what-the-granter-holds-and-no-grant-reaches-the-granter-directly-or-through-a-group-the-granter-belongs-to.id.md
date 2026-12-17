@@ -1,10 +1,10 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0191-a-role-grant-is-bounded-by-what-the-granter-holds-and-no-grant-reaches-the-granter-directly-or-through-a-group-the-granter-belongs-to.md)
 
-<!-- i18n-source-hash: sha256:483a3eb59b528a1117695364bd79fe7b5fb999e26a15c736de51cc95ab5f01a7 -->
+<!-- i18n-source-hash: sha256:fd0627576e15e06a67c367f46e461c4ae9d2dbcb241413e7984d19e5d5c22aa8 -->
 
 # ADR-0191 — Pemberian peran dibatasi oleh apa yang dipegang pemberinya, dan tidak ada pemberian yang sampai ke pemberinya sendiri, langsung maupun lewat grup yang ia ikuti
 
-- **Status:** Diterima
+- **Status:** Diterima (langkah 5 selesai, PR #2174)
 - **Tinjauan:** pemilik memilih kelima jawaban yang direkomendasikan pada 2026-12-11 (dicatat di PR #2042) dan menerima ADR ini pada 2026-12-17 lewat dialog pilihan baku (dicatat di Issue #2162). Langkah 1 sampai 4 sudah diimplementasikan (PR #2024, #2163, #2166 dan #2170; langkah 4, laporan dampak `bun run identity-access:granter-bounds:report`, di PR #2172); langkah 5 dan 6 (flag picker, dokumen) masih akan datang. Jalankan laporan dampak sebelum mengaktifkan `enforce`.
 - **Tanggal:** 2026-12-11
 - **Pengambil keputusan:** ahliweb (pemilik). Diterima 2026-12-17. Arahan pemilik 2026-12-11 adalah aturan subset ketat dengan pengecualian untuk peran `owner`, ditambah penolakan pemberian peran ke grup yang memuat pelaku; rincian di bawah adalah rancangan yang diajukan untuk persetujuan itu.
@@ -138,3 +138,10 @@ Diputuskan pemilik pada 2026-12-17 lewat dialog pilihan baku ("laporkan dan bata
 - **Temuan.** Undangan tertunda tidak pernah dipindah ke `expired`, dan `resendInvitation` (`POST /api/v1/invitations/{id}/resend`) memperbarui `expires_at` tanpa pengecekan batas, sehingga menghidupkan kembali undangan, lengkap dengan peran yang dipilih pembuatnya sebelumnya, bagi siapa pun yang mengirim ulang.
 - **(A) Kirim ulang dibatasi.** Peran undangan dibatasi oleh pegangan tenant-wide PENGIRIM ULANG: helper yang sama, saklar yang sama, aksi audit yang sama (path `resend_invitation`) dan pengecualian `owner` yang sama; `409 ROLE_NOT_WITHIN_HOLDINGS` pada rute kirim ulang. Bagian 1 mendapat jalur (i): kirim ulang undangan. Penolakan dikembalikan sebagai outcome di dalam transaksi sehingga baris auditnya tersimpan.
 - **(B) Laporan dampak mendaftar setiap undangan `status = 'pending'`**, berapa pun `expires_at`-nya, dengan hitungan terpisah untuk yang sudah lewat kedaluwarsa (masih bisa dikirim ulang), dan semuanya menghalangi verdict kesiapan seperti undangan melebihi-batas lainnya. Verdict juga tidak siap bila saklar `off`, dan laporan mencetak `grant_bound_would_refuse` paling awal di jendelanya agar operator bisa memastikan mode `report` mencakup jendela itu.
+
+## Amandemen 3 (2026-12-17): sikap pemilih peran selama batas belum diberlakukan
+
+Diputuskan pemilik pada 2026-12-17 lewat dialog pilihan baku, saat tinjauan PR #2174 (langkah 5).
+
+- Flag `assignable` bersifat penasihat dan dihitung di setiap mode saklar. Pada `report` dan `off` server masih menerima pemberian yang ditandai false, sehingga pemilih mempertahankan peran itu TETAP AKTIF dan menampilkan catatan peringatan yang terlihat ("memberi akses lebih banyak daripada yang Anda pegang; akan ditolak setelah penegakan aktif", dan "tidak diberlakukan" untuk `off`). Hanya pada `enforce` peran itu dinonaktifkan (`aria-disabled` ditambah alasan yang terlihat). Penjaga tombol Assign di `/admin/users` dan keadaan kosong `/admin/partners` mengikuti aturan yang sama.
+- Peran sistem tidak ditawarkan di pemilih mana pun.
