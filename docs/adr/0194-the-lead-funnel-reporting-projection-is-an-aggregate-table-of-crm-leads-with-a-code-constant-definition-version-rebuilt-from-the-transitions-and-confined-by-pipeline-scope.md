@@ -2,9 +2,9 @@
 
 # ADR-0194 — The lead funnel reporting projection is an aggregate table of `crm_leads` with a code-constant definition version, rebuilt from the transitions and confined by pipeline scope
 
-- **Status:** Proposed (2026-12-16)
+- **Status:** Accepted (2026-12-17)
 - **Date:** 2026-12-16
-- **Decision maker:** ahliweb (owner). The four decisions below were taken by the owner on 2026-12-16 through the standard choice dialog (both recommended options) and recorded on Issue #1681. This ADR is the "short ADR first" the owner asked for; it stays `Proposed` until the owner accepts it.
+- **Decision maker:** ahliweb (owner). The four decisions below were taken by the owner on 2026-12-16 through the standard choice dialog (both recommended options) and recorded on Issue #1681. This ADR is the "short ADR first" the owner asked for; the owner accepted it on 2026-12-17 through the standard choice dialog, after its implementation had landed in PR #2149 as described here (recorded on Issue #1681).
 - **Builds on:** [ADR-0153](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md) (section 4 "Metrics are provable", L10, test T-R1), [ADR-0181](0181-crm-lead-access-is-confined-by-the-business-scope-of-its-pipeline-evaluated-at-the-chokepoint-with-uniform-refusal.md) (section 5, lists; section 8 left "reporting buckets" to a later decision, which this is), [ADR-0189](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.md) (the definer-function pattern).
 - **Related:** Issue [#1681](https://github.com/ahliweb/awcms/issues/1681), Issue #1166.
 

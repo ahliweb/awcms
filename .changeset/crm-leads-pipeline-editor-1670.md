@@ -1,5 +1,0 @@
----
-"awcms": minor
----
-
-feat(crm_leads): pipeline and revision editor screens (Issue #1670). `/admin/crm-leads/settings/pipelines/new` creates a pipeline with its first published revision and `/admin/crm-leads/settings/{id}` publishes a new revision, both over the existing `POST /pipelines` and `POST /pipelines/{id}/revisions` (no new endpoint, no OpenAPI change), gated by `crm_leads.pipelines.configure`. A published revision is never edited: the revision form starts from the current revision and publishes a new one with the pipeline's `expectedVersion` and an `Idempotency-Key`; existing stage keys are read-only and removed stages get an explicit migration target. The screens never offer more than the endpoint allows under business-scope confinement (ADR-0181): the revision screen of another office's pipeline is the same not-found state as an unknown id, and the create form (which names no scope) is offered to a tenant-wide viewer only. `/admin/crm-leads/settings` links to them and shows any past revision read-only. One new sidebar entry ("New pipeline").

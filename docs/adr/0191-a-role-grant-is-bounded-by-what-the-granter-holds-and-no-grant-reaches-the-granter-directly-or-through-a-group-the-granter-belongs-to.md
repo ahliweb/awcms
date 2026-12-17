@@ -2,10 +2,10 @@
 
 # ADR-0191 — A role grant is bounded by what the granter holds, and no grant reaches the granter, directly or through a group the granter belongs to
 
-- **Status:** Proposed
-- **Review:** becomes Accepted only after the owner approves it. Until then it is a recommendation: nothing in this ADR is implemented, and the code on `main` behaves as described in Context. This change is documents only: no code, migration, OpenAPI, AsyncAPI, permission or module-registry entry.
+- **Status:** Accepted
+- **Review:** the owner chose the five recommended answers on 2026-12-11 (recorded on PR #2042) and accepted the ADR on 2026-12-17 through the standard choice dialog (recorded on Issue #2162). The implementation follows section 5, one PR per step; until those land, the code on `main` behaves as described in Context, apart from step 1 (PR #2024, merged).
 - **Date:** 2026-12-11
-- **Decision maker:** ahliweb (owner), awaiting approval. The owner's direction of 2026-12-11 is the strict subset rule with an exception for the `owner` role, plus refusal of role grants to a group that contains the actor; the details below are the design put forward for that approval.
+- **Decision maker:** ahliweb (owner). Accepted 2026-12-17. The owner's direction of 2026-12-11 is the strict subset rule with an exception for the `owner` role, plus refusal of role grants to a group that contains the actor; the details below are the design put forward for that approval.
 - **Related:** [ADR-0004](0004-rbac-abac-default-deny.md) (RBAC + ABAC default-deny), [ADR-0030](0030-business-scope-hierarchy-generic-authorization-layer.md) (business scope, which already refuses a self-granted assignment), [ADR-0031](0031-segregation-of-duties-conflict-enforcement.md) (SoD), [ADR-0053](0053-platform-scoped-permissions.md) (platform-scoped permissions), [ADR-0078](0078-a-grant-carries-its-own-scope.md) and [ADR-0079](0079-the-legacy-grant-table-becomes-read-only-history.md) (one grant table, one reader fragment), [ADR-0081](0081-a-user-group-is-a-subject-that-grants-roles.md) (groups are subjects that hold roles), [ADR-0082](0082-an-invitation-carries-its-own-policy.md) (invitations name roles), [ADR-0090](0090-delegated-access-prints-a-real-tenant-user.md) (delegated access), and PR #2024 (refuses a per-person role assignment whose target is the actor).
 
 ## Context
@@ -113,8 +113,10 @@ Every path that increases what a subject may do is bounded by the same check, ru
 
 ## Questions put to the owner
 
-1. Refuse adding oneself to a group that already holds a role (recommended), or only refuse granting a role to such a group?
-2. Keep the self-assignment refusal for the `owner` too (recommended), accepting that a one-person tenant needs a second person for an excluded key such as the geolocation configure key; or allow the owner to self-assign only roles that carry owner-grant exclusions, with a step-up and a critical audit event?
-3. Ship the bound in `report` mode for one release first (recommended), or enforce at once?
-4. Compare only tenant-wide holdings (recommended), or all holdings?
-5. Bring business-scope assignment roles under the same bound in this work, or treat it as a follow-up (recommended, since ADR-0030 already refuses the self-granted assignment and scopes it)?
+Answered by the owner on 2026-12-11 with every recommended option (PR #2042); the ADR was accepted on 2026-12-17.
+
+1. Refuse adding oneself to a group that already holds a role (recommended), or only refuse granting a role to such a group? **Answer:** refuse adding oneself to a group that already holds a role.
+2. Keep the self-assignment refusal for the `owner` too (recommended), accepting that a one-person tenant needs a second person for an excluded key such as the geolocation configure key; or allow the owner to self-assign only roles that carry owner-grant exclusions, with a step-up and a critical audit event? **Answer:** keep the refusal for the `owner` too.
+3. Ship the bound in `report` mode for one release first (recommended), or enforce at once? **Answer:** `report` mode for one release first.
+4. Compare only tenant-wide holdings (recommended), or all holdings? **Answer:** tenant-wide holdings only.
+5. Bring business-scope assignment roles under the same bound in this work, or treat it as a follow-up (recommended, since ADR-0030 already refuses the self-granted assignment and scopes it)? **Answer:** a follow-up.
