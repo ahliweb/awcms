@@ -1,11 +1,11 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0191-a-role-grant-is-bounded-by-what-the-granter-holds-and-no-grant-reaches-the-granter-directly-or-through-a-group-the-granter-belongs-to.md)
 
-<!-- i18n-source-hash: sha256:fd0627576e15e06a67c367f46e461c4ae9d2dbcb241413e7984d19e5d5c22aa8 -->
+<!-- i18n-source-hash: sha256:1455a89589cf361670ffb0090d082f0a245ac3f667c23a51ec5debf4768d7986 -->
 
 # ADR-0191 — Pemberian peran dibatasi oleh apa yang dipegang pemberinya, dan tidak ada pemberian yang sampai ke pemberinya sendiri, langsung maupun lewat grup yang ia ikuti
 
-- **Status:** Diterima (langkah 5 selesai, PR #2174)
-- **Tinjauan:** pemilik memilih kelima jawaban yang direkomendasikan pada 2026-12-11 (dicatat di PR #2042) dan menerima ADR ini pada 2026-12-17 lewat dialog pilihan baku (dicatat di Issue #2162). Langkah 1 sampai 4 sudah diimplementasikan (PR #2024, #2163, #2166 dan #2170; langkah 4, laporan dampak `bun run identity-access:granter-bounds:report`, di PR #2172); langkah 5 dan 6 (flag picker, dokumen) masih akan datang. Jalankan laporan dampak sebelum mengaktifkan `enforce`.
+- **Status:** Diterima (keenam langkah selesai: #2024, #2163, #2166, #2170, #2172, #2174, dan #0000; tindak lanjut masih terbuka)
+- **Tinjauan:** pemilik memilih kelima jawaban yang direkomendasikan pada 2026-12-11 (dicatat di PR #2042) dan menerima ADR ini pada 2026-12-17 lewat dialog pilihan baku (dicatat di Issue #2162). Keenam langkah bagian 5 sudah diimplementasikan: langkah 1 PR #2024, langkah 2 PR #2163, langkah 3a PR #2166, langkah 3b PR #2170, langkah 4 (laporan dampak `bun run identity-access:granter-bounds:report`) PR #2172, langkah 5 (flag `assignable` dan picker bertanda) PR #2174, langkah 6 (dokumen) PR #0000. Jalankan laporan dampak sebelum mengaktifkan `enforce`. Batas ini dikirim dalam `report`; tindak lanjut yang masih terbuka tercantum di akhir ADR ini.
 - **Tanggal:** 2026-12-11
 - **Pengambil keputusan:** ahliweb (pemilik). Diterima 2026-12-17. Arahan pemilik 2026-12-11 adalah aturan subset ketat dengan pengecualian untuk peran `owner`, ditambah penolakan pemberian peran ke grup yang memuat pelaku; rincian di bawah adalah rancangan yang diajukan untuk persetujuan itu.
 - **Terkait:** [ADR-0004](0004-rbac-abac-default-deny.id.md) (RBAC + ABAC default-deny), [ADR-0030](0030-business-scope-hierarchy-generic-authorization-layer.id.md) (business scope, yang sudah menolak assignment yang diberikan ke diri sendiri), [ADR-0031](0031-segregation-of-duties-conflict-enforcement.id.md) (SoD), [ADR-0053](0053-platform-scoped-permissions.id.md) (permission lingkup platform), [ADR-0078](0078-a-grant-carries-its-own-scope.id.md) dan [ADR-0079](0079-the-legacy-grant-table-becomes-read-only-history.id.md) (satu tabel grant, satu fragmen pembaca), [ADR-0081](0081-a-user-group-is-a-subject-that-grants-roles.id.md) (grup adalah subjek yang memegang peran), [ADR-0082](0082-an-invitation-carries-its-own-policy.id.md) (undangan menyebut peran), [ADR-0090](0090-delegated-access-prints-a-real-tenant-user.id.md) (akses terdelegasi), dan PR #2024 (menolak assignment peran per orang yang targetnya adalah pelaku).
@@ -145,3 +145,27 @@ Diputuskan pemilik pada 2026-12-17 lewat dialog pilihan baku, saat tinjauan PR #
 
 - Flag `assignable` bersifat penasihat dan dihitung di setiap mode saklar. Pada `report` dan `off` server masih menerima pemberian yang ditandai false, sehingga pemilih mempertahankan peran itu TETAP AKTIF dan menampilkan catatan peringatan yang terlihat ("memberi akses lebih banyak daripada yang Anda pegang; akan ditolak setelah penegakan aktif", dan "tidak diberlakukan" untuk `off`). Hanya pada `enforce` peran itu dinonaktifkan (`aria-disabled` ditambah alasan yang terlihat). Penjaga tombol Assign di `/admin/users` dan keadaan kosong `/admin/partners` mengikuti aturan yang sama.
 - Peran sistem tidak ditawarkan di pemilih mana pun.
+
+## Tindak lanjut yang masih terbuka (2026-12-17)
+
+Rencana bagian 5 sudah lengkap; yang tersisa berikut, tidak ada yang memblokir ADR ini:
+
+- **Menaikkan batas dari `report` ke `enforce`.** Keputusan pemilik. Baca dulu laporan dampak tiap tenant, selesaikan yang terdaftar, baru beralih; pertahankan `IDENTITY_ACCESS_GRANTER_BOUND_MODE` satu rilis lagi sebagai rollback.
+- **Penetapan business scope belum dibatasi** (Pertanyaan 5, issue #2176). Ia tetap menjadi pengecualian bernama di gerbang statis.
+- **Risiko sisa yang dicatat** (threat model, `docs/awcms/20_threat_model_security_architecture.md`): pemeriksaan bersifat sesaat, kondisi ABAC tidak dibandingkan, flag `assignable` tidak mencerminkan `SELF_ASSIGN_DENIED`, dan penolakan pemberian ke diri sendiri belum menulis baris audit sendiri (bagian 3 bermaksud demikian).
+
+## Tindak lanjut yang masih terbuka (2026-12-17)
+
+Rencana bagian 5 sudah lengkap; yang tersisa berikut, tidak ada yang memblokir ADR ini:
+
+- **Menaikkan batas dari `report` ke `enforce`.** Keputusan pemilik. Baca dulu laporan dampak tiap tenant, selesaikan yang terdaftar, baru beralih; pertahankan `IDENTITY_ACCESS_GRANTER_BOUND_MODE` satu rilis lagi sebagai rollback.
+- **Penetapan business scope belum dibatasi** (Pertanyaan 5, issue #2176). Ia tetap menjadi pengecualian bernama di gerbang statis.
+- **Risiko sisa yang dicatat** (threat model, `docs/awcms/20_threat_model_security_architecture.md`): pemeriksaan bersifat sesaat, kondisi ABAC tidak dibandingkan, flag `assignable` tidak mencerminkan `SELF_ASSIGN_DENIED`, dan penolakan pemberian ke diri sendiri belum menulis baris audit sendiri (bagian 3 bermaksud demikian).
+
+## Tindak lanjut yang masih terbuka (2026-12-17)
+
+Rencana bagian 5 sudah lengkap; yang tersisa berikut, tidak ada yang memblokir ADR ini:
+
+- **Menaikkan batas dari `report` ke `enforce`.** Keputusan pemilik. Baca dulu laporan dampak tiap tenant, selesaikan yang terdaftar, baru beralih; pertahankan `IDENTITY_ACCESS_GRANTER_BOUND_MODE` satu rilis lagi sebagai rollback.
+- **Penetapan business scope belum dibatasi** (Pertanyaan 5, issue #2176). Ia tetap menjadi pengecualian bernama di gerbang statis.
+- **Risiko sisa yang dicatat** (threat model, `docs/awcms/20_threat_model_security_architecture.md`): pemeriksaan bersifat sesaat, kondisi ABAC tidak dibandingkan, flag `assignable` tidak mencerminkan `SELF_ASSIGN_DENIED`, dan penolakan pemberian ke diri sendiri belum menulis baris audit sendiri (bagian 3 bermaksud demikian).

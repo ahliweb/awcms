@@ -283,6 +283,33 @@ Residual facts, recorded rather than hidden:
 - **A sync node re-activated after its events were purged needs a full resync.** An event of a replicable type (`SYNC_REPLICABLE_EVENT_TYPES`, empty today) is kept only while an _active_ node has not pulled it; marking a node `inactive` releases them, and they are purged on the next run.
 - **No cap on how long a stalled active node can pin events** while that list is empty. A cap must be decided before any event type is added to it.
 
+### Role grants and privilege escalation (ADR-0191)
+
+A person who may hand out roles must not be able to hand out more than they hold, and nobody decides their own access. Two rules, in `identity_access`: the **granter bound** (`application/granter-bounds.ts`) and the **self-grant refusals** (`SELF_ASSIGN_DENIED`). The bound sits behind `IDENTITY_ACCESS_GRANTER_BOUND_MODE` (`off` / `report` / `enforce`, default `report`); the self-grant refusals are not behind it.
+
+_Columns:_ Risk: Mitigation
+
+- **Elevation of privilege: a holder of `access_control.assign` hands out a role broader than their own holdings (to a person, a group, or a custom role):**
+  - The permission keys the target confers must be a subset of the granter's tenant-wide holdings in force now (direct or through a group); a holding confined to one business scope does not count (ADR-0080). A granter holding the `owner` system role is bounded by what a role of the tenant may hold. Otherwise 409 `ROLE_NOT_WITHIN_HOLDINGS`, with no permission key in the response or the audit row (only a count).
+  - Paths covered: assign role to a person, assign role to a group, add another person to a group that holds roles, add a permission to a custom role, create an invitation that names roles, resend an invitation (bounded by the resender; ADR-0191 Amendment 2), create a delegated grant, approve a registration request, and restore a soft-deleted role (the restorer must hold every permission of the role; ADR-0191 Amendment 1).
+- **Elevation of privilege: an actor grants themselves access, directly or through a group:** A role is never assigned to the acting tenant user, owner included; a role is never assigned to a group the actor belongs to (local or directory-managed); the actor cannot add themselves to a group that holds a live role grant. All three are 409 `SELF_ASSIGN_DENIED`, refused before any write and outside the switch. The group and membership checks take a row lock on the group first, so they cannot pass in parallel.
+- **Elevation of privilege: a new grant path lands without the bound:** The static gate `bun run access:granter-bounds:check` (in `bun run check`) fails when a source file that writes a grant table or calls a grant function neither calls `assertRolesWithinGranterBounds` nor is a named exception with a reason. `tests/granter-bounds-writers-gate.test.ts` pins each bounded function by name, because the gate is file-granular.
+- **Rollout risk: switching to `enforce` breaks assigners who hold less than they hand out:** In `report` the check runs and writes the audit event `grant_bound_would_refuse` (severity `warning`; `grant_bound_refused` in `enforce`) without refusing. The impact report `bun run identity-access:granter-bounds:report -- --tenant <uuid>` is read-only and lists, per tenant, the assigners whose recent grants would be refused plus the still-pending invitations (expired ones counted separately, because resend revives them) and unredeemed delegated grants that exceed their creator's holdings, and ends with a VERDICT line. An unrecognized non-empty switch value fails closed to `enforce`.
+
+Named exceptions (kept visible in the gate):
+
+- **Bootstrap.** `bootstrapPlatformTenant` and `createTenantWithOwner` seed the first `owner` of a tenant with no acting tenant user.
+- **Redemption paths (owner decision B, 2026-12-17).** Invitation acceptance and delegated-access redemption apply a role chosen and bounded earlier; they are not re-checked when redeemed. An artifact created before `enforce` is therefore listed by the impact report, to be revoked and reissued before the switch.
+- **Business-scope assignment.** Not yet bounded (ADR-0191 Question 5, a follow-up tracked in issue #2176); ADR-0030 already refuses a self-granted scope assignment.
+
+Residual risks, recorded and not claimed away:
+
+- **Point-in-time check.** The bound is evaluated when the grant is made. A later reduction of the granter's own access does not cascade to grants already made, and a pending artifact is not re-checked at redemption.
+- **ABAC conditions are not compared.** The bound is the RBAC key set; allow and deny policies are conditions, and the ABAC decision at the moment of use is unchanged. A role grant can also change `subject.roles` and SoD facts, which is why the subset test never replaces the self-grant refusal.
+- **`report` is the default.** Until the owner promotes the switch to `enforce` (an open owner decision), a grant above the granter's holdings is audited but accepted.
+- **The `assignable` flag does not reflect `SELF_ASSIGN_DENIED`.** The flag on `GET /api/v1/roles` is advisory, computed from the bound alone; a role marked assignable can still be refused because the target is the actor or a group the actor belongs to.
+- **Self-grant refusals write no audit row of their own** today (ADR-0191 section 3 intended one); the refusal is visible as a 409 only.
+
 ### Business-scope hierarchy (Issue #180)
 
 A generic organisational authorization scope layer (ADR-0030). The generic `(scope_type, scope_id)` reference is resolved through a `BusinessScopeHierarchyPort` supplied by the derived application; the base ships a no-op resolver.

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](20_threat_model_security_architecture.md)
 
-<!-- i18n-source-hash: sha256:4e9cc9e1bc63683e9f1dbac40f67d4248a64965bf14f67dc99cb014b649bd60e -->
+<!-- i18n-source-hash: sha256:428ab3575dfc893929d2adfcca713d5aa9630a4087f38479e3ff89271d2341c9 -->
 
 # Bagian 20 — Threat Model dan Arsitektur Keamanan
 
@@ -284,6 +284,33 @@ Fakta sisa yang dicatat, tidak disembunyikan:
 - **Lantai itu bergantung pada adanya baris delivery; ia tidak mengkodekan "tanpa dead letter dan tanpa replay".** `awcms_worker` sudah memegang UPDATE dan DELETE atas `awcms_domain_event_deliveries` (`sql/022`, `sql/097`), karena dispatcher dan purge delivery membutuhkannya. Kredensial worker yang bocor karena itu bisa menghapus baris delivery, termasuk yang `dead_letter`, lalu menghapus event yang lebih tua dari lantai 120 hari. Ini tetap di dalam apa yang sudah dipercayakan kepada role worker dan bukan eskalasi baru; menyempitkan grant deliveries adalah keputusan terpisah dan tidak diambil di sini.
 - **Node sinkron yang diaktifkan kembali setelah event-nya dipurge butuh sinkron penuh.** Event bertipe replikabel (`SYNC_REPLICABLE_EVENT_TYPES`, kosong hari ini) ditahan hanya selama node _aktif_ belum menariknya; menandai node `inactive` melepaskannya, dan event itu dipurge pada run berikutnya.
 - **Tidak ada batas berapa lama node aktif yang macet boleh menahan event** selama daftar itu kosong. Batas harus diputuskan sebelum tipe event apa pun ditambahkan ke sana.
+
+### Pemberian peran dan eskalasi hak (ADR-0191)
+
+Orang yang boleh membagikan peran tidak boleh membagikan lebih dari yang ia pegang, dan tidak seorang pun menentukan aksesnya sendiri. Dua aturan di `identity_access`: **batas pemberi** (`application/granter-bounds.ts`) dan **penolakan pemberian ke diri sendiri** (`SELF_ASSIGN_DENIED`). Batas itu berada di balik `IDENTITY_ACCESS_GRANTER_BOUND_MODE` (`off` / `report` / `enforce`, bawaan `report`); penolakan pemberian ke diri sendiri tidak berada di balik saklar itu.
+
+_Kolom:_ Risiko: Mitigasi
+
+- **Eskalasi hak: pemegang `access_control.assign` membagikan peran yang lebih luas dari pegangannya (ke orang, grup, atau peran kustom):**
+  - Kunci permission yang diberikan target harus subset dari pegangan tenant-wide pemberi yang sedang berlaku (langsung atau lewat grup); pegangan yang dibatasi pada satu business scope tidak dihitung (ADR-0080). Pemberi yang memegang peran sistem `owner` dibatasi oleh apa yang boleh dipegang sebuah peran tenant. Bila tidak, 409 `ROLE_NOT_WITHIN_HOLDINGS`, tanpa kunci permission di respons maupun baris audit (hanya jumlah).
+  - Jalur yang tercakup: menetapkan peran ke orang, menetapkan peran ke grup, menambah orang lain ke grup yang memegang peran, menambah permission ke peran kustom, membuat undangan yang menyebut peran, mengirim ulang undangan (dibatasi oleh pengirim ulang; ADR-0191 Amandemen 2), membuat grant terdelegasi, menyetujui permintaan registrasi, dan memulihkan peran yang dihapus lunak (pemulih harus memegang setiap permission peran itu; ADR-0191 Amandemen 1).
+- **Eskalasi hak: pelaku memberi dirinya akses, langsung atau lewat grup:** Peran tidak pernah ditetapkan ke tenant user yang sedang bertindak, termasuk `owner`; peran tidak pernah ditetapkan ke grup yang dimasuki pelaku (lokal maupun dikelola direktori); pelaku tidak dapat menambahkan dirinya ke grup yang memegang pemberian peran aktif. Ketiganya 409 `SELF_ASSIGN_DENIED`, ditolak sebelum tulis apa pun dan di luar saklar. Pemeriksaan grup dan keanggotaan mengambil row lock pada grup lebih dulu, sehingga keduanya tidak bisa lolos bersamaan.
+- **Eskalasi hak: jalur pemberian baru masuk tanpa batas:** Gerbang statis `bun run access:granter-bounds:check` (dalam `bun run check`) gagal bila berkas sumber yang menulis tabel pemberian atau memanggil fungsi pemberian tidak memanggil `assertRolesWithinGranterBounds` dan bukan pengecualian bernama berikut alasannya. `tests/granter-bounds-writers-gate.test.ts` mengunci tiap fungsi yang dibatasi berdasarkan nama, karena gerbang itu berbutir berkas.
+- **Risiko peluncuran: beralih ke `enforce` memutus pemberi yang memegang kurang dari yang ia bagikan:** Pada `report` pemeriksaan berjalan dan menulis event audit `grant_bound_would_refuse` (severity `warning`; `grant_bound_refused` pada `enforce`) tanpa menolak. Laporan dampak `bun run identity-access:granter-bounds:report -- --tenant <uuid>` hanya-baca dan mendaftar, per tenant, pemberi yang pemberian terbarunya akan ditolak serta undangan yang masih tertunda (yang kedaluwarsa dihitung terpisah, karena kirim ulang menghidupkannya kembali) dan grant terdelegasi yang belum ditebus yang melebihi pegangan pembuatnya, dan diakhiri baris VERDICT. Nilai saklar tak dikenal yang tidak kosong jatuh tertutup ke `enforce`.
+
+Pengecualian bernama (tetap terlihat di gerbang):
+
+- **Bootstrap.** `bootstrapPlatformTenant` dan `createTenantWithOwner` menanam `owner` pertama sebuah tenant tanpa tenant user yang bertindak.
+- **Jalur penebusan (keputusan pemilik B, 2026-12-17).** Penerimaan undangan dan penebusan delegated-access menerapkan peran yang dipilih dan dibatasi sebelumnya; keduanya tidak diperiksa ulang saat ditebus. Artefak yang dibuat sebelum `enforce` karena itu didaftar oleh laporan dampak, untuk dicabut dan diterbitkan ulang sebelum saklar dinyalakan.
+- **Penetapan business scope.** Belum dibatasi (ADR-0191 Pertanyaan 5, tindak lanjut yang dilacak di issue #2176); ADR-0030 sudah menolak penetapan scope ke diri sendiri.
+
+Risiko sisa, dicatat dan tidak diklaim hilang:
+
+- **Pemeriksaan sesaat.** Batas dievaluasi saat pemberian dibuat. Penurunan akses pemberi sesudahnya tidak merambat ke pemberian yang sudah dibuat, dan artefak tertunda tidak diperiksa ulang saat ditebus.
+- **Kondisi ABAC tidak dibandingkan.** Batas adalah himpunan kunci RBAC; kebijakan allow dan deny adalah kondisi, dan keputusan ABAC saat dipakai tidak berubah. Pemberian peran juga dapat mengubah `subject.roles` dan fakta SoD, itulah sebabnya uji subset tidak pernah menggantikan penolakan pemberian ke diri sendiri.
+- **`report` adalah bawaan.** Sampai pemilik menaikkan saklar ke `enforce` (keputusan pemilik yang masih terbuka), pemberian di atas pegangan pemberi diaudit tetapi diterima.
+- **Flag `assignable` tidak mencerminkan `SELF_ASSIGN_DENIED`.** Flag pada `GET /api/v1/roles` bersifat penasihat, dihitung dari batas saja; peran yang ditandai dapat di-assign tetap bisa ditolak karena targetnya pelaku sendiri atau grup yang dimasukinya.
+- **Penolakan pemberian ke diri sendiri belum menulis baris audit sendiri** (ADR-0191 bagian 3 bermaksud demikian); penolakan hanya terlihat sebagai 409.
 
 ### Business-scope hierarchy (Issue #180)
 
