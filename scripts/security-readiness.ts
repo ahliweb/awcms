@@ -1155,6 +1155,12 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // one writer is the purge definer function (S2), under its own owner role. A
   // trigger refuses UPDATE and DELETE for every role as the second layer.
   awcms_workflow_purge_tombstones: ["SELECT"],
+  // Issue #1818 / ADR-0185 section 8 / `sql/956`. NOT retired by this slice's
+  // job alone: a delegation is created, read and REVOKED (an UPDATE, which a
+  // guard trigger limits to the one-way revocation) by the runtime and never
+  // deleted by it. DELETE is revoked so only the purge owner, inside its
+  // RESTRICTIVE floor and the DELETE trigger, can remove an expired delegation.
+  awcms_workflow_delegations: ["SELECT", "INSERT", "UPDATE"],
   // #978 / `sql/224`. NOT retired — one counter row per (tenant, actor, module,
   // kind) is overwritten in place each window, so the table is bounded by its
   // primary key and never needs a purge. DELETE is revoked so an actor cannot

@@ -267,11 +267,12 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "awcms_workflow_task_assignments",
       "awcms_workflow_decisions",
       "awcms_workflow_join_arrivals",
-      "awcms_omes_operation_requests"
+      "awcms_omes_operation_requests",
+      "awcms_workflow_delegations"
     ],
     "`probeWorkflowRetentionExpand` and `probeWorkflowPurge` (Issue #1818, ADR-0185) seed a " +
-      "throwaway tenant, an active definition and instances finished at " +
-      "chosen ages inside ONE transaction that it ALWAYS rolls back (it " +
+      "throwaway tenant, an active definition, instances finished at " +
+      "chosen ages and delegations (S4, sql/956) inside ONE transaction that it ALWAYS rolls back (it " +
       "throws a sentinel), and proves the completion clock and the " +
       "eligibility function behave as sql/755 and sql/759 require. Nothing " +
       "it writes is ever committed, so it is a behavioural probe, not a " +

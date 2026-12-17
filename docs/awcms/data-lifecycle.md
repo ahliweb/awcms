@@ -166,13 +166,16 @@ referencers an instance still has. The scheduled caller is `workflow:purge`
 (`scripts/workflow-purge.ts`): it connects as its own role, walks every tenant,
 takes the tenant's shared retention lock before each purge so a legal hold
 created meanwhile is honoured, purges one instance per transaction through a
-keyset cursor and writes one audit row per batch. **It ships off**: a dry run
+keyset cursor and writes one audit row per batch; then it purges delegations
+24 months after they ended, once no surviving decision cites them (S4). A legal
+hold released less than 30 days ago still holds both (owner decision of 17
+December 2026). **It ships off**: a dry run
 unless `--commit` and `WORKFLOW_PURGE_ENABLED=true` are both present, and its
 crontab line is commented out. The owner enables it per environment after
 reading a dry-run report; until then the retention ledger entries of the six
 workflow tables stay where they are. See
-`src/modules/workflow-approval/README.md` for the slices (S3 shipped here, S4
-delegations and S5 enablement remain).
+`src/modules/workflow-approval/README.md` for the slices (S3 and S4 shipped here,
+S5 enablement remains).
 
 ## Legal hold
 

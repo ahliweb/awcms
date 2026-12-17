@@ -594,7 +594,10 @@ export async function provisionRoles(
 
       const key = entry.slice(0, at);
 
-      if (!/^[a-z_][a-z0-9_.]*$/.test(key)) {
+      // PostgreSQL stores the canonical spelling of a GUC name in rolconfig
+      // (`TimeZone`, not `timezone`), and GUC names are case-insensitive, so
+      // upper case is still a plain name.
+      if (!/^[A-Za-z_][A-Za-z0-9_.]*$/.test(key)) {
         throw new Error(`role setting "${key}" is not a plain GUC name.`);
       }
 

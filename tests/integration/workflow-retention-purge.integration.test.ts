@@ -339,6 +339,22 @@ async function connectAs(role: string): Promise<Bun.SQL> {
   return new Bun.SQL(url.toString(), { max: 2 });
 }
 
+/**
+ * `released_at` is stamped by the database and a released hold is final
+ * (sql/710), so a test that needs a hold released DAYS ago writes it with
+ * triggers off, as the fixture does.
+ */
+async function backdateRelease(holdId: string, days: number): Promise<void> {
+  await getAdminSql().begin(async (tx) => {
+    await tx`SET LOCAL session_replication_role = replica`;
+    await tx`
+      UPDATE awcms_data_lifecycle_legal_holds
+      SET released_at = clock_timestamp() - make_interval(days => ${days})
+      WHERE id = ${holdId}
+    `;
+  });
+}
+
 suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
   beforeAll(async () => {
     await setupIntegrationDatabase();
@@ -1424,6 +1440,13 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
             release_reason = 'done'
         WHERE id = ${hold[0]!.id}
       `;
+
+      // Released a moment ago, and 29 days ago: still held (30-day grace).
+      expect(await purge(T1, plain.instanceId)).toEqual(NOT_PURGED);
+      await backdateRelease(hold[0]!.id, 29);
+      expect(await purge(T1, plain.instanceId)).toEqual(NOT_PURGED);
+
+      await backdateRelease(hold[0]!.id, 31);
 
       expect((await purge(T1, plain.instanceId)).purged).toBe(true);
     });
