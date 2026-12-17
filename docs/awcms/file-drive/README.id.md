@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:e0f67581d9f726c0f197aafc210cbfdc0ddd9d4830325c414fa405375105e31e -->
+<!-- i18n-source-hash: sha256:ec37c8ee8b90ec4c0442b0812f242d1e9e58348b72e5a2f1d3bc074fe0418c24 -->
 
 # File drive — draf Master Blueprint, PRD, model ancaman, dan DPIA (langkah alur 1-3)
 
@@ -38,7 +38,7 @@ tambahan.
 | Langkah | Artefak                                     | Status                                                                                                 |
 | ------- | ------------------------------------------- | ------------------------------------------------------------------------------------------------------ |
 | 1       | Master Blueprint (README ini)               | **Draf (PR ini)**                                                                                      |
-| 2       | PRD ([01-prd.id.md](01-prd.id.md))          | **Draf (PR ini)**, butuh bukti pengguna                                                                |
+| 2       | PRD ([01-prd.id.md](01-prd.id.md))          | **Draf (PR ini)**, butuh bukti pengguna; **direvisi langkah 3 (temuan F-1 sampai F-6)**                |
 | 3       | Threat model dan analisis privasi (DPIA)    | **Draf dalam tinjauan** ([05](05-threat-model.id.md), [06](06-dpia-draft.id.md)), belum ditandatangani |
 | 4       | Visualisasi UX/UI dan alur tervalidasi      | Belum dimulai                                                                                          |
 | 5       | ERD dan data dictionary                     | Belum dimulai                                                                                          |
@@ -206,7 +206,7 @@ Tidak satu pun diasumsikan. Jawabannya adalah keputusan pemilik, instansi, atau 
 | OQ-19 | Apakah aplikasi bertindak atas namanya sendiri (akun layanan) atau atas nama pengguna (delegasi atau token exchange)? Delegasi atas nama pengguna belum punya ADR.                                                                                                                                                                               | Pemilik, ADR                              |
 | OQ-20 | Apakah webhook keluar masuk irisan pertama atau tetap P1?                                                                                                                                                                                                                                                                                        | Pemilik                                   |
 | OQ-21 | Kuota dan batas laju per aplikasi atau akun layanan: nilai dan siapa yang menetapkan.                                                                                                                                                                                                                                                            | Pemilik, baseline kapasitas               |
-| OQ-22 | Format penamaan scope izin untuk mesin, dan daftar usulan aksi `file_drive` yang boleh ditulis mesin (ADR-0092).                                                                                                                                                                                                                                 | Pemilik, tinjauan keamanan                |
+| OQ-22 | Format penamaan scope izin untuk mesin, dan daftar usulan aksi `file_drive` yang boleh ditulis mesin (ADR-0092). **Direvisi langkah 3 (F-1):** juga, apakah ADR baru memperluas batas mesin sehingga mesin boleh diterbitkan tiket unduh dan boleh berbagi (FR-28); sampai ADR itu ada, aksi tersebut ditolak bagi mesin.                        | Pemilik, tinjauan keamanan, ADR           |
 | OQ-23 | Pengangkutan rahasia pembawa: NFR-11 dan FR-12 menyatakan rahasia tidak pernah muncul di URL, tetapi GET presigned membawa tanda tangannya di query. Pembawa apa yang dipakai URL presigned, tiket sekali pakai, dan rahasia tautan publik (misalnya fragmen yang ditukar dengan POST, header, atau transfer lewat aplikasi untuk setiap kelas)? | Pemilik, tinjauan keamanan, langkah 7     |
 | OQ-24 | Apakah browser menjangkau endpoint storage secara langsung (endpoint S3 terbuka ke publik di `dinkes-prod`), dan apakah byte berkas disajikan dari origin terpisah supaya cookie sesi tidak pernah berlaku?                                                                                                                                      | Operator host, pemilik, tinjauan keamanan |
 | OQ-25 | Apakah tautan publik mengunci satu versi atau mengikuti head, dan apakah versi baru atau klasifikasi ulang butuh persetujuan ulang sebelum tautan menyajikannya?                                                                                                                                                                                 | Pemilik                                   |
@@ -221,6 +221,7 @@ Tidak satu pun diasumsikan. Jawabannya adalah keputusan pemilik, instansi, atau 
 | OQ-34 | Permintaan subjek data: siapa menerimanya, bagaimana orang yang disebut di dalam dokumen ditemukan, dan bagaimana penghapusan bertemu retensi, sampah, versi, turunan, dan cadangan.                                                                                                                                                             | Penasihat hukum, instansi, pemilik        |
 | OQ-35 | Apakah DPIA formal diperlukan untuk penerapan ini, siapa yang menandatangani, siapa DPO atau pejabat penanggung jawab, dan bagaimana jalur serta tenggat pemberitahuan kebocoran?                                                                                                                                                                | Penasihat hukum, instansi                 |
 | OQ-36 | Privasi staf: apakah mengaudit staf mana membuka berkas mana dapat diterima, di bawah aturan apa, dan siapa yang boleh membaca catatan itu?                                                                                                                                                                                                      | Penasihat hukum, instansi                 |
+| OQ-37 | Nilai untuk kontrol yang ditambahkan di langkah 3: laju pembuatan versi per berkas (FR-40), umur sesi dan batas sesi terbuka (FR-35), ambang volume unduhan tidak wajar (FR-37).                                                                                                                                                                 | Pemilik, baseline kapasitas               |
 
 ## Yang BELUM dikerjakan dan tidak boleh diklaim
 
