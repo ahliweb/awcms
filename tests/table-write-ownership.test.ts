@@ -118,6 +118,8 @@ describe("findSharedTableWrites", () => {
     // it seeds. Each entry still names a single writer.
     const PROBE_TABLES = [
       "awcms_tenants",
+      // #1818 S4: the rolled-back workflow retention probe seeds delegations.
+      "awcms_workflow_delegations",
       "awcms_channel_accounts",
       "awcms_channel_provider_connections",
       "awcms_channel_secrets",

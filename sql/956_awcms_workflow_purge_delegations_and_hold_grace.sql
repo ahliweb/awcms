@@ -187,9 +187,13 @@ BEGIN
     RETURN OLD;
   END IF;
 
-  IF current_user = 'awcms_workflow_purge_owner'
-     AND public.awcms_workflow_delegation_purge_eligible(OLD.tenant_id, OLD.id) THEN
-    RETURN OLD;
+  -- Nested on purpose: PostgreSQL does not promise left-to-right evaluation of
+  -- AND, and any other role lacks EXECUTE on the predicate, so it must never be
+  -- called for a role that is not the purge owner (it gets the refusal below).
+  IF current_user = 'awcms_workflow_purge_owner' THEN
+    IF public.awcms_workflow_delegation_purge_eligible(OLD.tenant_id, OLD.id) THEN
+      RETURN OLD;
+    END IF;
   END IF;
 
   RAISE EXCEPTION

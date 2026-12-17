@@ -264,7 +264,7 @@ export const WORKFLOW_PURGE_EXEMPTION_TRIGGERS: readonly PinnedTrigger[] = [
     fn: "awcms_workflow_delegations_reject_delete",
     searchPath: "pg_catalog, public, pg_temp",
     events: "delete",
-    body: "BEGIN IF awcms_workflow_role_is_exempt(TG_RELID) THEN RETURN OLD; END IF; IF current_user = 'awcms_workflow_purge_owner' AND public.awcms_workflow_delegation_purge_eligible(OLD.tenant_id, OLD.id) THEN RETURN OLD; END IF; RAISE EXCEPTION 'awcms_workflow: awcms_workflow_delegations is deleted only by the retention purge (revoke by status)' USING ERRCODE = '55000'; END;"
+    body: "BEGIN IF awcms_workflow_role_is_exempt(TG_RELID) THEN RETURN OLD; END IF; -- Nested on purpose: PostgreSQL does not promise left-to-right evaluation of -- AND, and any other role lacks EXECUTE on the predicate, so it must never be -- called for a role that is not the purge owner (it gets the refusal below). IF current_user = 'awcms_workflow_purge_owner' THEN IF public.awcms_workflow_delegation_purge_eligible(OLD.tenant_id, OLD.id) THEN RETURN OLD; END IF; END IF; RAISE EXCEPTION 'awcms_workflow: awcms_workflow_delegations is deleted only by the retention purge (revoke by status)' USING ERRCODE = '55000'; END;"
   },
   {
     table: "awcms_workflow_delegations",
