@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legacy-ledger-pii-inventory.md)
 
-<!-- i18n-source-hash: sha256:ecb34a2cefbf495cbb13bd97e04c07f40cac27209b9a2f2c3e349e0353bf61f1 -->
+<!-- i18n-source-hash: sha256:213aaf1de2ae47ff82c9034bfdea02880b409b6abdbaf2ead7e5999f57b65725 -->
 
 # Inventaris PII dan usulan retensi untuk tabel ledger warisan
 
@@ -162,6 +162,8 @@ Notasi sumber `[NNN:baris]` berarti `sql/NNN_*.sql` pada baris itu, pernyataan y
 | --------: | -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 |         3 | `awcms_workflow_instances` | Apakah `facts` menyimpan field pribadi orang yang menjadi subjek workflow (nama, gaji) atau hanya id dan nominal? Diputuskan oleh `facts_schema` definisi yang benar-benar diterbitkan tenant. |
 |         4 | `awcms_tenants`            | Adakah tenant yang merupakan orang perseorangan berdagang atas namanya sendiri, sehingga `legal_name` dan `tenant_name` adalah nama orang?                                                     |
+
+**Keputusan pemilik 2026-12-06 (Isu #1698, epik #1397): `awcms_tenants` DITAHAN.** Pemilik menerima tabel kebijakan retensi per kelas data dan mencatat dua pengecualian: baris `awcms_tenants` (kebijakan yang diusulkan: umur tenant ditambah 5 tahun) menunggu konfirmasi hukum, dan kolom `jsonb` berklasifikasi `unknown` menunggu sampling data nyata. Sampai saat itu dokumen ini TIDAK memutuskan keduanya: tidak ada deskriptor, tidak ada entri `BOUNDED_BY_DESIGN`, tidak ada purge, dan tidak ada penghapusan dari ledger untuk `awcms_tenants`; barisnya tetap di ledger dan pertanyaan di atas tetap terbuka. Sub-isu #1698 hanya memuat tabel ini, jadi tetap terbuka sampai konfirmasi hukum ada. Empat tabel `tenant_admin` lain di bagian 6 (peringkat 30, 40, 71, 75) ber-PII `no`, bukan bagian #1698, dan tidak diubah di sini.
 
 ## 6. Usulan per grup modul (unit persetujuan)
 
