@@ -392,6 +392,52 @@ suite(
       expect((await announceCall(ownerToken, null)).status).toBe(429);
     });
 
+    test("mfa admin reset keeps its answers: no step-up, self-reset and an oversize body without permission", async () => {
+      process.env.ROUTE_RATE_LIMIT_MODE = "report";
+      resetRateLimitForTests();
+
+      const owner = (await admin()`
+        SELECT identity_id FROM awcms_sessions
+        WHERE tenant_id = ${tenantId} AND token_hash = ${hashSessionToken(ownerToken)}
+      `) as { identity_id: string }[];
+      const ownerIdentityId = owner[0]!.identity_id;
+      const body = {
+        identityId: ownerIdentityId,
+        reason: "step 4 wave 1 test"
+      };
+
+      // A stale second factor: the permission is held, the step-up is not.
+      await admin()`
+        UPDATE awcms_sessions SET assurance_level = 'aal2', stepped_up_at = now() - interval '1 day'
+        WHERE tenant_id = ${tenantId} AND token_hash = ${hashSessionToken(ownerToken)}
+      `;
+
+      const stale = await resetMfaCall(ownerToken, body);
+
+      expect(stale.status).toBe(403);
+      expect(stale.body.error?.code).toBe("STEP_UP_REQUIRED");
+
+      // A fresh step-up reaches the self-reset refusal.
+      await admin()`
+        UPDATE awcms_sessions SET stepped_up_at = now()
+        WHERE tenant_id = ${tenantId} AND token_hash = ${hashSessionToken(ownerToken)}
+      `;
+
+      const self = await resetMfaCall(ownerToken, body);
+
+      expect(self.status).toBe(403);
+      expect(self.body.error?.code).toBe("MFA_SELF_RESET_FORBIDDEN");
+
+      // An oversize body from a caller with no permission is the permission
+      // answer, not a 413 that reveals the body limit was read first.
+      const oversize = await resetMfaCall(noRoleToken, {
+        ...body,
+        reason: "x".repeat(200 * 1024)
+      });
+
+      expect(oversize.status).toBe(403);
+    });
+
     test("a migrated route that writes still writes within budget, and a replay still charges", async () => {
       process.env.ROUTE_RATE_LIMIT_MODE = "enforce";
       process.env.ROUTE_WRITE_RATE_LIMIT_MAX = "2";

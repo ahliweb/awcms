@@ -234,7 +234,7 @@ export function routeTemplate(file: string, root = repoRoot()): string {
  * over-requirement is the conservative direction named in the limits above.
  */
 export const FACTORY_RATE_LIMIT_CALL =
-  /\bdefine(?:SelfService)?TenantRoute(?:<[^>(]*>)?\(/;
+  /\bdefine(?:SelfService)?TenantRoute\s*[<(]/;
 
 export const FACTORY_CHARGED: BodyPattern = {
   test: (body) => {

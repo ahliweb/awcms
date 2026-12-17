@@ -8,9 +8,14 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { parse } from "yaml";
 
+import { lex } from "../scripts/lib/route-rate-limit-gate";
+import { stripComments } from "../scripts/lib/source-text";
+import { walkTs } from "../scripts/lib/route-handler-graph";
+
 import { FACTORY_LIMITED_OPERATIONS_WITHOUT_429 } from "../src/modules/_shared/route-rate-limit-contract-gap";
 import {
   FACTORY_CHARGED,
+  FACTORY_RATE_LIMIT_CALL,
   FACTORY_RATE_LIMITED,
   RATE_LIMITED,
   discoverRouteHandlers,
@@ -120,5 +125,72 @@ describe("the enforce fence is kept honest by the real contract", () => {
     expect(reaches(RATE_LIMITED, file, "PUT")).toBe(false);
     expect(reaches(FACTORY_RATE_LIMITED, file, "PUT")).toBe(true);
     expect(reaches(FACTORY_CHARGED, file, "PUT")).toBe(true);
+  });
+});
+
+describe("the factory-call pattern cannot under-match", () => {
+  test("every defineTenantRoute / defineSelfServiceTenantRoute call under src/pages/api is recognized, whatever its generic argument holds", () => {
+    const missed: string[] = [];
+    let seen = 0;
+
+    for (const file of walkTs(path.join(ROOT, "src/pages/api"))) {
+      const text = readFileSync(file, "utf8");
+
+      if (!/define(?:SelfService)?TenantRoute/.test(text)) continue;
+
+      const tokens = lex(text);
+
+      if (!tokens) {
+        missed.push(`${file}: could not be tokenized`);
+        continue;
+      }
+
+      // Calls the LEXER sees (comments and strings skipped): the name followed
+      // by `<` or `(`.
+      let lexed = 0;
+
+      tokens.forEach((token, i) => {
+        const next = tokens[i + 1];
+
+        if (
+          token.type === "ident" &&
+          /^define(?:SelfService)?TenantRoute$/.test(token.value) &&
+          next?.type === "punct" &&
+          (next.value === "<" || next.value === "(")
+        ) {
+          lexed += 1;
+        }
+      });
+
+      // Calls the pattern sees, over the same comment-free text it is given.
+      const matched = [
+        ...stripComments(text).matchAll(
+          new RegExp(FACTORY_RATE_LIMIT_CALL.source, "g")
+        )
+      ].length;
+
+      seen += lexed;
+      if (matched < lexed) {
+        missed.push(
+          `${path.relative(ROOT, file)}: ${lexed} call(s), pattern matches ${matched}`
+        );
+      }
+    }
+
+    expect(seen).toBeGreaterThan(300);
+    expect(missed).toEqual([]);
+  });
+
+  test("a generic holding a call, a nested generic, an arrow or a comment still matches", () => {
+    for (const head of [
+      "defineTenantRoute<{ v: ReturnType<typeof f> }>(",
+      "defineTenantRoute<Record<string, never>>(",
+      "defineTenantRoute<() => void>(",
+      "defineSelfServiceTenantRoute<{ a: 1 /* (Issue #1) */ }>(",
+      "defineTenantRoute (",
+      "defineTenantRoute("
+    ]) {
+      expect(FACTORY_RATE_LIMIT_CALL.test(head)).toBe(true);
+    }
   });
 });

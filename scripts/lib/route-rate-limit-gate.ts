@@ -619,14 +619,35 @@ export function evaluateRateLimitHelperLedger(
         const back = tokens[j]!;
 
         if (
-          back.type === "ident" &&
-          (back.value === "const" || back.value === "function") &&
-          tokens[j - 1]?.type === "ident" &&
-          (tokens[j - 1] as { value: string }).value === "export"
+          back.type !== "ident" ||
+          (back.value !== "const" && back.value !== "function")
         ) {
-          handler = keyName(tokens[j + 1]) ?? "?";
-          break;
+          continue;
         }
+
+        const word = (index: number): string | undefined => {
+          const found = tokens[index];
+
+          return found?.type === "ident" ? found.value : undefined;
+        };
+        // `export const X`, `export function X` and `export async function X`.
+        const exported =
+          word(j - 1) === "export" ||
+          (back.value === "function" &&
+            word(j - 1) === "async" &&
+            word(j - 2) === "export");
+
+        if (!exported) continue;
+
+        handler = keyName(tokens[j + 1]) ?? "?";
+        break;
+      }
+
+      if (handler === "?") {
+        unparseable.push(
+          `${file.path} — a checkRouteRateLimit call outside an exported handler; the ledger key needs its name`
+        );
+        continue;
       }
 
       called.add(`${file.path}#${handler}`);
