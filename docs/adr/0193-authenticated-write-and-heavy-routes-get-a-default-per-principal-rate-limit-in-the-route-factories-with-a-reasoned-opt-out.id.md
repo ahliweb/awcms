@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md)
 
-<!-- i18n-source-hash: sha256:a0fdb276c02e225d497c8da584db64e1d09694a120ede0f5df10fe39322bd8d8 -->
+<!-- i18n-source-hash: sha256:d43726e5e8d6d96db6d328760568eaa2f6d310d72aebaadd9e88503bd3847b8f -->
 
 # ADR-0193 — Route tulis dan route berat yang terautentikasi mendapat rate limit bawaan per principal di factory route, dengan opt-out beralasan
 
@@ -207,6 +207,16 @@ Berurutan, tiap langkah PR sendiri dengan review sendiri. Tidak ada yang mulai s
 3. Audit-log penolakan `sensitive_write` dan `costly_write` (sekali per principal per jendela), dengan penolakan `write` biasa hanya log dan metrik (bagian 9)?
 4. Bolehkah implementasi menambah `"deny"` ke `onBackendError` milik `checkSharedRateLimit` (satu-satunya perubahan pada limiter itu)?
 5. Tanggal berapa yang menjadikan profil produksi yang masih mode `report` sebagai temuan readiness?
+
+## Amendemen
+
+### 2026-12-17: langkah 1 menunda pengawatan kontrak 429 ke langkah 3, dengan pagar
+
+Keputusan pemilik 2026-12-17. Rencana migrasi langkah 1 meminta gerbang kontrak 429 diajari tentang factory. Melakukannya di langkah 1 akan langsung mewajibkan `429` pada 253 operasi yang dibatasi factory (249 di antaranya belum memilikinya di bundle), padahal factory tidak menolak apa pun di mode `report`. Karena itu langkah 1 mempertahankan `RATE_LIMIT_HELPER` khusus helper untuk setiap gerbang yang memutuskan kewajiban 429, dan menambah pola terpisah yang sadar-factory dan hanya dipakai untuk MENGHITUNG selisihnya. Deklarasi 429 dipindah ke langkah 3.
+
+Pagar yang menjaga ini tetap aman: `ROUTE_RATE_LIMIT_MODE=enforce` ditolak `config:validate`, dan dilaporkan sebagai temuan kritis oleh `security:readiness`, selama jumlah operasi yang dibatasi factory tetapi belum mendeklarasikan `429` masih di atas nol. Jumlahnya adalah konstanta tercatat `FACTORY_LIMITED_OPERATIONS_WITHOUT_429` (`src/modules/_shared/route-rate-limit-contract-gap.ts`), murah dibaca saat runtime; `tests/route-rate-limit-factory-wiring.test.ts` menghitung ulangnya dari bundle dan berkas route yang nyata dan gagal bila konstanta berbeda ke salah satu arah, sehingga ia hanya bisa diturunkan dengan benar-benar mendeklarasikan `429`.
+
+Tercatat juga: `defineClientCredentialTenantRoute` tidak menagih di langkah 1 (tidak ada principal terautentikasi saat penagihan, bagian 5); langkah 2 memberinya opt-out beralasan.
 
 ## Lampiran A — route tulis dan berat terautentikasi tanpa limiter saat ini
 

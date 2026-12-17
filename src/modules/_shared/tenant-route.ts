@@ -6,9 +6,9 @@ import { resolveClientIp } from "../../lib/security/rate-limit";
 import { fail } from "./api-response";
 import {
   chargeFactoryRouteRateLimit,
-  sourcePrincipal,
   type RouteRateLimitConfig
 } from "./route-rate-limit";
+import { resolveActiveSession } from "../identity-access/application/session-lookup";
 import type { BusinessScopeHierarchyPort } from "./ports/business-scope-hierarchy-port";
 import type { SoDRuleDescriptor } from "./module-contract";
 import {
@@ -452,7 +452,15 @@ export function defineSelfServiceTenantRoute<
   TPrepared = undefined,
   TProof = undefined
 >(config: SelfServiceTenantRouteConfig<TPrepared, TProof>): APIRoute {
-  return async ({ request, cookies, url, params, locals, clientAddress }) => {
+  return async ({
+    request,
+    cookies,
+    url,
+    params,
+    locals,
+    clientAddress,
+    routePattern
+  }) => {
     const { tenantId, token } = resolveAuthInputs(request, cookies);
 
     if (!token) return config.onUnauthenticated("token");
@@ -507,31 +515,31 @@ export function defineSelfServiceTenantRoute<
           const tokenHash = hashSessionToken(token);
 
           // ADR-0193: charge once per request (not again on the second pass of
-          // outside work), only for a method the factory limits, and only when
-          // a session resolves to a user (an unauthenticated caller is the
-          // handler's to answer and has no principal to charge).
-          if (
-            proof === undefined &&
-            !config.rateLimit?.optOut &&
-            (config.rateLimit?.class || !isUnlimitedMethod(request.method))
-          ) {
-            const principal = await resolveTenantContext(
-              tx,
-              tenantId,
-              tokenHash,
-              requestContext.now
-            );
+          // outside work). The principal is the session's identity (ONE query,
+          // `resolveActiveSession`, no activity stamp); an unauthenticated
+          // caller has none and is the handler's to answer.
+          if (proof === undefined) {
             const limited = await chargeFactoryRouteRateLimit({
               config: config.rateLimit,
               request,
-              url,
-              params,
+              routePattern,
               clientAddress,
               tenantId,
-              principal: principal
-                ? { kind: "user", id: principal.tenantUserId }
-                : null,
-              tx
+              resolvePrincipal: async () => {
+                const session = await resolveActiveSession(
+                  tx,
+                  tenantId,
+                  tokenHash,
+                  requestContext.now,
+                  { countsAsActivity: false }
+                );
+
+                return session
+                  ? { kind: "user", id: session.identity_id }
+                  : null;
+              },
+              tx,
+              correlationId: locals.correlationId
             });
 
             if (limited) return limited;
@@ -581,12 +589,11 @@ export function defineSelfServiceTenantRoute<
  */
 export type ClientCredentialTenantRouteConfig = {
   /**
-   * ADR-0193 — the default per-principal rate limit. Omit it to take the
-   * default (a class derived from the method; see `route-rate-limit.ts`).
-   * Declare a `class`, a reasoned `max`, or a reasoned `optOut`. Step 1 ships
-   * the mechanism in `ROUTE_RATE_LIMIT_MODE=report`, which refuses nothing.
+   * No `rateLimit` here, by design (ADR-0193 section 5): this factory has no
+   * authenticated principal before the handler, so the default limiter does not
+   * charge it. Its route owns its own per-source limiter; step 2 records the
+   * reasoned opt-out.
    */
-  rateLimit?: RouteRateLimitConfig;
   /**
    * ADR-0073 — see `SelfServiceTenantRouteConfig`. Omitting it refuses.
    *
@@ -645,22 +652,6 @@ export function defineClientCredentialTenantRoute(
         );
 
         if (suspended) return suspended;
-
-        // ADR-0193: this class has no principal before the handler (the route
-        // authenticates the client itself), so the only identity available is
-        // the source address. Report mode refuses nothing.
-        const limited = await chargeFactoryRouteRateLimit({
-          config: config.rateLimit,
-          request,
-          url,
-          params,
-          clientAddress,
-          tenantId,
-          principal: sourcePrincipal(request, clientAddress),
-          tx
-        });
-
-        if (limited) return limited;
 
         return config.handler({ ...requestContext, tx });
       },
@@ -912,13 +903,6 @@ export function defineSseTenantRoute<TSnapshot>(
   };
 }
 
-/** Methods the factory does not limit unless the route declares a class (ADR-0193 section 2). */
-function isUnlimitedMethod(method: string): boolean {
-  const upper = method.toUpperCase();
-
-  return upper === "GET" || upper === "HEAD" || upper === "OPTIONS";
-}
-
 /** One place every factory reaches the pool, so none can drift onto its own client. */
 function sqlClientForRoute(): Bun.SQL {
   return getDatabaseClient();
@@ -1008,7 +992,15 @@ export function defineTenantRoute<TPrepared = undefined, TProof = undefined>(
     assertOwnershipGrantIsReadOnly(config.authorize);
   }
 
-  return async ({ request, cookies, url, params, locals, clientAddress }) => {
+  return async ({
+    request,
+    cookies,
+    url,
+    params,
+    locals,
+    clientAddress,
+    routePattern
+  }) => {
     const { tenantId, token } = resolveAuthInputs(request, cookies);
 
     if (!tenantId) {
@@ -1191,18 +1183,18 @@ export function defineTenantRoute<TPrepared = undefined, TProof = undefined>(
             const limited = await chargeFactoryRouteRateLimit({
               config: config.rateLimit,
               request,
-              url,
-              params,
+              routePattern,
               clientAddress,
               tenantId,
-              principal: auth.context.viaMachineCredential
-                ? {
-                    kind: "machine",
-                    id:
-                      auth.context.machineCredentialId ??
-                      auth.context.tenantUserId
-                  }
-                : { kind: "user", id: auth.context.tenantUserId },
+              resolvePrincipal: async () =>
+                auth.context.viaMachineCredential
+                  ? {
+                      kind: "machine",
+                      id:
+                        auth.context.machineCredentialId ??
+                        auth.context.tenantUserId
+                    }
+                  : { kind: "user", id: auth.context.tenantUserId },
               tx,
               correlationId: auth.context.correlationId
             });

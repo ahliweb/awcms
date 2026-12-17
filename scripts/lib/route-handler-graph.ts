@@ -215,21 +215,25 @@ export function routeTemplate(file: string, root = repoRoot()): string {
  * a handler built by one of them can answer `429` without naming a helper.
  *
  * `FACTORY_RATE_LIMITED` is deliberately SEPARATE from `RATE_LIMITED`. The
- * factory limiter ships in `report` mode (it refuses nothing), so the
- * whole-bundle sweep (`tests/openapi-rate-limit-and-idempotency-declared.test.ts`)
- * keeps the helper-only pattern, and `tests/route-factory-rate-limit-contract.test.ts`
- * ratchets the factory-limited operations that still lack `429` down to zero
- * (migration plan step 3). New operations (`api:contract:policy:check`) already
- * use the factory-aware pattern.
+ * factory limiter ships in `report` mode (it refuses nothing), so by owner
+ * decision (2026-12-17) the 429 declarations are deferred to migration plan
+ * step 3. Everything that decides a 429 requirement today keeps the
+ * helper-only `RATE_LIMITED`: the whole-bundle sweep
+ * (`tests/openapi-rate-limit-and-idempotency-declared.test.ts`) AND
+ * `api:contract:policy:check` (`scripts/api-contract-policy.ts`).
+ * `FACTORY_RATE_LIMITED` is used only to COUNT the factory-limited operations
+ * that still lack `429` (`FACTORY_LIMITED_OPERATIONS_WITHOUT_429`), which is the
+ * fence on `ROUTE_RATE_LIMIT_MODE=enforce`; the committed count is held honest by
+ * `tests/route-rate-limit-factory-wiring.test.ts`.
  *
- * It matches a declaration that calls a factory, unless that declaration is
+ * It matches a declaration that calls a charging factory (`defineClientCredentialTenantRoute` does not charge in step 1), unless that declaration is
  * a `GET`/`HEAD` with no declared class, or opts out. A declaration under another
  * name (`const handler = defineTenantRoute(...)`, exported as `GET`) cannot be
  * told by method here and counts as limited; that over-requirement is the
  * conservative direction named in the limits above.
  */
 export const FACTORY_RATE_LIMIT_CALL =
-  /\bdefine(?:SelfService|ClientCredential)?TenantRoute(?:<[^>(]*>)?\(/;
+  /\bdefine(?:SelfService)?TenantRoute(?:<[^>(]*>)?\(/;
 
 export const FACTORY_RATE_LIMITED: BodyPattern = {
   test: (body) => {

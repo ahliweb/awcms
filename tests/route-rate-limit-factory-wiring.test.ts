@@ -3,10 +3,12 @@
  * The ordering is the security argument (ADR section 5), so it is pinned at source.
  */
 import { describe, expect, test } from "bun:test";
-import { readFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { parse } from "yaml";
 
+import { FACTORY_LIMITED_OPERATIONS_WITHOUT_429 } from "../src/modules/_shared/route-rate-limit-contract-gap";
 import {
   FACTORY_RATE_LIMITED,
   RATE_LIMITED,
@@ -51,9 +53,11 @@ describe("defineTenantRoute charges after authorization and before the handler",
   });
 });
 
-test("all three factories carry the step and the rateLimit config type", () => {
-  expect(source.match(/chargeFactoryRouteRateLimit\(/g)?.length).toBe(3);
-  expect(source.match(/rateLimit\?: RouteRateLimitConfig;/g)?.length).toBe(3);
+test("the two charging factories carry the step and the rateLimit config type", () => {
+  // defineTenantRoute and defineSelfServiceTenantRoute charge. The
+  // client-credential factory has no authenticated principal and does not (ADR-0193 section 5).
+  expect(source.match(/chargeFactoryRouteRateLimit\(/g)?.length).toBe(2);
+  expect(source.match(/rateLimit\?: RouteRateLimitConfig;/g)?.length).toBe(2);
 });
 
 test("the walker treats the factory as a boundary, not as a limiter helper", () => {
@@ -66,14 +70,8 @@ test("the walker treats the factory as a boundary, not as a limiter helper", () 
   expect(handler).toBeDefined();
 });
 
-describe("429 contract ratchet for factory-limited operations (migration plan step 3)", () => {
-  // Operations whose handler is limited ONLY by the factory and whose OpenAPI
-  // response set lacks 429, measured when step 1 landed. The factory refuses
-  // nothing in report mode, so this is not yet a claim the contract is wrong;
-  // it must only go DOWN, to zero, before any class is promoted to enforce.
-  const CEILING = 249;
-
-  test("the count of factory-limited operations without 429 never grows", () => {
+describe("the enforce fence is kept honest by the real contract", () => {
+  test("FACTORY_LIMITED_OPERATIONS_WITHOUT_429 equals the real count (both directions)", () => {
     const bundle = parse(
       readFileSync(
         path.join(ROOT, "openapi/awcms-public-api.openapi.yaml"),
@@ -94,6 +92,25 @@ describe("429 contract ratchet for factory-limited operations (migration plan st
       }
     }
 
-    expect(missing.length).toBeLessThanOrEqual(CEILING);
+    // Lower the constant when 429 is declared (step 3); never raise it to pass.
+    expect(FACTORY_LIMITED_OPERATIONS_WITHOUT_429).toBe(missing.length);
   }, 60_000);
+
+  test("a factory route that also calls a limiter helper still satisfies RATE_LIMITED", () => {
+    const dir = mkdtempSync(path.join(tmpdir(), "walker-"));
+    const file = path.join(dir, "route.ts");
+    writeFileSync(
+      file,
+      [
+        'import { defineTenantRoute } from "../../_shared/tenant-route";',
+        "export const POST = defineTenantRoute({",
+        "  handler: async () => { await checkSharedRateLimit('k', {}); return new Response(); }",
+        "});",
+        "export const PUT = defineTenantRoute({ handler: async () => new Response() });"
+      ].join("\n")
+    );
+    expect(reaches(RATE_LIMITED, file, "POST")).toBe(true);
+    expect(reaches(RATE_LIMITED, file, "PUT")).toBe(false);
+    expect(reaches(FACTORY_RATE_LIMITED, file, "PUT")).toBe(true);
+  });
 });

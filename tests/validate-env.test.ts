@@ -628,9 +628,6 @@ describe("validateEnv: route rate limit (ADR-0193)", () => {
     expect(validateEnv({ ...base, ROUTE_RATE_LIMIT_MODE: "report" })).toEqual(
       []
     );
-    expect(validateEnv({ ...base, ROUTE_RATE_LIMIT_MODE: "enforce" })).toEqual(
-      []
-    );
   });
 
   test("a mode typo, a zero budget and a bad deadline are refused", () => {
@@ -645,6 +642,25 @@ describe("validateEnv: route rate limit (ADR-0193)", () => {
         (p) => p.includes("ROUTE_RATE_LIMIT_REPORT_UNTIL")
       )
     ).toBe(true);
+  });
+
+  test("enforce is refused while factory-limited operations lack 429 (the fence)", () => {
+    const problems = validateEnv({ ...base, ROUTE_RATE_LIMIT_MODE: "enforce" });
+    expect(problems.some((p) => p.includes("429"))).toBe(true);
+  });
+
+  test("the deadline is a strict date within 365 days", () => {
+    const iso = (days: number) =>
+      new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+    expect(
+      validateEnv({ ...base, ROUTE_RATE_LIMIT_REPORT_UNTIL: iso(60) })
+    ).toEqual([]);
+    expect(
+      validateEnv({ ...base, ROUTE_RATE_LIMIT_REPORT_UNTIL: "2027-3-1" }).length
+    ).toBeGreaterThan(0);
+    expect(
+      validateEnv({ ...base, ROUTE_RATE_LIMIT_REPORT_UNTIL: iso(400) }).length
+    ).toBeGreaterThan(0);
   });
 
   test("a costly_write ceiling above the write ceiling is refused", () => {

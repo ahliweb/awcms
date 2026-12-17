@@ -183,7 +183,11 @@ import {
 import { DATA_LIFECYCLE_PERMISSIONS } from "../src/modules/data-lifecycle/domain/data-lifecycle-permissions";
 import { evaluateLoginAttempt } from "../src/modules/identity-access/domain/login-policy";
 import { checkRateLimit } from "../src/lib/security/rate-limit";
-import { readRouteRateLimitSettings } from "../src/modules/_shared/route-rate-limit";
+import {
+  parseStrictIsoDate,
+  readRouteRateLimitSettings
+} from "../src/modules/_shared/route-rate-limit";
+import { enforceFenceProblem } from "../src/modules/_shared/route-rate-limit-contract-gap";
 import { buildSecurityHeaders } from "../src/lib/security/security-headers";
 import {
   isTurnstileEnabled,
@@ -14267,6 +14271,14 @@ export function checkRouteRateLimitMode(
   const mode = readRouteRateLimitSettings(env).mode;
 
   if (mode === "enforce") {
+    const fence = enforceFenceProblem();
+
+    // The fence (ADR-0193 amendment): enforcing before the contract declares
+    // the 429 refusals is a critical finding, not a warning.
+    if (fence) {
+      return { name, severity: "critical", status: "fail", evidence: fence };
+    }
+
     return {
       name,
       severity,
@@ -14287,9 +14299,9 @@ export function checkRouteRateLimitMode(
   }
 
   const until = (env.ROUTE_RATE_LIMIT_REPORT_UNTIL ?? "").trim();
-  const untilMs = until === "" ? Number.NaN : Date.parse(until);
+  const untilMs = parseStrictIsoDate(until);
 
-  if (Number.isNaN(untilMs)) {
+  if (untilMs === null) {
     return {
       name,
       severity,

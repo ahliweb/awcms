@@ -4,7 +4,6 @@ import {
   RATE_LIMIT_UNAVAILABLE_RETRY_AFTER_SEC,
   checkRateLimit,
   checkSharedRateLimit,
-  rateLimitKeyForIp,
   resolveClientIp,
   type RateLimitConfig,
   type RateLimitResult
@@ -29,8 +28,24 @@ import { fail } from "./api-response";
  * tenant transaction (ADR-0193 section 5): a denied request never charges, and
  * a 429 never records an idempotency row.
  *
- * ## The key
+ * ## What it does NOT cover (step 1)
  *
+ * `defineClientCredentialTenantRoute` does not charge. Its route authenticates
+ * the client itself inside the handler, so there is no authenticated principal
+ * at charge time, and ADR-0193 section 5 forbids charging before the principal
+ * is known (a bucket keyed by an unverified identity lets an unauthenticated
+ * caller spend or create allowances). Its only user,
+ * `auth/session-handoff/redeem`, already has a stricter per-source limiter.
+ * Step 2 gives that factory a reasoned opt-out.
+ *
+ * ## It never fails a request in `report` mode
+ *
+ * Every step of the charge is inside a try/catch. An error is logged and the
+ * request is served; in `enforce` mode `costly_write` answers 503 (the class
+ * policy) and the other classes fail open.
+ *
+ * ## The key
+ * *
  * `route-default:{tenantId}:{principalKind}:{principalId}:{class}`, never the
  * token or its hash. `costly_write` also carries the method and route template.
  */
@@ -147,6 +162,22 @@ export function readRouteRateLimitSettings(
 }
 
 /**
+ * A strict `YYYY-MM-DD` calendar date as epoch milliseconds (UTC midnight), or
+ * `null`. `Date.parse` alone accepts far too much ("soon" aside, "1", "2027",
+ * locale strings), which would make the readiness deadline unpredictable.
+ */
+export function parseStrictIsoDate(raw: string): number | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw);
+
+  if (!match) return null;
+
+  const ms = Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]));
+  const back = new Date(ms).toISOString().slice(0, 10);
+
+  return back === raw ? ms : null;
+}
+
+/**
  * Cross-checks of the effective budgets, shared by `config:validate`. A
  * `costly_write` or `sensitive_write` ceiling above the `write` ceiling is
  * nonsensical: the class exists to be tighter.
@@ -198,32 +229,10 @@ export function resolveRouteRateClass(input: {
 }
 
 export type RouteRatePrincipal = {
-  kind: "user" | "machine" | "source";
-  /** A tenant user id, a machine credential id, or (client-credential factory only) a rate-limit key of the source address. Never a token or its hash. */
+  kind: "user" | "machine";
+  /** A tenant user id (or, on the self-service factory, the session's identity id) or a machine credential id. Never a token or its hash. */
   id: string;
 };
-
-/**
- * `/api/v1/things/{id}` from a concrete path and the route's params, so the
- * `costly_write` key and the log carry the template, not the concrete id.
- */
-export function routeTemplateFor(
-  pathname: string,
-  params: Record<string, string | undefined>
-): string {
-  let template = pathname;
-
-  for (const [name, value] of Object.entries(params)) {
-    if (!value) continue;
-
-    template = template
-      .split("/")
-      .map((segment) => (segment === value ? `[${name}]` : segment))
-      .join("/");
-  }
-
-  return template;
-}
 
 export function routeRateLimitKey(input: {
   tenantId: string;
@@ -271,12 +280,13 @@ export type RouteRateLimitInput = {
   principal: RouteRatePrincipal;
   class: RouteRateClass;
   method: string;
+  /** Astro's static route pattern (`/api/v1/things/[id]`), never a concrete path. */
   routeTemplate: string;
   /** Per-route override (already reasoned in the route config). */
   max?: number;
   clientIp: string;
   /** The tenant transaction, for the audit row of an enforced sensitive/costly refusal. */
-  tx: Bun.SQL;
+  tx: Bun.TransactionSQL;
   correlationId?: string;
 };
 
@@ -334,18 +344,37 @@ export async function applyRouteRateLimit(
   const failClosed = input.class === "costly_write";
 
   let backendFailed = false;
+  let result: RateLimitResult;
 
-  const result = await (deps.check ?? defaultCheck)(
-    key,
-    { maxAttempts: max, windowMs },
-    now,
-    {
-      onBackendError: failClosed ? "deny" : "local",
-      onBackendFailure: () => {
-        backendFailed = true;
+  try {
+    result = await (deps.check ?? defaultCheck)(
+      key,
+      { maxAttempts: max, windowMs },
+      now,
+      {
+        onBackendError: failClosed ? "deny" : "local",
+        onBackendFailure: () => {
+          backendFailed = true;
+        }
       }
-    }
-  );
+    );
+  } catch (error) {
+    // The limiter itself threw (not a Redis error, which it handles). Report
+    // mode never fails a request; enforce mode follows the class policy.
+    log("error", "security.route_rate_limit.check_failed", {
+      class: input.class,
+      mode: settings.mode,
+      error: error instanceof Error ? error.name : "unknown"
+    });
+
+    if (settings.mode !== "enforce" || !failClosed) return undefined;
+
+    result = {
+      allowed: false,
+      retryAfterSec: RATE_LIMIT_UNAVAILABLE_RETRY_AFTER_SEC,
+      unavailable: true
+    };
+  }
 
   if (backendFailed && !failClosed) {
     recordCounter("route_rate_limit_decisions_total", {
@@ -404,25 +433,30 @@ export async function applyRouteRateLimit(
 
     if (first) {
       try {
-        await (deps.recordAudit ?? recordAuditEvent)(input.tx, {
-          tenantId: input.tenantId,
-          actorTenantUserId:
-            input.principal.kind === "user" ? input.principal.id : undefined,
-          moduleKey: "security",
-          action: "route_rate_limited",
-          resourceType: "route_rate_limit",
-          severity: "warning",
-          message: "A route rate limit refused a request.",
-          attributes: {
-            class: input.class,
-            method: input.method.toUpperCase(),
-            routeTemplate: input.routeTemplate,
-            principalKind: input.principal.kind,
-            principalRef: maskPrincipalId(input.principal.id),
-            windowSec: settings.windowSec
-          },
-          correlationId: input.correlationId
-        });
+        // A savepoint, so a failed INSERT cannot abort the request's own
+        // transaction (the 429 is COMMITTED, and so is whatever the factory
+        // already wrote).
+        await input.tx.savepoint((sp) =>
+          (deps.recordAudit ?? recordAuditEvent)(sp, {
+            tenantId: input.tenantId,
+            actorTenantUserId:
+              input.principal.kind === "user" ? input.principal.id : undefined,
+            moduleKey: "security",
+            action: "route_rate_limited",
+            resourceType: "route_rate_limit",
+            severity: "warning",
+            message: "A route rate limit refused a request.",
+            attributes: {
+              class: input.class,
+              method: input.method.toUpperCase(),
+              routeTemplate: input.routeTemplate,
+              principalKind: input.principal.kind,
+              principalRef: maskPrincipalId(input.principal.id),
+              windowSec: settings.windowSec
+            },
+            correlationId: input.correlationId
+          })
+        );
       } catch (error) {
         log("error", "security.route_rate_limit.audit_failed", {
           class: input.class,
@@ -457,51 +491,77 @@ export async function chargeFactoryRouteRateLimit(
   input: {
     config: RouteRateLimitConfig | undefined;
     request: Request;
-    url: URL;
-    params: Record<string, string | undefined>;
+    /** Astro's `context.routePattern`; absent only in a unit-test context. */
+    routePattern: string | undefined;
     clientAddress: string | undefined;
     tenantId: string;
-    principal: RouteRatePrincipal | null;
-    tx: Bun.SQL;
+    /** Resolves the principal; may query. Called only when a class applies. */
+    resolvePrincipal: () => Promise<RouteRatePrincipal | null>;
+    tx: Bun.TransactionSQL;
     correlationId?: string;
   },
   deps: RouteRateLimitDeps = {}
 ): Promise<Response | undefined> {
   if (input.config?.optOut) return undefined;
 
-  if (!input.principal) return undefined;
+  const declared = input.config?.class;
 
-  const rateClass = resolveRouteRateClass({
-    method: input.request.method,
-    declared: input.config?.class,
-    viaMachineCredential: input.principal.kind === "machine"
-  });
+  // A method the factory does not limit costs nothing: no principal lookup,
+  // no Redis round trip.
+  if (
+    !declared &&
+    resolveRouteRateClass({ method: input.request.method }) === null
+  ) {
+    return undefined;
+  }
 
-  if (!rateClass) return undefined;
+  try {
+    const principal = await input.resolvePrincipal();
 
-  return applyRouteRateLimit(
-    {
-      tenantId: input.tenantId,
-      principal: input.principal,
-      class: rateClass,
+    if (!principal) return undefined;
+
+    const rateClass = resolveRouteRateClass({
       method: input.request.method,
-      routeTemplate: routeTemplateFor(input.url.pathname, input.params),
-      max: input.config?.max,
-      clientIp: resolveClientIp(input.request, input.clientAddress),
-      tx: input.tx,
-      correlationId: input.correlationId
-    },
-    deps
-  );
-}
+      declared,
+      viaMachineCredential: principal.kind === "machine"
+    });
 
-/** The bucket identity of a source address, for the client-credential factory only. */
-export function sourcePrincipal(
-  request: Request,
-  clientAddress: string | undefined
-): RouteRatePrincipal {
-  return {
-    kind: "source",
-    id: rateLimitKeyForIp(resolveClientIp(request, clientAddress))
-  };
+    if (!rateClass) return undefined;
+
+    return await applyRouteRateLimit(
+      {
+        tenantId: input.tenantId,
+        principal,
+        class: rateClass,
+        method: input.request.method,
+        routeTemplate: input.routePattern ?? "unknown",
+        max: input.config?.max,
+        clientIp: resolveClientIp(input.request, input.clientAddress),
+        tx: input.tx,
+        correlationId: input.correlationId
+      },
+      deps
+    );
+  } catch (error) {
+    // Principal resolution or the limiter threw. Never fail the request on the
+    // limiter's account: log and serve it (ADR-0193, report mode).
+    log("error", "security.route_rate_limit.charge_failed", {
+      error: error instanceof Error ? error.name : "unknown"
+    });
+
+    // Enforce mode follows the class backend-error policy: only a declared
+    // `costly_write` fails closed.
+    const mode = (deps.settings ?? readRouteRateLimitSettings()).mode;
+
+    return mode === "enforce" && declared === "costly_write"
+      ? fail(
+          503,
+          "RATE_LIMIT_UNAVAILABLE",
+          "Rate limiting is temporarily unavailable. Try again shortly.",
+          {},
+          undefined,
+          { "Retry-After": String(RATE_LIMIT_UNAVAILABLE_RETRY_AFTER_SEC) }
+        )
+      : undefined;
+  }
 }

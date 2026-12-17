@@ -21,13 +21,15 @@ import {
   resolveRouteRateClass,
   routeRateLimitBudgetProblems,
   routeRateLimitKey,
-  routeTemplateFor,
+  parseStrictIsoDate,
   type RouteRateLimitDeps,
   type RouteRateLimitInput,
   type RouteRateLimitSettings
 } from "../src/modules/_shared/route-rate-limit";
 
-const TX = {} as Bun.SQL;
+const TX = {
+  savepoint: async (callback: (sp: unknown) => Promise<unknown>) => callback(TX)
+} as unknown as Bun.TransactionSQL;
 const failingClient = {
   async send(): Promise<unknown> {
     throw new Error("redis down");
@@ -173,12 +175,6 @@ describe("class and key", () => {
     expect(a).not.toBe(c);
     expect(a).not.toContain("203.0.113");
   });
-
-  test("the route template replaces concrete param values", () => {
-    expect(routeTemplateFor("/api/v1/things/42/items", { id: "42" })).toBe(
-      "/api/v1/things/[id]/items"
-    );
-  });
 });
 
 describe("report mode", () => {
@@ -314,14 +310,15 @@ describe("enforce mode", () => {
 describe("factory wrapper", () => {
   const base = {
     request: new Request("https://x.test/api/v1/things/9", { method: "POST" }),
-    url: new URL("https://x.test/api/v1/things/9"),
-    params: { id: "9" },
+    routePattern: "/api/v1/things/[id]",
     clientAddress: "203.0.113.9",
     tenantId: "t1",
     tx: TX
   };
+  const user = async () => ({ kind: "user" as const, id: "p" });
 
-  test("an opt-out and a missing principal do not touch the limiter", async () => {
+  test("an opt-out and an unlimited method never resolve a principal or touch the limiter", async () => {
+    let resolved = 0;
     let calls = 0;
     const deps: RouteRateLimitDeps = {
       settings: settings({ mode: "enforce" }),
@@ -330,16 +327,12 @@ describe("factory wrapper", () => {
         return { allowed: true };
       }
     };
+    const resolvePrincipal = async () => {
+      resolved += 1;
+      return { kind: "user" as const, id: "p" };
+    };
     await chargeFactoryRouteRateLimit(
-      {
-        ...base,
-        config: { optOut: "incident action" },
-        principal: { kind: "user", id: "p" }
-      },
-      deps
-    );
-    await chargeFactoryRouteRateLimit(
-      { ...base, config: undefined, principal: null },
+      { ...base, config: { optOut: "incident action" }, resolvePrincipal },
       deps
     );
     await chargeFactoryRouteRateLimit(
@@ -347,16 +340,114 @@ describe("factory wrapper", () => {
         ...base,
         request: new Request("https://x.test/a"),
         config: undefined,
-        principal: { kind: "user", id: "p" }
+        resolvePrincipal
       },
       deps
     );
-    expect(calls).toBe(0);
+    expect([resolved, calls]).toEqual([0, 0]);
     await chargeFactoryRouteRateLimit(
-      { ...base, config: undefined, principal: { kind: "user", id: "p" } },
+      { ...base, config: undefined, resolvePrincipal },
       deps
     );
-    expect(calls).toBe(1);
+    expect([resolved, calls]).toEqual([1, 1]);
+  });
+
+  test("no principal (unauthenticated) means no charge", async () => {
+    let calls = 0;
+    await chargeFactoryRouteRateLimit(
+      { ...base, config: undefined, resolvePrincipal: async () => null },
+      { check: async () => ((calls += 1), { allowed: true }) }
+    );
+    expect(calls).toBe(0);
+  });
+
+  test("report mode never fails a request, even when the limiter or the principal lookup throws", async () => {
+    const throwing: RouteRateLimitDeps = {
+      settings: settings({ mode: "report" }),
+      check: async () => {
+        throw new Error("boom");
+      }
+    };
+    expect(
+      await chargeFactoryRouteRateLimit(
+        { ...base, config: undefined, resolvePrincipal: user },
+        throwing
+      )
+    ).toBeUndefined();
+    expect(
+      await chargeFactoryRouteRateLimit(
+        {
+          ...base,
+          config: undefined,
+          resolvePrincipal: async () => {
+            throw new Error("db");
+          }
+        },
+        throwing
+      )
+    ).toBeUndefined();
+  });
+
+  test("enforce mode: a throwing limiter fails closed only for costly_write", async () => {
+    const throwing: RouteRateLimitDeps = {
+      settings: settings({ mode: "enforce" }),
+      check: async () => {
+        throw new Error("boom");
+      }
+    };
+    expect(
+      await chargeFactoryRouteRateLimit(
+        { ...base, config: undefined, resolvePrincipal: user },
+        throwing
+      )
+    ).toBeUndefined();
+    const closed = await chargeFactoryRouteRateLimit(
+      { ...base, config: { class: "costly_write" }, resolvePrincipal: user },
+      throwing
+    );
+    expect(closed?.status).toBe(503);
+  });
+
+  test("a failing audit insert does not change the 429 and runs in a savepoint", async () => {
+    let savepoints = 0;
+    const tx = {
+      savepoint: async (cb: (sp: unknown) => Promise<unknown>) => {
+        savepoints += 1;
+        return cb(tx);
+      }
+    } as unknown as Bun.TransactionSQL;
+    const deps: RouteRateLimitDeps = {
+      settings: settings({
+        mode: "enforce",
+        budgets: { ...settings().budgets, sensitive_write: 1 }
+      }),
+      check: checkOver(null),
+      now: 3_000,
+      firstInWindowShared: async () => true,
+      recordAudit: (async () => {
+        throw new Error("insert failed");
+      }) as RouteRateLimitDeps["recordAudit"]
+    };
+    const request = input({ class: "sensitive_write", tx });
+    await applyRouteRateLimit(request, deps);
+    expect((await applyRouteRateLimit(request, deps))?.status).toBe(429);
+    expect(savepoints).toBe(1);
+  });
+});
+
+describe("parseStrictIsoDate", () => {
+  test("accepts a real calendar date and nothing looser", () => {
+    expect(parseStrictIsoDate("2027-03-01")).toBe(Date.UTC(2027, 2, 1));
+    for (const bad of [
+      "2027",
+      "soon",
+      "2027-3-1",
+      "2027-02-30",
+      "2027-03-01T00:00:00Z",
+      ""
+    ]) {
+      expect(parseStrictIsoDate(bad)).toBeNull();
+    }
   });
 });
 

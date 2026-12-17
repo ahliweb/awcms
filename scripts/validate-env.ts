@@ -23,9 +23,11 @@ import {
 import { parseShutdownTimeoutMs } from "../src/lib/server/graceful-shutdown";
 import { listModules } from "../src/modules";
 import {
+  parseStrictIsoDate,
   readRouteRateLimitSettings,
   routeRateLimitBudgetProblems
 } from "../src/modules/_shared/route-rate-limit";
+import { enforceFenceProblem } from "../src/modules/_shared/route-rate-limit-contract-gap";
 import { eventRetentionBoundProblems } from "../src/modules/visitor-analytics/domain/session-retention-windows";
 import { parsePositiveInt as parseVisitorAnalyticsInt } from "../src/modules/visitor-analytics/domain/visitor-analytics-settings";
 import { BOOL_VALUES, RULES, type Rule } from "./lib/env-rules";
@@ -1795,10 +1797,25 @@ export function validateEnv(
 
   const reportUntil = (env.ROUTE_RATE_LIMIT_REPORT_UNTIL ?? "").trim();
 
-  if (reportUntil !== "" && Number.isNaN(Date.parse(reportUntil))) {
-    problems.push(
-      `ROUTE_RATE_LIMIT_REPORT_UNTIL (${reportUntil}) is not a valid ISO date (for example 2027-03-01).`
-    );
+  if (reportUntil !== "") {
+    const parsed = parseStrictIsoDate(reportUntil);
+    const horizonMs = Date.now() + 365 * 86_400_000;
+
+    if (parsed === null) {
+      problems.push(
+        `ROUTE_RATE_LIMIT_REPORT_UNTIL (${reportUntil}) must be a strict YYYY-MM-DD date (for example 2027-03-01).`
+      );
+    } else if (parsed > horizonMs) {
+      problems.push(
+        `ROUTE_RATE_LIMIT_REPORT_UNTIL (${reportUntil}) is more than 365 days away; the report-mode deadline is the step-1 deploy date plus 60 days.`
+      );
+    }
+  }
+
+  if (readRouteRateLimitSettings(env).mode === "enforce") {
+    const fence = enforceFenceProblem();
+
+    if (fence) problems.push(fence);
   }
 
   // Plafon per-SUMBER wajib >= plafon login per-tenant (#447). Kalau lebih

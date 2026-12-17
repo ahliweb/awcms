@@ -213,19 +213,21 @@ describe("checkRouteRateLimitMode (ADR-0193)", () => {
     ).toBe("fail");
   });
 
-  test("production in report mode with no deadline is a finding; enforce passes", () => {
+  test("production in report mode with no deadline is a finding; enforce is fenced", () => {
     expect(checkRouteRateLimitMode({ APP_ENV: "production" }, now).status).toBe(
       "fail"
     );
-    expect(
-      checkRouteRateLimitMode(
-        { APP_ENV: "production", ROUTE_RATE_LIMIT_MODE: "enforce" },
-        now
-      ).status
-    ).toBe("pass");
+    // The fence (ADR-0193 amendment): enforce while factory-limited operations
+    // lack 429 is a critical finding.
+    const enforce = checkRouteRateLimitMode(
+      { APP_ENV: "production", ROUTE_RATE_LIMIT_MODE: "enforce" },
+      now
+    );
+    expect(enforce.status).toBe("fail");
+    expect(enforce.severity).toBe("critical");
   });
 
-  test("it is a warning, never a go-live blocker", () => {
+  test("a stale report mode is a warning, never a go-live blocker", () => {
     expect(
       checkRouteRateLimitMode({ APP_ENV: "production" }, now).severity
     ).toBe("warning");
