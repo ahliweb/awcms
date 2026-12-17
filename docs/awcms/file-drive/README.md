@@ -1,6 +1,6 @@
 🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](README.id.md)
 
-# File drive — Master Blueprint and PRD draft (flow steps 1-2)
+# File drive — Master Blueprint, PRD, threat model and DPIA drafts (flow steps 1-3)
 
 > **Status: A DESIGN DRAFT, not a description of code.** There is no
 > `file_drive` module, no `awcms_file_drive_*` table, no migration, no
@@ -17,8 +17,11 @@
 > actions.
 
 Flow: [`../alur-pengembangan.md`](../alur-pengembangan.md) (v2, ADR-0156).
-This folder is the **step 1 (Master Blueprint) and step 2 (PRD) draft** for a
-self-hosted, Google-Drive-like file management module named `file_drive`.
+This folder is the **step 1 (Master Blueprint), step 2 (PRD) and step 3 (threat
+model and DPIA draft)** for a self-hosted, Google-Drive-like file management
+module named `file_drive`. File numbers follow the billing pack: 05 and 06 exist,
+while 02 to 04 (UX flows, ERD and data dictionary, API and events) come at flow
+steps 4 to 8.
 
 ## Purpose
 
@@ -30,18 +33,18 @@ editing, content search) is additive.
 
 ## Flow position
 
-| Step | Artifact                                 | Status                                   |
-| ---- | ---------------------------------------- | ---------------------------------------- |
-| 1    | Master Blueprint (this README)           | **Draft (this PR)**                      |
-| 2    | PRD ([01-prd.md](01-prd.md))             | **Draft (this PR)**, needs user evidence |
-| 3    | Threat model and privacy analysis (DPIA) | Not started                              |
-| 4    | UX/UI visualisation and validated flows  | Not started                              |
-| 5    | ERD and data dictionary                  | Not started                              |
-| 6    | RBAC + ABAC + RLS matrix                 | Not started                              |
-| 7    | Domain and verification algorithm spec   | Not started                              |
-| 8    | API contract (OpenAPI + AsyncAPI) + mock | Not started                              |
-| 9    | Cross-spec review / Definition of Ready  | **Not passed**, owner decision           |
-| 13   | Deploy staging                           | Applies (staging exists, see decision 5) |
+| Step | Artifact                                 | Status                                                                           |
+| ---- | ---------------------------------------- | -------------------------------------------------------------------------------- |
+| 1    | Master Blueprint (this README)           | **Draft (this PR)**                                                              |
+| 2    | PRD ([01-prd.md](01-prd.md))             | **Draft (this PR)**, needs user evidence                                         |
+| 3    | Threat model and privacy analysis (DPIA) | **Draft in review** ([05](05-threat-model.md), [06](06-dpia-draft.md)), unsigned |
+| 4    | UX/UI visualisation and validated flows  | Not started                                                                      |
+| 5    | ERD and data dictionary                  | Not started                                                                      |
+| 6    | RBAC + ABAC + RLS matrix                 | Not started                                                                      |
+| 7    | Domain and verification algorithm spec   | Not started                                                                      |
+| 8    | API contract (OpenAPI + AsyncAPI) + mock | Not started                                                                      |
+| 9    | Cross-spec review / Definition of Ready  | **Not passed**, owner decision                                                   |
+| 13   | Deploy staging                           | Applies (staging exists, see decision 5)                                         |
 
 ## Owner decisions (recorded 2026-12-17)
 
@@ -149,60 +152,78 @@ Also reused (no new decision needed): ADR-0033 (ABAC decision log), ADR-0077
 
 ## Document map
 
-| File                   | Flow step | Contents                                                                                     |
-| ---------------------- | --------- | -------------------------------------------------------------------------------------------- |
-| [01-prd.md](01-prd.md) | 1, 2      | Problem, evidence status, users and jobs, goals, non-goals, requirements, risks, slice plan. |
+| File                                     | Flow step | Contents                                                                                                              |
+| ---------------------------------------- | --------- | --------------------------------------------------------------------------------------------------------------------- |
+| [01-prd.md](01-prd.md)                   | 1, 2      | Problem, evidence status, users and jobs, goals, non-goals, requirements, risks, slice plan.                          |
+| [05-threat-model.md](05-threat-model.md) | 3         | STRIDE threat model: 72 threats in eight areas, mitigations mapped to FR and NFR, residual risk, tests, PRD findings. |
+| [06-dpia-draft.md](06-dpia-draft.md)     | 3         | DPIA draft: data and assumptions, purposes, retention, recipients, transfers, rights, risks. Unsigned, no law cited.  |
 
-Steps 3-8 artifacts do not exist yet (see the checklist below).
+Files 02 to 04 (UX flows, ERD and data dictionary, API and events) and the
+remaining artifacts of steps 4 to 8 do not exist yet (see the checklist below).
 
 ## Artifact checklist for steps 3-8
 
-| Artifact                                                      | Step  | Status        |
-| ------------------------------------------------------------- | ----- | ------------- |
-| Threat model (uploads, sharing links, tickets, scanner, keys) | 3     | Not started   |
-| DPIA draft (personal data in files, retention, sharing)       | 3     | Not started   |
-| UX flows and validated prototype                              | 4     | Not started   |
-| ERD and data dictionary (`awcms_file_drive_*`)                | 5     | Not started   |
-| Permission, ABAC and RLS matrix (`file_drive.*`)              | 6     | Not started   |
-| Domain spec (state machines, scan, ticket, reconcile)         | 7     | Not started   |
-| API (OpenAPI) and events (AsyncAPI) plus mock                 | 8     | Not started   |
-| Admission ADR for `file_drive`                                | pre-9 | To be drafted |
-| Storage-driver abstraction ADR                                | pre-9 | To be drafted |
+| Artifact                                                      | Step  | Status                                                   |
+| ------------------------------------------------------------- | ----- | -------------------------------------------------------- |
+| Threat model (uploads, sharing links, tickets, scanner, keys) | 3     | **Draft in review** ([05](05-threat-model.md)), unsigned |
+| DPIA draft (personal data in files, retention, sharing)       | 3     | **Draft in review** ([06](06-dpia-draft.md)), unsigned   |
+| UX flows and validated prototype                              | 4     | Not started                                              |
+| ERD and data dictionary (`awcms_file_drive_*`)                | 5     | Not started                                              |
+| Permission, ABAC and RLS matrix (`file_drive.*`)              | 6     | Not started                                              |
+| Domain spec (state machines, scan, ticket, reconcile)         | 7     | Not started                                              |
+| API (OpenAPI) and events (AsyncAPI) plus mock                 | 8     | Not started                                              |
+| Admission ADR for `file_drive`                                | pre-9 | To be drafted                                            |
+| Storage-driver abstraction ADR                                | pre-9 | To be drafted                                            |
 
 ## Open questions register (needs human confirmation)
 
 None of these is assumed. Answers are owner, agency or legal decisions.
 
-| ID    | Question                                                                                                                                                                                                                  | Needs                          |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
-| OQ-1  | Which agency (or agencies) pilot first, and which representative users will take part in step 4 validation?                                                                                                               | Owner                          |
-| OQ-2  | Which data classes does each agency actually store (which files are personal data, which are internal, which are public)?                                                                                                 | Agency, privacy review         |
-| OQ-3  | Retention and archive (arsip) rules for government records: what applies, for how long, and who may delete. No regulation is cited here until verified at an official source.                                             | Legal review, records officer  |
-| OQ-4  | Maximum file size and total size per upload session.                                                                                                                                                                      | Owner, capacity baseline       |
-| OQ-5  | Which storage backend (Garage, RustFS, Silo, MaxIO or other) and who operates it, including its upgrade and security-patch duty.                                                                                          | Owner, ADR                     |
-| OQ-6  | Which antivirus engine, its signature-update path and its memory budget on the host.                                                                                                                                      | Owner, security review         |
-| OQ-7  | Sharing across tenants or agencies: allowed at all? If yes, what is the consent and audit model, and who is the controller of a shared file?                                                                              | Owner, counsel                 |
-| OQ-8  | Office-document editing in the browser (WOPI): wanted, and which editor?                                                                                                                                                  | Owner                          |
-| OQ-9  | Storage quota per agency and per user, and what happens at the limit.                                                                                                                                                     | Owner, agency                  |
-| OQ-10 | Capacity of **dinkes-prod**: disk and memory available for self-hosted object storage and the malware scanner.                                                                                                            | Host operator, measurement     |
-| OQ-11 | Isolation from the other services on the same host: storage, credentials and network (private bucket credentials must not be reachable from other services).                                                              | Host operator, security review |
-| OQ-12 | Deployment shape: an awcms instance that includes the `file_drive` module, or a derived product repository. Owner decision at a later step.                                                                               | Owner                          |
-| OQ-13 | Are staging (`sskdata-staging.dinkes.top`) and production (`sskdata.dinkes.top`) on the same host, and what does that mean for data separation (separate buckets, credentials, databases, no production data in staging)? | Host operator, owner           |
-| OQ-14 | Who operates backup and replication of object storage and of the database, and what restore proof is required before go-live?                                                                                             | Owner, host operator           |
-| OQ-15 | Does the limit of 10 versions apply equally to every file type and data class, or do some need more or fewer?                                                                                                             | Owner, records officer         |
-| OQ-16 | Can the limit be configured per agency (and within what bounds)?                                                                                                                                                          | Owner                          |
-| OQ-17 | Is an age limit for versions needed in addition to the count limit?                                                                                                                                                       | Owner, legal review            |
-| OQ-18 | Which application integrates first? (No application is named or assumed.)                                                                                                                                                 | Owner                          |
-| OQ-19 | Does an application act as itself (service account) or on behalf of a user (delegation or token exchange)? Delegation on behalf of a user has no ADR yet.                                                                 | Owner, ADR                     |
-| OQ-20 | Do outbound webhooks enter the first slice or stay P1?                                                                                                                                                                    | Owner                          |
-| OQ-21 | Quota and rate limit per application or service account: values and who sets them.                                                                                                                                        | Owner, capacity baseline       |
-| OQ-22 | Naming format of permission scopes for machines, and the proposed list of `file_drive` actions a machine may write (ADR-0092).                                                                                            | Owner, security review         |
+| ID    | Question                                                                                                                                                                                                                                                                                                              | Needs                                 |
+| ----- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------- |
+| OQ-1  | Which agency (or agencies) pilot first, and which representative users will take part in step 4 validation?                                                                                                                                                                                                           | Owner                                 |
+| OQ-2  | Which data classes does each agency actually store (which files are personal data, which are internal, which are public)?                                                                                                                                                                                             | Agency, privacy review                |
+| OQ-3  | Retention and archive (arsip) rules for government records: what applies, for how long, and who may delete. No regulation is cited here until verified at an official source.                                                                                                                                         | Legal review, records officer         |
+| OQ-4  | Maximum file size and total size per upload session.                                                                                                                                                                                                                                                                  | Owner, capacity baseline              |
+| OQ-5  | Which storage backend (Garage, RustFS, Silo, MaxIO or other) and who operates it, including its upgrade and security-patch duty.                                                                                                                                                                                      | Owner, ADR                            |
+| OQ-6  | Which antivirus engine, its signature-update path and its memory budget on the host.                                                                                                                                                                                                                                  | Owner, security review                |
+| OQ-7  | Sharing across tenants or agencies: allowed at all? If yes, what is the consent and audit model, and who is the controller of a shared file?                                                                                                                                                                          | Owner, counsel                        |
+| OQ-8  | Office-document editing in the browser (WOPI): wanted, and which editor?                                                                                                                                                                                                                                              | Owner                                 |
+| OQ-9  | Storage quota per agency and per user, and what happens at the limit.                                                                                                                                                                                                                                                 | Owner, agency                         |
+| OQ-10 | Capacity of **dinkes-prod**: disk and memory available for self-hosted object storage and the malware scanner.                                                                                                                                                                                                        | Host operator, measurement            |
+| OQ-11 | Isolation from the other services on the same host: storage, credentials and network (private bucket credentials must not be reachable from other services).                                                                                                                                                          | Host operator, security review        |
+| OQ-12 | Deployment shape: an awcms instance that includes the `file_drive` module, or a derived product repository. Owner decision at a later step.                                                                                                                                                                           | Owner                                 |
+| OQ-13 | Are staging (`sskdata-staging.dinkes.top`) and production (`sskdata.dinkes.top`) on the same host, and what does that mean for data separation (separate buckets, credentials, databases, no production data in staging)?                                                                                             | Host operator, owner                  |
+| OQ-14 | Who operates backup and replication of object storage and of the database, and what restore proof is required before go-live?                                                                                                                                                                                         | Owner, host operator                  |
+| OQ-15 | Does the limit of 10 versions apply equally to every file type and data class, or do some need more or fewer?                                                                                                                                                                                                         | Owner, records officer                |
+| OQ-16 | Can the limit be configured per agency (and within what bounds)?                                                                                                                                                                                                                                                      | Owner                                 |
+| OQ-17 | Is an age limit for versions needed in addition to the count limit?                                                                                                                                                                                                                                                   | Owner, legal review                   |
+| OQ-18 | Which application integrates first? (No application is named or assumed.)                                                                                                                                                                                                                                             | Owner                                 |
+| OQ-19 | Does an application act as itself (service account) or on behalf of a user (delegation or token exchange)? Delegation on behalf of a user has no ADR yet.                                                                                                                                                             | Owner, ADR                            |
+| OQ-20 | Do outbound webhooks enter the first slice or stay P1?                                                                                                                                                                                                                                                                | Owner                                 |
+| OQ-21 | Quota and rate limit per application or service account: values and who sets them.                                                                                                                                                                                                                                    | Owner, capacity baseline              |
+| OQ-22 | Naming format of permission scopes for machines, and the proposed list of `file_drive` actions a machine may write (ADR-0092).                                                                                                                                                                                        | Owner, security review                |
+| OQ-23 | Transport of bearer secrets: NFR-11 and FR-12 say secrets never appear in a URL, but a presigned GET carries its signature in the query. Which carrier do presigned URLs, one-time tickets and public-link secrets use (for example a fragment exchanged by POST, a header, or app-proxied transfer for every class)? | Owner, security review, step 7        |
+| OQ-24 | Does the browser reach the storage endpoint directly (public exposure of the S3 endpoint on `dinkes-prod`), and are file bytes served from a separate origin so session cookies are never in scope?                                                                                                                   | Host operator, owner, security review |
+| OQ-25 | Does a public link pin one version or follow the head, and does a new version or a reclassification need re-approval before the link serves it?                                                                                                                                                                       | Owner                                 |
+| OQ-26 | Is a delay wanted between tombstone and byte destruction of a pruned or purged version (protects against version flooding and mistakes), and how long?                                                                                                                                                                | Owner, records officer                |
+| OQ-27 | Re-scan policy: are stored files re-scanned when signatures update, and what happens to a file found infected after it was served or shared?                                                                                                                                                                          | Owner, security review                |
+| OQ-28 | Key custody: where the key ring lives on a self-hosted host, who holds it, how it is escrowed apart from data backups, and whether an external KMS or HSM is wanted.                                                                                                                                                  | Owner, host operator, security review |
+| OQ-29 | May administrators (space, agency, platform operator) read content, or only usage and audit with a break-glass path? Does a personal-data-class download need step-up authentication?                                                                                                                                 | Owner, security review                |
+| OQ-30 | Are file and folder names personal data to be protected by class (for example encrypted for the personal-data class)?                                                                                                                                                                                                 | Owner, privacy review                 |
+| OQ-31 | Will any backup or replica of objects or database leave `dinkes-prod` (an off-host copy is a transfer), and which organisation operates it?                                                                                                                                                                           | Owner, host operator                  |
+| OQ-32 | Legal basis per purpose and the roles of the agency, the operator, the host owner and any storage-backend vendor, with the processing agreements; controller of a file shared across agencies.                                                                                                                        | Counsel, agency                       |
+| OQ-33 | Which rules apply to health data and to government records stored in the drive; to be identified at an official source (for example the JDIH portal), not cited until verified.                                                                                                                                       | Counsel, records officer              |
+| OQ-34 | Data subject requests: who receives them, how a person named inside a document is found, and how erasure meets retention, trash, versions, derivatives and backups.                                                                                                                                                   | Counsel, agency, owner                |
+| OQ-35 | Is a formal DPIA required for this deployment, who signs it, who is the DPO or responsible officer, and what is the breach notification route and deadline?                                                                                                                                                           | Counsel, agency                       |
+| OQ-36 | Staff privacy: is auditing which staff opened which file acceptable, under which rules, and who may read those records?                                                                                                                                                                                               | Counsel, agency                       |
 
 ## What is NOT done and must not be claimed
 
 - No user interview or usability test has been run: every user need in the PRD
   is an assumption (`A-n`).
 - No storage backend, scanner or key-wrapping design has been chosen or tested.
+- The threat model and DPIA are drafts: nothing in them was measured, penetration tested, signed or reviewed by counsel, a DPO or a security reviewer; no law, article or retention period is cited (OQ-3, OQ-32 to OQ-35).
 - No capacity, performance or availability number has been measured.
 - Gate 9, the admission ADR, staging deployment, UAT, gate 15 and production
   are owner actions that this folder does not perform or imply.
