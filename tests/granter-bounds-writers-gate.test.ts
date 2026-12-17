@@ -5,9 +5,11 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { stripComments } from "../scripts/lib/source-text";
 import {
   causesGrant,
   findGrantWriterProblems,
+  GRANTER_BOUNDS_FILE,
   loadSources,
   WRITER_CLASSIFICATION,
   type WriterClassification
@@ -46,6 +48,9 @@ describe("access:granter-bounds:check", () => {
       "src/modules/identity-access/application/delegated-access-store.ts",
       "src/modules/identity-access/application/access-policy-writer.ts",
       "src/modules/identity-access/application/membership-materialization.ts",
+      "src/modules/identity-access/application/invitation-acceptance.ts",
+      "src/modules/identity-access/application/delegated-access-redemption.ts",
+      "src/modules/identity-access/application/business-scope-assignment-service.ts",
       "src/modules/tenant-admin/application/platform-bootstrap.ts"
     ]) {
       expect(writers).toContain(file);
@@ -84,19 +89,103 @@ describe("access:granter-bounds:check", () => {
     ).toHaveLength(1);
   });
 
-  test("a membership writer and an invitation-policy writer are caught too", () => {
-    for (const marker of [
-      "INSERT INTO awcms_user_group_members",
-      "INSERT INTO awcms_invitation_policies",
-      "INSERT INTO awcms_delegated_access_grants",
-      "INSERT INTO awcms_role_permissions"
+  test("each grant table is caught, as INSERT and as UPDATE", () => {
+    for (const table of [
+      "awcms_access_policies",
+      "awcms_user_group_members",
+      "awcms_invitation_policies",
+      "awcms_delegated_access_grants",
+      "awcms_role_permissions",
+      "awcms_business_scope_assignments"
     ]) {
-      const source = `export const q = (tx) => tx\`${marker} (a) VALUES (1)\`;`;
+      for (const verb of ["INSERT INTO", "UPDATE"]) {
+        const source = `export const q = (tx) => tx\`${verb} ${table} (a) VALUES (1)\`;`;
+
+        expect(
+          findGrantWriterProblems(new Map([["src/a.ts", source]]), {})
+        ).toHaveLength(1);
+      }
+    }
+  });
+
+  test("the writer pattern is case-insensitive and tolerates whitespace, a schema and quotes", () => {
+    for (const statement of [
+      "insert into awcms_access_policies (a) values (1)",
+      "Insert\n    Into awcms_access_policies (a) values (1)",
+      "INSERT   INTO public.awcms_access_policies (a) values (1)",
+      'INSERT INTO "awcms_access_policies" (a) values (1)',
+      'INSERT INTO "public"."awcms_access_policies" (a) values (1)',
+      "update awcms_access_policies set status = 'active'",
+      "UPDATE\tpublic.awcms_access_policies SET status = 'active'"
+    ]) {
+      const source = `export const q = (tx) => tx\`${statement}\`;`;
+
+      expect(causesGrant(source)).toBe(true);
+    }
+  });
+
+  test("a DELETE or a read of a grant table is not a writer, and neither is a longer table name", () => {
+    for (const statement of [
+      "DELETE FROM awcms_access_policies WHERE id = 1",
+      "SELECT * FROM awcms_access_policies",
+      "INSERT INTO awcms_access_policy_events (a) VALUES (1)"
+    ]) {
+      expect(causesGrant(`export const q = (tx) => tx\`${statement}\`;`)).toBe(
+        false
+      );
+    }
+  });
+
+  test("each grant-causing call is caught: grantRolePolicy, grantGroupRolePolicy, materializeMembership, approveDelegatedAccess, redeemDelegatedAccess", () => {
+    for (const call of [
+      "grantRolePolicy",
+      "grantGroupRolePolicy",
+      "materializeMembership",
+      "approveDelegatedAccess",
+      "redeemDelegatedAccess"
+    ]) {
+      const source = `export const f = (tx) => ${call}(tx, "t", {});`;
 
       expect(
         findGrantWriterProblems(new Map([["src/a.ts", source]]), {})
       ).toHaveLength(1);
     }
+  });
+
+  test("only the exact helper path is skipped, not any file ending in granter-bounds.ts", () => {
+    const writer = NEW_WRITER;
+
+    expect(
+      findGrantWriterProblems(new Map([[GRANTER_BOUNDS_FILE, writer]]), {})
+    ).toEqual([]);
+    expect(
+      findGrantWriterProblems(
+        new Map([["src/modules/x/granter-bounds.ts", writer]]),
+        {}
+      )
+    ).toHaveLength(1);
+  });
+
+  test("the pending-artifact window (decision B) is stated in every redemption exception", () => {
+    for (const file of [
+      "src/modules/identity-access/application/membership-materialization.ts",
+      "src/modules/identity-access/application/invitation-acceptance.ts",
+      "src/modules/identity-access/application/delegated-access-redemption.ts",
+      "src/modules/identity-access/application/delegated-access-store.ts"
+    ]) {
+      expect(WRITER_CLASSIFICATION[file]!.reason).toContain("impact report");
+      expect(WRITER_CLASSIFICATION[file]!.reason).toContain("reissue");
+    }
+  });
+
+  test("business-scope assignment is a named, visible follow-up (ADR-0191 Q5)", () => {
+    const entry =
+      WRITER_CLASSIFICATION[
+        "src/modules/identity-access/application/business-scope-assignment-service.ts"
+      ]!;
+
+    expect(entry.reason).toContain("Q5");
+    expect(entry.reason).toContain("not yet bounded");
   });
 
   test("a named exception passes, and a stale one fails", () => {
@@ -150,5 +239,91 @@ describe("access:granter-bounds:check", () => {
     for (const entry of Object.values(WRITER_CLASSIFICATION)) {
       expect(entry.reason.length).toBeGreaterThan(20);
     }
+  });
+});
+
+/**
+ * The gate is file-granular (see its header): a second writer function in an
+ * already-wired file would pass it. These pins close that for the writers that
+ * exist today by requiring the helper call INSIDE each named function.
+ */
+describe("each bounded function calls the helper by name", () => {
+  const sources = loadSources();
+
+  /** From the declaration to the next top-level `export`, comments stripped. */
+  function bodyOf(file: string, declaration: string): string {
+    const source = sources.get(file);
+
+    expect(source).toBeDefined();
+
+    const start = source!.indexOf(declaration);
+
+    expect(start).toBeGreaterThanOrEqual(0);
+
+    const next = source!.indexOf("\nexport ", start + declaration.length);
+
+    return stripComments(source!.slice(start, next === -1 ? undefined : next));
+  }
+
+  const PINNED: Array<[string, string, string]> = [
+    [
+      "assignRole",
+      "src/modules/identity-access/application/user-admin.ts",
+      "export async function assignRole("
+    ],
+    [
+      "assignRoleToGroup",
+      "src/modules/identity-access/application/user-admin.ts",
+      "export async function assignRoleToGroup("
+    ],
+    [
+      "grantPermissionToRole",
+      "src/modules/identity-access/application/role-admin.ts",
+      "export async function grantPermissionToRole("
+    ],
+    [
+      "addUserGroupMember",
+      "src/modules/identity-access/application/user-group-admin.ts",
+      "export async function addUserGroupMember("
+    ],
+    [
+      "createInvitation",
+      "src/modules/identity-access/application/invitation-admin.ts",
+      "export async function createInvitation("
+    ],
+    [
+      "approveRegistrationRequest",
+      "src/modules/identity-access/application/self-registration.ts",
+      "export async function approveRegistrationRequest("
+    ],
+    [
+      "restoreRole",
+      "src/modules/identity-access/application/role-admin.ts",
+      "export async function restoreRole("
+    ],
+    [
+      "delegated-grants POST",
+      "src/pages/api/v1/access/delegated-grants/index.ts",
+      "export const POST"
+    ]
+  ];
+
+  for (const [name, file, declaration] of PINNED) {
+    test(`${name} calls assertRolesWithinGranterBounds`, () => {
+      expect(bodyOf(file, declaration)).toContain(
+        "assertRolesWithinGranterBounds("
+      );
+    });
+  }
+
+  test("the pin helper fails on a function that lacks the call", () => {
+    // Negative case: `removeUserGroupMember` is in a wired file and does not
+    // (and must not need to) call the helper, so the same extraction finds none.
+    expect(
+      bodyOf(
+        "src/modules/identity-access/application/user-group-admin.ts",
+        "export async function removeUserGroupMember("
+      )
+    ).not.toContain("assertRolesWithinGranterBounds(");
   });
 });

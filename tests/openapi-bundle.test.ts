@@ -576,6 +576,8 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
           "ADR-0191 step 3a added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged)",
         "/api/v1/roles/{id}/permissions":
           "ADR-0191 step 3a added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged)",
+        "/api/v1/roles/{id}/restore":
+          "ADR-0191 amendment added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged)",
         "/api/v1/user-groups/members":
           "ADR-0191 step 3b added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged)",
         "/api/v1/registration-requests/{id}/approve":

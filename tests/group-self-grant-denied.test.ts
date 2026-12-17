@@ -103,6 +103,29 @@ describe("addUserGroupMember: no self-add to a group that holds a role", () => {
     expect(queries.some((q) => q.includes("FOR SHARE"))).toBe(true);
   });
 
+  test("in off mode adding another person runs no bound read and takes no lock", async () => {
+    const previous = process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE;
+
+    try {
+      process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE = "off";
+      const { tx, queries } = fakeTx({ heldRole: true });
+
+      await addUserGroupMember(tx, TENANT, ACTOR, {
+        userGroupId: GROUP,
+        tenantUserId: OTHER
+      });
+      expect(queries.some((q) => q.includes("FOR SHARE"))).toBe(false);
+      expect(queries.some((q) => q.includes("FOR UPDATE"))).toBe(false);
+      expect(
+        queries.some((q) => q.includes("FROM awcms_access_policies p"))
+      ).toBe(false);
+    } finally {
+      if (previous === undefined)
+        delete process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE;
+      else process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE = previous;
+    }
+  });
+
   test("the self-add refusal is unswitched: refused in every bound mode", async () => {
     const previous = process.env.IDENTITY_ACCESS_GRANTER_BOUND_MODE;
 

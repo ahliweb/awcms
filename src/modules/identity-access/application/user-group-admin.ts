@@ -21,7 +21,10 @@
  * additionally tenant-filtered as defence in depth, and audits.
  */
 import { recordAuditEvent } from "../../logging/application/audit-log";
-import { assertRolesWithinGranterBounds } from "./granter-bounds";
+import {
+  assertRolesWithinGranterBounds,
+  resolveGranterBoundMode
+} from "./granter-bounds";
 import { SelfAssignmentError } from "./user-admin";
 
 const AUDIT_MODULE_KEY = "identity_access";
@@ -534,7 +537,10 @@ export async function addUserGroupMember(
     }
   }
 
-  if (input.tenantUserId !== actorTenantUserId) {
+  if (
+    input.tenantUserId !== actorTenantUserId &&
+    resolveGranterBoundMode() !== "off"
+  ) {
     // ADR-0191 section 1(c): adding ANOTHER person confers every live role the
     // group holds, so those roles are bounded by the granter's holdings. Behind
     // the report/enforce switch; runs before the INSERT. The group row is

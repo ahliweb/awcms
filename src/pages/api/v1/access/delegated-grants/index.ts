@@ -13,7 +13,10 @@ import {
   assertRolesWithinGranterBounds,
   RoleNotWithinHoldingsError
 } from "../../../../../modules/identity-access/application/granter-bounds";
-import { DELEGATED_ACCESS_MAX_TTL_DAYS } from "../../../../../modules/identity-access/domain/delegated-access";
+import {
+  DELEGATED_ACCESS_MAX_TTL_DAYS,
+  validateDelegatedGrantTtl
+} from "../../../../../modules/identity-access/domain/delegated-access";
 
 /**
  * `GET`/`POST /api/v1/access/delegated-grants` — ADR-0090, Gelombang 8 PR 8.4
@@ -129,15 +132,21 @@ export const POST = defineTenantRoute<ApprovePrepared>({
     // back with the savepoint. A role of another tenant resolves to no
     // permissions here and still reaches the FK-backed 404 below. Redemption
     // later applies the role chosen here and has no acting administrator.
+    //
+    // Only for a request that would otherwise proceed: an invalid TTL is
+    // answered by `approveDelegatedAccess` below with its 400 and must not
+    // leave a `report` row for an attempt that was never going to grant.
     try {
-      await assertRolesWithinGranterBounds(tx, {
-        tenantId,
-        granterTenantUserId: auth.context.tenantUserId,
-        roleIds: [prepared.roleId],
-        path: "approve_delegated_access",
-        resourceType: "delegated_access_grant",
-        correlationId: locals.correlationId
-      });
+      if (validateDelegatedGrantTtl(now, prepared.expiresAt).ok) {
+        await assertRolesWithinGranterBounds(tx, {
+          tenantId,
+          granterTenantUserId: auth.context.tenantUserId,
+          roleIds: [prepared.roleId],
+          path: "approve_delegated_access",
+          resourceType: "delegated_access_grant",
+          correlationId: locals.correlationId
+        });
+      }
     } catch (error) {
       // tx-swallow-ok: raised by application code before any write; no
       // database error is caught here, so the transaction is still healthy.

@@ -1,11 +1,11 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0191-a-role-grant-is-bounded-by-what-the-granter-holds-and-no-grant-reaches-the-granter-directly-or-through-a-group-the-granter-belongs-to.md)
 
-<!-- i18n-source-hash: sha256:1adcae6a4410a34a5a889cef6dc6f49d78effe70ab324ec9d61e328341f7546c -->
+<!-- i18n-source-hash: sha256:ff512cbcee6014bdf189d334126f284ac82c42e3fbead8a2eba09fe5740d2dd6 -->
 
 # ADR-0191 — Pemberian peran dibatasi oleh apa yang dipegang pemberinya, dan tidak ada pemberian yang sampai ke pemberinya sendiri, langsung maupun lewat grup yang ia ikuti
 
 - **Status:** Diterima
-- **Tinjauan:** pemilik memilih kelima jawaban yang direkomendasikan pada 2026-12-11 (dicatat di PR #2042) dan menerima ADR ini pada 2026-12-17 lewat dialog pilihan baku (dicatat di Issue #2162). Implementasi mengikuti bagian 5, satu PR per langkah; sampai semuanya mendarat, kode di `main` berperilaku seperti dijelaskan di Konteks, kecuali langkah 1 (PR #2024, sudah merge).
+- **Tinjauan:** pemilik memilih kelima jawaban yang direkomendasikan pada 2026-12-11 (dicatat di PR #2042) dan menerima ADR ini pada 2026-12-17 lewat dialog pilihan baku (dicatat di Issue #2162). Langkah 1 sampai 3 sudah diimplementasikan (PR #2024, #2163, #2166 dan #2170); langkah 4 sampai 6 (laporan dampak, flag picker, dokumen) masih akan datang, dan `enforce` sebaiknya tidak diaktifkan sebelum langkah 4.
 - **Tanggal:** 2026-12-11
 - **Pengambil keputusan:** ahliweb (pemilik). Diterima 2026-12-17. Arahan pemilik 2026-12-11 adalah aturan subset ketat dengan pengecualian untuk peran `owner`, ditambah penolakan pemberian peran ke grup yang memuat pelaku; rincian di bawah adalah rancangan yang diajukan untuk persetujuan itu.
 - **Terkait:** [ADR-0004](0004-rbac-abac-default-deny.id.md) (RBAC + ABAC default-deny), [ADR-0030](0030-business-scope-hierarchy-generic-authorization-layer.id.md) (business scope, yang sudah menolak assignment yang diberikan ke diri sendiri), [ADR-0031](0031-segregation-of-duties-conflict-enforcement.id.md) (SoD), [ADR-0053](0053-platform-scoped-permissions.id.md) (permission lingkup platform), [ADR-0078](0078-a-grant-carries-its-own-scope.id.md) dan [ADR-0079](0079-the-legacy-grant-table-becomes-read-only-history.id.md) (satu tabel grant, satu fragmen pembaca), [ADR-0081](0081-a-user-group-is-a-subject-that-grants-roles.id.md) (grup adalah subjek yang memegang peran), [ADR-0082](0082-an-invitation-carries-its-own-policy.id.md) (undangan menyebut peran), [ADR-0090](0090-delegated-access-prints-a-real-tenant-user.id.md) (akses terdelegasi), dan PR #2024 (menolak assignment peran per orang yang targetnya adalah pelaku).
@@ -122,3 +122,11 @@ Dijawab pemilik pada 2026-12-11 dengan semua opsi yang direkomendasikan (PR #204
 3. Mengirim batas dalam mode `report` satu rilis dahulu (disarankan), atau langsung ditegakkan? **Jawaban:** mode `report` satu rilis dahulu.
 4. Membandingkan hanya kepemilikan seluruh tenant (disarankan), atau semua kepemilikan? **Jawaban:** hanya kepemilikan seluruh tenant.
 5. Membawa peran assignment business scope ke batas yang sama dalam pekerjaan ini, atau memperlakukannya sebagai tindak lanjut (disarankan, karena ADR-0030 sudah menolak assignment ke diri sendiri dan membatasinya per scope)? **Jawaban:** tindak lanjut.
+
+## Amandemen 1 (2026-12-17): pemulihan peran adalah jalur pemberian, dan jendela artefak yang tertunda
+
+Diputuskan pemilik pada 2026-12-17 lewat dialog pilihan baku, saat tinjauan independen PR #2170.
+
+- **(A) `restoreRole` dibatasi.** Memulihkan peran yang dihapus lunak menghidupkan kembali izinnya bagi setiap pemegang saat ini, termasuk anggota grup yang ditambahkan ketika peran itu terhapus. Maka pemulih harus memegang setiap izin peran yang dipulihkan: helper yang sama, saklar yang sama (`off` / `report` / `enforce`), aksi audit yang sama (`grant_bound_would_refuse` / `grant_bound_refused`, path `restore_role`), `409 ROLE_NOT_WITHIN_HOLDINGS` pada `POST /api/v1/roles/{id}/restore`, dan pengecualian `owner` yang sama. Bagian 1 mendapat jalur (h): memulihkan peran. Hanya peran yang benar-benar terhapus lunak yang diperiksa; percobaan ulang pada peran yang hidup atau tidak ada tetap 404 biasa.
+- **(B) Artefak yang tertunda tidak diperiksa ulang saat ditebus.** Undangan atau pemberian terdelegasi yang dibuat sebelum `enforce` diterapkan sebagaimana dipilih saat diterima atau ditebus (saat itu tidak ada administrator yang bertindak; bagian 4). Sebagai gantinya, laporan dampak langkah 4 WAJIB mendaftar undangan yang masih tertunda dan pemberian terdelegasi yang belum ditebus yang perannya melebihi pegangan pembuatnya, dan runbook enforce meminta mencabut serta menerbitkan ulang sebelum beralih ke `enforce`. Tidak ada perubahan runtime.
+- **Belum dibatasi:** assignment business scope (Pertanyaan 5, tindak lanjut). Gerbang statis mendaftarkannya sebagai pengecualian bernama agar tetap terlihat.

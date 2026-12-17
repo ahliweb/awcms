@@ -420,6 +420,8 @@ export async function softDeleteRole(
  *
  * @throws {DuplicateRoleCodeError} its `role_code` was re-used by a live role
  *   while it was deleted (the partial unique index fires on restore).
+ * @throws {RoleNotWithinHoldingsError} `enforce` mode only: the role confers
+ *   more than the restorer holds tenant-wide.
  */
 export async function restoreRole(
   tx: Bun.TransactionSQL,
@@ -428,6 +430,31 @@ export async function restoreRole(
   roleId: string,
   correlationId?: string
 ): Promise<RoleAdminRecord | null> {
+  // ADR-0191 amendment: restoring a role revives its permissions for EVERY
+  // current holder (direct grants and group members added while it was
+  // deleted), so the restorer must hold every permission of the role, as when
+  // granting it. Behind the report/enforce switch; runs before the UPDATE. The
+  // row is locked FOR UPDATE first (the helper then takes FOR SHARE on the same
+  // row), and only a role that is actually soft-deleted is checked, so a retry
+  // on a live or absent role stays a plain 404 with no audit row.
+  const deleted = (await tx`
+    SELECT 1 FROM awcms_roles
+    WHERE tenant_id = ${tenantId} AND id = ${roleId} AND deleted_at IS NOT NULL
+    FOR UPDATE
+  `) as unknown[];
+
+  if (deleted.length > 0) {
+    await assertRolesWithinGranterBounds(tx, {
+      tenantId,
+      granterTenantUserId: actorTenantUserId,
+      roleIds: [roleId],
+      path: "restore_role",
+      resourceType: AUDIT_RESOURCE_TYPE_ROLE,
+      resourceId: roleId,
+      correlationId
+    });
+  }
+
   let rows: RoleRow[];
 
   try {

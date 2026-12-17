@@ -27,11 +27,15 @@
  * and records what it would have refused without refusing, `enforce` refuses with
  * {@link RoleNotWithinHoldingsError} (the caller maps it to 409
  * `ROLE_NOT_WITHIN_HOLDINGS`). Default `report` (ADR-0191 section 5 item 4: one
- * release in report mode first). `enforce` covers every grant path
+ * release in report mode first). `enforce` covers every ADR-0191 section 1 path plus role restore
  * (ADR-0191 step 3b): role to a person, role to a group, permission to a custom
  * role, adding ANOTHER person to a group that holds roles, invitation creation,
- * delegated-grant approval and registration approval. The impact report (step 4)
- * is still to come and should be read before moving to `enforce`. The
+ * delegated-grant approval, registration approval and role restore (ADR-0191
+ * amendment 1). Business-scope assignment is NOT yet bounded (ADR-0191 Q5).
+ * The impact report (step 4) is still to come and should be read before moving
+ * to `enforce`; it must also list pending invitations and unredeemed delegated
+ * grants that exceed their creator's holdings, because those are not re-checked
+ * at redemption (amendment 1, decision B). The
  * self-assignment refusals of section 2 are NOT behind this switch.
  *
  * Writers that apply a role chosen and checked EARLIER with no acting
@@ -124,7 +128,8 @@ export type GranterBoundPath =
   | "add_group_member"
   | "create_invitation"
   | "approve_delegated_access"
-  | "approve_registration";
+  | "approve_registration"
+  | "restore_role";
 
 export type GranterBoundInput = {
   tenantId: string;

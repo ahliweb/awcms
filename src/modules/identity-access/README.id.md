@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:812fe1c3fd1ef3ff071fc63cabfc94d2427925c6844bfd7259bdb3cc8063c490 -->
+<!-- i18n-source-hash: sha256:ff4515c729101e7745a77a5c48b39b10ebab6b55ee0ec5b20bf09d6dc87d21e3 -->
 
 # Identity & Access
 
@@ -125,9 +125,15 @@ action ter-seed:
   sudah dibatasi di tempat peran itu dipilih. Gerbang statis
   `bun run access:granter-bounds:check` gagal bila sebuah berkas yang
   menyebabkan pemberian tidak memanggil helper dan bukan pengecualian
-  bernama. Setelah langkah 3b `enforce` mencakup semua jalur pemberian, tetapi
-  laporan dampak per tenant (ADR-0191 langkah 4) belum ada: baca dulu yang
-  dicatat `report` sebelum beralih ke `enforce`. Penolakan menambah diri
+  bernama. Setelah langkah 3b `enforce` mencakup semua jalur bagian 1 ADR-0191 ditambah
+  pemulihan peran (`restoreRole`: pemulih harus memegang setiap izin peran itu,
+  karena pemulihan menghidupkannya bagi semua pemegang saat ini); assignment
+  business scope belum dibatasi (Q5). Undangan dan pemberian terdelegasi yang
+  dibuat sebelum `enforce` TIDAK diperiksa ulang saat ditebus (amandemen 1
+  ADR-0191): laporan dampak per tenant (langkah 4, belum ada) harus mendaftar
+  undangan tertunda dan pemberian terdelegasi belum ditebus yang melebihi
+  pegangan pembuatnya, dan runbook enforce mencabut serta menerbitkan ulang
+  keduanya. Baca dulu yang dicatat `report` sebelum beralih ke `enforce`. Penolakan menambah diri
   (`SELF_ASSIGN_DENIED`) tetap di luar saklar. Nilai mode tak dikenal yang tidak kosong jatuh tertutup ke
   `enforce` (dicatat sekali). Pemeriksaan memakai beberapa query di jalur
   administratif, bukan di otorisasi permintaan.

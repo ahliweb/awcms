@@ -121,8 +121,14 @@ action:
   delegated-access redemption apply roles already bounded where they were
   chosen. The static gate `bun run access:granter-bounds:check` fails when a
   file that causes a grant neither calls the helper nor is a named exception.
-  After step 3b `enforce` covers every grant path, but the per-tenant impact
-  report (ADR-0191 step 4) is still to come: read what `report` recorded before
+  After step 3b `enforce` covers every ADR-0191 section 1 path plus role restore
+  (`restoreRole`: the restorer must hold every permission of the role, because
+  restoring revives it for all current holders); business-scope assignment is
+  not yet bounded (Q5). Invitations and delegated grants created before
+  `enforce` are NOT re-checked at redemption (ADR-0191 amendment 1): the
+  per-tenant impact report (step 4, still to come) must list pending invitations
+  and unredeemed delegated grants that exceed their creator's holdings, and the
+  enforce runbook revokes and reissues them. Read what `report` recorded before
   switching to `enforce`. The self-add refusal (`SELF_ASSIGN_DENIED`) stays
   outside the switch. An unrecognized non-empty mode
   value fails closed to `enforce` (logged once). The check costs a few queries

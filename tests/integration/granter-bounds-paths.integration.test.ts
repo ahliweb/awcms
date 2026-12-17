@@ -2,7 +2,7 @@
  * The bound on a role grant (ADR-0191 section 1, step 3b), against a real
  * PostgreSQL: the paths added after step 3a. Adding ANOTHER person to a group
  * that holds roles (1c), invitation creation (1e) and registration approval
- * (1g), each in `report`, `enforce` and `off`, plus the unswitched self-add
+ * (1g) and role restore (ADR-0191 amendment 1), each in `report`, `enforce` and `off`, plus the unswitched self-add
  * refusal. Delegated-grant approval (1f) is wired in its route and pinned by
  * `tests/granter-bounds.test.ts`; the helper it calls is covered by
  * `granter-bounds.integration.test.ts`.
@@ -33,6 +33,7 @@ import {
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { RoleNotWithinHoldingsError } from "../../src/modules/identity-access/application/granter-bounds";
+import { restoreRole } from "../../src/modules/identity-access/application/role-admin";
 import { createInvitation } from "../../src/modules/identity-access/application/invitation-admin";
 import { approveRegistrationRequest } from "../../src/modules/identity-access/application/self-registration";
 import { SelfAssignmentError } from "../../src/modules/identity-access/application/user-admin";
@@ -303,6 +304,36 @@ async function requestStatus(requestId: string): Promise<string> {
   return rows[0]!.status;
 }
 
+/** Restores a role the way the route does: the refusal is caught INSIDE the transaction. */
+async function restore(
+  actor: string,
+  roleId: string
+): Promise<"restored" | "not_deleted" | "refused"> {
+  return withTenantOrThrow(getRuntimeSql(), TENANT, async (tx) => {
+    try {
+      const role = await restoreRole(tx, TENANT, actor, roleId);
+
+      return role === null ? ("not_deleted" as const) : ("restored" as const);
+    } catch (error) {
+      if (error instanceof RoleNotWithinHoldingsError)
+        return "refused" as const;
+      throw error;
+    }
+  });
+}
+
+async function softDelete(roleId: string): Promise<void> {
+  await getAdminSql()`UPDATE awcms_roles SET deleted_at = now() WHERE id = ${roleId}`;
+}
+
+async function roleIsDeleted(roleId: string): Promise<boolean> {
+  const rows = (await getAdminSql()`
+    SELECT deleted_at FROM awcms_roles WHERE id = ${roleId}
+  `) as { deleted_at: Date | null }[];
+
+  return rows[0]!.deleted_at !== null;
+}
+
 const suite = integrationEnabled ? describe : describe.skip;
 const MODE = "IDENTITY_ACCESS_GRANTER_BOUND_MODE";
 
@@ -409,6 +440,76 @@ suite("the bound on the remaining grant paths (ADR-0191 step 3b)", () => {
     });
   });
 
+  describe("restoring a soft-deleted role (ADR-0191 amendment 1)", () => {
+    test("enforce: a restorer who holds every permission restores it", async () => {
+      await softDelete(ROLE_SMALL);
+
+      expect(await restore(HOLDER, ROLE_SMALL)).toBe("restored");
+      expect(await roleIsDeleted(ROLE_SMALL)).toBe(false);
+      expect(await boundAudits()).toEqual([]);
+    });
+
+    test("enforce: a restorer who lacks a permission is refused, the role stays deleted, the refusal is audited without keys", async () => {
+      await softDelete(ROLE_BIG);
+
+      expect(await restore(HOLDER, ROLE_BIG)).toBe("refused");
+      expect(await roleIsDeleted(ROLE_BIG)).toBe(true);
+
+      const audits = await boundAudits();
+
+      expect(audits).toHaveLength(1);
+      expect(audits[0]!.action).toBe("grant_bound_refused");
+      expect(audits[0]!.attributes.path).toBe("restore_role");
+      expect(audits[0]!.attributes.keysOverBound).toBe(1);
+      expect(JSON.stringify(audits[0]!.attributes)).not.toContain(
+        "blog_content"
+      );
+    });
+
+    test("enforce: the soft-deleted-then-restored scenario. A member is added to the group while its role is deleted; a low-holding actor cannot restore it", async () => {
+      await softDelete(ROLE_BIG);
+
+      // While the role is deleted the group holds no LIVE role, so the add is
+      // within the bound for anyone and the member gains nothing yet.
+      expect(await addMember(HOLDER, GROUP_BIG, TARGET)).toBe("added");
+      expect(await boundAudits()).toEqual([]);
+
+      // Restoring would hand K3 to MEMBER and TARGET at once; HOLDER lacks K3.
+      expect(await restore(HOLDER, ROLE_BIG)).toBe("refused");
+      expect(await roleIsDeleted(ROLE_BIG)).toBe(true);
+
+      // The owner can.
+      expect(await restore(OWNER, ROLE_BIG)).toBe("restored");
+      expect(await roleIsDeleted(ROLE_BIG)).toBe(false);
+    });
+
+    test("enforce: restoring a live or unknown role is a plain not-found with no audit row", async () => {
+      expect(await restore(HOLDER, ROLE_BIG)).toBe("not_deleted");
+      expect(await restore(HOLDER, id(998))).toBe("not_deleted");
+      expect(await boundAudits()).toEqual([]);
+    });
+
+    test("report: audited as would-refuse and restored", async () => {
+      process.env[MODE] = "report";
+      await softDelete(ROLE_BIG);
+
+      expect(await restore(HOLDER, ROLE_BIG)).toBe("restored");
+
+      const audits = await boundAudits();
+
+      expect(audits).toHaveLength(1);
+      expect(audits[0]!.action).toBe("grant_bound_would_refuse");
+    });
+
+    test("off: restored, no audit", async () => {
+      process.env[MODE] = "off";
+      await softDelete(ROLE_BIG);
+
+      expect(await restore(HOLDER, ROLE_BIG)).toBe("restored");
+      expect(await boundAudits()).toEqual([]);
+    });
+  });
+
   describe("invitation creation (bounded by the INVITER)", () => {
     test("enforce: roles within the inviter's holdings create the invitation", async () => {
       const result = await invite(HOLDER, [ROLE_SMALL]);
@@ -428,6 +529,14 @@ suite("the bound on the remaining grant paths (ADR-0191 step 3b)", () => {
       expect(audits).toHaveLength(1);
       expect(audits[0]!.action).toBe("grant_bound_refused");
       expect(audits[0]!.attributes.path).toBe("create_invitation");
+    });
+
+    test("enforce: an already-pending invitation answers already_pending and leaves no bound row", async () => {
+      expect((await invite(HOLDER, [ROLE_SMALL])).outcome).toBe("created");
+      expect((await invite(HOLDER, [ROLE_BIG])).outcome).toBe(
+        "already_pending"
+      );
+      expect(await boundAudits()).toEqual([]);
     });
 
     test("enforce: an invitation naming no role is never refused", async () => {

@@ -275,6 +275,10 @@ describe("the call sites are pinned (the full gate is access:granter-bounds:chec
       'path: "grant_permission_to_role"'
     ],
     [
+      "src/modules/identity-access/application/role-admin.ts",
+      'path: "restore_role"'
+    ],
+    [
       "src/modules/identity-access/application/user-group-admin.ts",
       'path: "add_group_member"'
     ],
@@ -304,6 +308,7 @@ describe("the call sites are pinned (the full gate is access:granter-bounds:chec
     for (const file of [
       "src/pages/api/v1/access/assignments.ts",
       "src/pages/api/v1/roles/[id]/permissions.ts",
+      "src/pages/api/v1/roles/[id]/restore.ts",
       "src/pages/api/v1/user-groups/members.ts",
       "src/pages/api/v1/access/delegated-grants/index.ts"
     ]) {

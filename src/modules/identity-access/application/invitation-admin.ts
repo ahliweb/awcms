@@ -295,6 +295,22 @@ export async function createInvitation(
 
     grantedRoleCodes = found.map((row) => row.role_code).sort();
 
+    // Cheap duplicate check BEFORE the bound, so a `report` row counts a real
+    // attempt and not a request the INSERT below would turn into
+    // `already_pending` anyway. The INSERT's ON CONFLICT stays the authority
+    // for the race this read cannot close.
+    const pending = (await tx`
+      SELECT 1 FROM awcms_invitations
+      WHERE tenant_id = ${tenantId}
+        AND login_identifier = ${input.loginIdentifier}
+        AND status = 'pending'
+      LIMIT 1
+    `) as unknown[];
+
+    if (pending.length > 0) {
+      return { outcome: "already_pending" };
+    }
+
     // ADR-0191 section 1(e): the roles an invitation names are bounded by the
     // INVITER's holdings, here at creation; acceptance later applies roles that
     // were already checked (it has no acting administrator). Behind the
