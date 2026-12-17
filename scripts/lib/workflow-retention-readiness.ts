@@ -1058,6 +1058,26 @@ export async function pinWorkflowPurgeRoles(db: Bun.SQL): Promise<string[]> {
     }
   }
 
+  // sql/956: the application role no longer deletes a delegation (a revocation
+  // is a status change); only the purge owner holds DELETE.
+  const appDelete = (await db`
+    SELECT has_table_privilege('awcms_app', 'awcms_workflow_delegations', 'DELETE') AS app_del,
+           has_table_privilege('awcms_worker', 'awcms_workflow_delegations', 'DELETE') AS worker_del,
+           has_table_privilege('public', 'awcms_workflow_delegations', 'DELETE') AS public_del
+  `) as { app_del: boolean; worker_del: boolean; public_del: boolean }[];
+
+  for (const [role, held] of [
+    ["awcms_app", appDelete[0]?.app_del],
+    ["awcms_worker", appDelete[0]?.worker_del],
+    ["PUBLIC", appDelete[0]?.public_del]
+  ] as const) {
+    if (held) {
+      findings.push(
+        `${role} holds DELETE on awcms_workflow_delegations; only ${WORKFLOW_PURGE_OWNER_ROLE} may (a revocation is a status change)`
+      );
+    }
+  }
+
   // sql/796: every key from another table to an instance refuses the delete
   // (NO ACTION) and is validated. A SET NULL / CASCADE key would let the purge
   // null or remove a referencing row silently when a reference appears in the
@@ -1557,10 +1577,56 @@ export async function probeWorkflowRetentionExpand(
         findings.push("a hold released 31 days ago still holds the delegation");
       }
 
-      // The clock no writer can set: a forged revocation or window is refused
-      // for a role that is not the table owner. (The probe connection is a
-      // superuser, which is exempt, so the refusal is asserted in the
-      // integration suite as `awcms_app`; here the guard is only pinned.)
+      // The clock no writer can set (sql/956): as `awcms_app`, a forged INSERT
+      // (a window that already ended) and a forged UPDATE (moving
+      // `effective_from`) are refused by the guard trigger, with the triggers back
+      // ON for these two statements.
+      await tx`SET LOCAL session_replication_role = origin`;
+
+      const activeDelegation = await delegation(null);
+      const guardRefuses = async (
+        label: string,
+        statement: (db: Bun.SQL) => Promise<unknown>
+      ): Promise<void> => {
+        let message = "";
+
+        try {
+          await tx.savepoint(async (savepoint) => {
+            await savepoint.unsafe("SET LOCAL ROLE awcms_app");
+            await statement(savepoint);
+          });
+        } catch (error) {
+          // tx-swallow-ok: savepoint -- the guard refusing is the expected
+          // outcome; only a success (or another error) is a finding.
+          message = error instanceof Error ? error.message : String(error);
+        }
+
+        if (!message.includes("WORKFLOW_DELEGATION_CLOCK")) {
+          findings.push(
+            `${label}: expected the delegation clock guard to refuse it, got ${message === "" ? "success" : message.slice(0, 120)}`
+          );
+        }
+      };
+
+      await guardRefuses(
+        "awcms_app INSERT of a delegation that has already ended",
+        (db) => db`
+          INSERT INTO awcms_workflow_delegations
+            (tenant_id, delegator_tenant_user_id, delegate_tenant_user_id,
+             effective_from, effective_to, reason, created_by_tenant_user_id)
+          VALUES (${tenant}, ${crypto.randomUUID()}, ${crypto.randomUUID()},
+                  now() - interval '90 months', now() - interval '60 months',
+                  'forged', ${actor})
+        `
+      );
+      await guardRefuses(
+        "awcms_app UPDATE of effective_from on a delegation",
+        (db) => db`
+          UPDATE awcms_workflow_delegations
+          SET effective_from = now() - interval '120 months'
+          WHERE id = ${activeDelegation}
+        `
+      );
 
       throw new RollbackProbe();
     });
