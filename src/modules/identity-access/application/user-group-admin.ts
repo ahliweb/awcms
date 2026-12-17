@@ -23,6 +23,7 @@
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import {
   assertRolesWithinGranterBounds,
+  recordSelfAssignRefusal,
   resolveGranterBoundMode
 } from "./granter-bounds";
 import { SelfAssignmentError } from "./user-admin";
@@ -531,6 +532,14 @@ export async function addUserGroupMember(
     `) as unknown[];
 
     if (heldRoles.length > 0) {
+      await recordSelfAssignRefusal(tx, {
+        tenantId,
+        actorTenantUserId,
+        path: "add_group_member",
+        resourceType: "user_group",
+        resourceId: input.userGroupId,
+        correlationId
+      });
       throw new SelfAssignmentError(
         "You cannot add yourself to a group that holds a role."
       );

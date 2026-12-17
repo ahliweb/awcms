@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:16bfedb89f3806f1e07c4374bf91270ac01163563ae882cf19f3c67e89c1af27 -->
+<!-- i18n-source-hash: sha256:e53035038269ede5ef0022ef4727c59690e4721dcaf1fc79ee6914dcf70ce4ca -->
 
 # Identity & Access
 
@@ -108,6 +108,7 @@ Orang yang boleh membagikan peran tidak dapat membagikan lebih dari yang ia pega
   - menetapkan peran ke grup yang dimasuki tenant user yang sedang bertindak, lokal maupun dikelola direktori (`assignRoleToGroup`);
   - tenant user yang sedang bertindak menambahkan dirinya ke grup yang memegang pemberian peran yang belum dicabut dan belum kedaluwarsa, termasuk pada peran yang dihapus lunak atau yang belum dalam jendela (`POST /api/v1/user-groups/members`).
   - Kedua pemeriksaan grup mengambil row lock pada grup lebih dulu, sehingga tidak bisa lolos bersamaan. Menambahkan diri ke grup kosong, dan menambahkan orang lain, tetap diizinkan.
+  - Setiap penolakan mencatat event audit `grant_self_assign_refused` (`warning`; atribut `rule: self_assign`, `path`, dan id peran bila ada peran yang diberikan; subjeknya orang atau grup; tidak pernah kunci permission, email, atau nama). Route menangkap penolakan di dalam transaksi, sehingga barisnya ter-commit.
 - **Batas pemberi (`409 ROLE_NOT_WITHIN_HOLDINGS`).** `assertRolesWithinGranterBounds` (`application/granter-bounds.ts`): kunci permission yang diberikan harus subset dari yang dipegang pemberi lewat grant tenant-wide yang sedang berlaku, langsung atau lewat grup. Pegangan yang dibatasi pada satu business scope tidak dihitung. Pemberi yang memegang peran sistem `owner` dibatasi oleh apa yang boleh dipegang sebuah peran tenant. Kondisi ABAC tidak dibandingkan. Respons maupun baris audit tidak mendaftar kunci permission (hanya jumlah). Baris peran target dikunci `FOR SHARE` selama pemeriksaan (`FOR UPDATE` di `grantPermissionToRole`; baris grup `FOR SHARE` saat menambah anggota).
   - Jalur yang tercakup: `assignRole`, `assignRoleToGroup`, `grantPermissionToRole` (`POST /api/v1/roles/{id}/permissions`), `addUserGroupMember` untuk orang lain (setiap peran hidup milik grup harus berada dalam pegangan pelaku; menambah ulang anggota yang sudah ada adalah no-op), `createInvitation` (dibatasi oleh pengundang), `resendInvitation` (dibatasi oleh pengirim ulang), `approveRegistrationRequest` (dibatasi oleh peninjau), `POST /api/v1/access/delegated-grants` (dibatasi oleh penyetuju, di route, sebelum savepoint-nya) dan `restoreRole` (`POST /api/v1/roles/{id}/restore`: pemulih harus memegang setiap permission peran itu).
   - Pengecualian bernama: bootstrap platform (`bootstrapPlatformTenant`, `createTenantWithOwner`); penerimaan undangan dan penebusan delegated-access, yang menerapkan peran yang dibatasi di tempat ia dipilih dan TIDAK diperiksa ulang saat ditebus (ADR-0191 Amandemen 1, keputusan B); penetapan business scope, belum dibatasi (ADR-0191 Pertanyaan 5, issue tindak lanjut #2176).
