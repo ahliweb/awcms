@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:207f3b0c7e07048253391e6d47e1838cfba5727c7b43476c34092f618e7986d5 -->
+<!-- i18n-source-hash: sha256:6eb727d2b634aa497c036ccc842c56e79c015e4ef57a21c23ebbd22fbe25fd1b -->
 
 # File drive — draf Master Blueprint dan PRD (langkah alur 1-2)
 
@@ -83,6 +83,15 @@ Keputusan ini diambil lewat dialog pilihan baku pemilik. Kutip sebagai
    hanya mencatat nama host dan dua domain itu; bentuk deployment masih terbuka
    (OQ-12), dan kapasitas serta isolasi host adalah pertanyaan terbuka, bukan
    fakta.
+
+6. **Riwayat versi menyimpan 10 versi terakhir per berkas** (ditambahkan
+   2026-12-17). Setiap unggah ulang atau penggantian membuat versi append-only
+   (dasar ADR-0017); paling banyak 10 versi per berkas (versi aktif ditambah
+   sembilan sebelumnya). Versi ke-11 memangkas yang tertua secara otomatis,
+   dengan tombstone, audit event, dan pemusnahan byte oleh job; legal hold
+   (ADR-0037) menahan pemangkasan; memulihkan versi lama membuat versi baru;
+   kuota menghitung setiap versi yang tersimpan. Lihat FR-15, FR-16, FR-19,
+   FR-26 di PRD.
 
 ## ADR terkait
 
@@ -167,6 +176,9 @@ Tidak satu pun diasumsikan. Jawabannya adalah keputusan pemilik, instansi, atau 
 | OQ-12 | Bentuk deployment: instans awcms yang menyertakan modul `file_drive`, atau repo produk turunan. Keputusan pemilik di langkah berikutnya.                                                                                   | Pemilik                          |
 | OQ-13 | Apakah staging (`sskdata-staging.dinkes.top`) dan produksi (`sskdata.dinkes.top`) berada di host yang sama, dan apa akibatnya bagi pemisahan data (bucket, kredensial, database terpisah; tanpa data produksi di staging)? | Operator host, pemilik           |
 | OQ-14 | Siapa yang mengoperasikan cadangan dan replikasi penyimpanan objek dan database, dan bukti restore apa yang diperlukan sebelum go-live?                                                                                    | Pemilik, operator host           |
+| OQ-15 | Apakah batas 10 versi berlaku sama untuk semua tipe berkas dan kelas data, atau ada yang perlu lebih atau kurang?                                                                                                          | Pemilik, petugas arsip           |
+| OQ-16 | Apakah batas itu dapat diatur per instansi (dan dalam rentang apa)?                                                                                                                                                        | Pemilik                          |
+| OQ-17 | Apakah perlu batas umur versi selain batas jumlah?                                                                                                                                                                         | Pemilik, tinjauan hukum          |
 
 ## Yang BELUM dikerjakan dan tidak boleh diklaim
 

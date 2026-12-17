@@ -114,18 +114,19 @@ permissions in the repo style `file_drive.<activity>.<action>` (for example
 
 ### 5.4 Versions and trash (P0)
 
-| ID    | Requirement                                                                                                                                                                    |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| FR-15 | Uploading over an existing file creates a **new version**; versions are append-only rows in PostgreSQL pointing at **immutable object keys**, so history works on any backend. |
-| FR-16 | A user can list versions, download one, and restore one (restore creates a new head version, never rewrites history).                                                          |
-| FR-17 | Delete moves a node to trash; restore returns it; purge happens only by a scheduled job after a tenant-set period, subject to legal hold (ADR-0037). No numbers are set here.  |
-| FR-18 | A scheduled reconciliation compares database rows with objects and reports orphans and missing objects; it never deletes without the purge rules.                              |
+| ID    | Requirement                                                                                                                                                                                                                                                                                                                                                                                                                                  |
+| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| FR-15 | Uploading over an existing file, or replacing it, creates a **new version** (basis: ADR-0017). Versions are append-only rows in PostgreSQL pointing at **immutable object keys**, so history works on any backend. At most **10 versions per file** are kept: the active version plus nine earlier ones (owner decision 2026-12-17).                                                                                                         |
+| FR-16 | A user with permission can list versions, download one, and restore an older one as the active version; a restore **creates a new version** (the new head) and never rewrites history, and it counts toward the limit of 10.                                                                                                                                                                                                                 |
+| FR-17 | Delete moves a node to trash; restore returns it; purge happens only by a scheduled job after a tenant-set period, subject to legal hold (ADR-0037). No numbers are set here.                                                                                                                                                                                                                                                                |
+| FR-26 | When an 11th version is created, the oldest version is **pruned automatically**: its row is tombstoned and its bytes are destroyed by a job that audits the action, following the existing reconcile and purge pattern (ADR-0037). A **legal hold** (ADR-0037) on the file or its folder blocks pruning; while held, the version count may exceed 10 and the new version is still accepted. No grace period or number beyond 10 is set here. |
+| FR-18 | A scheduled reconciliation compares database rows with objects and reports orphans and missing objects; it never deletes without the purge rules.                                                                                                                                                                                                                                                                                            |
 
 ### 5.5 Quotas, search, previews, audit (P0)
 
 | ID    | Requirement                                                                                                                                                                                                  |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| FR-19 | Each space has a quota; an upload that would exceed it is refused at start, and usage is computed from version sizes (trash counts until purged).                                                            |
+| FR-19 | Each space has a quota; an upload that would exceed it is refused at start. Usage counts the size of **every stored version** plus trash (until purged).                                                     |
 | FR-20 | Search by name within what the caller may see, using PostgreSQL (trigram or full text). No content search in the first slice.                                                                                |
 | FR-21 | Thumbnails and previews are produced server-side for a small set of safe types, only after the scan is clean, and are themselves access-controlled.                                                          |
 | FR-22 | Every mutation writes an audit event through `recordAuditEvent` and emits a domain event through the outbox (ADR-0077); provider calls (storage, scanner) are made by jobs outside any database transaction. |
@@ -157,6 +158,7 @@ permissions in the repo style `file_drive.<activity>.<action>` (for example
 - Zero downloads of a file that was not `clean` (mutation test: skip the scan
   gate and see the test fail).
 - Zero access granted beyond the granter's own (test by mutation).
+- No file ever holds more than 10 versions without a legal hold; the oldest is pruned with an audit event (mutation test: disable the prune and see the test fail).
 - A deleted file is recoverable from trash and any earlier version is
   restorable, verified by a restore drill on the staging environment.
 - Share links: zero accepted after expiry or revoke.
@@ -201,7 +203,7 @@ behind the storage-driver port, frontend against mock from the contract):
 2. **Upload, finalize and scan** (FR-04 to FR-06, FR-09, FR-22 partial).
 3. **Download tickets** and the personal-data class path (FR-07, FR-08, FR-10).
 4. **Sharing** (FR-11 to FR-14).
-5. **Versions and trash** (FR-15 to FR-18).
+5. **Versions and trash** (FR-15 to FR-18, FR-26).
 6. **Quotas** (FR-19) and **name search** (FR-20).
 7. **Previews** (FR-21).
 

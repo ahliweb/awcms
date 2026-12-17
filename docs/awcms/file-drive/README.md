@@ -82,6 +82,14 @@ decision 2026-12-17".
    deployment is open (OQ-12) and the host's capacity and isolation are open
    questions, not facts.
 
+6. **Version history keeps the last 10 versions per file** (added 2026-12-17).
+   Every re-upload or replacement creates an append-only version (ADR-0017
+   basis); at most 10 versions per file (the active one plus nine earlier). The
+   11th version prunes the oldest automatically, with a tombstone, an audit
+   event and byte destruction by a job; legal hold (ADR-0037) blocks pruning;
+   restoring an older version creates a new version; quota counts every stored
+   version. See FR-15, FR-16, FR-19, FR-26 in the PRD.
+
 ## Related ADRs
 
 | ADR                                                                                                                                                                | Why it matters here                                                           |
@@ -164,6 +172,9 @@ None of these is assumed. Answers are owner, agency or legal decisions.
 | OQ-12 | Deployment shape: an awcms instance that includes the `file_drive` module, or a derived product repository. Owner decision at a later step.                                                                               | Owner                          |
 | OQ-13 | Are staging (`sskdata-staging.dinkes.top`) and production (`sskdata.dinkes.top`) on the same host, and what does that mean for data separation (separate buckets, credentials, databases, no production data in staging)? | Host operator, owner           |
 | OQ-14 | Who operates backup and replication of object storage and of the database, and what restore proof is required before go-live?                                                                                             | Owner, host operator           |
+| OQ-15 | Does the limit of 10 versions apply equally to every file type and data class, or do some need more or fewer?                                                                                                             | Owner, records officer         |
+| OQ-16 | Can the limit be configured per agency (and within what bounds)?                                                                                                                                                          | Owner                          |
+| OQ-17 | Is an age limit for versions needed in addition to the count limit?                                                                                                                                                       | Owner, legal review            |
 
 ## What is NOT done and must not be claimed
 

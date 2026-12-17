@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](01-prd.md)
 
-<!-- i18n-source-hash: sha256:f6e12cf2b55d115dac722322fdb6fb9071ba1309cad4a2cb390e48e68f7a34a4 -->
+<!-- i18n-source-hash: sha256:10af30e5ad6dcb533fc23a6c1a64974d7805d9233ec42f0e63df943507e8845e -->
 
 # 01. PRD — file drive (`file_drive`), irisan pertama
 
@@ -118,18 +118,19 @@ permission bergaya repo `file_drive.<activity>.<action>` (misalnya
 
 ### 5.4 Versi dan tempat sampah (P0)
 
-| ID    | Kebutuhan                                                                                                                                                                                                      |
-| ----- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| FR-15 | Mengunggah di atas berkas yang ada membuat **versi baru**; versi adalah baris append-only di PostgreSQL yang menunjuk **object key immutable**, sehingga riwayat jalan di backend apa pun.                     |
-| FR-16 | Pengguna dapat melihat daftar versi, mengunduh satu versi, dan memulihkan satu versi (pemulihan membuat versi head baru, tidak pernah menulis ulang riwayat).                                                  |
-| FR-17 | Hapus memindahkan node ke tempat sampah; pulihkan mengembalikannya; purge hanya oleh job terjadwal setelah masa yang ditetapkan tenant, tunduk pada legal hold (ADR-0037). Tidak ada angka ditetapkan di sini. |
-| FR-18 | Rekonsiliasi terjadwal membandingkan baris database dengan objek dan melaporkan yatim dan objek hilang; tidak pernah menghapus di luar aturan purge.                                                           |
+| ID    | Kebutuhan                                                                                                                                                                                                                                                                                                                                                                                                                                |
+| ----- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| FR-15 | Mengunggah di atas berkas yang ada, atau menggantinya, membuat **versi baru** (dasar: ADR-0017). Versi adalah baris append-only di PostgreSQL yang menunjuk **object key immutable**, sehingga riwayat jalan di backend apa pun. Paling banyak **10 versi per berkas** disimpan: versi aktif ditambah sembilan versi sebelumnya (keputusan pemilik 2026-12-17).                                                                          |
+| FR-16 | Pengguna berizin dapat melihat daftar versi, mengunduh satu versi, dan memulihkan versi lama menjadi versi aktif; pemulihan **membuat versi baru** (head baru), tidak pernah menulis ulang riwayat, dan dihitung terhadap batas 10.                                                                                                                                                                                                      |
+| FR-17 | Hapus memindahkan node ke tempat sampah; pulihkan mengembalikannya; purge hanya oleh job terjadwal setelah masa yang ditetapkan tenant, tunduk pada legal hold (ADR-0037). Tidak ada angka ditetapkan di sini.                                                                                                                                                                                                                           |
+| FR-26 | Saat versi ke-11 dibuat, versi tertua **dipangkas otomatis**: barisnya diberi tombstone dan byte-nya dimusnahkan oleh job yang mengaudit aksi itu, mengikuti pola reconcile dan purge yang ada (ADR-0037). **Legal hold** (ADR-0037) pada berkas atau foldernya menahan pemangkasan; selama ditahan, jumlah versi boleh melebihi 10 dan versi baru tetap diterima. Tidak ada masa tenggang atau angka selain 10 yang ditetapkan di sini. |
+| FR-18 | Rekonsiliasi terjadwal membandingkan baris database dengan objek dan melaporkan yatim dan objek hilang; tidak pernah menghapus di luar aturan purge.                                                                                                                                                                                                                                                                                     |
 
 ### 5.5 Kuota, pencarian, pratinjau, audit (P0)
 
 | ID    | Kebutuhan                                                                                                                                                                                         |
 | ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| FR-19 | Setiap space punya kuota; unggahan yang melampauinya ditolak saat start, dan pemakaian dihitung dari ukuran versi (tempat sampah dihitung sampai di-purge).                                       |
+| FR-19 | Setiap space punya kuota; unggahan yang melampauinya ditolak saat start. Pemakaian menghitung ukuran **setiap versi yang tersimpan** ditambah tempat sampah (sampai di-purge).                    |
 | FR-20 | Pencarian berdasarkan nama dalam cakupan yang boleh dilihat pemanggil, memakai PostgreSQL (trigram atau full text). Tanpa pencarian isi pada irisan pertama.                                      |
 | FR-21 | Thumbnail dan pratinjau dibuat di sisi server untuk sedikit tipe aman, hanya setelah pindai bersih, dan keduanya dikendalikan aksesnya.                                                           |
 | FR-22 | Setiap mutasi menulis audit event lewat `recordAuditEvent` dan memancarkan domain event lewat outbox (ADR-0077); panggilan provider (storage, pemindai) dilakukan job di luar transaksi database. |
@@ -161,6 +162,7 @@ permission bergaya repo `file_drive.<activity>.<action>` (misalnya
 - Nol unduhan berkas yang belum `clean` (uji mutasi: lewati gerbang pindai dan
   lihat uji gagal).
 - Nol akses yang diberikan melampaui milik pemberi (uji mutasi).
+- Tidak ada berkas yang memegang lebih dari 10 versi tanpa legal hold; yang tertua dipangkas dengan audit event (uji mutasi: matikan pemangkasan dan lihat uji gagal).
 - Berkas terhapus dapat dipulihkan dari tempat sampah dan versi sebelumnya dapat
   dipulihkan, diverifikasi lewat latihan restore di lingkungan staging.
 - Tautan berbagi: nol yang diterima setelah kedaluwarsa atau dicabut.
@@ -206,7 +208,7 @@ PR, backend di balik port storage-driver, frontend terhadap mock dari kontrak):
 2. **Unggah, finalize, dan pindai** (FR-04 sampai FR-06, FR-09, sebagian FR-22).
 3. **Tiket unduh** dan jalur kelas data pribadi (FR-07, FR-08, FR-10).
 4. **Berbagi** (FR-11 sampai FR-14).
-5. **Versi dan tempat sampah** (FR-15 sampai FR-18).
+5. **Versi dan tempat sampah** (FR-15 sampai FR-18, FR-26).
 6. **Kuota** (FR-19) dan **pencarian nama** (FR-20).
 7. **Pratinjau** (FR-21).
 
