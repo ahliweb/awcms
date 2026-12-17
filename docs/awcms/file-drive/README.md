@@ -1,6 +1,6 @@
 🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](README.id.md)
 
-# File drive — Master Blueprint, PRD, threat model and DPIA drafts (flow steps 1-3)
+# File drive — Master Blueprint, PRD, threat model, DPIA and UX flow drafts (flow steps 1-4)
 
 > **Status: A DESIGN DRAFT, not a description of code.** There is no
 > `file_drive` module, no `awcms_file_drive_*` table, no migration, no
@@ -15,6 +15,15 @@
 > **to be drafted** (ADR-0012, ADR-0055); nothing in this folder is that ADR,
 > accepts it, or passes **gate 9**. Gate 9 and gate 15 stay separate owner
 > actions.
+
+## Scope of this folder
+
+This folder is the **generic design of the `file_drive` module**. It holds no
+environment, host, domain, network, credential or infrastructure detail of any
+deployment. Each organization that deploys the module keeps its environment,
+infrastructure, DPIA instance and deployment threat review in its own private
+documentation. Where an ID below says "moved", the content lives there and the
+ID is kept so references stay stable.
 
 Flow: [`../alur-pengembangan.md`](../alur-pengembangan.md) (v2, ADR-0156).
 This folder is the **step 1 (Master Blueprint), step 2 (PRD) and step 3 (threat
@@ -33,18 +42,18 @@ editing, content search) is additive.
 
 ## Flow position
 
-| Step | Artifact                                 | Status                                                                             |
-| ---- | ---------------------------------------- | ---------------------------------------------------------------------------------- |
-| 1    | Master Blueprint (this README)           | **Draft (this PR)**                                                                |
-| 2    | PRD ([01-prd.md](01-prd.md))             | **Draft (this PR)**, needs user evidence; **revised step 3 (findings F-1 to F-6)** |
-| 3    | Threat model and privacy analysis (DPIA) | **Draft in review** ([05](05-threat-model.md), [06](06-dpia-draft.md)), unsigned   |
-| 4    | UX/UI visualisation and validated flows  | Not started                                                                        |
-| 5    | ERD and data dictionary                  | Not started                                                                        |
-| 6    | RBAC + ABAC + RLS matrix                 | Not started                                                                        |
-| 7    | Domain and verification algorithm spec   | Not started                                                                        |
-| 8    | API contract (OpenAPI + AsyncAPI) + mock | Not started                                                                        |
-| 9    | Cross-spec review / Definition of Ready  | **Not passed**, owner decision                                                     |
-| 13   | Deploy staging                           | Applies (staging exists, see decision 5)                                           |
+| Step | Artifact                                 | Status                                                                                     |
+| ---- | ---------------------------------------- | ------------------------------------------------------------------------------------------ |
+| 1    | Master Blueprint (this README)           | **Draft (this PR)**                                                                        |
+| 2    | PRD ([01-prd.md](01-prd.md))             | **Draft (this PR)**, needs user evidence; **revised step 3 (findings F-1 to F-6)**         |
+| 3    | Threat model and privacy analysis (DPIA) | **Draft in review** ([05](05-threat-model.md), [06](06-dpia-draft.md)), unsigned           |
+| 4    | UX/UI visualisation and validated flows  | **Flows drafted** ([02](02-ux-flows.md)); prototype validation **pending**, no session yet |
+| 5    | ERD and data dictionary                  | Not started                                                                                |
+| 6    | RBAC + ABAC + RLS matrix                 | Not started                                                                                |
+| 7    | Domain and verification algorithm spec   | Not started                                                                                |
+| 8    | API contract (OpenAPI + AsyncAPI) + mock | Not started                                                                                |
+| 9    | Cross-spec review / Definition of Ready  | **Not passed**, owner decision                                                             |
+| 13   | Deploy staging                           | Applies to a deployment that has a staging environment (decision 5)                        |
 
 ## Owner decisions (recorded 2026-12-17)
 
@@ -52,8 +61,8 @@ These came through the standard owner choice dialog. Cite them as "owner
 decision 2026-12-17".
 
 1. **Proceed to steps 1-2.** First users are **government agencies** (instansi
-   pemerintah), for example the staff of a district health office sharing
-   documents internally and with other agencies.
+   pemerintah), for example the staff of a government office sharing documents
+   internally and with other agencies.
 2. **Placement.** A **new module `file_drive`**. It uses ADR-0017
    `document_infrastructure` (Accepted, not yet implemented) as the foundation
    for versions and classification. `media_library` stays for public content
@@ -77,13 +86,12 @@ decision 2026-12-17".
    multipart upload, and scan-after-upload with `pending_scan` fail-closed. It
    is **not** end-to-end: E2E would make scanning, previews and content search
    impossible.
-5. **Deployment target (added 2026-12-17).** Host **dinkes-prod**, a server
-   owned by the Dinkes agency that also runs other services. Production domain
-   `sskdata.dinkes.top`; staging domain `sskdata-staging.dinkes.top`. The
-   feature therefore **has a staging environment and flow step 13 applies**.
-   This pack records the host name and the two domains only; the shape of the
-   deployment is open (OQ-12) and the host's capacity and isolation are open
-   questions, not facts.
+5. **Environments (generalized 2026-12-17).** Every deployment has a
+   production and a staging environment, fully separated (PRD section 5.9,
+   NFR-20 to NFR-25), and flow step 13 applies to a deployment that has staging.
+   Host names, domains, DNS state and other infrastructure facts of a deployment
+   are kept in the deploying organization's private documentation, not in this
+   folder.
 
 6. **Version history keeps the last 10 versions per file** (added 2026-12-17).
    Every re-upload or replacement creates an append-only version (ADR-0017
@@ -102,6 +110,28 @@ decision 2026-12-17".
    the first slice, but the API must not block them). Agency-to-agency sharing
    links to ADR-0090 and stays an open question (OQ-7). See FR-27 to FR-34 and
    NFR-10 to NFR-13 in the PRD.
+
+8. **Product name (generalized 2026-12-17).** The module identifier is
+   `file_drive`. The product name shown in UI text and document titles is
+   chosen per deployment; this folder uses the placeholder "<application name>"
+   in sample copy (for example "<application name> — file management").
+
+9. **Self-hosted S3-compatible object storage; the backend is chosen per
+   deployment** (generalized 2026-12-17). Decision 3 lists the candidates
+   (Garage, RustFS, Silo, MaxIO); the choice and its operation are evaluated
+   per deployment and recorded in that deployment's private documentation.
+   Generic consequences, in the PRD: pin the storage image or version
+   (NFR-17), separate buckets and IAM users with a minimal policy (NFR-18),
+   periodic backup of the data volume and of any server-side-encryption key
+   (NFR-19), versions and trash stay in PostgreSQL (FR-15, FR-26) and backend
+   bucket versioning is **not** relied on, and the limits of a young
+   single-node backend are a risk (R-14).
+
+10. **Moved to the deployment's private documentation** (owner decision
+    2026-12-17). The development repository of a deployment and its
+    relationship with awcms are deployment-specific. This folder stays the
+    generic module design reference. The ID is kept so references do not
+    dangle; OQ-56 to OQ-58 and the deployment part of OQ-12 moved with it.
 
 ## Related ADRs
 
@@ -157,23 +187,24 @@ Also reused (no new decision needed): ADR-0033 (ABAC decision log), ADR-0077
 | [01-prd.md](01-prd.md)                   | 1, 2      | Problem, evidence status, users and jobs, goals, non-goals, requirements, risks, slice plan.                          |
 | [05-threat-model.md](05-threat-model.md) | 3         | STRIDE threat model: 72 threats in eight areas, mitigations mapped to FR and NFR, residual risk, tests, PRD findings. |
 | [06-dpia-draft.md](06-dpia-draft.md)     | 3         | DPIA draft: data and assumptions, purposes, retention, recipients, transfers, rights, risks. Unsigned, no law cited.  |
+| [02-ux-flows.md](02-ux-flows.md)         | 4         | UX flows, screen inventory (FD-xx, FP-01), states, copy guidelines, prototype validation plan (no session yet).       |
 
-Files 02 to 04 (UX flows, ERD and data dictionary, API and events) and the
-remaining artifacts of steps 4 to 8 do not exist yet (see the checklist below).
+Files 03 and 04 (ERD and data dictionary, API and events) and the
+remaining artifacts of steps 5 to 8 do not exist yet (see the checklist below).
 
 ## Artifact checklist for steps 3-8
 
-| Artifact                                                      | Step  | Status                                                   |
-| ------------------------------------------------------------- | ----- | -------------------------------------------------------- |
-| Threat model (uploads, sharing links, tickets, scanner, keys) | 3     | **Draft in review** ([05](05-threat-model.md)), unsigned |
-| DPIA draft (personal data in files, retention, sharing)       | 3     | **Draft in review** ([06](06-dpia-draft.md)), unsigned   |
-| UX flows and validated prototype                              | 4     | Not started                                              |
-| ERD and data dictionary (`awcms_file_drive_*`)                | 5     | Not started                                              |
-| Permission, ABAC and RLS matrix (`file_drive.*`)              | 6     | Not started                                              |
-| Domain spec (state machines, scan, ticket, reconcile)         | 7     | Not started                                              |
-| API (OpenAPI) and events (AsyncAPI) plus mock                 | 8     | Not started                                              |
-| Admission ADR for `file_drive`                                | pre-9 | To be drafted                                            |
-| Storage-driver abstraction ADR                                | pre-9 | To be drafted                                            |
+| Artifact                                                      | Step  | Status                                                                 |
+| ------------------------------------------------------------- | ----- | ---------------------------------------------------------------------- |
+| Threat model (uploads, sharing links, tickets, scanner, keys) | 3     | **Draft in review** ([05](05-threat-model.md)), unsigned               |
+| DPIA draft (personal data in files, retention, sharing)       | 3     | **Draft in review** ([06](06-dpia-draft.md)), unsigned                 |
+| UX flows and validated prototype                              | 4     | **Flows drafted** ([02](02-ux-flows.md)); prototype validation pending |
+| ERD and data dictionary (`awcms_file_drive_*`)                | 5     | Not started                                                            |
+| Permission, ABAC and RLS matrix (`file_drive.*`)              | 6     | Not started                                                            |
+| Domain spec (state machines, scan, ticket, reconcile)         | 7     | Not started                                                            |
+| API (OpenAPI) and events (AsyncAPI) plus mock                 | 8     | Not started                                                            |
+| Admission ADR for `file_drive`                                | pre-9 | To be drafted                                                          |
+| Storage-driver abstraction ADR                                | pre-9 | To be drafted                                                          |
 
 ## Open questions register (needs human confirmation)
 
@@ -190,11 +221,11 @@ None of these is assumed. Answers are owner, agency or legal decisions.
 | OQ-7  | Sharing across tenants or agencies: allowed at all? If yes, what is the consent and audit model, and who is the controller of a shared file?                                                                                                                                                                                                | Owner, counsel                        |
 | OQ-8  | Office-document editing in the browser (WOPI): wanted, and which editor?                                                                                                                                                                                                                                                                    | Owner                                 |
 | OQ-9  | Storage quota per agency and per user, and what happens at the limit.                                                                                                                                                                                                                                                                       | Owner, agency                         |
-| OQ-10 | Capacity of **dinkes-prod**: disk and memory available for self-hosted object storage and the malware scanner.                                                                                                                                                                                                                              | Host operator, measurement            |
-| OQ-11 | Isolation from the other services on the same host: storage, credentials and network (private bucket credentials must not be reachable from other services).                                                                                                                                                                                | Host operator, security review        |
-| OQ-12 | Deployment shape: an awcms instance that includes the `file_drive` module, or a derived product repository. Owner decision at a later step.                                                                                                                                                                                                 | Owner                                 |
-| OQ-13 | Are staging (`sskdata-staging.dinkes.top`) and production (`sskdata.dinkes.top`) on the same host, and what does that mean for data separation (separate buckets, credentials, databases, no production data in staging)?                                                                                                                   | Host operator, owner                  |
-| OQ-14 | Who operates backup and replication of object storage and of the database, and what restore proof is required before go-live?                                                                                                                                                                                                               | Owner, host operator                  |
+| OQ-10 | Capacity of the deployment host: disk and memory available for self-hosted object storage and the malware scanner. Measured per deployment (OQ-59).                                                                                                                                                                                         | Deployment operator, measurement      |
+| OQ-11 | Isolation from the other services on the same host: storage, credentials and network (private bucket credentials must not be reachable from other services). Verified per deployment (OQ-59).                                                                                                                                               | Deployment operator, security review  |
+| OQ-12 | Deployment shape: an awcms instance that includes the `file_drive` module, or a derived product repository. Decided per deployment (OQ-59).                                                                                                                                                                                                 | Owner                                 |
+| OQ-13 | Are staging and production on the same host, and what does that mean for data separation (separate buckets, credentials, databases, no production data in staging)?                                                                                                                                                                         | Deployment operator, owner            |
+| OQ-14 | Who operates backup and replication of object storage and of the database, and what restore proof is required before go-live?                                                                                                                                                                                                               | Owner, deployment operator            |
 | OQ-15 | Does the limit of 10 versions apply equally to every file type and data class, or do some need more or fewer?                                                                                                                                                                                                                               | Owner, records officer                |
 | OQ-16 | Can the limit be configured per agency (and within what bounds)?                                                                                                                                                                                                                                                                            | Owner                                 |
 | OQ-17 | Is an age limit for versions needed in addition to the count limit?                                                                                                                                                                                                                                                                         | Owner, legal review                   |
@@ -204,20 +235,48 @@ None of these is assumed. Answers are owner, agency or legal decisions.
 | OQ-21 | Quota and rate limit per application or service account: values and who sets them.                                                                                                                                                                                                                                                          | Owner, capacity baseline              |
 | OQ-22 | Naming format of permission scopes for machines, and the proposed list of `file_drive` actions a machine may write (ADR-0092). **Revised step 3 (F-1):** also, whether a new ADR widens the machine ceilings so that a machine may be issued download tickets and may share (FR-28); until it exists those actions are refused to machines. | Owner, security review, ADR           |
 | OQ-23 | Transport of bearer secrets: NFR-11 and FR-12 say secrets never appear in a URL, but a presigned GET carries its signature in the query. Which carrier do presigned URLs, one-time tickets and public-link secrets use (for example a fragment exchanged by POST, a header, or app-proxied transfer for every class)?                       | Owner, security review, step 7        |
-| OQ-24 | Does the browser reach the storage endpoint directly (public exposure of the S3 endpoint on `dinkes-prod`), and are file bytes served from a separate origin so session cookies are never in scope?                                                                                                                                         | Host operator, owner, security review |
+| OQ-24 | Does the browser reach the storage endpoint directly (public exposure of the S3 endpoint), and are file bytes served from a separate origin so session cookies are never in scope?                                                                                                                                                          | Host operator, owner, security review |
 | OQ-25 | Does a public link pin one version or follow the head, and does a new version or a reclassification need re-approval before the link serves it?                                                                                                                                                                                             | Owner                                 |
 | OQ-26 | Is a delay wanted between tombstone and byte destruction of a pruned or purged version (protects against version flooding and mistakes), and how long?                                                                                                                                                                                      | Owner, records officer                |
 | OQ-27 | Re-scan policy: are stored files re-scanned when signatures update, and what happens to a file found infected after it was served or shared?                                                                                                                                                                                                | Owner, security review                |
 | OQ-28 | Key custody: where the key ring lives on a self-hosted host, who holds it, how it is escrowed apart from data backups, and whether an external KMS or HSM is wanted.                                                                                                                                                                        | Owner, host operator, security review |
 | OQ-29 | May administrators (space, agency, platform operator) read content, or only usage and audit with a break-glass path? Does a personal-data-class download need step-up authentication?                                                                                                                                                       | Owner, security review                |
 | OQ-30 | Are file and folder names personal data to be protected by class (for example encrypted for the personal-data class)?                                                                                                                                                                                                                       | Owner, privacy review                 |
-| OQ-31 | Will any backup or replica of objects or database leave `dinkes-prod` (an off-host copy is a transfer), and which organisation operates it?                                                                                                                                                                                                 | Owner, host operator                  |
+| OQ-31 | Will any backup or replica of objects or database leave the deployment host (an off-host copy is a transfer), and which organisation operates it?                                                                                                                                                                                           | Owner, host operator                  |
 | OQ-32 | Legal basis per purpose and the roles of the agency, the operator, the host owner and any storage-backend vendor, with the processing agreements; controller of a file shared across agencies.                                                                                                                                              | Counsel, agency                       |
 | OQ-33 | Which rules apply to health data and to government records stored in the drive; to be identified at an official source (for example the JDIH portal), not cited until verified.                                                                                                                                                             | Counsel, records officer              |
 | OQ-34 | Data subject requests: who receives them, how a person named inside a document is found, and how erasure meets retention, trash, versions, derivatives and backups.                                                                                                                                                                         | Counsel, agency, owner                |
 | OQ-35 | Is a formal DPIA required for this deployment, who signs it, who is the DPO or responsible officer, and what is the breach notification route and deadline?                                                                                                                                                                                 | Counsel, agency                       |
 | OQ-36 | Staff privacy: is auditing which staff opened which file acceptable, under which rules, and who may read those records?                                                                                                                                                                                                                     | Counsel, agency                       |
 | OQ-37 | Values for the controls added in step 3: per-file version creation rate (FR-40), session life and open-session cap (FR-35), the unusual download volume threshold (FR-37).                                                                                                                                                                  | Owner, capacity baseline              |
+| OQ-38 | May a user empty the trash or purge one item early (FR-17 allows purge only by job)? See [02](02-ux-flows.md) section 11.                                                                                                                                                                                                                   | Owner, records officer                |
+| OQ-39 | Default when an uploaded name already exists: new version, keep both, or ask each time?                                                                                                                                                                                                                                                     | Owner, step 4 validation              |
+| OQ-40 | Who chooses the data class of an upload: inherited ceiling, uploader, or the stricter of both?                                                                                                                                                                                                                                              | Owner, privacy review                 |
+| OQ-41 | Channel and audience of scan failure, quarantine, quota and pruning notices (in-app or e-mail through the outbox).                                                                                                                                                                                                                          | Owner                                 |
+| OQ-42 | May a viewer see who else has access, and how far may the people and group picker search?                                                                                                                                                                                                                                                   | Owner, privacy review                 |
+| OQ-43 | Are multi-select actions and folder download as an archive in the first slice?                                                                                                                                                                                                                                                              | Owner, step 4 validation              |
+| OQ-44 | Who may read the reason of a legal hold?                                                                                                                                                                                                                                                                                                    | Records officer, counsel              |
+| OQ-45 | Who approves the consent text of the validation sessions, and how long may raw notes or recordings be kept?                                                                                                                                                                                                                                 | Owner, agency, counsel                |
+| OQ-46 | What does a link recipient see before the password step (agency name, file name, size)?                                                                                                                                                                                                                                                     | Owner, privacy review                 |
+| OQ-47 | Do design system rules 8 and 9 (mandatory reason, step-up) apply unchanged to file actions such as trash, revoke and sharing?                                                                                                                                                                                                               | Owner, security review                |
+| OQ-48 | Moved to the deployment's private documentation (see OQ-59).                                                                                                                                                                                                                                                                                | --                                    |
+| OQ-49 | Moved to the deployment's private documentation (see OQ-59).                                                                                                                                                                                                                                                                                | --                                    |
+| OQ-50 | Moved to the deployment's private documentation (see OQ-59).                                                                                                                                                                                                                                                                                | --                                    |
+| OQ-51 | Moved to the deployment's private documentation (see OQ-59).                                                                                                                                                                                                                                                                                | --                                    |
+| OQ-52 | Moved to the deployment's private documentation (see OQ-59).                                                                                                                                                                                                                                                                                | --                                    |
+| OQ-53 | Moved to the deployment's private documentation (see OQ-59).                                                                                                                                                                                                                                                                                | --                                    |
+| OQ-54 | Moved to the deployment's private documentation (see OQ-59).                                                                                                                                                                                                                                                                                | --                                    |
+| OQ-55 | Moved to the deployment's private documentation (see OQ-59).                                                                                                                                                                                                                                                                                | --                                    |
+| OQ-56 | Moved to the deployment's private documentation (see OQ-59).                                                                                                                                                                                                                                                                                | --                                    |
+| OQ-57 | Moved to the deployment's private documentation (see OQ-59).                                                                                                                                                                                                                                                                                | --                                    |
+| OQ-58 | Moved to the deployment's private documentation (see OQ-59).                                                                                                                                                                                                                                                                                | --                                    |
+| OQ-59 | Deployment-specific questions (hosts, domains, DNS, capacity, isolation, backups, the storage instance, the development repository and its relationship with awcms) are tracked in the deploying organization's private repository.                                                                                                         | Deploying organization                |
+
+## Threat-model follow-ups
+
+Threats T-19, T-50 to T-52, T-56 and T-58 to T-63 are written generically in
+[05](05-threat-model.md). Each deployment reviews them against its actual
+storage backend, host and environments in its own private documentation.
 
 ## What is NOT done and must not be claimed
 
