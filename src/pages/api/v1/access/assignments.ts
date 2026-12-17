@@ -12,6 +12,7 @@ import {
   authorizeInTransaction,
   resolveAuthInputs
 } from "../../../../modules/identity-access/application/access-guard";
+import { RoleNotWithinHoldingsError } from "../../../../modules/identity-access/application/granter-bounds";
 import {
   assignRole,
   assignRoleToGroup,
@@ -122,6 +123,9 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
       }
       if (error instanceof SelfAssignmentError) {
         return fail(409, "SELF_ASSIGN_DENIED", error.message);
+      }
+      if (error instanceof RoleNotWithinHoldingsError) {
+        return fail(409, "ROLE_NOT_WITHIN_HOLDINGS", error.message);
       }
       if (error instanceof SystemRoleAssignmentError) {
         return fail(409, "ROLE_SYSTEM_PROTECTED", error.message);

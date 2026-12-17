@@ -1038,6 +1038,14 @@ export const RULES: readonly Rule[] = [
     secret: true
   },
   { name: "COMMENTS_RETENTION_DAYS", required: false, type: "int", min: 1 },
+  // ADR-0191 step 3a: the bound on a role grant, behind a three-state switch.
+  // Unset means `report` (the check runs and audits, nothing is refused).
+  {
+    name: "IDENTITY_ACCESS_GRANTER_BOUND_MODE",
+    required: false,
+    type: "enum",
+    values: ["off", "report", "enforce"]
+  },
   // ADR-0042 edge cache (Varnish). All optional: unset means the subsystem is
   // inert. The one dangerous combination — a purge endpoint with no token, which
   // makes every invalidation fail silently — is a CRITICAL finding in
