@@ -29,11 +29,10 @@ describe("every role picker is computed for the acting user and marks the rest",
     });
   }
 
-  test("the users picker offers no system role and passes the actor only with the assign permission", async () => {
+  test("the users picker offers no system role", async () => {
     const source = (await readFile(PICKERS[0]!, "utf8")).replace(/\s+/g, " ");
 
     expect(source).toContain("filter((role) => !role.isSystem)");
-    expect(source).toContain("canAssign ? ssr.tenantUserId : undefined");
   });
 
   test("the roles API computes the flag for the caller", async () => {

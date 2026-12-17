@@ -161,13 +161,9 @@ const screen = await loadAdminScreen({
         cursor: pageCursor,
         limit: query.limit
       }),
-      // The actor is only passed when the role picker will render: the
-      // `assignable` flag costs reads a screen without the picker never needs.
-      roles: await listRoles(
-        tx,
-        ssr.tenantId,
-        canAssign ? ssr.tenantUserId : undefined
-      ),
+      // The actor is always passed: a `canShow` flag must never gate a query
+      // (decision-log quiet-allow rule), and the flag costs a few reads.
+      roles: await listRoles(tx, ssr.tenantId, ssr.tenantUserId),
       canConfigure: await canShow({
         moduleKey: "identity_access",
         activityCode: "access_control",
