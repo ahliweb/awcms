@@ -62,15 +62,20 @@ import path from "node:path";
 
 import {
   MIN_RATE_LIMIT_REASON_LENGTH,
+  evaluateRateLimitHelperLedger,
   evaluateRateLimitLedger,
   extractRateLimitDeclarations,
   rateLimitReasonProblem
 } from "./lib/route-rate-limit-gate";
-import { ROUTE_RATE_LIMIT_LEDGER } from "./lib/route-rate-limit-ledger";
+import {
+  ROUTE_RATE_LIMIT_HELPER_LEDGER,
+  ROUTE_RATE_LIMIT_LEDGER
+} from "./lib/route-rate-limit-ledger";
 
 // Re-exported so the gate's tests keep one import site.
 export {
   MIN_RATE_LIMIT_REASON_LENGTH,
+  evaluateRateLimitHelperLedger,
   evaluateRateLimitLedger,
   extractRateLimitDeclarations,
   rateLimitReasonProblem
@@ -160,7 +165,6 @@ const NOT_YET_MIGRATED: readonly string[] = [
   "src/pages/api/v1/auth/login.ts",
   "src/pages/api/v1/auth/logout.ts",
   "src/pages/api/v1/auth/me.ts",
-  "src/pages/api/v1/auth/mfa/admin/reset.ts",
   "src/pages/api/v1/auth/mfa/policy.ts",
   "src/pages/api/v1/auth/mfa/recovery-codes/regenerate.ts",
   "src/pages/api/v1/auth/mfa/status.ts",
@@ -170,8 +174,6 @@ const NOT_YET_MIGRATED: readonly string[] = [
   "src/pages/api/v1/auth/mfa/totp/enroll/verify.ts",
   "src/pages/api/v1/auth/mfa/totp/verify.ts",
   "src/pages/api/v1/auth/sso-policy.ts",
-  "src/pages/api/v1/auth/sso-providers/[id].ts",
-  "src/pages/api/v1/auth/sso-providers/index.ts",
   "src/pages/api/v1/auth/sso/[providerKey]/callback.ts",
   "src/pages/api/v1/auth/sso/[providerKey]/link.ts",
   "src/pages/api/v1/auth/sso/[providerKey]/start.ts",
@@ -225,7 +227,6 @@ const NOT_YET_MIGRATED: readonly string[] = [
   "src/pages/api/v1/domain-events/deliveries/index.ts",
   "src/pages/api/v1/domain-events/events/[id].ts",
   "src/pages/api/v1/domain-events/events/index.ts",
-  "src/pages/api/v1/email/announcements/index.ts",
   "src/pages/api/v1/email/announcements/preview.ts",
   "src/pages/api/v1/email/messages/[id]/cancel.ts",
   "src/pages/api/v1/email/messages/index.ts",
@@ -269,15 +270,10 @@ const NOT_YET_MIGRATED: readonly string[] = [
   "src/pages/api/v1/profiles/index.ts",
   "src/pages/api/v1/profiles/resolve.ts",
   "src/pages/api/v1/reports/email-health.ts",
-  "src/pages/api/v1/reports/exports/[id]/disable.ts",
-  "src/pages/api/v1/reports/exports/index.ts",
   "src/pages/api/v1/reports/exports/runs.ts",
   "src/pages/api/v1/reports/exports/runs/[id]/download.ts",
   "src/pages/api/v1/reports/exports/trigger.ts",
   "src/pages/api/v1/reports/projections/[key]/index.ts",
-  "src/pages/api/v1/reports/projections/[key]/rebuild/cancel.ts",
-  "src/pages/api/v1/reports/projections/[key]/rebuild/index.ts",
-  "src/pages/api/v1/reports/projections/[key]/reconcile.ts",
   "src/pages/api/v1/reports/projections/index.ts",
   "src/pages/api/v1/roles/[id].ts",
   "src/pages/api/v1/roles/[id]/permissions.ts",
@@ -295,10 +291,7 @@ const NOT_YET_MIGRATED: readonly string[] = [
   "src/pages/api/v1/seo/redirects/validate.ts",
   "src/pages/api/v1/settings/index.ts",
   "src/pages/api/v1/site-search/index/failures.ts",
-  "src/pages/api/v1/site-search/index/rebuild.ts",
-  "src/pages/api/v1/site-search/index/reconcile.ts",
   "src/pages/api/v1/site-search/index/status.ts",
-  "src/pages/api/v1/site-search/settings.ts",
   "src/pages/api/v1/sync/conflicts/[id]/resolve.ts",
   "src/pages/api/v1/sync/conflicts/index.ts",
   "src/pages/api/v1/sync/nodes/[id].ts",
@@ -497,7 +490,15 @@ async function main(): Promise<void> {
     rateLimitFiles,
     ROUTE_RATE_LIMIT_LEDGER
   );
+  const helperLedger = evaluateRateLimitHelperLedger(
+    rateLimitFiles,
+    ROUTE_RATE_LIMIT_HELPER_LEDGER
+  );
   const rateLimitFailures =
+    helperLedger.unlisted.length +
+    helperLedger.stale.length +
+    helperLedger.badEntry.length +
+    helperLedger.unparseable.length +
     rateLimit.badReason.length +
     rateLimit.unlisted.length +
     rateLimit.stale.length +
@@ -517,7 +518,9 @@ async function main(): Promise<void> {
         "(rute API: Issue #255; layar admin: R3 / Issue #424); " +
         "0 berkas memutuskan penangguhan ADR-0073 sendiri; " +
         `${Object.keys(ROUTE_RATE_LIMIT_LEDGER).length} rate limit opt-out/override ` +
-        "entries (ADR-0193), all reasoned and ledgered."
+        "entries (ADR-0193), all reasoned and ledgered; " +
+        `${Object.keys(ROUTE_RATE_LIMIT_HELPER_LEDGER).length} hand-rolled routes ` +
+        "limited through checkRouteRateLimit, all ledgered with an issue."
     );
     process.exit(0);
   }
@@ -573,6 +576,31 @@ async function main(): Promise<void> {
   for (const key of rateLimit.duplicate) {
     console.error(
       `${key} — two rate limit declarations share one ledger key; keep one per exported handler.`
+    );
+  }
+
+  for (const key of helperLedger.unlisted) {
+    console.error(
+      `${key} — calls checkRouteRateLimit (ADR-0193 step 4) but is not in ` +
+        "ROUTE_RATE_LIMIT_HELPER_LEDGER (scripts/lib/route-rate-limit-ledger.ts). Prefer moving the " +
+        "route onto defineTenantRoute; otherwise add an entry with an issue number and a reason."
+    );
+  }
+
+  for (const key of helperLedger.stale) {
+    console.error(
+      `${key} — is in ROUTE_RATE_LIMIT_HELPER_LEDGER but the handler no longer calls checkRouteRateLimit. ` +
+        "Delete the entry."
+    );
+  }
+
+  for (const { key, problem } of helperLedger.badEntry) {
+    console.error(`${key} — helper ledger entry rejected: ${problem}.`);
+  }
+
+  for (const problem of helperLedger.unparseable) {
+    console.error(
+      `${problem}. The rate limit gate fails closed on what it cannot read.`
     );
   }
 

@@ -17,6 +17,8 @@ import {
 import {
   applyRouteRateLimit,
   chargeFactoryRouteRateLimit,
+  checkRouteRateLimit,
+  principalFromAuth,
   readEffectiveRouteRateLimitSettings,
   readRouteRateLimitSettings,
   setRouteRateLimitFenceGapForTests,
@@ -501,4 +503,124 @@ describe("parseStrictIsoDate", () => {
 
 test("metrics port restore", () => {
   expect(getMetricsPort()).toBeDefined();
+});
+
+describe("checkRouteRateLimit (hand-rolled routes, ADR-0193 step 4)", () => {
+  const user = { context: { tenantUserId: "user-1", correlationId: "c-1" } };
+  const base = {
+    request: new Request("https://x.test/api/v1/reports/exports/trigger", {
+      method: "POST"
+    }),
+    routePattern: "/api/v1/reports/exports/trigger",
+    clientAddress: "203.0.113.9",
+    tenantId: "t1",
+    auth: user,
+    tx: TX
+  };
+
+  test("the principal is the tenant user, or the machine credential id, never a token", () => {
+    expect(principalFromAuth(user)).toEqual({ kind: "user", id: "user-1" });
+    expect(
+      principalFromAuth({
+        context: {
+          tenantUserId: "user-1",
+          viaMachineCredential: true,
+          machineCredentialId: "cred-9"
+        }
+      })
+    ).toEqual({ kind: "machine", id: "cred-9" });
+  });
+
+  test("report mode counts what it would refuse and refuses nothing", async () => {
+    const deps: RouteRateLimitDeps = {
+      settings: settings({
+        mode: "report",
+        budgets: { ...settings().budgets, costly_write: 1 }
+      })
+    };
+    const call = () =>
+      checkRouteRateLimit(
+        { ...base, rateLimit: { class: "costly_write" } },
+        deps
+      );
+
+    expect(await call()).toBeUndefined();
+    expect(await call()).toBeUndefined();
+    expect(counts.map((c) => c.labels)).toEqual([
+      { class: "costly_write", outcome: "allowed_report_only" }
+    ]);
+  });
+
+  test("enforce mode refuses over budget with 429 and Retry-After, through the same key as a factory route", async () => {
+    const keys: string[] = [];
+    const deps: RouteRateLimitDeps = {
+      settings: settings({
+        mode: "enforce",
+        budgets: { ...settings().budgets, costly_write: 1 }
+      }),
+      check: (key, config, now, options) => {
+        keys.push(key);
+        return checkSharedRateLimit(key, config, now, options);
+      },
+      firstInWindowShared: async () => false
+    };
+    const call = () =>
+      checkRouteRateLimit(
+        { ...base, rateLimit: { class: "costly_write" } },
+        deps
+      );
+
+    expect(await call()).toBeUndefined();
+
+    const refused = await call();
+
+    expect(refused?.status).toBe(429);
+    expect(Number(refused?.headers.get("Retry-After"))).toBeGreaterThan(0);
+    expect(await refused?.json()).toMatchObject({
+      error: { code: "RATE_LIMITED" }
+    });
+    expect(keys[0]).toBe(
+      routeRateLimitKey({
+        tenantId: "t1",
+        principal: { kind: "user", id: "user-1" },
+        class: "costly_write",
+        method: "POST",
+        routeTemplate: "/api/v1/reports/exports/trigger"
+      })
+    );
+  });
+
+  test("costly_write fails closed with 503 when the shared limiter is down, a write degrades to local", async () => {
+    const deps = (): RouteRateLimitDeps => ({
+      settings: settings({ mode: "enforce" }),
+      check: checkOver(failingClient)
+    });
+    const costly = await checkRouteRateLimit(
+      { ...base, rateLimit: { class: "costly_write" } },
+      deps()
+    );
+    const plain = await checkRouteRateLimit({ ...base }, deps());
+
+    expect(costly?.status).toBe(503);
+    expect(costly?.headers.get("Retry-After")).toBeTruthy();
+    expect(plain).toBeUndefined();
+  });
+
+  test("an opt-out and an unlimited method do not charge", async () => {
+    let calls = 0;
+    const deps: RouteRateLimitDeps = {
+      settings: settings({ mode: "enforce" }),
+      check: async () => ((calls += 1), { allowed: true })
+    };
+
+    await checkRouteRateLimit(
+      { ...base, rateLimit: { optOut: "a reason for the test" } },
+      deps
+    );
+    await checkRouteRateLimit(
+      { ...base, request: new Request("https://x.test/a") },
+      deps
+    );
+    expect(calls).toBe(0);
+  });
 });

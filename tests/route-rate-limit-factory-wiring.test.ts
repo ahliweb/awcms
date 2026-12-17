@@ -50,7 +50,10 @@ describe("defineTenantRoute charges after authorization and before the handler",
   test("the principal is never the token or its hash", () => {
     const call = body.slice(charge, charge + 900);
     expect(call).not.toContain('principal: { kind: "user", id: tokenHash');
-    expect(call).toContain("auth.context.tenantUserId");
+    // The principal comes from the ALLOWED decision through the one shared
+    // mapping (`principalFromAuth`, also used by `checkRouteRateLimit`), which
+    // is pinned below in route-rate-limit.test.ts to key on the tenant user id.
+    expect(call).toContain("principalFromAuth(auth)");
   });
 });
 

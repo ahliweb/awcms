@@ -2058,6 +2058,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/auth/mfa/policy:
     get:
       operationId: getAuthMfaPolicy
@@ -3886,6 +3888,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "500":
           description: The credential encryption key is not configured (SSO_MISCONFIGURED).
           content:
@@ -3988,6 +3992,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "500":
           description: The credential encryption key is not configured (SSO_MISCONFIGURED).
           content:
@@ -4045,6 +4051,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/auth/sso/{providerKey}/callback:
     get:
       operationId: getAuthSsoCallback
@@ -18251,8 +18259,13 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "KEY_RING_UNAVAILABLE. `EMAIL_RECIPIENT_HASH_KEYS` is not configured (or not valid) on this deployment, so a recipient cannot be hashed; nothing is written under an unkeyed hash (Issue #1663, ADR-0179)."
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
@@ -32880,6 +32893,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/reports/exports/{id}/disable:
     post:
       tags:
@@ -32934,6 +32949,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/reports/exports/runs:
     get:
       tags:
@@ -33058,6 +33075,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/RateLimitUnavailable"
   /api/v1/reports/module-usage:
     get:
       tags:
@@ -33202,6 +33223,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/RateLimitUnavailable"
   /api/v1/reports/projections/{key}/rebuild/cancel:
     post:
       tags:
@@ -33244,6 +33269,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/reports/projections/{key}/reconcile:
     post:
       tags:
@@ -33279,6 +33306,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/reports/sync-health:
     get:
       tags:
@@ -34855,6 +34884,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/RateLimitUnavailable"
   /api/v1/site-search/index/reconcile:
     post:
       operationId: siteSearchIndexReconcile
@@ -34891,6 +34924,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/site-search/index/status:
     get:
       operationId: siteSearchIndexStatus
@@ -35104,6 +35139,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/site-search/suggest:
     get:
       operationId: siteSearchSuggest

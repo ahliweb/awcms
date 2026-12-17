@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -37,77 +29,41 @@ const CREATE_GUARD = {
  * `isSsoEnabled()` — an admin may configure a provider ahead of flipping the
  * deployment-level flag. No network/provider call happens here — pure CRUD.
  */
-export const GET: APIRoute = async ({ request, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId }) =>
+    ok({ providers: await listAuthProviders(tx, tenantId) })
+});
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
-    }
-
-    const providers = await listAuthProviders(tx, tenantId);
-
-    return ok({ providers });
-  });
+type CreatePrepared = {
+  validation: ReturnType<typeof validateCreateAuthProviderInput>;
 };
 
-/** `POST /api/v1/auth/sso-providers` (Issue #185) — creates a tenant OIDC SSO provider. High-risk admin action: audited. A duplicate providerKey — whether a sequential retry or two concurrent creates racing past the pre-read — is caught inside `createAuthProvider` by the `(tenant_id, provider_key) WHERE deleted_at IS NULL` partial unique index (23505 → `duplicate_key`) and reported as `409 SSO_PROVIDER_KEY_CONFLICT`, never a 500. */
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+/**
+ * `POST /api/v1/auth/sso-providers` (Issue #185) — creates a tenant OIDC SSO provider. High-risk admin action: audited. A duplicate providerKey — whether a sequential retry or two concurrent creates racing past the pre-read — is caught inside `createAuthProvider` by the `(tenant_id, provider_key) WHERE deleted_at IS NULL` partial unique index (23505 → `duplicate_key`) and reported as `409 SSO_PROVIDER_KEY_CONFLICT`, never a 500.
+ *
+ * ADR-0193 step 4: a `sensitive_write` on `defineTenantRoute` (it stores a
+ * client secret), so the default per-principal limit applies with the strict
+ * class budget. Input validation is held until after the permission check, as
+ * before.
+ */
+export const POST = defineTenantRoute<CreatePrepared>({
+  workClass: "interactive",
+  rateLimit: { class: "sensitive_write" },
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const validation = validateCreateAuthProviderInput(bodyRead.value);
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CREATE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    return { validation: validateCreateAuthProviderInput(bodyRead.value) };
+  },
+  authorize: CREATE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, locals }) => {
+    const { validation } = prepared;
+    const correlationId = locals.correlationId;
 
     if (!validation.valid) {
       return fail(
@@ -165,5 +121,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
     });
 
     return ok(result.provider);
-  });
-};
+  }
+});

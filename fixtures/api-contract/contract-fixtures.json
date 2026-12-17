@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "563e1e984e671e739c343bd337f82a22a5ec1d51f1397aa78373e937b549400e",
-  "contentSha256": "8418fb95618ae55563a7e792d9dca42bedec311bbb116c8d3ee5042b35301cb4",
+  "contractSha256": "a0712d3f310d0832543fc0f14b906f4582a2487eb472a23ae2b29862bad9b297",
+  "contentSha256": "0f2caffe8ee2b7346fca37c647a9a9cd37ea72e196d61af094af4c19e8e1aa5d",
   "summary": {
     "operations": 790,
     "fixtures": 1961,
@@ -2024,6 +2024,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "postAuthMfaAdminReset",
@@ -3643,6 +3646,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "500": {
           "contentType": "application/json",
           "source": "generated",
@@ -3757,6 +3763,9 @@
         "404": {
           "$ref": "#/sharedResponses/NotFound"
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "500": {
           "contentType": "application/json",
           "source": "generated",
@@ -3815,6 +3824,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "deleteSsoProvider",
@@ -20999,6 +21011,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -36926,6 +36941,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "reportsCreateScheduledExport",
@@ -37035,6 +37053,12 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "$ref": "#/sharedResponses/RateLimitUnavailable"
         }
       },
       "operationId": "reportsTriggerExport",
@@ -37083,6 +37107,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "reportsDisableScheduledExport",
@@ -37199,6 +37226,12 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "$ref": "#/sharedResponses/RateLimitUnavailable"
         }
       },
       "operationId": "reportsRebuildProjection",
@@ -37246,6 +37279,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "reportsCancelProjectionRebuild"
@@ -37271,6 +37307,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "reportsReconcileProjection"
@@ -38790,6 +38829,12 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "$ref": "#/sharedResponses/RateLimitUnavailable"
         }
       },
       "operationId": "siteSearchIndexRebuild"
@@ -38846,6 +38891,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "siteSearchIndexReconcile"
@@ -39059,6 +39107,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "siteSearchSettingsUpdate",

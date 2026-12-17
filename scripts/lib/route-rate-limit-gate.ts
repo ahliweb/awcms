@@ -552,3 +552,103 @@ export function evaluateRateLimitLedger(
 
   return { badReason, unlisted, stale, unparseable, duplicate };
 }
+
+export type RateLimitHelperLedgerEntry = {
+  /** The tracking issue that migrates the route onto a factory. */
+  issue: number;
+  /** Why the route cannot move onto a factory yet (not a deferral word: see `rateLimitReasonProblem`). */
+  reason: string;
+};
+
+export type RateLimitHelperLedgerResult = {
+  /** Handlers that call `checkRouteRateLimit(` and are not in the ledger. */
+  unlisted: string[];
+  /** Ledger entries whose handler no longer makes the call. */
+  stale: string[];
+  /** Entries with a bad issue number or a missing, short or placeholder reason. */
+  badEntry: { key: string; problem: string }[];
+  /** Files the gate could not tokenize. */
+  unparseable: string[];
+};
+
+/**
+ * ADR-0193 migration step 4: a hand-rolled route that cannot move onto a route
+ * factory yet and is high-risk calls `checkRouteRateLimit` explicitly, and is
+ * listed in a committed ledger with an issue number and a reason. Same
+ * one-directional shape as the opt-out ledger: a new call is a reviewed diff, a
+ * ledger entry whose call is gone fails with an instruction to delete it.
+ *
+ * Only files under `src/pages/api/` count: the helper's own definition and its
+ * unit tests are not route handlers. The lexer skips comments and strings, so a
+ * docblock mentioning the helper is not a call.
+ */
+export function evaluateRateLimitHelperLedger(
+  files: readonly { path: string; content: string }[],
+  ledger: Readonly<Record<string, RateLimitHelperLedgerEntry>>
+): RateLimitHelperLedgerResult {
+  const called = new Set<string>();
+  const unparseable: string[] = [];
+
+  for (const file of files) {
+    if (!file.path.startsWith("src/pages/api/")) continue;
+    if (!file.content.includes("checkRouteRateLimit")) continue;
+
+    const tokens = lex(file.content);
+
+    if (!tokens) {
+      unparseable.push(
+        `${file.path} — the file could not be tokenized (unterminated string or comment, or an unsupported literal)`
+      );
+      continue;
+    }
+
+    for (let i = 0; i < tokens.length; i += 1) {
+      const token = tokens[i]!;
+
+      if (
+        token.type !== "ident" ||
+        token.value !== "checkRouteRateLimit" ||
+        !isPunct(tokens[i + 1], "(")
+      ) {
+        continue;
+      }
+
+      let handler = "?";
+
+      for (let j = i - 1; j >= 1; j -= 1) {
+        const back = tokens[j]!;
+
+        if (
+          back.type === "ident" &&
+          (back.value === "const" || back.value === "function") &&
+          tokens[j - 1]?.type === "ident" &&
+          (tokens[j - 1] as { value: string }).value === "export"
+        ) {
+          handler = keyName(tokens[j + 1]) ?? "?";
+          break;
+        }
+      }
+
+      called.add(`${file.path}#${handler}`);
+    }
+  }
+
+  const badEntry: RateLimitHelperLedgerResult["badEntry"] = [];
+
+  for (const [key, entry] of Object.entries(ledger)) {
+    if (!Number.isInteger(entry.issue) || entry.issue < 1) {
+      badEntry.push({ key, problem: "the issue is not a positive integer" });
+    }
+
+    const problem = rateLimitReasonProblem(entry.reason);
+
+    if (problem) badEntry.push({ key, problem });
+  }
+
+  return {
+    unlisted: [...called].filter((key) => !(key in ledger)),
+    stale: Object.keys(ledger).filter((key) => !called.has(key)),
+    badEntry,
+    unparseable
+  };
+}

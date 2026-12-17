@@ -322,6 +322,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/site-search/index/status:
     get:
       operationId: siteSearchIndexStatus
@@ -402,6 +404,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/site-search/index/rebuild:
     post:
       operationId: siteSearchIndexRebuild
@@ -441,6 +445,10 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          $ref: "#/components/responses/RateLimitUnavailable"
   /api/v1/site-search/index/failures:
     get:
       operationId: siteSearchIndexFailures
