@@ -49,6 +49,10 @@ import {
   runWorkflowDelegationPurge
 } from "../../src/modules/workflow-approval/application/workflow-delegation-purge";
 import {
+  readWorkflowPurgeBreakdown,
+  runWorkflowPurgeBreakdown
+} from "../../src/modules/workflow-approval/application/workflow-purge-breakdown";
+import {
   purgeWorkflowInstance,
   runWorkflowPurge,
   runWorkflowPurgeDryRun
@@ -1811,6 +1815,348 @@ suite("workflow:purge job (Issue #1818, ADR-0185 S3)", () => {
       `) as { tz: string }[];
 
       expect(rows[0]!.tz).toBe("UTC");
+    });
+  });
+
+  describe("the dry-run breakdown (ADR-0185 section 10, sql/957)", () => {
+    const DELEGATOR_B = "e1818300-0000-4000-8000-0000000000b1";
+
+    async function seedReferrer(
+      kind: "hr" | "procurement" | "omes_request" | "omes_egress",
+      instanceId: string,
+      tenant = T1
+    ): Promise<void> {
+      await getAdminSql().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+
+        if (kind === "hr") {
+          await tx`
+            INSERT INTO awcms_hr_attendance_corrections
+              (tenant_id, employment_id, kind, proposed_kind, proposed_occurred_at,
+               reason, workflow_instance_id, requested_by)
+            VALUES (${tenant}, ${crypto.randomUUID()}, 'add', 'clock_in', now(), 'r',
+                    ${instanceId}, ${REQUESTER})
+          `;
+        } else if (kind === "procurement") {
+          await tx`
+            INSERT INTO awcms_procurement_documents
+              (tenant_id, document_no, mode, location_id, supplier_id,
+               approval_status, approval_instance_id)
+            VALUES (${tenant}, ${`PD-${crypto.randomUUID()}`}, 'receive',
+                    ${crypto.randomUUID()}, ${crypto.randomUUID()}, 'pending', ${instanceId})
+          `;
+        } else if (kind === "omes_request") {
+          await tx`
+            INSERT INTO awcms_omes_operation_requests
+              (tenant_id, request_id, server_id, operation, workflow_instance_id)
+            VALUES (${tenant}, ${`r-${crypto.randomUUID()}`}, 'srv', 'stop', ${instanceId})
+          `;
+        } else {
+          await tx`
+            INSERT INTO awcms_omes_ai_egress_approvals
+              (tenant_id, correlation_id, idempotency_key, server_id, policy_version,
+               classification, destination, reason_code, requested_approve,
+               workflow_instance_id)
+            VALUES (${tenant}, 'c', ${crypto.randomUUID()}, 'srv', 'v1',
+                    'CONFIDENTIAL', 'private_endpoint',
+                    'AI_EGRESS_APPROVAL_REQUIRED_CONFIDENTIAL_PRIVATE_ENDPOINT',
+                    true, ${instanceId})
+          `;
+        }
+      });
+    }
+
+    async function seedEndedDelegation(
+      months: number,
+      tenant = T1
+    ): Promise<string> {
+      return getAdminSql().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+
+        const rows = (await tx`
+          INSERT INTO awcms_workflow_delegations
+            (tenant_id, delegator_tenant_user_id, delegate_tenant_user_id,
+             effective_from, effective_to, reason, status, created_by_tenant_user_id)
+          VALUES (${tenant}, ${DELEGATOR_B}, ${DELEGATE},
+                  now() - make_interval(months => ${months + 12}),
+                  now() - make_interval(months => ${months}),
+                  'cover', 'active', ${REQUESTER})
+          RETURNING id
+        `) as { id: string }[];
+
+        return rows[0]!.id;
+      }) as Promise<string>;
+    }
+
+    async function breakdown(tenant = T1) {
+      return inTenant(jobSql!, tenant, (tx) =>
+        readWorkflowPurgeBreakdown(tx as unknown as Bun.SQL, tenant)
+      );
+    }
+
+    test("every bucket, with the exclusive ones adding up to the finished total", async () => {
+      await seedInstance({ months: 30 }); // eligible
+      await seedInstance({ months: 31, status: "rejected" }); // eligible
+      await seedInstance({ months: 5 }); // too young: in no bucket
+      await seedInstance({ months: 40, status: "pending" }); // not finished
+      await seedInstance({
+        months: 30,
+        resourceType: "hr_attendance_correction"
+      }); // floor
+      const hr = await seedInstance({ months: 200 });
+      const proc = await seedInstance({ months: 200 });
+      const both = await seedInstance({ months: 200 });
+
+      await seedReferrer("hr", hr.instanceId);
+      await seedReferrer("procurement", proc.instanceId);
+      await seedReferrer("hr", both.instanceId);
+      await seedReferrer("omes_request", both.instanceId);
+
+      const b = await breakdown();
+
+      expect(b.instancesFinishedPast24m).toBe(6);
+      expect(b.instancesHeldByFloor).toBe(1);
+      expect(b.instancesHeldByReferrer).toBe(3);
+      expect(b.referrerHrAttendanceCorrection).toBe(2);
+      expect(b.referrerProcurementDocument).toBe(1);
+      expect(b.referrerOmesOperationRequest).toBe(1);
+      expect(b.referrerOmesAiEgressApproval).toBe(0);
+      expect(b.instancesHeldByLegalHold).toBe(0);
+      expect(b.instancesNotTombstonable).toBe(0);
+      expect(b.instancesEligible).toBe(2);
+      expect(
+        b.instancesHeldByFloor +
+          b.instancesHeldByReferrer +
+          b.instancesHeldByLegalHold +
+          b.instancesNotTombstonable +
+          b.instancesEligible
+      ).toBe(b.instancesFinishedPast24m);
+
+      // The eligible count is what the dry run and a real run reach.
+      expect((await runWorkflowPurgeDryRun(jobSql!, {})).eligible).toBe(
+        b.instancesEligible
+      );
+    });
+
+    test("the OMES egress approval kind is counted", async () => {
+      const held = await seedInstance({ months: 200 });
+
+      await seedReferrer("omes_egress", held.instanceId);
+
+      const b = await breakdown();
+
+      expect(b.referrerOmesAiEgressApproval).toBe(1);
+      expect(b.instancesHeldByReferrer).toBe(1);
+      expect(b.instancesEligible).toBe(0);
+    });
+
+    test("a legal hold, an expired one inside the 30-day grace and a recently released one hold; an old release does not", async () => {
+      await seedInstance({ months: 30 });
+      await seedInstance({ months: 30 });
+
+      const hold = await insertHold(T1);
+      let b = await breakdown();
+
+      expect(b.instancesHeldByLegalHold).toBe(2);
+      expect(b.instancesEligible).toBe(0);
+
+      await getAdminSql()`
+        UPDATE awcms_data_lifecycle_legal_holds
+        SET status = 'released', released_at = now(), released_by = ${REQUESTER},
+            release_reason = 'done'
+        WHERE id = ${hold}
+      `;
+      await backdateRelease(
+        hold,
+        WORKFLOW_PURGE_LEGAL_HOLD_RELEASE_GRACE_DAYS - 1
+      );
+      b = await breakdown();
+      expect(b.instancesHeldByLegalHold).toBe(2);
+
+      await backdateRelease(
+        hold,
+        WORKFLOW_PURGE_LEGAL_HOLD_RELEASE_GRACE_DAYS + 1
+      );
+      b = await breakdown();
+      expect(b.instancesHeldByLegalHold).toBe(0);
+      expect(b.instancesEligible).toBe(2);
+    });
+
+    test("a hold on another module's descriptor does not hold a workflow instance", async () => {
+      await seedInstance({ months: 30 });
+      await insertHold(T1, "media.assets");
+
+      const b = await breakdown();
+
+      expect(b.instancesHeldByLegalHold).toBe(0);
+      expect(b.instancesEligible).toBe(1);
+    });
+
+    test("an instance that cannot be tombstoned is reported apart and never eligible", async () => {
+      const bad = await seedInstance({ months: 30 });
+
+      await getAdminSql().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          UPDATE awcms_workflow_instances
+          SET resource_id = ${"x".repeat(250)} WHERE id = ${bad.instanceId}
+        `;
+      });
+
+      const b = await breakdown();
+
+      expect(b.instancesNotTombstonable).toBe(1);
+      expect(b.instancesEligible).toBe(0);
+    });
+
+    test("delegations: cited by a surviving decision, held by a legal hold, eligible; open-ended and young ones are in none", async () => {
+      const cited = await seedEndedDelegation(30);
+      const free = await seedEndedDelegation(31);
+
+      await seedEndedDelegation(3); // young
+      await getAdminSql().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          INSERT INTO awcms_workflow_delegations
+            (tenant_id, delegator_tenant_user_id, delegate_tenant_user_id,
+             effective_from, reason, status, created_by_tenant_user_id)
+          VALUES (${T1}, ${DELEGATOR_B}, ${DELEGATE}, now() - interval '60 months',
+                  'open', 'active', ${REQUESTER})
+        `;
+      });
+
+      const instance = await seedInstance({ months: 5 });
+
+      await getAdminSql().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+
+        const task = (await tx`
+          SELECT id FROM awcms_workflow_tasks WHERE workflow_instance_id = ${instance.instanceId} LIMIT 1
+        `) as { id: string }[];
+
+        // Made inside the window of BOTH ended delegations (same parties), so
+        // both are cited; then move it out of the second one's window below.
+        await tx`
+          INSERT INTO awcms_workflow_decisions
+            (tenant_id, workflow_task_id, decision, decided_by_tenant_user_id,
+             on_behalf_of_tenant_user_id, created_at)
+          VALUES (${T1}, ${task[0]!.id}, 'approve', ${DELEGATE}, ${DELEGATOR_B},
+                  now() - interval '40 months')
+        `;
+      });
+
+      let b = await breakdown();
+
+      // 40 months ago lies inside both windows (30+12=42 .. 30 and 43 .. 31).
+      expect(b.delegationsEndedPast24m).toBe(2);
+      expect(b.delegationsCitedByDecision).toBe(2);
+      expect(b.delegationsEligible).toBe(0);
+
+      await getAdminSql().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`DELETE FROM awcms_workflow_decisions WHERE on_behalf_of_tenant_user_id = ${DELEGATOR_B}`;
+      });
+      b = await breakdown();
+      expect(b.delegationsCitedByDecision).toBe(0);
+      expect(b.delegationsEligible).toBe(2);
+
+      await insertHold(T1, "workflow.workflow_delegations");
+      b = await breakdown();
+      expect(b.delegationsHeldByLegalHold).toBe(2);
+      expect(b.delegationsEligible).toBe(0);
+      expect(cited).not.toBe(free);
+    });
+
+    test("counts only: the row has no id, name or content column", async () => {
+      await seedInstance({ months: 30 });
+
+      const rows = (await inTenant(
+        jobSql!,
+        T1,
+        (tx) =>
+          tx`SELECT * FROM awcms_workflow_purge_dry_run_breakdown(${T1}::uuid)`
+      )) as Record<string, unknown>[];
+
+      expect(rows).toHaveLength(1);
+      for (const [key, value] of Object.entries(rows[0]!)) {
+        expect(key).toMatch(/^(instances|referrer|delegations)_/);
+        expect(String(value)).toMatch(/^\d+$/);
+      }
+    });
+
+    test("it refuses a tenant that is not the transaction tenant, and no context at all", async () => {
+      await assertRejected(
+        inTenant(
+          jobSql!,
+          T1,
+          (tx) =>
+            tx`SELECT * FROM awcms_workflow_purge_dry_run_breakdown(${T2}::uuid)`
+        ),
+        /transaction tenant/
+      );
+      await assertRejected(
+        jobSql!.begin(
+          (tx) =>
+            tx`SELECT * FROM awcms_workflow_purge_dry_run_breakdown(${T1}::uuid)`
+        ) as Promise<unknown>,
+        /transaction tenant/
+      );
+    });
+
+    test("it never reports another tenant's rows", async () => {
+      await seedInstance({ months: 30, tenant: T2 });
+
+      expect((await breakdown(T1)).instancesFinishedPast24m).toBe(0);
+      expect((await breakdown(T2)).instancesEligible).toBe(1);
+    });
+
+    test("only the job role may execute it: the application role is refused", async () => {
+      expect(appRoleActivated).toBe(true);
+
+      await assertRejected(
+        inTenant(
+          getAppRoleSql(),
+          T1,
+          (tx) =>
+            tx`SELECT * FROM awcms_workflow_purge_dry_run_breakdown(${T1}::uuid)`
+        ),
+        /permission denied/
+      );
+    });
+
+    test("the runner walks every tenant, totals them, deletes nothing and writes no audit row", async () => {
+      const one = await seedInstance({ months: 30, tenant: T1 });
+
+      await seedInstance({ months: 30, tenant: T2 });
+
+      const report = await runWorkflowPurgeBreakdown(jobSql!, {});
+
+      expect(report.failed).toEqual([]);
+      expect(report.tenantsChecked).toBe(2);
+      expect(report.totals.instancesEligible).toBe(2);
+      expect(await exists(one.instanceId)).toBe(true);
+      expect(await tombstones()).toBe(0);
+      expect(await auditRows(T1)).toEqual([]);
+
+      const only = await runWorkflowPurgeBreakdown(
+        jobSql!,
+        {},
+        { onlyTenantId: T1 }
+      );
+
+      expect(only.tenantsChecked).toBe(1);
+      expect(only.totals.instancesEligible).toBe(1);
+    });
+
+    test("the entrypoint prints the breakdown in a dry run", async () => {
+      await seedInstance({ months: 30 });
+
+      const run = await runScript(["--dry-run"]);
+
+      expect(run.code).toBe(0);
+      expect(run.stdout).toContain("workflow:purge BREAKDOWN TOTAL");
+      expect(run.stdout).toContain("eligible=1");
+      expect(run.stdout).toContain(`tenant=${T1}`);
     });
   });
 

@@ -1,0 +1,5 @@
+---
+"awcms": patch
+---
+
+feat(workflow_approval): the `workflow:purge` dry run now says WHY finished approvals are still there (Issue #1818, ADR-0185 section 10; refs, S5 activation stays the owner's and nothing is enabled). `sql/957` adds a third reviewed definer function, `awcms_workflow_purge_dry_run_breakdown(tenant)`: read only, owned by the purge owner role, EXECUTE for the job role alone, refusing any tenant but the transaction tenant, returning counts only (no id, name or content). Instances older than 24 months fall in exactly one of held by the resource floor, held by a referrer, held by a legal hold (30-day grace included), not tombstonable, or eligible (exactly what the candidate scan proposes), with the four referrer kinds reported beside them; delegations fall in exactly one of cited by a surviving decision, held by a legal hold, or eligible. The dry run prints it per tenant and in total and carries the totals as `breakdown_*` counters in the JSON telemetry; the commit path is unchanged. `security:readiness` pins the function body, owner, search path and executors.

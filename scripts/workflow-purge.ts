@@ -31,7 +31,9 @@
  * database under the tenant's shared retention lock (Issue #1938).
  *
  * `--dry-run`: counts what a real run would reach per tenant by paging the same
- * candidate function, and deletes nothing.
+ * candidate function, and deletes nothing. It also prints the ADR-0185 section 10
+ * breakdown (why the rest is still there: floor, referrer, legal hold, citing
+ * decision) from `awcms_workflow_purge_dry_run_breakdown` (`sql/957`): counts only.
  */
 import {
   assertConnectedAsWorkflowPurgeRole,
@@ -58,6 +60,11 @@ import {
   runWorkflowPurge,
   runWorkflowPurgeDryRun
 } from "../src/modules/workflow-approval/application/workflow-retention-purge";
+import {
+  formatWorkflowPurgeBreakdownReport,
+  runWorkflowPurgeBreakdown,
+  workflowPurgeBreakdownItemCounts
+} from "../src/modules/workflow-approval/application/workflow-purge-breakdown";
 import { resolveWorkflowPurgeMode } from "../src/modules/workflow-approval/domain/workflow-purge-config";
 
 /**
@@ -115,8 +122,13 @@ async function main() {
             const delegationDry = await runWorkflowDelegationDryRun(sql, ctx, {
               onlyTenantId
             });
+            const breakdown = await runWorkflowPurgeBreakdown(sql, ctx, {
+              onlyTenantId
+            });
             const failed =
-              dry.failed.length > 0 || delegationDry.failed.length > 0;
+              dry.failed.length > 0 ||
+              delegationDry.failed.length > 0 ||
+              breakdown.failed.length > 0;
 
             console.log(
               `workflow:purge DRY RUN — correlationId=${ctx.correlationId} ` +
@@ -135,9 +147,16 @@ async function main() {
                   : "")
             );
 
+            for (const line of formatWorkflowPurgeBreakdownReport(breakdown)) {
+              console.log(line);
+            }
+
             return {
               status:
-                failed || dry.aborted || delegationDry.aborted
+                failed ||
+                dry.aborted ||
+                delegationDry.aborted ||
+                breakdown.aborted
                   ? "partial"
                   : "success",
               itemCounts: {
@@ -145,10 +164,14 @@ async function main() {
                 eligible: dry.eligible,
                 delegationsEligible: delegationDry.eligible,
                 tenantsCapped: dry.cappedTenants.length,
-                failedTenants: dry.failed.length + delegationDry.failed.length
+                failedTenants:
+                  dry.failed.length +
+                  delegationDry.failed.length +
+                  breakdown.failed.length,
+                ...workflowPurgeBreakdownItemCounts(breakdown.totals)
               },
               detail: failed
-                ? `Dry-run pass FAILED (error class logged, no message) for: ${[...dry.failed, ...delegationDry.failed].map((f) => f.tenantId).join(", ")}`
+                ? `Dry-run pass FAILED (error class logged, no message) for: ${[...dry.failed, ...delegationDry.failed, ...breakdown.failed].map((f) => f.tenantId).join(", ")}`
                 : dry.aborted || delegationDry.aborted
                   ? "Cancelled before every tenant was visited."
                   : undefined
