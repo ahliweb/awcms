@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:4d05926459e5819dcc1d33f23c1131159b2493bbf90f91b794ff00519e1678d2 -->
+<!-- i18n-source-hash: sha256:e0eaed63d07d6dd5ddce1661fdff910f5b85ee189f0afd2e3613a58f9362db63 -->
 
 # AWCMS — Project State & Continuation
 
@@ -132,9 +132,9 @@ Model tata kelola dipakai-langsung/tanpa-repo-turunan (ADR-0034 §2/§3) **tidak
 
 | Aspek                              | Nilai (ter-generate)                                                                                           | Sumber kebenaran                                                                        |
 | ---------------------------------- | -------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------- |
-| Versi                              | **10.12.0**                                                                                                    | `package.json`                                                                          |
+| Versi                              | **11.0.0**                                                                                                     | `package.json`                                                                          |
 | Changeset menunggu (per tipe bump) | _jalankan perintah di kolom kanan_                                                                             | `grep -h '^"awcms":' .changeset/*.md \| sort \| uniq -c`                                |
-| Commit sejak rilis terakhir        | _jalankan perintah di kolom kanan_                                                                             | `git rev-list --count v10.12.0..HEAD`                                                   |
+| Commit sejak rilis terakhir        | _jalankan perintah di kolom kanan_                                                                             | `git rev-list --count v11.0.0..HEAD`                                                    |
 | Modul base                         | **40** (lihat daftar di ARCHITECTURE.md)                                                                       | `src/modules/index.ts`                                                                  |
 | Migrasi                            | **428** (`sql/001`–`1001`)                                                                                     | `ls sql/`                                                                               |
 | ADR                                | **0000**–**0194** (`0000` = template; status ADR tertinggi: **Proposed (2026-12-16)**)                         | `ls docs/adr/`                                                                          |
