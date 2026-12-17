@@ -356,8 +356,8 @@ suite(
         test("a revoked grant", async () => {
           await getAdminSql()`
           INSERT INTO awcms_access_policies
-            (tenant_id, subject_type, tenant_user_id, role_id, scope_type, scope_id, status)
-          VALUES (${TENANT}, 'tenant_user', ${TARGET_C}, ${ROLE_K3}, 'tenant', ${TENANT}, 'revoked')
+            (tenant_id, subject_type, tenant_user_id, role_id, scope_type, scope_id, status, revoked_at)
+          VALUES (${TENANT}, 'tenant_user', ${TARGET_C}, ${ROLE_K3}, 'tenant', ${TENANT}, 'revoked', now())
         `;
           await expectNotHeld();
         });
