@@ -25,9 +25,24 @@ export type RouteRateLimitLedgerEntry = {
 export const ROUTE_RATE_LIMIT_LEDGER: Readonly<
   Record<string, RouteRateLimitLedgerEntry>
 > = {
+  "src/pages/api/v1/auth/sessions/[id].ts#DELETE": {
+    kind: "optOut",
+    reason:
+      "Security-restoring action that must work during an incident: the principal key is the identity, shared by the victim and an attacker holding a stolen session, so a per-identity write budget would let the attacker lock the victim out of ending the attacker's session; the route stays behind session authentication."
+  },
+  "src/pages/api/v1/auth/sessions/end-everywhere.ts#POST": {
+    kind: "optOut",
+    reason:
+      "Security-restoring action that must work during an incident: the principal key is the identity, shared by the victim and an attacker holding a stolen session, so a per-identity write budget would let the attacker lock the victim out of ending the attacker's session; the route stays behind session authentication."
+  },
+  "src/pages/api/v1/auth/sessions/revoke-all.ts#POST": {
+    kind: "optOut",
+    reason:
+      "Security-restoring action that must work during an incident: the principal key is the identity, shared by the victim and an attacker holding a stolen session, so a per-identity write budget would let the attacker lock the victim out of ending the attacker's session; the route stays behind session authentication."
+  },
   "src/pages/api/v1/auth/session-handoff/redeem.ts#POST": {
     kind: "optOut",
     reason:
-      "Client-credential redemption has no authenticated principal when a default limiter would charge, so a per-principal key does not exist; the route is an authentication surface that owns a per-source limiter (checkSharedRateLimit, handoff-redeem, 20 per 60 s per client IP) and the code is single-use."
+      "Client-credential redemption has no authenticated principal when a default limiter would charge, so a per-principal key does not exist; the route is an authentication surface that owns its own per-IP limiter (checkSharedRateLimit, handoff-redeem) and the code is single-use."
   }
 };

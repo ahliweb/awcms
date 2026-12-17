@@ -1,7 +1,8 @@
 /**
  * ADR-0193 step 2: the reason rules and the opt-out ledger of
  * `api:tenant-route:check`, proven in every failure direction over synthetic
- * contents, and once against the real tree.
+ * contents (including every way a declaration could escape a shape-based
+ * parser), and once against the real tree.
  */
 import { describe, expect, test } from "bun:test";
 import { readdirSync, readFileSync } from "node:fs";
@@ -18,7 +19,8 @@ import { ROUTE_RATE_LIMIT_LEDGER } from "../scripts/lib/route-rate-limit-ledger"
 const REASON =
   "This intake route owns a per-source limiter and has no authenticated principal to key a budget on.";
 const FILE = "src/pages/api/v1/thing/index.ts";
-const route = (rateLimit: string) => `
+const route = (rateLimit: string, before = "") => `
+${before}
 export const POST = defineClientCredentialTenantRoute({
   workClass: "interactive",
   ${rateLimit}
@@ -28,6 +30,8 @@ export const POST = defineClientCredentialTenantRoute({
 const ledgerFor = (reason = REASON) => ({
   [`${FILE}#POST`]: { kind: "optOut", reason }
 });
+const run = (content: string, ledger: Record<string, never> | object = {}) =>
+  evaluateRateLimitLedger([{ path: FILE, content }], ledger as never);
 
 describe("rate limit reason rules", () => {
   test("a real reason passes", () => {
@@ -58,41 +62,39 @@ describe("rate limit reason rules", () => {
 
 describe("rate limit declarations in a route file", () => {
   test("an opt-out with a string reason is read with its handler key", () => {
-    const [found] = extractRateLimitDeclarations(
+    const { declarations, unparseable } = extractRateLimitDeclarations(
       FILE,
       route(`rateLimit: { optOut: "${REASON}" },`)
     );
 
-    expect(found).toEqual({
-      file: FILE,
-      key: `${FILE}#POST`,
-      kind: "optOut",
-      reason: REASON
-    });
+    expect(unparseable).toEqual([]);
+    expect(declarations).toEqual([
+      { file: FILE, key: `${FILE}#POST`, kind: "optOut", reason: REASON }
+    ]);
   });
 
   test("a concatenated reason is decoded whole", () => {
-    const [found] = extractRateLimitDeclarations(
+    const { declarations } = extractRateLimitDeclarations(
       FILE,
       route(
         `rateLimit: { optOut: "${REASON.slice(0, 20)}" + "${REASON.slice(20)}" },`
       )
     );
 
-    expect(found?.reason).toBe(REASON);
+    expect(declarations[0]?.reason).toBe(REASON);
   });
 
   test("a max override reads its reason property", () => {
-    const [found] = extractRateLimitDeclarations(
+    const { declarations } = extractRateLimitDeclarations(
       FILE,
       route(`rateLimit: { class: "write", max: 400, reason: "${REASON}" },`)
     );
 
-    expect(found?.kind).toBe("override");
-    expect(found?.reason).toBe(REASON);
+    expect(declarations[0]?.kind).toBe("override");
+    expect(declarations[0]?.reason).toBe(REASON);
   });
 
-  test("a class-only declaration and a comment are not declarations", () => {
+  test("a class-only declaration and a commented-out one are not declarations", () => {
     expect(
       extractRateLimitDeclarations(
         FILE,
@@ -100,7 +102,121 @@ describe("rate limit declarations in a route file", () => {
           `// rateLimit: { optOut: "${REASON}" },\n  rateLimit: { class: "sensitive_write" },`
         )
       )
-    ).toEqual([]);
+    ).toEqual({ declarations: [], unparseable: [] });
+  });
+
+  test("a string with escapes decodes instead of throwing", () => {
+    const { declarations, unparseable } = extractRateLimitDeclarations(
+      FILE,
+      route(
+        `rateLimit: { optOut: 'It\\'s a \\x41 and \\u{42} and \\u0043 reason for the gate to read whole.' },`
+      )
+    );
+
+    expect(unparseable).toEqual([]);
+    expect(declarations[0]?.reason).toBe(
+      "It's a A and B and C reason for the gate to read whole."
+    );
+  });
+});
+
+describe("escapes that a shape-based parser would miss now FAIL CLOSED", () => {
+  const cases: [string, string, string?][] = [
+    ["an identifier value", "rateLimit: LIMIT,"],
+    ["shorthand", "rateLimit,"],
+    ["a ternary", `rateLimit: c ? { optOut: "${REASON}" } : undefined,`],
+    ["a call", "rateLimit: makeLimit(),"],
+    ["a spread in the factory config", "...shared,"],
+    [
+      "a spread inside the rateLimit body",
+      `rateLimit: { ...base, optOut: "${REASON}" },`
+    ]
+  ];
+
+  test.each(cases)("%s is unparseable", (_name, line) => {
+    const { unparseable } = extractRateLimitDeclarations(FILE, route(line));
+
+    expect(unparseable.length).toBeGreaterThan(0);
+  });
+
+  test("a quoted rateLimit key with a body is read as a declaration, never ignored", () => {
+    const result = run(route(`"rateLimit": { "optOut": "${REASON}" },`));
+
+    expect(result.unlisted.length + result.unparseable.length).toBeGreaterThan(
+      0
+    );
+  });
+
+  test("shorthand inner keys fail the literal-reason rule", () => {
+    expect(
+      run(route("rateLimit: { optOut },"), ledgerFor("")).badReason
+    ).toHaveLength(1);
+    expect(
+      run(route("rateLimit: { max, reason },"), {
+        [`${FILE}#POST`]: { kind: "override", reason: "" }
+      }).badReason
+    ).toHaveLength(1);
+  });
+
+  test("quoted inner keys are read", () => {
+    const result = run(route(`rateLimit: { "max": 1 },`), {});
+
+    expect(result.unlisted).toEqual([`${FILE}#POST`]);
+    expect(result.badReason).toHaveLength(1);
+  });
+
+  test("a declaration on a line that starts with a block comment is still seen", () => {
+    const result = run(
+      route(`/* note */ rateLimit: { optOut: "${REASON}" },`),
+      ledgerFor()
+    );
+
+    expect(result).toMatchObject({ unlisted: [], stale: [], badReason: [] });
+    expect(
+      extractRateLimitDeclarations(
+        FILE,
+        route(`/* note */ rateLimit: { optOut: "${REASON}" },`)
+      ).declarations
+    ).toHaveLength(1);
+  });
+
+  test("a multi-line template with a line starting with * does not hide a later declaration", () => {
+    const content = route(
+      `rateLimit: { optOut: "${REASON}" },`,
+      "const sql = `\n * not a comment\n// nor this\n/* nor this`;"
+    );
+
+    expect(
+      extractRateLimitDeclarations(FILE, content).declarations
+    ).toHaveLength(1);
+  });
+
+  test("a trailing + VARIABLE or a method call on the literal is not a literal reason", () => {
+    expect(
+      run(route(`rateLimit: { optOut: "${REASON}" + SUFFIX },`), ledgerFor())
+        .badReason
+    ).toHaveLength(1);
+    expect(
+      run(
+        route(`rateLimit: { optOut: "${REASON}".slice(0, 60) },`),
+        ledgerFor()
+      ).badReason
+    ).toHaveLength(1);
+  });
+
+  test("an unterminated string makes the file unparseable", () => {
+    expect(
+      run(`export const POST = {\n  rateLimit: { optOut: "oops\n};`).unparseable
+    ).toHaveLength(1);
+  });
+
+  test("a regex literal with a quote does not break the lexer", () => {
+    const content = route(
+      `rateLimit: { optOut: "${REASON}" },`,
+      "const a = /[\"']x/.test(s); const b = 10 / 2 / 5;"
+    );
+
+    expect(extractRateLimitDeclarations(FILE, content).unparseable).toEqual([]);
   });
 });
 
@@ -108,57 +224,43 @@ describe("opt-out ledger", () => {
   const optOut = route(`rateLimit: { optOut: "${REASON}" },`);
 
   test("a declared, ledgered, reasoned opt-out passes", () => {
-    const result = evaluateRateLimitLedger(
-      [{ path: FILE, content: optOut }],
-      ledgerFor()
-    );
-
-    expect(result).toEqual({ badReason: [], unlisted: [], stale: [] });
+    expect(run(optOut, ledgerFor())).toEqual({
+      badReason: [],
+      unlisted: [],
+      stale: [],
+      unparseable: [],
+      duplicate: []
+    });
   });
 
   test("an opt-out missing from the ledger FAILS", () => {
-    const result = evaluateRateLimitLedger(
-      [{ path: FILE, content: optOut }],
-      {}
-    );
-
-    expect(result.unlisted).toEqual([`${FILE}#POST`]);
+    expect(run(optOut).unlisted).toEqual([`${FILE}#POST`]);
   });
 
   test("an opt-out with an empty reason FAILS", () => {
-    const result = evaluateRateLimitLedger(
-      [{ path: FILE, content: route(`rateLimit: { optOut: "" },`) }],
-      ledgerFor("")
-    );
-
-    expect(result.badReason).toHaveLength(1);
+    expect(
+      run(route(`rateLimit: { optOut: "" },`), ledgerFor("")).badReason
+    ).toHaveLength(1);
   });
 
   test("an opt-out whose reason is not a literal FAILS", () => {
-    const result = evaluateRateLimitLedger(
-      [{ path: FILE, content: route(`rateLimit: { optOut: REASON },`) }],
-      ledgerFor()
-    );
-
-    expect(result.badReason).toHaveLength(1);
+    expect(
+      run(route(`rateLimit: { optOut: REASON },`), ledgerFor()).badReason
+    ).toHaveLength(1);
   });
 
   test("a max override without a reason FAILS", () => {
-    const result = evaluateRateLimitLedger(
-      [{ path: FILE, content: route(`rateLimit: { max: 400 },`) }],
-      { [`${FILE}#POST`]: { kind: "override", reason: "" } }
-    );
-
-    expect(result.badReason).toHaveLength(1);
+    expect(
+      run(route(`rateLimit: { max: 400 },`), {
+        [`${FILE}#POST`]: { kind: "override", reason: "" }
+      }).badReason
+    ).toHaveLength(1);
   });
 
   test("a stale ledger entry whose route no longer opts out FAILS", () => {
-    const result = evaluateRateLimitLedger(
-      [{ path: FILE, content: route(`rateLimit: { class: "write" },`) }],
-      ledgerFor()
-    );
-
-    expect(result.stale).toEqual([`${FILE}#POST`]);
+    expect(
+      run(route(`rateLimit: { class: "write" },`), ledgerFor()).stale
+    ).toEqual([`${FILE}#POST`]);
   });
 
   test("a ledger entry for a deleted route FAILS", () => {
@@ -168,12 +270,15 @@ describe("opt-out ledger", () => {
   });
 
   test("a reason that drifted from the ledger FAILS", () => {
-    const result = evaluateRateLimitLedger(
-      [{ path: FILE, content: optOut }],
-      ledgerFor(`${REASON} Edited.`)
-    );
+    expect(run(optOut, ledgerFor(`${REASON} Edited.`)).stale).toEqual([
+      `${FILE}#POST`
+    ]);
+  });
 
-    expect(result.stale).toEqual([`${FILE}#POST`]);
+  test("two declarations under one ledger key FAIL", () => {
+    const twice = `export const POST = f({ a: { rateLimit: { optOut: "${REASON}" } }, b: { rateLimit: { optOut: "${REASON}" } } });`;
+
+    expect(run(twice, ledgerFor()).duplicate).toEqual([`${FILE}#POST`]);
   });
 });
 
@@ -190,20 +295,29 @@ describe("the real tree", () => {
     });
   }
 
-  test("the committed ledger matches every declaration in src/pages/api", () => {
-    const files = walk("src/pages/api").map((file) => ({
-      path: file.split(path.sep).join("/"),
-      content: readFileSync(file, "utf8")
-    }));
+  test("the committed ledger matches every declaration under src, with nothing unparseable", () => {
+    const files = walk("src")
+      .map((file) => file.split(path.sep).join("/"))
+      .filter(
+        (file) =>
+          file !== "src/modules/_shared/tenant-route.ts" &&
+          file !== "src/modules/_shared/route-rate-limit.ts"
+      )
+      .map((file) => ({ path: file, content: readFileSync(file, "utf8") }));
 
-    expect(files.length).toBeGreaterThan(100);
+    expect(files.length).toBeGreaterThan(1000);
     expect(evaluateRateLimitLedger(files, ROUTE_RATE_LIMIT_LEDGER)).toEqual({
       badReason: [],
       unlisted: [],
-      stale: []
+      stale: [],
+      unparseable: [],
+      duplicate: []
     });
-    expect(Object.keys(ROUTE_RATE_LIMIT_LEDGER)).toContain(
-      "src/pages/api/v1/auth/session-handoff/redeem.ts#POST"
-    );
+    expect(Object.keys(ROUTE_RATE_LIMIT_LEDGER).sort()).toEqual([
+      "src/pages/api/v1/auth/session-handoff/redeem.ts#POST",
+      "src/pages/api/v1/auth/sessions/[id].ts#DELETE",
+      "src/pages/api/v1/auth/sessions/end-everywhere.ts#POST",
+      "src/pages/api/v1/auth/sessions/revoke-all.ts#POST"
+    ]);
   });
 });

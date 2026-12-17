@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md)
 
-<!-- i18n-source-hash: sha256:c987a769faeef5db66e7c66f13bd959f2173e4be7c26911f85c55fe643bcee3d -->
+<!-- i18n-source-hash: sha256:2fad39c367fb0249f3e1ef4e047c6aaf187501f14405c446a2d33d211d3dab5b -->
 
 # ADR-0193 — Route tulis dan route berat yang terautentikasi mendapat rate limit bawaan per principal di factory route, dengan opt-out beralasan
 
@@ -221,6 +221,10 @@ Pagar yang menjaga ini tetap aman: `ROUTE_RATE_LIMIT_MODE=enforce` ditolak `conf
 Tercatat juga: `defineClientCredentialTenantRoute` tidak menagih di langkah 1 (tidak ada principal terautentikasi saat penagihan, bagian 5); langkah 2 memberinya opt-out beralasan.
 
 Dua hal lain yang dicatat: saat runtime `enforce` dikunci ke `report` (satu galat terstruktur per proses) selama selisih di atas nol, sehingga deploy yang melewati `config:validate` tetap tidak bisa menegakkan; dan di langkah 1 satu orang punya satu jatah per kelas di `defineTenantRoute` (kunci: id tenant user) dan satu lagi di `defineSelfServiceTenantRoute` (kunci: id identitas), sehingga jatah efektifnya berlipat dua per orang sampai kunci disatukan.
+
+### 2026-12-17: langkah 2 mengecualikan tiga route swalayan pemulih keamanan
+
+Keputusan pemilik 2026-12-17 (dialog pilihan baku, opsi yang disarankan). `POST /api/v1/auth/sessions/end-everywhere`, `POST /api/v1/auth/sessions/revoke-all`, dan `DELETE /api/v1/auth/sessions/{id}` membawa opt-out beralasan di ledger langkah 2. Ketiganya adalah aksi pemulih keamanan yang harus berfungsi saat insiden, dan kunci principal bawaan untuk route swalayan adalah identitas, yang dipakai bersama oleh korban dan penyerang pemegang sesi curian: pada `enforce`, budget tulis per identitas akan memungkinkan penyerang menghabiskannya dan mencegah korban mengakhiri sesi penyerang. Route tetap di balik autentikasi sesi. `POST /api/v1/auth/session-handoff/redeem` adalah entri ledger keempat (tidak ada principal terautentikasi saat penagihan, bagian 5).
 
 ## Lampiran A — route tulis dan berat terautentikasi tanpa limiter saat ini
 

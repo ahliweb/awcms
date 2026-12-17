@@ -52,7 +52,7 @@ export const POST = defineClientCredentialTenantRoute({
   // (below). The reason is checked and ledgered by `api:tenant-route:check`.
   rateLimit: {
     optOut:
-      "Client-credential redemption has no authenticated principal when a default limiter would charge, so a per-principal key does not exist; the route is an authentication surface that owns a per-source limiter (checkSharedRateLimit, handoff-redeem, 20 per 60 s per client IP) and the code is single-use."
+      "Client-credential redemption has no authenticated principal when a default limiter would charge, so a per-principal key does not exist; the route is an authentication surface that owns its own per-IP limiter (checkSharedRateLimit, handoff-redeem) and the code is single-use."
   },
   // Same generic shape as every other failure here: an unauthenticated caller
   // must not learn whether the tenant it named exists.

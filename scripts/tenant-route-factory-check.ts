@@ -60,7 +60,21 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 
+import {
+  MIN_RATE_LIMIT_REASON_LENGTH,
+  evaluateRateLimitLedger,
+  extractRateLimitDeclarations,
+  rateLimitReasonProblem
+} from "./lib/route-rate-limit-gate";
 import { ROUTE_RATE_LIMIT_LEDGER } from "./lib/route-rate-limit-ledger";
+
+// Re-exported so the gate's tests keep one import site.
+export {
+  MIN_RATE_LIMIT_REASON_LENGTH,
+  evaluateRateLimitLedger,
+  extractRateLimitDeclarations,
+  rateLimitReasonProblem
+};
 
 /**
  * Each root carries its own extension set and its own remediation sentence,
@@ -425,211 +439,6 @@ export function evaluateTenantRouteMigration(
   };
 }
 
-/**
- * ADR-0193 section 7 (migration step 2): the reason rules and the opt-out
- * ledger for `rateLimit` declarations in route files.
- *
- * A route may say `rateLimit: { optOut: "<reason>" }`, or override a class
- * budget with `rateLimit: { max, reason }`. Both must carry a written reason of
- * at least `MIN_RATE_LIMIT_REASON_LENGTH` characters that is not a deferral
- * word ("TODO", "temporary", "legacy", ...), and both must appear in the
- * committed ledger (`scripts/lib/route-rate-limit-ledger.ts`) with the same
- * text. The ledger is one-directional like the `withTenant` allowlist: an
- * unlisted declaration fails, and an entry whose route no longer declares it
- * (or declares a different reason) fails too.
- */
-export const MIN_RATE_LIMIT_REASON_LENGTH = 40;
-
-/** Words that mark a deferral or a non-answer, not a reason. */
-const RATE_LIMIT_REASON_PLACEHOLDER =
-  /\b(todo|tbd|fixme|xxx|temporary|temporarily|legacy|later|for now|placeholder|n\/a)\b/i;
-
-const STRING_LITERAL =
-  String.raw`(?:"(?:[^"\\\n]|\\.)*"|'(?:[^'\\\n]|\\.)*'|` +
-  "`(?:[^`\\\\$]|\\\\.)*`" +
-  ")";
-const STRING_CHAIN = new RegExp(
-  String.raw`^\s*(${STRING_LITERAL}(?:\s*\+\s*${STRING_LITERAL})*)`
-);
-
-export type RateLimitDeclaration = {
-  file: string;
-  /** `<file>#<exported handler name>`, the ledger key. */
-  key: string;
-  kind: "optOut" | "override";
-  /** The decoded reason, or `undefined` when absent or not a plain string literal. */
-  reason: string | undefined;
-};
-
-function stripCommentLines(content: string): string {
-  return content
-    .split("\n")
-    .map((line) => {
-      const trimmed = line.trim();
-
-      return trimmed.startsWith("*") ||
-        trimmed.startsWith("//") ||
-        trimmed.startsWith("/*")
-        ? ""
-        : line;
-    })
-    .join("\n");
-}
-
-/** Body of the brace group opening at `open`, skipping string literals. */
-function balancedBody(text: string, open: number): string | undefined {
-  let depth = 0;
-
-  for (let i = open; i < text.length; i += 1) {
-    const ch = text[i]!;
-
-    if (ch === '"' || ch === "'" || ch === "`") {
-      i += 1;
-
-      while (i < text.length && text[i] !== ch) {
-        if (text[i] === "\\") i += 1;
-        i += 1;
-      }
-
-      continue;
-    }
-
-    if (ch === "{") depth += 1;
-
-    if (ch === "}") {
-      depth -= 1;
-
-      if (depth === 0) return text.slice(open + 1, i);
-    }
-  }
-
-  return undefined;
-}
-
-function decodeStringChain(chain: string): string | undefined {
-  const parts = chain.match(new RegExp(STRING_LITERAL, "g"));
-
-  if (!parts) return undefined;
-
-  return parts
-    .map((part) =>
-      part.startsWith('"')
-        ? (JSON.parse(part) as string)
-        : part.slice(1, -1).replace(/\\(.)/g, "$1")
-    )
-    .join("");
-}
-
-/** The reason text for property `name` in `body`; `undefined` when absent or not a plain string literal. */
-function propertyReason(body: string, name: string): string | undefined {
-  const match = new RegExp(String.raw`\b${name}\s*:`).exec(body);
-
-  if (!match) return undefined;
-
-  const chain = STRING_CHAIN.exec(body.slice(match.index + match[0].length));
-
-  return chain?.[1] ? decodeStringChain(chain[1]) : undefined;
-}
-
-/** Every `rateLimit: { optOut | max }` declaration in one route file. */
-export function extractRateLimitDeclarations(
-  file: string,
-  content: string
-): RateLimitDeclaration[] {
-  const text = stripCommentLines(content);
-  const found: RateLimitDeclaration[] = [];
-
-  for (const match of text.matchAll(/\brateLimit\s*:\s*\{/g)) {
-    const body = balancedBody(text, match.index + match[0].length - 1);
-
-    if (body === undefined) continue;
-
-    const isOptOut = /\boptOut\s*:/.test(body);
-    const isOverride = /\bmax\s*:/.test(body);
-
-    if (!isOptOut && !isOverride) continue;
-
-    const exports = [
-      ...text.slice(0, match.index).matchAll(/export const (\w+)/g)
-    ];
-    const handler = exports.at(-1)?.[1] ?? "?";
-
-    found.push({
-      file,
-      key: `${file}#${handler}`,
-      kind: isOptOut ? "optOut" : "override",
-      reason: propertyReason(body, isOptOut ? "optOut" : "reason")
-    });
-  }
-
-  return found;
-}
-
-/** Why `reason` is not an acceptable reason, or `undefined` when it is. */
-export function rateLimitReasonProblem(
-  reason: string | undefined
-): string | undefined {
-  if (reason === undefined || reason.trim() === "") {
-    return "tidak ada alasan berupa string literal (hilang, kosong, atau bukan literal)";
-  }
-
-  if (reason.trim().length < MIN_RATE_LIMIT_REASON_LENGTH) {
-    return `alasan kurang dari ${MIN_RATE_LIMIT_REASON_LENGTH} karakter`;
-  }
-
-  const placeholder = RATE_LIMIT_REASON_PLACEHOLDER.exec(reason);
-
-  if (placeholder) {
-    return `alasan memuat kata penundaan/placeholder "${placeholder[1]}"; penundaan masuk tabel migrasi ADR-0193 dengan nomor issue`;
-  }
-
-  return undefined;
-}
-
-export type RateLimitLedgerResult = {
-  /** Declarations whose reason is missing, too short, or a placeholder. */
-  badReason: { key: string; problem: string }[];
-  /** Declarations that are not in the ledger. */
-  unlisted: string[];
-  /** Ledger entries with no matching declaration, a different kind, or a different reason. */
-  stale: string[];
-};
-
-/** Pure over already-read contents, so every failure direction is unit-testable. */
-export function evaluateRateLimitLedger(
-  files: readonly { path: string; content: string }[],
-  ledger: Readonly<Record<string, { kind: string; reason: string }>>
-): RateLimitLedgerResult {
-  const declarations = files.flatMap((file) =>
-    extractRateLimitDeclarations(file.path, file.content)
-  );
-  const byKey = new Map(declarations.map((entry) => [entry.key, entry]));
-  const badReason: RateLimitLedgerResult["badReason"] = [];
-  const unlisted: string[] = [];
-
-  for (const declaration of declarations) {
-    const problem = rateLimitReasonProblem(declaration.reason);
-
-    if (problem) badReason.push({ key: declaration.key, problem });
-
-    if (!(declaration.key in ledger)) unlisted.push(declaration.key);
-  }
-
-  const stale = Object.entries(ledger)
-    .filter(([key, entry]) => {
-      const declaration = byKey.get(key);
-
-      return (
-        !declaration ||
-        declaration.kind !== entry.kind ||
-        declaration.reason !== entry.reason
-      );
-    })
-    .map(([key]) => key);
-
-  return { badReason, unlisted, stale };
-}
-
 /** Remediation sentence for the root that owns `file`, matched by longest prefix. */
 export function remediationFor(file: string): string {
   const owner = SCAN_ROOTS.filter((scan) =>
@@ -670,11 +479,36 @@ async function main(): Promise<void> {
 
   const { unlisted, stale, handRolledSuspension } =
     evaluateTenantRouteMigration(files, NOT_YET_MIGRATED);
-  const rateLimit = evaluateRateLimitLedger(files, ROUTE_RATE_LIMIT_LEDGER);
+  // The rate limit gate reads every `.ts` file under src/ (route builders live
+  // in modules too), except the two files that DEFINE the mechanism.
+  const rateLimitFiles: { path: string; content: string }[] = [];
+
+  for await (const file of walk("src", [".ts"])) {
+    const repoPath = file.split(path.sep).join("/");
+
+    if (
+      repoPath === "src/modules/_shared/tenant-route.ts" ||
+      repoPath === "src/modules/_shared/route-rate-limit.ts"
+    ) {
+      continue;
+    }
+
+    rateLimitFiles.push({
+      path: repoPath,
+      content: await Bun.file(file).text()
+    });
+  }
+
+  const rateLimit = evaluateRateLimitLedger(
+    rateLimitFiles,
+    ROUTE_RATE_LIMIT_LEDGER
+  );
   const rateLimitFailures =
     rateLimit.badReason.length +
     rateLimit.unlisted.length +
-    rateLimit.stale.length;
+    rateLimit.stale.length +
+    rateLimit.unparseable.length +
+    rateLimit.duplicate.length;
 
   if (
     unlisted.length === 0 &&
@@ -688,8 +522,8 @@ async function main(): Promise<void> {
         `atau salah satu dari ${NOT_YET_MIGRATED.length} berkas yang masih antre migrasi ` +
         "(rute API: Issue #255; layar admin: R3 / Issue #424); " +
         "0 berkas memutuskan penangguhan ADR-0073 sendiri; " +
-        `${Object.keys(ROUTE_RATE_LIMIT_LEDGER).length} opt-out/override rate limit ` +
-        "(ADR-0193) beralasan dan tercatat di ledger."
+        `${Object.keys(ROUTE_RATE_LIMIT_LEDGER).length} rate limit opt-out/override ` +
+        "entries (ADR-0193), all reasoned and ledgered."
     );
     process.exit(0);
   }
@@ -718,26 +552,38 @@ async function main(): Promise<void> {
   }
 
   for (const { key, problem } of rateLimit.badReason) {
-    console.error(`${key} — opt-out/override rate limit ditolak: ${problem}.`);
+    console.error(`${key} — rate limit opt-out/override rejected: ${problem}.`);
   }
 
   for (const key of rateLimit.unlisted) {
     console.error(
-      `${key} — mendeklarasikan opt-out/override rate limit (ADR-0193) yang belum ada di ` +
-        "ROUTE_RATE_LIMIT_LEDGER (scripts/lib/route-rate-limit-ledger.ts). Tambahkan entri " +
-        "dengan alasan yang sama persis; opt-out baru adalah diff yang harus ditinjau."
+      `${key} — declares a rate limit opt-out/override (ADR-0193) that is not in ` +
+        "ROUTE_RATE_LIMIT_LEDGER (scripts/lib/route-rate-limit-ledger.ts). Add an entry with the " +
+        "exact same reason; a new opt-out is a reviewed diff."
     );
   }
 
   for (const key of rateLimit.stale) {
     console.error(
-      `${key} — ada di ROUTE_RATE_LIMIT_LEDGER tetapi rutenya tidak lagi mendeklarasikan ` +
-        "opt-out/override itu (atau jenis/alasannya berbeda). Hapus atau samakan entrinya."
+      `${key} — is in ROUTE_RATE_LIMIT_LEDGER but the route no longer declares that opt-out/override ` +
+        "(or its kind or reason differs). Delete or update the entry."
+    );
+  }
+
+  for (const problem of rateLimit.unparseable) {
+    console.error(
+      `${problem}. The rate limit gate fails closed on what it cannot read.`
+    );
+  }
+
+  for (const key of rateLimit.duplicate) {
+    console.error(
+      `${key} — two rate limit declarations share one ledger key; keep one per exported handler.`
     );
   }
 
   console.error(
-    `\napi:tenant-route:check GAGAL — ${rateLimitFailures} masalah ledger rate limit (ADR-0193), ${unlisted.length} berkas membuka transaksinya sendiri tanpa terdaftar, ` +
+    `\napi:tenant-route:check GAGAL — ${rateLimitFailures} rate limit ledger problems (ADR-0193), ${unlisted.length} berkas membuka transaksinya sendiri tanpa terdaftar, ` +
       `${stale.length} entri allowlist basi, ` +
       `${handRolledSuspension.length} berkas menyalin penangguhan ADR-0073.`
   );
