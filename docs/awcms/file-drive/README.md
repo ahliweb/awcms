@@ -1,0 +1,208 @@
+🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](README.id.md)
+
+# File drive — Master Blueprint and PRD draft (flow steps 1-2)
+
+> **Status: A DESIGN DRAFT, not a description of code.** There is no
+> `file_drive` module, no `awcms_file_drive_*` table, no migration, no
+> permission, no endpoint, no OpenAPI or AsyncAPI entry, no storage adapter and
+> no scanner integration in this repo as of this document. The source of truth
+> for what exists remains `src/modules/index.ts`, `sql/`, `openapi/`,
+> `asyncapi/` and `bun run check`; if this folder disagrees with the code,
+> **the code is right**.
+>
+> **Accepted is not permission to build.** [ADR-0017](../../adr/0017-document-infrastructure-module-admission.md)
+> is Accepted but **not implemented**. The admission ADR for `file_drive` is
+> **to be drafted** (ADR-0012, ADR-0055); nothing in this folder is that ADR,
+> accepts it, or passes **gate 9**. Gate 9 and gate 15 stay separate owner
+> actions.
+
+Flow: [`../alur-pengembangan.md`](../alur-pengembangan.md) (v2, ADR-0156).
+This folder is the **step 1 (Master Blueprint) and step 2 (PRD) draft** for a
+self-hosted, Google-Drive-like file management module named `file_drive`.
+
+## Purpose
+
+Give tenants (first users: government agencies) a place to keep, organise,
+version and share files inside AWCMS, on storage the operator or the agency
+runs, without handing the files to a third-party cloud. The design is cut so
+that the first slice is small and every later feature (sync clients, office
+editing, content search) is additive.
+
+## Flow position
+
+| Step | Artifact                                 | Status                                   |
+| ---- | ---------------------------------------- | ---------------------------------------- |
+| 1    | Master Blueprint (this README)           | **Draft (this PR)**                      |
+| 2    | PRD ([01-prd.md](01-prd.md))             | **Draft (this PR)**, needs user evidence |
+| 3    | Threat model and privacy analysis (DPIA) | Not started                              |
+| 4    | UX/UI visualisation and validated flows  | Not started                              |
+| 5    | ERD and data dictionary                  | Not started                              |
+| 6    | RBAC + ABAC + RLS matrix                 | Not started                              |
+| 7    | Domain and verification algorithm spec   | Not started                              |
+| 8    | API contract (OpenAPI + AsyncAPI) + mock | Not started                              |
+| 9    | Cross-spec review / Definition of Ready  | **Not passed**, owner decision           |
+| 13   | Deploy staging                           | Applies (staging exists, see decision 5) |
+
+## Owner decisions (recorded 2026-12-17)
+
+These came through the standard owner choice dialog. Cite them as "owner
+decision 2026-12-17".
+
+1. **Proceed to steps 1-2.** First users are **government agencies** (instansi
+   pemerintah), for example the staff of a district health office sharing
+   documents internally and with other agencies.
+2. **Placement.** A **new module `file_drive`**. It uses ADR-0017
+   `document_infrastructure` (Accepted, not yet implemented) as the foundation
+   for versions and classification. `media_library` stays for public content
+   images. An admission ADR in this repo is required later (ADR-0012,
+   ADR-0055); it is "to be drafted" and is not part of this PR.
+3. **Storage is self-hosted only (no Cloudflare R2).** An S3-compatible backend
+   run on the agency's or our own servers. Candidates to evaluate later (not
+   chosen): Garage (AGPL-3.0, multi-node, no object versioning), RustFS
+   (Apache-2.0, 1.0.7), Silo (AGPL-3.0, a MinIO fork), MaxIO (Apache-2.0,
+   v0.4.2, single-node only; development and CI until a tagged 1.0 with
+   replication). Versions and trash therefore live in **PostgreSQL with
+   immutable object keys**, independent of the backend. This is in tension with
+   the existing `media_library` constraint `storage_driver = 'cloudflare_r2'`
+   (`sql/041`) and means a **storage-driver abstraction** is a prerequisite.
+4. **Encryption is server-side, per data class.** Personal-data class files
+   (S3 in the internal data-classification standard) get per-document
+   encryption with a wrapped data key, a malware scan before serving with
+   **fail-closed**, one-time short-lived download tickets served by the app, a
+   private bucket with separate credentials, and scheduled DB-to-object
+   reconciliation. Other classes use storage-side encryption, direct presigned
+   multipart upload, and scan-after-upload with `pending_scan` fail-closed. It
+   is **not** end-to-end: E2E would make scanning, previews and content search
+   impossible.
+5. **Deployment target (added 2026-12-17).** Host **dinkes-prod**, a server
+   owned by the Dinkes agency that also runs other services. Production domain
+   `sskdata.dinkes.top`; staging domain `sskdata-staging.dinkes.top`. The
+   feature therefore **has a staging environment and flow step 13 applies**.
+   This pack records the host name and the two domains only; the shape of the
+   deployment is open (OQ-12) and the host's capacity and isolation are open
+   questions, not facts.
+
+6. **Version history keeps the last 10 versions per file** (added 2026-12-17).
+   Every re-upload or replacement creates an append-only version (ADR-0017
+   basis); at most 10 versions per file (the active one plus nine earlier). The
+   11th version prunes the oldest automatically, with a tombstone, an audit
+   event and byte destruction by a job; legal hold (ADR-0037) blocks pruning;
+   restoring an older version creates a new version; quota counts every stored
+   version. See FR-15, FR-16, FR-19, FR-26 in the PRD.
+
+7. **Direct users and other applications through one API** (added
+   2026-12-17). `file_drive` serves people (web UI for agency staff) and other
+   applications (machine to machine) through the same API-first surface and a
+   single module-owned OpenAPI fragment (ADR-0007); machine access builds on
+   ADR-0049 and ADR-0092, file events go through the outbox and AsyncAPI, and
+   outbound webhooks follow ADR-0169. Native clients later use ADR-0171 (not in
+   the first slice, but the API must not block them). Agency-to-agency sharing
+   links to ADR-0090 and stays an open question (OQ-7). See FR-27 to FR-34 and
+   NFR-10 to NFR-13 in the PRD.
+
+## Related ADRs
+
+| ADR                                                                                                                                                                              | Why it matters here                                                           |
+| -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------- |
+| [0003](../../adr/0003-postgresql-rls-multi-tenant.md)                                                                                                                            | Tenant RLS (`withTenant`, FORCE RLS) for every file table                     |
+| [0004](../../adr/0004-rbac-abac-default-deny.md)                                                                                                                                 | RBAC + ABAC default deny; sharing must go through the chokepoint              |
+| [0006](../../adr/0006-offline-first-sync-outbox.md)                                                                                                                              | Outbox pattern; providers (storage, scanner) are called outside a transaction |
+| [0012](../../adr/0012-module-admission-and-trusted-registry-boundary.md)                                                                                                         | Module admission process for `file_drive`                                     |
+| [0017](../../adr/0017-document-infrastructure-module-admission.md)                                                                                                               | Versions and classification foundation (not implemented)                      |
+| [0036](../../adr/0036-media-library-module-admission-ownership-inversion.md)                                                                                                     | `media_library` ownership; public images stay there                           |
+| [0037](../../adr/0037-data-lifecycle-module-admission.md)                                                                                                                        | Retention, legal hold                                                         |
+| [0055](../../adr/0055-development-confined-to-awcms-and-awcms-astro.md)                                                                                                          | New capability is built here, with its own admission ADR                      |
+| [0137](../../adr/0137-payout-account-encryption-at-rest-and-keyed-hashing.md)                                                                                                    | Field encryption and keyed hashing precedent                                  |
+| [0186](../../adr/0186-private-media-objects-are-a-visibility-class-of-the-registry-served-only-by-a-bounded-presigned-get-under-a-separate-download-permission.md)               | Private objects, separate download permission, bounded presigned GET          |
+| [0193](../../adr/0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md)                             | Per-principal rate limits for write and heavy routes                          |
+| [0007](../../adr/0007-openapi-asyncapi-contracts.md)                                                                                                                             | One OpenAPI fragment per module; AsyncAPI channels                            |
+| [0049](../../adr/0049-machine-credentials-and-session-introspection.md)                                                                                                          | Machine credentials bound to a service account                                |
+| [0090](../../adr/0090-delegated-access-prints-a-real-tenant-user.md)                                                                                                             | Delegated access as a real tenant user (cross-agency sharing, open)           |
+| [0092](../../adr/0092-machine-credentials-may-write.md)                                                                                                                          | Machine writes are an intersection of action lists                            |
+| [0129](../../adr/0129-idempotency-key-is-a-shared-openapi-parameter-component.md), [0145](../../adr/0145-idempotency-keys-are-scoped-per-actor-and-the-request-hash-is-keyed.md) | `Idempotency-Key` for writes, scoped per actor                                |
+| [0169](../../adr/0169-integration-hub-admission-is-unimplemented-and-the-provider-boundary-already-lives-in-domain-owned-ports-and-outboxes.md)                                  | Outbound delivery is a domain-owned outbox, not an integration hub            |
+| [0171](../../adr/0171-native-clients-authenticate-with-authorization-code-pkce-app-links-rotating-refresh-tokens-and-dpop-bound-device-sessions.md)                              | Native clients (later): OAuth PKCE                                            |
+
+Also reused (no new decision needed): ADR-0033 (ABAC decision log), ADR-0077
+(domain-event outbox), ADR-0094 (data subject per tenant), ADR-0129
+(`Idempotency-Key`), `recordAuditEvent`, the job runner.
+
+## What exists today (internal research 2026-12-17)
+
+- No file module. `media_library` is images only: four raster MIME types, a
+  2 MiB cap, presigned PUT to R2 then a finalize step with magic-byte sniffing
+  and SHA-256 verification; a private class exists through ADR-0186 with a
+  bounded presigned GET under `media_library.media.download`.
+- Missing for a drive: folder tree, sharing ACL, versions, multipart or
+  resumable upload, quotas, server-side previews, non-image MIME types, file
+  search, WebDAV, a storage-driver abstraction, per-file encryption, malware
+  scan and one-time tickets.
+- Reusable: tenant RLS, `authorizeInTransaction()` with the ABAC decision log,
+  `recordAuditEvent`, the domain-event outbox, jobs, idempotency, per-principal
+  rate limits, data lifecycle with legal hold, field encryption.
+- Reference products were studied for ideas, not adoption (Internxt;
+  Nextcloud, Seafile, oCIS, Pydio). Ideas kept: separate metadata from objects,
+  presigned multipart start-parts-finish with server verification, tus
+  resumable upload, spaces, WOPI for later office editing. Ideas avoided:
+  account keys derived from a mnemonic, unauthenticated AES-CTR, share secrets
+  in a URL path, plaintext file names while claiming zero knowledge.
+
+## Document map
+
+| File                   | Flow step | Contents                                                                                     |
+| ---------------------- | --------- | -------------------------------------------------------------------------------------------- |
+| [01-prd.md](01-prd.md) | 1, 2      | Problem, evidence status, users and jobs, goals, non-goals, requirements, risks, slice plan. |
+
+Steps 3-8 artifacts do not exist yet (see the checklist below).
+
+## Artifact checklist for steps 3-8
+
+| Artifact                                                      | Step  | Status        |
+| ------------------------------------------------------------- | ----- | ------------- |
+| Threat model (uploads, sharing links, tickets, scanner, keys) | 3     | Not started   |
+| DPIA draft (personal data in files, retention, sharing)       | 3     | Not started   |
+| UX flows and validated prototype                              | 4     | Not started   |
+| ERD and data dictionary (`awcms_file_drive_*`)                | 5     | Not started   |
+| Permission, ABAC and RLS matrix (`file_drive.*`)              | 6     | Not started   |
+| Domain spec (state machines, scan, ticket, reconcile)         | 7     | Not started   |
+| API (OpenAPI) and events (AsyncAPI) plus mock                 | 8     | Not started   |
+| Admission ADR for `file_drive`                                | pre-9 | To be drafted |
+| Storage-driver abstraction ADR                                | pre-9 | To be drafted |
+
+## Open questions register (needs human confirmation)
+
+None of these is assumed. Answers are owner, agency or legal decisions.
+
+| ID    | Question                                                                                                                                                                                                                  | Needs                          |
+| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------ |
+| OQ-1  | Which agency (or agencies) pilot first, and which representative users will take part in step 4 validation?                                                                                                               | Owner                          |
+| OQ-2  | Which data classes does each agency actually store (which files are personal data, which are internal, which are public)?                                                                                                 | Agency, privacy review         |
+| OQ-3  | Retention and archive (arsip) rules for government records: what applies, for how long, and who may delete. No regulation is cited here until verified at an official source.                                             | Legal review, records officer  |
+| OQ-4  | Maximum file size and total size per upload session.                                                                                                                                                                      | Owner, capacity baseline       |
+| OQ-5  | Which storage backend (Garage, RustFS, Silo, MaxIO or other) and who operates it, including its upgrade and security-patch duty.                                                                                          | Owner, ADR                     |
+| OQ-6  | Which antivirus engine, its signature-update path and its memory budget on the host.                                                                                                                                      | Owner, security review         |
+| OQ-7  | Sharing across tenants or agencies: allowed at all? If yes, what is the consent and audit model, and who is the controller of a shared file?                                                                              | Owner, counsel                 |
+| OQ-8  | Office-document editing in the browser (WOPI): wanted, and which editor?                                                                                                                                                  | Owner                          |
+| OQ-9  | Storage quota per agency and per user, and what happens at the limit.                                                                                                                                                     | Owner, agency                  |
+| OQ-10 | Capacity of **dinkes-prod**: disk and memory available for self-hosted object storage and the malware scanner.                                                                                                            | Host operator, measurement     |
+| OQ-11 | Isolation from the other services on the same host: storage, credentials and network (private bucket credentials must not be reachable from other services).                                                              | Host operator, security review |
+| OQ-12 | Deployment shape: an awcms instance that includes the `file_drive` module, or a derived product repository. Owner decision at a later step.                                                                               | Owner                          |
+| OQ-13 | Are staging (`sskdata-staging.dinkes.top`) and production (`sskdata.dinkes.top`) on the same host, and what does that mean for data separation (separate buckets, credentials, databases, no production data in staging)? | Host operator, owner           |
+| OQ-14 | Who operates backup and replication of object storage and of the database, and what restore proof is required before go-live?                                                                                             | Owner, host operator           |
+| OQ-15 | Does the limit of 10 versions apply equally to every file type and data class, or do some need more or fewer?                                                                                                             | Owner, records officer         |
+| OQ-16 | Can the limit be configured per agency (and within what bounds)?                                                                                                                                                          | Owner                          |
+| OQ-17 | Is an age limit for versions needed in addition to the count limit?                                                                                                                                                       | Owner, legal review            |
+| OQ-18 | Which application integrates first? (No application is named or assumed.)                                                                                                                                                 | Owner                          |
+| OQ-19 | Does an application act as itself (service account) or on behalf of a user (delegation or token exchange)? Delegation on behalf of a user has no ADR yet.                                                                 | Owner, ADR                     |
+| OQ-20 | Do outbound webhooks enter the first slice or stay P1?                                                                                                                                                                    | Owner                          |
+| OQ-21 | Quota and rate limit per application or service account: values and who sets them.                                                                                                                                        | Owner, capacity baseline       |
+| OQ-22 | Naming format of permission scopes for machines, and the proposed list of `file_drive` actions a machine may write (ADR-0092).                                                                                            | Owner, security review         |
+
+## What is NOT done and must not be claimed
+
+- No user interview or usability test has been run: every user need in the PRD
+  is an assumption (`A-n`).
+- No storage backend, scanner or key-wrapping design has been chosen or tested.
+- No capacity, performance or availability number has been measured.
+- Gate 9, the admission ADR, staging deployment, UAT, gate 15 and production
+  are owner actions that this folder does not perform or imply.
