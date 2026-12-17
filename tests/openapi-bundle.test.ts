@@ -570,7 +570,11 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         "/api/v1/domain-events/consumers/{name}/resume":
           "#1820 L6 description of the 403 SCOPE_CONFINED refusal (additive)",
         "/api/v1/profiles/{id}/identifiers":
-          "#1704 added 503 IDENTIFIER_PROTECTION_UNCONFIGURED + value byte bound description (additive)"
+          "#1704 added 503 IDENTIFIER_PROTECTION_UNCONFIGURED + value byte bound description (additive)",
+        "/api/v1/access/assignments":
+          "ADR-0191 step 3a added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged)",
+        "/api/v1/roles/{id}/permissions":
+          "ADR-0191 step 3a added an `examples` entry on the 409 for ROLE_NOT_WITHIN_HOLDINGS (additive; existing strings unchanged)"
       };
 
       // Per-operation contract: every pre-migration path is byte-identical now,

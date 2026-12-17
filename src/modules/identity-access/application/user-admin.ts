@@ -21,6 +21,7 @@
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { revokeAllSessionsForIdentity } from "./session-revocation";
 import { activeRoleGrants } from "./grant-source";
+import { assertRolesWithinGranterBounds } from "./granter-bounds";
 import {
   grantGroupRolePolicy,
   grantRolePolicy,
@@ -348,6 +349,9 @@ export type AssignmentRecord = {
  *   record in this tenant. Checked BEFORE the INSERT: `withTenant` COMMITs on a
  *   normal return, so any 4xx-mapped throw must precede the first write, and the
  *   composite FKs would otherwise surface as an opaque 500.
+ * @throws {RoleNotWithinHoldingsError} `enforce` mode only: the role confers
+ *   more than the acting tenant user holds tenant-wide (ADR-0191 section 1).
+ *   Raised before the INSERT; in `report` mode it is only recorded.
  * @throws {DuplicateAssignmentError} the role is already assigned (23505). This
  *   follows a unique violation that ran in a savepoint (Issue #1099), so the
  *   transaction is still valid and the caller maps it to 409 and commits.
@@ -402,6 +406,18 @@ export async function assignRole(
   if (await subjectHoldsRole(tx, tenantId, tenantUserId, roleId)) {
     throw new DuplicateAssignmentError();
   }
+
+  // ADR-0191 section 1: the role may not confer more than the granter holds.
+  // Behind the report/enforce switch; runs before the first write.
+  await assertRolesWithinGranterBounds(tx, {
+    tenantId,
+    granterTenantUserId: actorTenantUserId,
+    roleIds: [roleId],
+    path: "assign_role",
+    resourceType: "tenant_user",
+    resourceId: tenantUserId,
+    correlationId
+  });
 
   let rows: Array<{ id: string }>;
   try {
@@ -530,6 +546,18 @@ export async function assignRoleToGroup(
   if (await groupHoldsRole(tx, tenantId, userGroupId, roleId)) {
     throw new DuplicateAssignmentError();
   }
+
+  // ADR-0191 section 1 (see `assignRole`): a role granted to a group reaches
+  // every member, so it is bounded by the granter's holdings too.
+  await assertRolesWithinGranterBounds(tx, {
+    tenantId,
+    granterTenantUserId: actorTenantUserId,
+    roleIds: [roleId],
+    path: "assign_role_to_group",
+    resourceType: "user_group",
+    resourceId: userGroupId,
+    correlationId
+  });
 
   let granted: { id: string };
   try {

@@ -173,6 +173,11 @@ export const GRANT_READERS: readonly GrantReaderEntry[] = [
       "THE group surface, since ADR-0081. It writes membership — which confers every role the group holds — and reads `awcms_access_policies` for the ROLE COUNT its screen shows, because a group holding grants nobody can see by looking at the people is the thing this screen exists to make visible. It never writes a grant: that stays on `access_control.assign`."
   },
   {
+    file: "src/modules/identity-access/application/granter-bounds.ts",
+    reason:
+      "The bound on a role grant (ADR-0191 step 3a). It compares two key sets: what the TARGET role confers (a join over `awcms_role_permissions`, which is not a grant read) and what the GRANTER holds tenant-wide, which it reads through `activeRoleGrants` like every other reader, with the `scope_type = 'tenant'` predicate that `holdsTenantWidePermissionKey` also uses. It does not decide a request's permission; it bounds what an administrator may hand out."
+  },
+  {
     file: "src/modules/identity-access/application/access-directory.ts",
     reason:
       "The admin read model behind /admin/users and /admin/roles — 'who holds what', a listing rather than a decision."

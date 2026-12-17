@@ -305,6 +305,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                roleNotWithinHoldings:
+                  summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 section 1)
+                  description: Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce` (the default `report` records the audit event `grant_bound_would_refuse` and grants as before). The granter holds less, tenant-wide, than the grant confers. The response names no permission key.
+                  value:
+                    success: false
+                    error:
+                      code: ROLE_NOT_WITHIN_HOLDINGS
+                      message: The role confers more than you hold.
     delete:
       operationId: deleteRoleAssignment
       tags:
@@ -33141,6 +33150,15 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                roleNotWithinHoldings:
+                  summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 section 1)
+                  description: Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce` (the default `report` records the audit event `grant_bound_would_refuse` and grants as before). The granter does not hold the permission being added tenant-wide. The response names no permission key.
+                  value:
+                    success: false
+                    error:
+                      code: ROLE_NOT_WITHIN_HOLDINGS
+                      message: The role confers more than you hold.
     delete:
       operationId: revokeRolePermission
       tags:

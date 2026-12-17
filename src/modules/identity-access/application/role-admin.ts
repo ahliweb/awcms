@@ -20,6 +20,7 @@
  * `deleted_at IS NULL`.
  */
 import { recordAuditEvent } from "../../logging/application/audit-log";
+import { assertRolesWithinGranterBounds } from "./granter-bounds";
 import { resolvePlatformTenant } from "../../../lib/tenant/platform-tenant";
 
 const AUDIT_MODULE_KEY = "identity_access";
@@ -518,6 +519,8 @@ async function mayTenantHoldPermission(
  * would let a delegated `configure` holder alter the tenant's root role — the
  * same foot-gun `softDeleteRole` already blocks. The caller maps it to 409.
  *
+ * @throws {RoleNotWithinHoldingsError} `enforce` mode only: the permission is
+ *   not one the acting tenant user holds tenant-wide (ADR-0191 section 1(d)).
  * @throws {DuplicateRolePermissionError} the grant already exists (23505).
  * @throws {PermissionNotFoundError} `permissionId` is not in the catalog (the
  *   `permission_id` FK, 23503).
@@ -541,6 +544,25 @@ export async function grantPermissionToRole(
   if (!(await mayTenantHoldPermission(tx, tenantId, permissionId))) {
     return { outcome: "platform_scope_blocked" };
   }
+
+  // ADR-0191 section 1(d): the permission being added must be one the granter
+  // holds tenant-wide. The role row is locked FOR UPDATE first so a grant of
+  // this role (which locks it FOR SHARE while checking) either precedes this
+  // edit or waits for it. Behind the report/enforce switch.
+  await tx`
+    SELECT 1 FROM awcms_roles
+    WHERE tenant_id = ${tenantId} AND id = ${roleId}
+    FOR UPDATE
+  `;
+  await assertRolesWithinGranterBounds(tx, {
+    tenantId,
+    granterTenantUserId: actorTenantUserId,
+    permissionIds: [permissionId],
+    path: "grant_permission_to_role",
+    resourceType: AUDIT_RESOURCE_TYPE_PERMISSION,
+    resourceId: roleId,
+    correlationId
+  });
 
   try {
     await tx.savepoint(

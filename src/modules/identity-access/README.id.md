@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:9cb9636c70506e67e6db0ef5c9c3299c3f1bc5e41578203c879f1f4bbcbb2c9f -->
+<!-- i18n-source-hash: sha256:8e8dd10b7f05167ad93072da0080b7f7bf358eb400571b57e88023d250f9fa7e -->
 
 # Identity & Access
 
@@ -101,6 +101,23 @@ action ter-seed:
   berlaku), termasuk `owner` (ADR-0191). Keduanya mengunci baris grup lebih dulu,
   sehingga kedua pemeriksaan tidak bisa lolos bersamaan. Menambahkan diri ke grup kosong, dan menambahkan orang
   lain, tetap diizinkan.
+  **Batas pemberi (ADR-0191 bagian 1, langkah 3a).** `assignRole`,
+  `assignRoleToGroup` dan `grantPermissionToRole`
+  (`POST /api/v1/roles/{id}/permissions`) memanggil
+  `assertRolesWithinGranterBounds` (`application/granter-bounds.ts`): kunci
+  izin yang diberikan harus himpunan bagian dari yang dipegang pemberi lewat
+  pemberian tenant-wide yang berlaku (langsung atau lewat grup; pegangan yang
+  terkurung di satu business scope tidak dihitung). Pemberi yang memegang peran
+  sistem `owner` dibatasi oleh apa yang boleh dipegang sebuah peran tenant.
+  Berada di balik `IDENTITY_ACCESS_GRANTER_BOUND_MODE` = `off` / `report`
+  (bawaan) / `enforce`: pada `report` event audit `grant_bound_would_refuse`
+  dicatat dan pemberian berjalan; pada `enforce` event audit
+  `grant_bound_refused` dicatat dan permintaan ditolak dengan 409
+  `ROLE_NOT_WITHIN_HOLDINGS`. Baris audit maupun respons tidak mendaftar kunci
+  izin. Baris peran target dikunci `FOR SHARE` selama pemeriksaan (`FOR UPDATE`
+  di `grantPermissionToRole`). Jalur pemberian lain (keanggotaan orang lain,
+  undangan, pemberian terdelegasi, persetujuan registrasi) dan laporan dampak
+  per tenant adalah langkah ADR berikutnya.
 
 Klien admin memakai helper `sendJson(method, url, body?)`
 (`src/lib/ui/admin-form-client.ts`) untuk PATCH/DELETE — script eksternal
