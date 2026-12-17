@@ -60,6 +60,22 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 
+import {
+  MIN_RATE_LIMIT_REASON_LENGTH,
+  evaluateRateLimitLedger,
+  extractRateLimitDeclarations,
+  rateLimitReasonProblem
+} from "./lib/route-rate-limit-gate";
+import { ROUTE_RATE_LIMIT_LEDGER } from "./lib/route-rate-limit-ledger";
+
+// Re-exported so the gate's tests keep one import site.
+export {
+  MIN_RATE_LIMIT_REASON_LENGTH,
+  evaluateRateLimitLedger,
+  extractRateLimitDeclarations,
+  rateLimitReasonProblem
+};
+
 /**
  * Each root carries its own extension set and its own remediation sentence,
  * because the answer differs: an API route must use `defineTenantRoute`, while
@@ -463,18 +479,45 @@ async function main(): Promise<void> {
 
   const { unlisted, stale, handRolledSuspension } =
     evaluateTenantRouteMigration(files, NOT_YET_MIGRATED);
+  // The rate limit gate reads every `.ts` file under src/ (route builders live
+  // in modules too), including the files that DEFINE the mechanism, so a default
+  // injected there cannot hide.
+  const rateLimitFiles: { path: string; content: string }[] = [];
+
+  for await (const file of walk("src", [".ts"])) {
+    const repoPath = file.split(path.sep).join("/");
+
+    rateLimitFiles.push({
+      path: repoPath,
+      content: await Bun.file(file).text()
+    });
+  }
+
+  const rateLimit = evaluateRateLimitLedger(
+    rateLimitFiles,
+    ROUTE_RATE_LIMIT_LEDGER
+  );
+  const rateLimitFailures =
+    rateLimit.badReason.length +
+    rateLimit.unlisted.length +
+    rateLimit.stale.length +
+    rateLimit.unparseable.length +
+    rateLimit.duplicate.length;
 
   if (
     unlisted.length === 0 &&
     stale.length === 0 &&
-    handRolledSuspension.length === 0
+    handRolledSuspension.length === 0 &&
+    rateLimitFailures === 0
   ) {
     console.log(
       `api:tenant-route:check OK — ${files.length} berkas di ` +
         `${SCAN_ROOTS.map((scan) => scan.root).join(" + ")}: memakai defineTenantRoute, ` +
         `atau salah satu dari ${NOT_YET_MIGRATED.length} berkas yang masih antre migrasi ` +
         "(rute API: Issue #255; layar admin: R3 / Issue #424); " +
-        "0 berkas memutuskan penangguhan ADR-0073 sendiri."
+        "0 berkas memutuskan penangguhan ADR-0073 sendiri; " +
+        `${Object.keys(ROUTE_RATE_LIMIT_LEDGER).length} rate limit opt-out/override ` +
+        "entries (ADR-0193), all reasoned and ledgered."
     );
     process.exit(0);
   }
@@ -502,8 +545,39 @@ async function main(): Promise<void> {
     );
   }
 
+  for (const { key, problem } of rateLimit.badReason) {
+    console.error(`${key} — rate limit opt-out/override rejected: ${problem}.`);
+  }
+
+  for (const key of rateLimit.unlisted) {
+    console.error(
+      `${key} — declares a rate limit opt-out/override (ADR-0193) that is not in ` +
+        "ROUTE_RATE_LIMIT_LEDGER (scripts/lib/route-rate-limit-ledger.ts). Add an entry with the " +
+        "exact same reason; a new opt-out is a reviewed diff."
+    );
+  }
+
+  for (const key of rateLimit.stale) {
+    console.error(
+      `${key} — is in ROUTE_RATE_LIMIT_LEDGER but the route no longer declares that opt-out/override ` +
+        "(or its kind or reason differs). Delete or update the entry."
+    );
+  }
+
+  for (const problem of rateLimit.unparseable) {
+    console.error(
+      `${problem}. The rate limit gate fails closed on what it cannot read.`
+    );
+  }
+
+  for (const key of rateLimit.duplicate) {
+    console.error(
+      `${key} — two rate limit declarations share one ledger key; keep one per exported handler.`
+    );
+  }
+
   console.error(
-    `\napi:tenant-route:check GAGAL — ${unlisted.length} berkas membuka transaksinya sendiri tanpa terdaftar, ` +
+    `\napi:tenant-route:check GAGAL — ${rateLimitFailures} rate limit ledger problems (ADR-0193), ${unlisted.length} berkas membuka transaksinya sendiri tanpa terdaftar, ` +
       `${stale.length} entri allowlist basi, ` +
       `${handRolledSuspension.length} berkas menyalin penangguhan ADR-0073.`
   );

@@ -64,6 +64,11 @@ export const POST = defineSelfServiceTenantRoute({
   // session, which is the opposite of what suspension is for.
   allowedWhileTenantSuspended:
     "Revocation only ever removes access; refusing it would protect a stolen session.",
+  // ADR-0193: opt-out recorded by the owner decision of 2026-12-17.
+  rateLimit: {
+    optOut:
+      "Security-restoring action that must work during an incident: the principal key is the identity, shared by the victim and an attacker holding a stolen session, so a per-identity write budget would let the attacker lock the victim out of ending the attacker's session; the route stays behind session authentication."
+  },
   workClass: "interactive",
   onUnauthenticated: (reason) =>
     reason === "tenant"
