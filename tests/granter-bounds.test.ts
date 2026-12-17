@@ -257,11 +257,10 @@ describe("assignRole: ordering", () => {
   });
 });
 
-describe("the three step-3a call sites are pinned (partial static gate)", () => {
-  // ADR-0191 section 4's full gate (every file that causes a role or membership
-  // grant calls the helper or is a named exception) lands with step 3b, when the
-  // remaining writers are wired. Until then this pins the three that exist, so
-  // one cannot lose its call unnoticed.
+describe("the call sites are pinned (the full gate is access:granter-bounds:check)", () => {
+  // ADR-0191 section 4's full gate lives in `scripts/granter-bounds-writers-check.ts`
+  // (and `tests/granter-bounds-writers-gate.test.ts`). This pins WHICH path each
+  // call records, so one cannot be mislabelled or lose its call unnoticed.
   const SITES: Array<[string, string]> = [
     [
       "src/modules/identity-access/application/user-admin.ts",
@@ -274,6 +273,26 @@ describe("the three step-3a call sites are pinned (partial static gate)", () => 
     [
       "src/modules/identity-access/application/role-admin.ts",
       'path: "grant_permission_to_role"'
+    ],
+    [
+      "src/modules/identity-access/application/role-admin.ts",
+      'path: "restore_role"'
+    ],
+    [
+      "src/modules/identity-access/application/user-group-admin.ts",
+      'path: "add_group_member"'
+    ],
+    [
+      "src/modules/identity-access/application/invitation-admin.ts",
+      'path: "create_invitation"'
+    ],
+    [
+      "src/modules/identity-access/application/self-registration.ts",
+      'path: "approve_registration"'
+    ],
+    [
+      "src/pages/api/v1/access/delegated-grants/index.ts",
+      'path: "approve_delegated_access"'
     ]
   ];
 
@@ -288,11 +307,24 @@ describe("the three step-3a call sites are pinned (partial static gate)", () => 
   test("the routes map the refusal to 409 ROLE_NOT_WITHIN_HOLDINGS", async () => {
     for (const file of [
       "src/pages/api/v1/access/assignments.ts",
-      "src/pages/api/v1/roles/[id]/permissions.ts"
+      "src/pages/api/v1/roles/[id]/permissions.ts",
+      "src/pages/api/v1/roles/[id]/restore.ts",
+      "src/pages/api/v1/user-groups/members.ts",
+      "src/pages/api/v1/access/delegated-grants/index.ts"
     ]) {
       const source = await Bun.file(file).text();
       expect(source).toMatch(
         /instanceof RoleNotWithinHoldingsError\)\s*\{\s*return fail\(\s*409,\s*"ROLE_NOT_WITHIN_HOLDINGS"/
+      );
+    }
+
+    for (const file of [
+      "src/pages/api/v1/invitations/index.ts",
+      "src/pages/api/v1/registration-requests/[id]/approve.ts"
+    ]) {
+      const source = await Bun.file(file).text();
+      expect(source).toMatch(
+        /outcome === "role_not_within_holdings"\)\s*\{\s*(\/\/[^\n]*\s*)*return fail\(\s*409,\s*"ROLE_NOT_WITHIN_HOLDINGS"/
       );
     }
   });

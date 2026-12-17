@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:91d590a4d198e294a06beb608b920fd625a6f08cad9440e599ba56df36b3716a -->
+<!-- i18n-source-hash: sha256:f3e1b4aa2b15bfd341876428e6585e7f17474b11255b64a486603348ba9ea907 -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-201 target menjalankan berkas di `scripts/`; 79 di antaranya
+202 target menjalankan berkas di `scripts/`; 80 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -37,6 +37,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `access:decision-log:coverage:check`                | `access-decision-log-coverage-check.ts`             | ✅   |
 | `access:entitlement:deny-only:check`                | `access-entitlement-deny-only-check.ts`             | ✅   |
 | `access:grant-readers:check`                        | `access-grant-readers-check.ts`                     | ✅   |
+| `access:granter-bounds:check`                       | `granter-bounds-writers-check.ts`                   | ✅   |
 | `access:permissions:enforcement:check`              | `permission-enforcement-check.ts`                   | ✅   |
 | `admin:screen-coverage:check`                       | `admin-screen-coverage-check.ts`                    | ✅   |
 | `admin:ux-rules:audit`                              | `admin-ux-rules-audit.ts`                           | —    |

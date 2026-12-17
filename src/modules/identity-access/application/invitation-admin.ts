@@ -35,6 +35,10 @@ import {
 import { sealUrlParams } from "../../../lib/security/secure-url-params";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import {
+  assertRolesWithinGranterBounds,
+  RoleNotWithinHoldingsError
+} from "./granter-bounds";
+import {
   encodeKeysetCursor,
   keysetCursorCreatedAtSql
 } from "../../_shared/keyset-pagination";
@@ -75,7 +79,9 @@ export type CreateInvitationResult =
   | { outcome: "identifier_taken" }
   | { outcome: "already_pending" }
   | { outcome: "unknown_role" }
-  | { outcome: "system_role"; roleCodes: string[] };
+  | { outcome: "system_role"; roleCodes: string[] }
+  /** ADR-0191: a named role confers more than the inviter holds (`enforce` only). */
+  | { outcome: "role_not_within_holdings" };
 
 export type RevokeInvitationResult =
   { outcome: "revoked" } | { outcome: "not_found" };
@@ -288,6 +294,47 @@ export async function createInvitation(
     }
 
     grantedRoleCodes = found.map((row) => row.role_code).sort();
+
+    // Cheap duplicate check BEFORE the bound, so a `report` row counts a real
+    // attempt and not a request the INSERT below would turn into
+    // `already_pending` anyway. The INSERT's ON CONFLICT stays the authority
+    // for the race this read cannot close.
+    const pending = (await tx`
+      SELECT 1 FROM awcms_invitations
+      WHERE tenant_id = ${tenantId}
+        AND login_identifier = ${input.loginIdentifier}
+        AND status = 'pending'
+      LIMIT 1
+    `) as unknown[];
+
+    if (pending.length > 0) {
+      return { outcome: "already_pending" };
+    }
+
+    // ADR-0191 section 1(e): the roles an invitation names are bounded by the
+    // INVITER's holdings, here at creation; acceptance later applies roles that
+    // were already checked (it has no acting administrator). Behind the
+    // report/enforce switch and before the first write. The refusal is returned
+    // as an outcome from inside the transaction so its audit row COMMITs.
+    try {
+      await assertRolesWithinGranterBounds(tx, {
+        tenantId,
+        granterTenantUserId: inviterTenantUserId,
+        roleIds: input.roleIds,
+        path: "create_invitation",
+        resourceType: "invitation",
+        ...(options.correlationId === undefined
+          ? {}
+          : { correlationId: options.correlationId })
+      });
+    } catch (error) {
+      // tx-swallow-ok: raised by application code before any write; no
+      // database error is caught here, so the transaction is still healthy.
+      if (error instanceof RoleNotWithinHoldingsError) {
+        return { outcome: "role_not_within_holdings" };
+      }
+      throw error;
+    }
   }
 
   const rawToken = generateInviteToken();

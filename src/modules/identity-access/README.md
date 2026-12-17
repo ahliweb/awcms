@@ -98,9 +98,14 @@ action:
   effect), owner included (ADR-0191). Both take a row lock on the group first,
   so the two checks cannot pass in parallel. Adding yourself to an empty group, and
   adding other people, stay allowed.
-  **Grant bound (ADR-0191 section 1, step 3a).** `assignRole`,
-  `assignRoleToGroup` and `grantPermissionToRole`
-  (`POST /api/v1/roles/{id}/permissions`) call
+  **Grant bound (ADR-0191 section 1, steps 3a and 3b).** `assignRole`,
+  `assignRoleToGroup`, `grantPermissionToRole`
+  (`POST /api/v1/roles/{id}/permissions`), `addUserGroupMember` for ANOTHER
+  person (every live role the group holds must be within the actor's holdings;
+  re-adding an existing member is a no-op and is not checked), `createInvitation`
+  (bounded by the inviter, at creation), `approveRegistrationRequest` (bounded by
+  the reviewer) and `POST /api/v1/access/delegated-grants` (bounded by the
+  approver, in the route, before its savepoint) call
   `assertRolesWithinGranterBounds` (`application/granter-bounds.ts`): the
   permission keys a grant confers must be a subset of what the granter holds
   through tenant-wide grants in force (direct or through a group; a holding
@@ -111,11 +116,21 @@ action:
   and the grant proceeds; in `enforce` the audit event `grant_bound_refused` is
   recorded and the request is refused with 409 `ROLE_NOT_WITHIN_HOLDINGS`. Neither
   row, nor the response, lists permission keys. The target role row is locked
-  `FOR SHARE` during the check (`FOR UPDATE` in `grantPermissionToRole`). Other
-  grant paths (membership of other people, invitations, delegated grants,
-  registration approval) and the per-tenant impact report are later steps of the
-  ADR, so `enforce` is PARTIAL until step 3b lands (those paths bypass the
-  bound) and must not be switched on before then. An unrecognized non-empty mode
+  `FOR SHARE` during the check (`FOR UPDATE` in `grantPermissionToRole`; the
+  group row `FOR SHARE` when adding a member). Invitation acceptance and
+  delegated-access redemption apply roles already bounded where they were
+  chosen. The static gate `bun run access:granter-bounds:check` fails when a
+  file that causes a grant neither calls the helper nor is a named exception.
+  After step 3b `enforce` covers every ADR-0191 section 1 path plus role restore
+  (`restoreRole`: the restorer must hold every permission of the role, because
+  restoring revives it for all current holders); business-scope assignment is
+  not yet bounded (Q5). Invitations and delegated grants created before
+  `enforce` are NOT re-checked at redemption (ADR-0191 amendment 1): the
+  per-tenant impact report (step 4, still to come) must list pending invitations
+  and unredeemed delegated grants that exceed their creator's holdings, and the
+  enforce runbook revokes and reissues them. Read what `report` recorded before
+  switching to `enforce`. The self-add refusal (`SELF_ASSIGN_DENIED`) stays
+  outside the switch. An unrecognized non-empty mode
   value fails closed to `enforce` (logged once). The check costs a few queries
   on an administrative path, not on request authorization.
 

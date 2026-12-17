@@ -216,9 +216,10 @@ paths:
                     Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is
                     `enforce` (the default `report` records the audit event
                     `grant_bound_would_refuse` and grants as before). `enforce`
-                    is partial until ADR-0191 step 3b (other grant paths bypass
-                    the bound) and must not be enabled before then. The
-                    granter holds less, tenant-wide, than the grant confers.
+                    covers every ADR-0191 section 1 path plus role restore
+                    since step 3b (business-scope assignment is not yet
+                    bounded, ADR-0191 Q5); read the impact report (step 4, not
+                    yet available) before enabling it. The granter holds less, tenant-wide, than the grant confers.
                     The response names no permission key.
                   value:
                     success: false
@@ -2116,6 +2117,19 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                roleNotWithinHoldings:
+                  summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 section 1)
+                  description: >-
+                    Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is
+                    `enforce` (the default `report` records the audit event
+                    `grant_bound_would_refuse` and proceeds as before). A chosen role confers more than the reviewer holds tenant-wide.
+                    The response names no permission key.
+                  value:
+                    success: false
+                    error:
+                      code: ROLE_NOT_WITHIN_HOLDINGS
+                      message: The role confers more than you hold.
   /api/v1/registration-requests/{id}/reject:
     post:
       operationId: rejectRegistrationRequest
@@ -3106,9 +3120,10 @@ paths:
                     Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is
                     `enforce` (the default `report` records the audit event
                     `grant_bound_would_refuse` and grants as before). `enforce`
-                    is partial until ADR-0191 step 3b (other grant paths bypass
-                    the bound) and must not be enabled before then. The
-                    granter does not hold the permission being added tenant-wide.
+                    covers every ADR-0191 section 1 path plus role restore
+                    since step 3b (business-scope assignment is not yet
+                    bounded, ADR-0191 Q5); read the impact report (step 4, not
+                    yet available) before enabling it. The granter does not hold the permission being added tenant-wide.
                     The response names no permission key.
                   value:
                     success: false
@@ -3209,6 +3224,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                roleNotWithinHoldings:
+                  summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 amendment)
+                  description: >-
+                    Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is
+                    `enforce` (the default `report` records the audit event
+                    `grant_bound_would_refuse` and restores as before). The
+                    restorer does not hold, tenant-wide, every permission of
+                    the role being restored. The response names no permission
+                    key.
+                  value:
+                    success: false
+                    error:
+                      code: ROLE_NOT_WITHIN_HOLDINGS
+                      message: The role confers more than you hold.
   /api/v1/users:
     get:
       operationId: listTenantUsers
@@ -5092,6 +5122,19 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                roleNotWithinHoldings:
+                  summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 section 1)
+                  description: >-
+                    Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is
+                    `enforce` (the default `report` records the audit event
+                    `grant_bound_would_refuse` and proceeds as before). Adding ANOTHER person: the group holds a role that confers more than the actor holds tenant-wide. The self-add refusal above is not switched.
+                    The response names no permission key.
+                  value:
+                    success: false
+                    error:
+                      code: ROLE_NOT_WITHIN_HOLDINGS
+                      message: The role confers more than you hold.
     delete:
       operationId: removeUserGroupMember
       tags:
@@ -5273,6 +5316,19 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                roleNotWithinHoldings:
+                  summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 section 1)
+                  description: >-
+                    Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is
+                    `enforce` (the default `report` records the audit event
+                    `grant_bound_would_refuse` and proceeds as before). A named role confers more than the inviter holds tenant-wide.
+                    The response names no permission key.
+                  value:
+                    success: false
+                    error:
+                      code: ROLE_NOT_WITHIN_HOLDINGS
+                      message: The role confers more than you hold.
   /api/v1/invitations/{id}/revoke:
     post:
       operationId: revokeInvitation
@@ -5850,6 +5906,24 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "409":
+          description: >-
+            `ROLE_NOT_WITHIN_HOLDINGS` - the role confers more than the
+            approver holds tenant-wide (ADR-0191 section 1; returned only when
+            `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`). The response
+            names no permission key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                roleNotWithinHoldings:
+                  summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 section 1)
+                  value:
+                    success: false
+                    error:
+                      code: ROLE_NOT_WITHIN_HOLDINGS
+                      message: The role confers more than you hold.
   /api/v1/access/delegated-grants/{id}:
     delete:
       operationId: revokeDelegatedAccess

@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 
+import { RoleNotWithinHoldingsError } from "../../../../../modules/identity-access/application/granter-bounds";
 import { fail, ok } from "../../../../../modules/_shared/api-response";
 import { getDatabaseClient } from "../../../../../lib/database/client";
 import { withTenant } from "../../../../../lib/database/tenant-context";
@@ -76,6 +77,9 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
       // Caught INSIDE `withTenant`: the unique violation that produced this
       // error ran in a savepoint inside `restoreRole`, so the transaction is
       // still valid and the 409 commits normally.
+      if (error instanceof RoleNotWithinHoldingsError) {
+        return fail(409, "ROLE_NOT_WITHIN_HOLDINGS", error.message);
+      }
       if (error instanceof DuplicateRoleCodeError) {
         return fail(409, "ROLE_CODE_ALREADY_EXISTS", error.message);
       }

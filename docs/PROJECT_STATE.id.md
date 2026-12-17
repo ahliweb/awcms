@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:2dc0d893c692cb7f4f8a29b97ea6bc987a638e2835e8f99454470787b3e68749 -->
+<!-- i18n-source-hash: sha256:354a089174f340a57b6c60d80da7b7d4b8f9a1a02bd6c997a580f37178abb893 -->
 
 # AWCMS — Project State & Continuation
 
@@ -140,7 +140,7 @@ Model tata kelola dipakai-langsung/tanpa-repo-turunan (ADR-0034 §2/§3) **tidak
 | ADR                                | **0000**–**0194** (`0000` = template; status ADR tertinggi: **Accepted (2026-12-17)**)                         | `ls docs/adr/`                                                                          |
 | Layar admin                        | **110** berkas `.astro` di `src/pages/admin/`; **1 dari 40** modul tanpa `navigation:` (`telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
 | Berkas `.astro`                    | **140** (82.625 baris) — soal typecheck lihat §6                                                               | `find src -name '*.astro'`                                                              |
-| Gerbang                            | **83** di rantai `bun run check`                                                                               | `scripts.check` di `package.json`, dipisah pada `&&`                                    |
+| Gerbang                            | **84** di rantai `bun run check`                                                                               | `scripts.check` di `package.json`, dipisah pada `&&`                                    |
 | Kontrak                            | OpenAPI modular per-modul + AsyncAPI; `MODULE_CONTRACT_VERSION` **4.24.0**                                     | `openapi/`, `asyncapi/`, `_shared/module-contract.ts`                                   |
 
 <!-- project-state-inventory:selesai -->

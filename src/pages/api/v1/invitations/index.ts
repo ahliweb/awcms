@@ -290,6 +290,13 @@ export const POST = defineTenantRoute<CreatePrepared>({
         "A system role cannot be granted through an invitation."
       );
     }
+    if (result.outcome === "role_not_within_holdings") {
+      return fail(
+        409,
+        "ROLE_NOT_WITHIN_HOLDINGS",
+        "The role confers more than you hold."
+      );
+    }
     if (result.outcome === "unknown_role") {
       return fail(
         400,
