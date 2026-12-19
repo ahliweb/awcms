@@ -1,6 +1,6 @@
 ---
 name: pelaksana-kritis
-description: Agent pelaksana untuk sub-tugas KRITIS yang didelegasikan orchestrator Fable — arsitektur lintas sistem, keamanan, migrasi data, dan kode kritis yang kesalahannya mahal. Dipakai hanya saat orchestrator berjalan di Fable; saat orchestrator Opus, tugas semacam ini dikerjakan orchestrator sendiri atau pelaksana-kompleks dengan effort high. Mengerjakan satu scope yang sudah dibatasi sampai tuntas lalu melapor. Tidak mendelegasikan ke agent lain.
+description: Agent pelaksana untuk sub-tugas KRITIS yang didelegasikan orchestrator — arsitektur lintas sistem, keamanan, migrasi data, dan kode kritis yang kesalahannya mahal. Dipakai hanya saat orchestrator berjalan di Opus atau Fable (pelaksana tidak boleh lebih tinggi dari orchestrator); saat orchestrator Sonnet, tugas semacam ini dieskalasi atau dikerjakan orchestrator sendiri dengan effort high dan ditinjau peninjau-senior. Mengerjakan satu scope yang sudah dibatasi sampai tuntas lalu melapor. Tidak mendelegasikan ke agent lain.
 model: opus
 effort: high
 ---
