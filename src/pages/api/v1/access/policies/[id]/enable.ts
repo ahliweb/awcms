@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { recordAuditEvent } from "../../../../../../modules/logging/application/audit-log";
 import {
   getAbacPolicyById,
@@ -21,35 +13,20 @@ const CONFIGURE_GUARD = {
   action: "configure" as const
 };
 
-export const POST: APIRoute = async ({ request, cookies, params }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-  const id = params.id;
-  if (!id) {
-    return fail(400, "VALIDATION_ERROR", "Policy id is required.");
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  let mutated = false;
-  const response = await withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CONFIGURE_GUARD
-    );
-    if (!auth.allowed) {
-      return auth.denied;
+/**
+ * `POST /api/v1/access/policies/{id}/enable` — enable an ABAC policy.
+ *
+ * ADR-0193 step 4: default `write` class (enabling adds a constraint). The
+ * route administers access, so it refuses every machine credential.
+ */
+export const POST = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: CONFIGURE_GUARD,
+  handler: async ({ tx, tenantId, auth, params }) => {
+    const id = params.id;
+    if (!id) {
+      return fail(400, "VALIDATION_ERROR", "Policy id is required.");
     }
 
     const existing = await getAbacPolicyById(tx, tenantId, id);
@@ -74,12 +51,11 @@ export const POST: APIRoute = async ({ request, cookies, params }) => {
       attributes: { policyCode: record.policyCode, effect: record.effect }
     });
 
-    mutated = true;
-    return ok({ policy: record });
-  });
-
-  if (mutated) {
+    // Local optimization, dropped just before the factory commits (see
+    // `POST /api/v1/access/policies`): the database version check keeps the
+    // cache correct.
     invalidatePolicyCache(tenantId);
+
+    return ok({ policy: record });
   }
-  return response;
-};
+});

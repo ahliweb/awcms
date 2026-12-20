@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md)
 
-<!-- i18n-source-hash: sha256:66ac0ac9bcf77e5e775f1cf0e4ceacb5efd9535cf922c70b6379d1252c67079a -->
+<!-- i18n-source-hash: sha256:322483b8cf9a5c80faa39b1f75fbaa754e92ae1827a86d12355040eb9db8b190 -->
 
 # ADR-0193 — Route tulis dan route berat yang terautentikasi mendapat rate limit bawaan per principal di factory route, dengan opt-out beralasan
 
@@ -304,6 +304,29 @@ Deklarasi. Setiap route factory yang guard-nya bisa `create` atau `update` menya
 Verifikasi. `tests/machine-write-posture.test.ts` (aturan dan bawaannya, posisinya di guard, opsi factory dan pemeriksaan saat definisi, gerbang dua arah termasuk setiap ejaan non-langsung, pohon sebenarnya) dan `tests/integration/machine-write-posture.integration.test.ts` (kredensial kelas tulis di dalam CIDR pada setiap route yang menyatakan `"refuse"` mendapat `403`, baris deny dengan sentinel dan tanpa baris allow; body tidak valid dijawab `403`, juga pada route bentuk-fungsi; operasi berpemetaan-read pada route `"refuse"` ditolak sementara route tanpa deklarasi tetap membaca; anggaran satu tidak habis oleh tiga penolakan; seorang pengguna dan route `admit` tidak terpengaruh). Uji integrasi gagal tanpa factory meneruskan opsinya, tanpa guard unprepared, dan tanpa `"refuse"` mencakup `read`.
 
 Batas. Route yang menolak kredensial mesin hanya di handler mempertahankan jawaban `INTERACTIVE_SESSION_REQUIRED` yang bergantung pada handler itu, bukan guard. Route buatan-tangan (antrean migrasi langkah 4) tidak dicakup gerbang ini sampai dipindah ke factory. Handler yang membuat panggilan `authorizeInTransaction` tambahan dengan `clientIp` meneruskan posturnya sendiri.
+
+### 2026-12-18: langkah 4 gelombang 3a memindahkan keluarga kendali akses (22 handler tulis buatan-tangan) ke factory
+
+Langkah 4, gelombang ketiga, bagian pertama: berkas route keluarga kendali akses di bawah `src/pages/api/v1/{access,roles,users,abac,identity}` yang membuka transaksi tenant sendiri. Dua puluh dua berkas pindah ke `defineTenantRoute`, masing-masing dengan pemeriksaan izin, idempotensi, baris audit, dan bentuk respons yang sama dengan main (sembilan handler baca di berkas itu ikut pindah dan tidak dikenai biaya). Ratchet turun dari 175 ke 153 berkas. Diukur pada pohon setelah pemindahan: tersisa 115 handler tulis buatan-tangan (blog 31, workflows 13, auth 12, seo 11, sync 6, news-portal 6, theming 6, tenant 5, comments 5, dan 20 di 8 modul yang lebih kecil).
+
+Kelas. Pencabutan dan penahanan adalah `write` (keputusan pemilik pada #2173); route yang memberi hak, atau dapat mencabut pembatasan, adalah `sensitive_write`.
+
+| Kelas             | Handler                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `sensitive_write` | penugasan peran (POST), pemberian izin peran (POST), pemulihan peran (POST), pembuatan penugasan lingkup bisnis (POST), persetujuan pengecualian SoD (POST), pembaruan kebijakan ABAC (PATCH), pembaruan kebijakan akses (PUT), penonaktifan kebijakan akses (POST)                                                                                                                                                     |
+| `write`           | pencabutan penugasan peran (DELETE), pembuatan, penggantian nama, dan hapus-lunak peran, pencabutan izin peran, pembaruan pengguna (PATCH; aktivasi dan nonaktivasi memakai satu handler, sehingga anggaran penahanan yang berlaku), pembuatan kebijakan ABAC dan kebijakan akses, pengaktifan dan simulasi kebijakan akses, pencabutan penugasan lingkup bisnis, pembuatan, penolakan, dan pencabutan pengecualian SoD |
+
+Kredensial mesin. Setiap handler non-baca yang dipindah menyatakan `machineWrite: "refuse"` (issue #2184), termasuk yang aksi guard-nya (`configure`, `assign`, `revoke`, `approve`, `reject`, `analyze`) sudah ditolak oleh plafon ADR-0092, sehingga penolakan dinyatakan di guard dan log keputusan mencatat sentinel write-forbidden. Dua route `create` (penugasan lingkup bisnis dan pengecualian) adalah yang akan menerima kredensial kelas tulis di dalam CIDR-nya bila postur dinyatakan `{ admit }`; sebuah uji integrasi mengunci penolakan di sana. Handler baca tidak menyatakan apa pun, sehingga kredensial baca-saja tetap dapat membaca seperti sebelumnya. Tidak ada handler yang butuh `authorizeUnprepared` (semua guard berupa konstanta statis).
+
+Perbedaan dari main, semuanya disengaja atau melekat pada factory.
+
+1. Validasi input, jawaban ukuran badan, id path yang hilang, dan nilai query yang cacat pada route yang dipindah kini datang setelah jawaban izin (ditahan oleh `prepare`, atau di handler untuk query), seperti gelombang sebelumnya. Pemanggil tak berwenang mendapat `403` dan baris log keputusan, bukan `400` atau `413` yang mendahului pemeriksaan.
+2. Cache kebijakan. Enam route tulis kebijakan menyegarkan cache kebijakan lokal setelah transaksinya commit; factory tidak punya titik setelah-commit, sehingga kini memanggil `invalidatePolicyCache` di handler tepat sebelum factory melakukan commit. Cache diperiksa terhadap versi basis data pada setiap pemakaian (issue #1482), jadi ini optimasi lokal dengan hasil yang terlihat sama, bukan ketergantungan kebenaran; penulisan yang di-rollback paling buruk membuat cache tersegarkan satu permintaan lebih awal.
+3. Route idempoten (penugasan peran, penugasan lingkup bisnis, persetujuan pengecualian) mempertahankan urutannya: izin, `Idempotency-Key`, validasi, replay atau eksekusi. Penolakan self-assignment dan batas pemberi hak dari ADR-0191 tetap ditangkap di dalam transaksi dan dijawab `409`, sehingga baris audit yang dicatat sebelum penolakan tetap ter-commit; uji mengirim self-assignment dan menghitung barisnya.
+
+Dibiarkan buatan-tangan, dengan alasan: `POST /api/v1/access/evaluate` tidak punya guard izin (pemanggil menanyakan aksesnya sendiri lewat `resolveTenantContext`, pengecualian chokepoint yang sudah ada). `defineSelfServiceTenantRoute` akan menambah penolakan tenant ditangguhkan dan mengubah perilaku kredensial mesinnya, sehingga pemindahan tidak mempertahankan perilaku; ia tetap di ratchet.
+
+Kontrak: 22 operasi yang kini dibatasi merujuk `RateLimited` bersama (hanya 429 tambahan; tidak ada respons lain yang berubah).
 
 ## Lampiran A — route tulis dan berat terautentikasi tanpa limiter saat ini
 

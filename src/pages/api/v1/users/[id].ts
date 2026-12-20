@@ -1,17 +1,9 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../lib/database/client";
-import { withTenant } from "../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../lib/security/request-body-limit";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../modules/identity-access/application/access-guard";
 import {
   setTenantUserStatus,
   validateSetStatusInput
@@ -31,39 +23,38 @@ const UPDATE_GUARD = {
   action: "configure" as const
 };
 
+type SetStatusPrepared = {
+  validation: ReturnType<typeof validateSetStatusInput>;
+};
+
 /**
  * `PATCH /api/v1/users/{id}` — activate / deactivate a tenant user by setting
  * `status` to `active` / `inactive` (there is no `deleted_at` on
  * `awcms_tenant_users`). High-risk: audited. Cookie or bearer auth.
+ *
+ * ADR-0193 step 4: default `write` class. The same route deactivates (the
+ * containment an operator needs in bulk during an incident) and re-activates an
+ * existing, already-granted user, which confers no new role. The route
+ * administers access, so it refuses every machine credential.
  */
-export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const tenantUserId = params.id;
+export const PATCH = defineTenantRoute<SetStatusPrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!tenantUserId)
-    return fail(400, "VALIDATION_ERROR", "User id is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+    return { validation: validateSetStatusInput(bodyRead.value) };
+  },
+  authorize: UPDATE_GUARD,
+  handler: async ({ tx, tenantId, auth, params, prepared, locals }) => {
+    const tenantUserId = params.id;
+    const { validation } = prepared;
+    const correlationId = locals.correlationId;
 
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
-
-  const validation = validateSetStatusInput(bodyRead.value);
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      UPDATE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    if (!tenantUserId) {
+      return fail(400, "VALIDATION_ERROR", "User id is required.");
+    }
 
     if (!validation.valid) {
       return fail(
@@ -103,5 +94,5 @@ export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
     }
 
     return ok(result.record);
-  });
-};
+  }
+});

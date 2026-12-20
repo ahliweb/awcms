@@ -720,13 +720,14 @@ Login identity, session authentication, and tenant user membership.
 
 **Responses**
 
-| Status | Description                                                              | Schema                                 |
-| ------ | ------------------------------------------------------------------------ | -------------------------------------- |
-| 201    | Policy created.                                                          | object                                 |
-| 400    | Validation error.                                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                              | [`ApiError`](#standard-error-envelope) |
-| 409    | policyCode is already taken in this tenant (POLICY_CODE_ALREADY_EXISTS). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | Policy created.                                                                                                | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | policyCode is already taken in this tenant (POLICY_CODE_ALREADY_EXISTS).                                       | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `PATCH /api/v1/abac/policies/{id}` — Update an ABAC policy's effect/description and/or enable-disable it (high-risk; audit-logged).
 
@@ -743,13 +744,14 @@ Login identity, session authentication, and tenant user membership.
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Policy updated.             | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Policy updated.                                                                                                | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/access/assignments` — Assign a role to a tenant user (high-risk, audited, idempotent).
 
@@ -762,14 +764,15 @@ Grants a role to a tenant user. Idempotent at the DB unique index — a repeat a
 
 **Responses**
 
-| Status | Description                                       | Schema                                 |
-| ------ | ------------------------------------------------- | -------------------------------------- |
-| 200    | The created assignment.                           | object                                 |
-| 400    | Validation error.                                 | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                       | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                       | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                               | [`ApiError`](#standard-error-envelope) |
-| 409    | The role is already assigned to this tenant user. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The created assignment.                                                                                        | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | The role is already assigned to this tenant user.                                                              | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/access/assignments` — Revoke a role from a tenant user (high-risk, audited).
 
@@ -782,13 +785,14 @@ Removes a role assignment. 404 when no such assignment exists. Gated on `identit
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | The assignment was removed. | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The assignment was removed.                                                                                    | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/access/delegated-grants` — List delegated-access grants, live and historical.
 
@@ -1018,13 +1022,14 @@ Validates the condition DSL fail-closed before any write, so an invalid policy c
 
 **Responses**
 
-| Status | Description                                                       | Schema                                 |
-| ------ | ----------------------------------------------------------------- | -------------------------------------- |
-| 200    | The created policy.                                               | object                                 |
-| 400    | Validation error.                                                 | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                       | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                       | [`ApiError`](#standard-error-envelope) |
-| 409    | A policy with that policyCode already exists (RESOURCE_CONFLICT). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The created policy.                                                                                            | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | A policy with that policyCode already exists (RESOURCE_CONFLICT).                                              | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/access/policies/{id}` — Read one dynamic ABAC (DSL) policy (Issue #179).
 
@@ -1054,14 +1059,15 @@ Validates the condition DSL fail-closed before any write. Gated on `identity_acc
 
 **Responses**
 
-| Status | Description                                                       | Schema                                 |
-| ------ | ----------------------------------------------------------------- | -------------------------------------- |
-| 200    | The updated policy.                                               | object                                 |
-| 400    | Validation error.                                                 | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                       | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                       | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                               | [`ApiError`](#standard-error-envelope) |
-| 409    | A policy with that policyCode already exists (RESOURCE_CONFLICT). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The updated policy.                                                                                            | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | A policy with that policyCode already exists (RESOURCE_CONFLICT).                                              | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/access/policies/{id}/disable` — Disable a dynamic ABAC (DSL) policy (high-risk; audit-logged).
 
@@ -1072,13 +1078,14 @@ Marks the policy inactive so the evaluator stops applying it (deactivate-not-del
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | The disabled policy.        | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The disabled policy.                                                                                           | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/access/policies/{id}/enable` — Enable a dynamic ABAC (DSL) policy (high-risk; audit-logged).
 
@@ -1089,13 +1096,14 @@ Marks the policy active so the evaluator applies it. Gated on `identity_access.a
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | The enabled policy.         | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The enabled policy.                                                                                            | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/access/policies/simulate` — Read-only ABAC decision simulation/preview (Issue #179; audited, never mutates).
 
@@ -1108,12 +1116,13 @@ Returns what `evaluateAccess` would decide for a hypothetical subject/request/en
 
 **Responses**
 
-| Status | Description                                  | Schema                                 |
-| ------ | -------------------------------------------- | -------------------------------------- |
-| 200    | The simulated decision and per-policy trace. | object                                 |
-| 400    | Validation error.                            | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                  | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                  | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The simulated decision and per-policy trace.                                                                   | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/auth/delegated-access/redeem` — Exchange a delegated-access code for a membership in the customer's tenant.
 
@@ -2156,14 +2165,15 @@ Grants a subject a role/permission context restricted to one business scope. The
 
 **Responses**
 
-| Status | Description                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------- | -------------------------------------- |
-| 200    | The created business-scope assignment.                         | object                                 |
-| 400    | Validation error.                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | The Idempotency-Key was already used with a different request. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The created business-scope assignment.                                                                         | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | The Idempotency-Key was already used with a different request.                                                 | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/identity/business-scope/assignments/{id}/revoke` — Revoke a business-scope assignment (high-risk, audited, idempotent).
 
@@ -2183,14 +2193,15 @@ Revokes an active business-scope assignment (transitions it to `revoked`; append
 
 **Responses**
 
-| Status | Description                                                                               | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The revoked business-scope assignment.                                                    | object                                 |
-| 400    | Validation error.                                                                         | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                               | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                               | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                       | [`ApiError`](#standard-error-envelope) |
-| 409    | The assignment is not active, or the Idempotency-Key was reused with a different request. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The revoked business-scope assignment.                                                                         | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | The assignment is not active, or the Idempotency-Key was reused with a different request.                      | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/identity/business-scope/conflicts` — List the SoD conflict evaluation log (Issue #181).
 
@@ -2257,13 +2268,14 @@ Requests a bounded-lifetime, scope-bound exception to a registered SoD rule (`st
 
 **Responses**
 
-| Status | Description                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------- | -------------------------------------- |
-| 200    | The created (pending) SoD conflict exception.                  | object                                 |
-| 400    | Validation error.                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                    | [`ApiError`](#standard-error-envelope) |
-| 409    | The Idempotency-Key was already used with a different request. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The created (pending) SoD conflict exception.                                                                  | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | The Idempotency-Key was already used with a different request.                                                 | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/identity/business-scope/exceptions/{id}/approve` — Approve a pending SoD conflict exception (high-risk, audited, idempotent).
 
@@ -2287,14 +2299,15 @@ Requires `Idempotency-Key`; audited at `critical` severity.
 
 **Responses**
 
-| Status | Description                                                                               | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The approved SoD conflict exception.                                                      | object                                 |
-| 400    | Validation error.                                                                         | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                               | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                               | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                       | [`ApiError`](#standard-error-envelope) |
-| 409    | The exception is not pending, or the Idempotency-Key was reused with a different request. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The approved SoD conflict exception.                                                                           | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | The exception is not pending, or the Idempotency-Key was reused with a different request.                      | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/identity/business-scope/exceptions/{id}/reject` — Reject a pending SoD conflict exception (audited, idempotent).
 
@@ -2314,14 +2327,15 @@ Rejects a pending exception — the safe outcome (the conflict stays denied). Ga
 
 **Responses**
 
-| Status | Description                                                                               | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The rejected SoD conflict exception.                                                      | object                                 |
-| 400    | Validation error.                                                                         | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                               | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                               | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                       | [`ApiError`](#standard-error-envelope) |
-| 409    | The exception is not pending, or the Idempotency-Key was reused with a different request. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The rejected SoD conflict exception.                                                                           | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | The exception is not pending, or the Idempotency-Key was reused with a different request.                      | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/identity/business-scope/exceptions/{id}/revoke` — Revoke an approved SoD conflict exception (high-risk, audited, idempotent).
 
@@ -2341,14 +2355,15 @@ Revokes a previously approved exception, ending the override early (immediately 
 
 **Responses**
 
-| Status | Description                                                                                | Schema                                 |
-| ------ | ------------------------------------------------------------------------------------------ | -------------------------------------- |
-| 200    | The revoked SoD conflict exception.                                                        | object                                 |
-| 400    | Validation error.                                                                          | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                        | [`ApiError`](#standard-error-envelope) |
-| 409    | The exception is not approved, or the Idempotency-Key was reused with a different request. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The revoked SoD conflict exception.                                                                            | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | The exception is not approved, or the Idempotency-Key was reused with a different request.                     | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/invitations` — List this tenant's invitations (identity_access.invitations.read).
 
@@ -2659,13 +2674,14 @@ A rejection email would confirm to an anonymous submitter that this tenant exist
 
 **Responses**
 
-| Status | Description                                                                         | Schema                                 |
-| ------ | ----------------------------------------------------------------------------------- | -------------------------------------- |
-| 201    | Role created.                                                                       | object                                 |
-| 400    | Validation error.                                                                   | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                         | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                         | [`ApiError`](#standard-error-envelope) |
-| 409    | roleCode is already taken by a live role in this tenant (ROLE_CODE_ALREADY_EXISTS). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | Role created.                                                                                                  | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | roleCode is already taken by a live role in this tenant (ROLE_CODE_ALREADY_EXISTS).                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `PATCH /api/v1/roles/{id}` — Rename a role (audited; requires access_control.configure).
 
@@ -2682,13 +2698,14 @@ A rejection email would confirm to an anonymous submitter that this tenant exist
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Role updated.               | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Role updated.                                                                                                  | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/roles/{id}` — Soft-delete a role (audited; requires access_control.configure). System roles are rejected with 409.
 
@@ -2705,14 +2722,15 @@ A rejection email would confirm to an anonymous submitter that this tenant exist
 
 **Responses**
 
-| Status | Description                                                              | Schema                                 |
-| ------ | ------------------------------------------------------------------------ | -------------------------------------- |
-| 200    | Role soft-deleted.                                                       | object                                 |
-| 400    | Validation error.                                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                              | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                      | [`ApiError`](#standard-error-envelope) |
-| 409    | The role is a system role and cannot be deleted (ROLE_SYSTEM_PROTECTED). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Role soft-deleted.                                                                                             | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | The role is a system role and cannot be deleted (ROLE_SYSTEM_PROTECTED).                                       | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/roles/{id}/permissions` — Grant a catalogued permission to a role (audited; requires access_control.configure).
 
@@ -2729,14 +2747,15 @@ A rejection email would confirm to an anonymous submitter that this tenant exist
 
 **Responses**
 
-| Status | Description                                                                       | Schema                                 |
-| ------ | --------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Permission granted.                                                               | object                                 |
-| 400    | Validation error.                                                                 | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                       | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                       | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                               | [`ApiError`](#standard-error-envelope) |
-| 409    | The permission is already granted to this role (ROLE_PERMISSION_ALREADY_GRANTED). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Permission granted.                                                                                            | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | The permission is already granted to this role (ROLE_PERMISSION_ALREADY_GRANTED).                              | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/roles/{id}/permissions` — Revoke a permission from a role (audited; requires access_control.configure).
 
@@ -2753,13 +2772,14 @@ A rejection email would confirm to an anonymous submitter that this tenant exist
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Permission revoked.         | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Permission revoked.                                                                                            | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/roles/{id}/restore` — Restore a soft-deleted role (audited; requires access_control.configure).
 
@@ -2774,14 +2794,15 @@ A rejection email would confirm to an anonymous submitter that this tenant exist
 
 **Responses**
 
-| Status | Description                                                                                 | Schema                                 |
-| ------ | ------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Role restored.                                                                              | object                                 |
-| 400    | Validation error.                                                                           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                 | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                 | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                         | [`ApiError`](#standard-error-envelope) |
-| 409    | The role's code was re-used by a live role while it was deleted (ROLE_CODE_ALREADY_EXISTS). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Role restored.                                                                                                 | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | The role's code was re-used by a live role while it was deleted (ROLE_CODE_ALREADY_EXISTS).                    | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/user-groups` — List the tenant's user groups (identity_access.user_groups.read).
 
@@ -3016,13 +3037,14 @@ Sets the tenant user's status. `awcms_tenant_users` has no `deleted_at`, so deac
 
 **Responses**
 
-| Status | Description                   | Schema                                 |
-| ------ | ----------------------------- | -------------------------------------- |
-| 200    | The tenant user's new status. | object                                 |
-| 400    | Validation error.             | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.   | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.   | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.           | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The tenant user's new status.                                                                                  | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/users/{id}/sessions` — List one tenant user's live sessions (identity_access.user_sessions.read).
 

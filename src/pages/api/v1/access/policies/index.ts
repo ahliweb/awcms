@@ -1,17 +1,9 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import { validateAbacPolicyInput } from "../../../../../modules/identity-access/domain/abac-policy";
 import {
@@ -32,72 +24,48 @@ const CONFIGURE_GUARD = {
   action: "configure" as const
 };
 
-export const GET: APIRoute = async ({ request, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-    if (!auth.allowed) {
-      return auth.denied;
-    }
-
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId }) => {
     const policies = await listAbacPolicies(tx, tenantId);
     return ok({ policies });
-  });
+  }
+});
+
+type CreatePrepared = {
+  // The raw body is kept next to its validation: `isActive` is read from it.
+  body: Record<string, unknown> | null | undefined;
+  validation: ReturnType<typeof validateAbacPolicyInput>;
 };
 
-export const POST: APIRoute = async ({ request, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody<Record<string, unknown>>(request);
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  // The crux: only VALID DSL can ever be stored. An invalid condition AST,
-  // unknown attribute/operator, or wrong value type is rejected here before any
-  // write — so an invalid policy can never exist, let alone be enabled.
-  const validation = validateAbacPolicyInput(bodyRead.value);
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  let mutated = false;
-  const response = await withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CONFIGURE_GUARD
-    );
-    if (!auth.allowed) {
-      return auth.denied;
+/**
+ * `POST /api/v1/access/policies` — author an ABAC policy from the DSL.
+ *
+ * ADR-0193 step 4: default `write` class (a new policy adds a constraint or an
+ * inert row; it grants nothing). The route administers access, so it refuses
+ * every machine credential.
+ */
+export const POST = defineTenantRoute<CreatePrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody<Record<string, unknown>>(request);
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    // The crux: only VALID DSL can ever be stored. An invalid condition AST,
+    // unknown attribute/operator, or wrong value type is rejected here before any
+    // write — so an invalid policy can never exist, let alone be enabled.
+    return {
+      body: bodyRead.value,
+      validation: validateAbacPolicyInput(bodyRead.value)
+    };
+  },
+  authorize: CONFIGURE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared }) => {
+    const { body, validation } = prepared;
 
     if (!validation.valid) {
       return fail(
@@ -114,9 +82,7 @@ export const POST: APIRoute = async ({ request, cookies }) => {
     // caller opts into create-and-enable. Enabling is safe because the DSL is
     // already validated above.
     const isActive =
-      bodyRead.value && typeof bodyRead.value.isActive === "boolean"
-        ? bodyRead.value.isActive
-        : false;
+      body && typeof body.isActive === "boolean" ? body.isActive : false;
 
     const duplicate = await tx`
       SELECT 1 FROM awcms_abac_policies
@@ -154,14 +120,13 @@ export const POST: APIRoute = async ({ request, cookies }) => {
       }
     });
 
-    mutated = true;
-    return ok({ policy: record });
-  });
-
-  // Invalidate AFTER commit (withTenant has resolved = committed), so the next
-  // request never re-caches a pre-commit snapshot.
-  if (mutated) {
+    // Drop this process's cached policies. The route factory commits after the
+    // handler returns, so this runs just before the commit rather than after
+    // it; that is safe because the cache is version-checked against the
+    // database on every authorization (Issue #1482), so the call is a local
+    // optimization and never what makes the cache correct.
     invalidatePolicyCache(tenantId);
+
+    return ok({ policy: record });
   }
-  return response;
-};
+});

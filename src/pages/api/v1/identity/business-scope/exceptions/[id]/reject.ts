@@ -1,17 +1,9 @@
-import type { APIRoute } from "astro";
-
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../../../../modules/_shared/tenant-route";
 import {
   computeRequestHash,
   findIdempotencyRecord,
@@ -26,58 +18,65 @@ import {
 
 const IDEMPOTENCY_SCOPE = "identity_access_sod_conflict_exception_reject";
 
+const REJECT_GUARD = {
+  moduleKey: "identity_access",
+  activityCode: "business_scope_exceptions",
+  action: "reject" as const
+};
+
 type DecideExceptionBody = {
   decisionReason?: unknown;
 };
 
-/** `POST /api/v1/identity/business-scope/exceptions/{id}/reject` (Issue #181) — reject a pending SoD conflict exception (the SAFE outcome — the conflict stays denied). Gated on `identity_access.business_scope_exceptions.reject`, `Idempotency-Key` required, audited `warning`. */
-export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
-  const exceptionId = params.id;
-  if (!exceptionId) {
-    return fail(400, "VALIDATION_ERROR", "Exception id is required.");
-  }
+type RejectPrepared = {
+  idempotencyKey: string | null;
+  malformed: boolean;
+  decisionReason: string | null;
+  requestHash: string;
+};
 
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const idempotencyKey = request.headers.get("idempotency-key");
-
-  const bodyRead = await readJsonBody<DecideExceptionBody>(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const body = (bodyRead.value ?? {}) as DecideExceptionBody;
-
-  const decisionReason =
-    typeof body.decisionReason === "string" ? body.decisionReason : null;
-  const requestHash = computeRequestHash({
-    ...body,
-    id: exceptionId,
-    action: "reject"
-  });
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(tx, tenantId, tokenHash, now, {
-      moduleKey: "identity_access",
-      activityCode: "business_scope_exceptions",
-      action: "reject"
-    });
-
-    if (!auth.allowed) {
-      return auth.denied;
+/**
+ * `POST /api/v1/identity/business-scope/exceptions/{id}/reject` (Issue #181) — reject a pending SoD conflict exception (the SAFE outcome — the conflict stays denied). Gated on `identity_access.business_scope_exceptions.reject`, `Idempotency-Key` required, audited `warning`.
+ *
+ * ADR-0193 step 4: default `write` class (the safe outcome; containment). The
+ * route administers access, so it refuses every machine credential.
+ */
+export const POST = defineTenantRoute<RejectPrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request, params }) => {
+    const exceptionId = params.id;
+    if (!exceptionId) {
+      return fail(400, "VALIDATION_ERROR", "Exception id is required.");
     }
+
+    const idempotencyKey = request.headers.get("idempotency-key");
+
+    const bodyRead = await readJsonBody<DecideExceptionBody>(request);
+
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
+    }
+
+    const body = (bodyRead.value ?? {}) as DecideExceptionBody;
+
+    return {
+      idempotencyKey,
+      malformed: Boolean(bodyRead.malformed),
+      decisionReason:
+        typeof body.decisionReason === "string" ? body.decisionReason : null,
+      requestHash: computeRequestHash({
+        ...body,
+        id: exceptionId,
+        action: "reject"
+      })
+    };
+  },
+  authorize: REJECT_GUARD,
+  handler: async ({ tx, tenantId, auth, params, prepared, locals }) => {
+    const exceptionId = params.id as string;
+    const correlationId = locals.correlationId;
+    const { idempotencyKey, requestHash } = prepared;
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -89,7 +88,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
       );
     }
 
-    if (bodyRead.malformed) {
+    if (prepared.malformed) {
       return fail(400, "VALIDATION_ERROR", "Request body must be valid JSON.");
     }
 
@@ -119,7 +118,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
       tenantId,
       auth.context.tenantUserId,
       exceptionId,
-      decisionReason,
+      prepared.decisionReason,
       correlationId
     );
 
@@ -149,5 +148,5 @@ export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
     );
 
     return successResponse;
-  });
-};
+  }
+});
