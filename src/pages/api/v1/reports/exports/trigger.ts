@@ -20,6 +20,7 @@ import {
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import { findProjectionDescriptor } from "../../../../../modules/reporting/application/projection-directory";
 import { generateProjectionExport } from "../../../../../modules/reporting/application/export-generation";
+import { checkRouteRateLimit } from "../../../../../modules/_shared/route-rate-limit";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -57,8 +58,18 @@ type HeldTrigger =
  * every provider-call endpoint in this repo already accepts (e.g. email
  * send idempotency is enforced at ENQUEUE time, not at the actual SMTP
  * call).
+ *
+ * ADR-0193 step 4: a `costly_write` (it starts an export). The two-transaction
+ * shape keeps it off `defineTenantRoute`, so it calls `checkRouteRateLimit`
+ * explicitly and is listed in `ROUTE_RATE_LIMIT_HELPER_LEDGER` (Issue #1993).
  */
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
+export const POST: APIRoute = async ({
+  request,
+  cookies,
+  locals,
+  clientAddress,
+  routePattern
+}) => {
   const { tenantId, token } = resolveAuthInputs(request, cookies);
 
   if (!tenantId) {
@@ -174,6 +185,24 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
 
     if (!auth.allowed) {
       return { ok: false as const, response: auth.denied };
+    }
+
+    // ADR-0193 step 4: this handler cannot move onto `defineTenantRoute` yet
+    // (two transactions around the file write), so it charges the shared
+    // limiter explicitly. After ALLOW (a denied request never charges), before
+    // the held refusal and the idempotency lookup (a replay is still a request).
+    const limited = await checkRouteRateLimit({
+      rateLimit: { class: "costly_write" },
+      request,
+      routePattern,
+      clientAddress,
+      tenantId,
+      auth,
+      tx
+    });
+
+    if (limited) {
+      return { ok: false as const, response: limited };
     }
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and

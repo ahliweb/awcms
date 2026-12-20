@@ -86,6 +86,10 @@ export const POST = defineTenantRoute<{
   input: RecordContactLinkInput;
 }>({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "the handler refuses machine credentials with INTERACTIVE_SESSION_REQUIRED (mutationRefusal, documented in OpenAPI); a guard-level refuse would change that code (owner decision, #2184)"
+  },
   prepare: ({ request }) =>
     prepareMutation(request, (raw) => validateRecordContactLink(raw)),
   authorize: CRM_LEADS_GUARDS.createContactLinks,

@@ -156,7 +156,9 @@ export const GET = defineTenantRoute<ListPrepared>({
 });
 
 export const POST = defineTenantRoute<CreatePrepared>({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
+  machineWrite: "refuse",
   // Body parsing belongs in `prepare`: `await request.json()` waits on the
   // CLIENT, so reading it inside the transaction would hold a reserved pool
   // connection for as long as the caller chooses to take (#504).
@@ -288,6 +290,13 @@ export const POST = defineTenantRoute<CreatePrepared>({
         409,
         "ROLE_SYSTEM_PROTECTED",
         "A system role cannot be granted through an invitation."
+      );
+    }
+    if (result.outcome === "role_not_within_holdings") {
+      return fail(
+        409,
+        "ROLE_NOT_WITHIN_HOLDINGS",
+        "The role confers more than you hold."
       );
     }
     if (result.outcome === "unknown_role") {

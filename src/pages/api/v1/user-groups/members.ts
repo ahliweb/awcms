@@ -12,6 +12,8 @@ import {
   validateMembershipInput,
   type MembershipInput
 } from "../../../../modules/identity-access/application/user-group-admin";
+import { RoleNotWithinHoldingsError } from "../../../../modules/identity-access/application/granter-bounds";
+import { SelfAssignmentError } from "../../../../modules/identity-access/application/user-admin";
 
 /**
  * `POST`/`DELETE /api/v1/user-groups/members` — membership, both verbs guarded
@@ -52,6 +54,7 @@ async function prepareMembership({
 
 /** `POST /api/v1/user-groups/members` — add (`{ userGroupId, tenantUserId }`). Idempotent. */
 export const POST = defineTenantRoute({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: prepareMembership,
   authorize: ASSIGN_GUARD,
@@ -76,6 +79,12 @@ export const POST = defineTenantRoute({
       if (error instanceof GroupMembershipTargetNotFoundError) {
         return fail(404, "RESOURCE_NOT_FOUND", error.message);
       }
+      if (error instanceof SelfAssignmentError) {
+        return fail(409, "SELF_ASSIGN_DENIED", error.message);
+      }
+      if (error instanceof RoleNotWithinHoldingsError) {
+        return fail(409, "ROLE_NOT_WITHIN_HOLDINGS", error.message);
+      }
       throw error;
     }
   }
@@ -83,6 +92,7 @@ export const POST = defineTenantRoute({
 
 /** `DELETE /api/v1/user-groups/members` — remove (`{ userGroupId, tenantUserId }`). */
 export const DELETE = defineTenantRoute({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: prepareMembership,
   authorize: ASSIGN_GUARD,

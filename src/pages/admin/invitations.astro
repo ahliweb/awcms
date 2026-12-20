@@ -58,6 +58,11 @@ import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { listRoles } from "../../modules/identity-access/application/access-directory";
+import { resolveGranterBoundMode } from "../../modules/identity-access/application/granter-bounds";
+import {
+  rolePickerDisabled,
+  rolePickerNote
+} from "../../lib/ui/role-picker-note";
 import { getTranslatorFor } from "../../lib/i18n";
 import {
   DATA_PAGE_SIZES,
@@ -162,9 +167,13 @@ const screen = await loadAdminScreen({
 
     const roles =
       canCreate && canAssign
-        ? (await listRoles(tx, ssr.tenantId))
+        ? (await listRoles(tx, ssr.tenantId, ssr.tenantUserId))
             .filter((role) => !role.isSystem)
-            .map((role) => ({ id: role.id, roleCode: role.roleCode }))
+            .map((role) => ({
+              id: role.id,
+              roleCode: role.roleCode,
+              assignable: role.assignable === true
+            }))
         : [];
 
     return {
@@ -193,7 +202,8 @@ const invitations: InvitationView[] =
   screen.state === "allowed" ? screen.data.invitations : [];
 const nextCursor = screen.state === "allowed" ? screen.data.nextCursor : null;
 const prevCursor = screen.state === "allowed" ? screen.data.prevCursor : null;
-const roles: { id: string; roleCode: string }[] =
+const boundMode = resolveGranterBoundMode();
+const roles: { id: string; roleCode: string; assignable: boolean }[] =
   screen.state === "allowed" ? screen.data.roles : [];
 const canCreate = screen.state === "allowed" && screen.data.canCreate;
 const canRevoke = screen.state === "allowed" && screen.data.canRevoke;
@@ -299,7 +309,11 @@ function isPending(invitation: InvitationView): boolean {
                 legend={t("Roles on acceptance")}
                 options={roles.map((role) => ({
                   value: role.id,
-                  label: role.roleCode
+                  label: role.roleCode,
+                  disabled: rolePickerDisabled(boundMode, role),
+                  description: role.assignable
+                    ? undefined
+                    : rolePickerNote(t, boundMode)
                 }))}
               />
               <p class="admin-field-hint" id="create-invitation-roles-hint">

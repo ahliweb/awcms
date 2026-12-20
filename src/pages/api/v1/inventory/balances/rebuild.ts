@@ -29,6 +29,7 @@ type Prepared = { idempotencyKey: string; locationId: string | null };
  * call (`truncated: true` means run it again).
  */
 export const POST = defineTenantRoute<Prepared>({
+  rateLimit: { class: "costly_write" },
   workClass: "reporting",
   prepare: async ({ request }) => {
     const idempotencyKey = readIdempotencyKey(request);

@@ -22,6 +22,10 @@ import { recordAuditEvent } from "../../logging/application/audit-log";
 import { revokeAllSessionsForIdentity } from "./session-revocation";
 import { activeRoleGrants } from "./grant-source";
 import {
+  assertRolesWithinGranterBounds,
+  recordSelfAssignRefusal
+} from "./granter-bounds";
+import {
   grantGroupRolePolicy,
   grantRolePolicy,
   groupHoldsRole,
@@ -82,13 +86,15 @@ export class SystemRoleAssignmentError extends Error {
 }
 
 /**
- * The assignment would give the caller a role of their own: an actor does not
- * decide their own access, so another holder of the assignment permission does
- * it. Raised before any read or write. The caller maps it to 409.
+ * The grant would give the caller a role of their own: an actor does not decide
+ * their own access, so another holder of the permission does it. Raised for a
+ * role assigned to the caller, to a group the caller belongs to, and for the
+ * caller adding themselves to a group that holds a role (ADR-0191 section 2).
+ * Raised before any write. The caller maps it to 409 `SELF_ASSIGN_DENIED`.
  */
 export class SelfAssignmentError extends Error {
-  constructor() {
-    super("A role cannot be assigned to yourself.");
+  constructor(message = "A role cannot be assigned to yourself.") {
+    super(message);
     this.name = "SelfAssignmentError";
   }
 }
@@ -346,6 +352,9 @@ export type AssignmentRecord = {
  *   record in this tenant. Checked BEFORE the INSERT: `withTenant` COMMITs on a
  *   normal return, so any 4xx-mapped throw must precede the first write, and the
  *   composite FKs would otherwise surface as an opaque 500.
+ * @throws {RoleNotWithinHoldingsError} `enforce` mode only: the role confers
+ *   more than the acting tenant user holds tenant-wide (ADR-0191 section 1).
+ *   Raised before the INSERT; in `report` mode it is only recorded.
  * @throws {DuplicateAssignmentError} the role is already assigned (23505). This
  *   follows a unique violation that ran in a savepoint (Issue #1099), so the
  *   transaction is still valid and the caller maps it to 409 and commits.
@@ -359,6 +368,17 @@ export async function assignRole(
   correlationId?: string
 ): Promise<AssignmentRecord> {
   if (actorTenantUserId === tenantUserId) {
+    // Audited before the throw; the route catches inside `withTenant`, which
+    // commits on a normal return, so the row persists (ADR-0191 section 3).
+    await recordSelfAssignRefusal(tx, {
+      tenantId,
+      actorTenantUserId,
+      path: "assign_role",
+      resourceType: "tenant_user",
+      resourceId: tenantUserId,
+      roleId,
+      correlationId
+    });
     throw new SelfAssignmentError();
   }
 
@@ -400,6 +420,18 @@ export async function assignRole(
   if (await subjectHoldsRole(tx, tenantId, tenantUserId, roleId)) {
     throw new DuplicateAssignmentError();
   }
+
+  // ADR-0191 section 1: the role may not confer more than the granter holds.
+  // Behind the report/enforce switch; runs before the first write.
+  await assertRolesWithinGranterBounds(tx, {
+    tenantId,
+    granterTenantUserId: actorTenantUserId,
+    roleIds: [roleId],
+    path: "assign_role",
+    resourceType: "tenant_user",
+    resourceId: tenantUserId,
+    correlationId
+  });
 
   let rows: Array<{ id: string }>;
   try {
@@ -461,6 +493,51 @@ export async function assignRoleToGroup(
   roleId: string,
   correlationId?: string
 ): Promise<{ id: string; userGroupId: string; roleId: string }> {
+  // ADR-0191 section 2: a role granted to a group reaches every member, so the
+  // acting tenant user may not grant one to a group they belong to (local or
+  // directory-managed alike; both live in the same membership table).
+  //
+  // The group row is locked FOR UPDATE first. `addUserGroupMember` takes the
+  // same lock before its own held-roles check, so the two checks serialize:
+  // without it a caller holding both permissions could run "grant R to G" and
+  // "add me to G" in parallel, each passing its check under READ COMMITTED
+  // because the other has not committed, and end up holding R through G. A row
+  // lock (rather than an advisory lock) is used because the membership INSERT
+  // already takes FOR KEY SHARE on this row through its foreign key, so every
+  // other writer of membership also waits, and nothing has to agree on a key.
+  // An unknown or soft-deleted group locks nothing, the check below finds no
+  // membership, and the existing 404 path answers exactly as before, so the
+  // lock is no existence oracle.
+  await tx`
+    SELECT 1 FROM awcms_user_groups
+    WHERE tenant_id = ${tenantId} AND id = ${userGroupId}
+      AND deleted_at IS NULL
+    FOR UPDATE
+  `;
+
+  const ownMembership = (await tx`
+    SELECT 1 FROM awcms_user_group_members
+    WHERE tenant_id = ${tenantId}
+      AND user_group_id = ${userGroupId}
+      AND tenant_user_id = ${actorTenantUserId}
+    LIMIT 1
+  `) as unknown[];
+
+  if (ownMembership.length > 0) {
+    await recordSelfAssignRefusal(tx, {
+      tenantId,
+      actorTenantUserId,
+      path: "assign_role_to_group",
+      resourceType: "user_group",
+      resourceId: userGroupId,
+      roleId,
+      correlationId
+    });
+    throw new SelfAssignmentError(
+      "A role cannot be assigned to a group you belong to."
+    );
+  }
+
   const targets = (await tx`
     SELECT
       EXISTS (
@@ -492,6 +569,18 @@ export async function assignRoleToGroup(
   if (await groupHoldsRole(tx, tenantId, userGroupId, roleId)) {
     throw new DuplicateAssignmentError();
   }
+
+  // ADR-0191 section 1 (see `assignRole`): a role granted to a group reaches
+  // every member, so it is bounded by the granter's holdings too.
+  await assertRolesWithinGranterBounds(tx, {
+    tenantId,
+    granterTenantUserId: actorTenantUserId,
+    roleIds: [roleId],
+    path: "assign_role_to_group",
+    resourceType: "user_group",
+    resourceId: userGroupId,
+    correlationId
+  });
 
   let granted: { id: string };
   try {

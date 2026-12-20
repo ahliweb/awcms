@@ -62,6 +62,10 @@ const SCOPE = "hr_workforce_employment_terms_change";
  */
 export const POST = defineTenantRoute<ChangePrepared>({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "workforce operations data (rosters, clock events, corrections); ADR-0092 write credentials are meant for time-clock and rostering integrations"
+  },
   prepare: async ({ request, params }) => {
     const id = asUuid(params.id);
 

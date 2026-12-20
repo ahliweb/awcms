@@ -48,12 +48,14 @@ import {
 import { resolveSoDAssignmentFacts } from "../../src/modules/identity-access/application/business-scope-facts";
 import {
   assignRoleToGroup,
+  SelfAssignmentError,
   unassignRoleFromGroup
 } from "../../src/modules/identity-access/application/user-admin";
 import {
   addUserGroupMember,
   createUserGroup,
   GroupExternallyManagedError,
+  GroupMembershipTargetNotFoundError,
   listUserGroups,
   removeUserGroupMember,
   updateUserGroup
@@ -131,6 +133,19 @@ async function seedGroupGrant(): Promise<string> {
       tenantUserId: MEMBER_USER
     });
 
+    return group.id;
+  });
+}
+
+/** Like `seedGroupGrant`, under another group code. */
+async function seedGroupGrantNamed(code: string): Promise<string> {
+  return withTenantOrThrow(getRuntimeSql(), TENANT, async (tx) => {
+    const group = await createUserGroup(tx, TENANT, ADMIN_USER, {
+      groupCode: code,
+      groupName: code,
+      description: null
+    });
+    await assignRoleToGroup(tx, TENANT, ADMIN_USER, group.id, EDITOR_ROLE);
     return group.id;
   });
 }
@@ -323,6 +338,241 @@ suite("a user group is a subject (ADR-0081)", () => {
       fetchGrantedPermissionKeys(tx, TENANT, MEMBER_USER)
     );
     expect([...keys]).toContain(GRANTED_KEY);
+  });
+
+  describe("a role never reaches the acting user through a group (ADR-0191)", () => {
+    const addMember = (
+      actor: string,
+      groupId: string,
+      tenantUserId: string
+    ): Promise<{ added: boolean }> =>
+      withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+        addUserGroupMember(tx, TENANT, actor, {
+          userGroupId: groupId,
+          tenantUserId
+        })
+      );
+
+    const grant = (actor: string, groupId: string): Promise<unknown> =>
+      withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+        assignRoleToGroup(tx, TENANT, actor, groupId, EDITOR_ROLE)
+      );
+
+    const createEmptyGroup = (): Promise<string> =>
+      withTenantOrThrow(getRuntimeSql(), TENANT, async (tx) => {
+        const group = await createUserGroup(tx, TENANT, ADMIN_USER, {
+          groupCode: "empty",
+          groupName: "Empty",
+          description: null
+        });
+        return group.id;
+      });
+
+    const roleCount = async (groupId: string): Promise<number> => {
+      const rows = (await getAdminSql()`
+        SELECT count(*)::int AS n FROM awcms_access_policies
+        WHERE tenant_id = ${TENANT} AND user_group_id = ${groupId}
+      `) as { n: number }[];
+      return rows[0]!.n;
+    };
+
+    test("a member cannot grant a role to their own group", async () => {
+      const groupId = await createEmptyGroup();
+      await addMember(ADMIN_USER, groupId, MEMBER_USER);
+
+      await expect(grant(MEMBER_USER, groupId)).rejects.toBeInstanceOf(
+        SelfAssignmentError
+      );
+      expect(await roleCount(groupId)).toBe(0);
+    });
+
+    test("a non-member can grant the same role to that group", async () => {
+      const groupId = await createEmptyGroup();
+      await addMember(ADMIN_USER, groupId, MEMBER_USER);
+
+      await grant(ADMIN_USER, groupId);
+      expect(await roleCount(groupId)).toBe(1);
+    });
+
+    test("the refusal holds for a directory-managed group", async () => {
+      const groupId = await createEmptyGroup();
+      await addMember(ADMIN_USER, groupId, MEMBER_USER);
+      await getAdminSql()`
+        UPDATE awcms_user_groups
+        SET source = 'scim', external_id = 'idp-empty'
+        WHERE tenant_id = ${TENANT} AND id = ${groupId}
+      `;
+
+      await expect(grant(MEMBER_USER, groupId)).rejects.toBeInstanceOf(
+        SelfAssignmentError
+      );
+      expect(await roleCount(groupId)).toBe(0);
+    });
+
+    test("you cannot add yourself to a group that holds a role", async () => {
+      const groupId = await seedGroupGrant();
+
+      await expect(
+        addMember(OUTSIDER, groupId, OUTSIDER)
+      ).rejects.toBeInstanceOf(SelfAssignmentError);
+
+      const rows = (await getAdminSql()`
+        SELECT 1 FROM awcms_user_group_members
+        WHERE tenant_id = ${TENANT} AND user_group_id = ${groupId}
+          AND tenant_user_id = ${OUTSIDER}
+      `) as unknown[];
+      expect(rows).toHaveLength(0);
+    });
+
+    test("you can add yourself to a group that holds no role, and another person to one that does", async () => {
+      const emptyId = await createEmptyGroup();
+      expect((await addMember(OUTSIDER, emptyId, OUTSIDER)).added).toBe(true);
+
+      const heldId = await seedGroupGrant();
+      expect((await addMember(ADMIN_USER, heldId, OUTSIDER)).added).toBe(true);
+    });
+
+    // The held-roles predicate is deliberately NOT `activeRoleGrants`: it
+    // ignores effective_from and the role's soft-delete, so these refuse.
+    const policyUpdate = (groupId: string, set: "role" | string) =>
+      set === "role"
+        ? getAdminSql()`UPDATE awcms_roles SET deleted_at = now() WHERE tenant_id = ${TENANT} AND id = ${EDITOR_ROLE}`
+        : getAdminSql().unsafe(
+            `UPDATE awcms_access_policies SET ${set} WHERE tenant_id = '${TENANT}' AND user_group_id = '${groupId}'`
+          );
+
+    test("a grant on a soft-deleted role still blocks a self-add, and so after restore", async () => {
+      const groupId = await seedGroupGrant();
+      await policyUpdate(groupId, "role");
+
+      await expect(
+        addMember(OUTSIDER, groupId, OUTSIDER)
+      ).rejects.toBeInstanceOf(SelfAssignmentError);
+
+      await getAdminSql()`UPDATE awcms_roles SET deleted_at = NULL WHERE tenant_id = ${TENANT} AND id = ${EDITOR_ROLE}`;
+      await expect(
+        addMember(OUTSIDER, groupId, OUTSIDER)
+      ).rejects.toBeInstanceOf(SelfAssignmentError);
+    });
+
+    test("an elapsed grant does not block; a not-yet-effective one does", async () => {
+      const groupId = await seedGroupGrant();
+      await policyUpdate(
+        groupId,
+        "effective_from = now() - interval '2 days', effective_to = now() - interval '1 day'"
+      );
+      expect((await addMember(OUTSIDER, groupId, OUTSIDER)).added).toBe(true);
+
+      const futureId = await seedGroupGrantNamed("future");
+      await policyUpdate(futureId, "effective_from = now() + interval '1 day'");
+      await expect(
+        addMember(ADMIN_USER, futureId, ADMIN_USER)
+      ).rejects.toBeInstanceOf(SelfAssignmentError);
+    });
+
+    test("a scope-confined grant still blocks a self-add", async () => {
+      const groupId = await seedGroupGrant();
+      await policyUpdate(
+        groupId,
+        "scope_type = 'business_unit', scope_id = gen_random_uuid()"
+      );
+      await expect(
+        addMember(OUTSIDER, groupId, OUTSIDER)
+      ).rejects.toBeInstanceOf(SelfAssignmentError);
+    });
+
+    test("a self-add to a soft-deleted group answers not-found, not 409", async () => {
+      const groupId = await seedGroupGrant();
+      await getAdminSql()`UPDATE awcms_user_groups SET deleted_at = now() WHERE tenant_id = ${TENANT} AND id = ${groupId}`;
+      await expect(
+        addMember(OUTSIDER, groupId, OUTSIDER)
+      ).rejects.toBeInstanceOf(GroupMembershipTargetNotFoundError);
+    });
+
+    /**
+     * Two real transactions on two connections. Without the group row lock
+     * both checks pass under READ COMMITTED and the caller ends up holding the
+     * role through the group. With it, the second waits for the first to
+     * commit and is then refused.
+     */
+    const settledWithin = async (
+      promise: Promise<unknown>,
+      ms: number
+    ): Promise<boolean> => {
+      let settled = false;
+      promise.then(
+        () => (settled = true),
+        () => (settled = true)
+      );
+      await new Promise((resolve) => setTimeout(resolve, ms));
+      return settled;
+    };
+
+    test("race: a grant in flight blocks the self-add, which is then refused", async () => {
+      const groupId = await createEmptyGroup();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let granted!: () => void;
+      const grantDone = new Promise<void>((resolve) => (granted = resolve));
+
+      const first = withTenantOrThrow(getRuntimeSql(), TENANT, async (tx) => {
+        await assignRoleToGroup(tx, TENANT, ADMIN_USER, groupId, EDITOR_ROLE);
+        granted();
+        await gate; // hold the transaction open, uncommitted
+      });
+      await grantDone;
+
+      const second = addMember(ADMIN_USER, groupId, ADMIN_USER);
+      const secondResult = second.then(
+        () => "added",
+        (error: unknown) => error
+      );
+      expect(await settledWithin(secondResult, 600)).toBe(false);
+
+      release();
+      await first;
+      expect(await secondResult).toBeInstanceOf(SelfAssignmentError);
+      expect(await roleCount(groupId)).toBe(1);
+    });
+
+    test("race: a self-add in flight blocks the grant, which is then refused", async () => {
+      const groupId = await createEmptyGroup();
+      let release!: () => void;
+      const gate = new Promise<void>((resolve) => (release = resolve));
+      let added!: () => void;
+      const addDone = new Promise<void>((resolve) => (added = resolve));
+
+      const first = withTenantOrThrow(getRuntimeSql(), TENANT, async (tx) => {
+        await addUserGroupMember(tx, TENANT, ADMIN_USER, {
+          userGroupId: groupId,
+          tenantUserId: ADMIN_USER
+        });
+        added();
+        await gate;
+      });
+      await addDone;
+
+      const second = grant(ADMIN_USER, groupId);
+      const secondResult = second.then(
+        () => "granted",
+        (error: unknown) => error
+      );
+      expect(await settledWithin(secondResult, 600)).toBe(false);
+
+      release();
+      await first;
+      expect(await secondResult).toBeInstanceOf(SelfAssignmentError);
+      expect(await roleCount(groupId)).toBe(0);
+    });
+
+    test("a revoked role no longer blocks a self-add", async () => {
+      const groupId = await seedGroupGrant();
+      await withTenantOrThrow(getRuntimeSql(), TENANT, (tx) =>
+        unassignRoleFromGroup(tx, TENANT, ADMIN_USER, groupId, EDITOR_ROLE)
+      );
+
+      expect((await addMember(OUTSIDER, groupId, OUTSIDER)).added).toBe(true);
+    });
   });
 
   test("the XOR is enforced by the database, not only by validation", async () => {

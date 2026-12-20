@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "8603ae3173256f0c3fac7f8f49d74004c6c893f4d098355635165b4b4305791e",
-  "contentSha256": "3c0dc7005198760be32ea99ec8321311dc07be713fce5f6c7b657dfa0d28fa9f",
+  "contractSha256": "e316dbdc57f673c3b885515573b0e422422ccf30d382de2ccb524cf35807b35d",
+  "contentSha256": "9c2cb289b47e76aa878ce50a894dc74350696adb36cc8949451bc2e725e59c8a",
   "summary": {
     "operations": 790,
-    "fixtures": 1959,
-    "declared": 72,
-    "generated": 1887,
+    "fixtures": 1961,
+    "declared": 80,
+    "generated": 1881,
     "skipped": 8
   },
   "sharedResponses": {
@@ -72,6 +72,21 @@
       }
     },
     "RateLimitedNoRetryAfter": {
+      "contentType": "application/json",
+      "source": "generated",
+      "value": {
+        "success": false,
+        "error": {
+          "code": "example",
+          "message": "example"
+        },
+        "meta": {
+          "correlationId": "example",
+          "requestId": "example"
+        }
+      }
+    },
+    "RateLimitUnavailable": {
       "contentType": "application/json",
       "source": "generated",
       "value": {
@@ -174,6 +189,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "createAbacPolicy",
@@ -214,6 +232,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "updateAbacPolicy",
@@ -255,18 +276,17 @@
         },
         "409": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "code": "ROLE_NOT_WITHIN_HOLDINGS",
+              "message": "The role confers more than you hold."
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "createRoleAssignment",
@@ -302,6 +322,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "deleteRoleAssignment",
@@ -384,6 +407,20 @@
               "requestId": "example"
             }
           }
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "ROLE_NOT_WITHIN_HOLDINGS",
+              "message": "The role confers more than you hold."
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "approveDelegatedAccess",
@@ -421,6 +458,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "revokeDelegatedAccess"
@@ -576,6 +616,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "accessIssueMachineCredential",
@@ -652,6 +695,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "accessRevokeMachineCredential"
@@ -769,6 +815,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "engagePartner",
@@ -805,6 +854,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "severPartnerEngagement"
@@ -902,6 +954,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "accessCreateAbacPolicy",
@@ -965,6 +1020,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "accessSimulateAbacPolicy",
@@ -1089,6 +1147,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "accessUpdateAbacPolicy",
@@ -1149,6 +1210,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "accessDisableAbacPolicy"
@@ -1192,6 +1256,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "accessEnableAbacPolicy"
@@ -1451,6 +1518,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "analyticsRetentionPurge"
@@ -1617,6 +1687,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "analyticsSettingsUpdate",
@@ -1984,6 +2057,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "postAuthMfaAdminReset",
@@ -2984,7 +3060,7 @@
           "$ref": "#/sharedResponses/Unauthorized"
         },
         "429": {
-          "$ref": "#/sharedResponses/RateLimitedNoRetryAfter"
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "issueSessionHandoffCode",
@@ -3603,6 +3679,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "500": {
           "contentType": "application/json",
           "source": "generated",
@@ -3717,6 +3796,9 @@
         "404": {
           "$ref": "#/sharedResponses/NotFound"
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "500": {
           "contentType": "application/json",
           "source": "generated",
@@ -3775,6 +3857,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "deleteSsoProvider",
@@ -4153,6 +4238,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogCreateInstitution",
@@ -4271,6 +4359,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogUpdateInstitution",
@@ -4313,6 +4404,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogDeleteInstitution",
@@ -4364,6 +4458,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogPurgeInstitution"
@@ -4416,6 +4513,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogRestoreInstitution"
@@ -5367,6 +5467,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogArchivePage"
@@ -5422,6 +5525,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogPublishPage"
@@ -5466,6 +5572,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogPurgePage"
@@ -5546,6 +5655,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "blogRestorePage"
@@ -7884,6 +7996,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingBlockCreate",
@@ -8020,6 +8135,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingBlockRelease",
@@ -8163,6 +8281,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingOfferingCreate",
@@ -8350,6 +8471,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingOfferingPatch",
@@ -8447,6 +8571,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingOfferingDelete"
@@ -8524,6 +8651,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingOfferingRestore",
@@ -8680,6 +8810,9 @@
             },
             "meta": {}
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingPolicyPut",
@@ -9337,6 +9470,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingReservationCancel",
@@ -9484,6 +9620,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingReservationCheckIn",
@@ -9629,6 +9768,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingReservationCheckOut",
@@ -9774,6 +9916,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingReservationConfirm",
@@ -9919,6 +10064,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingReservationNoShow",
@@ -10091,6 +10239,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingReservationReschedule",
@@ -10220,6 +10371,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingResourcePoolCreate",
@@ -10371,6 +10525,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingResourcePoolPatch",
@@ -10452,6 +10609,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingResourcePoolDelete"
@@ -10525,6 +10685,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingResourcePoolRestore",
@@ -10691,6 +10854,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingResourceCreate",
@@ -10884,6 +11050,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingResourcePatch",
@@ -10988,6 +11157,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingResourceDelete"
@@ -11069,6 +11241,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingResourceRestore",
@@ -11185,6 +11360,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingScheduleExceptionCreate",
@@ -11244,6 +11422,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingScheduleExceptionDelete"
@@ -11347,6 +11528,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingScheduleCreate",
@@ -11473,6 +11657,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingSchedulePatch",
@@ -11545,6 +11732,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "bookingScheduleDeactivate"
@@ -11689,6 +11879,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -11849,6 +12042,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -11915,6 +12111,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -11989,6 +12188,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -12126,6 +12328,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -12192,6 +12397,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -12268,6 +12476,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -12410,6 +12621,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -12477,6 +12691,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -12568,6 +12785,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -12710,6 +12930,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -12781,6 +13004,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -12850,6 +13076,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -13125,6 +13354,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -13327,6 +13559,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -13402,6 +13637,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -13841,6 +14079,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "deleteCommentAsModerator"
@@ -14191,6 +14432,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -14409,6 +14653,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -14615,6 +14862,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -14907,6 +15157,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -15035,6 +15288,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -15159,6 +15415,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -15397,6 +15656,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -15480,6 +15742,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -15619,6 +15884,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -15745,6 +16013,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -15839,6 +16110,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -15986,6 +16260,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -16067,6 +16344,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -16366,6 +16646,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -16562,6 +16845,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -16765,6 +17051,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -17039,6 +17328,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -17131,6 +17423,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -17208,6 +17503,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -17311,6 +17609,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -17517,6 +17818,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -17709,6 +18013,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -17862,6 +18169,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -18005,6 +18315,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -18116,6 +18429,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -18238,6 +18554,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -18304,6 +18623,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -18443,6 +18765,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -18510,6 +18835,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -18575,6 +18903,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -18734,6 +19065,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -18817,6 +19151,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -18896,6 +19233,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -19011,6 +19351,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -19084,6 +19427,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -19255,6 +19601,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -19481,6 +19830,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -19659,6 +20011,9 @@
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -19719,6 +20074,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "dataLifecycleDryRunCreate",
@@ -19908,6 +20266,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "dataLifecycleLegalHoldsRelease",
@@ -20139,6 +20500,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "dataLifecycleSubjectEraseRequest",
@@ -20241,6 +20605,12 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "$ref": "#/sharedResponses/RateLimitUnavailable"
         }
       },
       "operationId": "dataLifecycleSubjectExport",
@@ -20331,6 +20701,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "dataLifecycleSubjectEraseDecide",
@@ -20677,6 +21050,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -20750,6 +21126,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -20837,6 +21216,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "emailCancelMessage"
@@ -21057,6 +21439,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -21157,6 +21542,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "emailSetSenderPolicy",
@@ -21362,6 +21750,9 @@
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -21406,6 +21797,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "emailDeleteSuppression"
@@ -21465,6 +21859,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "emailCreateTemplate",
@@ -21524,6 +21921,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "emailUpdateTemplate",
@@ -21560,6 +21960,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "emailDeleteTemplate",
@@ -21589,6 +21992,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "emailPreviewTemplate",
@@ -21619,6 +22025,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "emailRestoreTemplate"
@@ -21722,6 +22131,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -21799,6 +22211,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "emailRemoveTestRecipient"
@@ -21938,6 +22353,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -22013,6 +22431,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -22628,6 +23049,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrCommissionAccrualCreate",
@@ -22804,6 +23228,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrCommissionAccrualApprove",
@@ -22890,6 +23317,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrCommissionAccrualPay",
@@ -22978,6 +23408,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrCommissionAccrualRelease",
@@ -23064,6 +23497,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrCommissionAccrualVoid",
@@ -23189,6 +23625,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrCommissionIntakeSettingPut",
@@ -23428,6 +23867,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrCommissionRuleCreate",
@@ -23584,6 +24026,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrCommissionRuleUpdate",
@@ -23691,6 +24136,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrCommissionRulePublish",
@@ -23775,6 +24223,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrCommissionRuleRetire"
@@ -23886,6 +24337,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceAttendanceCorrectionCreate",
@@ -24019,6 +24473,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceAttendanceCorrectionSettle"
@@ -24087,6 +24544,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceAttendanceCorrectionWithdraw"
@@ -24218,6 +24678,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceAttendanceEventCreate",
@@ -24354,6 +24817,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceEmploymentCreate",
@@ -24497,6 +24963,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceEmploymentDelete",
@@ -24606,6 +25075,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceEmploymentAccountAssign",
@@ -24685,6 +25157,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceEmploymentRestore"
@@ -24857,6 +25332,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceEmploymentTermsChange",
@@ -25023,6 +25501,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceGeofenceCreate",
@@ -25135,6 +25616,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceGeofenceReplace",
@@ -25232,6 +25716,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceGeofenceDelete"
@@ -25318,6 +25805,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceGeofenceRestore"
@@ -25406,6 +25896,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceGeolocationNoticeAcknowledge",
@@ -25489,6 +25982,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceGeolocationNoticePublish",
@@ -25588,6 +26084,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceGeolocationSettingsSet",
@@ -25702,6 +26201,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceSettingsSet",
@@ -25823,6 +26325,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceShiftAssignmentCreate",
@@ -25909,6 +26414,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceShiftAssignmentCancel"
@@ -25978,6 +26486,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceShiftAssignmentPublish"
@@ -26083,6 +26594,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceShiftTemplateCreate",
@@ -26212,6 +26726,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceShiftTemplateUpdate",
@@ -26290,6 +26807,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "hrWorkforceShiftTemplateDelete"
@@ -26515,6 +27035,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "createBusinessScopeAssignment",
@@ -26590,6 +27113,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "revokeBusinessScopeAssignment",
@@ -26728,6 +27254,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "createSoDConflictException",
@@ -26798,6 +27327,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "approveSoDConflictException",
@@ -26862,6 +27394,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "rejectSoDConflictException",
@@ -26926,6 +27461,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "revokeSoDConflictException",
@@ -27035,6 +27573,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "idnRegionsDatasetRollback"
@@ -27091,6 +27632,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "idnRegionsDatasetActivate"
@@ -27284,6 +27828,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "inventoryAdjustmentPost",
@@ -27407,6 +27954,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "inventoryAdjustmentReverse",
@@ -27507,6 +28057,12 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "$ref": "#/sharedResponses/RateLimitUnavailable"
         }
       },
       "operationId": "inventoryBalancesRebuild",
@@ -27681,6 +28237,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "inventoryThresholdSet",
@@ -27789,6 +28348,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "inventoryLocationCreate",
@@ -27881,6 +28443,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "inventoryLocationUpdate",
@@ -27939,6 +28504,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "inventoryLocationPolicySet",
@@ -28112,6 +28680,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "inventoryMovementPost",
@@ -28311,6 +28882,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "inventoryOpeningPost",
@@ -28392,6 +28966,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "inventoryPolicySet",
@@ -28515,6 +29092,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "inventoryTransferPost",
@@ -28605,18 +29185,17 @@
         },
         "409": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "code": "ROLE_NOT_WITHIN_HOLDINGS",
+              "message": "The role confers more than you hold."
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "createInvitation",
@@ -28661,18 +29240,17 @@
         },
         "409": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "code": "ROLE_NOT_WITHIN_HOLDINGS",
+              "message": "The role confers more than you hold."
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "resendInvitation"
@@ -28701,6 +29279,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "revokeInvitation",
@@ -29200,6 +29781,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "mediaObjectRightsUpdate",
@@ -29254,6 +29838,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "mediaObjectSoftDelete",
@@ -29389,6 +29976,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "mediaObjectPurge"
@@ -29433,6 +30023,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "mediaObjectRestore"
@@ -29679,6 +30272,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "checkModuleHealth"
@@ -30409,6 +31005,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "newsletterSubscriberSuppress",
@@ -31243,6 +31842,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "omesApproveJob"
@@ -31297,6 +31899,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "omesCancelJob"
@@ -31644,6 +32249,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "omesSetRepositoryProgressConfig",
@@ -31689,6 +32297,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "omesClearRepositoryProgressConfig"
@@ -31904,6 +32515,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "omesDecommissionServer"
@@ -32014,6 +32628,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "omesRevokeEnrollment"
@@ -32527,6 +33144,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "assignOmnichannelInboxConversation",
@@ -32652,6 +33272,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "addOmnichannelInboxNote",
@@ -32732,6 +33355,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "recordOmnichannelInboxResponse",
@@ -32812,6 +33438,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "setOmnichannelInboxConversationStatus",
@@ -32908,6 +33537,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "setOmnichannelInboxConversationTags",
@@ -33054,6 +33686,12 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "$ref": "#/sharedResponses/RateLimitUnavailable"
         }
       },
       "operationId": "rebuildOmnichannelInboxProjection",
@@ -33192,6 +33830,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "createOmnichannelInboxSlaPolicy",
@@ -33284,6 +33925,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "retireOmnichannelInboxSlaPolicy"
@@ -33364,6 +34008,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "createOmnichannelInboxTag",
@@ -33417,6 +34064,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "deleteOmnichannelInboxTag"
@@ -33553,6 +34203,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "registerPartner",
@@ -33611,6 +34264,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "setPartnerRegistryStatus",
@@ -33775,6 +34431,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "procurementDocumentCreate",
@@ -34033,6 +34692,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "procurementDocumentReplace",
@@ -34147,6 +34809,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "procurementDocumentCancel",
@@ -34321,6 +34986,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "procurementDocumentFinalise"
@@ -34488,6 +35156,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "procurementDocumentReverse",
@@ -34584,6 +35255,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "procurementDocumentSubmit"
@@ -34651,6 +35325,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "procurementPolicySet",
@@ -34840,6 +35517,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "procurementSupplierCreate",
@@ -34970,6 +35650,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "procurementSupplierUpdate",
@@ -35042,6 +35725,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "procurementSupplierDelete",
@@ -35132,6 +35818,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -35183,6 +35872,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "procurementSupplierIdentifierRemove"
@@ -35216,6 +35908,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -35288,6 +35983,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "procurementSupplierRestore"
@@ -35691,6 +36389,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "restoreProfile"
@@ -35822,6 +36523,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "cancelPushMessage"
@@ -36010,6 +36714,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -36061,6 +36768,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "revokeOwnPushSubscription"
@@ -36098,6 +36808,12 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "$ref": "#/sharedResponses/RateLimitUnavailable"
         }
       },
       "operationId": "sendPushTestNotification"
@@ -36159,18 +36875,17 @@
         },
         "409": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "code": "ROLE_NOT_WITHIN_HOLDINGS",
+              "message": "The role confers more than you hold."
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "approveRegistrationRequest",
@@ -36204,6 +36919,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "rejectRegistrationRequest"
@@ -36310,6 +37028,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "reportsCreateScheduledExport",
@@ -36419,6 +37140,12 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "$ref": "#/sharedResponses/RateLimitUnavailable"
         }
       },
       "operationId": "reportsTriggerExport",
@@ -36467,6 +37194,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "reportsDisableScheduledExport",
@@ -36583,6 +37313,12 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "$ref": "#/sharedResponses/RateLimitUnavailable"
         }
       },
       "operationId": "reportsRebuildProjection",
@@ -36630,6 +37366,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "reportsCancelProjectionRebuild"
@@ -36655,6 +37394,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "reportsReconcileProjection"
@@ -36776,6 +37518,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "createRole",
@@ -36815,6 +37560,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "updateRole",
@@ -36865,6 +37613,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "deleteRole",
@@ -36903,18 +37654,17 @@
         },
         "409": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "code": "ROLE_NOT_WITHIN_HOLDINGS",
+              "message": "The role confers more than you hold."
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "grantRolePermission",
@@ -36950,6 +37700,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "revokeRolePermission",
@@ -36991,18 +37744,17 @@
         },
         "409": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "code": "ROLE_NOT_WITHIN_HOLDINGS",
+              "message": "The role confers more than you hold."
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "restoreRole"
@@ -37833,6 +38585,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "patchSettings",
@@ -38026,6 +38781,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "siteProfileUpdate",
@@ -38179,6 +38937,12 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "$ref": "#/sharedResponses/RateLimitUnavailable"
         }
       },
       "operationId": "siteSearchIndexRebuild"
@@ -38235,6 +38999,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "siteSearchIndexReconcile"
@@ -38448,6 +39215,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "siteSearchSettingsUpdate",
@@ -38548,6 +39318,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -38817,6 +39590,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -39007,6 +39783,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -39115,6 +39894,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -39207,6 +39989,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -39352,6 +40137,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -39422,6 +40210,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -39525,6 +40316,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -40008,6 +40802,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "taxQuote",
@@ -40277,6 +41074,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "taxRuleVersionCreate",
@@ -40470,6 +41270,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "taxRuleVersionPublish"
@@ -40715,6 +41518,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "taxSnapshotFinalise",
@@ -41005,6 +41811,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "taxSnapshotReverse",
@@ -41144,6 +41953,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -41211,6 +42023,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "revokeTelegramEngagementBot"
@@ -41287,6 +42102,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -41469,6 +42287,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -41541,6 +42362,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "eraseTelegramEngagementContact"
@@ -41601,6 +42425,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -41880,6 +42707,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "confirmOwnTelegramBinding",
@@ -41928,6 +42758,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "rejectOwnTelegramBinding",
@@ -41961,6 +42794,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "revokeOwnTelegramBinding"
@@ -42005,6 +42841,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "revokeTelegramBinding"
@@ -42310,6 +43149,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "setTelegramSettings",
@@ -42999,6 +43841,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "applyTenantModulePreset"
@@ -43042,6 +43887,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "disableTenantModule",
@@ -43092,6 +43940,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "enableTenantModule"
@@ -43156,6 +44007,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "updateTenantModuleSettings",
@@ -43265,6 +44119,9 @@
         },
         "413": {
           "$ref": "#/sharedResponses/BadRequest"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "saveTenantSidebarArrangement",
@@ -43337,6 +44194,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "resetTenantSidebarArrangement"
@@ -43412,6 +44272,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -43468,6 +44331,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "restoreTenant",
@@ -43519,6 +44385,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "suspendTenant",
@@ -43913,6 +44782,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "createUserGroup",
@@ -43952,18 +44824,17 @@
         },
         "409": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "code": "ROLE_NOT_WITHIN_HOLDINGS",
+              "message": "The role confers more than you hold."
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "addUserGroupMember",
@@ -44014,6 +44885,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "removeUserGroupMember",
@@ -44096,6 +44970,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "updateUserGroup",
@@ -44168,6 +45045,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "setTenantUserStatus",
@@ -44241,6 +45121,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "revokeAllTenantUserSessions"
@@ -44368,6 +45251,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -44529,6 +45415,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "updateWebsiteEngagementSource",
@@ -44574,6 +45463,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "deleteWebsiteEngagementSource"
@@ -44624,6 +45516,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "revokeWebsiteEngagementSource"
@@ -44691,6 +45586,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         },
         "503": {
           "contentType": "application/json",
@@ -45069,6 +45967,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -45162,6 +46063,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "withdrawWebsiteEngagementSubmission",
@@ -45315,6 +46219,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -45387,6 +46294,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "withdrawWhatsappConsent"
@@ -45510,6 +46420,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "cancelWhatsappMessage"
@@ -45554,6 +46467,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "clearWhatsappMetaRestriction"
@@ -45679,6 +46595,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "recordWhatsappMetaTemplate",
@@ -45770,6 +46689,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "setWhatsappSenderPolicy",
@@ -46039,6 +46961,9 @@
             }
           }
         },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
         "503": {
           "contentType": "application/json",
           "source": "generated",
@@ -46090,6 +47015,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "deleteWhatsappSuppression"

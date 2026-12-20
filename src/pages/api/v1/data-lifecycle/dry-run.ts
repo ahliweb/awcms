@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../lib/database/client";
-import { withTenant } from "../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -23,6 +15,11 @@ type DryRunBody = {
   retentionDaysOverride?: unknown;
 };
 
+type DryRunPrepared = {
+  malformed: boolean;
+  body: DryRunBody;
+};
+
 /**
  * `POST /api/v1/data-lifecycle/dry-run` (ADR-0037) — on-demand, read-only
  * dry-run lifecycle plan for ONE descriptor. Deliberately POST (a request body
@@ -32,50 +29,39 @@ type DryRunBody = {
  * row to `awcms_data_lifecycle_runs` either — it is a pure computation with no
  * side effect at all, safe to call repeatedly with no idempotency concern by
  * construction.
+ *
+ * The body is read in `prepare`, before the transaction and with the same
+ * bounded reader as before (the finding A4 reason this file was first: an
+ * unbounded pre-auth read). The `action` is `analyze`, outside the ADR-0092
+ * write ceiling, so a machine credential is refused as before.
+ *
+ * ADR-0193 step 4: default `write` class.
  */
-export const POST: APIRoute = async ({ request, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+export const POST = defineTenantRoute<DryRunPrepared>({
+  workClass: "interactive",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody<DryRunBody>(request);
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  // The ONLY pre-auth body read in the repository, and the reason finding A4
-  // put this file first. `resolveAuthInputs` checks that a tenant header and a
-  // token are PRESENT — it does not resolve either — so everything above this
-  // point is satisfied by two arbitrary strings. An unauthenticated caller
-  // sending a chunked body with no `Content-Length` was buffered without bound,
-  // and `checkContentLengthCeiling` in the middleware could not help: it returns
-  // true when the header is absent, which is exactly the case that matters.
-  const bodyRead = await readJsonBody<DryRunBody>(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(tx, tenantId, tokenHash, now, {
-      moduleKey: "data_lifecycle",
-      activityCode: "plan",
-      action: "analyze"
-    });
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
 
-    if (bodyRead.malformed) {
+    return {
+      malformed: bodyRead.malformed,
+      body: (bodyRead.value ?? {}) as DryRunBody
+    };
+  },
+  authorize: {
+    moduleKey: "data_lifecycle",
+    activityCode: "plan",
+    action: "analyze"
+  },
+  handler: async ({ tx, tenantId, prepared, now }) => {
+    const { malformed, body } = prepared;
+
+    if (malformed) {
       return fail(400, "VALIDATION_ERROR", "Request body must be valid JSON.");
     }
-
-    const body = (bodyRead.value ?? {}) as DryRunBody;
 
     if (
       typeof body.descriptorKey !== "string" ||
@@ -134,5 +120,5 @@ export const POST: APIRoute = async ({ request, cookies }) => {
     );
 
     return ok({ plan: result });
-  });
-};
+  }
+});

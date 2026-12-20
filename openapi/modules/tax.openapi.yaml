@@ -117,6 +117,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tax/rule-versions/{id}:
     get:
       operationId: taxRuleVersionRead
@@ -203,6 +205,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tax/quote:
     post:
       operationId: taxQuote
@@ -259,6 +263,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tax/snapshots:
     get:
       operationId: taxSnapshotList
@@ -385,6 +391,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tax/snapshots/{id}:
     get:
       operationId: taxSnapshotRead
@@ -498,6 +506,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tax/reports/reconciliation:
     get:
       operationId: taxReconciliationReport

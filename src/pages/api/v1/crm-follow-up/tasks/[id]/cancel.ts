@@ -29,6 +29,10 @@ export const POST = defineTenantRoute<{
   input: VersionedInput;
 }>({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "the handler refuses machine credentials with INTERACTIVE_SESSION_REQUIRED (mutationRefusal, documented in OpenAPI); a guard-level refuse would change that code (owner decision, #2184)"
+  },
   prepare: ({ request }) => prepareMutation(request, validateVersioned),
   authorize: CRM_FOLLOW_UP_GUARDS.updateTasks,
   handler: async (context) => {

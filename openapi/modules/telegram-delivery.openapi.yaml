@@ -405,6 +405,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/telegram/bindings/me/reject:
     post:
       operationId: rejectOwnTelegramBinding
@@ -467,6 +469,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/telegram/bindings/me/revoke:
     post:
       operationId: revokeOwnTelegramBinding
@@ -505,6 +509,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/telegram/bindings/{id}/revoke:
     post:
       operationId: revokeTelegramBinding
@@ -568,6 +574,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/telegram/settings:
     get:
       operationId: getTelegramSettings
@@ -665,6 +673,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/telegram/diagnostics:
     get:
       operationId: getTelegramDiagnostics

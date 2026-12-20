@@ -89,6 +89,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -186,6 +188,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -237,6 +241,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -457,6 +463,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -515,6 +523,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -701,6 +711,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -759,6 +771,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
           content:
@@ -866,6 +880,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: "`CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization)."
           content:

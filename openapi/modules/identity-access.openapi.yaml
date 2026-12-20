@@ -95,6 +95,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/abac/policies/{id}:
     patch:
       operationId: updateAbacPolicy
@@ -148,6 +150,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/assignments:
     post:
       operationId: createRoleAssignment
@@ -209,6 +213,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                roleNotWithinHoldings:
+                  summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 section 1)
+                  description: >-
+                    Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is
+                    `enforce` (the default `report` records the audit event
+                    `grant_bound_would_refuse` and grants as before). `enforce`
+                    covers every ADR-0191 section 1 path plus role restore
+                    since step 3b (business-scope assignment is not yet
+                    bounded, ADR-0191 Q5); read the impact report (step 4, not
+                    yet available) before enabling it. The granter holds less, tenant-wide, than the grant confers.
+                    The response names no permission key.
+                  value:
+                    success: false
+                    error:
+                      code: ROLE_NOT_WITHIN_HOLDINGS
+                      message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: deleteRoleAssignment
       tags:
@@ -258,6 +281,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/evaluate:
     post:
       operationId: accessEvaluate
@@ -364,6 +389,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/policies/simulate:
     post:
       operationId: accessSimulateAbacPolicy
@@ -397,6 +424,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/policies/{id}:
     parameters:
       - name: id
@@ -479,6 +508,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/policies/{id}/enable:
     parameters:
       - name: id
@@ -518,6 +549,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/policies/{id}/disable:
     parameters:
       - name: id
@@ -557,6 +590,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/machine-credentials:
     get:
       operationId: accessListMachineCredentials
@@ -646,6 +681,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/machine-credentials/{id}/revoke:
     parameters:
       - name: id
@@ -689,6 +726,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/auth/login:
     post:
       operationId: postAuthLogin
@@ -1485,6 +1524,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/auth/mfa/policy:
     get:
       operationId: getAuthMfaPolicy
@@ -2100,6 +2141,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                roleNotWithinHoldings:
+                  summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 section 1)
+                  description: >-
+                    Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is
+                    `enforce` (the default `report` records the audit event
+                    `grant_bound_would_refuse` and proceeds as before). A chosen role confers more than the reviewer holds tenant-wide.
+                    The response names no permission key.
+                  value:
+                    success: false
+                    error:
+                      code: ROLE_NOT_WITHIN_HOLDINGS
+                      message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/registration-requests/{id}/reject:
     post:
       operationId: rejectRegistrationRequest
@@ -2140,6 +2196,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/identity/business-scope/assignments:
     get:
       operationId: listBusinessScopeAssignments
@@ -2278,6 +2336,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/identity/business-scope/assignments/{id}/revoke:
     post:
       operationId: revokeBusinessScopeAssignment
@@ -2340,6 +2400,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/identity/business-scope/conflicts:
     get:
       operationId: listSoDConflictEvaluations
@@ -2538,6 +2600,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/partners/{partnerTenantId}/status:
     patch:
       operationId: setPartnerRegistryStatus
@@ -2617,6 +2681,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/identity/business-scope/exceptions/{id}/approve:
     post:
       operationId: approveSoDConflictException
@@ -2689,6 +2755,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/identity/business-scope/exceptions/{id}/reject:
     post:
       operationId: rejectSoDConflictException
@@ -2748,6 +2816,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/identity/business-scope/exceptions/{id}/revoke:
     post:
       operationId: revokeSoDConflictException
@@ -2809,6 +2879,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/roles:
     get:
       operationId: listRoles
@@ -2861,6 +2933,21 @@ paths:
                         type: array
                         items:
                           $ref: "#/components/schemas/Role"
+                          type: object
+                          properties:
+                            assignable:
+                              type: boolean
+                              description: >-
+                                Whether the calling user may hand this role to
+                                someone else (ADR-0191): false for a system
+                                role, and false when the role confers a
+                                permission outside the caller's tenant-wide
+                                holdings (a caller holding the `owner` system
+                                role is bounded by what the tenant may hold).
+                                Advisory, computed in every
+                                `IDENTITY_ACCESS_GRANTER_BOUND_MODE` mode: in
+                                `report` or `off` the server still accepts a
+                                grant marked false.
                       nextCursor:
                         type: string
                         nullable: true
@@ -2921,6 +3008,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/roles/{id}:
     patch:
       operationId: updateRole
@@ -2967,6 +3056,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: deleteRole
       tags:
@@ -3023,6 +3114,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/roles/{id}/permissions:
     post:
       operationId: grantRolePermission
@@ -3083,6 +3176,25 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                roleNotWithinHoldings:
+                  summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 section 1)
+                  description: >-
+                    Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is
+                    `enforce` (the default `report` records the audit event
+                    `grant_bound_would_refuse` and grants as before). `enforce`
+                    covers every ADR-0191 section 1 path plus role restore
+                    since step 3b (business-scope assignment is not yet
+                    bounded, ADR-0191 Q5); read the impact report (step 4, not
+                    yet available) before enabling it. The granter does not hold the permission being added tenant-wide.
+                    The response names no permission key.
+                  value:
+                    success: false
+                    error:
+                      code: ROLE_NOT_WITHIN_HOLDINGS
+                      message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: revokeRolePermission
       tags:
@@ -3136,6 +3248,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/roles/{id}/restore:
     post:
       operationId: restoreRole
@@ -3177,6 +3291,23 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                roleNotWithinHoldings:
+                  summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 amendment)
+                  description: >-
+                    Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is
+                    `enforce` (the default `report` records the audit event
+                    `grant_bound_would_refuse` and restores as before). The
+                    restorer does not hold, tenant-wide, every permission of
+                    the role being restored. The response names no permission
+                    key.
+                  value:
+                    success: false
+                    error:
+                      code: ROLE_NOT_WITHIN_HOLDINGS
+                      message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/users:
     get:
       operationId: listTenantUsers
@@ -3343,6 +3474,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/users/{id}/sessions:
     get:
       operationId: listTenantUserSessions
@@ -3454,6 +3587,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/auth/session-handoff/issue:
     post:
       operationId: issueSessionHandoffCode
@@ -3500,7 +3635,7 @@ paths:
         "401":
           $ref: "#/components/responses/Unauthorized"
         "429":
-          $ref: "#/components/responses/RateLimitedNoRetryAfter"
+          $ref: "#/components/responses/RateLimited"
   /api/v1/auth/session-handoff/redeem:
     post:
       operationId: redeemSessionHandoffCode
@@ -3752,6 +3887,9 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "429":
           description: Too many profile updates from this source.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
@@ -3920,6 +4058,9 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "429":
           description: Too many preference updates from this source.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:
@@ -4552,6 +4693,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "500":
           description: The credential encryption key is not configured (SSO_MISCONFIGURED).
           content:
@@ -4654,6 +4797,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "500":
           description: The credential encryption key is not configured (SSO_MISCONFIGURED).
           content:
@@ -4711,6 +4856,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/auth/sso-policy:
     get:
       operationId: getSsoPolicy
@@ -4893,6 +5040,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/user-groups/{id}:
     get:
       operationId: listUserGroupMembers
@@ -5002,6 +5151,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/user-groups/members:
     post:
       operationId: addUserGroupMember
@@ -5050,11 +5201,31 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The group is directory-managed (GROUP_EXTERNALLY_MANAGED).
+          description: >-
+            `GROUP_EXTERNALLY_MANAGED` - the group is directory-managed; or
+            `SELF_ASSIGN_DENIED` - the target is the acting tenant user and the
+            group holds at least one unrevoked, unexpired role grant (including one on a soft-deleted role or one not yet in effect). Adding yourself to a group
+            that holds no role is allowed. Refused before the write; another
+            holder of `identity_access.user_groups.assign` adds the member.
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                roleNotWithinHoldings:
+                  summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 section 1)
+                  description: >-
+                    Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is
+                    `enforce` (the default `report` records the audit event
+                    `grant_bound_would_refuse` and proceeds as before). Adding ANOTHER person: the group holds a role that confers more than the actor holds tenant-wide. The self-add refusal above is not switched.
+                    The response names no permission key.
+                  value:
+                    success: false
+                    error:
+                      code: ROLE_NOT_WITHIN_HOLDINGS
+                      message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: removeUserGroupMember
       tags:
@@ -5102,6 +5273,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/invitations:
     get:
       operationId: listInvitations
@@ -5236,6 +5409,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                roleNotWithinHoldings:
+                  summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 section 1)
+                  description: >-
+                    Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is
+                    `enforce` (the default `report` records the audit event
+                    `grant_bound_would_refuse` and proceeds as before). A named role confers more than the inviter holds tenant-wide.
+                    The response names no permission key.
+                  value:
+                    success: false
+                    error:
+                      code: ROLE_NOT_WITHIN_HOLDINGS
+                      message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/invitations/{id}/revoke:
     post:
       operationId: revokeInvitation
@@ -5300,6 +5488,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/invitations/{id}/resend:
     post:
       operationId: resendInvitation
@@ -5357,11 +5547,26 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The resend ceiling has been reached (INVITATION_RESEND_LIMIT).
+          description: >-
+            The resend ceiling has been reached (INVITATION_RESEND_LIMIT), or
+            the invitation's roles exceed what the resender holds
+            (ROLE_NOT_WITHIN_HOLDINGS, only when
+            `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`; ADR-0191
+            amendment 2).
           content:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                roleNotWithinHoldings:
+                  summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 amendment 2)
+                  value:
+                    success: false
+                    error:
+                      code: ROLE_NOT_WITHIN_HOLDINGS
+                      message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/auth/invitations/{token}:
     get:
       operationId: getAuthInvitationPreview
@@ -5649,6 +5854,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/partner-engagements/{id}:
     delete:
       operationId: severPartnerEngagement
@@ -5698,6 +5905,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/delegated-grants:
     get:
       operationId: listDelegatedGrants
@@ -5813,6 +6022,26 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "409":
+          description: >-
+            `ROLE_NOT_WITHIN_HOLDINGS` - the role confers more than the
+            approver holds tenant-wide (ADR-0191 section 1; returned only when
+            `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`). The response
+            names no permission key.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+              examples:
+                roleNotWithinHoldings:
+                  summary: ROLE_NOT_WITHIN_HOLDINGS (ADR-0191 section 1)
+                  value:
+                    success: false
+                    error:
+                      code: ROLE_NOT_WITHIN_HOLDINGS
+                      message: The role confers more than you hold.
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/access/delegated-grants/{id}:
     delete:
       operationId: revokeDelegatedAccess
@@ -5862,6 +6091,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/partners:
     get:
       operationId: listRegisteredPartners
@@ -5969,6 +6200,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/partner/tenants:
     get:
       operationId: listManagedTenants

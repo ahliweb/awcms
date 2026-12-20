@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0081-a-user-group-is-a-subject-that-grants-roles.md)
 
-<!-- i18n-source-hash: sha256:227692f097684d347d9ff87bdbcb9aee03ce591c5a7bc549c72857aaf84324b1 -->
+<!-- i18n-source-hash: sha256:7d5f505ebfcd3411fb00f03cc8b99898c2b197810e73bf7b6e7bbead4ed64226 -->
 
 # ADR-0081 — Sebuah grup pengguna adalah SUBJEK, dan ia memberi PERAN
 
@@ -87,6 +87,8 @@ juga bisa memberi peran kepada grupnya sendiri bisa memberi `owner` kepada grup
 yang ia anggotai. Karena itu `assignRoleToGroup` juga menolak peran `is_system`,
 sama seperti jalur per-orang — dan di sini penolakan itu lebih penting, karena
 grant kepada grup menjangkau juga setiap orang yang ditambahkan NANTI.
+
+> **Lihat juga [ADR-0191](0191-a-role-grant-is-bounded-by-what-the-granter-holds-and-no-grant-reaches-the-granter-directly-or-through-a-group-the-granter-belongs-to.md)** (catatan ditambahkan 2026-12-17; keputusan di atas tidak berubah). Memisahkan kedua otoritas mencegah administrator grup memberi peran ke grupnya sendiri, tetapi tidak membatasi APA yang boleh dibagikan pemegang `access_control.assign`, dan tidak mencegah pemegang permission itu memberi peran ke grup yang ia anggotai. ADR-0191 menutup keduanya: pemberian ke grup (dan setiap jalur pemberian lain, termasuk menambah orang ke grup yang memegang peran) dibatasi oleh pegangan tenant-wide pemberinya sendiri, dan pemberian peran ke grup yang dimasuki pelaku, atau pelaku bergabung ke grup yang memegang peran, ditolak dengan `SELF_ASSIGN_DENIED`.
 
 ## Tak ada `delete`
 

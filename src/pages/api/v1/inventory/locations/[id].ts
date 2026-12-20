@@ -40,6 +40,10 @@ type PatchPrepared = { id: string; patch: UpdateLocationInput };
  */
 export const PATCH = defineTenantRoute<PatchPrepared>({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "inventory ledger data (locations, movements); ADR-0092 write credentials are meant for warehouse integrations"
+  },
   prepare: async ({ request, params }) => {
     const id = asUuid(params.id);
 

@@ -1,16 +1,9 @@
-import type { APIRoute } from "astro";
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../../../../modules/_shared/tenant-route";
 import {
   computeRequestHash,
   findIdempotencyRecord,
@@ -20,8 +13,8 @@ import {
 import { recordAuditEvent } from "../../../../../../../modules/logging/application/audit-log";
 import { findProjectionDescriptor } from "../../../../../../../modules/reporting/application/projection-directory";
 import {
-  requestRebuildCancellation,
-  findRunningRebuild
+  findRunningRebuild,
+  requestRebuildCancellation
 } from "../../../../../../../modules/reporting/application/rebuild-run-store";
 
 const IDEMPOTENCY_SCOPE = "reporting_projection_rebuild_cancel";
@@ -33,42 +26,27 @@ const IDEMPOTENCY_SCOPE = "reporting_projection_rebuild_cancel";
  * `application/projection-rebuild.ts`'s bounded-pass loop between passes
  * (same cooperative-cancellation model `runBoundedBatches`'s own `signal`
  * already uses) — the CURRENT in-flight pass always finishes, only the
- * NEXT one is skipped.
+ * NEXT one is skipped. On `defineTenantRoute` since ADR-0193 step 4
+ * (default write rate limit; a cancellation is containment, not a build).
  */
-export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const key = params.key;
+export const POST = defineTenantRoute({
+  workClass: "interactive",
+  authorize: {
+    moduleKey: "reporting",
+    activityCode: "projections",
+    action: "rebuild"
+  },
+  handler: async ({ tx, tenantId, auth, request, params, locals }) => {
+    const key = params.key;
+    const idempotencyKey = request.headers.get("idempotency-key");
+    const correlationId = locals.correlationId;
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-  if (!key) {
-    return fail(400, "VALIDATION_ERROR", "Projection key is required.");
-  }
-
-  const idempotencyKey = request.headers.get("idempotency-key");
-
-  const descriptor = findProjectionDescriptor(key);
-
-  const requestHash = computeRequestHash({ key, action: "rebuild_cancel" });
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(tx, tenantId, tokenHash, now, {
-      moduleKey: "reporting",
-      activityCode: "projections",
-      action: "rebuild"
-    });
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (!key) {
+      return fail(400, "VALIDATION_ERROR", "Projection key is required.");
     }
+
+    const descriptor = findProjectionDescriptor(key);
+    const requestHash = computeRequestHash({ key, action: "rebuild_cancel" });
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -151,5 +129,5 @@ export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
     );
 
     return successResponse;
-  });
-};
+  }
+});

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](05_openapi_asyncapi_detail.md)
 
-<!-- i18n-source-hash: sha256:23885417b9a6eb837b39698f20b740df14abb98fc38d42826fb878506234c164 -->
+<!-- i18n-source-hash: sha256:8086d6d40ef6d3b31331ccee65a448b327a92067002c48c89b2db5e7f951ffe2 -->
 
 # Bagian 5 — OpenAPI dan AsyncAPI Detail
 
@@ -106,26 +106,34 @@ Default response list/detail tidak menampilkan soft-deleted record. Detail soft-
 
 ## Error code standard
 
-| Code                         | HTTP | Keterangan                                                                                     |
-| ---------------------------- | ---: | ---------------------------------------------------------------------------------------------- |
-| `VALIDATION_ERROR`           |  400 | Data tidak valid                                                                               |
-| `AUTH_REQUIRED`              |  401 | Belum login                                                                                    |
-| `TOKEN_EXPIRED`              |  401 | Token kadaluarsa                                                                               |
-| `ACCESS_DENIED`              |  403 | Tidak punya akses                                                                              |
-| `SCOPE_CONFINED`             |  403 | Pemanggil terkurung pada business scope dan tampilan ini hanya untuk tenant-wide               |
-| `TENANT_REQUIRED`            |  400 | Tenant wajib                                                                                   |
-| `RESOURCE_NOT_FOUND`         |  404 | Resource tidak ditemukan                                                                       |
-| `RESOURCE_DELETED`           |  410 | Resource sudah di-soft-delete dan butuh restore/arsip permission                               |
-| `IDEMPOTENCY_REQUIRED`       |  400 | Header idempotency wajib                                                                       |
-| `IDEMPOTENCY_CONFLICT`       |  409 | Key dipakai request berbeda                                                                    |
-| `WORKFLOW_APPROVAL_REQUIRED` |  409 | Perlu approval                                                                                 |
-| `STOCK_NOT_AVAILABLE`        |  409 | Stok tidak cukup                                                                               |
-| `SYNC_CONFLICT`              |  409 | Konflik sync                                                                                   |
-| `PAYLOAD_TOO_LARGE`          |  413 | Body request melebihi batas ukuran                                                             |
-| `DATABASE_BUSY`              |  503 | Pool/DB sibuk                                                                                  |
-| `AUTH_BUSY`                  |  503 | Gerbang hash kata sandi penuh; dijawab sebelum kata sandi apa pun diperiksa (`Retry-After: 2`) |
-| `PROVIDER_ERROR`             |  502 | Provider eksternal gagal                                                                       |
-| `INTERNAL_ERROR`             |  500 | Error internal                                                                                 |
+| Code                         | HTTP | Keterangan                                                                                          |
+| ---------------------------- | ---: | --------------------------------------------------------------------------------------------------- |
+| `VALIDATION_ERROR`           |  400 | Data tidak valid                                                                                    |
+| `AUTH_REQUIRED`              |  401 | Belum login                                                                                         |
+| `TOKEN_EXPIRED`              |  401 | Token kadaluarsa                                                                                    |
+| `ACCESS_DENIED`              |  403 | Tidak punya akses                                                                                   |
+| `SCOPE_CONFINED`             |  403 | Pemanggil terkurung pada business scope dan tampilan ini hanya untuk tenant-wide                    |
+| `TENANT_REQUIRED`            |  400 | Tenant wajib                                                                                        |
+| `RESOURCE_NOT_FOUND`         |  404 | Resource tidak ditemukan                                                                            |
+| `RESOURCE_DELETED`           |  410 | Resource sudah di-soft-delete dan butuh restore/arsip permission                                    |
+| `IDEMPOTENCY_REQUIRED`       |  400 | Header idempotency wajib                                                                            |
+| `IDEMPOTENCY_CONFLICT`       |  409 | Key dipakai request berbeda                                                                         |
+| `WORKFLOW_APPROVAL_REQUIRED` |  409 | Perlu approval                                                                                      |
+| `STOCK_NOT_AVAILABLE`        |  409 | Stok tidak cukup                                                                                    |
+| `SYNC_CONFLICT`              |  409 | Konflik sync                                                                                        |
+| `PAYLOAD_TOO_LARGE`          |  413 | Body request melebihi batas ukuran                                                                  |
+| `DATABASE_BUSY`              |  503 | Pool/DB sibuk                                                                                       |
+| `AUTH_BUSY`                  |  503 | Gerbang hash kata sandi penuh; dijawab sebelum kata sandi apa pun diperiksa (`Retry-After: 2`)      |
+| `RATE_LIMITED`               |  429 | Terlalu banyak permintaan; `Retry-After` menyebut detik tunggu                                      |
+| `RATE_LIMIT_UNAVAILABLE`     |  503 | Penghitung rate limit bersama tidak tersedia pada route `costly_write` (ADR-0193); `Retry-After: 5` |
+| `PROVIDER_ERROR`             |  502 | Provider eksternal gagal                                                                            |
+| `INTERNAL_ERROR`             |  500 | Error internal                                                                                      |
+
+Event audit rate limit route bawaan (ADR-0193): `security.route_rate_limited` (modul `security`, aksi `route_rate_limited`) ditulis saat mode `enforce` menolak request `sensitive_write` atau `costly_write`, sekali per principal per jendela. Ia tidak pernah memuat token, batas, atau hitungan.
+
+Mengecualikan sebuah route dari rate limit bawaan (ADR-0193 bagian 7): route mendeklarasikan `rateLimit: { optOut: "<alasan>" }`, atau override batas `rateLimit: { max, reason }`, dengan alasan minimal 40 karakter yang bukan kata penundaan (`TODO`, `temporary`, `legacy`, `later`, `for now`, `placeholder`). `bun run api:tenant-route:check` gagal pada alasan yang hilang, kosong, pendek, atau placeholder, dan pada deklarasi yang tidak ada di ledger terkomit `scripts/lib/route-rate-limit-ledger.ts` (kunci `<berkas>#<handler>`, teks alasan yang sama). Entri ledger yang route-nya tidak lagi mendeklarasikannya, atau memakai alasan berbeda, gagal dengan instruksi menghapus atau menyamakannya. Penundaan bukan opt-out: ia masuk tabel migrasi ADR-0193 dengan nomor issue. Saat ini ledger berisi empat entri: `POST /api/v1/auth/session-handoff/redeem` (tidak ada principal terautentikasi untuk mengunci batas; route punya limiter per IP sendiri dan kodenya sekali pakai) dan tiga route swalayan pemulih keamanan di `/api/v1/auth/sessions` (end-everywhere, revoke-all, hapus satu sesi), yang harus berfungsi saat insiden dan kunci identitasnya dibagi dengan penyerang pemegang sesi curian. Gerbang membaca setiap berkas `.ts` di `src/` dan gagal tertutup pada `rateLimit` yang tak bisa diparse (identifier, shorthand, ternary, spread).
+
+Deklarasi kontrak rate limit route bawaan (ADR-0193 langkah 3): setiap operasi yang bisa ditolak limiter mendeklarasikan `429` lewat `components.responses.RateLimited` (kode `RATE_LIMITED`, header `Retry-After`), dan operasi pada route `costly_write` juga mendeklarasikan `503` (`components.responses.RateLimitUnavailable`, kode `RATE_LIMIT_UNAVAILABLE`, header `Retry-After`) karena gagal tertutup. Himpunannya diturunkan dari kode (`FACTORY_RATE_LIMITED` di `scripts/lib/route-handler-graph.ts`), ditegakkan sapuan seluruh bundle dan `api:contract:policy:check`, dan konstanta terkomit `FACTORY_LIMITED_OPERATIONS_WITHOUT_429` bernilai `0`, sehingga pagar `ROUTE_RATE_LIMIT_MODE=enforce` terbuka.
 
 ## API endpoint summary per modul (rencana)
 

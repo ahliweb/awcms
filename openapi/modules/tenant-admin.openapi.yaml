@@ -402,6 +402,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/setup/initialize:
     post:
       operationId: postSetupInitialize
@@ -627,6 +629,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tenants/{id}/restore:
     post:
       operationId: restoreTenant
@@ -675,6 +679,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tenants:
     get:
       operationId: listTenants
@@ -808,6 +814,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
         "503":
           description: >-
             Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is

@@ -325,7 +325,7 @@ export const POST = defineSelfServiceTenantRoute<SubmittedPreferences>({
           "Too many preference updates. Try again shortly.",
           {},
           undefined,
-          NO_STORE_HEADERS
+          { ...NO_STORE_HEADERS, "retry-after": String(limit.retryAfterSec) }
         );
   },
   prepare: ({ request }) => readSubmission(request),

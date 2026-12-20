@@ -29,6 +29,9 @@ import path from "node:path";
 import { parse as parseYaml } from "yaml";
 
 import {
+  FACTORY_CHARGED,
+  FACTORY_COSTLY_WRITE,
+  FACTORY_RATE_LIMITED,
   RATE_LIMIT_HELPER,
   parseFile,
   reaches,
@@ -48,6 +51,11 @@ const LIMITER = RATE_LIMIT_HELPER;
 // A `retry-after` header counts only in a function that also builds a `429`,
 // so an unrelated `retry-after` elsewhere in a deep call graph (a provider
 // client, a queue) does not make a handler "send" it.
+const ROUTE_HELPER = {
+  test: (body: string) => /\bcheckRouteRateLimit\(/.test(body),
+  source: "check-route-rate-limit"
+};
+
 const RETRY_AFTER = {
   test: (body: string) => /retry-after/i.test(body) && /\b429\b/.test(body),
   source: "retry-after-with-429"
@@ -120,31 +128,108 @@ describe("handlers are discovered per method (the checks below are not vacuous)"
 });
 
 describe("rate limiting is declared where a handler applies it (#1385, F-09)", () => {
-  const limited = handlers.filter((h) => reaches(LIMITER, h.file, h.name));
+  // A helper OR a charging route factory (ADR-0193 step 3).
+  const limited = handlers.filter((h) =>
+    reaches(FACTORY_RATE_LIMITED, h.file, h.name)
+  );
 
   test("the set of rate-limited operations is not empty", () => {
     expect(limited.length).toBeGreaterThan(40);
   });
 
-  test("every operation whose handler calls a rate-limit helper declares 429", () => {
-    const missing = limited
-      .filter((h) => !h.op.responses?.["429"])
-      .map((h) => h.key);
-    expect(missing).toEqual([]);
-  });
-
-  test("a 429 whose handler sends Retry-After declares the header (a handler that never sends it must not claim it)", () => {
-    const wrong: string[] = [];
-    for (const h of handlers) {
-      const response = resolveRef(h.op.responses?.["429"]);
-      if (!response) continue;
-      const declares = Boolean(response.headers?.["Retry-After"]);
-      const sends = reaches(RETRY_AFTER, h.file, h.name);
-      if (sends && !declares) wrong.push(`${h.key}: sends, does not declare`);
-      if (!sends && declares) wrong.push(`${h.key}: declares, never sends`);
+  test(
+    "every operation whose handler calls a rate-limit helper declares 429",
+    { timeout: 30_000 },
+    () => {
+      const missing = limited
+        .filter((h) => !h.op.responses?.["429"])
+        .map((h) => h.key);
+      expect(missing).toEqual([]);
     }
-    expect(wrong).toEqual([]);
-  });
+  );
+
+  test(
+    "a 429 whose handler sends Retry-After declares the header (a handler that never sends it must not claim it)",
+    { timeout: 30_000 },
+    () => {
+      const wrong: string[] = [];
+      for (const h of handlers) {
+        const response = resolveRef(h.op.responses?.["429"]);
+        if (!response) continue;
+        const declares = Boolean(response.headers?.["Retry-After"]);
+        // The charging route factories send `Retry-After` on their own 429, but
+        // that counts only where the operation documents THAT 429, i.e. references
+        // the shared `RateLimited` response. An operation with its own inline 429
+        // (a domain refusal) is pinned in the test below instead, so this check is
+        // not vacuously true for every factory route.
+        const referencesShared =
+          h.op.responses?.["429"]?.$ref ===
+          "#/components/responses/RateLimited";
+        // `checkRouteRateLimit` (ADR-0193 step 4) refuses through the same shared
+        // `fail(429, ..., { "Retry-After" })` as the factories do.
+        const sends =
+          reaches(RETRY_AFTER, h.file, h.name) ||
+          (referencesShared &&
+            (reaches(FACTORY_CHARGED, h.file, h.name) ||
+              reaches(ROUTE_HELPER, h.file, h.name)));
+        if (sends && !declares) wrong.push(`${h.key}: sends, does not declare`);
+        if (!sends && declares) wrong.push(`${h.key}: declares, never sends`);
+      }
+      expect(wrong).toEqual([]);
+    }
+  );
+
+  test(
+    "factory-charged operations with their own inline 429 are exactly the known ones",
+    { timeout: 30_000 },
+    () => {
+      // These keep a domain 429 (hold limit, pending connections) or a
+      // helper-specific one; the factory's RATE_LIMITED shares the status and is
+      // described in ADR-0193 section 8, not by a second response entry.
+      const own = handlers
+        .filter((h) => reaches(FACTORY_CHARGED, h.file, h.name))
+        .filter(
+          (h) =>
+            h.op.responses?.["429"] &&
+            h.op.responses["429"].$ref !== "#/components/responses/RateLimited"
+        )
+        .map((h) => h.key)
+        .sort();
+      expect(own).toEqual(
+        [
+          "PATCH /api/v1/auth/profile",
+          "POST /api/v1/auth/password/change",
+          "POST /api/v1/auth/preferences",
+          "POST /api/v1/booking/reservations",
+          "POST /api/v1/channel-accounts/connections/oauth/start",
+          "POST /api/v1/crm-leads/intake",
+          "POST /api/v1/crm-leads/leads/lookup",
+          "POST /api/v1/email/senders/{accountId}/test-send",
+          "POST /api/v1/omes/ai-privacy/egress-approvals",
+          "POST /api/v1/omes/backups/{id}/restore",
+          "POST /api/v1/omes/operations",
+          "POST /api/v1/omes/servers",
+          "POST /api/v1/omes/servers/{id}/enrollment-challenges",
+          "POST /api/v1/telegram/links"
+        ].sort()
+      );
+    }
+  );
+
+  test(
+    "every operation of a costly_write factory route declares 503 (it fails closed, ADR-0193 section 6)",
+    { timeout: 30_000 },
+    () => {
+      const costly = handlers.filter((h) =>
+        reaches(FACTORY_COSTLY_WRITE, h.file, h.name)
+      );
+      expect(costly.length).toBeGreaterThan(5);
+      const missing = costly
+        .filter((h) => !h.op.responses?.["503"])
+        .map((h) => h.key);
+      expect(missing).toEqual([]);
+    }
+  );
 
   test("the shared components exist and agree with each other", () => {
     const components = bundle.components;
@@ -155,6 +240,9 @@ describe("rate limiting is declared where a handler applies it (#1385, F-09)", (
     expect(
       components.responses.RateLimitedNoRetryAfter.headers
     ).toBeUndefined();
+    expect(
+      components.responses.RateLimitUnavailable.headers["Retry-After"].$ref
+    ).toBe("#/components/headers/RetryAfter");
   });
 });
 

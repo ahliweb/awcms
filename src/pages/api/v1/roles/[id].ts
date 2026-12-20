@@ -1,17 +1,9 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../lib/database/client";
-import { withTenant } from "../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../lib/security/request-body-limit";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../modules/identity-access/application/access-guard";
 import {
   softDeleteRole,
   updateRole
@@ -29,38 +21,34 @@ const CONFIGURE_GUARD = {
   action: "configure" as const
 };
 
+type UpdatePrepared = {
+  validation: ReturnType<typeof validateUpdateRoleInput>;
+};
+
 /**
  * `PATCH /api/v1/roles/{id}` — rename a role (`role_name`) (Issue #171).
  * HIGH-RISK: gated on `identity_access.access_control.configure`, audited by
  * `updateRole`. 404 if the role does not exist or is soft-deleted.
+ *
+ * ADR-0193 step 4: default `write` class (a rename grants nothing). The route
+ * administers access, so it refuses every machine credential.
  */
-export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const roleId = params.id;
+export const PATCH = defineTenantRoute<UpdatePrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!roleId) return fail(400, "VALIDATION_ERROR", "Role id is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+    return { validation: validateUpdateRoleInput(bodyRead.value) };
+  },
+  authorize: CONFIGURE_GUARD,
+  handler: async ({ tx, tenantId, auth, params, prepared, locals }) => {
+    const roleId = params.id;
+    const { validation } = prepared;
+    const correlationId = locals.correlationId;
 
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
-
-  const validation = validateUpdateRoleInput(bodyRead.value);
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CONFIGURE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    if (!roleId) return fail(400, "VALIDATION_ERROR", "Role id is required.");
 
     if (!validation.valid) {
       return fail(
@@ -83,7 +71,11 @@ export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
     if (!role) return fail(404, "RESOURCE_NOT_FOUND", "Role not found.");
 
     return ok(role);
-  });
+  }
+});
+
+type DeletePrepared = {
+  validation: ReturnType<typeof validateDeleteRoleInput>;
 };
 
 /**
@@ -91,49 +83,37 @@ export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
  * gated on `identity_access.access_control.configure`, audited by
  * `softDeleteRole`. `is_system` roles are refused with 409. An optional
  * `reason` in the body is echoed into the audit event.
+ *
+ * ADR-0193 step 4: default `write` class (soft delete is containment: the role
+ * stops conferring access). The route administers access, so it refuses every
+ * machine credential.
  */
-export const DELETE: APIRoute = async ({
-  request,
-  params,
-  cookies,
-  locals
-}) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const roleId = params.id;
+export const DELETE = defineTenantRoute<DeletePrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!roleId) return fail(400, "VALIDATION_ERROR", "Role id is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+    return { validation: validateDeleteRoleInput(bodyRead.value) };
+  },
+  authorize: CONFIGURE_GUARD,
+  handler: async ({ tx, tenantId, auth, params, prepared, locals }) => {
+    const roleId = params.id;
+    const { validation } = prepared;
+    const correlationId = locals.correlationId;
 
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
+    if (!roleId) return fail(400, "VALIDATION_ERROR", "Role id is required.");
 
-  const validation = validateDeleteRoleInput(bodyRead.value);
-  if (!validation.valid) {
-    return fail(
-      400,
-      "VALIDATION_ERROR",
-      "Role delete input is invalid.",
-      {},
-      validation.errors
-    );
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CONFIGURE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    if (!validation.valid) {
+      return fail(
+        400,
+        "VALIDATION_ERROR",
+        "Role delete input is invalid.",
+        {},
+        validation.errors
+      );
+    }
 
     const result = await softDeleteRole(
       tx,
@@ -156,5 +136,5 @@ export const DELETE: APIRoute = async ({
     }
 
     return ok({ id: roleId, status: "deleted" });
-  });
-};
+  }
+});

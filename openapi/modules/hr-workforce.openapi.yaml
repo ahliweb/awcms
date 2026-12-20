@@ -131,6 +131,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/employments/{id}:
     get:
       operationId: hrWorkforceEmploymentGet
@@ -229,6 +231,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/employments/{id}/restore:
     post:
       operationId: hrWorkforceEmploymentRestore
@@ -279,6 +283,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/employments/{id}/terms:
     get:
       operationId: hrWorkforceEmploymentTermsList
@@ -413,6 +419,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/employments/{id}/account:
     put:
       operationId: hrWorkforceEmploymentAccountAssign
@@ -484,6 +492,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/settings:
     get:
       operationId: hrWorkforceSettingsGet
@@ -558,6 +568,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/shift-templates:
     get:
       operationId: hrWorkforceShiftTemplatesList
@@ -651,6 +663,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/shift-templates/{id}:
     get:
       operationId: hrWorkforceShiftTemplateGet
@@ -748,6 +762,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: hrWorkforceShiftTemplateDelete
       tags:
@@ -797,6 +813,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/shift-assignments:
     get:
       operationId: hrWorkforceShiftAssignmentsList
@@ -922,6 +940,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/shift-assignments/{id}/publish:
     post:
       operationId: hrWorkforceShiftAssignmentPublish
@@ -972,6 +992,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/shift-assignments/{id}/cancel:
     post:
       operationId: hrWorkforceShiftAssignmentCancel
@@ -1022,6 +1044,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/attendance-events:
     get:
       operationId: hrWorkforceAttendanceEventsList
@@ -1163,6 +1187,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/attendance-corrections:
     get:
       operationId: hrWorkforceAttendanceCorrectionsList
@@ -1282,6 +1308,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/attendance-corrections/{id}:
     get:
       operationId: hrWorkforceAttendanceCorrectionGet
@@ -1375,6 +1403,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/attendance-corrections/{id}/settle:
     post:
       operationId: hrWorkforceAttendanceCorrectionSettle
@@ -1425,6 +1455,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/geolocation/settings:
     get:
       operationId: hrWorkforceGeolocationSettingsGet
@@ -1505,6 +1537,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/geolocation/geofences:
     get:
       operationId: hrWorkforceGeofencesList
@@ -1601,6 +1635,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/geolocation/geofences/{id}:
     put:
       operationId: hrWorkforceGeofenceReplace
@@ -1663,6 +1699,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       operationId: hrWorkforceGeofenceDelete
       tags:
@@ -1712,6 +1750,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/geolocation/geofences/{id}/restore:
     post:
       operationId: hrWorkforceGeofenceRestore
@@ -1768,6 +1808,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/geolocation/notices:
     get:
       operationId: hrWorkforceGeolocationNoticesList
@@ -1847,6 +1889,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/geolocation/notice:
     get:
       operationId: hrWorkforceGeolocationNoticeStatus
@@ -1943,6 +1987,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/hr-workforce/geolocation/evidence:
     get:
       operationId: hrWorkforceLocationEvidenceList

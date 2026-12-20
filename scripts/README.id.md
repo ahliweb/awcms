@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:91d590a4d198e294a06beb608b920fd625a6f08cad9440e599ba56df36b3716a -->
+<!-- i18n-source-hash: sha256:f57e10ba3803308dc27f18007a7fb11daabaaf99d3f4a40beff12c0138ec6a44 -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-201 target menjalankan berkas di `scripts/`; 79 di antaranya
+203 target menjalankan berkas di `scripts/`; 80 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -37,6 +37,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `access:decision-log:coverage:check`                | `access-decision-log-coverage-check.ts`             | ✅   |
 | `access:entitlement:deny-only:check`                | `access-entitlement-deny-only-check.ts`             | ✅   |
 | `access:grant-readers:check`                        | `access-grant-readers-check.ts`                     | ✅   |
+| `access:granter-bounds:check`                       | `granter-bounds-writers-check.ts`                   | ✅   |
 | `access:permissions:enforcement:check`              | `permission-enforcement-check.ts`                   | ✅   |
 | `admin:screen-coverage:check`                       | `admin-screen-coverage-check.ts`                    | ✅   |
 | `admin:ux-rules:audit`                              | `admin-ux-rules-audit.ts`                           | —    |
@@ -150,6 +151,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `i18n:screens:check`                                | `i18n-screen-coverage-check.ts`                     | ✅   |
 | `identity-access:business-scope:expiry`             | `identity-access-business-scope-expiry.ts`          | —    |
 | `identity-access:delegated-access:expiry`           | `identity-access-delegated-access-expiry.ts`        | —    |
+| `identity-access:granter-bounds:report`             | `granter-bounds-impact-report.ts`                   | —    |
 | `identity-access:permissions:backfill`              | `identity-access-owner-permission-backfill.ts`      | —    |
 | `identity-access:sod-registry:check`                | `identity-access-sod-registry-check.ts`             | ✅   |
 | `identity-access:sso-jit-display-name:backfill`     | `identity-access-sso-jit-display-name-backfill.ts`  | —    |

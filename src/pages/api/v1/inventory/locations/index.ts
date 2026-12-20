@@ -78,6 +78,10 @@ export const GET = defineTenantRoute({
  */
 export const POST = defineTenantRoute<CreateLocationInput>({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "inventory ledger data (locations, movements); ADR-0092 write credentials are meant for warehouse integrations"
+  },
   prepare: ({ request }) =>
     readValidatedBody(request, validateCreateLocationInput),
   authorize: INVENTORY_GUARDS.locations.create,

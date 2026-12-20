@@ -1428,6 +1428,12 @@ export const OPERATOR_ONLY_TARGETS: readonly {
       "the operator-run readiness report; resolves the platform tenant (PLATFORM_TENANT_ID is web-only)"
   },
   {
+    target: "identity-access:granter-bounds:report",
+    kind: "needs-web-only",
+    reason:
+      "the operator-run ADR-0191 impact report; it must read the application's IDENTITY_ACCESS_GRANTER_BOUND_MODE and resolves the platform tenant (PLATFORM_TENANT_ID), both web-only, so it runs where the web environment is loaded"
+  },
+  {
     target: "telegram:webhook:register",
     kind: "needs-web-only",
     reason:
@@ -1788,6 +1794,11 @@ export const WEB_ONLY: readonly { name: string; reason: string }[] = [
     name: "COMMENTS_SUBSCRIBER_ENCRYPTION_KEY",
     reason:
       "encrypts comment subscriber e-mail addresses; read by the comment routes only"
+  },
+  {
+    name: "IDENTITY_ACCESS_GRANTER_BOUND_MODE",
+    reason:
+      "switch of the role-grant bound (ADR-0191 step 3a); read only by the access-assignment and role-permission routes. No job grants a role on behalf of an acting administrator"
   },
   {
     name: "COMMENTS_EMAIL_HASH_KEYS",

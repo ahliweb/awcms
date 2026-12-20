@@ -21,6 +21,10 @@ type Prepared = { employmentId: string };
  */
 export const GET = defineTenantRoute<Prepared>({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "workforce operations data (rosters, clock events, corrections); ADR-0092 write credentials are meant for time-clock and rostering integrations"
+  },
   prepare: ({ url }) => {
     const employmentId = asUuid(url.searchParams.get("employmentId"));
 

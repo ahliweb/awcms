@@ -1,12 +1,5 @@
-import type { APIRoute } from "astro";
 import { fail, ok } from "../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { findProjectionDescriptor } from "../../../../../../modules/reporting/application/projection-directory";
 import { isProjectionPermitted } from "../../../../../../modules/reporting/domain/projection-permission-filter";
 import { reconcileProjection } from "../../../../../../modules/reporting/application/projection-reconciliation";
@@ -19,33 +12,19 @@ import { reconcileProjection } from "../../../../../../modules/reporting/applica
  * (it only APPENDS a reconciliation snapshot row; re-running is always
  * safe and simply produces a fresh comparison), same "zero mutation, safe
  * to retry" posture `data_lifecycle`'s `POST /dry-run` endpoint already
- * documents.
+ * documents. On `defineTenantRoute` since ADR-0193 step 4 (default write
+ * rate limit).
  */
-export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const key = params.key;
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(tx, tenantId, tokenHash, now, {
-      moduleKey: "reporting",
-      activityCode: "projections",
-      action: "analyze"
-    });
-
-    if (!auth.allowed) {
-      return auth.denied;
-    }
+export const POST = defineTenantRoute({
+  workClass: "interactive",
+  authorize: {
+    moduleKey: "reporting",
+    activityCode: "projections",
+    action: "analyze"
+  },
+  handler: async ({ tx, tenantId, auth, params, locals }) => {
+    const key = params.key;
+    const correlationId = locals.correlationId;
 
     if (!key) {
       return fail(400, "VALIDATION_ERROR", "Projection key is required.");
@@ -84,5 +63,5 @@ export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
     );
 
     return ok({ reconciliation: result });
-  });
-};
+  }
+});

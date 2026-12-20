@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import { recordAuditEvent } from "../../../../../../modules/logging/application/audit-log";
 import { runModuleHealthCheck } from "../../../../../../modules/module-management/application/health-registry";
 
@@ -24,39 +16,21 @@ const CHECK_GUARD = {
  * separate action/permission from the passive `GET`, per the "provider checks
  * are explicit" rule — never invoked automatically from a business
  * transaction path.
+ *
+ * ADR-0193 step 4: default `write` class (the work is local: the provider
+ * health signal is `not_applicable` today, so nothing leaves the process). The
+ * `check` action is outside the ADR-0092 write ceiling,
+ * so a machine credential is refused as before.
  */
-export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const moduleKey = params.moduleKey;
+export const POST = defineTenantRoute({
+  workClass: "interactive",
+  authorize: CHECK_GUARD,
+  handler: async ({ tx, tenantId, auth, params, locals }) => {
+    const moduleKey = params.moduleKey;
+    const correlationId = locals.correlationId;
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!moduleKey) {
-    return fail(400, "VALIDATION_ERROR", "Module key is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CHECK_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (!moduleKey) {
+      return fail(400, "VALIDATION_ERROR", "Module key is required.");
     }
 
     const report = await runModuleHealthCheck(
@@ -84,5 +58,5 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
     });
 
     return ok(report);
-  });
-};
+  }
+});

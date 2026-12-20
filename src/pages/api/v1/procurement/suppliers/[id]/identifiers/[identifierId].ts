@@ -16,6 +16,10 @@ type Prepared = { id: string; identifierId: string };
  */
 export const DELETE = defineTenantRoute<Prepared>({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "procurement documents and supplier master data; ADR-0092 write credentials are meant for ERP integrations"
+  },
   prepare: ({ params }) => {
     const id = asUuid(params.id);
     const identifierId = asUuid(params.identifierId);

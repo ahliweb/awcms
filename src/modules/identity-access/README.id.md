@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:c4209c3252144659aa9c40f234240f93a11b9c18a2f0e90e703792edc0476b35 -->
+<!-- i18n-source-hash: sha256:e53035038269ede5ef0022ef4727c59690e4721dcaf1fc79ee6914dcf70ce4ca -->
 
 # Identity & Access
 
@@ -91,12 +91,36 @@ action ter-seed:
   `assignRole`/`unassignRole`) — assign/unassign role↔user. Gate **`assign`**.
   Assign idempotent di unique index `(tenant_id, tenant_user_id, role_id)`
   (23505→409); target tak ada → 404 sebelum tulis (anti existence-oracle).
-  Menetapkan peran ke tenant user yang sedang bertindak ditolak lebih dulu,
-  sebelum query apa pun: 409 `SELF_ASSIGN_DENIED`.
+  Aturan pemberian (penolakan pemberian ke diri sendiri, batas pemberi, flag
+  `assignable`) dijelaskan sekali, di "Batas pemberi dan penolakan pemberian ke
+  diri sendiri" di bawah.
 
 Klien admin memakai helper `sendJson(method, url, body?)`
 (`src/lib/ui/admin-form-client.ts`) untuk PATCH/DELETE — script eksternal
 (CSP-safe).
+
+## Batas pemberi dan penolakan pemberian ke diri sendiri (ADR-0191)
+
+Orang yang boleh membagikan peran tidak dapat membagikan lebih dari yang ia pegang, dan tidak seorang pun menentukan aksesnya sendiri.
+
+- **Penolakan pemberian ke diri sendiri (`409 SELF_ASSIGN_DENIED`).** Ditolak sebelum tulis apa pun, di luar saklar, termasuk `owner`:
+  - menetapkan peran ke tenant user yang sedang bertindak (`POST /api/v1/access/assignments`, sebelum query apa pun);
+  - menetapkan peran ke grup yang dimasuki tenant user yang sedang bertindak, lokal maupun dikelola direktori (`assignRoleToGroup`);
+  - tenant user yang sedang bertindak menambahkan dirinya ke grup yang memegang pemberian peran yang belum dicabut dan belum kedaluwarsa, termasuk pada peran yang dihapus lunak atau yang belum dalam jendela (`POST /api/v1/user-groups/members`).
+  - Kedua pemeriksaan grup mengambil row lock pada grup lebih dulu, sehingga tidak bisa lolos bersamaan. Menambahkan diri ke grup kosong, dan menambahkan orang lain, tetap diizinkan.
+  - Setiap penolakan mencatat event audit `grant_self_assign_refused` (`warning`; atribut `rule: self_assign`, `path`, dan id peran bila ada peran yang diberikan; subjeknya orang atau grup; tidak pernah kunci permission, email, atau nama). Route menangkap penolakan di dalam transaksi, sehingga barisnya ter-commit.
+- **Batas pemberi (`409 ROLE_NOT_WITHIN_HOLDINGS`).** `assertRolesWithinGranterBounds` (`application/granter-bounds.ts`): kunci permission yang diberikan harus subset dari yang dipegang pemberi lewat grant tenant-wide yang sedang berlaku, langsung atau lewat grup. Pegangan yang dibatasi pada satu business scope tidak dihitung. Pemberi yang memegang peran sistem `owner` dibatasi oleh apa yang boleh dipegang sebuah peran tenant. Kondisi ABAC tidak dibandingkan. Respons maupun baris audit tidak mendaftar kunci permission (hanya jumlah). Baris peran target dikunci `FOR SHARE` selama pemeriksaan (`FOR UPDATE` di `grantPermissionToRole`; baris grup `FOR SHARE` saat menambah anggota).
+  - Jalur yang tercakup: `assignRole`, `assignRoleToGroup`, `grantPermissionToRole` (`POST /api/v1/roles/{id}/permissions`), `addUserGroupMember` untuk orang lain (setiap peran hidup milik grup harus berada dalam pegangan pelaku; menambah ulang anggota yang sudah ada adalah no-op), `createInvitation` (dibatasi oleh pengundang), `resendInvitation` (dibatasi oleh pengirim ulang), `approveRegistrationRequest` (dibatasi oleh peninjau), `POST /api/v1/access/delegated-grants` (dibatasi oleh penyetuju, di route, sebelum savepoint-nya) dan `restoreRole` (`POST /api/v1/roles/{id}/restore`: pemulih harus memegang setiap permission peran itu).
+  - Pengecualian bernama: bootstrap platform (`bootstrapPlatformTenant`, `createTenantWithOwner`); penerimaan undangan dan penebusan delegated-access, yang menerapkan peran yang dibatasi di tempat ia dipilih dan TIDAK diperiksa ulang saat ditebus (ADR-0191 Amandemen 1, keputusan B); penetapan business scope, belum dibatasi (ADR-0191 Pertanyaan 5, issue tindak lanjut #2176).
+- **Saklar.** `IDENTITY_ACCESS_GRANTER_BOUND_MODE` = `off` / `report` (bawaan) / `enforce`. Pada `report` event audit `grant_bound_would_refuse` dicatat (severity `warning`) dan pemberian dilanjutkan; pada `enforce` event audit `grant_bound_refused` dicatat dan permintaan ditolak. Nilai tak dikenal yang tidak kosong jatuh tertutup ke `enforce` (dicatat sekali). Penolakan pemberian ke diri sendiri tidak berada di balik saklar. Pemeriksaan memakai beberapa query di jalur administratif, bukan di otorisasi permintaan.
+- **Gerbang statis.** `bun run access:granter-bounds:check` gagal bila berkas sumber yang menulis tabel pemberian atau memanggil fungsi pemberian tidak memanggil helper dan bukan pengecualian bernama berikut alasannya. Gerbang berbutir berkas; `tests/granter-bounds-writers-gate.test.ts` mengunci tiap fungsi yang dibatasi berdasarkan nama.
+- **Laporan dampak (runbook enforce).** `bun run identity-access:granter-bounds:report -- --tenant <uuid> [--days 30] [--max 200] [--json]` hanya-baca dan hanya mencetak jumlah dan id yang disamarkan:
+  - pemberi yang punya baris `grant_bound_would_refuse` dalam jendela, dan baris paling awal (untuk memastikan mode `report` mencakup jendela itu);
+  - setiap undangan yang masih tertunda (yang kedaluwarsa dihitung terpisah, karena kirim ulang menghidupkannya kembali) dan setiap grant terdelegasi yang belum ditebus yang perannya melebihi pegangan pembuatnya SAAT INI; `--max` (1 sampai 5000) membatasi artefak tertunda yang diperiksa per jenis, yang belum kedaluwarsa lebih dulu;
+  - baris VERDICT, yang tidak aman selama saklar `off`.
+  - Cabut dan terbitkan ulang yang terdaftar, atau perluas pegangan pemberi, jalankan ulang sampai verdict aman, lalu beralih ke `enforce`, dan pertahankan saklar satu rilis lagi sebagai rollback.
+- **`assignable` pada daftar peran.** `GET /api/v1/roles` (dan `listRoles` / `listRolesPage` bila diberi tenant user yang bertindak) menambah boolean penasihat `assignable` pada tiap peran: false untuk peran sistem, dan false bila peran itu memberi kunci di luar pegangan tenant-wide pemanggil (pengecualian `owner` termasuk). Ia memakai ulang `countKeysOverGranterBound` (`application/role-assignability.ts`: satu query untuk kunci peran satu halaman ditambah pegangan pelaku sekali; pembacaan tidak mengunci, jalur tulis memeriksa ulang dengan `FOR SHARE`) dan dihitung di setiap mode saklar. Ia tidak mencerminkan `SELF_ASSIGN_DENIED`. Pemilih peran di `/admin/users`, `/admin/invitations`, `/admin/registrations`, dan `/admin/partners` MENANDAI peran yang tidak dapat di-assign alih-alih menyembunyikannya: hanya pada `enforce` peran itu dinonaktifkan (dengan alasan yang terlihat); pada `report` dan `off` peran tetap aktif dengan catatan peringatan yang terlihat, karena server masih menerima pemberiannya (ADR-0191 Amandemen 3). Peran sistem tidak ditawarkan.
+- **Risiko sisa.** Pemeriksaan sesaat (perubahan akses pemberi sesudahnya tidak merambat); kondisi ABAC tidak dibandingkan; dan penolakan pemberian ke diri sendiri diaudit (`grant_self_assign_refused`, PR #2178; dijelaskan pada butir assignments di atas). Lihat threat model, `docs/awcms/20_threat_model_security_architecture.md`.
 
 ## Auth flow
 

@@ -46,6 +46,7 @@ type Prepared = {
  * credential in the body is not recoverable from the idempotency table.
  */
 export const PUT = defineTenantRoute<Prepared>({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: async ({ request, params }) => {
     const id = asUuid(params.id);

@@ -50,6 +50,10 @@ import type { AuthNotificationPort } from "../../_shared/ports/auth-notification
 import { isMailableLoginIdentifier } from "../domain/password-reset-policy";
 import { grantRolePolicy } from "./access-policy-writer";
 import {
+  assertRolesWithinGranterBounds,
+  RoleNotWithinHoldingsError
+} from "./granter-bounds";
+import {
   requestPasswordReset,
   type RequestPasswordResetOptions
 } from "./password-reset";
@@ -195,7 +199,9 @@ export type ApproveRegistrationResult =
    * they can see. It leaks nothing they do not already hold — listing this
    * tenant's roles is what `registration_requests.read` already showed them.
    */
-  | { outcome: "system_role"; roleCodes: string[] };
+  | { outcome: "system_role"; roleCodes: string[] }
+  /** ADR-0191: a chosen role confers more than the reviewer holds (`enforce` only). */
+  | { outcome: "role_not_within_holdings" };
 
 export type ApproveRegistrationOptions = {
   roleIds: string[];
@@ -287,6 +293,32 @@ export async function approveRegistrationRequest(
     }
 
     grantedRoleCodes = found.map((role) => role.role_code).sort();
+
+    // ADR-0191 section 1(g): the reviewer chooses these roles at this moment,
+    // so they are bounded by the reviewer's holdings (the permission that gates
+    // approval, `registration_requests.approve`, says nothing about what the
+    // reviewer may hand out). Behind the report/enforce switch and before the
+    // first write; returned as an outcome so the audit row COMMITs.
+    try {
+      await assertRolesWithinGranterBounds(tx, {
+        tenantId,
+        granterTenantUserId: reviewerTenantUserId,
+        roleIds: options.roleIds,
+        path: "approve_registration",
+        resourceType: "registration_request",
+        resourceId: requestId,
+        ...(options.correlationId === undefined
+          ? {}
+          : { correlationId: options.correlationId })
+      });
+    } catch (error) {
+      // tx-swallow-ok: raised by application code before any write; no
+      // database error is caught here, so the transaction is still healthy.
+      if (error instanceof RoleNotWithinHoldingsError) {
+        return { outcome: "role_not_within_holdings" };
+      }
+      throw error;
+    }
   }
 
   // Not `emailVerified`: an approving reviewer confirmed the person should have

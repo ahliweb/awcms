@@ -36,6 +36,7 @@ export const GET = defineTenantRoute({
 /** `POST /api/v1/user-groups` — create a LOCAL group (`{ groupCode, groupName, description? }`). */
 export const POST = defineTenantRoute({
   workClass: "interactive",
+  machineWrite: "refuse",
   // Body parsing belongs in `prepare`: `await request.json()` waits on the
   // CLIENT, so reading it inside the transaction would hold a reserved pool
   // connection for as long as the caller chooses to take (#504).

@@ -1,17 +1,10 @@
-import type { APIRoute } from "astro";
-
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../../modules/identity-access/application/access-guard";
+import { defineTenantRoute } from "../../../../../../../modules/_shared/tenant-route";
+import { authorizeInTransaction } from "../../../../../../../modules/identity-access/application/access-guard";
 import {
   computeRequestHash,
   findIdempotencyRecord,
@@ -41,8 +34,21 @@ const SOD_RULES = collectSoDRuleDescriptors(listModules());
 /** The fixed permission every approval needs, whatever the rule adds. */
 const BASE_APPROVE_KEY = "identity_access.business_scope_exceptions.approve";
 
+const APPROVE_GUARD = {
+  moduleKey: "identity_access",
+  activityCode: "business_scope_exceptions",
+  action: "approve" as const
+};
+
 type DecideExceptionBody = {
   decisionReason?: unknown;
+};
+
+type ApprovePrepared = {
+  idempotencyKey: string | null;
+  malformed: boolean;
+  decisionReason: string | null;
+  requestHash: string;
 };
 
 /**
@@ -74,54 +80,58 @@ type DecideExceptionBody = {
  * exceptions by rule key and no decision consults a rule that is gone.
  * Rejecting and revoking stay available, which is the direction that lets an
  * operator clean up.
+ *
+ * ADR-0193 step 4: `sensitive_write` (it activates an override of a
+ * segregation-of-duties rule). The route confers an override, so it refuses
+ * every machine credential at the first gate; the second, rule-named gate is
+ * only reached by a person.
  */
-export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
-  const exceptionId = params.id;
-  if (!exceptionId) {
-    return fail(400, "VALIDATION_ERROR", "Exception id is required.");
-  }
-
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const idempotencyKey = request.headers.get("idempotency-key");
-
-  const bodyRead = await readJsonBody<DecideExceptionBody>(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const body = (bodyRead.value ?? {}) as DecideExceptionBody;
-
-  const decisionReason =
-    typeof body.decisionReason === "string" ? body.decisionReason : null;
-  const requestHash = computeRequestHash({
-    ...body,
-    id: exceptionId,
-    action: "approve"
-  });
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(tx, tenantId, tokenHash, now, {
-      moduleKey: "identity_access",
-      activityCode: "business_scope_exceptions",
-      action: "approve"
-    });
-
-    if (!auth.allowed) {
-      return auth.denied;
+export const POST = defineTenantRoute<ApprovePrepared>({
+  workClass: "interactive",
+  rateLimit: { class: "sensitive_write" },
+  machineWrite: "refuse",
+  prepare: async ({ request, params }) => {
+    const exceptionId = params.id;
+    if (!exceptionId) {
+      return fail(400, "VALIDATION_ERROR", "Exception id is required.");
     }
+
+    const idempotencyKey = request.headers.get("idempotency-key");
+
+    const bodyRead = await readJsonBody<DecideExceptionBody>(request);
+
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
+    }
+
+    const body = (bodyRead.value ?? {}) as DecideExceptionBody;
+
+    return {
+      idempotencyKey,
+      malformed: Boolean(bodyRead.malformed),
+      decisionReason:
+        typeof body.decisionReason === "string" ? body.decisionReason : null,
+      requestHash: computeRequestHash({
+        ...body,
+        id: exceptionId,
+        action: "approve"
+      })
+    };
+  },
+  authorize: APPROVE_GUARD,
+  handler: async ({
+    tx,
+    tenantId,
+    auth,
+    params,
+    prepared,
+    tokenHash,
+    now,
+    locals
+  }) => {
+    const exceptionId = params.id as string;
+    const correlationId = locals.correlationId;
+    const { idempotencyKey, requestHash } = prepared;
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -133,7 +143,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
       );
     }
 
-    if (bodyRead.malformed) {
+    if (prepared.malformed) {
       return fail(400, "VALIDATION_ERROR", "Request body must be valid JSON.");
     }
 
@@ -199,7 +209,7 @@ export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
       tenantId,
       auth.context.tenantUserId,
       exceptionId,
-      decisionReason,
+      prepared.decisionReason,
       correlationId
     );
 
@@ -236,5 +246,5 @@ export const POST: APIRoute = async ({ request, cookies, locals, params }) => {
     );
 
     return successResponse;
-  });
-};
+  }
+});

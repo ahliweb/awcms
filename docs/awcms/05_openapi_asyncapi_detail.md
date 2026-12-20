@@ -104,26 +104,34 @@ The default list/detail response does not show soft-deleted records. Detail of a
 
 ## Error code standard
 
-| Code                         | HTTP | Description                                                                            |
-| ---------------------------- | ---: | -------------------------------------------------------------------------------------- |
-| `VALIDATION_ERROR`           |  400 | Invalid data                                                                           |
-| `AUTH_REQUIRED`              |  401 | Not logged in                                                                          |
-| `TOKEN_EXPIRED`              |  401 | Token expired                                                                          |
-| `ACCESS_DENIED`              |  403 | No access                                                                              |
-| `SCOPE_CONFINED`             |  403 | Caller is confined to a business scope and the view is tenant-wide only                |
-| `TENANT_REQUIRED`            |  400 | Tenant required                                                                        |
-| `RESOURCE_NOT_FOUND`         |  404 | Resource not found                                                                     |
-| `RESOURCE_DELETED`           |  410 | Resource is already soft-deleted and needs restore/archive permission                  |
-| `IDEMPOTENCY_REQUIRED`       |  400 | Idempotency header required                                                            |
-| `IDEMPOTENCY_CONFLICT`       |  409 | Key used by a different request                                                        |
-| `WORKFLOW_APPROVAL_REQUIRED` |  409 | Approval needed                                                                        |
-| `STOCK_NOT_AVAILABLE`        |  409 | Not enough stock                                                                       |
-| `SYNC_CONFLICT`              |  409 | Sync conflict                                                                          |
-| `PAYLOAD_TOO_LARGE`          |  413 | Request body exceeds the size limit                                                    |
-| `DATABASE_BUSY`              |  503 | Pool/DB busy                                                                           |
-| `AUTH_BUSY`                  |  503 | Password-hashing gate full; answered before any password is checked (`Retry-After: 2`) |
-| `PROVIDER_ERROR`             |  502 | External provider failed                                                               |
-| `INTERNAL_ERROR`             |  500 | Internal error                                                                         |
+| Code                         | HTTP | Description                                                                                         |
+| ---------------------------- | ---: | --------------------------------------------------------------------------------------------------- |
+| `VALIDATION_ERROR`           |  400 | Invalid data                                                                                        |
+| `AUTH_REQUIRED`              |  401 | Not logged in                                                                                       |
+| `TOKEN_EXPIRED`              |  401 | Token expired                                                                                       |
+| `ACCESS_DENIED`              |  403 | No access                                                                                           |
+| `SCOPE_CONFINED`             |  403 | Caller is confined to a business scope and the view is tenant-wide only                             |
+| `TENANT_REQUIRED`            |  400 | Tenant required                                                                                     |
+| `RESOURCE_NOT_FOUND`         |  404 | Resource not found                                                                                  |
+| `RESOURCE_DELETED`           |  410 | Resource is already soft-deleted and needs restore/archive permission                               |
+| `IDEMPOTENCY_REQUIRED`       |  400 | Idempotency header required                                                                         |
+| `IDEMPOTENCY_CONFLICT`       |  409 | Key used by a different request                                                                     |
+| `WORKFLOW_APPROVAL_REQUIRED` |  409 | Approval needed                                                                                     |
+| `STOCK_NOT_AVAILABLE`        |  409 | Not enough stock                                                                                    |
+| `SYNC_CONFLICT`              |  409 | Sync conflict                                                                                       |
+| `PAYLOAD_TOO_LARGE`          |  413 | Request body exceeds the size limit                                                                 |
+| `DATABASE_BUSY`              |  503 | Pool/DB busy                                                                                        |
+| `AUTH_BUSY`                  |  503 | Password-hashing gate full; answered before any password is checked (`Retry-After: 2`)              |
+| `RATE_LIMITED`               |  429 | Too many requests; `Retry-After` gives the wait in seconds                                          |
+| `RATE_LIMIT_UNAVAILABLE`     |  503 | The shared rate-limit counter is unavailable on a `costly_write` route (ADR-0193); `Retry-After: 5` |
+| `PROVIDER_ERROR`             |  502 | External provider failed                                                                            |
+| `INTERNAL_ERROR`             |  500 | Internal error                                                                                      |
+
+Audit event of the default route rate limit (ADR-0193): `security.route_rate_limited` (module `security`, action `route_rate_limited`) is written when `enforce` mode refuses a `sensitive_write` or `costly_write` request, once per principal per window. It never carries the token, a budget or a count.
+
+Opting a route out of the default rate limit (ADR-0193 section 7): a route declares `rateLimit: { optOut: "<reason>" }`, or a budget override `rateLimit: { max, reason }`, with a reason of at least 40 characters that is not a deferral word (`TODO`, `temporary`, `legacy`, `later`, `for now`, `placeholder`). `bun run api:tenant-route:check` fails on a missing, empty, short or placeholder reason, and on a declaration that is not in the committed ledger `scripts/lib/route-rate-limit-ledger.ts` (key `<file>#<handler>`, the same reason text). A ledger entry whose route no longer declares it, or declares a different reason, fails with an instruction to delete or update it. A deferral is not an opt-out: it goes in the ADR-0193 migration table with an issue number. Today the ledger has four entries: `POST /api/v1/auth/session-handoff/redeem` (no authenticated principal to key a budget on; it owns its own per-IP limiter and its code is single-use) and the three self-service security-restoring routes under `/api/v1/auth/sessions` (end-everywhere, revoke-all, delete one session), which must work during an incident and whose identity key is shared with an attacker holding a stolen session. The gate reads every `.ts` file under `src/` and fails closed on a `rateLimit` it cannot parse (identifier, shorthand, ternary, spread).
+
+Contract declaration of the default route rate limit (ADR-0193 step 3): every operation a limiter can refuse declares `429` through `components.responses.RateLimited` (code `RATE_LIMITED`, header `Retry-After`), and an operation on a `costly_write` route also declares `503` (`components.responses.RateLimitUnavailable`, code `RATE_LIMIT_UNAVAILABLE`, header `Retry-After`) because it fails closed. The set is derived from code (`FACTORY_RATE_LIMITED` in `scripts/lib/route-handler-graph.ts`), enforced by the whole-bundle sweep and `api:contract:policy:check`, and the committed `FACTORY_LIMITED_OPERATIONS_WITHOUT_429` is `0`, which keeps the `ROUTE_RATE_LIMIT_MODE=enforce` fence open.
 
 ## API endpoint summary per module (planned)
 

@@ -74,6 +74,10 @@ export const GET = defineTenantRoute<ListPrepared>({
  */
 export const POST = defineTenantRoute<ScheduleInput>({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "booking business data (resources, schedules, reservations); ADR-0092 write credentials are meant for reservation integrations"
+  },
   prepare: async ({ request }) =>
     readValidatedBody(request, validateCreateSchedule),
   authorize: BOOKING_GUARDS.schedules.create,

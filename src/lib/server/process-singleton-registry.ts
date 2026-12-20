@@ -267,6 +267,15 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Each process holds its own wake listener (one extra connection each); streams resume by cursor on any process (ADR-0154).",
     "Tiap proses memegang listener wake-nya sendiri (satu koneksi tambahan masing-masing); stream dilanjutkan lewat cursor di proses mana pun (ADR-0154)."
   ),
+  "src/modules/_shared/route-rate-limit-contract-gap.ts#gapOverrideForTests":
+    pure(
+      "Test seam for the 429 contract gap the enforce fence sees; null in production and cannot be set from the environment.",
+      "Seam uji untuk celah kontrak 429 yang dilihat pagar enforce; null di produksi dan tidak dapat diatur dari environment."
+    ),
+  "src/modules/_shared/route-rate-limit.ts#warnedAboutFence": pure(
+    "Warn-once flag; one notice per process.",
+    "Penanda peringatan-sekali; satu pemberitahuan per proses."
+  ),
   "src/modules/site-search/application/search-facet-cache.ts#entries": bounded(
     "30 s TTL cache of public facet counts, tenant-first key, at most 500 entries, dropped per tenant when this process writes the index; another process sees an index change within the TTL (#1980). Memory is N times the entries.",
     "Cache TTL 30 dtk untuk hitungan facet publik, kunci berawalan tenant, paling banyak 500 entri, dibuang per tenant saat proses ini menulis indeks; proses lain melihat perubahan indeks dalam TTL (#1980). Memori N kali jumlah entri."
@@ -372,6 +381,11 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Each authorization compares the entry with the tenant's policy version in the database (exact, one cheap query, #1482 / PR #1487, owner decision K19.19); a change on another process is honoured on the very next request. The 5-minute max age is only the backstop.",
     "Setiap otorisasi membandingkan entri dengan versi kebijakan tenant di database (tepat, satu query murah, #1482 / PR #1487, keputusan pemilik K19.19); perubahan di proses lain dihormati pada request berikutnya. Usia maks 5 menit hanyalah cadangan."
   ),
+  "src/modules/identity-access/application/granter-bounds.ts#warnedModeValues":
+    pure(
+      "Warn-once memo of unrecognized IDENTITY_ACCESS_GRANTER_BOUND_MODE values; the effect is one notice per process. The resolved mode itself is derived from the env, identical in every process.",
+      "Memo peringatan-sekali nilai IDENTITY_ACCESS_GRANTER_BOUND_MODE yang tak dikenali; efeknya satu pemberitahuan per proses. Mode yang diputuskan diturunkan dari env, sama di setiap proses."
+    ),
   "src/modules/identity-access/application/session-idle-policy.ts#warned": pure(
     "Warn-once memo of out-of-bounds idle-timeout env values; the effect is one notice per process. The clamped value itself is derived from the env, identical in every process.",
     "Memo peringatan-sekali nilai env batas-diam yang di luar rentang; efeknya satu pemberitahuan per proses. Nilai yang dijepit diturunkan dari env, sama di setiap proses."

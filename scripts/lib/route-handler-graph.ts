@@ -47,7 +47,7 @@ export const ROUTE_METHODS = ["GET", "POST", "PUT", "PATCH", "DELETE"] as const;
 
 /** The rate-limit helpers a handler calls. See the limits above. */
 export const RATE_LIMIT_HELPER =
-  /\b(checkRateLimit|checkSharedRateLimit|checkAuthRateLimit)\(/;
+  /\b(checkRateLimit|checkSharedRateLimit|checkAuthRateLimit|checkRouteRateLimit)\(/;
 
 export interface BodyPattern {
   test(body: string): boolean;
@@ -161,6 +161,19 @@ export function reaches(
   return walkReaches(pattern, file, name, seen);
 }
 
+/**
+ * The route factories and their limiter are a BOUNDARY, not part of a
+ * handler's call graph (ADR-0193). Following a route's `defineTenantRoute`
+ * import into `tenant-route.ts` would reach `route-rate-limit.ts` and its
+ * `checkSharedRateLimit(` call, making EVERY factory route "rate limited" for
+ * the whole-bundle 429 sweep. Whether a factory route limits is answered by
+ * `FACTORY_RATE_LIMITED` from the factory call and the method, not by walking
+ * the factory.
+ */
+function isFactoryBoundary(file: string): boolean {
+  return /[\\/]_shared[\\/](?:tenant-route|route-rate-limit)\.ts$/.test(file);
+}
+
 function walkReaches(
   pattern: BodyPattern,
   file: string,
@@ -178,6 +191,7 @@ function walkReaches(
     if (token === name) continue;
     if (decls.has(token) && reaches(pattern, file, token, seen)) return true;
     const imported = imports.get(token);
+    if (imported && isFactoryBoundary(imported.file)) continue;
     if (imported && reaches(pattern, imported.file, imported.name, seen)) {
       return true;
     }
@@ -195,6 +209,65 @@ export function routeTemplate(file: string, root = repoRoot()): string {
       .replace(/\[([^\]]+)\]/g, "{$1}")
   );
 }
+
+/**
+ * ADR-0193: the two charging route factories carry a default per-principal
+ * limiter, so a handler built by one of them can answer `429` without naming a
+ * helper.
+ *
+ * Step 1 shipped the limiter in `report` mode and, by owner decision
+ * (2026-12-17), deferred the `429` declarations to step 3 behind a fence on
+ * `ROUTE_RATE_LIMIT_MODE=enforce`. Step 3 declared them, so
+ * `FACTORY_RATE_LIMITED` (a helper OR a charging factory) is now the pattern
+ * that DECIDES a `429` requirement: the whole-bundle sweep
+ * (`tests/openapi-rate-limit-and-idempotency-declared.test.ts`),
+ * `api:contract:policy:check` (`scripts/api-contract-policy.ts`) and the count
+ * behind `FACTORY_LIMITED_OPERATIONS_WITHOUT_429` all use it. The helper-only
+ * `RATE_LIMITED` remains for the questions that are about a helper (the
+ * handler's own `Retry-After`).
+ *
+ * `FACTORY_CHARGED` is the factory half alone: a declaration that calls a
+ * charging factory (`defineClientCredentialTenantRoute` does not charge)
+ * unless that declaration is a `GET`/`HEAD` with no declared class, or opts
+ * out. A declaration under another name (`const handler = defineTenantRoute(...)`,
+ * exported as `GET`) cannot be told by method here and counts as limited; that
+ * over-requirement is the conservative direction named in the limits above.
+ */
+export const FACTORY_RATE_LIMIT_CALL =
+  /\bdefine(?:SelfService)?TenantRoute\s*[<(]/;
+
+export const FACTORY_CHARGED: BodyPattern = {
+  test: (body) => {
+    if (!FACTORY_RATE_LIMIT_CALL.test(body)) return false;
+    if (/\brateLimit\s*:\s*\{\s*optOut\s*:/.test(body)) return false;
+
+    const head = /^(?:export\s+)?(?:const|let|var)\s+(\w+)/.exec(body);
+    const unlimitedMethod = head && /^(GET|HEAD)$/.test(head[1]!);
+
+    return (
+      !unlimitedMethod || /\brateLimit\s*:\s*\{[^}]*\bclass\s*:/.test(body)
+    );
+  },
+  source: "factory-charged"
+};
+
+export const FACTORY_RATE_LIMITED: BodyPattern = {
+  test: (body) => RATE_LIMIT_HELPER.test(body) || FACTORY_CHARGED.test(body),
+  source: `factory|${RATE_LIMIT_HELPER.source}`
+};
+
+/**
+ * A route that declares `rateLimit: { class: "costly_write" }` (on a factory or
+ * on an explicit `checkRouteRateLimit` call, ADR-0193 step 4) fails CLOSED when
+ * the shared limiter is unreachable (`503 RATE_LIMIT_UNAVAILABLE`, ADR-0193
+ * section 6), so its operation must declare `503`.
+ */
+export const FACTORY_COSTLY_WRITE: BodyPattern = {
+  test: (body) =>
+    (FACTORY_CHARGED.test(body) || /\bcheckRouteRateLimit\(/.test(body)) &&
+    /\brateLimit\s*:\s*\{[^}]*\bclass\s*:\s*["']costly_write["']/.test(body),
+  source: "factory-costly-write"
+};
 
 /** The `limiter` pattern in the shape `reaches` takes. */
 export const RATE_LIMITED: BodyPattern = {
