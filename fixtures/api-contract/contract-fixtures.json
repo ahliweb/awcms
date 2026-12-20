@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "e316dbdc57f673c3b885515573b0e422422ccf30d382de2ccb524cf35807b35d",
-  "contentSha256": "9c2cb289b47e76aa878ce50a894dc74350696adb36cc8949451bc2e725e59c8a",
+  "contractSha256": "6db9d202459196a364735c51312fd14b0c032042f7c1b603fd2d7c595edb6db0",
+  "contentSha256": "ac08a53ad98f9faff781edc6acd16beb0e37c1667d2e5638bd18b8db94082685",
   "summary": {
     "operations": 790,
     "fixtures": 1961,
@@ -30452,6 +30452,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "newsPortalAdPlacementsCreate",
@@ -30554,6 +30557,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "newsPortalAdPlacementsUpdate",
@@ -30600,6 +30606,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "newsPortalAdPlacementsDelete",
@@ -30711,6 +30720,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "newsPortalHomepageSectionsCreate",
@@ -30836,6 +30848,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "newsPortalHomepageSectionsUpdate",
@@ -30876,6 +30891,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "newsPortalHomepageSectionsDelete",

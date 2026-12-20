@@ -1,14 +1,6 @@
 import { enqueueModuleContentPurge } from "../../../../../lib/edge-cache/content-purge";
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -31,49 +23,32 @@ const CONFIGURE_GUARD = {
   action: "configure" as const
 };
 
+type UpdatePrepared = { body: Record<string, unknown> | null };
+
 /** `PATCH /api/v1/news-portal/homepage-sections/{id}` (Issue #637) — partial update; `sortOrder` is how an admin reorders sections (no separate bulk-reorder endpoint, same "just another patchable field" convention `widget-directory.ts`'s `updateWidget` uses). `sectionType` is immutable — see `homepage-section-policy.ts`. */
-export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const id = params.id;
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!id) {
-    return fail(400, "VALIDATION_ERROR", "Homepage section id is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody<Record<string, unknown>>(
-    request,
-    "large"
-  );
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const body = bodyRead.value;
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CONFIGURE_GUARD
+export const PATCH = defineTenantRoute<UpdatePrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody<Record<string, unknown>>(
+      request,
+      "large"
     );
 
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
+    }
+
+    return { body: bodyRead.value };
+  },
+  authorize: CONFIGURE_GUARD,
+  handler: async ({ tx, tenantId, auth, params, prepared, locals }) => {
+    const { body } = prepared;
+    const id = params.id;
+    const correlationId = locals.correlationId;
+
+    if (!id) {
+      return fail(400, "VALIDATION_ERROR", "Homepage section id is required.");
     }
 
     const existing = await fetchHomepageSectionById(tx, tenantId, id);
@@ -154,55 +129,34 @@ export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
     );
 
     return ok(updated);
-  });
+  }
+});
+
+type DeletePrepared = {
+  validation: ReturnType<typeof validateDeleteReasonInput>;
 };
 
 /** `DELETE /api/v1/news-portal/homepage-sections/{id}` (Issue #637) — soft-delete. `reason` required, same convention every other soft-deletable resource in this repo uses. */
-export const DELETE: APIRoute = async ({
-  request,
-  params,
-  cookies,
-  locals
-}) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const id = params.id;
+export const DELETE = defineTenantRoute<DeletePrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
+    }
 
-  if (!id) {
-    return fail(400, "VALIDATION_ERROR", "Homepage section id is required.");
-  }
+    return { validation: validateDeleteReasonInput(bodyRead.value) };
+  },
+  authorize: CONFIGURE_GUARD,
+  handler: async ({ tx, tenantId, auth, params, prepared, locals }) => {
+    const { validation } = prepared;
+    const id = params.id;
+    const correlationId = locals.correlationId;
 
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const validation = validateDeleteReasonInput(bodyRead.value);
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      CONFIGURE_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (!id) {
+      return fail(400, "VALIDATION_ERROR", "Homepage section id is required.");
     }
 
     if (!validation.valid) {
@@ -261,5 +215,5 @@ export const DELETE: APIRoute = async ({
     );
 
     return ok({ id, deleted: true });
-  });
-};
+  }
+});

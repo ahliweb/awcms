@@ -7956,6 +7956,7 @@ Gated by news_portal.homepage_sections.configure. `config` is validated per `sec
 | 403    | Access denied by RBAC/ABAC.                                                                                                              | [`ApiError`](#standard-error-envelope) |
 | 409    | sectionKey is already in use for this tenant.                                                                                            | [`ApiError`](#standard-error-envelope) |
 | 422    | config references content that does not exist, does not belong to this tenant, or (for gallery_block) is not a verified R2 media object. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                           | [`ApiError`](#standard-error-envelope) |
 
 ### `PATCH /api/v1/news-portal/homepage-sections/{id}` — Update a homepage section (title/config/sortOrder/isEnabled/schedule) — sectionType is immutable
 
@@ -7983,6 +7984,7 @@ Gated by news_portal.homepage_sections.configure.
 | 403    | Access denied by RBAC/ABAC.                                                                                                              | [`ApiError`](#standard-error-envelope) |
 | 404    | Resource not found.                                                                                                                      | [`ApiError`](#standard-error-envelope) |
 | 422    | config references content that does not exist, does not belong to this tenant, or (for gallery_block) is not a verified R2 media object. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                           | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/news-portal/homepage-sections/{id}` — Soft-delete a homepage section
 
@@ -8002,13 +8004,14 @@ Gated by news_portal.homepage_sections.configure.
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Homepage section deleted.   | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Homepage section deleted.                                                                                      | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/news-portal/homepage-sections/composed` — The RESOLVED homepage, for a build client that renders its own templates
 
@@ -8081,6 +8084,7 @@ Gated by news_portal.ad_placements.configure. `mediaObjectId` must reference a v
 | 401    | Missing or invalid session.                                                                                                                               | [`ApiError`](#standard-error-envelope) |
 | 403    | Access denied by RBAC/ABAC.                                                                                                                               | [`ApiError`](#standard-error-envelope) |
 | 422    | mediaObjectId does not exist, does not belong to this tenant, is not a verified R2 media object, or is not an allowed mime type for the target placement. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                            | [`ApiError`](#standard-error-envelope) |
 
 ### `PATCH /api/v1/news-portal/ad-placements/{id}` — Update an ad placement (media reference/link/rotation/schedule/active)
 
@@ -8108,6 +8112,7 @@ Gated by news_portal.ad_placements.configure.
 | 403    | Access denied by RBAC/ABAC.                                                                                                                               | [`ApiError`](#standard-error-envelope) |
 | 404    | Resource not found.                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
 | 422    | mediaObjectId does not exist, does not belong to this tenant, is not a verified R2 media object, or is not an allowed mime type for the target placement. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                            | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/news-portal/ad-placements/{id}` — Soft-delete an ad placement
 
@@ -8127,13 +8132,14 @@ Gated by news_portal.ad_placements.configure.
 
 **Responses**
 
-| Status | Description                 | Schema                                 |
-| ------ | --------------------------- | -------------------------------------- |
-| 200    | Ad placement deleted.       | object                                 |
-| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Ad placement deleted.                                                                                          | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/news-portal/ad-placements/active` — Currently-runnable creatives per slot, already rotated and capped
 
