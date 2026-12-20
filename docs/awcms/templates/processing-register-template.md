@@ -27,13 +27,13 @@
 
 ## Register
 
-| ID      | Processing activity | Purpose | Data categories | Data subjects | Legal basis         | Recipients          | Where stored (tables) | Retention                              | DPIA / analysis link          |
-| ------- | ------------------- | ------- | --------------- | ------------- | ------------------- | ------------------- | --------------------- | -------------------------------------- | ----------------------------- |
-| PRC-001 | …                   | …       | …               | …             | set by the operator | set by the operator | table names           | link to the `dataLifecycle` descriptor | link, or "not needed" and why |
+| No. | Processing activity | Purpose | Data categories | Data subjects | Legal basis         | Recipients          | Where stored (tables) | Retention                              | DPIA / analysis link          |
+| --- | ------------------- | ------- | --------------- | ------------- | ------------------- | ------------------- | --------------------- | -------------------------------------- | ----------------------------- |
+| 1   | …                   | …       | …               | …             | set by the operator | set by the operator | table names           | link to the `dataLifecycle` descriptor | link, or "not needed" and why |
 
 ## Rules
 
-1. A new processing activity, or a changed purpose, adds or updates a row **before gate 9 passes**.
+1. A new processing activity, or a changed purpose, should add or update a row **before gate 9 is reviewed** (a recommended practice, not a new blocking defect).
 2. A row with sensitive personal data links its privacy analysis.
 3. Recording the review date is mandatory; the interval between reviews is not yet set by the owner.
 4. A row whose retention differs from the gated descriptor is a defect in one of the two; fix the source, not the copy.

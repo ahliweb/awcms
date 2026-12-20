@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md)
 
-<!-- i18n-source-hash: sha256:083345e3ccc767762aa767452e378b377b956ebcdab2a2350afe2890abe19073 -->
+<!-- i18n-source-hash: sha256:4ccc91ec495c72c53f24842b8b1ad7472a928097969f5a4a6b18647641097fbb -->
 
 # ADR-0195 — Mengadopsi alur pengembangan v2.1.0: butir keamanan, arsitektur, performa, dan kualitas keluaran AI dari standar internal, dalam dua pull request
 
@@ -81,7 +81,7 @@ Skill itu **prosedur tertulis**: ia tidak memberi izin, tidak menambah alat, dan
 
 Hulu membatasi aturan "agent bukan pemutus" ke repo di **Area Approval Tinggi**; di repo produk lain gerbang lolos bila checklist lengkap dan terbukti, dengan agent mencatatnya. Pemilik memilih menyelaraskan dengan hulu.
 
-**Butir terbuka: pemilik belum menyatakan apakah `awcms` termasuk Area Approval Tinggi.** Sampai pemilik menyatakannya, **perilaku ketat yang berlaku hari ini tetap**: AI tidak menyetujui pull request-nya sendiri atau rilis produksi, gerbang 15 adalah tindakan pemilik sendiri, dan review yang diwajibkan tidak dilewati. Tidak ada isi ADR ini, alur, maupun `AGENTS.md` yang melonggarkannya. Blok templat orkestrator di `AGENTS.md` tidak diubah oleh perubahan ini.
+**Butir terbuka: pemilik belum menyatakan apakah `awcms` termasuk Area Approval Tinggi.** Sampai pemilik menyatakannya, **perilaku ketat yang berlaku hari ini tetap**: AI tidak menyetujui pull request-nya sendiri atau rilis produksi, gerbang 15 adalah tindakan pemilik sendiri, dan review yang diwajibkan tidak dilewati. Tidak ada isi ADR ini, alur, maupun `AGENTS.md` yang melonggarkannya. **Pernyataan pemilik di kemudian hari bahwa `awcms` BUKAN Area Approval Tinggi tidak melonggarkan apa pun dengan sendirinya:** pelonggaran apa pun atas `AGENTS.md` butir 10 (EKS-15) atau gerbang 15 butuh ADR baru yang men-supersede §5 ini, dan perubahan `AGENTS.md` lewat jalur templat orkestrator. Blok templat orkestrator di `AGENTS.md` tidak diubah oleh perubahan ini.
 
 ### 6. Angka yang belum ditetapkan pemilik
 

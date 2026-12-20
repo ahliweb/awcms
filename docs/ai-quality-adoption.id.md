@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ai-quality-adoption.md)
 
-<!-- i18n-source-hash: sha256:f09185c17255b3f7676078ed8f6cfe690b989f23de377d7660bdfd5bd91162ea -->
+<!-- i18n-source-hash: sha256:25c2717d04bf2517e9bb8ac1fe7a26a6d6fed6db8cacbbe4a6febd9778f329c1 -->
 
 # Kualitas keluaran AI dan adopsi konsep eksternal
 
@@ -30,7 +30,7 @@ Untuk pekerjaan antarmuka, teks publik, dan prototipe laporan ini **wajib** dan 
 
 ## Rujukan publik dan lisensi
 
-Adopsi hanya pada tingkat konsep: tidak ada kode, berkas skill, aturan, atau aset hulu yang diimpor atau disalin. Skill `aw-ai-quality-review` adalah prosedur yang ditulis mandiri dari standar lintas-portofolio internal pemilik, diteliti terhadap Anti-Slop pada revisi `823aa67efe89` (MIT); asal-usulnya dicatat di sini dan di skill, dan [ADR-0195](adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) adalah ADR yang diminta butir terakhir di bawah.
+Adopsi hanya pada tingkat konsep: tidak ada kode, berkas skill, aturan, atau aset Anti-Slop yang diimpor atau disalin. Skill `aw-ai-quality-review` adalah prosedur yang ditulis mandiri dari standar lintas-portofolio internal pemilik, diteliti terhadap Anti-Slop pada revisi `823aa67efe89` (MIT); asal-usulnya dicatat di sini dan di skill, dan [ADR-0195](adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) adalah ADR yang diminta butir terakhir di bawah.
 
 - [Anti-Slop](https://github.com/miqdadbadjuber/anti-slop): MIT, Copyright (c) 2026 Miqdad Badjuber; tujuh skill dibaca hanya untuk konsep.
 - [Repositori publik](https://github.com/davidalfasunarna?tab=repositories) penulisnya ditinjau hanya sebagai konsep. `3d-engineering-video-claude-skills` berlisensi GPL-3.0 dan tidak diimpor. `azure-node-js-hands-on`, `big-data-ibm-watson`, `trail-backend`, `trail-backend-mvc`, dan `universalcoco` tidak memiliki berkas lisensi dan tidak memberi hak menyalin, sehingga tidak ada yang dipakai ulang. `social-media` (MIT) dikutip hanya sebagai rujukan konsep. `http-deep-linking` kosong.

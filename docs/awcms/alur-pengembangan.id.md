@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](alur-pengembangan.md)
 
-<!-- i18n-source-hash: sha256:8747a839abe4c9332141d1e1ffcb948170db039f5bb138c3686fc2ac220bc5d9 -->
+<!-- i18n-source-hash: sha256:d3658f7069d82acc017fe22c71b456720bb3fba62807004ce7146a97539fc422 -->
 
 # Alur pengembangan AWCMS
 
@@ -660,7 +660,10 @@ SLO berangka, ambang pemindaian, serta RPO dan RTO **belum ditetapkan pemilik**.
 "agent bukan pemutus" ke repo di Area Approval Tinggi. **Pemilik belum menyatakan
 apakah `awcms` termasuk.** Sampai pemilik menyatakannya, perilaku ketat berlaku:
 AI tidak menyetujui pull request-nya sendiri atau rilis produksi, gerbang 15
-adalah tindakan pemilik sendiri, dan review yang diwajibkan tidak dilewati
+adalah tindakan pemilik sendiri, dan review yang diwajibkan tidak dilewati. Pernyataan di kemudian hari bahwa `awcms`
+bukan Area Approval Tinggi tidak melonggarkan apa pun dengan sendirinya: pelonggaran
+`AGENTS.md` butir 10 (EKS-15) atau gerbang 15 butuh ADR baru yang men-supersede §5,
+dan perubahan `AGENTS.md` lewat jalur templat orkestrator
 ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §5).
 
 ## 16. Deploy Produksi

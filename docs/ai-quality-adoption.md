@@ -28,7 +28,7 @@ For interface, public-copy and prototype work the report is **required** and is 
 
 ## Public references and licensing
 
-Adoption is concept-only: no upstream code, skill file, rule or asset was imported or copied. The skill `aw-ai-quality-review` is an independently authored procedure from the owner's internal cross-portfolio standard, researched against Anti-Slop at revision `823aa67efe89` (MIT); its provenance is recorded here and in the skill, and [ADR-0195](adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) is the ADR that the last bullet below asks for.
+Adoption is concept-only: no Anti-Slop code, skill file, rule or asset was imported or copied. The skill `aw-ai-quality-review` is an independently authored procedure from the owner's internal cross-portfolio standard, researched against Anti-Slop at revision `823aa67efe89` (MIT); its provenance is recorded here and in the skill, and [ADR-0195](adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) is the ADR that the last bullet below asks for.
 
 - [Anti-Slop](https://github.com/miqdadbadjuber/anti-slop): MIT, Copyright (c) 2026 Miqdad Badjuber; seven skills read for concepts only.
 - The author's [public repositories](https://github.com/davidalfasunarna?tab=repositories) were reviewed as concepts only. `3d-engineering-video-claude-skills` is GPL-3.0 and was not imported. `azure-node-js-hands-on`, `big-data-ibm-watson`, `trail-backend`, `trail-backend-mvc` and `universalcoco` carry no licence file and grant no copy rights, so nothing was reused. `social-media` (MIT) is cited only as a concept reference. `http-deep-linking` is empty.

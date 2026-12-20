@@ -27,9 +27,9 @@
 
 1. **Receive.** Record a request ID, the kind of right and the date received (ISO), without personal data in the issue.
 2. **Verify identity.** Confirm the requester is the data subject or their representative, in a way that does not collect more data than needed.
-3. **Find.** Trace the requester's data through the [processing register](processing-register-template.md) (`PRC-nnn`) and every storage location it lists, including backups and logs. Use the per-data-subject registries the repo has (`subject-data:coverage:check`, `subject-data:registry:check`) as the starting point, not as proof of completeness.
+3. **Find.** Trace the requester's data through the [processing register](processing-register-template.md) (row number) and every storage location it lists, including backups and logs. Use the per-data-subject registries the repo has (`subject-data:coverage:check`, `subject-data:registry:check`) as the starting point, not as proof of completeness.
 4. **Respond.** Fulfil, partly refuse or refuse with a written reason, through a verified channel.
-5. **Record.** Outcome, completion date, who carried it out (role) and any system-improvement finding, linked to an issue by ID. **A request the system cannot serve is a defect** (it is a gate-9 finding for the next change that touches the data), raised as an issue and reported to the owner.
+5. **Record.** Outcome, completion date, who carried it out (role) and any system-improvement finding, linked to an issue by ID. A request the system cannot serve is best raised as an issue and reported to the owner, and the next change that touches that data should consider closing the gap (a recommended practice, not a new blocking defect).
 
 ## Evidence to keep
 

@@ -649,7 +649,10 @@ numerical SLOs, scan thresholds, RPO and RTO are **not yet set by the owner**.
 never the decider" to repos in a High Approval Area. **The owner has not declared
 whether `awcms` is one.** Until the owner does, the strict behaviour holds: an AI
 does not approve its own pull request or a production release, gate 15 is the
-owner's own action, and required reviews are not bypassed
+owner's own action, and required reviews are not bypassed. A later statement that `awcms` is not a High
+Approval Area does not loosen anything by itself: relaxing `AGENTS.md` item 10
+(EKS-15) or gate 15 needs a new ADR superseding §5, and the `AGENTS.md` change goes
+through the orchestrator-template path
 ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §5).
 
 ## 16. Deploy Production

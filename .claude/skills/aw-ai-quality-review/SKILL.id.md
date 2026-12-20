@@ -5,7 +5,7 @@ description: Tinjau UI, desain responsif yang aksesibel, teks publik, desain ber
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:4192d3aba5ca4401f10e2e281fad43720a6e2b405c8f626604465e32fcbadc13 -->
+<!-- i18n-source-hash: sha256:ec26a18a67589a5ee992c95a52f806de09189be64fd4da0d5fe76f80806eea17 -->
 
 # Kualitas keluaran AI berbasis bukti
 
@@ -33,7 +33,7 @@ Pekerjaan backend murni, pipeline data, infrastruktur, slice backend-only atau A
 
 1. Identifikasi pengguna, tugas, kriteria penerimaan, platform target, design system yang berlaku (`docs/awcms/14_ui_ux_design_system.md`, `src/styles/tokens.css`), dan pola komponen yang ada. Bila tidak ada arah yang disepakati, beri label **draf desain**; tanpa klaim siap rilis.
 2. Untuk UI: pilih hierarki semantik dan konten bermakna; hapus kartu bersarang tanpa guna, dekorasi, statistik palsu, kontrol palsu, dan jalan buntu. Verifikasi state memuat, error, kosong, tanpa izin, dan sukses yang nyata. Jangan menyembunyikan kontrol yang dibutuhkan demi estetika. Menyembunyikan kontrol di UI bukan otorisasi: backend dan database tetap menegakkan akses.
-3. Untuk aksesibilitas: uji papan ketik, urutan fokus, label, kontras, zoom dan reflow, dan semantik pembaca layar; WCAG 2.2 AA adalah targetnya; periksa lebar 320, 375, 768, 1024, dan 1440 px CSS. **Jangan menyimpulkan lolos dari tangkapan layar saja.**
+3. Untuk aksesibilitas: uji papan ketik, urutan fokus, label, kontras, zoom dan reflow, dan semantik pembaca layar; WCAG 2.2 AA adalah targetnya; periksa berbagai lebar (contoh lebar uji: 320, 375, 768, 1024, dan 1440 px CSS). **Jangan menyimpulkan lolos dari tangkapan layar saja.**
 4. Untuk teks: verifikasi setiap angka, klaim, dan kutipan material; jangan memuat testimoni atau klaim karangan; pakai bahasa audiens dan ajakan langsung dengan tujuan nyata. Untuk komentar: pertahankan pemberitahuan hukum, alasan, invarian, peringatan keselamatan, dan dokumentasi API publik; hapus komentar mubazir tanpa mengubah kode yang dieksekusi pada tugas hanya-komentar.
 5. Untuk analisis referensi: catat hak, ukur jarak, tipografi, dan perilaku state saja; bangun desain orisinal dari token yang disetujui. Jangan menyalin merek, aset, atau ekspresi khas yang dilindungi tanpa izin.
 6. Jalankan check bawaan repo yang berlaku, dan jangan melemahkan atau mematikan satu pun (di bawah). Tanpa perkakas baru sembarangan.
@@ -52,7 +52,7 @@ Untuk setiap persyaratan yang berlaku laporkan **PASS / FAIL / NOT RUN / N/A**, 
 
 ## Asal-usul
 
-Hanya konsep; tidak ada sumber atau skrip hulu yang diimpor. Sumber publik (riset konsep pada revisi `823aa67efe89`):
+Diadaptasi dari standar lintas-portofolio internal. Hanya konsep dari sumber publik di bawah; tidak ada sumber atau skrip Anti-Slop yang diimpor. Sumber publik (riset konsep pada revisi `823aa67efe89`):
 
 - [Anti-Slop](https://github.com/miqdadbadjuber/anti-slop) (MIT, hak cipta 2026 Miqdad Badjuber).
 

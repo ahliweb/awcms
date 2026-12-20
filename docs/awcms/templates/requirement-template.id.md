@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](requirement-template.md)
 
-<!-- i18n-source-hash: sha256:cf12c6c3ea00829c7999be3dd818e8e6694f3778f9d2617ae92790344c7aba61 -->
+<!-- i18n-source-hash: sha256:991654e84795c3ef449d7c0dde2d3d77744bd05ec371d7db80179c83605c7651 -->
 
 # Templat kebutuhan (langkah 2 alur pengembangan)
 
@@ -35,13 +35,13 @@ Minimal satu skenario per kebutuhan. Tiap skenario menjadi satu tes.
 
 EARS (Easy Approach to Requirements Syntax) adalah bentuk kalimat opsional dengan kata kunci. Kata kuncinya tetap berbahasa Inggris.
 
-| Pola               | Bentuk                                                |
-| ------------------ | ----------------------------------------------------- |
-| Ubiquitous         | Sistem HARUS tanggapan                                |
-| State-driven       | While prakondisi, sistem HARUS tanggapan              |
-| Event-driven       | When pemicu, sistem HARUS tanggapan                   |
-| Optional feature   | Where fitur disertakan, sistem HARUS tanggapan        |
-| Unwanted behaviour | If pemicu tak diinginkan, then sistem HARUS tanggapan |
+| Pola               | Bentuk                                                    |
+| ------------------ | --------------------------------------------------------- |
+| Ubiquitous         | Sistem HARUS <tanggapan>                                  |
+| State-driven       | While <prakondisi>, sistem HARUS <tanggapan>              |
+| Event-driven       | When <pemicu>, sistem HARUS <tanggapan>                   |
+| Optional feature   | Where <fitur> disertakan, sistem HARUS <tanggapan>        |
+| Unwanted behaviour | If <pemicu tak diinginkan>, then sistem HARUS <tanggapan> |
 
 ## Checklist kualitas
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-subject-rights-runbook-template.md)
 
-<!-- i18n-source-hash: sha256:9d7700f5aa698a75137b9510933415b2de6de2a733a5147774554eea336db322 -->
+<!-- i18n-source-hash: sha256:28e373ab91b9bb76005a499709fe8cad71dffa3d2d003cde38e3496a9bab87b3 -->
 
 # Templat runbook hak subjek data (langkah 3 alur pengembangan)
 
@@ -29,9 +29,9 @@
 
 1. **Terima.** Catat ID permintaan, jenis hak, dan tanggal terima (ISO), tanpa data pribadi di issue.
 2. **Verifikasi identitas.** Pastikan pemohon adalah subjek data atau kuasanya dengan cara yang tidak mengumpulkan data lebih dari perlu.
-3. **Cari.** Telusuri data pemohon lewat [register pemrosesan](processing-register-template.id.md) (`PRC-nnn`) dan setiap lokasi simpan yang dicantumkannya, termasuk cadangan dan log. Pakai registri per-subjek-data yang dimiliki repo (`subject-data:coverage:check`, `subject-data:registry:check`) sebagai titik awal, bukan sebagai bukti kelengkapan.
+3. **Cari.** Telusuri data pemohon lewat [register pemrosesan](processing-register-template.id.md) (row number) dan setiap lokasi simpan yang dicantumkannya, termasuk cadangan dan log. Pakai registri per-subjek-data yang dimiliki repo (`subject-data:coverage:check`, `subject-data:registry:check`) sebagai titik awal, bukan sebagai bukti kelengkapan.
 4. **Respon.** Penuhi, tolak sebagian, atau tolak dengan alasan tertulis, lewat saluran terverifikasi.
-5. **Catat.** Hasil, tanggal selesai, pelaksana (peran), dan temuan perbaikan sistem, tertaut ke issue lewat ID. **Permintaan yang tidak dapat dilayani sistem adalah cacat** (temuan gerbang 9 untuk perubahan berikutnya yang menyentuh data itu), dibuat issue dan dilaporkan ke pemilik.
+5. **Catat.** Hasil, tanggal selesai, pelaksana (peran), dan temuan perbaikan sistem, tertaut ke issue lewat ID. Permintaan yang tidak dapat dilayani sistem sebaiknya dibuat issue dan dilaporkan ke pemilik, dan perubahan berikutnya yang menyentuh data itu sebaiknya mempertimbangkan menutup celahnya (praktik yang dianjurkan, bukan cacat blocking baru).
 
 ## Bukti yang disimpan
 

@@ -31,7 +31,7 @@ Backend-only, data-pipeline, infrastructure, backend-only or API-only slice (no 
 
 1. Identify user, task, acceptance criteria, target platforms, the current design system (`docs/awcms/14_ui_ux_design_system.md`, `src/styles/tokens.css`) and the existing component patterns. If no agreed direction exists, label **design draft**; no shippable claim.
 2. For UI: prefer semantic hierarchy and meaningful content; eliminate gratuitous nested cards, decoration, fake statistics, fake controls and dead ends. Verify real loading, error, empty, no-permission and success states. Never hide a required control for aesthetics. Hiding a control in the UI is not authorization: the backend and the database still enforce access.
-3. For accessibility: test keyboard, focus order, labels, contrast, zoom and reflow, and screen reader semantics; WCAG 2.2 AA is the target; check widths 320, 375, 768, 1024 and 1440 CSS px. **Do not infer a pass from screenshots alone.**
+3. For accessibility: test keyboard, focus order, labels, contrast, zoom and reflow, and screen reader semantics; WCAG 2.2 AA is the target; check a range of widths (example test widths: 320, 375, 768, 1024 and 1440 CSS px). **Do not infer a pass from screenshots alone.**
 4. For copy: verify every material number, claim and citation; omit fabricated testimonials or claims; use the audience's language and direct calls to action with real destinations. For comments: preserve legal notices, rationale, invariants, safety warnings and public API docs; remove redundant comments without modifying executable code in comment-only tasks.
 5. For reference analysis: document rights, measure spacing, typography and state behaviour only; build the original design from the approved tokens. No copying of brand, assets or distinctive protected expression without permission.
 6. Run the repo-native checks that apply, and do not weaken or disable any of them (below). No arbitrary new tooling.
@@ -50,7 +50,7 @@ For each applicable requirement report **PASS / FAIL / NOT RUN / N/A**, with the
 
 ## Provenance
 
-Concepts only; no upstream source or script is imported. Public source (concept research at revision `823aa67efe89`):
+Adapted from the internal cross-portfolio standard. Concepts only from the public source below; no Anti-Slop source or script is imported. Public source (concept research at revision `823aa67efe89`):
 
 - [Anti-Slop](https://github.com/miqdadbadjuber/anti-slop) (MIT, copyright 2026 Miqdad Badjuber).
 

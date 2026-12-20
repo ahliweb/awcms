@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](processing-register-template.md)
 
-<!-- i18n-source-hash: sha256:a23524500a463b84c1a1e3a8610c6f791c893ea3f57760c0a07ace810373112f -->
+<!-- i18n-source-hash: sha256:31a5cfe8f8721cd452201d14c3656c7e83c822e3e489137e033c5c06afd41af2 -->
 
 # Templat register pemrosesan data pribadi (langkah 3 alur pengembangan)
 
@@ -28,13 +28,13 @@
 
 ## Register
 
-| ID      | Kegiatan pemrosesan | Tujuan | Kategori data | Subjek data | Dasar hukum         | Penerima            | Lokasi simpan (tabel) | Retensi                              | Tautan DPIA / analisis                   |
-| ------- | ------------------- | ------ | ------------- | ----------- | ------------------- | ------------------- | --------------------- | ------------------------------------ | ---------------------------------------- |
-| PRC-001 | …                   | …      | …             | …           | ditetapkan operator | ditetapkan operator | nama tabel            | tautan ke descriptor `dataLifecycle` | tautan, atau "tidak perlu" dan alasannya |
+| No. | Kegiatan pemrosesan | Tujuan | Kategori data | Subjek data | Dasar hukum         | Penerima            | Lokasi simpan (tabel) | Retensi                              | Tautan DPIA / analisis                   |
+| --- | ------------------- | ------ | ------------- | ----------- | ------------------- | ------------------- | --------------------- | ------------------------------------ | ---------------------------------------- |
+| 1   | …                   | …      | …             | …           | ditetapkan operator | ditetapkan operator | nama tabel            | tautan ke descriptor `dataLifecycle` | tautan, atau "tidak perlu" dan alasannya |
 
 ## Aturan
 
-1. Kegiatan pemrosesan baru, atau tujuan yang berubah, menambah atau memperbarui baris **sebelum gerbang 9 lolos**.
+1. Kegiatan pemrosesan baru, atau tujuan yang berubah, sebaiknya menambah atau memperbarui baris **sebelum gerbang 9 ditinjau** (praktik yang dianjurkan, bukan cacat blocking baru).
 2. Baris yang memuat data pribadi sensitif menautkan analisis privasinya.
 3. Mencatat tanggal peninjauan itu wajib; jeda antar peninjauan belum ditetapkan pemilik.
 4. Baris dengan retensi yang berbeda dari descriptor bergerbang adalah cacat di salah satunya; perbaiki sumbernya, bukan salinannya.

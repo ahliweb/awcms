@@ -33,13 +33,13 @@ At least one scenario per requirement. Each scenario becomes a test.
 
 EARS (Easy Approach to Requirements Syntax) is an optional sentence shape with keywords. The keywords stay in English.
 
-| Pattern            | Shape                                                |
-| ------------------ | ---------------------------------------------------- |
-| Ubiquitous         | The system SHALL response                            |
-| State-driven       | While precondition, the system SHALL response        |
-| Event-driven       | When trigger, the system SHALL response              |
-| Optional feature   | Where feature is included, the system SHALL response |
-| Unwanted behaviour | If unwanted trigger, then the system SHALL response  |
+| Pattern            | Shape                                                    |
+| ------------------ | -------------------------------------------------------- |
+| Ubiquitous         | The system SHALL <response>                              |
+| State-driven       | While <precondition>, the system SHALL <response>        |
+| Event-driven       | When <trigger>, the system SHALL <response>              |
+| Optional feature   | Where <feature> is included, the system SHALL <response> |
+| Unwanted behaviour | If <unwanted trigger>, then the system SHALL <response>  |
 
 ## Quality checklist
 
