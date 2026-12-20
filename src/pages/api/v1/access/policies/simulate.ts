@@ -1,17 +1,9 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
 import { fetchGrantedPermissionKeys } from "../../../../../modules/identity-access/application/auth-context";
 import { activeRoleGrants } from "../../../../../modules/identity-access/application/grant-source";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
@@ -62,38 +54,31 @@ const SIMULATED_SUBJECT_ID = "00000000-0000-0000-0000-000000000000";
  * read a user record in awcms), and the probed subject id is recorded in the
  * audit event for attribution. Absent that permission the foreign subject is
  * refused. The simulation request itself IS always audited.
+ *
+ * ADR-0193 step 4: default `write` class (a preview that reads and traces, and
+ * audits the simulation). The route reads another user's effective access, so
+ * it refuses every machine credential (its `analyze` action is outside the
+ * ADR-0092 write ceiling already, so nothing changes for a credential).
+ *
+ * No explicit type argument on the factory call, on purpose:
+ * `access:chokepoint:check` recognizes the factory by the literal
+ * `defineTenantRoute(` and this handler resolves another subject's grants, so
+ * it must be recognized. `prepared` is inferred from `prepare`.
  */
-export const POST: APIRoute = async ({ request, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody<Record<string, unknown>>(request);
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const validation = validateAbacSimulationInput(bodyRead.value);
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      ANALYZE_GUARD
-    );
-    if (!auth.allowed) {
-      return auth.denied;
+export const POST = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody<Record<string, unknown>>(request);
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    return { validation: validateAbacSimulationInput(bodyRead.value) };
+  },
+  authorize: ANALYZE_GUARD,
+  handler: async ({ tx, tenantId, auth, prepared, now }) => {
+    const { validation } = prepared;
 
     if (!validation.valid) {
       return fail(
@@ -263,5 +248,5 @@ export const POST: APIRoute = async ({ request, cookies }) => {
       evaluatedPolicies,
       subject: { tenantUserId: context.tenantUserId, roles }
     });
-  });
-};
+  }
+});

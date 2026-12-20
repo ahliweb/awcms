@@ -183,7 +183,11 @@ describe("the route wires it in the only safe order", () => {
   test("the second gate goes through the chokepoint, not a grant-set peek", async () => {
     const source = stripComments(await readFile(ROUTE, "utf8"));
 
-    expect(source.match(/authorizeInTransaction\(/g)?.length).toBe(2);
+    // The fixed gate is the route factory's `authorize` (which calls the
+    // chokepoint itself); the rule's own gate is the one handler-level call.
+    expect(source).toContain("defineTenantRoute<ApprovePrepared>({");
+    expect(source).toContain("authorize: APPROVE_GUARD");
+    expect(source.match(/authorizeInTransaction\(/g)?.length).toBe(1);
   });
 });
 

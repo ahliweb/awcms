@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "5c677ab7093e907b44611927e87ec2291b36aaf5b6dc7b09783466ca1ff0cd17",
-  "contentSha256": "c1ed508af0432d6c52ecdb392561bddd02af5ddfc2137cac47f9a50bcc2b18af",
+  "contractSha256": "e316dbdc57f673c3b885515573b0e422422ccf30d382de2ccb524cf35807b35d",
+  "contentSha256": "9c2cb289b47e76aa878ce50a894dc74350696adb36cc8949451bc2e725e59c8a",
   "summary": {
     "operations": 790,
     "fixtures": 1961,
@@ -189,6 +189,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "createAbacPolicy",
@@ -229,6 +232,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "updateAbacPolicy",
@@ -278,6 +284,9 @@
               "message": "The role confers more than you hold."
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "createRoleAssignment",
@@ -313,6 +322,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "deleteRoleAssignment",
@@ -942,6 +954,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "accessCreateAbacPolicy",
@@ -1005,6 +1020,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "accessSimulateAbacPolicy",
@@ -1129,6 +1147,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "accessUpdateAbacPolicy",
@@ -1189,6 +1210,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "accessDisableAbacPolicy"
@@ -1232,6 +1256,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "accessEnableAbacPolicy"
@@ -27008,6 +27035,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "createBusinessScopeAssignment",
@@ -27083,6 +27113,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "revokeBusinessScopeAssignment",
@@ -27221,6 +27254,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "createSoDConflictException",
@@ -27291,6 +27327,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "approveSoDConflictException",
@@ -27355,6 +27394,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "rejectSoDConflictException",
@@ -27419,6 +27461,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "revokeSoDConflictException",
@@ -37473,6 +37518,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "createRole",
@@ -37512,6 +37560,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "updateRole",
@@ -37562,6 +37613,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "deleteRole",
@@ -37608,6 +37662,9 @@
               "message": "The role confers more than you hold."
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "grantRolePermission",
@@ -37643,6 +37700,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "revokeRolePermission",
@@ -37692,6 +37752,9 @@
               "message": "The role confers more than you hold."
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "restoreRole"
@@ -44982,6 +45045,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "setTenantUserStatus",

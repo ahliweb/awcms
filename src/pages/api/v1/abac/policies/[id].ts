@@ -1,17 +1,9 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
 import { updatePolicy } from "../../../../../modules/identity-access/application/abac-admin";
 import { validateUpdateAbacPolicyInput } from "../../../../../modules/identity-access/domain/abac-admin-validation";
 import { invalidatePolicyCache } from "../../../../../modules/identity-access/application/policy-cache";
@@ -22,6 +14,10 @@ const UPDATE_GUARD = {
   action: "configure" as const
 };
 
+type UpdatePrepared = {
+  validation: ReturnType<typeof validateUpdateAbacPolicyInput>;
+};
+
 /**
  * `PATCH /api/v1/abac/policies/{id}` — update a policy's effect/description
  * and/or enable/disable it (Issue #171). One endpoint backs BOTH the edit form
@@ -30,41 +26,31 @@ const UPDATE_GUARD = {
  * permission — the only seeded write action for this activity; there is no
  * `update`), audit-logged in the application layer. 404 when the policy does
  * not exist in this tenant.
+ *
+ * ADR-0193 step 4: `sensitive_write` (the same call can flip an effect or lift
+ * a restriction by disabling a policy). The route administers access, so it
+ * refuses every machine credential.
  */
-export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const policyId = params.id;
+export const PATCH = defineTenantRoute<UpdatePrepared>({
+  workClass: "interactive",
+  rateLimit: { class: "sensitive_write" },
+  machineWrite: "refuse",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
 
-  if (!tenantId)
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  if (!policyId) return fail(400, "VALIDATION_ERROR", "Policy id is required.");
-  if (!token) return fail(401, "AUTH_REQUIRED", "Authentication required.");
+    if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
+    return { validation: validateUpdateAbacPolicyInput(bodyRead.value) };
+  },
+  authorize: UPDATE_GUARD,
+  handler: async ({ tx, tenantId, auth, params, prepared, locals }) => {
+    const policyId = params.id;
+    const { validation } = prepared;
+    const correlationId = locals.correlationId;
 
-  const validation = validateUpdateAbacPolicyInput(bodyRead.value);
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  // Like the create route: this flat #171 surface writes the same
-  // `awcms_abac_policies` table the Issue #179 evaluator reads through a
-  // tenant-keyed cache (effect/description/isActive changes ALL affect the
-  // evaluator — a disabled policy stops applying, a flipped effect changes the
-  // decision). Invalidate the cache AFTER commit so the change takes effect
-  // without a restart and this endpoint never bypasses the evaluator.
-  let mutated = false;
-  const response = await withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      UPDATE_GUARD
-    );
-    if (!auth.allowed) return auth.denied;
+    if (!policyId) {
+      return fail(400, "VALIDATION_ERROR", "Policy id is required.");
+    }
 
     if (!validation.valid) {
       return fail(
@@ -86,12 +72,13 @@ export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
     );
     if (!policy) return fail(404, "RESOURCE_NOT_FOUND", "Policy not found.");
 
-    mutated = true;
-    return ok(policy);
-  });
-
-  if (mutated) {
+    // Like the create route: this flat #171 surface writes the same table the
+    // Issue #179 evaluator reads through a tenant-keyed cache (an effect or
+    // activation change affects the decision). Dropped just before the factory
+    // commits; the database version check (Issue #1482) is what keeps the
+    // cache correct, so this is a local optimization.
     invalidatePolicyCache(tenantId);
+
+    return ok(policy);
   }
-  return response;
-};
+});

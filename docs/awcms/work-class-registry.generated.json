@@ -4,17 +4,17 @@
     {
       "path": "src/pages/api/v1/abac/policies/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/abac/policies/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/access/assignments.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/access/delegated-grants/[id].ts",
@@ -44,7 +44,7 @@
     {
       "path": "src/pages/api/v1/access/modules.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/access/partner-engagements/[id].ts",
@@ -59,27 +59,27 @@
     {
       "path": "src/pages/api/v1/access/policies/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/access/policies/[id]/disable.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/access/policies/[id]/enable.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/access/policies/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/access/policies/simulate.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/analytics/devices.ts",
@@ -1374,37 +1374,37 @@
     {
       "path": "src/pages/api/v1/identity/business-scope/assignments/[id]/revoke.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/identity/business-scope/assignments/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/identity/business-scope/conflicts/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/identity/business-scope/exceptions/[id]/approve.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/identity/business-scope/exceptions/[id]/reject.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/identity/business-scope/exceptions/[id]/revoke.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/identity/business-scope/exceptions/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/idn-regions/datasets/[id]/activate.ts",
@@ -2109,22 +2109,22 @@
     {
       "path": "src/pages/api/v1/roles/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/roles/[id]/permissions.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/roles/[id]/restore.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/roles/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/seo/config.ts",
@@ -2584,7 +2584,7 @@
     {
       "path": "src/pages/api/v1/users/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/users/[id]/sessions/index.ts",
@@ -2599,7 +2599,7 @@
     {
       "path": "src/pages/api/v1/users/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/website-engagement/sources/[id]/index.ts",
