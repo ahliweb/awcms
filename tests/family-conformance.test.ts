@@ -187,7 +187,7 @@ describe("family conformance — schema mutations turn the gate RED", () => {
     "removing the minimum-supported CI cell fails a check (F1 AC)",
     () => {
       const manifest = loadValidManifest();
-      // Simulate ci.yml losing its Bun-1.3.0 minimum-supported job: only the
+      // Simulate ci.yml losing its Bun-1.4.0 minimum-supported job: only the
       // current pin remains in CI. The gate must flag that CI no longer runs the
       // declared floor.
       const actuals = {
@@ -208,7 +208,7 @@ describe("family conformance — schema mutations turn the gate RED", () => {
     "a ciMinimum that isn't the engines floor fails a check",
     () => {
       const manifest = structuredClone(loadValidManifest());
-      manifest.stack.bun.ciMinimum.declared = "1.3.7"; // not the >=1.3.0 floor
+      manifest.stack.bun.ciMinimum.declared = "1.4.7"; // not the >=1.4.0 floor
       const checks = collectFamilyConformanceChecks(
         manifest,
         gatherActuals(NOW)

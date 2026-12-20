@@ -375,7 +375,7 @@ contracts:
 # Validated stack versions — declared value MUST equal the real toolchain value
 # the `source` points at (the compatibility-matrix assertion). The gate asserts
 # CI's distinct Bun versions are EXACTLY {ci (current), ciMinimum (floor)} — so
-# the dedicated minimum-supported CI cell (Bun 1.3.0, == engines floor) can
+# the dedicated minimum-supported CI cell (Bun 1.4.0, == engines floor) can
 # never silently drop out. See docs/awcms/family-compatibility.md §4.
 stack:
   bun:
@@ -383,13 +383,13 @@ stack:
       declared: "1.4.5"
       source: package.json packageManager
     engines:
-      declared: ">=1.3.0"
+      declared: ">=1.4.0"
       source: package.json engines.bun
     ci:
       declared: "1.4.5"
       source: .github/workflows/ci.yml setup-bun bun-version (current pin)
     ciMinimum:
-      declared: "1.3.0"
+      declared: "1.4.0"
       source: .github/workflows/ci.yml minimum-supported job setup-bun (== engines floor)
   astro:
     declared: "^7.5.0"

@@ -5,7 +5,7 @@ description: Kerjakan satu issue/sprint AWCMS secara atomic dari awal sampai lap
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:7ac0cbf92adaf245f48fcdbd2220dc2185b69b3d3081a73c0865e210308991ac -->
+<!-- i18n-source-hash: sha256:654693ec78c607342d2bf94988c18e5402eb72eee5a42f0d51394551a82a45af -->
 
 # AWCMS — Implement Issue / Sprint (Atomic)
 
@@ -53,7 +53,7 @@ bun test
 bun run build
 ```
 
-Sebelum push, jalankan `bun run check` **penuh** (itu hanya job CI `quality`) lalu **`bun run ci:local`** — ia menjalankan setiap job lain di `ci.yml`/`changesets.yml` secara lokal (repo hygiene, kebijakan changeset, tes integrasi DB-gated terhadap database sementara, lantai Bun 1.3.0, E2E smoke) dengan perintah workflow sendiri. Commit dulu (job changeset membandingkan riwayat yang sudah di-commit). Salin hasil tiap job ke `Test results` di laporan: job yang dilaporkan `ci:local` sebagai `SKIPPED (alasan)` **belum terverifikasi**, dan exit code-nya bukan nol (2) — jangan pernah menuliskannya sebagai lulus. Ia tidak menggantikan required checks GitHub (ruleset `11653326`); rincian di [`docs/awcms/ci-local.md`](../../../docs/awcms/ci-local.md).
+Sebelum push, jalankan `bun run check` **penuh** (itu hanya job CI `quality`) lalu **`bun run ci:local`** — ia menjalankan setiap job lain di `ci.yml`/`changesets.yml` secara lokal (repo hygiene, kebijakan changeset, tes integrasi DB-gated terhadap database sementara, lantai Bun 1.4.0, E2E smoke) dengan perintah workflow sendiri. Commit dulu (job changeset membandingkan riwayat yang sudah di-commit). Salin hasil tiap job ke `Test results` di laporan: job yang dilaporkan `ci:local` sebagai `SKIPPED (alasan)` **belum terverifikasi**, dan exit code-nya bukan nol (2) — jangan pernah menuliskannya sebagai lulus. Ia tidak menggantikan required checks GitHub (ruleset `11653326`); rincian di [`docs/awcms/ci-local.md`](../../../docs/awcms/ci-local.md).
 
 ## Definition of Done
 

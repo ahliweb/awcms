@@ -178,7 +178,7 @@ describe("web push provider with the default client", () => {
   });
 });
 
-describe("ssrfSafeFetch pinResolvedAddress", () => {
+describe("ssrfSafeFetch address pinning (the default since Issue #2048)", () => {
   const realFetch = globalThis.fetch;
 
   afterEach(() => {
@@ -214,7 +214,6 @@ describe("ssrfSafeFetch pinResolvedAddress", () => {
     const result = await ssrfSafeFetch("https://push.example.org:8443/a?b=1", {
       ...base,
       headers: { host: "stale.example", "X-Keep": "1" },
-      pinResolvedAddress: true,
       resolver: async () => ["2606:4700::1111", "93.184.216.34"]
     });
 
@@ -234,14 +233,13 @@ describe("ssrfSafeFetch pinResolvedAddress", () => {
 
     await ssrfSafeFetch("https://push.example.org/a", {
       ...base,
-      pinResolvedAddress: true,
       resolver: async () => ["2606:4700::1111"]
     });
 
     expect(seen[0]!.url).toBe("https://[2606:4700::1111]/a");
   });
 
-  test("does not pin unless asked", async () => {
+  test("pins by default, and `pinResolvedAddress: false` opts out", async () => {
     const seen: Seen[] = [];
     stubFetch(seen);
 
@@ -249,9 +247,17 @@ describe("ssrfSafeFetch pinResolvedAddress", () => {
       ...base,
       resolver: async () => ["93.184.216.34"]
     });
+    // Opt-out reason (test only): proves the opt-out still reaches the wire.
+    await ssrfSafeFetch("https://push.example.org/a", {
+      ...base,
+      pinResolvedAddress: false,
+      resolver: async () => ["93.184.216.34"]
+    });
 
-    expect(seen[0]!.url).toBe("https://push.example.org/a");
-    expect(seen[0]!.tls).toBeUndefined();
+    expect(seen[0]!.url).toBe("https://93.184.216.34/a");
+    expect(seen[0]!.tls).toEqual({ serverName: "push.example.org" });
+    expect(seen[1]!.url).toBe("https://push.example.org/a");
+    expect(seen[1]!.tls).toBeUndefined();
   });
 
   test("a blocked address is still refused before any connection", async () => {
@@ -260,7 +266,6 @@ describe("ssrfSafeFetch pinResolvedAddress", () => {
 
     const result = await ssrfSafeFetch("https://push.example.org/a", {
       ...base,
-      pinResolvedAddress: true,
       resolver: async () => ["93.184.216.34", "10.0.0.5"]
     });
 
@@ -278,7 +283,6 @@ describe("ssrfSafeFetch pinResolvedAddress", () => {
     const result = await ssrfSafeFetch("https://push.example.org/a", {
       ...base,
       maxRedirects: 0,
-      pinResolvedAddress: true,
       resolver: async () => ["93.184.216.34"]
     });
 
