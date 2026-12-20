@@ -374,7 +374,7 @@ the label is created by the owner). Four rules:
    does not approve it in the same session in which the artifact was written. What
    counts as the "same session" for a sole owner who works with an agent is **not
    yet set by the owner**.
-3. **An agent may fill in the checklist and gather evidence, but is never the sole decider of gate 9, and never decides gate 15 or a production release** ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §5); it does not approve its own pull request.
+3. **An agent may fill in the checklist and gather evidence, but is never the sole decider of gate 9, and never decides gate 15 or a production release** ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §5, [ADR-0196](../adr/0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.md)); it does not approve its own pull request.
 4. **Retention** of gate records is **not yet set by the owner**.
 
 The Definition of **Done** in `CONTRIBUTING.md` is checked at the end; the list
@@ -691,7 +691,10 @@ numerical SLOs, scan thresholds, RPO and RTO are **not yet set by the owner**.
 declared `awcms` a High Approval Area (authentication, ABAC and RLS, finance and
 payroll modules). A **human decision is required and recorded** at gate 9, gate 15
 and merge or deploy; an agent fills in the checklist and gathers evidence and is
-never the decider. An AI does not approve its own pull request or a production
+never the decider. An explicit owner instruction in the session (for example
+"merge this PR if CI is green"), recorded on the PR or issue under EKS-19 (who,
+what, when, evidence), is the human decision for merge or deploy; the agent does
+not merge on its own initiative or while a required check is not `SUCCESS`. An AI does not approve its own pull request or a production
 release, gate 15 is the owner's own action, and required reviews are not bypassed.
 This is a **process rule, not technical enforcement**: the ruleset on `main`
 currently has `required_approving_review_count: 0` and an Admin bypass
@@ -777,8 +780,10 @@ production**. A change without such an incident takes the normal path.
 2. A **written rollback plan** is in the pull request before the merge.
 3. **Required checks are not skipped, and required reviews are not bypassed.** The
    **merge and the deploy of an emergency fix are the owner's human decision.** An
-   agent does not merge or approve its own pull request and does not use a bypass
-   (admin or otherwise) to get past a check or a review. The emergency path speeds
+   agent does not merge on its own initiative or approve its own pull request, and
+   does not use a bypass (admin or otherwise) to get past a check or a review. An
+   explicit owner instruction in the session, recorded on the PR or issue under
+   EKS-19, is that human decision (ADR-0196). The emergency path speeds
    up the human review; it does not reduce the checks.
 4. A **human review after the fact** of the merged diff and of the result of the
    rollback or fix is recorded on the incident issue (who, when, result). A sole

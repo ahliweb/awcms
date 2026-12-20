@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.md)
 
-<!-- i18n-source-hash: sha256:aec1b8c56f548bf79944f778f39cdea4a5a91a4789cb46a1e7aaef903b59d897 -->
+<!-- i18n-source-hash: sha256:c5c6dde6ddf69b2b3171a6509a8921107460b7f13be8083b79a3293ec98def6e -->
 
 # ADR-0196 — `awcms` dinyatakan Area Approval Tinggi, menutup butir terbuka ADR-0195 §5
 
@@ -14,7 +14,7 @@
 
 ## Konteks
 
-[ADR-0195](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §5 menyelaraskan peran persetujuan manusia dengan standar hulu, yang membatasi aturan "agent bukan pemutus" ke repo di **Area Approval Tinggi**. Ia menyisakan satu butir terbuka: pemilik belum menyatakan apakah `awcms` termasuk. Sampai itu, perilaku ketat berlaku.
+[ADR-0195](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §5 menyelaraskan peran persetujuan manusia dengan standar hulu, yang membatasi aturan "agent bukan pemutus" ke repo di **Area Approval Tinggi**. Ia menyisakan satu butir terbuka: pemilik belum menyatakan apakah `awcms` termasuk. Sampai itu, perilaku ketat berlaku. [ADR-0176](0176-the-ci-security-leg-gains-a-per-ecosystem-l1-layer-with-signature-verified-pinned-tools-and-a-shrink-only-baseline.id.md) sudah menyebut repo ini area approval tinggi secara informal (baris Penerimaan, 2 Desember 2026); klasifikasi formal dimulai sejak ADR ini.
 
 ## Keputusan
 
@@ -24,12 +24,12 @@ Di Area Approval Tinggi, **keputusan manusia wajib dan tercatat** di gerbang 9, 
 
 ### Konsekuensi per gerbang
 
-| Titik                       | Yang diwajibkan                                                                                                                                                                                                                              |
-| --------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Gerbang 9 (spesifikasi)     | Manusia mencatat keputusan di berita acara gerbang. Pemeriksa adalah akun manusia berbeda dari penulis; pemilik tunggal menandainya `self-review`. Agent boleh mengisi checklist dan mengumpulkan bukti tetapi tidak pernah pemutus tunggal. |
-| Gerbang 15 (kesiapan rilis) | Tindakan pemilik sendiri. Agent menyusun bukti (rantai pasok, catatan latihan rollback, hasil latihan restore) dan tidak pernah memutuskan gerbang 15 atau rilis produksi.                                                                   |
-| Merge dan deploy            | Manusia memutuskan, dan keputusan dicatat di pull request atau issue. Agent tidak pernah menyetujui pull request-nya sendiri. Merge hanya bila setiap check wajib `SUCCESS`, dan persetujuan yang diwajibkan tidak dilewati.                 |
-| Jalur darurat (insiden)     | Agent boleh menyiapkan perbaikan darurat. Deploy perbaikan itu adalah tindakan pemilik sendiri, tinjauan manusia setelah-fakta dicatat di issue insiden, dan tidak ada check wajib yang dilewati.                                            |
+| Titik                       | Yang diwajibkan                                                                                                                                                                                                                                                                                                                                                                                                                 |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Gerbang 9 (spesifikasi)     | Manusia mencatat keputusan di berita acara gerbang. Pemeriksa adalah akun manusia berbeda dari penulis; pemilik tunggal menandainya `self-review`. Agent boleh mengisi checklist dan mengumpulkan bukti tetapi tidak pernah pemutus tunggal.                                                                                                                                                                                    |
+| Gerbang 15 (kesiapan rilis) | Tindakan pemilik sendiri. Agent menyusun bukti (rantai pasok, catatan latihan rollback, hasil latihan restore) dan tidak pernah memutuskan gerbang 15 atau rilis produksi.                                                                                                                                                                                                                                                      |
+| Merge dan deploy            | Manusia memutuskan, dan keputusan dicatat di pull request atau issue. **Instruksi eksplisit pemilik di sesi (misalnya "merge PR ini kalau CI hijau") yang dicatat di PR atau issue menurut `AGENTS.md` EKS-19 (siapa, apa, kapan, bukti) ADALAH keputusan manusia itu.** Agent tidak merge atas inisiatif sendiri, tidak pernah menyetujui pull request-nya sendiri, dan tidak merge bila ada check wajib yang belum `SUCCESS`. |
+| Jalur darurat (insiden)     | Agent boleh menyiapkan perbaikan darurat. Deploy perbaikan itu adalah tindakan pemilik sendiri, tinjauan manusia setelah-fakta dicatat di issue insiden, dan tidak ada check wajib yang dilewati.                                                                                                                                                                                                                               |
 
 ### Yang tidak berubah
 
@@ -61,5 +61,6 @@ Ruleset pada `main` saat ini punya `required_approving_review_count: 0` dan satu
 
 ## Referensi
 
-- [ADR-0195](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §5, [ADR-0083](0083-this-template-deploys-to-one-environment.id.md)
+- [ADR-0195](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §5.
+- [ADR-0083](0083-this-template-deploys-to-one-environment.id.md): template ini di-deploy ke satu lingkungan produksi tanpa staging, sehingga merge dan deploy adalah titik keputusan.
 - [`docs/awcms/alur-pengembangan.md`](../awcms/alur-pengembangan.id.md), [`docs/awcms/branch-protection.md`](../awcms/branch-protection.id.md)

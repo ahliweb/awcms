@@ -84,6 +84,8 @@ record, restore drill result, SBOM, CI output). No secrets or personal data.
    production release; it does not approve its own pull request. `awcms` is a High
    Approval Area (ADR-0196), so a **human decision is required and recorded** in
    the record: a checker who is a different account from the author, or a
-   `self-review` by a sole owner. This holds until a superseding ADR says otherwise.
+   `self-review` by a sole owner. An explicit owner instruction in the session recorded on the PR or issue under
+   EKS-19 counts as the human decision for merge or deploy; the agent does not merge
+   on its own initiative. This holds until a superseding ADR says otherwise.
 4. **Location.** A pinned comment on the gate issue, as above.
 5. **Retention.** Retention length of gate records: not yet set by the owner.

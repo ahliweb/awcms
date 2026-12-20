@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](gate-record.md)
 
-<!-- i18n-source-hash: sha256:9e373f307bfe0610e8dd90eb44219cc764d5218687c6a8039021bec78b3b2d36 -->
+<!-- i18n-source-hash: sha256:d2cfcac67387974615412b305bd13bd109a817c1ed69d769e1c28cabb174ce22 -->
 
 # Berita acara gerbang (gerbang 9 dan 15 alur pengembangan)
 
@@ -89,6 +89,8 @@ pribadi.
    memutuskan gerbang 15 atau rilis produksi; ia tidak menyetujui PR-nya sendiri.
    `awcms` adalah Area Approval Tinggi (ADR-0196), sehingga **keputusan manusia
    wajib dan tercatat** di berita acara: pemeriksa dengan akun berbeda dari
-   penulis, atau `self-review` pemilik tunggal. Ini berlaku sampai ada ADR pengganti.
+   penulis, atau `self-review` pemilik tunggal. Instruksi eksplisit pemilik di sesi yang dicatat di PR atau issue menurut EKS-19
+   adalah keputusan manusia untuk merge atau deploy; agent tidak merge atas
+   inisiatif sendiri. Ini berlaku sampai ada ADR pengganti.
 4. **Lokasi.** Komentar tersemat pada issue gerbang, seperti di atas.
 5. **Retensi.** Lama retensi berita acara gerbang: belum ditetapkan pemilik.

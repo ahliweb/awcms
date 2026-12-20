@@ -6,6 +6,7 @@
 - **Date:** 2026-12-21
 - **Decision maker:** ahliweb (owner), decided 2026-12-21 through the standard choice dialog
 - **Amends:** [ADR-0156](0156-adopt-development-flow-v2-validated-ux-before-data-model-frontend-backend-integration-per-slice.md) (flow v2.0.0 becomes v2.1.0 in [`docs/awcms/alur-pengembangan.md`](../awcms/alur-pengembangan.md)). It does not change the numbering of ADR-0156 and it does not amend any other ADR.
+- **Amended by:** [ADR-0196](0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.md) (§5 only; the decision text below is unchanged).
 - **Related:** [ADR-0083](0083-this-template-deploys-to-one-environment.md) (steps 13–14 stay NOT APPLICABLE), [ADR-0146](0146-persona-apps-prefer-lynx-in-consumer-repos-astro-keeps-admin-and-public-web.md), [ADR-0055](0055-development-confined-to-awcms-and-awcms-astro.md), [`docs/ai-quality-adoption.md`](../ai-quality-adoption.md) (issue #2144). Upstream: the owner's internal cross-portfolio standard, development flow v2.21.0 (the revisions v2.1 to v2.21 of the generic flow, which this repo had not adopted since v2.0.0).
 
 **Docs and governance only.** This ADR adds no module, migration, route, OpenAPI path, AsyncAPI channel, dependency or tooling, and no CI check. It adds one skill (a written procedure), three document templates, and text in the flow, `AGENTS.md`, `CONTRIBUTING.md` and the pull request template.

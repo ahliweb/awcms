@@ -12,7 +12,7 @@
 
 ## Context
 
-[ADR-0195](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §5 aligned the human approval roles with the upstream standard, which limits the rule "an agent is never the decider" to repos in a **High Approval Area**. It left one item open: the owner had not said whether `awcms` is one. Until then the strict behaviour held.
+[ADR-0195](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §5 aligned the human approval roles with the upstream standard, which limits the rule "an agent is never the decider" to repos in a **High Approval Area**. It left one item open: the owner had not said whether `awcms` is one. Until then the strict behaviour held. [ADR-0176](0176-the-ci-security-leg-gains-a-per-ecosystem-l1-layer-with-signature-verified-pinned-tools-and-a-shrink-only-baseline.md) already called this repo a high-approval area informally (its Acceptance line, 2 December 2026); the formal classification starts with this ADR.
 
 ## Decision
 
@@ -22,12 +22,12 @@ In a High Approval Area a **human decision is required and recorded** at gate 9,
 
 ### Consequences per gate
 
-| Point                       | What is required                                                                                                                                                                                                                      |
-| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Gate 9 (specification)      | A human records the decision in the gate record. The checker is a different human account from the author; a sole owner marks it `self-review`. An agent may fill in the checklist and gather evidence but is never the sole decider. |
-| Gate 15 (release readiness) | The owner's own action. An agent assembles the evidence (supply chain, rollback drill record, restore drill result) and never decides gate 15 or a production release.                                                                |
-| Merge and deploy            | A human decides, and the decision is recorded on the pull request or issue. An agent never approves its own pull request. Merge only when every required check is `SUCCESS`, and required approvals are not bypassed.                 |
-| Emergency path (incident)   | An agent may prepare the emergency fix. The deploy of that fix is the owner's own action, the human review after the fact is recorded on the incident issue, and no required check is skipped.                                        |
+| Point                       | What is required                                                                                                                                                                                                                                                                                                                                                                                                                     |
+| --------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Gate 9 (specification)      | A human records the decision in the gate record. The checker is a different human account from the author; a sole owner marks it `self-review`. An agent may fill in the checklist and gather evidence but is never the sole decider.                                                                                                                                                                                                |
+| Gate 15 (release readiness) | The owner's own action. An agent assembles the evidence (supply chain, rollback drill record, restore drill result) and never decides gate 15 or a production release.                                                                                                                                                                                                                                                               |
+| Merge and deploy            | A human decides, and the decision is recorded on the pull request or issue. **An explicit owner instruction in the session (for example "merge this PR if CI is green") recorded on the PR or issue under `AGENTS.md` EKS-19 (who, what, when, evidence) IS that human decision.** An agent does not merge on its own initiative, never approves its own pull request, and does not merge while any required check is not `SUCCESS`. |
+| Emergency path (incident)   | An agent may prepare the emergency fix. The deploy of that fix is the owner's own action, the human review after the fact is recorded on the incident issue, and no required check is skipped.                                                                                                                                                                                                                                       |
 
 ### What does not change
 
@@ -59,5 +59,6 @@ The ruleset on `main` currently has `required_approving_review_count: 0` and an 
 
 ## References
 
-- [ADR-0195](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §5, [ADR-0083](0083-this-template-deploys-to-one-environment.md)
+- [ADR-0195](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §5.
+- [ADR-0083](0083-this-template-deploys-to-one-environment.md): this template deploys to one production environment with no staging, so merge and deploy are the decision points.
 - [`docs/awcms/alur-pengembangan.md`](../awcms/alur-pengembangan.md), [`docs/awcms/branch-protection.md`](../awcms/branch-protection.md)

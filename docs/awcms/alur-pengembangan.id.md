@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](alur-pengembangan.md)
 
-<!-- i18n-source-hash: sha256:53a166b1d9e4e81705c8c6443d0b58d3ffc9e916210679972e20e375147f7831 -->
+<!-- i18n-source-hash: sha256:75069fdb486303ba62a5f63c54b19bee8239a11d93f30579b037bfdd8b210e51 -->
 
 # Alur pengembangan AWCMS
 
@@ -382,7 +382,7 @@ per slice; labelnya dibuat pemilik). Empat aturan:
    dan tidak menyetujuinya di sesi yang sama dengan penulisan artefak. Apa yang
    dihitung "sesi yang sama" bagi pemilik tunggal yang bekerja dengan agent
    **belum ditetapkan pemilik**.
-3. **Agent boleh mengisi checklist dan mengumpulkan bukti, tetapi tidak menjadi pemutus tunggal gerbang 9, dan tidak memutuskan gerbang 15 atau rilis produksi** ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §5); ia tidak menyetujui PR-nya sendiri.
+3. **Agent boleh mengisi checklist dan mengumpulkan bukti, tetapi tidak menjadi pemutus tunggal gerbang 9, dan tidak memutuskan gerbang 15 atau rilis produksi** ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §5, [ADR-0196](../adr/0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.id.md)); ia tidak menyetujui PR-nya sendiri.
 4. **Retensi** berita acara gerbang **belum ditetapkan pemilik**.
 
 Definition of **Done** di `CONTRIBUTING.md` diperiksa di ujung; daftar di atas
@@ -703,7 +703,10 @@ SLO berangka, ambang pemindaian, serta RPO dan RTO **belum ditetapkan pemilik**.
 Pemilik menyatakan `awcms` Area Approval Tinggi (autentikasi, ABAC dan RLS, modul
 keuangan dan payroll). **Keputusan manusia wajib dan tercatat** di gerbang 9,
 gerbang 15, dan merge atau deploy; agent mengisi checklist dan mengumpulkan bukti
-dan tidak pernah pemutus. AI tidak menyetujui pull request-nya sendiri atau rilis
+dan tidak pernah pemutus. Instruksi eksplisit pemilik di sesi (misalnya
+"merge PR ini kalau CI hijau"), dicatat di PR atau issue menurut EKS-19 (siapa, apa,
+kapan, bukti), adalah keputusan manusia untuk merge atau deploy; agent tidak merge
+atas inisiatif sendiri atau selama ada check wajib yang belum `SUCCESS`. AI tidak menyetujui pull request-nya sendiri atau rilis
 produksi, gerbang 15 adalah tindakan pemilik sendiri, dan review yang diwajibkan
 tidak dilewati. Ini **aturan proses, bukan penegakan teknis**: ruleset pada `main`
 saat ini punya `required_approving_review_count: 0` dan bypass Admin
@@ -787,8 +790,10 @@ Perubahan tanpa insiden semacam itu memakai jalur biasa.
 2. **Rencana rollback tertulis** ada di pull request sebelum merge.
 3. **Check wajib tidak dilewati, dan review wajib tidak dilewati.** **Merge dan
    deploy perbaikan darurat adalah keputusan manusia pemilik.** Agent tidak
-   me-merge atau menyetujui PR-nya sendiri dan tidak memakai bypass (admin atau
-   lainnya) untuk melewati check atau review. Jalur darurat mempercepat tinjauan
+   me-merge atas inisiatif sendiri atau menyetujui PR-nya sendiri, dan tidak memakai
+   bypass (admin atau lainnya) untuk melewati check atau review. Instruksi
+   eksplisit pemilik di sesi, dicatat di PR atau issue menurut EKS-19, adalah
+   keputusan manusia itu (ADR-0196). Jalur darurat mempercepat tinjauan
    manusia; ia tidak mengurangi check.
 4. **Tinjauan manusia setelah-fakta** atas diff yang sudah di-merge dan hasil
    rollback atau perbaikan dicatat di issue insiden (siapa, kapan, hasil).

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md)
 
-<!-- i18n-source-hash: sha256:d8a7c6c29da58464c3032e57c7075486000e8b6f81f327471feab884c9ca6713 -->
+<!-- i18n-source-hash: sha256:4c5b79fa3b9b4466a83fe86db9f34b79958e376ba3689990ca05bf8dae57c42c -->
 
 # ADR-0195 — Mengadopsi alur pengembangan v2.1.0: butir keamanan, arsitektur, performa, dan kualitas keluaran AI dari standar internal, dalam dua pull request
 
@@ -8,6 +8,7 @@
 - **Tanggal:** 2026-12-21
 - **Pengambil keputusan:** ahliweb (pemilik), diputuskan 2026-12-21 lewat dialog pilihan baku
 - **Mengamendemen:** [ADR-0156](0156-adopt-development-flow-v2-validated-ux-before-data-model-frontend-backend-integration-per-slice.id.md) (alur v2.0.0 menjadi v2.1.0 di [`docs/awcms/alur-pengembangan.md`](../awcms/alur-pengembangan.id.md)). Ia tidak mengubah penomoran ADR-0156 dan tidak mengamendemen ADR lain.
+- **Diamendemen oleh:** [ADR-0196](0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.id.md) (hanya §5; teks keputusan di bawah tidak diubah).
 - **Terkait:** [ADR-0083](0083-this-template-deploys-to-one-environment.id.md) (langkah 13–14 tetap TIDAK BERLAKU), [ADR-0146](0146-persona-apps-prefer-lynx-in-consumer-repos-astro-keeps-admin-and-public-web.id.md), [ADR-0055](0055-development-confined-to-awcms-and-awcms-astro.id.md), [`docs/ai-quality-adoption.md`](../ai-quality-adoption.id.md) (issue #2144). Hulu: standar lintas-portofolio internal pemilik, alur pengembangan v2.21.0 (revisi v2.1 sampai v2.21 dari alur generik, yang belum diadopsi repo ini sejak v2.0.0).
 
 **Hanya dokumen dan tata kelola.** ADR ini tidak menambah modul, migrasi, rute, path OpenAPI, kanal AsyncAPI, dependensi, perkakas, maupun check CI. Ia menambah satu skill (prosedur tertulis), tiga templat dokumen, dan teks di alur, `AGENTS.md`, `CONTRIBUTING.md`, serta templat pull request.
