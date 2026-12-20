@@ -21,7 +21,8 @@
  *   2. No embedded credentials in the URL (`user:pass@host`).
  *   3. DNS-resolve the host and reject if ANY resolved A/AAAA address is in a
  *      blocked range (private/loopback/link-local/ULA/CGNAT/metadata/multicast/
- *      reserved, plus IPv4-mapped/NAT64 IPv6 that embed a blocked v4). An IP
+ *      reserved, plus IPv4-mapped/NAT64/6to4/Teredo IPv6 that embed a blocked v4;
+ *      the local NAT64, 6to4 and Teredo prefixes are decoded since #2110). An IP
  *      literal host is validated directly. This closes "issuer_url points at an
  *      internal address" and, by validating BEFORE connecting, the primary DNS
  *      shape of a rebinding attack. (A name that flips to an internal IP in the
@@ -337,7 +338,8 @@ function ipv6Groups(ip: string): number[] | null {
 /**
  * True when an IPv6 address is NOT globally routable: unspecified, loopback,
  * ULA (fc00::/7), link-local (fe80::/10), multicast (ff00::/8), documentation,
- * and — crucially — IPv4-mapped (::ffff:0:0/96), NAT64 (64:ff9b::/96), and the
+ * and — crucially — IPv4-mapped (::ffff:0:0/96), NAT64 (64:ff9b::/96 and the
+ * local-use 64:ff9b:1::/48), 6to4 (2002::/16), Teredo (2001::/32), and the
  * deprecated IPv4-compatible form (::a.b.c.d, ::/96) that embed an IPv4 address,
  * whose embedded v4 is re-checked against `isBlockedIpv4` (a bypass otherwise:
  * `::ffff:169.254.169.254`, `::169.254.169.254`).
@@ -388,6 +390,40 @@ export function isBlockedIpv6(ip: string): boolean {
   if (groups.slice(0, 6).every((g) => g === 0)) {
     const embedded = `${(g6 >> 8) & 0xff}.${g6 & 0xff}.${(g7 >> 8) & 0xff}.${g7 & 0xff}`;
     return isBlockedIpv4(embedded);
+  }
+
+  // Translation prefixes that carry an IPv4 address (Issue #2110). The
+  // embedded v4 is decoded and re-checked against `isBlockedIpv4`; an embedded
+  // PUBLIC v4 keeps its previous (allowed) treatment. Decode, not block
+  // outright: blocking the prefixes would also refuse public destinations that
+  // are reachable today, which the issue does not ask for.
+  const octets = (hi: number, lo: number): string =>
+    `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
+  const g2 = groups[2]!;
+  const g3 = groups[3]!;
+  const g4 = groups[4]!;
+
+  // Local-use NAT64 64:ff9b:1::/48 (RFC 8215). RFC 6052 /48 layout: v4 octets
+  // 1-2 in bits 48-63, bits 64-71 are the reserved "u" octet, v4 octets 3-4 in
+  // bits 72-87.
+  if (g0 === 0x64 && g1 === 0xff9b && g2 === 0x1) {
+    const embedded = `${(g3 >> 8) & 0xff}.${g3 & 0xff}.${g4 & 0xff}.${(g5 >> 8) & 0xff}`;
+    return isBlockedIpv4(embedded);
+  }
+
+  // 6to4 2002::/16 (RFC 3056): v4 in bits 16-47.
+  if (g0 === 0x2002) {
+    return isBlockedIpv4(octets(g1, g2));
+  }
+
+  // Teredo 2001::/32 (RFC 4380): server v4 in bits 32-63, client v4 in the
+  // last 32 bits, obfuscated by XOR 0xffff. Either one blocked blocks the
+  // address (fail closed). 2001:db8::/32 is a different prefix (g1 != 0).
+  if (g0 === 0x2001 && g1 === 0) {
+    return (
+      isBlockedIpv4(octets(g2, g3)) ||
+      isBlockedIpv4(octets(g6 ^ 0xffff, g7 ^ 0xffff))
+    );
   }
 
   // fc00::/7 ULA

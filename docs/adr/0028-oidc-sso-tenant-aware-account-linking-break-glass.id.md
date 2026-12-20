@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0028-oidc-sso-tenant-aware-account-linking-break-glass.md)
 
-<!-- i18n-source-hash: sha256:ac40a44edea4b4040498041d83e50d1daf4bf6fae3e84e861028df1a093ed908 -->
+<!-- i18n-source-hash: sha256:1c8be728fceff32a3b8dc9d09f39c35961cab561e6afe640759b236759b2cd90 -->
 
 # ADR-0028 — OIDC/SSO tenant-aware, account linking fail-closed, dan break-glass
 
@@ -55,3 +55,7 @@ Bagian Konsekuensi di atas menyatakan jendela DNS-rebinding antara validasi dan 
 - Issue #2048 menjadikan pin itu **bawaan** untuk semua pemanggil. `pinResolvedAddress: false` satu-satunya jalan keluar dan wajib disertai komentar `Opt-out reason:` di sampingnya (`tests/ssrf-pin-opt-out-guard.test.ts`). Saat ini tidak ada pemanggil yang memakainya.
 
 Yang tetap berlaku: host IP literal dan host `AUTH_SSO_ALLOW_INSECURE_HOSTS` diambil apa adanya (keduanya sudah menjadi alamat yang dihubungi); satu alamat dihubungi per hop (IPv4 diutamakan, tanpa failover connect-time ke record lain); di belakang proxy HTTP(S) yang dihormati `fetch` dari environment, proxy menerima IP, bukan nama (repo ini tidak mengonfigurasi egress proxy). Negative-cache 30 detik dan circuit breaker per-`${tenant}:${provider}` tetap membatasi probing target yang terus gagal.
+
+## Adendum 2026-12-21 — prefiks translasi yang menyisipkan IPv4 didekode (Issue #2110)
+
+Daftar blokir IPv6 kini juga mendekode alamat IPv4 yang disisipkan tiga prefiks translasi dan menerapkan daftar blokir IPv4 padanya: NAT64 lokal `64:ff9b:1::/48` (RFC 8215, tata letak /48 RFC 6052), 6to4 `2002::/16` (RFC 3056) dan Teredo `2001::/32` (RFC 4380; alamat server dan alamat klien yang di-XOR keduanya diperiksa, dan salah satu yang terblokir memblokir alamatnya). Nama yang me-resolve ke salah satu prefiks itu dengan IPv4 privat, loopback, link-local, atau metadata tersisip ditolak sebelum koneksi apa pun. **Keputusan: dekode, bukan blokir total.** Alamat yang menyisipkan IPv4 publik tetap diperlakukan seperti sebelumnya (diizinkan), sehingga tidak ada tujuan yang tadinya terjangkau menjadi tak terjangkau di luar yang sudah dilarang daftar IPv4. `tests/ssrf-embedded-ipv4.test.ts` mencakup tiap prefiks dengan kasus blokir dan izin, bentuk tekstual alternatif, dan prefiks tetangga.
