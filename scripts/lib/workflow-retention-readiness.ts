@@ -1037,7 +1037,7 @@ export async function pinWorkflowPurgeRoles(db: Bun.SQL): Promise<string[]> {
            p.polcmd::text AS command,
            pg_get_expr(p.polqual, p.polrelid) AS expression
     FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
-    WHERE c.relname = ANY (${Object.keys(OWNER_REACHED_TABLES)})
+    WHERE c.relname = ANY (${db.array(Object.keys(OWNER_REACHED_TABLES), "text")})
       AND (0::oid = ANY (p.polroles)
            OR to_regrole(${WORKFLOW_PURGE_OWNER_ROLE})::oid = ANY (p.polroles))
   `) as {
