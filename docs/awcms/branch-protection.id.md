@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](branch-protection.md)
 
-<!-- i18n-source-hash: sha256:b20646d2c782165711c9e15a71b6fa32869f8f053efdf1a39ccf51341154899f -->
+<!-- i18n-source-hash: sha256:635f9fc2e47d0185bc967cce371b4fd15ea2016345aedf7342406b0ea687d848 -->
 
 # Branch Protection — Required Status Checks
 
@@ -300,7 +300,7 @@ ditemukan ulang nanti.
 
 `bun run ci:local` ([`ci-local.md`](ci-local.md), Issue #1001) menjalankan, di
 mesin developer, setiap job `ci.yml` dan `changesets.yml` — Quality, Repo
-hygiene, kebijakan changeset, Integration tests, sel minimum-supported Bun 1.3.0,
+hygiene, kebijakan changeset, Integration tests, sel minimum-supported Bun 1.4.0,
 dan E2E smoke — dengan perintah workflow sendiri dalam urutannya, lalu mencetak
 tabel ringkasan. Tujuannya agar branch tidak di-push hanya untuk mengetahui apakah
 ia hijau.

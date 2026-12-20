@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](alur-pengembangan.md)
 
-<!-- i18n-source-hash: sha256:75069fdb486303ba62a5f63c54b19bee8239a11d93f30579b037bfdd8b210e51 -->
+<!-- i18n-source-hash: sha256:6b4d4a092b8f59b344036fa391414b7b6cbf760bd79dd2763651f2c7c55b752c -->
 
 # Alur pengembangan AWCMS
 

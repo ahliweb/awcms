@@ -74,3 +74,7 @@ CI never downloads a mini branch. All conformance is proven against local source
 - **Git-submoduling the whole mini source + byte diffing** — rejected (out of scope for the issue): non-deterministic, dependent on another repo being live, and making the entire source identical is not the goal (AWCMS deliberately has a different scope).
 - **Adding a JSON Schema validator dependency (ajv, etc.)** — rejected: Bun-only, minimal dependencies (ADR-0002); a hand-written TypeScript validator is enough for this small schema, and the JSON Schema is still published for interop.
 - **Family contract version = package release version** — rejected: the two evolve differently (ADR-0008 already established independent versioning); the legacy major line (ADR-0024) must not bind the family contract.
+
+## Addendum 2026-12-15 — the floor value is now 1.4.0
+
+The `engines.bun` floor and the minimum-supported CI cell named above (Bun 1.3.0) were raised to Bun 1.4.0 by [ADR-0192](0192-the-minimum-supported-bun-is-1-4-0-because-the-address-pin-needs-fetch-to-verify-certificates-against-tls-servername.md), because Bun 1.3.0 ignores `tls.serverName` and breaks the SSRF address pin. The decision of this ADR (a manifest, and a CI cell that runs the floor) is unchanged; only the floor value moved.

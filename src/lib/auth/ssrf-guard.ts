@@ -24,15 +24,17 @@
  *      reserved, plus IPv4-mapped/NAT64 IPv6 that embed a blocked v4). An IP
  *      literal host is validated directly. This closes "issuer_url points at an
  *      internal address" and, by validating BEFORE connecting, the primary DNS
- *      shape of a rebinding attack. (Residual: a name that flips to an internal
- *      IP in the window between this resolve and the socket connect is closed
- *      only for callers that opt in to `pinResolvedAddress` (layer 7); for the
- *      others it stays an accepted residual, documented in ADR-0028. The real bound
- *      is NOT the positive discovery/JWKS cache TTL (1 hour, and it never fills
- *      on a rebind — a rebound response fails the issuer/shape parse), but the
- *      30-second NEGATIVE-result cache plus the per-`${tenantId}:${providerKey}`
- *      circuit breaker in `generic-oidc-client.ts`, which throttle repeated
- *      probing of a target that keeps failing.)
+ *      shape of a rebinding attack. (A name that flips to an internal IP in the
+ *      window between this resolve and the socket connect is closed by layer 7,
+ *      which is ON by default since Issue #2048; it stays an accepted residual
+ *      only for a caller that opts out with `pinResolvedAddress: false`, and
+ *      every such opt-out carries a written reason beside it. History in
+ *      ADR-0028. Where a call is not pinned, the real bound is NOT the positive
+ *      discovery/JWKS cache TTL (1 hour, and it never fills on a rebind — a
+ *      rebound response fails the issuer/shape parse), but the 30-second
+ *      NEGATIVE-result cache plus the per-`${tenantId}:${providerKey}` circuit
+ *      breaker in `generic-oidc-client.ts`, which throttle repeated probing of
+ *      a target that keeps failing.)
  *   4. Redirects are followed MANUALLY, re-validating every hop's URL through
  *      the same guard, capped at `maxRedirects` — a 30x to an internal URL is
  *      blocked exactly like a direct one.
@@ -41,11 +43,20 @@
  *   6. Credential headers (`Authorization`, `Cookie`, `Proxy-Authorization`,
  *      plus any the caller names in `credentialHeaders`) are NOT re-sent to a
  *      different origin on a redirect (Issue #1242) — see `ssrfSafeFetch`.
- *   7. OPT-IN address pinning (`pinResolvedAddress`): the connection goes to
- *      the address that layer 3 validated, with the original name kept for the
- *      `Host` header and for TLS server-name verification, so a second DNS
- *      answer cannot redirect the connect. Callers that do not set it keep the
- *      documented residual above.
+ *   7. Address pinning, DEFAULT ON (`pinResolvedAddress`, Issue #2048): the
+ *      connection goes to the address that layer 3 validated, with the original
+ *      name kept for the `Host` header and for TLS server-name verification, so
+ *      a second DNS answer cannot redirect the connect. It applies to EVERY hop
+ *      (each redirect target is validated and pinned afresh). Pass
+ *      `pinResolvedAddress: false` only with a written reason in a comment on
+ *      the line above (`tests/ssrf-pin-opt-out-guard.test.ts` enforces this).
+ *      Not pinned, by construction: an IP-literal host and an allow-listed
+ *      insecure host (both are already the address that gets dialled).
+ *      Operational notes: one address is dialled (IPv4 preferred), so there is
+ *      no connect-time failover to the other records; and behind an HTTP(S)
+ *      proxy that `fetch` honors from the environment, the proxy receives the
+ *      IP, not the name, so a `NO_PROXY` entry written as a hostname no longer
+ *      matches a pinned request (this repo configures no egress proxy).
  */
 import { lookup } from "node:dns/promises";
 import { isIP } from "node:net";
@@ -99,7 +110,8 @@ export type SsrfFetchOptions = {
    * preferred), `Host` carries the original authority, and TLS verifies the
    * certificate against the original name (`tls.serverName`). Applies to every
    * hop. A host that is already an IP literal, or an explicitly allow-listed
-   * insecure host, is fetched as given. Default `false`.
+   * insecure host, is fetched as given. Default `true` (Issue #2048); `false`
+   * is an opt-out that needs a written reason at the call site.
    */
   pinResolvedAddress?: boolean;
   /** DNS resolver override, for tests. Defaults to the system resolver. */
@@ -490,8 +502,13 @@ export async function validateOutboundUrl(
  * The request target for one hop when the connection is pinned to a validated
  * address: the URL with the address as host, the `Host` header naming the
  * original authority, and the TLS server name of the original host.
+ *
+ * Exported for `tests/ssrf-pin-tls.test.ts`, which sends exactly this target to
+ * a real TLS server. It depends on `fetch` verifying the certificate against
+ * `tls.serverName` rather than the dialled IP: Bun 1.3.0 ignores the option,
+ * 1.4.0 honors it, hence the `engines.bun` floor (ADR-0192).
  */
-function pinnedTarget(
+export function pinnedTarget(
   rawUrl: string,
   address: string,
   headers: Record<string, string> | undefined
@@ -645,7 +662,7 @@ export async function ssrfSafeFetch(
       }
 
       const pinned =
-        options.pinResolvedAddress && validation.resolvedAddress
+        options.pinResolvedAddress !== false && validation.resolvedAddress
           ? pinnedTarget(currentUrl, validation.resolvedAddress, currentHeaders)
           : null;
 

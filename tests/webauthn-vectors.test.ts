@@ -43,7 +43,7 @@ const dir = join(import.meta.dir, "fixtures", "webauthn");
 const load = (name: string) =>
   JSON.parse(readFileSync(join(dir, name), "utf8"));
 
-// The floor job (`bun-version: "1.3.0"` in ci.yml) DOES run this file, by the
+// The floor job (`bun-version: "1.4.0"` in ci.yml) DOES run this file, by the
 // owner's decision on item 8 of Issue #1608. These two tests pin the runtime
 // to the PINNED Bun, so they cannot hold there and only there: the floor job
 // sets AWCMS_BUN_FLOOR=1 and they skip. Everything else in this file — the
