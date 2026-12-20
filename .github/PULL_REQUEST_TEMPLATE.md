@@ -30,6 +30,16 @@ Closes #
 - [ ] Changeset ditambahkan bila perubahan mempengaruhi perilaku (`bun run changeset`).
 - [ ] **Tidak ada** secret, kredensial, dump DB, atau data pengguna asli dalam diff.
 
+## Jalur darurat
+
+<!-- Hanya bila insiden SEDANG berdampak ke produksi (docs/awcms/alur-pengembangan.md, Emergency path). Selain itu tulis "N/A: bukan perbaikan darurat". -->
+
+- [ ] N/A: bukan perbaikan darurat, **atau** semua butir di bawah terpenuhi.
+- [ ] Issue insiden (label `insiden`) ditautkan: #
+- [ ] Rencana rollback tertulis di PR ini.
+- [ ] Check wajib tidak dilewati; tidak memakai hak admin untuk melompati check.
+- [ ] Tinjauan manusia setelah-fakta akan dicatat di issue insiden; postmortem menyusul.
+
 ## Delivery record kualitas keluaran AI
 
 <!-- Wajib bila PR mengubah antarmuka, teks publik, atau spesifikasi/prototipe visual (skill `aw-ai-quality-review`, ADR-0195).

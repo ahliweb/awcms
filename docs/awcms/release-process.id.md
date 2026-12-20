@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](release-process.md)
 
-<!-- i18n-source-hash: sha256:dbde85da5a7287577b0aa8210c0f156cfef4db3e61225ca02099d960f031861a -->
+<!-- i18n-source-hash: sha256:7f84e9ddc3475385c8f7e58a32c98d7a80f06a2ea837b50e892079ff45b4654e -->
 
 # Release Process — Changesets, SBOM, Signing, Provenance
 
@@ -208,6 +208,17 @@ Baik Changesets maupun pipeline ini tidak pernah menghapus atau menulis ulang ve
 - [`performance-suite.md`](performance-suite.md) — sebelum rilis yang menyentuh jalur query kritikal atau sizing koneksi/work-class, jalankan performance lane penuh (`bun run performance:suite -- --full`) terhadap database terisolasi (`APP_ENV=test`, bukan environment hidup mana pun) dan bandingkan laporan JSON-nya dengan rilis sebelumnya, sesuai §Comparing two releases/commits dokumen itu.
 - `.github/workflows/changesets.yml` / `.github/workflows/release.yml` — definisi workflow aktual yang dideskripsikan dokumen ini.
 - `scripts/changeset-policy-check.ts` / `scripts/release-verify.ts` — pure-function policy check yang melandasi kedua workflow, diuji unit di `tests/`.
+
+## Sebelum rilis: bukti gerbang 15
+
+Rilis adalah satu masukan gerbang 15 ([`alur-pengembangan.md`](alur-pengembangan.id.md)
+§15, [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md)). Kelompok rantai pasok pada tabel bukti diisi dari pipeline ini: kedua
+SBOM CycloneDX, checksum, dan atestasi provenance yang diverifikasi dengan perintah
+di §Verification. **Kriteria lulus pemindaian** (skala keparahan temuan dependensi
+atau rahasia yang memblokir rilis, dan tenggat remediasi) **belum ditetapkan
+pemilik**; sampai ditetapkan, berita acara gerbang menyatakannya dan temuan hanya
+diterima dengan penerima risiko bernama. Catat hasilnya di berita acara gerbang
+([`templates/gate-record.md`](templates/gate-record.id.md)) pada issue gerbang 15.
 
 ## Sesudah rilis: post-release review (langkah 18)
 

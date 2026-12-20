@@ -1,0 +1,160 @@
+🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](incident-postmortem.md)
+
+<!-- i18n-source-hash: sha256:1beaf53e772202575629107dac48f4c046005e4ec01df6f3ee12d886375ee59f -->
+
+# Standar insiden dan postmortem
+
+> Bagaimana insiden produksi ditangani, dicatat, dan dipelajari. Ia melengkapi
+> jalur darurat dan langkah 18 di [`alur-pengembangan.md`](alur-pengembangan.id.md)
+> serta register di [`post-release-reviews.md`](post-release-reviews.id.md). Ia
+> mengadopsi butir standar internal yang menyangkut keamanan dan operasi
+> ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §3).
+
+- **Versi alur:** v2.1.0.
+- **Angka.** Setiap tenggat, ambang, dan lama retensi di dokumen ini **belum
+  ditetapkan pemilik** dan tidak dikarang di sini. Bila pemilik menetapkannya,
+  angka ditulis di tempatnya dan tabel celah di alur diperbarui.
+- **Tanpa rahasia, alamat IP, atau data pribadi** di issue insiden, komentar, atau
+  postmortem. Sebut nama variabel dan hitungannya, tidak pernah nilainya.
+
+## 1. Definisi
+
+- **Insiden:** peristiwa yang sedang atau telah merusak ketersediaan, integritas,
+  atau kerahasiaan layanan atau data produksi, atau hampir melakukannya
+  (**near miss**).
+- **Issue insiden:** issue GitHub berlabel `insiden`, catatan tunggal satu
+  insiden. Ia issue pelacak, bukan unit kerja.
+- **Postmortem:** tinjauan tertulis tanpa menyalahkan atas satu insiden (§5).
+
+## 2. Keparahan (kualitatif)
+
+Keparahan dinilai secara kualitatif; tidak ada angka ambang yang dikarang. Penilaian
+awal adalah milik komandan insiden dan dapat dinaikkan atau diturunkan dengan alasan
+tertulis di issue insiden.
+
+| Tingkat | Deskripsi                                                                                               | Postmortem |
+| ------- | ------------------------------------------------------------------------------------------------------- | ---------- |
+| SEV-1   | Produksi mati, data hilang atau bocor, atau pelanggaran keamanan aktif                                  | wajib      |
+| SEV-2   | Fungsi inti terdegradasi tanpa data hilang atau bocor, atau risiko SEV-1 yang ditahan di detik terakhir | wajib      |
+| SEV-3   | Dampak kecil, ada jalan memutar, atau near miss                                                         | opsional   |
+
+Insiden yang memicu jalur darurat selalu berpostmortem, berapa pun keparahannya.
+
+## 3. Peran
+
+| Peran    | Tugas                                                                                                       |
+| -------- | ----------------------------------------------------------------------------------------------------------- |
+| Komandan | Memimpin penanganan, menilai keparahan, memutuskan tindakan darurat                                         |
+| Pencatat | Menulis linimasa dan keputusan di issue insiden saat berlangsung                                            |
+| Pemutus  | Akun manusia yang menyetujui tindakan berisiko; deploy perbaikan adalah tindakan pemilik sendiri (alur §15) |
+
+Pemilik tunggal memegang ketiga peran dan issue insiden menyatakannya. **Agent boleh
+menjadi pencatat atau menyiapkan perbaikan. Ia tidak pernah menjadi pemutus**, tidak
+menyetujui PR-nya sendiri, dan setiap tindakannya di luar repo dicatat di issue
+insiden (EKS-18 dan EKS-19 di `AGENTS.md`).
+
+## 4. Penanganan
+
+```mermaid
+flowchart TD
+    D[Insiden terdeteksi] --> I[Buat issue insiden: label insiden, dampak, waktu mulai, penanggung jawab]
+    I --> S{Keparahan}
+    S -->|SEV-1 atau SEV-2| M[Mitigasi dulu: rollback atau perbaikan darurat]
+    S -->|SEV-3| T[Tangani biasa, catat]
+    M --> J{Perlu merge?}
+    J -->|Ya| E[Jalur darurat di alur]
+    J -->|Tidak| R[Pulih]
+    E --> R
+    R --> PM[Postmortem]
+    T --> PM3[Postmortem opsional]
+    PM --> A[Tindakan menjadi issue dengan pemilik dan tenggat]
+    A --> L[Pembelajaran kembali ke langkah asal, lalu gerbang 9]
+```
+
+Aturan:
+
+1. Issue insiden dibuat **sebelum atau bersamaan dengan mitigasi pertama**.
+2. **Isi minimal issue insiden:** dampak (siapa dan apa yang terkena, dalam kata),
+   waktu mulai (UTC dan zona lokal), keparahan, penanggung jawab, tautan ke pull
+   request yang memperbaikinya, dan tautan ke rencana rollback-nya.
+3. Memulihkan layanan didahulukan atas pencarian akar masalah pada SEV-1 dan SEV-2.
+4. Linimasa memakai UTC beserta zona lokal, dan setiap peristiwa menunjuk sumbernya
+   (log, komentar, commit).
+5. Insiden keamanan yang **belum diperbaiki** tidak dirinci di issue publik; ikuti
+   [`../../SECURITY.md`](../../SECURITY.md) dan tulis issue setelah perbaikan.
+6. Tinjauan manusia setelah-fakta yang diwajibkan jalur darurat dicatat di issue
+   insiden: siapa, kapan, hasil. Pemilik tunggal menandainya `self-review`.
+
+## 5. Postmortem tanpa menyalahkan
+
+Templat singkat, disalin ke komentar tersemat pada issue insiden:
+
+```text
+Postmortem: <nomor issue insiden>
+- Ringkasan: dua atau tiga kalimat.
+- Dampak: siapa dan apa, berapa lama, dalam kata (tanpa data pribadi).
+- Linimasa: UTC dan zona lokal, tiap baris dengan sumbernya.
+- Akar masalah: lima mengapa atau teknik setara; faktor sistem, proses, atau
+  kontrol, tidak pernah orang.
+- Yang berjalan baik:
+- Tindakan: masing-masing menjadi issue ber-ID dengan pemilik dan tenggat.
+- Kembali ke asal: langkah alur (dan artefak: spesifikasi, uji, butir gerbang)
+  yang harus berubah agar kontrol yang gagal diperbaiki di sana, bukan ditambal
+  di tempat; perubahan spesifikasi lewat gerbang 9 lagi.
+```
+
+1. Tindakan yang hanya tertulis di postmortem dan tidak punya issue dianggap belum
+   ada.
+2. Postmortem menyebut peran, bukan orang, sebagai penyebab.
+3. Tenggat postmortem dan lama retensi **belum ditetapkan pemilik**.
+4. Bila insiden terkait sebuah rilis, entri di
+   [`post-release-reviews.md`](post-release-reviews.id.md) **menautkan issue
+   insiden** dan tidak menyalinnya (alur langkah 18).
+
+## 6. Label dan bentuk issue
+
+- Labelnya `insiden`. **Membuatnya adalah tindakan di luar repo** yang dilakukan
+  pemilik (atau orchestrator atas instruksi pemilik); repo ini tidak membuatnya.
+  Hal yang sama berlaku untuk `gerbang:9` dan `gerbang:15`.
+- Tindakan lanjutan adalah issue biasa yang menautkan issue insiden.
+- Issue insiden ditutup setelah postmortem (bila wajib) terbit dan setiap tindakan
+  punya issue.
+
+## 7. Rahasia bocor
+
+Anggap rahasia yang terekspos di repo, log, issue, atau artefak **sudah dipakai pihak
+lain**.
+
+1. **Rotasi lebih dulu**, sebelum membersihkan apa pun. Rotasi adalah pekerjaan
+   pemilik; agent tidak menerima nilai rahasia.
+2. **Catat tanpa nilai:** nama variabel, lokasi, dan hitungan.
+3. **Telusuri penyalahgunaan** di log penyedia dan layanan sejak waktu terekspos;
+   catat hasilnya tanpa nilai.
+4. **Bersihkan** berkas dan artefak. Menulis ulang riwayat git adalah keputusan
+   pemilik; rotasi tetap wajib walau riwayat ditulis ulang.
+5. **Pindai ulang** (leg [`keamanan.yml`](../../.github/workflows/keamanan.yml)) dan
+   tutup dengan postmortem.
+
+## 8. Data pribadi bocor
+
+Insiden yang memaparkan data pribadi berkeparahan setidaknya SEV-2 dan berpostmortem.
+Kewajiban hukum memberi tahu otoritas dan subjek data **belum diverifikasi ke
+penasihat hukum**, sehingga dokumen ini tidak menyebut tenggat dan tidak mengutip
+pasal. Komandan melaporkan insiden semacam itu kepada pemilik segera agar pemilik
+bertanya ke penasihat hukum. Lihat [`privacy-analysis.md`](privacy-analysis.md).
+
+## 9. Belum diputuskan pemilik
+
+1. Angka: tenggat postmortem, tenggat tindakan, tenggat tinjauan manusia
+   setelah-fakta, dan lama retensi.
+2. Apakah `self-review` setelah-fakta pemilik tunggal harus dilakukan di hari atau
+   sesi yang berbeda dari penulisan perbaikan.
+3. Apakah `awcms` Area Approval Tinggi (alur §15, ADR-0195 §5); perilaku ketat
+   berlaku selama itu.
+
+## Status dokumen
+
+- **Versi:** 1.0.0 (21 Desember 2026).
+- **Changeset (dokumen):** dokumen baru untuk PR 2 ADR-0195: bentuk issue insiden,
+  keparahan, peran, templat postmortem singkat tanpa menyalahkan, dan tautan ke jalur
+  darurat serta register post-release. Angka belum ditetapkan.

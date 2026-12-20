@@ -1,0 +1,84 @@
+🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](gate-record.id.md)
+
+# Gate record (gates 9 and 15 of the development flow)
+
+> The minute of one gate run. **Structure only:** the rows below are the shape of
+> the record and carry no product decision. A gate that was run without a record
+> did not happen, because nobody can later tell what was checked, against which
+> artifact, or who accepted what.
+
+- **Flow steps:** 9 and 15 ([`../alur-pengembangan.md`](../alur-pengembangan.md)); flow
+  version v2.1.0
+  ([ADR-0195](../../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md)).
+- **How to use:** copy this body as one comment on the gate issue (label
+  `gerbang:9` or `gerbang:15`, one issue per slice or release), fill every row,
+  then pin the comment. Other release evidence (rollback drill record, restore
+  drill result, SBOM, CI output) is posted as ordinary comments on the same issue
+  and linked from the record.
+- **Never write secrets, IP addresses or personal data** in the record or in the
+  evidence. Numbers that the owner has not set are written "not yet set by the
+  owner", never invented.
+
+## Gate record
+
+| Field                                        | Value                                                                                                                                                         |
+| -------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Gate                                         | 9 or 15                                                                                                                                                       |
+| Slice (gate 9) or release (gate 15)          | name, issue number or tag                                                                                                                                     |
+| Artifact version or SHA reviewed             | commit SHA or document version; **the record is valid only for this value**                                                                                   |
+| Checker                                      | human account; when an agent filled in the checklist, also the agent and model                                                                                |
+| Author of the specification or release       | human account responsible for the artifact                                                                                                                    |
+| Kind of check                                | `separate` (checker differs from author) or `self-review` (sole owner)                                                                                        |
+| Decider                                      | human account. An agent is never the decider of gate 15 or of a production release (ADR-0195 §5)                                                              |
+| Date of the check                            | YYYY-MM-DD (time zone: ...)                                                                                                                                   |
+| Date and session of the last artifact change | YYYY-MM-DD, session: ... (used to test the `self-review` rule)                                                                                                |
+| Step 13 and 14                               | `N/A`, citing [ADR-0083](../../adr/0083-this-template-deploys-to-one-environment.md); this repo has no staging and no UAT, and the record never claims either |
+
+## Result per checklist item
+
+One row per item of the checklist that applies (gate 9: the Definition of Ready;
+gate 15: the evidence table in the flow §15 and [`../production-readiness.md`](../production-readiness.md)).
+Result: `pass`, `fail` or `N/A`. An `N/A` **must** carry a reason; a `pass` **must**
+point at evidence (a link, or a command and its result).
+
+| Item | Result            | Evidence or reason for N/A |
+| ---- | ----------------- | -------------------------- |
+| ...  | pass / fail / N/A | ...                        |
+
+## Findings accepted knowingly
+
+A finding that is not fixed but is accepted, each with a named owner and a
+deadline. Write `none` when there are none. A deadline that the owner has not set
+is written "not yet set by the owner".
+
+| Finding | Owner   | Deadline                               |
+| ------- | ------- | -------------------------------------- |
+| ...     | account | YYYY-MM-DD or not yet set by the owner |
+
+## Attached evidence
+
+Links to the other comments or files on the same gate issue (rollback drill
+record, restore drill result, SBOM, CI output). No secrets or personal data.
+
+## Decision
+
+- Decision: `Go` or `No-Go` (gate 9: `pass` or `not pass`).
+- Reason, one to three sentences:
+- If it does not pass: the specification step that is worked on again. The gate
+  is **repeated with a new record**; a changed artifact is never treated as
+  already reviewed.
+
+## Rules the record follows
+
+1. **Bound to the artifact.** The record applies only to the SHA or version
+   written in it. Any later change repeats the gate with a new record.
+2. **Checker is not the author.** When the repo has more than one person, the
+   checker is a different human account from the author. A sole owner marks the
+   record `self-review` and does **not** approve it in the same session in which
+   the artifact was written.
+3. **Agents fill, owners decide.** An agent may fill in the checklist and may
+   gather evidence. It does not decide gate 15 or a production release, and it
+   does not approve its own pull request. The strict behaviour of ADR-0195 §5
+   holds until a superseding ADR says otherwise.
+4. **Location.** A pinned comment on the gate issue, as above.
+5. **Retention.** Retention length of gate records: not yet set by the owner.

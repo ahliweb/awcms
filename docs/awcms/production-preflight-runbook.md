@@ -297,6 +297,19 @@ Migrations in this repo are forward-only (`sql/NNN_*.sql`, no paired
 3. Record what happened (which path taken, why, evidence) in the same
    place Stage 2's backup evidence was recorded.
 
+### Rollback drill record (gate-15 evidence)
+
+Gate 15 ([`alur-pengembangan.md`](alur-pengembangan.md) §15, evidence group B)
+needs proof that the rollback works, not only a plan. The proof is a **rollback
+drill record** with these fields: ISO date, who ran it (a human account, or an
+agent and its model), duration, result (success or failure, with the reason), and
+the **artifact that was drilled, which must be the same version or SHA as the
+release**. A drill on another artifact is not evidence for this release. The
+maximum age of a drill record is **not yet set by the owner**. Post the record as
+a comment on the gate-15 issue and link it from the gate record
+([`templates/gate-record.md`](templates/gate-record.md)). The record carries no
+secrets, IP addresses or personal data.
+
 ## Evidence retention
 
 Keep, per production apply: the backup dump + checksum (per
@@ -307,4 +320,11 @@ For ERP financial/payroll modules, evidence retention should also account
 for statutory/tax retention periods (see
 [`data-lifecycle.md`](data-lifecycle.md)) rather than only operational
 convenience.
+
+**Gate records and drill records** (flow v2.1.0,
+[ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md)):
+the gate-15 record, the rollback drill record above and the restore drill result
+([`restore-drill.md`](restore-drill.md)) live on the gate-15 issue of the release
+and are kept with the rest of the per-apply evidence. Their retention length is
+**not yet set by the owner**.
 </content>
