@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:ae18145ab165b5c06cbd362108d4fabae3074c540e0424d17f6f5fa0d6f39ac3 -->
+<!-- i18n-source-hash: sha256:aeed74a083ac1663dbc46dfaf7b7d6c6edb038f596f09f85321b02fe48f2e0f3 -->
 
 # AWCMS — Project State & Continuation
 
@@ -137,7 +137,7 @@ Model tata kelola dipakai-langsung/tanpa-repo-turunan (ADR-0034 §2/§3) **tidak
 | Commit sejak rilis terakhir        | _jalankan perintah di kolom kanan_                                                                                                                                                                                                      | `git rev-list --count v11.0.0..HEAD`                                                    |
 | Modul base                         | **40** (lihat daftar di ARCHITECTURE.md)                                                                                                                                                                                                | `src/modules/index.ts`                                                                  |
 | Migrasi                            | **430** (`sql/001`–`1001`)                                                                                                                                                                                                              | `ls sql/`                                                                               |
-| ADR                                | **0000**–**0196** (`0000` = template; status ADR tertinggi: **Proposed. **Nothing in this ADR is in force.** No number below applies until the owner approves it through the standard choice dialog and the status becomes Accepted.**) | `ls docs/adr/`                                                                          |
+| ADR                                | **0000**–**0197** (`0000` = template; status ADR tertinggi: **Proposed. **Nothing in this ADR is in force.** No number below applies until the owner approves it through the standard choice dialog and the status becomes Accepted.**) | `ls docs/adr/`                                                                          |
 | Layar admin                        | **110** berkas `.astro` di `src/pages/admin/`; **1 dari 40** modul tanpa `navigation:` (`telegram-engagement`)                                                                                                                          | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
 | Berkas `.astro`                    | **140** (82.720 baris) — soal typecheck lihat §6                                                                                                                                                                                        | `find src -name '*.astro'`                                                              |
 | Gerbang                            | **84** di rantai `bun run check`                                                                                                                                                                                                        | `scripts.check` di `package.json`, dipisah pada `&&`                                    |

@@ -1,15 +1,15 @@
-🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0196-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md)
+🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md)
 
-<!-- i18n-source-hash: sha256:776145ebd792bd461e0296b29bba3a41a25c5aa69954d718a8ebeb63a8834b1a -->
+<!-- i18n-source-hash: sha256:0c3570790d9397e6324efaf1746fa405f1b455749a0b99d1d864494d22b98818 -->
 
-# ADR-0196 — Mengusulkan angka kebijakan untuk gerbang, insiden, dan pemulihan, disusun dari data repo (Proposed)
+# ADR-0197 — Mengusulkan angka kebijakan untuk gerbang, insiden, dan pemulihan, disusun dari data repo (Proposed)
 
 - **Status:** Proposed (Diusulkan). **Tidak ada isi ADR ini yang berlaku.** Tidak ada angka di bawah yang berlaku sampai pemilik menyetujuinya lewat dialog pilihan baku dan status berubah menjadi Diterima.
 - **Tanggal:** 2026-12-21
 - **Pengambil keputusan:** ahliweb (pemilik). Pada 2026-12-21 pemilik memutuskan angka **diusulkan dari data nyata repo**; persetujuannya sendiri belum ada.
 - **Terkait:** [ADR-0195](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §6 (angka yang "tetap belum ditetapkan pemilik"), [ADR-0083](0083-this-template-deploys-to-one-environment.id.md) (satu environment, tanpa staging), [`docs/awcms/alur-pengembangan.md`](../awcms/alur-pengembangan.id.md) (tabel celah, §9, §15), [`restore-drill.md`](../awcms/restore-drill.id.md), [`release-process.md`](../awcms/release-process.id.md), [`production-preflight-runbook.md`](../awcms/production-preflight-runbook.id.md), [`observability-metrics.md`](../awcms/observability-metrics.id.md), [`incident-postmortem.md`](../awcms/incident-postmortem.id.md), [`templates/gate-record.md`](../awcms/templates/gate-record.id.md), [`SECURITY.md`](../../SECURITY.md).
 
-**Hanya dokumen, dan hanya usulan.** ADR ini tidak mengubah angka, placeholder, atau aturan di alur, templat berita acara gerbang, standar insiden, proses rilis, maupun runbook. Dokumen-dokumen itu tetap berbunyi "belum ditetapkan pemilik" sampai pemilik menyetujui, dan daftar berkas di bawah tiap angka menyebut apa yang berubah saat itu.
+**Usulan ini tidak berlaku sampai pemilik menyetujuinya per baris.** **Hanya dokumen, dan hanya usulan.** ADR ini tidak mengubah angka, placeholder, atau aturan di alur, templat berita acara gerbang, standar insiden, proses rilis, maupun runbook. Dokumen-dokumen itu tetap berbunyi "belum ditetapkan pemilik" sampai pemilik menyetujui, dan daftar berkas di bawah tiap angka menyebut apa yang berubah saat itu.
 
 ## Konteks
 
@@ -142,7 +142,7 @@ Aturan yang perlu didefinisikan: pemilik tunggal tidak boleh menyetujui berita a
 ### 7. Yang dibiarkan terbuka ADR ini
 
 - **Level ASVS target** (ADR-0195 §6): tidak diusulkan, karena level adalah penilaian risiko atas kelas data yang dipegang sistem; repo punya kontrolnya tetapi tidak pernyataan taruhannya. Pemilik memutuskannya terpisah.
-- **Apakah `awcms` Area Approval Tinggi** (ADR-0195 §5): ditangani di tempat lain oleh perubahan lain; tidak bergantung pada angka-angka ini.
+- **Apakah `awcms` Area Approval Tinggi** (ADR-0195 §5): sudah ditutup oleh ADR-0196 (Diterima); tidak bergantung pada angka-angka ini dan tidak dibuka lagi di sini.
 - **Sumber SLO berbasis staging** tetap tidak ada (ADR-0083).
 
 ## Cara persetujuan berjalan

@@ -1,13 +1,13 @@
-🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](0196-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md)
+🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md)
 
-# ADR-0196 — Propose the policy numbers for gates, incidents and recovery, drawn from repo data (Proposed)
+# ADR-0197 — Propose the policy numbers for gates, incidents and recovery, drawn from repo data (Proposed)
 
 - **Status:** Proposed. **Nothing in this ADR is in force.** No number below applies until the owner approves it through the standard choice dialog and the status becomes Accepted.
 - **Date:** 2026-12-21
 - **Decision maker:** ahliweb (owner). The owner decided on 2026-12-21 that the numbers are to be **proposed from real repo data**; the approval itself is still to come.
 - **Related:** [ADR-0195](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §6 (the numbers that "stay not yet set by the owner"), [ADR-0083](0083-this-template-deploys-to-one-environment.md) (one environment, no staging), [`docs/awcms/alur-pengembangan.md`](../awcms/alur-pengembangan.md) (gap table, §9, §15), [`restore-drill.md`](../awcms/restore-drill.md), [`release-process.md`](../awcms/release-process.md), [`production-preflight-runbook.md`](../awcms/production-preflight-runbook.md), [`observability-metrics.md`](../awcms/observability-metrics.md), [`incident-postmortem.md`](../awcms/incident-postmortem.md), [`templates/gate-record.md`](../awcms/templates/gate-record.md), [`SECURITY.md`](../../SECURITY.md).
 
-**Docs only, and a proposal only.** This ADR changes no number, placeholder or rule in the flow, the gate-record template, the incident standard, the release process or the runbooks. Those documents keep saying "not yet set by the owner" until the owner approves, and the edit list under each number says what changes then.
+**This proposal does not apply until the owner approves it row by row.** **Docs only, and a proposal only.** This ADR changes no number, placeholder or rule in the flow, the gate-record template, the incident standard, the release process or the runbooks. Those documents keep saying "not yet set by the owner" until the owner approves, and the edit list under each number says what changes then.
 
 ## Context
 
@@ -140,7 +140,7 @@ The rule to define: a sole owner may not approve a record in the same session in
 ### 7. What this ADR leaves open
 
 - The **target ASVS level** (ADR-0195 §6): not proposed, because a level is a risk judgement about the data classes the system holds; the repo has the controls but no statement of the stake. The owner decides it separately.
-- **Whether `awcms` is a High Approval Area** (ADR-0195 §5): handled elsewhere by another change; it does not depend on these numbers.
+- **Whether `awcms` is a High Approval Area** (ADR-0195 §5): closed by ADR-0196 (Accepted); it does not depend on these numbers and is not reopened here.
 - **A staging-based SLO source** stays out (ADR-0083).
 
 ## How approval works
