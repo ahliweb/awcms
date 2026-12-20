@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](alur-pengembangan.md)
 
-<!-- i18n-source-hash: sha256:bcdaa503088c9c23c15b123a1579f86edc98f272007f211d908b285f4d68472c -->
+<!-- i18n-source-hash: sha256:53a166b1d9e4e81705c8c6443d0b58d3ffc9e916210679972e20e375147f7831 -->
 
 # Alur pengembangan AWCMS
 
@@ -11,7 +11,7 @@
 > nyata di repo ini, dan bila artefaknya **belum ada**, langkah itu mengatakannya
 > — celah yang ditulis lebih berguna daripada celah yang disamarkan.
 
-- **Versi alur: v2.1.0**, diamendemen oleh [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) (21 Desember 2026): v2.0.0 ditambah butir keamanan, arsitektur, performa, dan kualitas keluaran AI dari standar internal, dalam dua pull request. **Dokumen ini memuat keduanya**: PR 1 (langkah 1 sampai 4, 9, 10 sampai 12, 15, dan 17) dan PR 2 (berita acara gerbang, tabel bukti gerbang 15, dan jalur darurat). Versi mengikuti apa yang berubah di sini, bukan nomor hulu. Angka yang belum ditetapkan pemilik ditulis "belum ditetapkan pemilik". Lihat §Changelog.
+- **Versi alur: v2.1.1**, diamendemen oleh [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) (21 Desember 2026): v2.0.0 ditambah butir keamanan, arsitektur, performa, dan kualitas keluaran AI dari standar internal, dalam dua pull request. **Dokumen ini memuat keduanya**: PR 1 (langkah 1 sampai 4, 9, 10 sampai 12, 15, dan 17) dan PR 2 (berita acara gerbang, tabel bukti gerbang 15, dan jalur darurat). Versi mengikuti apa yang berubah di sini, bukan nomor hulu. Angka yang belum ditetapkan pemilik ditulis "belum ditetapkan pemilik". Lihat §Changelog.
 - **Versi dasar v2.0.0**, diadopsi oleh
   [ADR-0156](../adr/0156-adopt-development-flow-v2-validated-ux-before-data-model-frontend-backend-integration-per-slice.id.md)
   (30 Oktober 2026; sumber generik: standar lintas-portofolio internal pemilik, DL-033). v2
@@ -699,15 +699,17 @@ menyebut ADR-0083, dan berita acara tidak pernah mengklaim staging atau UAT.
 baseline integrasi 11.3**, tidak pernah angka yang dikarang untuk keperluan itu.
 SLO berangka, ambang pemindaian, serta RPO dan RTO **belum ditetapkan pemilik**.
 
-**Siapa yang memutuskan (butir terbuka).** Standar yang diikuti alur ini membatasi
-"agent bukan pemutus" ke repo di Area Approval Tinggi. **Pemilik belum menyatakan
-apakah `awcms` termasuk.** Sampai pemilik menyatakannya, perilaku ketat berlaku:
-AI tidak menyetujui pull request-nya sendiri atau rilis produksi, gerbang 15
-adalah tindakan pemilik sendiri, dan review yang diwajibkan tidak dilewati. Pernyataan di kemudian hari bahwa `awcms`
-bukan Area Approval Tinggi tidak melonggarkan apa pun dengan sendirinya: pelonggaran
-`AGENTS.md` butir 10 (EKS-15) atau gerbang 15 butuh ADR baru yang men-supersede §5,
-dan perubahan `AGENTS.md` lewat jalur templat orkestrator
-([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §5).
+**Siapa yang memutuskan (Area Approval Tinggi, [ADR-0196](../adr/0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.id.md)).**
+Pemilik menyatakan `awcms` Area Approval Tinggi (autentikasi, ABAC dan RLS, modul
+keuangan dan payroll). **Keputusan manusia wajib dan tercatat** di gerbang 9,
+gerbang 15, dan merge atau deploy; agent mengisi checklist dan mengumpulkan bukti
+dan tidak pernah pemutus. AI tidak menyetujui pull request-nya sendiri atau rilis
+produksi, gerbang 15 adalah tindakan pemilik sendiri, dan review yang diwajibkan
+tidak dilewati. Ini **aturan proses, bukan penegakan teknis**: ruleset pada `main`
+saat ini punya `required_approving_review_count: 0` dan bypass Admin
+([`branch-protection.md`](branch-protection.id.md)); menaikkan jumlah review adalah
+keputusan terbuka pemilik. Pelonggaran `AGENTS.md` butir 10 (EKS-15) atau gerbang 15
+butuh ADR baru, dan perubahan `AGENTS.md` lewat jalur templat orkestrator.
 
 ## 16. Deploy Produksi
 
@@ -799,9 +801,10 @@ Perubahan tanpa insiden semacam itu memakai jalur biasa.
 7. Agent boleh menyiapkan perbaikan darurat, dan mencatat setiap tindakannya di
    luar repo pada issue insiden (EKS-18 dan EKS-19 di `AGENTS.md`).
 
-**Yang tetap.** Apakah `awcms` Area Approval Tinggi masih butir terbuka; sampai
-pemilik menyatakannya, perilaku ketat berlaku dan deploy perbaikan darurat adalah
-tindakan pemilik sendiri. Pelonggaran apa pun butuh ADR pengganti ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §5).
+**Yang tetap.** `awcms` adalah Area Approval Tinggi
+([ADR-0196](../adr/0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.id.md)): deploy perbaikan darurat adalah tindakan pemilik
+sendiri, tinjauan manusia setelah-fakta dicatat di issue insiden, dan tidak ada
+check wajib yang dilewati. Pelonggaran apa pun butuh ADR pengganti.
 
 ```mermaid
 flowchart TD
@@ -858,7 +861,7 @@ butir terbuka**, bukan yang sudah ditutup.
 | 9/15    | Berita acara gerbang, bukti gerbang 15 (rantai pasok, rollback, uji restore), dan jalur darurat dengan standar insiden (PR 2): **berlaku**; label `gerbang:9`, `gerbang:15`, dan `insiden` masih harus dibuat pemilik | **selesai di teks**; label adalah tindakan di luar repo                   |
 | 15      | Angka: ambang pemindaian, RPO dan RTO, usia maksimum catatan latihan restore, tenggat tinjauan dan postmortem, retensi berita acara                                                                                   | **belum ditetapkan pemilik**; tidak dikarang                              |
 | 15      | Apa yang dihitung "sesi yang sama" untuk aturan `self-review` bila pemilik tunggal bekerja dengan agent                                                                                                               | **belum ditetapkan pemilik**; tidak dikarang                              |
-| 15      | Apakah `awcms` Area Approval Tinggi                                                                                                                                                                                   | **terbuka**; perilaku persetujuan ketat berlaku sementara                 |
+| 15      | Apakah jumlah review wajib dinaikkan di atas 0 dan bypass Admin dipersempit (aturan Area Approval Tinggi adalah aturan proses, ADR-0196)                                                                              | **terbuka**; keputusan pemilik, `branch-protection.md`                    |
 
 **Tidak diadopsi dari alur hulu, dengan alasan satu kalimat masing-masing**
 (ADR-0195 §4): metrik alur DORA dan skripnya (pengukuran, bukan kontrol keamanan
@@ -875,6 +878,10 @@ di tabel ini — terutama ketiadaan alur ekspor/penghapusan per subjek data
 sanalah orang yang membutuhkannya akan mencari.
 
 ## Changelog
+
+### 2026-12-21 - v2.1.1
+
+- [ADR-0196](../adr/0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.id.md): `awcms` dinyatakan **Area Approval Tinggi**, menutup butir terbuka ADR-0195 §5. "Siapa yang memutuskan" di langkah 15 dan jalur darurat kini menyatakan keputusan manusia yang tercatat di gerbang 9 dan 15 serta merge atau deploy; butir terbuka keluar dari tabel celah dan digantikan satu butir baru (menaikkan jumlah review wajib). Perilaku tidak berubah dan ruleset tidak disentuh.
 
 ### 2026-12-21 - v2.1.0
 

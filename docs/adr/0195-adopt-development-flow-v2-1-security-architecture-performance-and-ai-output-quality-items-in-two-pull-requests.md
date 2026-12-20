@@ -79,6 +79,8 @@ The skill is a **written procedure**: it grants no permission, adds no tool and 
 
 Upstream limits the rule "an agent is never the decider" to repos in a **High Approval Area**; in other product repos a gate passes when its checklist is complete and evidenced, with the agent recording it. The owner chose to align with upstream.
 
+**Status note (21 December 2026): the open item below is resolved by [ADR-0196](0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.md): the owner declared `awcms` a High Approval Area. The decision text below is kept unchanged as the record of what applied until then.**
+
 **Open item: the owner has not yet declared whether `awcms` is a High Approval Area.** Until the owner does, **the strict behaviour in force today stays**: an AI does not approve its own pull request or a production release, gate 15 is the owner's own action, and required reviews are not bypassed. Nothing in this ADR, the flow or `AGENTS.md` loosens that. **A later owner statement that `awcms` is NOT a High Approval Area does not loosen anything by itself:** any relaxation of `AGENTS.md` item 10 (EKS-15) or of gate 15 needs a new ADR that supersedes this §5, and the `AGENTS.md` change goes through the orchestrator-template path. The orchestrator template block in `AGENTS.md` is not edited by this change.
 
 ### 6. Numbers not set by the owner

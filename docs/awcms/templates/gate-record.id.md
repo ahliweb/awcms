@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](gate-record.md)
 
-<!-- i18n-source-hash: sha256:26842165ac5bf08ac3ae0b2fd3c0a7c10b0c62e1db7621f2fa6e710ef324057d -->
+<!-- i18n-source-hash: sha256:9e373f307bfe0610e8dd90eb44219cc764d5218687c6a8039021bec78b3b2d36 -->
 
 # Berita acara gerbang (gerbang 9 dan 15 alur pengembangan)
 
@@ -34,7 +34,7 @@
 | Pemeriksa                                      | akun manusia; bila agent mengisi checklist, tulis juga agent dan modelnya                                                                                                         |
 | Penulis spesifikasi atau rilis                 | akun manusia yang bertanggung jawab atas artefak                                                                                                                                  |
 | Jenis pemeriksaan                              | `terpisah` (pemeriksa berbeda dari penulis) atau `self-review` (pemilik tunggal)                                                                                                  |
-| Pemutus                                        | akun manusia. Agent tidak pernah menjadi pemutus tunggal gerbang 9, dan tidak memutuskan gerbang 15 atau rilis produksi (ADR-0195 §5)                                             |
+| Pemutus                                        | akun manusia. Agent tidak pernah menjadi pemutus tunggal gerbang 9, dan tidak memutuskan gerbang 15 atau rilis produksi (ADR-0196)                                                |
 | Tanggal pemeriksaan                            | YYYY-MM-DD (zona waktu: ...)                                                                                                                                                      |
 | Tanggal dan sesi perubahan artefak terakhir    | YYYY-MM-DD, sesi: ... (untuk menguji aturan `self-review`)                                                                                                                        |
 | Langkah 13 (ADR-0083) dan 14 (turunan dari 13) | `N/A`, menyebut [ADR-0083](../../adr/0083-this-template-deploys-to-one-environment.id.md); repo ini tidak punya staging dan UAT, dan berita acara tidak pernah mengklaim keduanya |
@@ -86,8 +86,9 @@ pribadi.
    tunggal yang bekerja dengan agent **belum ditetapkan pemilik**.
 3. **Agent mengisi, pemilik memutuskan.** Agent boleh mengisi checklist dan
    mengumpulkan bukti, tetapi tidak menjadi pemutus tunggal gerbang 9, dan tidak
-   memutuskan gerbang 15 atau rilis produksi (ADR-0195 §5); ia tidak menyetujui
-   PR-nya sendiri. Perilaku ketat ADR-0195 §5 berlaku sampai ada
-   ADR pengganti.
+   memutuskan gerbang 15 atau rilis produksi; ia tidak menyetujui PR-nya sendiri.
+   `awcms` adalah Area Approval Tinggi (ADR-0196), sehingga **keputusan manusia
+   wajib dan tercatat** di berita acara: pemeriksa dengan akun berbeda dari
+   penulis, atau `self-review` pemilik tunggal. Ini berlaku sampai ada ADR pengganti.
 4. **Lokasi.** Komentar tersemat pada issue gerbang, seperti di atas.
 5. **Retensi.** Lama retensi berita acara gerbang: belum ditetapkan pemilik.

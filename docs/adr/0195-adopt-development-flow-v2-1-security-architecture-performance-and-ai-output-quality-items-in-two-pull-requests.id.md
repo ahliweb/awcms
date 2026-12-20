@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md)
 
-<!-- i18n-source-hash: sha256:a4a7624d8113c32f2bf2da623cf60bb7e8b2774553fc532fb68c9657b6ac3df6 -->
+<!-- i18n-source-hash: sha256:d8a7c6c29da58464c3032e57c7075486000e8b6f81f327471feab884c9ca6713 -->
 
 # ADR-0195 — Mengadopsi alur pengembangan v2.1.0: butir keamanan, arsitektur, performa, dan kualitas keluaran AI dari standar internal, dalam dua pull request
 
@@ -80,6 +80,8 @@ Skill itu **prosedur tertulis**: ia tidak memberi izin, tidak menambah alat, dan
 ### 5. Peran persetujuan manusia: diselaraskan dengan hulu, satu butir terbuka
 
 Hulu membatasi aturan "agent bukan pemutus" ke repo di **Area Approval Tinggi**; di repo produk lain gerbang lolos bila checklist lengkap dan terbukti, dengan agent mencatatnya. Pemilik memilih menyelaraskan dengan hulu.
+
+**Catatan status (21 Desember 2026): butir terbuka di bawah diselesaikan oleh [ADR-0196](0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.id.md): pemilik menyatakan `awcms` Area Approval Tinggi. Teks keputusan di bawah dipertahankan apa adanya sebagai catatan yang berlaku sampai saat itu.**
 
 **Butir terbuka: pemilik belum menyatakan apakah `awcms` termasuk Area Approval Tinggi.** Sampai pemilik menyatakannya, **perilaku ketat yang berlaku hari ini tetap**: AI tidak menyetujui pull request-nya sendiri atau rilis produksi, gerbang 15 adalah tindakan pemilik sendiri, dan review yang diwajibkan tidak dilewati. Tidak ada isi ADR ini, alur, maupun `AGENTS.md` yang melonggarkannya. **Pernyataan pemilik di kemudian hari bahwa `awcms` BUKAN Area Approval Tinggi tidak melonggarkan apa pun dengan sendirinya:** pelonggaran apa pun atas `AGENTS.md` butir 10 (EKS-15) atau gerbang 15 butuh ADR baru yang men-supersede §5 ini, dan perubahan `AGENTS.md` lewat jalur templat orkestrator. Blok templat orkestrator di `AGENTS.md` tidak diubah oleh perubahan ini.
 
