@@ -53,13 +53,13 @@ describe("family conformance — CI/check parity", () => {
     expect(release).toContain("tests/family-conformance-db.test.ts");
   });
 
-  test("ci.yml runs the minimum-supported (Bun 1.3.0) cell", () => {
+  test("ci.yml runs the minimum-supported (Bun 1.4.0) cell", () => {
     // F1 AC "menguji current DAN minimum-supported": a dedicated cell must set
     // up the floor Bun and run a meaningful subset. (The family-conformance gate
     // ALSO enforces this via its CI-Bun-set check; this is the direct guard.)
     const ci = read(".github/workflows/ci.yml");
     expect(ci).toContain("minimum-supported:");
-    expect(ci).toMatch(/bun-version:\s*"1\.3\.0"/);
+    expect(ci).toMatch(/bun-version:\s*"1\.4\.0"/);
   });
 
   test("ci.yml keeps the e2e-smoke SSR-start-on-Bun proof (Astro SSR contract)", () => {

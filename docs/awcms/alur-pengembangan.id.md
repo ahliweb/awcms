@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](alur-pengembangan.md)
 
-<!-- i18n-source-hash: sha256:bcdaa503088c9c23c15b123a1579f86edc98f272007f211d908b285f4d68472c -->
+<!-- i18n-source-hash: sha256:dca267ea0f89bb297c740f524a88312a8aa7795fdd15af51f4330fb37421bdb7 -->
 
 # Alur pengembangan AWCMS
 
@@ -556,7 +556,7 @@ menjadi persetujuan independen ([`../../.github/PULL_REQUEST_TEMPLATE.md`](../..
 **Sebelum push: `bun run ci:local`** ([`ci-local.md`](ci-local.md), Issue
 #1001). `bun run check` hanyalah job `quality`; `ci:local` juga menjalankan repo
 hygiene, kebijakan changeset, suite integrasi DB-gated terhadap database
-sementara, lantai Bun 1.3.0, dan smoke Playwright, dengan perintah workflow
+sementara, lantai Bun 1.4.0, dan smoke Playwright, dengan perintah workflow
 sendiri dalam urutannya, lalu mencetak satu tabel. Job yang tidak bisa dijalankan
 di sini dilaporkan `SKIPPED (alasan)` dan exit code-nya bukan nol — tidak pernah
 lulus diam-diam. `tests/ci-local-parity.test.ts` menjaga daftar job-nya tetap

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ci-local.md)
 
-<!-- i18n-source-hash: sha256:195b67845efb2501bc3dc40dc5077feb9371a1fef09e1b662bb9c112f65658bc -->
+<!-- i18n-source-hash: sha256:c3f6fbdaa6b7103e17ac279d4759ffe6bbe6336348113faa258508109f9c42fb -->
 
 # Menjalankan setiap job CI secara lokal (`bun run ci:local`)
 
@@ -44,7 +44,7 @@ karena semuanya berbagi `dist/` dan mesin yang sama.
 | `changesets`        | `changesets.yml` > `policy-check`                       | Fetch base, `bun install --frozen-lockfile`, `bun run changesets:policy:check` dengan `CHANGESET_POLICY_BASE_REF=<--base>`.                                                                                                                                            | riwayat git dengan merge-base  |
 | `quality`           | `ci.yml` > `quality`                                    | Fetch tag (gerbang `version:check` membutuhkannya), install frozen, `bun run check` **penuh** dengan `DATABASE_URL` kosong.                                                                                                                                            | —                              |
 | `integration`       | `ci.yml` > `integration-shards` (+ `integration-tests`) | Database sementara, install frozen, `bun run db:migrate`, batas katalog payroll, `bun test tests/integration/ --timeout 60000` (di CI dijalankan sebagai lima job `--shard=<i>/5`; lokal satu proses menjalankan gabungannya), lalu daftar berkas suite legacy ad-hoc. | superuser PostgreSQL           |
-| `minimum-supported` | `ci.yml` > `minimum-supported`                          | Di atas **Bun 1.3.0**: install frozen, `typecheck`, `build`, `family:conformance:check`.                                                                                                                                                                               | Bun 1.3.0 (lihat di bawah)     |
+| `minimum-supported` | `ci.yml` > `minimum-supported`                          | Di atas **Bun 1.4.0**: install frozen, `typecheck`, `build`, `family:conformance:check`, tes passkey/WebAuthn, dan tes kontrak TLS pin alamat SSRF (`test:ssrf-pin-tls`).                                                                                              | Bun 1.4.0 (lihat di bawah)     |
 | `e2e`               | `ci.yml` > `e2e-smoke`                                  | Database sementara, migrate, build, menyalakan server, seed lewat `POST /api/v1/setup/initialize`, `bun run test:e2e`.                                                                                                                                                 | superuser PostgreSQL, Chromium |
 
 Id job workflow (`policy-check`, `integration-tests`, `integration-shards`,
@@ -70,7 +70,7 @@ pernah dilaporkan `PASS`**:
 | --------- | ---------------------------------------------------------------------------------------------------------------- |
 | `PASS`    | Setiap step exit 0.                                                                                              |
 | `FAIL`    | Sebuah step gagal; detail menyebut step dan exit code-nya. Output child ada di atas tabel.                       |
-| `SKIPPED` | Job tidak bisa jalan di sini; alasannya ada di tabel (tanpa URL database, tanpa Chromium, tanpa Bun 1.3.0, ...). |
+| `SKIPPED` | Job tidak bisa jalan di sini; alasannya ada di tabel (tanpa URL database, tanpa Chromium, tanpa Bun 1.4.0, ...). |
 
 | Exit code | Verdict      | Kapan                                                                                                                                                                        |
 | --------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
@@ -101,8 +101,8 @@ Jadi `bun run ci:local && git push` menolak push setelah sebuah skip, dengan sen
   ringkasan mencatat bila bukan 18. **Lebih lama dari 16 ditolak** (job di-skip
   beserta alasannya). Apa pun versinya, job GitHub yang menjadi otoritas untuk
   perilaku spesifik-versi.
-- **Bun 1.3.0** untuk `minimum-supported`: `bun` di `PATH` bila persis versi itu,
-  jika tidak `bunx bun@1.3.0` (paket npm membawa binary-nya; setelah ter-cache ia
+- **Bun 1.4.0** untuk `minimum-supported`: `bun` di `PATH` bila persis versi itu,
+  jika tidak `bunx bun@1.4.0` (paket npm membawa binary-nya; setelah ter-cache ia
   juga jalan offline). Ia ditaruh paling depan di `PATH` hanya untuk job itu,
   sehingga setiap `bun run` bersarang memakainya. Bila keduanya gagal job
   **di-skip**, tidak pernah dijalankan di Bun yang salah. Job lain memakai `bun`
@@ -164,7 +164,7 @@ mem-parse `ci.yml` dan `changesets.yml` dan gagal ketika:
 - sebuah **step** workflow tidak dicerminkan dan tidak tercantum di `omitted`
   beserta alasannya, atau teks `run:` step yang dicerminkan berbeda dari workflow
   (step shell membawa teks workflow **apa adanya**);
-- fakta yang dipin bergeser: versi Bun (1.4.5 saat ini, 1.3.0 lantai), major
+- fakta yang dipin bergeser: versi Bun (1.4.5 saat ini, 1.4.0 lantai), major
   PostgreSQL, environment dan body seed e2e, ref base default.
 
 Ia mencocokkan step shell lewat apa yang dieksekusinya, bukan labelnya, sehingga

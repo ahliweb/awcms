@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](oidc-sso.md)
 
-<!-- i18n-source-hash: sha256:7c069c9ab752517d9a3b0ac83c44afcf1151c91c81b893a659af4403c3d5022f -->
+<!-- i18n-source-hash: sha256:72b4f1ec364a92eae5ee4fa0b219c65b4449887b9c54b4ebb7b062262cdd9132 -->
 
 # OIDC/SSO tenant-aware, account linking, dan break-glass
 
@@ -112,7 +112,7 @@ Minimisasi: hanya `sub`+`issuer` (dan email bila fitur linking mensyaratkan) yan
 
 _Kolom:_ Ancaman — Mitigasi
 
-- ****SSRF** (issuer/JWKS/token URL dari data tenant):** HTTPS-only; blok private/loopback/link-local/ULA/CGNAT/metadata IPv4+IPv6 (termasuk IPv4-mapped/NAT64); validasi semua hasil DNS sebelum connect; redirect manual + re-validasi; timeout + size cap; breaker per-`${tenant}:${provider}`. Escape hatch loopback hanya via `AUTH_SSO_ALLOW_INSECURE_HOSTS` (ditolak di produksi). **Sisa:** DNS rebinding flip pasca-validasi tak tertutup tanpa pin connect-time (dibatasi BUKAN oleh TTL cache positif 1 jam, melainkan negative-cache 30 detik + circuit breaker per-`${tenant}:${provider}`; residual diterima, ADR-0028).
+- ****SSRF** (issuer/JWKS/token URL dari data tenant):** HTTPS-only; blok private/loopback/link-local/ULA/CGNAT/metadata IPv4+IPv6 (termasuk IPv4-mapped/NAT64); validasi semua hasil DNS sebelum connect; redirect manual + re-validasi; timeout + size cap; breaker per-`${tenant}:${provider}`. Escape hatch loopback hanya via `AUTH_SSO_ALLOW_INSECURE_HOSTS` (ditolak di produksi). Koneksi **dipatok** ke alamat yang sudah divalidasi (`pinResolvedAddress`, bawaan sejak Issue #2048): soket menuju IP itu, `Host` dan pemeriksaan sertifikat TLS tetap memakai nama issuer, dan setiap hop redirect divalidasi lalu dipatok ulang, sehingga jawaban DNS yang berbalik setelah validasi tidak dapat memindahkan koneksi (ADR-0028, adendum 2026-12-15). Tidak dipatok menurut konstruksi: host IP literal dan host `AUTH_SSO_ALLOW_INSECURE_HOSTS`. Repo ini tidak mengonfigurasi egress proxy; di belakang proxy yang dihormati `fetch` dari environment, proxy akan melihat IP, bukan nama.
 - **Token substitution / alg confusion / `none`:** Allow-list algoritma {RS256, ES256} yang cocok dengan tipe key; signature via WebCrypto; issuer/audience/azp/expiry/iat/nonce fail-closed; `sub` immutable (bukan email).
 - **Penanganan state callback:** `state` bearer hanya disimpan sebagai hash berkunci di bawah browser binding acak yang tak pernah muncul di URL (cookie HttpOnly milik peramban yang memulai flow), sehingga URL callback yang dibuka di peramban lain tidak menemukan request dan tidak mengonsumsinya; request single-use (FOR UPDATE + CAS) dengan TTL pendek; `nonce` diikat ke ID token; PKCE `code_verifier` single-use server-side.
 - **Open redirect:** `redirect_uri` selalu milik-app (bukan client-supplied); `returnTo` pasca-login disanitasi ke path same-origin (default `/admin`).

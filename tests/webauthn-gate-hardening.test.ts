@@ -159,7 +159,7 @@ describe("G5: per-input worst-case timing (maximum and p99, not the mean)", () =
   //
   // It is deliberately NOT a `beforeAll(fn, timeout)`: Bun only accepts a
   // timeout on a lifecycle hook from 1.4 onwards, and since item 8 of #1608
-  // this file also runs on the declared floor (`bun-version: "1.3.0"` in
+  // this file also runs on the declared floor (`bun-version: "1.4.0"` in
   // ci.yml), where that second argument is an error that aborts the WHOLE
   // file — 6 tests never register. A timeout on a `test()` works on both, so
   // the long bound lives on the two tests that pay the cost.
