@@ -120,13 +120,14 @@ Project-level Claude Code skills for AWCMS. Each skill encodes the standards fro
 
 The skills below are **improvement** skills — they assess & raise the quality of artifacts that already exist, rather than building them from scratch. Use them after a feature works, during an audit, or ahead of go-live.
 
-| Skill                      | When to use                                                                               | Docs source                          |
-| -------------------------- | ----------------------------------------------------------------------------------------- | ------------------------------------ |
-| `awcms-ux-review`          | Audit & raise the quality of existing UI/UX (usability, a11y AA, i18n)                    | 14, 15, 19                           |
-| `awcms-performance`        | Application & database performance tuning (query, index, pagination, pool)                | 16, 07                               |
-| `awcms-edge-cache`         | Auto-activating Varnish edge cache layer: cacheable surfaces, surrogate keys, purge queue | ADR-0042, edge-cache-architecture.md |
-| `awcms-integration`        | Backend & external integration hardening (outbox, retry, webhook, contracts)              | 16, 05, 10                           |
-| `awcms-security-hardening` | Standards-based security audit (OWASP Top 10, ASVS, ISO 27001)                            | 20, 10, 13                           |
+| Skill                      | When to use                                                                                                                                                                                                | Docs source                          |
+| -------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| `awcms-ux-review`          | Audit & raise the quality of existing UI/UX (usability, a11y AA, i18n)                                                                                                                                     | 14, 15, 19                           |
+| `aw-ai-quality-review`     | **Mandatory (ADR-0195)** at flow steps 4, 11.1 and 12 for interface, public-copy and prototype work: evidence-first review and the Delivery record in the PR body; backend-only work writes a reasoned N/A | 14, 15, ai-quality-adoption.md       |
+| `awcms-performance`        | Application & database performance tuning (query, index, pagination, pool)                                                                                                                                 | 16, 07                               |
+| `awcms-edge-cache`         | Auto-activating Varnish edge cache layer: cacheable surfaces, surrogate keys, purge queue                                                                                                                  | ADR-0042, edge-cache-architecture.md |
+| `awcms-integration`        | Backend & external integration hardening (outbox, retry, webhook, contracts)                                                                                                                               | 16, 05, 10                           |
+| `awcms-security-hardening` | Standards-based security audit (OWASP Top 10, ASVS, ISO 27001)                                                                                                                                             | 20, 10, 13                           |
 
 ## Maintenance/tooling catalog
 

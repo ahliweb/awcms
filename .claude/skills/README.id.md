@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:deb4372537868bf765140fd1e3fc2075051242ae6b94edcf5cec35001b0f3d4d -->
+<!-- i18n-source-hash: sha256:4b76cfd776fbc7687a0b74066625b6623a2f187d1558ccec9d683231cdf7778b -->
 
 # AWCMS Project Skills
 
@@ -122,13 +122,14 @@ Skill Claude Code tingkat-proyek untuk AWCMS. Setiap skill meng-encode standar d
 
 Skill di bawah bersifat **peningkatan** — menilai & menaikkan mutu artefak yang sudah ada, bukan membangunnya dari nol. Pakai setelah fitur jalan, saat audit, atau menjelang go-live.
 
-| Skill                      | Kapan dipakai                                                                               | Sumber docs                          |
-| -------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------ |
-| `awcms-ux-review`          | Audit & naikkan mutu UI/UX yang sudah ada (usability, a11y AA, i18n)                        | 14, 15, 19                           |
-| `awcms-performance`        | Tuning performa aplikasi & database (query, index, pagination, pool)                        | 16, 07                               |
-| `awcms-edge-cache`         | Lapisan cache tepi Varnish auto-aktivasi: permukaan cacheable, surrogate key, antrean purge | ADR-0042, edge-cache-architecture.md |
-| `awcms-integration`        | Kerasan backend & integrasi eksternal (outbox, retry, webhook, kontrak)                     | 16, 05, 10                           |
-| `awcms-security-hardening` | Audit keamanan berbasis standar (OWASP Top 10, ASVS, ISO 27001)                             | 20, 10, 13                           |
+| Skill                      | Kapan dipakai                                                                                                                                                                                                      | Sumber docs                          |
+| -------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------------------ |
+| `awcms-ux-review`          | Audit & naikkan mutu UI/UX yang sudah ada (usability, a11y AA, i18n)                                                                                                                                               | 14, 15, 19                           |
+| `aw-ai-quality-review`     | **Wajib (ADR-0195)** di langkah alur 4, 11.1, dan 12 untuk pekerjaan antarmuka, teks publik, dan prototipe: tinjauan berbasis bukti dan Delivery record di badan PR; pekerjaan backend murni menulis N/A beralasan | 14, 15, ai-quality-adoption.md       |
+| `awcms-performance`        | Tuning performa aplikasi & database (query, index, pagination, pool)                                                                                                                                               | 16, 07                               |
+| `awcms-edge-cache`         | Lapisan cache tepi Varnish auto-aktivasi: permukaan cacheable, surrogate key, antrean purge                                                                                                                        | ADR-0042, edge-cache-architecture.md |
+| `awcms-integration`        | Kerasan backend & integrasi eksternal (outbox, retry, webhook, kontrak)                                                                                                                                            | 16, 05, 10                           |
+| `awcms-security-hardening` | Audit keamanan berbasis standar (OWASP Top 10, ASVS, ISO 27001)                                                                                                                                                    | 20, 10, 13                           |
 
 ## Katalog maintenance/tooling
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0156-adopt-development-flow-v2-validated-ux-before-data-model-frontend-backend-integration-per-slice.md)
 
-<!-- i18n-source-hash: sha256:f73ab81a7175414620076a933a01d44129802b05b1ca4b1305d7ba0434eb6806 -->
+<!-- i18n-source-hash: sha256:dc50551b2fccd3bd187eff5697f145dd1d0666f5195ac942e0a923b83b5a9106 -->
 
 # ADR-0156 — Mengadopsi alur pengembangan v2: UX/UI tervalidasi sebelum model data, dan frontend → backend → integrasi per slice
 
@@ -8,6 +8,7 @@
 - **Tanggal:** 2026-10-30
 - **Pengambil keputusan:** ahliweb (pemilik), diputuskan 2026-10-30
 - **Mengamendemen:** urutan langkah di [`docs/awcms/alur-pengembangan.md`](../awcms/alur-pengembangan.id.md) (alur kanonik yang ditulis pada 13 Agustus 2026). Ia tidak mengamendemen ADR terdahulu mana pun.
+- **Diamendemen oleh:** [ADR-0195](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) (alur v2.0.0 menjadi v2.1.0). Keputusan yang tercatat di sini tidak berubah.
 - **Terkait:** [ADR-0083](0083-this-template-deploys-to-one-environment.id.md) (langkah 13–14 tetap TIDAK BERLAKU), [ADR-0146](0146-persona-apps-prefer-lynx-in-consumer-repos-astro-keeps-admin-and-public-web.id.md) (pertanyaan permukaan baru tetap punya gerbangnya), [ADR-0055](0055-development-confined-to-awcms-and-awcms-astro.id.md). Keputusan hulu: **DL-033** di decision log lintas-portofolio internal pemilik, yang alur pengembangan v2.0.0-nya adalah alur generik yang diadopsi repo ini.
 
 **Hanya dokumen dan tata kelola.** ADR ini tidak menambah modul, migrasi, rute, path OpenAPI, kanal AsyncAPI, dependensi, maupun perkakas. Ia mengubah _urutan_ dokumen yang sudah ada dihasilkan dan menamai celah yang ditampakkan urutan baru itu.

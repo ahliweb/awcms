@@ -10,7 +10,8 @@
 > step says so — a gap that is written down is more useful than a gap that is
 > disguised.
 
-- **Flow version: v2.0.0**, adopted by
+- **Flow version: v2.1.0**, amended by [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) (21 December 2026): v2.0.0 plus the security, architecture, performance and AI-output-quality items of the internal standard, in two pull requests. **This document carries PR 1 only**; the items of PR 2 (gate minutes, gate-15 evidence, emergency path) are **not in force** and are listed in the gap table. The version follows what changed here, not the upstream number. See §Changelog.
+- **Base version v2.0.0**, adopted by
   [ADR-0156](../adr/0156-adopt-development-flow-v2-validated-ux-before-data-model-frontend-backend-integration-per-slice.md)
   (30 October 2026; generic source: the owner's internal cross-portfolio standard, DL-033). v2 moves
   UX/UI from step 8 to step 4 and splits step 11 into 11.1 → 11.2 → 11.3. Steps
@@ -69,6 +70,18 @@ In the table, "10 → 12" includes 11.1, 11.2 and 11.3 **for the parts the chang
 actually has**: a change with no screen has no 11.1, a change with no backend has
 no 11.2. The order within what exists is still frontend → backend → integration.
 
+**Minimum Ready and Done by class (v2.1.0).** The Definition of Ready is
+[`templates/definition-of-ready.md`](templates/definition-of-ready.md); the Definition of Done is in
+[`../../CONTRIBUTING.md`](../../CONTRIBUTING.md). What each class owes at least:
+
+| Class                                    | Ready (checked before code)                                                                 | Done (checked at the end)                                                                  |
+| ---------------------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------ |
+| Docs only, chore, dependency bump        | scope and an acceptance sentence that can fail                                              | `bun run check` green; a changeset only if behaviour changes                               |
+| Bug fix, no contract or schema change    | a failing test written first; DoR questions 3 and 4                                         | the test red before and green after; `bun run check` green; changeset if behaviour changes |
+| Behaviour change, existing module        | DoR questions 1 to 4, the conditional rows that apply, and V1 to V9 as they apply           | the Definition of Done; the Delivery record when an interface changes (step 12)            |
+| New schema or column                     | the above plus the table's RLS, FK index and retention answer                               | the above plus the migration applied from scratch, and the gates of step 5                 |
+| New module, or a foundation-layer change | the full list including V1 to V9, the admission checklist (module) and the ADR (foundation) | the Definition of Done plus the admission or foundation ADR accepted and its checks green  |
+
 **Second: steps 1–9 produce DOCUMENTS, and documents in this repo go stale.**
 The rule already in force stays in force: a document that is wrong is more
 dangerous than a document that does not exist, because it is trusted. If a step
@@ -110,6 +123,17 @@ deliberately NOT part of it.
 A scope change at this level is **always** an ADR. The blueprint does not change
 direction; the ADR changes it, and the blueprint follows.
 
+**Added by v2.1.0 (ADR-0195).** The blueprint records three things that steps 3
+and 9 use as their basis: the **target ASVS level** (the level is the owner's to
+set; **not yet set by the owner**, so say that rather than guess), a **data-flow
+diagram with trust boundaries**, and the **non-functional requirements**
+(performance, availability, capacity, security, accessibility). Threat modelling
+without a data-flow diagram yields a generic list. None of the three has a
+template or a gate here yet; their absence is recorded where they are needed (the
+second security pass at step 9), not accepted silently. An ADR that adds a vendor
+or a critical dependency may carry an optional **Exit plan** section
+([`../adr/0000-template.md`](../adr/0000-template.md)).
+
 ## 2. User Research + PRD
 
 **Answers:** who the users are, what job gets done, what the evidence from real
@@ -121,18 +145,27 @@ assumption, not as a requirement.
 artifact holds user-research evidence (interviews, observation, support
 tickets), so today the PRD carries it, or carries assumptions in its place.
 
+**Requirement shape (v2.1.0).** Each requirement is **one sentence** ("The system
+SHALL …", or an EARS pattern, which is optional) with **at least one
+Given/When/Then scenario** that becomes a test, including one that must be denied
+when access is involved. Template:
+[`templates/requirement-template.md`](templates/requirement-template.md). This
+repo does **not** adopt `REQ-`/`CAP-`/`ALG-`/`EXIT-` ID prefixes (§Not adopted).
+
 ## 3. Threat Model + Privacy Analysis
 
 **Answers:** who the attacker is, what they are after, and what personal data is
 touched.
 
-| Part                        | Artifact                                                                               | Status             |
-| --------------------------- | -------------------------------------------------------------------------------------- | ------------------ |
-| Threat model                | [`20_threat_model_security_architecture.md`](20_threat_model_security_architecture.md) | exists             |
-| Control map                 | [`standar-performa-dan-keamanan.md`](standar-performa-dan-keamanan.md)                 | exists, **living** |
-| Data retention              | [`data-lifecycle.md`](data-lifecycle.md) + the `data-lifecycle:*` gates                | exists, gated      |
-| **Privacy analysis / DPIA** | [`privacy-analysis.md`](privacy-analysis.md)                                           | exists             |
-| Per feature                 | [`templates/privacy-analysis-template.md`](templates/privacy-analysis-template.md)     | exists             |
+| Part                        | Artifact                                                                                                 | Status                   |
+| --------------------------- | -------------------------------------------------------------------------------------------------------- | ------------------------ |
+| Threat model                | [`20_threat_model_security_architecture.md`](20_threat_model_security_architecture.md)                   | exists                   |
+| Control map                 | [`standar-performa-dan-keamanan.md`](standar-performa-dan-keamanan.md)                                   | exists, **living**       |
+| Data retention              | [`data-lifecycle.md`](data-lifecycle.md) + the `data-lifecycle:*` gates                                  | exists, gated            |
+| **Privacy analysis / DPIA** | [`privacy-analysis.md`](privacy-analysis.md)                                                             | exists                   |
+| Per feature                 | [`templates/privacy-analysis-template.md`](templates/privacy-analysis-template.md)                       | exists                   |
+| Processing register         | [`templates/processing-register-template.md`](templates/processing-register-template.md)                 | template, structure only |
+| Data-subject requests       | [`templates/data-subject-rights-runbook-template.md`](templates/data-subject-rights-runbook-template.md) | template, structure only |
 
 Both are mandatory and they answer different things: the threat model answers
 "who is the attacker", the privacy analysis answers "whose data is in here".
@@ -143,6 +176,22 @@ number in a privacy document is more dangerous than no number at all. It points
 at the gated place instead. It also states what **only the operator can answer**
 (legal basis, DPO, cross-jurisdiction transfers) rather than pretending to answer
 it.
+
+**Added by v2.1.0 (ADR-0195).**
+
+- **A threat rated High with no control and no named risk acceptor is a blocking
+  defect at gate 9.** It goes back to this step and through the gate again; it is
+  not waved through with a note.
+- **Where a feature uses AI, the threat model has an AI section:** inputs,
+  outputs, the reach of tools and data, prompt injection, and who may trigger it.
+  There is **no threat-model template here yet** (a recorded gap); the entry in
+  [`20_threat_model_security_architecture.md`](20_threat_model_security_architecture.md)
+  is what a reviewer reads.
+- **Two document templates, structure only:**
+  [`templates/processing-register-template.md`](templates/processing-register-template.md) and
+  [`templates/data-subject-rights-runbook-template.md`](templates/data-subject-rights-runbook-template.md).
+  Whatever only the operator can answer (legal basis, DPO, recipients, response
+  deadline) is written "set by the operator" until the operator fills it.
 
 ## 4. UX/UI visualisation + validated prototype
 
@@ -170,6 +219,14 @@ destructive confirmation); **WCAG 2.2 AA** from design time; privacy in design
 | Usability test report (`UXT-*`)   | —                                                                                                                      | **does not exist**: no template, no ID scheme, no recorded test round                                                      |
 | User research evidence for step 2 | —                                                                                                                      | **does not exist** as an artifact; PRD (02) carries assumptions, not evidence                                              |
 | Per-screen data inventory         | —                                                                                                                      | **does not exist** as a template; `admin:screen-coverage:check` maps permissions to screens, which is a different question |
+
+**Mandatory at this step (v2.1.0, ADR-0195):** the skill
+[`aw-ai-quality-review`](../../.claude/skills/aw-ai-quality-review/SKILL.md) for
+any work that creates or changes an interface, public copy, or a visual spec or
+prototype. The design direction is **agreed, or the result is labelled "design
+draft"** with no shippable claim. Output from a design tool or an artifact is a
+**prototype with draft status** until it passes the tokens, accessibility and real
+states. Backend-only work writes a reasoned N/A.
 
 Enforcement that already exists and acts later: `design:token-contrast:check`
 (contrast of the tokens), `i18n:screens:check`, `admin:screen-coverage:check`,
@@ -294,6 +351,13 @@ report, no per-screen inventory template, no mock generator.
 | [`13_final_master_index_traceability.md`](13_final_master_index_traceability.md)                       | cross-document traceability matrix |
 | [`templates/module-admission-decision-checklist.md`](templates/module-admission-decision-checklist.md) | checklist — new module             |
 
+**Added by v2.1.0 (ADR-0195).** The Definition of Ready template carries four
+more checks, V6 to V9: the target ASVS level (not yet set by the owner), every High
+threat with a control or a named risk acceptor (a **blocking defect**) plus an AI
+section where AI is used, requirement shape, and the step-1 data-flow and
+non-functional basis for the second security and privacy pass (**its absence is
+recorded in that item**, not as a new blocker).
+
 The Definition of **Done** in `CONTRIBUTING.md` is checked at the end; the list
 above is checked at the start, and that is the whole difference.
 
@@ -315,6 +379,11 @@ down and the IDs of the `UI`/`TBL`/`PERM`/`API` they come from linked.
 
 One issue = one branch = one PR. If an issue cannot land without leaving the tree
 in a weaker state, it is split until it can.
+
+The mechanics (title `[Phase/SEQ] kind: summary`, one `jenis:`, one `prioritas:`
+and one `ukuran:` label, **size S or M and no L**, the body sections) are in
+[`../../CONTRIBUTING.md`](../../CONTRIBUTING.md) §Issue, label, dan roadmap; the
+minimum Ready and Done by class is the table in the introduction.
 
 ## 11. Implementation + Automated Tests
 
@@ -373,6 +442,14 @@ no-permission states.
   describes, names what the screen was rendered against instead (for example test
   data under the real gate), and records it as a gap rather than as 11.1 done.
 
+**Mandatory at 11.1 (v2.1.0):** for a screen or public copy, the skill
+[`aw-ai-quality-review`](../../.claude/skills/aw-ai-quality-review/SKILL.md) applies.
+**Real states** are verified (loading, error, empty, no permission, success);
+**accessibility is tested** (keyboard, focus, contrast, zoom, screen reader
+semantics) and never inferred from screenshots; **copy carries no invented number,
+claim or testimonial**; a required control is not hidden for aesthetics. A
+backend-only or API-only slice writes a reasoned N/A.
+
 ### 11.2 Backend fulfils the contract
 
 The operations are implemented exactly as the contract states; a difference goes
@@ -419,6 +496,13 @@ test data is synthetic or anonymised (production data never enters a test
 environment, a mock included), and the smoke cases for step 17 are written here,
 not improvised after release.
 
+**Execution rules for steps 11 and 12 (v2.1.0).** How work is divided and
+verified is in [`../../AGENTS.md`](../../AGENTS.md) §Pedoman Eksekusi Wajib: item 6
+(each issue and PR is an atomic unit of work), 8 (a decision or trade-off is
+assessed before it is implemented), 9 (documentation equals the real state of the
+repo), 10 (a strict merge gate: every required check `SUCCESS`, read from the
+status), and 11 (cleanup and final integration). This document does not copy them.
+
 ## 12. PR + Review + CI
 
 **Answers:** whether this may enter `main`. Every PR of 11.1, 11.2 and 11.3 goes
@@ -431,6 +515,16 @@ branch protection in [`branch-protection.md`](branch-protection.md).
 
 The gates: the full `bun run check` chain, the DB-gated suite, Playwright E2E,
 the security job (`keamanan.yml`: OpenGrep SAST + gitleaks, ADR-0173), GitGuardian, and a mandatory changeset for behaviour changes.
+
+**Delivery record of AI output quality (v2.1.0, ADR-0195).** A pull request that
+changes an interface, public copy or a prototype carries, in its body, each item of
+the skill [`aw-ai-quality-review`](../../.claude/skills/aw-ai-quality-review/SKILL.md)
+as **PASS, FAIL, NOT RUN or N/A**, with the evidence (a path or a command), the
+environment and the severity. FAIL or NOT RUN on a required item blocks readiness;
+N/A needs a reason. A backend-only, data-pipeline, infrastructure or test-only PR
+writes **one reasoned N/A line** rather than skipping it silently. The record is
+reviewed by a human; it is **not** a CI check, and model self-review is never
+independent approval ([`../../.github/PULL_REQUEST_TEMPLATE.md`](../../.github/PULL_REQUEST_TEMPLATE.md)).
 
 **Before you push: `bun run ci:local`** ([`ci-local.md`](ci-local.md), Issue
 #1001). `bun run check` is only the `quality` job; `ci:local` also runs repo
@@ -546,6 +640,21 @@ real database — and it is the one that catches the class of failure invisible 
 pure gates, e.g. **a Postgres role that turns out to be a superuser, making FORCE
 RLS inert**.
 
+**Where the SLO comes from without staging (v2.1.0).** This repo has no staging
+(ADR-0083). The SLO reference is therefore **the previous production release plus
+the 11.3 integration baseline**, never a number invented for the occasion. The
+numerical SLOs, scan thresholds, RPO and RTO are **not yet set by the owner**.
+
+**Who decides (open item).** The standard this flow follows limits "an agent is
+never the decider" to repos in a High Approval Area. **The owner has not declared
+whether `awcms` is one.** Until the owner does, the strict behaviour holds: an AI
+does not approve its own pull request or a production release, gate 15 is the
+owner's own action, and required reviews are not bypassed. A later statement that `awcms` is not a High
+Approval Area does not loosen anything by itself: relaxing `AGENTS.md` item 10
+(EKS-15) or gate 15 needs a new ADR superseding §5, and the `AGENTS.md` change goes
+through the orchestrator-template path
+([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §5).
+
 ## 16. Deploy Production
 
 **Answers:** how the bits reach the server.
@@ -564,6 +673,10 @@ post-deploy steps.
 **A rule born of experience:** _a 200 on the domain ≠ production is alive._
 Verify the version, the applied migrations, and the data path — not just the
 status code of the front page.
+
+**Validation window and rollback criteria are fixed in advance, from the SLO source
+above** (the previous production release plus the 11.3 baseline), not improvised
+after the release; the numbers are not yet set by the owner.
 
 ## 18. Monitoring + Post-Release Review
 
@@ -622,7 +735,39 @@ needs its own issue, and none of them is closed by the ADR that names it.
 | 11.1 | Visual regression; SSR admin screens against fixtures                | **gap**; SSR rule decided 2026-11-20, tooling pending     |
 | 11.3 | Two-sided contract test; performance baseline against the SLOs       | **gap** (consumer-side snapshot only)                     |
 
+Added by v2.1.0 ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md)). Every row is a **gap or an open
+item**, not a closed one.
+
+| Step | Item                                                                                                                                      | Nature                                                                  |
+| ---- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| 1    | Target ASVS level, data-flow diagram and non-functional requirements as artifacts                                                         | **gap**; the level is **not yet set by the owner**, no template or gate |
+| 3    | Threat-model template with an AI section                                                                                                  | **gap**; the entry in doc 20 is what is read                            |
+| 3    | Processing register and data-subject runbook **filled in** (the templates exist; legal basis, DPO and recipients are set by the operator) | **gap**; operator input                                                 |
+| 12   | Delivery record is review discipline, not a CI check                                                                                      | **decision**; ADR-0195                                                  |
+| 9/15 | Gate minutes, gate-15 evidence (supply chain, rollback, restore test) and the emergency path with the incident standard                   | **pending PR 2**; nothing in force until it lands                       |
+| 15   | Numbers: scan thresholds, RPO and RTO, maximum age of a restore-drill record, review and post-mortem deadlines, minute retention          | **not yet set by the owner**; not invented                              |
+| 15   | Whether `awcms` is a High Approval Area                                                                                                   | **open**; the strict approval behaviour holds meanwhile                 |
+
+**Not adopted from the upstream flow, with the reason in one sentence each**
+(ADR-0195 §4): DORA flow metrics and the script (measurement, not a security or
+design control); `REQ-`/`CAP-`/`ALG-`/`EXIT-` ID prefixes (a numbering scheme the
+repo's gated IDs do not need); the mobile profile (MASVS; persona apps live in
+consumer repos, ADR-0146); the portfolio criticality profile table (portfolio
+classification, this is one product); the OpenAPI 3.1 to 3.2 upgrade (a toolchain
+change unrelated to the flow); the full Claude Design standard (only the
+one-sentence rule in step 4 is kept).
+
 The gaps that remain after that are **inside** the documents that closed them,
 not in this table — above all the absence of a per-data-subject export/erasure
 flow ([`privacy-analysis.md`](privacy-analysis.md) §4). It is recorded there
 because that is where the person who needs it will look.
+
+## Changelog
+
+### 2026-12-21 - v2.1.0
+
+- [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md): adds the target ASVS level and the data-flow and non-functional basis (step 1), requirement shape (step 2), High threats with no control or named risk acceptor as a gate-9 blocking defect plus an AI section and two structure-only templates (step 3), the mandatory `aw-ai-quality-review` skill (step 4, 11.1), the Delivery record (step 12), the SLO source without staging and the open High-Approval-Area item (steps 15, 17), pointers to `CONTRIBUTING.md` and `AGENTS.md` (steps 10 to 12), and a minimum Ready and Done by class. Numbers the owner has not set are not invented. PR 2 (gate minutes, gate-15 evidence, emergency path) follows and is not in force.
+
+### 2026-10-30 - v2.0.0
+
+- [ADR-0156](../adr/0156-adopt-development-flow-v2-validated-ux-before-data-model-frontend-backend-integration-per-slice.md): UX/UI moves to step 4 as a validated prototype, step 11 splits into 11.1 to 11.3 per slice, and gate 9 gains checks V1 to V5.

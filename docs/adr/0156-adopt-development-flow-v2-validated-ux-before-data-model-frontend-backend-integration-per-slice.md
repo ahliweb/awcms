@@ -6,6 +6,7 @@
 - **Date:** 2026-10-30
 - **Decision maker:** ahliweb (owner), decided 2026-10-30
 - **Amends:** the step order of [`docs/awcms/alur-pengembangan.md`](../awcms/alur-pengembangan.md) (the canonical flow written on 13 August 2026). It does not amend any earlier ADR.
+- **Amended by:** [ADR-0195](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) (flow v2.0.0 becomes v2.1.0). The decision recorded here is unchanged.
 - **Related:** [ADR-0083](0083-this-template-deploys-to-one-environment.md) (steps 13–14 stay NOT APPLICABLE), [ADR-0146](0146-persona-apps-prefer-lynx-in-consumer-repos-astro-keeps-admin-and-public-web.md) (the new-surface questions keep their gate), [ADR-0055](0055-development-confined-to-awcms-and-awcms-astro.md). Upstream decision: **DL-033** in the owner's internal cross-portfolio decision log, whose development flow v2.0.0 is the generic flow this repo adopts.
 
 **Docs and governance only.** This ADR adds no module, migration, route, OpenAPI path, AsyncAPI channel, dependency or tooling. It changes the _order_ in which existing documents are produced and names the gaps that the new order exposes.
