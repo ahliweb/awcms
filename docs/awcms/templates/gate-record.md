@@ -15,6 +15,8 @@
   then pin the comment. Other release evidence (rollback drill record, restore
   drill result, SBOM, CI output) is posted as ordinary comments on the same issue
   and linked from the record.
+- **If the label does not exist yet** (`gerbang:9` or `gerbang:15`), create the
+  issue without a label and write `[gerbang:9]` or `[gerbang:15]` in the title.
 - **Never write secrets, IP addresses or personal data** in the record or in the
   evidence. Numbers that the owner has not set are written "not yet set by the
   owner", never invented.
@@ -29,10 +31,10 @@
 | Checker                                      | human account; when an agent filled in the checklist, also the agent and model                                                                                |
 | Author of the specification or release       | human account responsible for the artifact                                                                                                                    |
 | Kind of check                                | `separate` (checker differs from author) or `self-review` (sole owner)                                                                                        |
-| Decider                                      | human account. An agent is never the decider of gate 15 or of a production release (ADR-0195 §5)                                                              |
+| Decider                                      | human account. An agent is never the sole decider of gate 9, and never decides gate 15 or a production release (ADR-0195 §5)                                  |
 | Date of the check                            | YYYY-MM-DD (time zone: ...)                                                                                                                                   |
 | Date and session of the last artifact change | YYYY-MM-DD, session: ... (used to test the `self-review` rule)                                                                                                |
-| Step 13 and 14                               | `N/A`, citing [ADR-0083](../../adr/0083-this-template-deploys-to-one-environment.md); this repo has no staging and no UAT, and the record never claims either |
+| Step 13 (ADR-0083) and 14 (derived from 13)  | `N/A`, citing [ADR-0083](../../adr/0083-this-template-deploys-to-one-environment.md); this repo has no staging and no UAT, and the record never claims either |
 
 ## Result per checklist item
 
@@ -75,10 +77,11 @@ record, restore drill result, SBOM, CI output). No secrets or personal data.
 2. **Checker is not the author.** When the repo has more than one person, the
    checker is a different human account from the author. A sole owner marks the
    record `self-review` and does **not** approve it in the same session in which
-   the artifact was written.
-3. **Agents fill, owners decide.** An agent may fill in the checklist and may
-   gather evidence. It does not decide gate 15 or a production release, and it
-   does not approve its own pull request. The strict behaviour of ADR-0195 §5
+   the artifact was written. What counts as the "same session" for a sole owner
+   who works with an agent is **not yet set by the owner**.
+3. **Agents fill, owners decide.** An agent may fill in the checklist and gather
+   evidence, but is never the sole decider of gate 9, and never decides gate 15 or a
+   production release (ADR-0195 §5); it does not approve its own pull request. The strict behaviour of ADR-0195 §5
    holds until a superseding ADR says otherwise.
 4. **Location.** A pinned comment on the gate issue, as above.
 5. **Retention.** Retention length of gate records: not yet set by the owner.

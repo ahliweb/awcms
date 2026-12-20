@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](incident-postmortem.md)
 
-<!-- i18n-source-hash: sha256:1beaf53e772202575629107dac48f4c046005e4ec01df6f3ee12d886375ee59f -->
+<!-- i18n-source-hash: sha256:022124efe35fd0d8fc0afe67f95190a354cdddfeeabd2121b4c985ff5a4a26f3 -->
 
 # Standar insiden dan postmortem
 
@@ -113,6 +113,8 @@ Postmortem: <nomor issue insiden>
 
 ## 6. Label dan bentuk issue
 
+- Bila label `insiden` belum dibuat, buat issue tanpa label dan tulis `[insiden]` di
+  judul (untuk issue gerbang, `[gerbang:9]` atau `[gerbang:15]`).
 - Labelnya `insiden`. **Membuatnya adalah tindakan di luar repo** yang dilakukan
   pemilik (atau orchestrator atas instruksi pemilik); repo ini tidak membuatnya.
   Hal yang sama berlaku untuk `gerbang:9` dan `gerbang:15`.
@@ -141,7 +143,7 @@ Insiden yang memaparkan data pribadi berkeparahan setidaknya SEV-2 dan berpostmo
 Kewajiban hukum memberi tahu otoritas dan subjek data **belum diverifikasi ke
 penasihat hukum**, sehingga dokumen ini tidak menyebut tenggat dan tidak mengutip
 pasal. Komandan melaporkan insiden semacam itu kepada pemilik segera agar pemilik
-bertanya ke penasihat hukum. Lihat [`privacy-analysis.md`](privacy-analysis.md).
+bertanya ke penasihat hukum. Lihat [`privacy-analysis.md`](privacy-analysis.id.md).
 
 ## 9. Belum diputuskan pemilik
 

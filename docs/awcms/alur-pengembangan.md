@@ -371,9 +371,10 @@ the label is created by the owner). Four rules:
 1. **Bound to the artifact.** The record is valid only for that SHA or version. A
    later change repeats the gate with a new record, it is never "already reviewed".
 2. **Checker is not the author.** A sole owner marks the record `self-review` and
-   does not approve it in the same session in which the artifact was written.
-3. **An agent may fill in the checklist**, but does not decide the gate and does not
-   approve its own pull request.
+   does not approve it in the same session in which the artifact was written. What
+   counts as the "same session" for a sole owner who works with an agent is **not
+   yet set by the owner**.
+3. **An agent may fill in the checklist and gather evidence, but is never the sole decider of gate 9, and never decides gate 15 or a production release** ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §5); it does not approve its own pull request.
 4. **Retention** of gate records is **not yet set by the owner**.
 
 The Definition of **Done** in `CONTRIBUTING.md` is checked at the end; the list
@@ -755,8 +756,10 @@ register links to it instead of copying it, in line with
 ## Emergency path ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §3)
 
 A way to repair production **during an incident** without skipping a gate in
-silence. It replaces the gate-9 and gate-15 **sequence** for that one change with
-a **human review after the fact**; it never removes a check.
+silence. For that one change it **defers the gate-9 and gate-15 records to a human
+review after the fact**; it never removes a check, and it does not loosen the gates:
+the decision of gate 15 and the deploy to production stay the owner's own action
+([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §5).
 
 **When it may be used.** Only while an incident is **currently affecting
 production**. A change without such an incident takes the normal path.
@@ -765,11 +768,15 @@ production**. A change without such an incident takes the normal path.
 
 1. An **incident issue with an ID** (label `insiden`; impact, start time and a
    person in charge) is created **before** the merge and linked from the pull
-   request. Its shape is in [`incident-postmortem.md`](incident-postmortem.md).
+   request. If the label `insiden` has not been created yet, create the issue without
+   a label and write `[insiden]` in the title. Its shape is in
+   [`incident-postmortem.md`](incident-postmortem.md).
 2. A **written rollback plan** is in the pull request before the merge.
-3. **Required checks are not skipped.** An agent does not use admin rights to jump
-   over a check, and does not approve its own pull request. The emergency path
-   speeds up the human review; it does not reduce the checks.
+3. **Required checks are not skipped, and required reviews are not bypassed.** The
+   **merge and the deploy of an emergency fix are the owner's human decision.** An
+   agent does not merge or approve its own pull request and does not use a bypass
+   (admin or otherwise) to get past a check or a review. The emergency path speeds
+   up the human review; it does not reduce the checks.
 4. A **human review after the fact** of the merged diff and of the result of the
    rollback or fix is recorded on the incident issue (who, when, result). A sole
    owner marks it `self-review`. The deadline is **not yet set by the owner**.
@@ -791,7 +798,7 @@ flowchart TD
     I -->|Yes| IS[Create the incident issue with an ID, link it from the PR]
     IS --> RB[Write the rollback plan in the PR]
     RB --> CK[Required checks pass, none skipped]
-    CK --> MG[Merge; the owner deploys]
+    CK --> MG[Owner decides the merge; the owner deploys; an agent does not merge or approve]
     MG --> TJ[Human review after the fact, on the incident issue]
     TJ --> PM[Post-mortem]
     PM --> SP[Specification change goes back to its step, then gate 9 again]
@@ -838,6 +845,7 @@ item**, not a closed one.
 | 12   | Delivery record is review discipline, not a CI check                                                                                                                                                                                   | **decision**; ADR-0195                                                  |
 | 9/15 | Gate records, gate-15 evidence (supply chain, rollback, restore test) and the emergency path with the incident standard (PR 2): **in force**; the labels `gerbang:9`, `gerbang:15` and `insiden` still have to be created by the owner | **done in text**; labels are an action outside the repo                 |
 | 15   | Numbers: scan thresholds, RPO and RTO, maximum age of a restore-drill record, review and post-mortem deadlines, minute retention                                                                                                       | **not yet set by the owner**; not invented                              |
+| 15   | What counts as the "same session" for the `self-review` rule when a sole owner works with an agent                                                                                                                                     | **not yet set by the owner**; not invented                              |
 | 15   | Whether `awcms` is a High Approval Area                                                                                                                                                                                                | **open**; the strict approval behaviour holds meanwhile                 |
 
 **Not adopted from the upstream flow, with the reason in one sentence each**

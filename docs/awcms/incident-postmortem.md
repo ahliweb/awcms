@@ -113,6 +113,9 @@ Post-mortem: <incident issue number>
 
 ## 6. Label and issue shape
 
+- If the label `insiden` has not been created yet, create the issue without a
+  label and write `[insiden]` in the title (for gate issues, `[gerbang:9]` or
+  `[gerbang:15]`).
 - The label is `insiden`. **Creating it is an action outside the repo** that the
   owner (or the orchestrator on the owner's instruction) performs; this repo does
   not create it. The same holds for `gerbang:9` and `gerbang:15`.

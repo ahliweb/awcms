@@ -35,9 +35,9 @@ Closes #
 <!-- Hanya bila insiden SEDANG berdampak ke produksi (docs/awcms/alur-pengembangan.md, Emergency path). Selain itu tulis "N/A: bukan perbaikan darurat". -->
 
 - [ ] N/A: bukan perbaikan darurat, **atau** semua butir di bawah terpenuhi.
-- [ ] Issue insiden (label `insiden`) ditautkan: #
+- [ ] Issue insiden (label `insiden`; bila label belum ada, tanpa label dengan `[insiden]` di judul) ditautkan: #
 - [ ] Rencana rollback tertulis di PR ini.
-- [ ] Check wajib tidak dilewati; tidak memakai hak admin untuk melompati check.
+- [ ] Check wajib tidak dilewati; agent tidak merge, tidak menyetujui PR-nya sendiri, dan tidak memakai bypass untuk melompati check atau review.
 - [ ] Tinjauan manusia setelah-fakta akan dicatat di issue insiden; postmortem menyusul.
 
 ## Delivery record kualitas keluaran AI

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](alur-pengembangan.md)
 
-<!-- i18n-source-hash: sha256:74762df55a88e408a297a8c36476e17e16e27e99189bcf714588c5c03b658cb5 -->
+<!-- i18n-source-hash: sha256:bcdaa503088c9c23c15b123a1579f86edc98f272007f211d908b285f4d68472c -->
 
 # Alur pengembangan AWCMS
 
@@ -379,9 +379,10 @@ per slice; labelnya dibuat pemilik). Empat aturan:
    Perubahan sesudahnya mengulang gerbang dengan berita acara baru; tidak pernah
    "sudah ditinjau".
 2. **Pemeriksa bukan penulis.** Pemilik tunggal menandai berita acara `self-review`
-   dan tidak menyetujuinya di sesi yang sama dengan penulisan artefak.
-3. **Agent boleh mengisi checklist**, tetapi tidak memutuskan gerbang dan tidak
-   menyetujui PR-nya sendiri.
+   dan tidak menyetujuinya di sesi yang sama dengan penulisan artefak. Apa yang
+   dihitung "sesi yang sama" bagi pemilik tunggal yang bekerja dengan agent
+   **belum ditetapkan pemilik**.
+3. **Agent boleh mengisi checklist dan mengumpulkan bukti, tetapi tidak menjadi pemutus tunggal gerbang 9, dan tidak memutuskan gerbang 15 atau rilis produksi** ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §5); ia tidak menyetujui PR-nya sendiri.
 4. **Retensi** berita acara gerbang **belum ditetapkan pemilik**.
 
 Definition of **Done** di `CONTRIBUTING.md` diperiksa di ujung; daftar di atas
@@ -767,8 +768,10 @@ menautkannya, tidak menyalinnya, selaras dengan
 ## Jalur darurat ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §3)
 
 Cara memperbaiki produksi **saat insiden** tanpa melompati gerbang secara diam-diam.
-Ia menggantikan **urutan** gerbang 9 dan 15 untuk satu perubahan itu dengan
-**tinjauan manusia setelah-fakta**; ia tidak pernah menghapus check.
+Untuk satu perubahan itu ia **menunda berita acara gerbang 9 dan 15 menjadi tinjauan
+manusia setelah-fakta**; ia tidak pernah menghapus check dan tidak melonggarkan
+gerbang: keputusan gerbang 15 dan deploy produksi tetap tindakan pemilik sendiri
+([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §5).
 
 **Kapan boleh dipakai.** Hanya saat insiden **sedang berdampak ke produksi**.
 Perubahan tanpa insiden semacam itu memakai jalur biasa.
@@ -777,10 +780,13 @@ Perubahan tanpa insiden semacam itu memakai jalur biasa.
 
 1. **Issue insiden ber-ID** (label `insiden`; dampak, waktu mulai, dan penanggung
    jawab) dibuat **sebelum** merge dan ditautkan dari pull request. Bentuknya ada
-   di [`incident-postmortem.md`](incident-postmortem.id.md).
+   di [`incident-postmortem.md`](incident-postmortem.id.md). Bila label `insiden`
+   belum dibuat, buat issue tanpa label dan tulis `[insiden]` di judul.
 2. **Rencana rollback tertulis** ada di pull request sebelum merge.
-3. **Check wajib tidak dilewati.** Agent tidak memakai hak admin untuk melompati
-   check dan tidak menyetujui PR-nya sendiri. Jalur darurat mempercepat tinjauan
+3. **Check wajib tidak dilewati, dan review wajib tidak dilewati.** **Merge dan
+   deploy perbaikan darurat adalah keputusan manusia pemilik.** Agent tidak
+   me-merge atau menyetujui PR-nya sendiri dan tidak memakai bypass (admin atau
+   lainnya) untuk melewati check atau review. Jalur darurat mempercepat tinjauan
    manusia; ia tidak mengurangi check.
 4. **Tinjauan manusia setelah-fakta** atas diff yang sudah di-merge dan hasil
    rollback atau perbaikan dicatat di issue insiden (siapa, kapan, hasil).
@@ -803,7 +809,7 @@ flowchart TD
     I -->|Ya| IS[Buat issue insiden ber-ID, tautkan dari PR]
     IS --> RB[Tulis rencana rollback di PR]
     RB --> CK[Check wajib lolos, tidak ada yang dilewati]
-    CK --> MG[Merge; pemilik men-deploy]
+    CK --> MG[Pemilik memutuskan merge; pemilik men-deploy; agent tidak merge atau menyetujui]
     MG --> TJ[Tinjauan manusia setelah-fakta di issue insiden]
     TJ --> PM[Postmortem]
     PM --> SP[Perubahan spesifikasi kembali ke langkahnya, lalu gerbang 9 lagi]
@@ -851,6 +857,7 @@ butir terbuka**, bukan yang sudah ditutup.
 | 12      | Delivery record adalah disiplin review, bukan check CI                                                                                                                                                                | **keputusan**; ADR-0195                                                   |
 | 9/15    | Berita acara gerbang, bukti gerbang 15 (rantai pasok, rollback, uji restore), dan jalur darurat dengan standar insiden (PR 2): **berlaku**; label `gerbang:9`, `gerbang:15`, dan `insiden` masih harus dibuat pemilik | **selesai di teks**; label adalah tindakan di luar repo                   |
 | 15      | Angka: ambang pemindaian, RPO dan RTO, usia maksimum catatan latihan restore, tenggat tinjauan dan postmortem, retensi berita acara                                                                                   | **belum ditetapkan pemilik**; tidak dikarang                              |
+| 15      | Apa yang dihitung "sesi yang sama" untuk aturan `self-review` bila pemilik tunggal bekerja dengan agent                                                                                                               | **belum ditetapkan pemilik**; tidak dikarang                              |
 | 15      | Apakah `awcms` Area Approval Tinggi                                                                                                                                                                                   | **terbuka**; perilaku persetujuan ketat berlaku sementara                 |
 
 **Tidak diadopsi dari alur hulu, dengan alasan satu kalimat masing-masing**

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](gate-record.md)
 
-<!-- i18n-source-hash: sha256:d73ee08a0987245dcc4e90b37f9201863c3213844c6493b6ed3bea33b40a78b6 -->
+<!-- i18n-source-hash: sha256:26842165ac5bf08ac3ae0b2fd3c0a7c10b0c62e1db7621f2fa6e710ef324057d -->
 
 # Berita acara gerbang (gerbang 9 dan 15 alur pengembangan)
 
@@ -10,32 +10,34 @@
 > yang bisa memastikan apa yang diperiksa, terhadap artefak yang mana, atau siapa
 > yang menerima apa.
 
-- **Langkah alur:** 9 dan 15 ([`../alur-pengembangan.md`](../alur-pengembangan.md)); versi
+- **Langkah alur:** 9 dan 15 ([`../alur-pengembangan.md`](../alur-pengembangan.id.md)); versi
   alur v2.1.0
-  ([ADR-0195](../../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md)).
+  ([ADR-0195](../../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md)).
 - **Cara pakai:** salin isi ini sebagai satu komentar pada issue gerbang (label
   `gerbang:9` atau `gerbang:15`, satu issue per slice atau rilis), isi semua
   baris, lalu sematkan (pin) komentarnya. Bukti rilis lain (catatan latihan
   rollback, hasil latihan restore, SBOM, keluaran CI) diposting sebagai komentar
   biasa pada issue yang sama dan ditautkan dari berita acara.
+- **Bila labelnya belum ada** (`gerbang:9` atau `gerbang:15`), buat issue tanpa
+  label dan tulis `[gerbang:9]` atau `[gerbang:15]` di judul.
 - **Jangan menulis rahasia, alamat IP, atau data pribadi** di berita acara atau
   bukti. Angka yang belum ditetapkan pemilik ditulis "belum ditetapkan pemilik",
   tidak dikarang.
 
 ## Berita acara gerbang
 
-| Isian                                       | Nilai                                                                                                                                                                          |
-| ------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Gerbang                                     | 9 atau 15                                                                                                                                                                      |
-| Slice (gerbang 9) atau rilis (gerbang 15)   | nama, nomor issue atau tag                                                                                                                                                     |
-| Versi atau SHA artefak yang ditinjau        | SHA commit atau versi dokumen; **berita acara hanya berlaku untuk nilai ini**                                                                                                  |
-| Pemeriksa                                   | akun manusia; bila agent mengisi checklist, tulis juga agent dan modelnya                                                                                                      |
-| Penulis spesifikasi atau rilis              | akun manusia yang bertanggung jawab atas artefak                                                                                                                               |
-| Jenis pemeriksaan                           | `terpisah` (pemeriksa berbeda dari penulis) atau `self-review` (pemilik tunggal)                                                                                               |
-| Pemutus                                     | akun manusia. Agent tidak pernah menjadi pemutus gerbang 15 atau rilis produksi (ADR-0195 §5)                                                                                  |
-| Tanggal pemeriksaan                         | YYYY-MM-DD (zona waktu: ...)                                                                                                                                                   |
-| Tanggal dan sesi perubahan artefak terakhir | YYYY-MM-DD, sesi: ... (untuk menguji aturan `self-review`)                                                                                                                     |
-| Langkah 13 dan 14                           | `N/A`, menyebut [ADR-0083](../../adr/0083-this-template-deploys-to-one-environment.md); repo ini tidak punya staging dan UAT, dan berita acara tidak pernah mengklaim keduanya |
+| Isian                                          | Nilai                                                                                                                                                                             |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Gerbang                                        | 9 atau 15                                                                                                                                                                         |
+| Slice (gerbang 9) atau rilis (gerbang 15)      | nama, nomor issue atau tag                                                                                                                                                        |
+| Versi atau SHA artefak yang ditinjau           | SHA commit atau versi dokumen; **berita acara hanya berlaku untuk nilai ini**                                                                                                     |
+| Pemeriksa                                      | akun manusia; bila agent mengisi checklist, tulis juga agent dan modelnya                                                                                                         |
+| Penulis spesifikasi atau rilis                 | akun manusia yang bertanggung jawab atas artefak                                                                                                                                  |
+| Jenis pemeriksaan                              | `terpisah` (pemeriksa berbeda dari penulis) atau `self-review` (pemilik tunggal)                                                                                                  |
+| Pemutus                                        | akun manusia. Agent tidak pernah menjadi pemutus tunggal gerbang 9, dan tidak memutuskan gerbang 15 atau rilis produksi (ADR-0195 §5)                                             |
+| Tanggal pemeriksaan                            | YYYY-MM-DD (zona waktu: ...)                                                                                                                                                      |
+| Tanggal dan sesi perubahan artefak terakhir    | YYYY-MM-DD, sesi: ... (untuk menguji aturan `self-review`)                                                                                                                        |
+| Langkah 13 (ADR-0083) dan 14 (turunan dari 13) | `N/A`, menyebut [ADR-0083](../../adr/0083-this-template-deploys-to-one-environment.id.md); repo ini tidak punya staging dan UAT, dan berita acara tidak pernah mengklaim keduanya |
 
 ## Hasil per butir checklist
 
@@ -80,10 +82,12 @@ pribadi.
 2. **Pemeriksa bukan penulis.** Bila repo punya lebih dari satu orang, pemeriksa
    adalah akun manusia yang berbeda dari penulis. Pemilik tunggal menandai
    berita acara `self-review` dan **tidak** menyetujuinya di sesi yang sama
-   dengan penulisan artefak.
+   dengan penulisan artefak. Apa yang dihitung "sesi yang sama" bagi pemilik
+   tunggal yang bekerja dengan agent **belum ditetapkan pemilik**.
 3. **Agent mengisi, pemilik memutuskan.** Agent boleh mengisi checklist dan
-   mengumpulkan bukti. Ia tidak memutuskan gerbang 15 atau rilis produksi, dan
-   tidak menyetujui PR-nya sendiri. Perilaku ketat ADR-0195 §5 berlaku sampai ada
+   mengumpulkan bukti, tetapi tidak menjadi pemutus tunggal gerbang 9, dan tidak
+   memutuskan gerbang 15 atau rilis produksi (ADR-0195 §5); ia tidak menyetujui
+   PR-nya sendiri. Perilaku ketat ADR-0195 §5 berlaku sampai ada
    ADR pengganti.
 4. **Lokasi.** Komentar tersemat pada issue gerbang, seperti di atas.
 5. **Retensi.** Lama retensi berita acara gerbang: belum ditetapkan pemilik.
