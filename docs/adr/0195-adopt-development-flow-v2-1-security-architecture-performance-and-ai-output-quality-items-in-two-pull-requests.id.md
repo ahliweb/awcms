@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md)
 
-<!-- i18n-source-hash: sha256:4ccc91ec495c72c53f24842b8b1ad7472a928097969f5a4a6b18647641097fbb -->
+<!-- i18n-source-hash: sha256:a4a7624d8113c32f2bf2da623cf60bb7e8b2774553fc532fb68c9657b6ac3df6 -->
 
 # ADR-0195 — Mengadopsi alur pengembangan v2.1.0: butir keamanan, arsitektur, performa, dan kualitas keluaran AI dari standar internal, dalam dua pull request
 
@@ -17,7 +17,7 @@
 Pemilik memutuskan satu adopsi. Ia dikirim dalam dua pull request agar masing-masing tetap dapat ditinjau:
 
 - **PR 1 (PR ADR ini)** memuat keputusan dan butir di §2.
-- **PR 2 (menyusul, terpisah)** memuat butir di §3. **Sampai PR 2 mendarat, tidak ada butir §3 yang berlaku**, dan dokumen alur menyatakannya di tabel celah.
+- **PR 2 (terpisah)** memuat butir di §3. **Catatan status (21 Desember 2026): PR 2 disampaikan oleh pull request "adopt development flow v2.1.0 (PR 2 of 2)"; sejak ia di-merge §3 berlaku.** Keputusan di ADR ini tidak berubah; PR 2 tidak menyimpang dari §3 di mana pun. Angka yang tercantum di §6 tetap belum ditetapkan, dan label `gerbang:9`, `gerbang:15`, dan `insiden` dibuat pemilik di luar repo.
 
 ADR ini adalah satu-satunya catatan untuk keduanya. PR 2 tidak butuh ADR sendiri kecuali ia menyimpang dari §3.
 
@@ -60,11 +60,11 @@ Adopsi butir hulu yang menyangkut **keamanan, arsitektur, performa, dan skalabil
 
 Skill itu **prosedur tertulis**: ia tidak memberi izin, tidak menambah alat, dan tidak mengimpor kode. Konsepnya berasal dari proyek publik Anti-Slop (MIT, hak cipta 2026 Miqdad Badjuber), diteliti pada revisi `823aa67efe89`; **tidak ada sumber atau skrip hulu yang diimpor**, dan atribusinya dipertahankan di skill dan di `docs/ai-quality-adoption.md`. ADR ini adalah "ADR sendiri" yang diminta dokumen itu; ia memenuhi syarat revisi terpin, catatan lisensi, dan pemberitahuan yang dipertahankan. Tidak ada dependensi untuk diaudit karena tidak ada kode.
 
-### 3. Diserahkan ke PR 2 (belum berlaku sampai ia mendarat)
+### 3. Disampaikan oleh PR 2 (berlaku sejak di-merge)
 
-- **Berita acara gerbang** untuk gerbang 9 dan 15, lokasinya, pengikatan ke SHA artefak, dan pemisahan pemeriksa dari penulis.
-- **Bukti gerbang 15**: rantai pasok (SBOM, kriteria lulus pemindaian, lockfile dan pin, provenance), bukti rollback, dan uji restore dengan RPO dan RTO terealisasi.
-- **Jalur darurat** dan standar insiden serta postmortem.
+- **Berita acara gerbang** untuk gerbang 9 dan 15, lokasinya, pengikatan ke SHA artefak, dan pemisahan pemeriksa dari penulis: [`templates/gate-record.md`](../awcms/templates/gate-record.id.md) dan alur §9 dan §15.
+- **Bukti gerbang 15**: rantai pasok (SBOM, kriteria lulus pemindaian, lockfile dan pin, provenance), bukti rollback, dan uji restore dengan RPO dan RTO terealisasi: tabel bukti di alur §15, tiap baris menunjuk artefak yang sudah ada. RPO terealisasi adalah masukan operator, bukan keluaran drill.
+- **Jalur darurat** dan standar insiden serta postmortem: alur §Jalur darurat dan [`incident-postmortem.md`](../awcms/incident-postmortem.id.md).
 
 ### 4. Tidak diadopsi, beserta alasannya
 

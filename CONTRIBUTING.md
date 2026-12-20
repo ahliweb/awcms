@@ -56,6 +56,17 @@ Issue dibuat dari form di tab Issues (`.github/ISSUE_TEMPLATE/`) dan mengikuti s
 - **Roadmap** ada di [`docs/roadmap.md`](docs/roadmap.md): fase, kriteria keluar, dan status. Ia bukan janji tanggal, dan statusnya berlaku setelah dikonfirmasi pemilik.
 - PR menutup issue lewat `Closes #NNN` (sudah ada di template PR).
 
+## Issue gerbang dan jalur darurat
+
+Alur pengembangan ([`docs/awcms/alur-pengembangan.md`](docs/awcms/alur-pengembangan.md), [ADR-0195](docs/adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md)) memakai tiga label tambahan. Labelnya dibuat pemilik di GitHub (tindakan di luar repo); mengisi isinya di bawah ini adalah pekerjaan kontributor.
+
+- **`gerbang:9`**: issue gerbang satu slice. Berita acara gerbang 9 ([`docs/awcms/templates/gate-record.md`](docs/awcms/templates/gate-record.md)) disematkan sebagai komentar, terikat ke SHA artefak yang ditinjau.
+- **`gerbang:15`**: issue gerbang satu rilis. Berita acara gerbang 15 disematkan di sana, dan bukti rilis (catatan latihan rollback, hasil latihan restore, SBOM, keluaran CI) ditautkan darinya. Keputusan gerbang 15 dan deploy produksi adalah tindakan pemilik.
+- **`insiden`**: issue insiden ber-ID untuk insiden yang **sedang berdampak ke produksi** (dampak, waktu mulai, penanggung jawab; bentuk lengkap di [`docs/awcms/incident-postmortem.md`](docs/awcms/incident-postmortem.md)).
+- Bila labelnya belum dibuat, buat issue tanpa label dan tulis `[insiden]`, `[gerbang:9]`, atau `[gerbang:15]` di judul.
+- Ketiganya issue pelacak, bukan unit kerja, jadi tidak ber-`jenis:` dan `ukuran:`. Tanpa rahasia, alamat IP, atau data pribadi di issue ini.
+- **Jalur darurat** (alur §Emergency path) hanya untuk perbaikan saat insiden berdampak: buat issue `insiden` **sebelum merge** dan tautkan dari PR, tulis rencana rollback di PR, **jangan melewati check wajib**, lalu catat tinjauan manusia setelah-fakta dan postmortem di issue insiden. Tenggatnya belum ditetapkan pemilik.
+
 ## Setup pengembangan
 
 ```bash

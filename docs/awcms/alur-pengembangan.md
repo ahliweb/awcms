@@ -10,7 +10,7 @@
 > step says so — a gap that is written down is more useful than a gap that is
 > disguised.
 
-- **Flow version: v2.1.0**, amended by [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) (21 December 2026): v2.0.0 plus the security, architecture, performance and AI-output-quality items of the internal standard, in two pull requests. **This document carries PR 1 only**; the items of PR 2 (gate minutes, gate-15 evidence, emergency path) are **not in force** and are listed in the gap table. The version follows what changed here, not the upstream number. See §Changelog.
+- **Flow version: v2.1.0**, amended by [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) (21 December 2026): v2.0.0 plus the security, architecture, performance and AI-output-quality items of the internal standard, in two pull requests. **This document carries both**: PR 1 (steps 1 to 4, 9, 10 to 12, 15 and 17) and PR 2 (the gate record, the gate-15 evidence table and the emergency path). The version follows what changed here, not the upstream number. Numbers the owner has not set are written "not yet set by the owner". See §Changelog.
 - **Base version v2.0.0**, adopted by
   [ADR-0156](../adr/0156-adopt-development-flow-v2-validated-ux-before-data-model-frontend-backend-integration-per-slice.md)
   (30 October 2026; generic source: the owner's internal cross-portfolio standard, DL-033). v2 moves
@@ -358,6 +358,25 @@ section where AI is used, requirement shape, and the step-1 data-flow and
 non-functional basis for the second security and privacy pass (**its absence is
 recorded in that item**, not as a new blocker).
 
+### Gate record (gate 9)
+
+Every run of gate 9 is written down as one **gate record**, using
+[`templates/gate-record.md`](templates/gate-record.md) ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §3). The record
+names the slice, the **artifact SHA or version** reviewed, the checker, the author,
+the result per item (`pass`, `fail` or `N/A` with a reason), the findings accepted
+knowingly (each with a named owner and a deadline), and the decision. It is kept
+as a **pinned comment on a gate issue** labelled `gerbang:9` (one issue per slice;
+the label is created by the owner). Four rules:
+
+1. **Bound to the artifact.** The record is valid only for that SHA or version. A
+   later change repeats the gate with a new record, it is never "already reviewed".
+2. **Checker is not the author.** A sole owner marks the record `self-review` and
+   does not approve it in the same session in which the artifact was written. What
+   counts as the "same session" for a sole owner who works with an agent is **not
+   yet set by the owner**.
+3. **An agent may fill in the checklist and gather evidence, but is never the sole decider of gate 9, and never decides gate 15 or a production release** ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §5); it does not approve its own pull request.
+4. **Retention** of gate records is **not yet set by the owner**.
+
 The Definition of **Done** in `CONTRIBUTING.md` is checked at the end; the list
 above is checked at the start, and that is the whole difference.
 
@@ -640,6 +659,29 @@ real database — and it is the one that catches the class of failure invisible 
 pure gates, e.g. **a Postgres role that turns out to be a superuser, making FORCE
 RLS inert**.
 
+### Gate-15 evidence ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §3)
+
+Three groups of evidence are attached to the gate-15 issue (label `gerbang:15`, one
+per release) and linked from its gate record. Each row points at an artifact that
+**already exists** in this repo; what is missing is written as "not yet set by the
+owner", not invented.
+
+| Group               | What must be attached                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                        | Where it comes from today                                                                                                                                                                                                                                                                                                         |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A. Supply chain** | The two CycloneDX SBOMs of the release (source tree and image); the lockfile used by the pipeline; third-party CI actions pinned by commit SHA; a **green** dependency and secret scan (no Critical or High finding without a **named risk acceptor** and a deadline; the severity scale and the remediation deadline are **not yet set by the owner**); and the **provenance attestation** verified before the artifact runs. A secret finding means rotate first, then release.                                                                            | [`release-process.md`](release-process.md) (`sbom-source.cdx.json`, `sbom-image.cdx.json`, `gh attestation verify`, §Verification); `bun.lock` with `bun install --frozen-lockfile` in `.github/workflows/ci.yml`; `uses:` pinned by SHA in `.github/workflows/`; `bun run deps:audit:check` and `.github/workflows/keamanan.yml` |
+| **B. Rollback**     | A **rollback drill record**: ISO date, who ran it (human account, or agent and model), duration, result (success or failure with the reason) and the **artifact that was drilled, which must be the same version or SHA as the one released**. A drill on another artifact does not count. The maximum age of a drill record is **not yet set by the owner**.                                                                                                                                                                                                | [`production-preflight-runbook.md`](production-preflight-runbook.md) §Rollback (the drill record) and [`release-process.md`](release-process.md) §Rollback / yank guidance                                                                                                                                                        |
+| **C. Restore**      | The latest **restore drill result**: date, who ran it, backup source and environment, the **measured RTO** and the integrity checks. **RPO is not a drill output**: the achieved RPO (age of the restored backup against the policy interval) is an **operator input** recorded in the drill log, as [`restore-drill.md`](restore-drill.md) §3 says. The target RPO and RTO and the maximum age of an accepted restore result are **not yet set by the owner**. Do not restore personal data into an environment with weaker access control than production. | `bun run ops:restore-drill` (`scripts/restore-drill.ts`, local) and `deploy/backup/restore-drill.sh` (a real backup); [`restore-drill.md`](restore-drill.md) §3 to §5; [`resilience-dr-verification.md`](resilience-dr-verification.md)                                                                                           |
+
+### Gate record (gate 15)
+
+The decision of gate 15 is written as a **gate record**
+([`templates/gate-record.md`](templates/gate-record.md)) pinned on the gate-15
+issue. The rules are those of gate 9 above: bound to the artifact SHA, checker
+not the author, an agent may fill in the checklist. **An agent never decides gate
+15 or a production release**; that is the owner's own action (see "Who decides"
+below). Step 13 is written `N/A` citing ADR-0083 and the record never claims
+staging or UAT.
+
 **Where the SLO comes from without staging (v2.1.0).** This repo has no staging
 (ADR-0083). The SLO reference is therefore **the previous production release plus
 the 11.3 integration baseline**, never a number invented for the occasion. The
@@ -688,6 +730,7 @@ after the release; the numbers are not yet set by the owner.
 | Database capacity         | [`database-capacity-runbook.md`](database-capacity-runbook.md)      | exists |
 | **Post-release review**   | [`post-release-reviews.md`](post-release-reviews.md) + its template | exists |
 | Recommendation rounds     | [`../PROJECT_STATE.md`](../PROJECT_STATE.md) §4                     | exists |
+| Incident and post-mortem  | [`incident-postmortem.md`](incident-postmortem.md)                  | exists |
 
 Two registers, and the distinction is deliberate: §4 is tied to **work rounds**
 and records decisions; the release register is tied to **releases** and records
@@ -704,6 +747,62 @@ price is still worth it.
 **A rule already in force:** recommendations must be written into §4, including
 the ones that were REJECTED along with the reason. Re-deriving a recommendation
 list costs a full audit; writing it down costs one paragraph.
+
+**Release with an incident.** The incident note lives in the incident issue and its
+post-mortem ([`incident-postmortem.md`](incident-postmortem.md)); the entry in the
+register links to it instead of copying it, in line with
+[`post-release-reviews.md`](post-release-reviews.md).
+
+## Emergency path ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §3)
+
+A way to repair production **during an incident** without skipping a gate in
+silence. For that one change it **defers the gate-9 and gate-15 records to a human
+review after the fact**; it never removes a check, and it does not loosen the gates:
+the decision of gate 15 and the deploy to production stay the owner's own action
+([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §5).
+
+**When it may be used.** Only while an incident is **currently affecting
+production**. A change without such an incident takes the normal path.
+
+**What is required.**
+
+1. An **incident issue with an ID** (label `insiden`; impact, start time and a
+   person in charge) is created **before** the merge and linked from the pull
+   request. If the label `insiden` has not been created yet, create the issue without
+   a label and write `[insiden]` in the title. Its shape is in
+   [`incident-postmortem.md`](incident-postmortem.md).
+2. A **written rollback plan** is in the pull request before the merge.
+3. **Required checks are not skipped, and required reviews are not bypassed.** The
+   **merge and the deploy of an emergency fix are the owner's human decision.** An
+   agent does not merge or approve its own pull request and does not use a bypass
+   (admin or otherwise) to get past a check or a review. The emergency path speeds
+   up the human review; it does not reduce the checks.
+4. A **human review after the fact** of the merged diff and of the result of the
+   rollback or fix is recorded on the incident issue (who, when, result). A sole
+   owner marks it `self-review`. The deadline is **not yet set by the owner**.
+5. A **post-mortem** follows. Its deadline is **not yet set by the owner**.
+6. A **specification change** caused by the incident goes back to the step it
+   belongs to and passes gate 9 again once the incident is over; an emergency patch
+   does not replace the specification.
+7. An agent may prepare the emergency fix, and records every action it takes
+   outside the repo on the incident issue (EKS-18 and EKS-19 in `AGENTS.md`).
+
+**What stays as it is.** Whether `awcms` is a High Approval Area is still an open
+item; until the owner declares it, the strict behaviour holds and the deploy of an
+emergency fix is the owner's own action. Any loosening needs a superseding ADR
+([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §5).
+
+```mermaid
+flowchart TD
+    I{Incident currently affecting production?} -->|No| N[Normal path]
+    I -->|Yes| IS[Create the incident issue with an ID, link it from the PR]
+    IS --> RB[Write the rollback plan in the PR]
+    RB --> CK[Required checks pass, none skipped]
+    CK --> MG[Owner decides the merge; the owner deploys; an agent does not merge or approve]
+    MG --> TJ[Human review after the fact, on the incident issue]
+    TJ --> PM[Post-mortem]
+    PM --> SP[Specification change goes back to its step, then gate 9 again]
+```
 
 ---
 
@@ -738,15 +837,16 @@ needs its own issue, and none of them is closed by the ADR that names it.
 Added by v2.1.0 ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md)). Every row is a **gap or an open
 item**, not a closed one.
 
-| Step | Item                                                                                                                                      | Nature                                                                  |
-| ---- | ----------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
-| 1    | Target ASVS level, data-flow diagram and non-functional requirements as artifacts                                                         | **gap**; the level is **not yet set by the owner**, no template or gate |
-| 3    | Threat-model template with an AI section                                                                                                  | **gap**; the entry in doc 20 is what is read                            |
-| 3    | Processing register and data-subject runbook **filled in** (the templates exist; legal basis, DPO and recipients are set by the operator) | **gap**; operator input                                                 |
-| 12   | Delivery record is review discipline, not a CI check                                                                                      | **decision**; ADR-0195                                                  |
-| 9/15 | Gate minutes, gate-15 evidence (supply chain, rollback, restore test) and the emergency path with the incident standard                   | **pending PR 2**; nothing in force until it lands                       |
-| 15   | Numbers: scan thresholds, RPO and RTO, maximum age of a restore-drill record, review and post-mortem deadlines, minute retention          | **not yet set by the owner**; not invented                              |
-| 15   | Whether `awcms` is a High Approval Area                                                                                                   | **open**; the strict approval behaviour holds meanwhile                 |
+| Step | Item                                                                                                                                                                                                                                   | Nature                                                                  |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------- |
+| 1    | Target ASVS level, data-flow diagram and non-functional requirements as artifacts                                                                                                                                                      | **gap**; the level is **not yet set by the owner**, no template or gate |
+| 3    | Threat-model template with an AI section                                                                                                                                                                                               | **gap**; the entry in doc 20 is what is read                            |
+| 3    | Processing register and data-subject runbook **filled in** (the templates exist; legal basis, DPO and recipients are set by the operator)                                                                                              | **gap**; operator input                                                 |
+| 12   | Delivery record is review discipline, not a CI check                                                                                                                                                                                   | **decision**; ADR-0195                                                  |
+| 9/15 | Gate records, gate-15 evidence (supply chain, rollback, restore test) and the emergency path with the incident standard (PR 2): **in force**; the labels `gerbang:9`, `gerbang:15` and `insiden` still have to be created by the owner | **done in text**; labels are an action outside the repo                 |
+| 15   | Numbers: scan thresholds, RPO and RTO, maximum age of a restore-drill record, review and post-mortem deadlines, minute retention                                                                                                       | **not yet set by the owner**; not invented                              |
+| 15   | What counts as the "same session" for the `self-review` rule when a sole owner works with an agent                                                                                                                                     | **not yet set by the owner**; not invented                              |
+| 15   | Whether `awcms` is a High Approval Area                                                                                                                                                                                                | **open**; the strict approval behaviour holds meanwhile                 |
 
 **Not adopted from the upstream flow, with the reason in one sentence each**
 (ADR-0195 §4): DORA flow metrics and the script (measurement, not a security or
@@ -766,7 +866,8 @@ because that is where the person who needs it will look.
 
 ### 2026-12-21 - v2.1.0
 
-- [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md): adds the target ASVS level and the data-flow and non-functional basis (step 1), requirement shape (step 2), High threats with no control or named risk acceptor as a gate-9 blocking defect plus an AI section and two structure-only templates (step 3), the mandatory `aw-ai-quality-review` skill (step 4, 11.1), the Delivery record (step 12), the SLO source without staging and the open High-Approval-Area item (steps 15, 17), pointers to `CONTRIBUTING.md` and `AGENTS.md` (steps 10 to 12), and a minimum Ready and Done by class. Numbers the owner has not set are not invented. PR 2 (gate minutes, gate-15 evidence, emergency path) follows and is not in force.
+- [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md): adds the target ASVS level and the data-flow and non-functional basis (step 1), requirement shape (step 2), High threats with no control or named risk acceptor as a gate-9 blocking defect plus an AI section and two structure-only templates (step 3), the mandatory `aw-ai-quality-review` skill (step 4, 11.1), the Delivery record (step 12), the SLO source without staging and the open High-Approval-Area item (steps 15, 17), pointers to `CONTRIBUTING.md` and `AGENTS.md` (steps 10 to 12), and a minimum Ready and Done by class. Numbers the owner has not set are not invented.
+- Same version, second pull request of the same ADR-0195: a **gate record** template and rules for gates 9 and 15 (pinned on a gate issue, bound to the artifact SHA, checker not the author), the **gate-15 evidence table** (supply chain, rollback drill record, restore drill result; each pointing at an existing artifact), the **emergency path** (incident issue, rollback plan, no skipped check, human review after the fact, post-mortem) with the new [`incident-postmortem.md`](incident-postmortem.md), and step 18 linking incident notes. Deadlines, thresholds, RPO and RTO, maximum record ages and retention stay **not yet set by the owner**; whether `awcms` is a High Approval Area stays open and the strict behaviour holds.
 
 ### 2026-10-30 - v2.0.0
 
