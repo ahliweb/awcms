@@ -16,14 +16,16 @@
  *     revision is immutable by database trigger, so there is nothing here to
  *     edit in place.
  *
- * ## What it does not do
+ * ## The pipeline editor (Issue #1670)
  *
- * Creating a pipeline and publishing a new revision of a catalogue
- * (`POST /pipelines`, `POST /pipelines/{id}/revisions`) take a structured
- * stage-and-edge definition and, for a removed occupied stage, an explicit
- * migration map. A form for that is a design of its own, so the catalogue is
- * read-only here and those two actions stay on the API (recorded in the module
- * README as the remaining screen work).
+ * Creating a pipeline and publishing a new revision of its catalogue have their
+ * own screens (`settings/pipelines/new`, `settings/{id}`),
+ * over `POST /pipelines` and `POST /pipelines/{id}/revisions`, which are
+ * unchanged. This screen links to them and lets the person look at any
+ * published revision (`?revision=N`, read-only: a published revision never
+ * changes). The links follow the same access the endpoints enforce: a viewer
+ * confined to one office is offered the revision of the pipelines they cover
+ * only, and the creation of a (tenant-wide) pipeline not at all.
  *
  * The entry permission is `pipelines.configure`, the permission of every write
  * on this screen: someone who may not configure the pipeline sees the leads,
@@ -44,6 +46,11 @@ import {
   loadCrmSettings,
   uuidOrNull
 } from "../../../modules/crm-leads/application/screen-loaders";
+import {
+  loadPipelineEditorAccess,
+  loadRevisionView,
+  mayRevise
+} from "../../../modules/crm-leads/application/screen-pipeline-editor-loaders";
 
 const ssr = Astro.locals.ssrContext!;
 const { t, tn } = getTranslatorFor(Astro.locals.locale);
@@ -62,20 +69,55 @@ const CONFIGURE_GUARD = {
 } as const;
 
 const pipelineParam = uuidOrNull(Astro.url.searchParams.get("pipeline"));
+const revisionRaw = Number(Astro.url.searchParams.get("revision"));
+const revisionParam =
+  Number.isInteger(revisionRaw) && revisionRaw >= 1 ? revisionRaw : null;
 
 const screen = await loadAdminScreen({
   ssr,
   workClass: "interactive",
   authorize: CONFIGURE_GUARD,
-  load: ({ tx, auth }) =>
-    loadCrmSettings({
-      context: {
-        tx,
-        tenantId: ssr.tenantId,
-        me: auth.context.tenantUserId
-      },
+  load: async ({ tx, auth }) => {
+    const base = {
+      tx,
+      tenantId: ssr.tenantId,
+      me: auth.context.tenantUserId
+    };
+    const settingsData = await loadCrmSettings({
+      context: base,
       pipelineId: pipelineParam
-    }),
+    });
+
+    if (!settingsData.enabled) {
+      return { ...settingsData, editor: null, viewed: null };
+    }
+
+    // What the editor links may offer is decided with the chokepoint the
+    // endpoints use (business scope of the pipeline, ADR-0181).
+    const editor = await loadPipelineEditorAccess({
+      ...base,
+      tokenHash: ssr.tokenHash,
+      auth,
+      now: new Date(),
+      request: Astro.request,
+      clientAddress: Astro.clientAddress
+    });
+    const current = settingsData.selected?.currentRevision.revisionNumber;
+    const viewed =
+      settingsData.selected &&
+      revisionParam !== null &&
+      current !== undefined &&
+      revisionParam < current
+        ? await loadRevisionView(
+            tx,
+            ssr.tenantId,
+            settingsData.selected.id,
+            revisionParam
+          )
+        : null;
+
+    return { ...settingsData, editor, viewed };
+  },
   onError: (error) => {
     logAdminPageError(
       "admin/crm-leads/settings.astro: failed to load the settings",
@@ -91,7 +133,14 @@ const data = screen.state === "allowed" ? screen.data : null;
 const deploymentEnabled = data === null ? true : data.enabled;
 const settings = data?.settings ?? null;
 const selected = data?.selected ?? null;
-const revision = selected?.currentRevision ?? null;
+const editor = data?.editor ?? null;
+const revision = data?.viewed ?? selected?.currentRevision ?? null;
+const revisionNumbers = selected
+  ? Array.from(
+      { length: selected.currentRevisionNumber },
+      (_, index) => selected.currentRevisionNumber - index
+    )
+  : [];
 const stageName = (key: string) =>
   revision?.stages.find((stage) => stage.key === key)?.name ?? key;
 
@@ -212,6 +261,17 @@ const messages = {
         <h2 class="admin-section-title" id="crm-settings-pipelines-title">
           {t("Pipelines")}
         </h2>
+        {editor?.canCreate && (
+          <p>
+            <a
+              class="btn btn-secondary"
+              id="crm-settings-new-pipeline"
+              href={`${SETTINGS_PATH}/pipelines/new`}
+            >
+              {t("New pipeline")}
+            </a>
+          </p>
+        )}
         <div
           class="data-table-scroll"
           role="region"
@@ -239,14 +299,15 @@ const messages = {
                 <th scope="col">{t("Status")}</th>
                 <th scope="col">{t("Revision")}</th>
                 <th scope="col">{t("Time zone")}</th>
+                <th scope="col">{t("Actions")}</th>
               </tr>
             </thead>
             <tbody>
               {data.pipelines.length === 0 ? (
                 <tr>
-                  <td colspan={5}>
+                  <td colspan={6}>
                     <span class="cell-muted">
-                      {t("No pipeline exists yet. Create one through the API.")}
+                      {t("No pipeline exists yet.")}
                     </span>
                   </td>
                 </tr>
@@ -284,6 +345,20 @@ const messages = {
                       {pipeline.currentRevisionNumber}
                     </td>
                     <td data-label={t("Time zone")}>{pipeline.timeZone}</td>
+                    <td data-label={t("Actions")}>
+                      {editor && mayRevise(editor, pipeline.id) ? (
+                        <a
+                          href={`${SETTINGS_PATH}/${pipeline.id}`}
+                          aria-label={t("New revision of {name}", {
+                            name: pipeline.name
+                          })}
+                        >
+                          {t("New revision")}
+                        </a>
+                      ) : (
+                        <span class="cell-muted">—</span>
+                      )}
+                    </td>
                   </tr>
                 ))
               )}
@@ -307,9 +382,47 @@ const messages = {
           </h2>
           <p class="admin-card-hint">
             {t(
-              "A published revision never changes. A new revision is published through the API; leads in a removed stage are moved by an explicit, audited migration."
+              "A published revision never changes. A change is a new revision; leads in a removed stage are moved by an explicit, audited migration."
             )}
           </p>
+          {revisionNumbers.length > 1 && (
+            <nav
+              class="admin-segmented"
+              id="crm-settings-revisions"
+              aria-label={t("Revisions of {name}", { name: selected.name })}
+            >
+              {revisionNumbers.map((number) => (
+                <a
+                  class="admin-segmented-option"
+                  href={`${SETTINGS_PATH}?pipeline=${selected.id}${
+                    number === selected.currentRevisionNumber
+                      ? ""
+                      : `&revision=${number}`
+                  }`}
+                  aria-current={
+                    number === revision.revisionNumber ? "page" : undefined
+                  }
+                >
+                  {number === selected.currentRevisionNumber
+                    ? t("Revision {number} (current)", {
+                        number: String(number)
+                      })
+                    : t("Revision {number}", { number: String(number) })}
+                </a>
+              ))}
+            </nav>
+          )}
+          {editor && mayRevise(editor, selected.id) && (
+            <p>
+              <a
+                class="btn btn-secondary"
+                id="crm-settings-new-revision"
+                href={`${SETTINGS_PATH}/${selected.id}`}
+              >
+                {t("New revision")}
+              </a>
+            </p>
+          )}
 
           <div
             class="data-table-scroll"

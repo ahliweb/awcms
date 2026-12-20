@@ -618,6 +618,36 @@ describe("validateCreateDelegationRequestBody", () => {
     expect(result.valid).toBe(false);
   });
 
+  test("rejects an effectiveTo that is already in the past (sql/956 would refuse it as a 500)", () => {
+    const result = validateCreateDelegationRequestBody(
+      {
+        delegateTenantUserId: "22222222-2222-2222-2222-222222222222",
+        reason: "test",
+        effectiveFrom: "2020-01-01T00:00:00.000Z",
+        effectiveTo: "2020-02-01T00:00:00.000Z"
+      },
+      "11111111-1111-1111-1111-111111111111"
+    );
+
+    expect(result.valid).toBe(false);
+    if (!result.valid) {
+      expect(result.errors.map((e) => e.field)).toContain("effectiveTo");
+    }
+  });
+
+  test("accepts an effectiveTo in the future", () => {
+    const result = validateCreateDelegationRequestBody(
+      {
+        delegateTenantUserId: "22222222-2222-2222-2222-222222222222",
+        reason: "test",
+        effectiveTo: new Date(Date.now() + 86_400_000).toISOString()
+      },
+      "11111111-1111-1111-1111-111111111111"
+    );
+
+    expect(result.valid).toBe(true);
+  });
+
   test("accepts a well-formed delegation request", () => {
     const result = validateCreateDelegationRequestBody(
       {

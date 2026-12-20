@@ -47,6 +47,7 @@ type ApproveBody = {
  * second call reports `not_found` rather than a second identity.
  */
 export const POST = defineTenantRoute({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: async ({ request, params }) => {
     const requestId = params.id;
@@ -134,6 +135,16 @@ export const POST = defineTenantRoute({
           409,
           "ROLE_SYSTEM_PROTECTED",
           "A system role cannot be granted through an approval."
+        );
+      }
+
+      if (result.outcome === "role_not_within_holdings") {
+        // ADR-0191 (`enforce` only): a chosen role confers more than the
+        // reviewer holds. Names no permission key.
+        return fail(
+          409,
+          "ROLE_NOT_WITHIN_HOLDINGS",
+          "The role confers more than you hold."
         );
       }
 

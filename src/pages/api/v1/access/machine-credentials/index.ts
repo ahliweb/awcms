@@ -70,7 +70,9 @@ export const GET = defineTenantRoute({
  * in one call. That is the cheaper failure.
  */
 export const POST = defineTenantRoute<IssueMachineCredentialInput>({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: async ({ request, now }) => {
     const body = await readJsonBody(request);
 
@@ -102,6 +104,13 @@ export const POST = defineTenantRoute<IssueMachineCredentialInput>({
   // The scanner already accommodates a ternary in the `action` position. Rather
   // than widen a security gate to fit a formatting preference, the route says
   // each guard once and in full.
+  // The guard an invalid-body request from a machine credential is decided
+  // on: the function form below needs a valid body to pick its guard.
+  authorizeUnprepared: {
+    moduleKey: "identity_access",
+    activityCode: "machine_credentials_write",
+    action: "create"
+  },
   authorize: ({ prepared }) =>
     prepared.allowedWriteActions.length > 0
       ? {

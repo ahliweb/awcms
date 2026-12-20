@@ -43,6 +43,7 @@ const TEST_CATEGORY = "push_delivery.test";
  * a capability this module deliberately does not offer to anybody.
  */
 export const POST = defineTenantRoute({
+  rateLimit: { class: "costly_write" },
   workClass: "interactive",
   authorize: {
     moduleKey: "push_delivery",

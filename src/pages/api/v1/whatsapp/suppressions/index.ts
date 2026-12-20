@@ -52,6 +52,7 @@ export const GET = defineTenantRoute<{ limit: number }>({
  */
 export const POST = defineTenantRoute<{ payload: unknown }>({
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: async ({ request }) => {
     const read = await readJsonBody(request);
 

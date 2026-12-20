@@ -148,12 +148,34 @@ off.
 | `visitor-analytics:purge`, `data-lifecycle:archive-purge`, media registry purge (step of `news-media:reconcile`)               | All (was `active` only before Issue #1939)                               |
 | `data-lifecycle:retention-anonymization-propose`, `data-lifecycle:retained-profile-anonymization`, `crm-leads:retention-sweep` | All                                                                      |
 | `sync:retention:purge`, `domain-event-*:purge`, `crm-follow-up:retention-purge`, social/telegram/whatsapp queue purges         | All (own `SELECT id FROM awcms_tenants`)                                 |
+| `workflow:purge` (dedicated role `awcms_workflow_purge`, off until the owner enables it)                                       | All (`fetchRetentionTenants`)                                            |
 | `edge-cache:purge`, the OAuth state sweep of `channel-accounts`                                                                | `active` only, on purpose: delivery or handshake state, no personal data |
 
 `tests/retention-tenant-coverage.test.ts` classifies every purge, retention,
 anonymisation and sweep entrypoint under `scripts/`: a new one that is not
 listed there, or one that reads only `active` tenants without a written reason,
 fails the suite.
+
+### Workflow approval records (Issue #1818, ADR-0185)
+
+`awcms_workflow_*` rows are kept 24 months after the instance completes (longer
+for a governed resource type) and are then removed WHOLE, never table by table,
+by `awcms_workflow_purge_instance`, a definer function bound to a NOLOGIN owner
+role; the generic engine cannot express "this whole tree or none" nor the
+referencers an instance still has. The scheduled caller is `workflow:purge`
+(`scripts/workflow-purge.ts`): it connects as its own role, walks every tenant,
+takes the tenant's shared retention lock before each purge so a legal hold
+created meanwhile is honoured, purges one instance per transaction through a
+keyset cursor and writes one audit row per batch; then it purges delegations
+24 months after they ended, once no surviving decision cites them (S4). A legal
+hold released less than 30 days ago still holds both (owner decision of 17
+December 2026). **It ships off**: a dry run
+unless `--commit` and `WORKFLOW_PURGE_ENABLED=true` are both present, and its
+crontab line is commented out. The owner enables it per environment after
+reading a dry-run report; until then the retention ledger entries of the six
+workflow tables stay where they are. See
+`src/modules/workflow-approval/README.md` for the slices (S3 and S4 shipped here,
+S5 enablement remains).
 
 ## Legal hold
 
@@ -213,6 +235,19 @@ Beyond that, PostgreSQL queues lock requests, so once a creator is waiting, new 
 **Adding a sweep.** Check the hold and run the mutating statement in the **same** transaction, after the check. `tests/legal-hold-sweep-serialization.test.ts` pins the inventory of files that call the guard (adding one means adding it there, which is the review), that in every function that asks the guard and deletes or updates, both sit in ONE transaction callback (a check in one transaction and a mutation in another, or outside one, fails it), that the guard and `createLegalHold` take the lock before they read or write, and that a TypeScript caller of a legal-hold-aware destructive SQL function is a known wrapper that locks first. `sql/795` purge functions have no TypeScript caller yet; the day one is added it must take the shared lock too. `tests/integration/legal-hold-sweep-serialization.integration.test.ts` proves the behaviour with two real sessions, and carries a control that reproduces the original race with a lock-free guard.
 
 **Not covered.** The database does not enforce a hold by itself: the `NOT EXISTS (...legal_holds...)` clauses in the `sql/940`, `sql/981` and `sql/881` functions read the committed state of their own statement and do not take this lock, so a caller that skips the lock (a hand-run `SELECT awcms_crm_lead_retention_sweep(...)`) is still exposed to the window. Enforcing the hold at the database level for every writer is recorded as a separate limitation.
+
+### Manual purge endpoints honor a hold too (Issue #2107)
+
+The scheduled sweeps are not the only irreversible delete paths. Four operator-triggered endpoints hard-delete a row: `POST /api/v1/blog/posts/{id}/purge`, `.../blog/pages/{id}/purge`, `.../blog/institutions/{id}/purge` and `.../media/objects/{id}/purge`. Each now goes through the same guard, in the **same transaction as the delete**, after the guard has taken the tenant's SHARED retention lock (`src/lib/retention/manual-purge-legal-hold.ts`, `refuseManualPurgeUnderLegalHold`). The order inside the route is: authorize, `Idempotency-Key`, replay lookup, **legal-hold guard**, eligibility checks, delete.
+
+- **A held resource answers `409 LEGAL_HOLD_ACTIVE`** and nothing is deleted. The refusal writes one audit row at `warning` severity (`blog.post.purge_refused_legal_hold`, `blog.page.purge_refused_legal_hold`, `blog.institution.purge_refused_legal_hold`, `news_media.object.purge_refused_legal_hold`) carrying only the resource id, the descriptor key and the acting tenant user id: no title, slug, body or object key, and no hold id.
+- **The refusal is not stored for idempotent replay.** A hold can be released, so a retry with the same `Idempotency-Key` re-evaluates instead of replaying a stale refusal.
+- **Which descriptor each endpoint asks about.** Institutions: `blog_content.blog_institutions`. Posts: `blog_content.blog_posts`. Pages: `blog_content.blog_pages`. Media: `media_library.news_media_objects`. All are registered (posts and pages since Issue #2127), so a hold can be scoped to any of them or cover the whole tenant; a hold scoped to institutions does NOT protect posts or pages. The three blog descriptors are `delegated` with `status_transition_then_purge` and no scheduled sweep: registering them does not make the engine delete anything, because the only delete is the operator's manual purge of an already soft-deleted row. The constants are in `src/modules/blog-content/domain/blog-lifecycle-keys.ts`, and a test pins them to the registered keys.
+- **Pending-upload TTL purge is outside hold scope.** `purgeExpiredPendingNewsMediaObject` (the `news-media-r2-reconcile` job) hard-deletes a `failed` upload past its TTL. Such a row never became a real resource (never published, referenced or retained), so a hold has nothing to protect there and honoring it would only leave a dead row and an orphan object store entry. The manual purge of a real, soft-deleted media object does ask the guard.
+- **A hold committed concurrently is honored.** A purge that starts while a hold creator holds the EXCLUSIVE lock waits for the creator to commit, then reads the hold and is refused. A purge that holds the shared lock first finishes before the hold can be created, exactly as for a sweep batch.
+- **Media: the bytes.** The endpoint only deletes the registry row (ADR-0056 section B) and calls no storage API, so a refusal leaves the row and the object untouched. `news-media:reconcile` passes the hold guard only to its registry-purge step; its R2 step has no hold check of its own, and is protected only indirectly: a held row still exists, so its object is not an orphan-in-R2.
+
+The workflow-instance purge-eligibility function (`sql/759`) is a separate part of the same audit and is handled with its first caller, not here.
 
 ## Dry-run lifecycle planning
 

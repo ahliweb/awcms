@@ -402,6 +402,8 @@ paths:
           $ref: "#/components/responses/Unauthorized"
         "403":
           $ref: "#/components/responses/Forbidden"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/setup/initialize:
     post:
       operationId: postSetupInitialize
@@ -529,6 +531,19 @@ paths:
                 $ref: "#/components/schemas/ApiError"
         "429":
           $ref: "#/components/responses/RateLimited"
+        "503":
+          description: >-
+            Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is
+            full (answered before the password is checked or hashed and nothing
+            is written), or `DATABASE_BUSY` when the database refuses new work.
+            Retry after the `Retry-After` seconds.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/setup/status:
     get:
       operationId: getSetupStatus
@@ -614,6 +629,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tenants/{id}/restore:
     post:
       operationId: restoreTenant
@@ -662,6 +679,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/tenants:
     get:
       operationId: listTenants
@@ -791,6 +810,21 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "409":
           description: Idempotency-Key reused with a different request, or tenant_code already taken.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "503":
+          description: >-
+            Busy (Issue #1962). `AUTH_BUSY` when the password-hashing gate is
+            full (answered before the password is checked or hashed and nothing
+            is written), or `DATABASE_BUSY` when the database refuses new work.
+            Retry after the `Retry-After` seconds.
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
           content:
             application/json:
               schema:

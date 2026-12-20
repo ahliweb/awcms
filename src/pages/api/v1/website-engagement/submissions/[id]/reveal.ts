@@ -29,6 +29,7 @@ import { WEBSITE_ENGAGEMENT_GUARDS } from "../../../../../../modules/website-eng
  * logged as a URL, or prefetched.
  */
 export const POST = defineTenantRoute({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   authorize: WEBSITE_ENGAGEMENT_GUARDS.revealSubmissions,
   handler: async (context) => {

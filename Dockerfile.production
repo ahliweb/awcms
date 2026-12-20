@@ -11,13 +11,14 @@
 # against a privileged connection before this container's first start
 # (docs/awcms/deployment-profiles.md §Model dua-peran basis data).
 
-FROM oven/bun:1.4.5 AS base
+FROM oven/bun:1.4.5@sha256:3aa040e5445efa09d75bb428a64ba50db13e2b3ac9b6b0c7f145615f62b2ee18 AS base
 
 # The perl-base CVE workaround (#833) below is KEPT. Re-checked against the
 # 1.4.5 image (2026-11-29): `dpkg -s perl-base` inside oven/bun:1.4.5 reports
 # 5.40.1-6+deb13u1 — i.e. the base image ALREADY carries the Debian fix, so
 # the three CVEs below are not present in it (oven/bun:1.4.5 index digest
-# sha256:3aa040e5445e..., published 2026-11-19; `bun --version` in the image
+# sha256:3aa040e5445e..., the one pinned below, published 2026-11-19;
+# `bun --version` in the image
 # prints 1.4.5). The same check on 1.4.4 (2026-10-24, #1172) gave the same
 # perl-base version. The step is
 # `apt-get upgrade`: a no-op when the base is already patched, and it closes
@@ -28,8 +29,26 @@ FROM oven/bun:1.4.5 AS base
 # `runtime` stage (the application image) no longer descends from it: it starts
 # from the distroless variant pinned by digest (Issue #1785, see that stage). So
 # the `apt-get upgrade` above does not reach the application image any more —
-# there is no apt in it, and that is the point. Here `base` is pinned by tag, not
-# by digest (floating `latest` is never used).
+# there is no apt in it, and that is the point. Here `base` is pinned by tag AND
+# by the INDEX digest (Issue #2001; floating `latest` is never used): the
+# registry cannot move what the build starts from, so the layers of the base
+# image are identical for every build of the same commit. To move it, resolve the
+# digest with `docker buildx imagetools inspect oven/bun:<pin>` and edit tag and
+# digest together, in the same change as the Bun pin.
+#
+# `apt-get upgrade` review (Issue #2001), conclusion: KEPT. Pinning the digest
+# makes the base reproducible, and the `apt-get upgrade` layer on top of it is
+# the one deliberately NOT: two cold builds on different days can differ in
+# Debian packages. That is accepted because this stage is the build toolchain and
+# the `jobs` image (which receives job secrets), where a missing fixable Debian
+# security update costs more than a bit-for-bit rebuild; the application image
+# (`runtime`) has no apt and is fully reproducible from its own digest. A cached
+# build reuses the layer; a release build that must be byte-identical rebuilds
+# with the same cache. Options that were weighed and not taken: dropping the step
+# (loses the interim fix path, the base is only patched when oven/bun republishes),
+# a dated Debian snapshot mirror (reproducible, but then nobody is applying
+# security fixes until someone moves the date), and `apt-get upgrade` in CI only
+# (the published `jobs` image is built in CI anyway, so it changes nothing there).
 #
 # Original finding (#833, 2026-09-27) for oven/bun:1.4.2: its Debian (trixie)
 # base shipped perl-base 5.40.1-6 with three CRITICAL, fixed-upstream CVEs

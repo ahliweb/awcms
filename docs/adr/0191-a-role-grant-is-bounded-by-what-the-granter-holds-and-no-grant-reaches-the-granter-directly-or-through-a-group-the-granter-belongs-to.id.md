@@ -1,13 +1,13 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0191-a-role-grant-is-bounded-by-what-the-granter-holds-and-no-grant-reaches-the-granter-directly-or-through-a-group-the-granter-belongs-to.md)
 
-<!-- i18n-source-hash: sha256:94d96a13f2883a6c673aee8e0c048b0c1db3f9d7bcf156f65647fb34888ade1c -->
+<!-- i18n-source-hash: sha256:83a5c7dad2f2019f8497436f0796f99f4924b8e2e67366a8418777aca1085dcb -->
 
 # ADR-0191 — Pemberian peran dibatasi oleh apa yang dipegang pemberinya, dan tidak ada pemberian yang sampai ke pemberinya sendiri, langsung maupun lewat grup yang ia ikuti
 
-- **Status:** Diusulkan
-- **Tinjauan:** menjadi Diterima hanya setelah pemilik menyetujuinya. Sampai saat itu ia adalah rekomendasi: tidak ada isi ADR ini yang diimplementasikan, dan kode di `main` berperilaku seperti dijelaskan di Konteks. Perubahan ini hanya dokumen: tanpa kode, migrasi, OpenAPI, AsyncAPI, permission, atau entri registry modul.
+- **Status:** Diterima (keenam langkah selesai: #2024, #2163, #2166, #2170, #2172, #2174, #2177, dan #2178 (event audit pemberian ke diri sendiri); tindak lanjut masih terbuka)
+- **Tinjauan:** pemilik memilih kelima jawaban yang direkomendasikan pada 2026-12-11 (dicatat di PR #2042) dan menerima ADR ini pada 2026-12-17 lewat dialog pilihan baku (dicatat di Issue #2162). Keenam langkah bagian 5 sudah diimplementasikan: langkah 1 PR #2024, langkah 2 PR #2163, langkah 3a PR #2166, langkah 3b PR #2170, langkah 4 (laporan dampak `bun run identity-access:granter-bounds:report`) PR #2172, langkah 5 (flag `assignable` dan picker bertanda) PR #2174, langkah 6 (dokumen) PR #2177. Jalankan laporan dampak sebelum mengaktifkan `enforce`. Batas ini dikirim dalam `report`; tindak lanjut yang masih terbuka tercantum di akhir ADR ini.
 - **Tanggal:** 2026-12-11
-- **Pengambil keputusan:** ahliweb (pemilik), menunggu persetujuan. Arahan pemilik 2026-12-11 adalah aturan subset ketat dengan pengecualian untuk peran `owner`, ditambah penolakan pemberian peran ke grup yang memuat pelaku; rincian di bawah adalah rancangan yang diajukan untuk persetujuan itu.
+- **Pengambil keputusan:** ahliweb (pemilik). Diterima 2026-12-17. Arahan pemilik 2026-12-11 adalah aturan subset ketat dengan pengecualian untuk peran `owner`, ditambah penolakan pemberian peran ke grup yang memuat pelaku; rincian di bawah adalah rancangan yang diajukan untuk persetujuan itu.
 - **Terkait:** [ADR-0004](0004-rbac-abac-default-deny.id.md) (RBAC + ABAC default-deny), [ADR-0030](0030-business-scope-hierarchy-generic-authorization-layer.id.md) (business scope, yang sudah menolak assignment yang diberikan ke diri sendiri), [ADR-0031](0031-segregation-of-duties-conflict-enforcement.id.md) (SoD), [ADR-0053](0053-platform-scoped-permissions.id.md) (permission lingkup platform), [ADR-0078](0078-a-grant-carries-its-own-scope.id.md) dan [ADR-0079](0079-the-legacy-grant-table-becomes-read-only-history.id.md) (satu tabel grant, satu fragmen pembaca), [ADR-0081](0081-a-user-group-is-a-subject-that-grants-roles.id.md) (grup adalah subjek yang memegang peran), [ADR-0082](0082-an-invitation-carries-its-own-policy.id.md) (undangan menyebut peran), [ADR-0090](0090-delegated-access-prints-a-real-tenant-user.id.md) (akses terdelegasi), dan PR #2024 (menolak assignment peran per orang yang targetnya adalah pelaku).
 
 ## Konteks
@@ -115,8 +115,41 @@ Setiap jalur yang menambah apa yang boleh dilakukan sebuah subjek dibatasi oleh 
 
 ## Pertanyaan untuk pemilik
 
-1. Menolak penambahan diri ke grup yang sudah memegang peran (disarankan), atau hanya menolak pemberian peran ke grup seperti itu?
-2. Mempertahankan penolakan assignment ke diri sendiri juga untuk `owner` (disarankan), dengan konsekuensi tenant satu orang membutuhkan orang kedua untuk key terkecuali seperti key konfigurasi geolokasi; atau mengizinkan owner meng-assign diri hanya peran yang membawa pengecualian grant owner, dengan step-up dan event audit kritis?
-3. Mengirim batas dalam mode `report` satu rilis dahulu (disarankan), atau langsung ditegakkan?
-4. Membandingkan hanya kepemilikan seluruh tenant (disarankan), atau semua kepemilikan?
-5. Membawa peran assignment business scope ke batas yang sama dalam pekerjaan ini, atau memperlakukannya sebagai tindak lanjut (disarankan, karena ADR-0030 sudah menolak assignment ke diri sendiri dan membatasinya per scope)?
+Dijawab pemilik pada 2026-12-11 dengan semua opsi yang direkomendasikan (PR #2042); ADR ini diterima pada 2026-12-17.
+
+1. Menolak penambahan diri ke grup yang sudah memegang peran (disarankan), atau hanya menolak pemberian peran ke grup seperti itu? **Jawaban:** tolak penambahan diri ke grup yang sudah memegang peran.
+2. Mempertahankan penolakan assignment ke diri sendiri juga untuk `owner` (disarankan), dengan konsekuensi tenant satu orang membutuhkan orang kedua untuk key terkecuali seperti key konfigurasi geolokasi; atau mengizinkan owner meng-assign diri hanya peran yang membawa pengecualian grant owner, dengan step-up dan event audit kritis? **Jawaban:** penolakan tetap berlaku untuk `owner`.
+3. Mengirim batas dalam mode `report` satu rilis dahulu (disarankan), atau langsung ditegakkan? **Jawaban:** mode `report` satu rilis dahulu.
+4. Membandingkan hanya kepemilikan seluruh tenant (disarankan), atau semua kepemilikan? **Jawaban:** hanya kepemilikan seluruh tenant.
+5. Membawa peran assignment business scope ke batas yang sama dalam pekerjaan ini, atau memperlakukannya sebagai tindak lanjut (disarankan, karena ADR-0030 sudah menolak assignment ke diri sendiri dan membatasinya per scope)? **Jawaban:** tindak lanjut.
+
+## Amandemen 1 (2026-12-17): pemulihan peran adalah jalur pemberian, dan jendela artefak yang tertunda
+
+Diputuskan pemilik pada 2026-12-17 lewat dialog pilihan baku, saat tinjauan independen PR #2170.
+
+- **(A) `restoreRole` dibatasi.** Memulihkan peran yang dihapus lunak menghidupkan kembali izinnya bagi setiap pemegang saat ini, termasuk anggota grup yang ditambahkan ketika peran itu terhapus. Maka pemulih harus memegang setiap izin peran yang dipulihkan: helper yang sama, saklar yang sama (`off` / `report` / `enforce`), aksi audit yang sama (`grant_bound_would_refuse` / `grant_bound_refused`, path `restore_role`), `409 ROLE_NOT_WITHIN_HOLDINGS` pada `POST /api/v1/roles/{id}/restore`, dan pengecualian `owner` yang sama. Bagian 1 mendapat jalur (h): memulihkan peran. Hanya peran yang benar-benar terhapus lunak yang diperiksa; percobaan ulang pada peran yang hidup atau tidak ada tetap 404 biasa.
+- **(B) Artefak yang tertunda tidak diperiksa ulang saat ditebus.** Undangan atau pemberian terdelegasi yang dibuat sebelum `enforce` diterapkan sebagaimana dipilih saat diterima atau ditebus (saat itu tidak ada administrator yang bertindak; bagian 4). Sebagai gantinya, laporan dampak langkah 4 WAJIB mendaftar undangan yang masih tertunda dan pemberian terdelegasi yang belum ditebus yang perannya melebihi pegangan pembuatnya, dan runbook enforce meminta mencabut serta menerbitkan ulang sebelum beralih ke `enforce`. Tidak ada perubahan runtime.
+- **Belum dibatasi:** assignment business scope (Pertanyaan 5, tindak lanjut). Gerbang statis mendaftarkannya sebagai pengecualian bernama agar tetap terlihat.
+
+## Amandemen 2 (2026-12-17): kirim ulang undangan adalah jalur pemberian, dan undangan tertunda yang kedaluwarsa didaftar
+
+Diputuskan pemilik pada 2026-12-17 lewat dialog pilihan baku ("laporkan dan batasi kirim ulang"), saat tinjauan independen PR #2172.
+
+- **Temuan.** Undangan tertunda tidak pernah dipindah ke `expired`, dan `resendInvitation` (`POST /api/v1/invitations/{id}/resend`) memperbarui `expires_at` tanpa pengecekan batas, sehingga menghidupkan kembali undangan, lengkap dengan peran yang dipilih pembuatnya sebelumnya, bagi siapa pun yang mengirim ulang.
+- **(A) Kirim ulang dibatasi.** Peran undangan dibatasi oleh pegangan tenant-wide PENGIRIM ULANG: helper yang sama, saklar yang sama, aksi audit yang sama (path `resend_invitation`) dan pengecualian `owner` yang sama; `409 ROLE_NOT_WITHIN_HOLDINGS` pada rute kirim ulang. Bagian 1 mendapat jalur (i): kirim ulang undangan. Penolakan dikembalikan sebagai outcome di dalam transaksi sehingga baris auditnya tersimpan.
+- **(B) Laporan dampak mendaftar setiap undangan `status = 'pending'`**, berapa pun `expires_at`-nya, dengan hitungan terpisah untuk yang sudah lewat kedaluwarsa (masih bisa dikirim ulang), dan semuanya menghalangi verdict kesiapan seperti undangan melebihi-batas lainnya. Verdict juga tidak siap bila saklar `off`, dan laporan mencetak `grant_bound_would_refuse` paling awal di jendelanya agar operator bisa memastikan mode `report` mencakup jendela itu.
+
+## Amandemen 3 (2026-12-17): sikap pemilih peran selama batas belum diberlakukan
+
+Diputuskan pemilik pada 2026-12-17 lewat dialog pilihan baku, saat tinjauan PR #2174 (langkah 5).
+
+- Flag `assignable` bersifat penasihat dan dihitung di setiap mode saklar. Pada `report` dan `off` server masih menerima pemberian yang ditandai false, sehingga pemilih mempertahankan peran itu TETAP AKTIF dan menampilkan catatan peringatan yang terlihat ("memberi akses lebih banyak daripada yang Anda pegang; akan ditolak setelah penegakan aktif", dan "tidak diberlakukan" untuk `off`). Hanya pada `enforce` peran itu dinonaktifkan (`aria-disabled` ditambah alasan yang terlihat). Penjaga tombol Assign di `/admin/users` dan keadaan kosong `/admin/partners` mengikuti aturan yang sama.
+- Peran sistem tidak ditawarkan di pemilih mana pun.
+
+## Tindak lanjut yang masih terbuka (2026-12-17)
+
+Rencana bagian 5 sudah lengkap; yang tersisa berikut, tidak ada yang memblokir ADR ini:
+
+- **Menaikkan batas dari `report` ke `enforce`.** Keputusan pemilik. Baca dulu laporan dampak tiap tenant, selesaikan yang terdaftar, baru beralih; pertahankan `IDENTITY_ACCESS_GRANTER_BOUND_MODE` satu rilis lagi sebagai rollback.
+- **Penetapan business scope belum dibatasi** (Pertanyaan 5, issue #2176). Ia tetap menjadi pengecualian bernama di gerbang statis.
+- **Risiko sisa yang dicatat** (threat model, `docs/awcms/20_threat_model_security_architecture.md`): pemeriksaan bersifat sesaat, kondisi ABAC tidak dibandingkan, flag `assignable` tidak mencerminkan `SELF_ASSIGN_DENIED`. Setiap penolakan pemberian ke diri sendiri menulis event audit `grant_self_assign_refused` sejak PR #2178.

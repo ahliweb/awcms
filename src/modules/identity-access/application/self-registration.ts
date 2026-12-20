@@ -44,12 +44,15 @@
  * admin fixes the template and re-triggers it.
  */
 import { linkIdentityToPrincipal } from "./principal-store";
-import { generateResetToken } from "../../../lib/auth/reset-token";
-import { hashPassword } from "../../../lib/auth/password";
+import { generateUnusablePasswordHash } from "../../../lib/auth/password";
 import { createPersonProfileForIdentity } from "../../profile-identity/application/person-profile";
 import type { AuthNotificationPort } from "../../_shared/ports/auth-notification-port";
 import { isMailableLoginIdentifier } from "../domain/password-reset-policy";
 import { grantRolePolicy } from "./access-policy-writer";
+import {
+  assertRolesWithinGranterBounds,
+  RoleNotWithinHoldingsError
+} from "./granter-bounds";
 import {
   requestPasswordReset,
   type RequestPasswordResetOptions
@@ -196,7 +199,9 @@ export type ApproveRegistrationResult =
    * they can see. It leaks nothing they do not already hold — listing this
    * tenant's roles is what `registration_requests.read` already showed them.
    */
-  | { outcome: "system_role"; roleCodes: string[] };
+  | { outcome: "system_role"; roleCodes: string[] }
+  /** ADR-0191: a chosen role confers more than the reviewer holds (`enforce` only). */
+  | { outcome: "role_not_within_holdings" };
 
 export type ApproveRegistrationOptions = {
   roleIds: string[];
@@ -288,6 +293,32 @@ export async function approveRegistrationRequest(
     }
 
     grantedRoleCodes = found.map((role) => role.role_code).sort();
+
+    // ADR-0191 section 1(g): the reviewer chooses these roles at this moment,
+    // so they are bounded by the reviewer's holdings (the permission that gates
+    // approval, `registration_requests.approve`, says nothing about what the
+    // reviewer may hand out). Behind the report/enforce switch and before the
+    // first write; returned as an outcome so the audit row COMMITs.
+    try {
+      await assertRolesWithinGranterBounds(tx, {
+        tenantId,
+        granterTenantUserId: reviewerTenantUserId,
+        roleIds: options.roleIds,
+        path: "approve_registration",
+        resourceType: "registration_request",
+        resourceId: requestId,
+        ...(options.correlationId === undefined
+          ? {}
+          : { correlationId: options.correlationId })
+      });
+    } catch (error) {
+      // tx-swallow-ok: raised by application code before any write; no
+      // database error is caught here, so the transaction is still healthy.
+      if (error instanceof RoleNotWithinHoldingsError) {
+        return { outcome: "role_not_within_holdings" };
+      }
+      throw error;
+    }
   }
 
   // Not `emailVerified`: an approving reviewer confirmed the person should have
@@ -298,11 +329,13 @@ export async function approveRegistrationRequest(
     displayName: request.display_name
   });
 
-  // An unusable credential: the hash of 32 CSPRNG bytes that are discarded
-  // immediately. The column is NOT NULL and login verifies against it, so there
-  // is no "no password" state to represent — this is the closest honest thing,
-  // and it is unguessable rather than a shared placeholder.
-  const unusablePasswordHash = await hashPassword(generateResetToken());
+  // An unusable credential: a 256-bit digest no password maps to (see
+  // `generateUnusablePasswordHash`; no argon2id run, so it is safe inside this
+  // transaction, Issue #1962). The column is NOT NULL and login verifies
+  // against it, so there is no "no password" state to represent — this is the
+  // closest honest thing, and it is unguessable rather than a shared
+  // placeholder.
+  const unusablePasswordHash = generateUnusablePasswordHash();
 
   const identityRows = (await tx`
     INSERT INTO awcms_identities

@@ -38,6 +38,15 @@ msgstr "Tutup tab, lalu buka AWCMS dari ikon baru di Layar Utama, kemudian masuk
 msgid "Come back to this page in the installed app and choose Enable on this device. iOS asks for permission only at that moment."
 msgstr "Kembali ke halaman ini di aplikasi yang terpasang dan pilih Aktifkan di perangkat ini. iOS baru meminta izin pada saat itu."
 
+msgid "Gives more access than you hold"
+msgstr "Memberi akses lebih banyak daripada yang Anda pegang"
+
+msgid "Gives more access than you hold; will be refused once enforcement is on"
+msgstr "Memberi akses lebih banyak daripada yang Anda pegang; akan ditolak setelah penegakan aktif"
+
+msgid "Gives more access than you hold; not enforced"
+msgstr "Memberi akses lebih banyak daripada yang Anda pegang; tidak diberlakukan"
+
 msgid "Notifications are blocked for this site. This page cannot ask again — allow them in the browser or iOS Settings for this site or app, then reload. No notification will be sent until you do."
 msgstr "Notifikasi diblokir untuk situs ini. Halaman ini tidak dapat meminta lagi — izinkan di pengaturan peramban atau Pengaturan iOS untuk situs atau aplikasi ini, lalu muat ulang. Tidak ada notifikasi yang dikirim sampai Anda melakukannya."
 
@@ -7864,6 +7873,9 @@ msgstr "Ya, ini saya"
 msgid "No, this is not me"
 msgstr "Bukan, ini bukan saya"
 
+msgid "Your access is limited to part of the business, so the event and delivery lists are not shown. Ask someone with tenant-wide access to inspect the outbox."
+msgstr "Akses Anda terbatas pada sebagian bisnis, sehingga daftar event dan delivery tidak ditampilkan. Minta orang dengan akses seluruh-tenant untuk memeriksa outbox."
+
 msgid "Your Telegram chat is linked and receives your alerts:"
 msgstr "Chat Telegram Anda tertaut dan menerima notifikasi Anda:"
 
@@ -13568,3 +13580,174 @@ msgstr "Unduh {label}"
 
 msgid "Only public objects that are verified or attached resolve"
 msgstr "Hanya objek publik yang terverifikasi atau terlampir yang terselesaikan"
+
+msgid "Add allowed move"
+msgstr "Tambah perpindahan yang diizinkan"
+
+msgid "Add at least one stage."
+msgstr "Tambahkan setidaknya satu tahap."
+
+msgid "Add stage"
+msgstr "Tambah tahap"
+
+msgid "A lead can only move along these edges. A condition is checked every time a lead is moved."
+msgstr "Prospek hanya dapat berpindah mengikuti jalur ini. Syarat diperiksa setiap kali prospek dipindahkan."
+
+msgid "Allowed moves"
+msgstr "Perpindahan yang diizinkan"
+
+msgid "An allowed move must change the stage."
+msgstr "Perpindahan yang diizinkan harus mengubah tahap."
+
+msgid "An IANA time zone, for example Asia/Jakarta."
+msgstr "Zona waktu IANA, misalnya Asia/Jakarta."
+
+msgid "A published revision never changes. A change is a new revision; leads in a removed stage are moved by an explicit, audited migration."
+msgstr "Revisi yang sudah diterbitkan tidak pernah berubah. Perubahan berarti revisi baru; prospek di tahap yang dihapus dipindahkan lewat migrasi eksplisit yang diaudit."
+
+msgid "A stage key cannot be changed once published."
+msgstr "Kunci tahap tidak dapat diubah setelah diterbitkan."
+
+msgid "A stage key must start with a lower case letter and use only lower case letters, digits and underscores."
+msgstr "Kunci tahap harus diawali huruf kecil dan hanya memakai huruf kecil, angka, dan garis bawah."
+
+msgid "A stage to move leads out of is not part of the current revision. Reload the page and try again."
+msgstr "Tahap asal pemindahan prospek bukan bagian dari revisi saat ini. Muat ulang halaman lalu coba lagi."
+
+msgid "Back to the pipeline settings"
+msgstr "Kembali ke pengaturan pipeline"
+
+msgid "Choose the stage leads start in."
+msgstr "Pilih tahap awal prospek."
+
+msgid "Confirm that you understand the revision cannot be changed once published."
+msgstr "Konfirmasikan bahwa Anda memahami revisi tidak dapat diubah setelah diterbitkan."
+
+msgid "Could not save the pipeline. Please try again."
+msgstr "Pipeline tidak dapat disimpan. Silakan coba lagi."
+
+msgid "Create a lead pipeline with its first published revision: the stages, their categories and the moves a lead may make."
+msgstr "Buat pipeline prospek beserta revisi pertamanya yang langsung diterbitkan: tahap, kategorinya, dan perpindahan yang boleh dilakukan prospek."
+
+msgid "Create pipeline"
+msgstr "Buat pipeline"
+
+msgid "Each stage has a category from a fixed list, so reports never depend on the names you choose. A lead cannot start in a converted stage."
+msgstr "Setiap tahap punya kategori dari daftar tetap, sehingga laporan tidak bergantung pada nama pilihan Anda. Prospek tidak dapat dimulai di tahap terkonversi."
+
+msgid "Enter a code (lower case letters, digits, - and _, 2 to 40 characters) and a name."
+msgstr "Isi kode (huruf kecil, angka, - dan _, 2 sampai 40 karakter) dan nama."
+
+msgid "Every allowed move needs a from and a to stage."
+msgstr "Setiap perpindahan yang diizinkan butuh tahap asal dan tahap tujuan."
+
+msgid "Every stage needs a name."
+msgstr "Setiap tahap perlu nama."
+
+msgid "If leads are in a stage you removed, choose the stage they move to. Each moved lead gets an audited transition. A converted lead can only move to another converted stage."
+msgstr "Jika ada prospek di tahap yang Anda hapus, pilih tahap tujuannya. Setiap prospek yang dipindahkan mendapat transisi yang diaudit. Prospek terkonversi hanya dapat dipindahkan ke tahap terkonversi lain."
+
+msgid "I understand that a published revision cannot be changed."
+msgstr "Saya memahami bahwa revisi yang sudah diterbitkan tidak dapat diubah."
+
+msgid "Kept in the audit log of the revision."
+msgstr "Disimpan di log audit revisi."
+
+msgid "Leads are in stages this revision removes. Choose where they move to for:"
+msgstr "Ada prospek di tahap yang dihapus revisi ini. Pilih tujuan pemindahannya untuk:"
+
+msgid "Leads cannot be moved into or out of a converted stage this way. Record a conversion or its reversal instead:"
+msgstr "Prospek tidak dapat dipindahkan masuk atau keluar dari tahap terkonversi dengan cara ini. Catat konversi atau pembalikannya sebagai gantinya:"
+
+msgid "Leads cannot start in a converted stage: conversion is recorded, never assumed."
+msgstr "Prospek tidak dapat dimulai di tahap terkonversi: konversi dicatat, tidak diasumsikan."
+
+msgid "Leads in removed stages"
+msgstr "Prospek di tahap yang dihapus"
+
+msgid "Leads start here"
+msgstr "Prospek mulai di sini"
+
+msgid "Lower case letters, digits, - and _, starting with a letter. Unique in the tenant and not changeable later."
+msgstr "Huruf kecil, angka, - dan _, diawali huruf. Unik di tenant dan tidak dapat diubah kemudian."
+
+msgid "Lower case letters, digits and underscores, starting with a letter."
+msgstr "Huruf kecil, angka, dan garis bawah, diawali huruf."
+
+msgid "Move leads of {stage} to"
+msgstr "Pindahkan prospek {stage} ke"
+
+msgid "New pipeline"
+msgstr "Pipeline baru"
+
+msgid "New revision"
+msgstr "Revisi baru"
+
+msgid "New revision of {name}"
+msgstr "Revisi baru {name}"
+
+msgid "No leads to move"
+msgstr "Tidak ada prospek untuk dipindahkan"
+
+msgid "No pipeline exists yet."
+msgstr "Belum ada pipeline."
+
+msgid "Pipeline {code}"
+msgstr "Pipeline {code}"
+
+msgid "Publish a new revision of the stages and allowed moves. A published revision never changes; leads keep the revision they moved under."
+msgstr "Terbitkan revisi baru untuk tahap dan perpindahan yang diizinkan. Revisi yang sudah diterbitkan tidak pernah berubah; prospek tetap mencatat revisi tempat ia berpindah."
+
+msgid "Removed stages move their leads through an audited migration. Undoing this means publishing another revision."
+msgstr "Tahap yang dihapus memindahkan prospeknya lewat migrasi yang diaudit. Membatalkannya berarti menerbitkan revisi lain."
+
+msgid "Remove stage {name}"
+msgstr "Hapus tahap {name}"
+
+msgid "Remove this allowed move"
+msgstr "Hapus perpindahan yang diizinkan ini"
+
+msgid "Revision {number}"
+msgstr "Revisi {number}"
+
+msgid "Revision {number} (current)"
+msgstr "Revisi {number} (saat ini)"
+
+msgid "Revision {number} replaces revision {current}"
+msgstr "Revisi {number} menggantikan revisi {current}"
+
+msgid "Revisions of {name}"
+msgstr "Revisi {name}"
+
+msgid "Some of the details are not valid. Check the pipeline and try again."
+msgstr "Sebagian rincian tidak valid. Periksa pipeline lalu coba lagi."
+
+msgid "Someone else changed this pipeline. Reload the page and try again."
+msgstr "Orang lain telah mengubah pipeline ini. Muat ulang halaman lalu coba lagi."
+
+msgid "Stage key"
+msgstr "Kunci tahap"
+
+msgid "Stage name"
+msgstr "Nama tahap"
+
+msgid "Stages"
+msgstr "Tahap"
+
+msgid "That pipeline is no longer available."
+msgstr "Pipeline itu sudah tidak tersedia."
+
+msgid "The business scope does not exist in this tenant."
+msgstr "Lingkup bisnis itu tidak ada di tenant ini."
+
+msgid "This pipeline code is already in use."
+msgstr "Kode pipeline ini sudah dipakai."
+
+msgid "Two allowed moves are the same."
+msgstr "Dua perpindahan yang diizinkan sama."
+
+msgid "Two stages have the same key."
+msgstr "Dua tahap memakai kunci yang sama."
+
+msgid "Your access is limited to part of the business, so you cannot create a pipeline for the whole tenant."
+msgstr "Akses Anda terbatas pada sebagian bisnis, sehingga Anda tidak dapat membuat pipeline untuk seluruh tenant."

@@ -24,6 +24,7 @@ type Prepared = { id: string; identifierId: string };
  * is `no-store`.
  */
 export const POST = defineTenantRoute<Prepared>({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: ({ params }) => {
     const id = asUuid(params.id);

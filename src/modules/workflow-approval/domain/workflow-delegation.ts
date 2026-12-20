@@ -199,6 +199,15 @@ export function validateCreateDelegationRequestBody(
     });
   }
 
+  // A window that has already ended is a client error here, not a 500 from the
+  // database guard (sql/956: a delegation cannot start already ended).
+  if (effectiveTo && new Date(effectiveTo).getTime() <= Date.now()) {
+    errors.push({
+      field: "effectiveTo",
+      message: "must be in the future."
+    });
+  }
+
   if (
     record.workflowKey !== undefined &&
     (typeof record.workflowKey !== "string" || record.workflowKey.length === 0)

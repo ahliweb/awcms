@@ -52,6 +52,7 @@ export const GET = defineTenantRoute({
 });
 
 export const POST = defineTenantRoute<EngagePrepared>({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: async ({ request }): Promise<EngagePrepared | Response> => {
     const bodyRead = await readJsonBody(request);

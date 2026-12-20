@@ -85,6 +85,8 @@ to. That is also why `assignRoleToGroup` rejects `is_system` roles, just like th
 per-person path — and here that refusal matters more, because a grant to a group
 also reaches everyone added LATER.
 
+> **See also [ADR-0191](0191-a-role-grant-is-bounded-by-what-the-granter-holds-and-no-grant-reaches-the-granter-directly-or-through-a-group-the-granter-belongs-to.md)** (note added 2026-12-17; the decision above is unchanged). Keeping the two authorities apart stops a group administrator from granting roles to their own group, but it did not bound WHAT a holder of `access_control.assign` may hand out, and it did not stop someone with that permission from granting a role to a group they belong to. ADR-0191 closes both: a grant to a group (and every other grant path, including adding a person to a group that holds roles) is bounded by the granter's own tenant-wide holdings, and a role grant to a group the actor belongs to, or the actor joining a group that holds a role, is refused with `SELF_ASSIGN_DENIED`.
+
 ## No `delete`
 
 Retiring a group is not one decision but three: what happens to the grants it

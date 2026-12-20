@@ -263,7 +263,10 @@ async function runGatedTransaction<T>(
     ({
       status: "rejected",
       response: fail(503, "DATABASE_BUSY", message, {}, undefined, {
-        "Retry-After": String(retryAfterSeconds)
+        "Retry-After": String(retryAfterSeconds),
+        // A saturation answer describes a moment, not a resource: no shared
+        // cache or CDN may store it and replay it to later clients.
+        "Cache-Control": "no-store"
       }),
       cause: { kind: "busy", message, retryAfterSeconds }
     }) satisfies TenantWorkOutcome<T>;

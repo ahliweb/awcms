@@ -1,17 +1,10 @@
-import type { APIRoute } from "astro";
-
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../lib/database/client";
-import { withTenant } from "../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../modules/_shared/tenant-route";
+import { authorizeInTransaction } from "../../../../../modules/identity-access/application/access-guard";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -83,50 +76,48 @@ function senderUnavailable(): Response {
  * `target.type` is `"role"` or `"tenant"` (unbounded) — a role granted
  * only the base permission can message specific users it already knows
  * about, but cannot blast an entire role/tenant.
+ *
+ * ADR-0193 step 4: a `costly_write` (it sends to a provider through the
+ * outbox) on `defineTenantRoute`, so it carries the strict class budget and
+ * fails closed when the shared limiter is down. The body is read in `prepare`
+ * (outside the transaction); its refusals, and every product answer below,
+ * still come after the permission check.
  */
-export const POST: APIRoute = async ({
-  request,
-  cookies,
-  locals,
-  clientAddress
-}) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+type AnnouncementPrepared = {
+  idempotencyKey: string | null;
+  validation: ReturnType<typeof validateAnnouncementInput>;
+};
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
+export const POST = defineTenantRoute<AnnouncementPrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  rateLimit: { class: "costly_write" },
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request, "large");
 
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const idempotencyKey = request.headers.get("idempotency-key");
-
-  const bodyRead = await readJsonBody(request, "large");
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const validation = validateAnnouncementInput(bodyRead.value);
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId ?? crypto.randomUUID();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      NOTIFICATION_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    return {
+      idempotencyKey: request.headers.get("idempotency-key"),
+      validation: validateAnnouncementInput(bodyRead.value)
+    };
+  },
+  authorize: NOTIFICATION_GUARD,
+  handler: async ({
+    tx,
+    tenantId,
+    auth,
+    tokenHash,
+    now,
+    request,
+    clientAddress,
+    locals,
+    prepared
+  }) => {
+    const { idempotencyKey, validation } = prepared;
+    const correlationId = locals.correlationId ?? crypto.randomUUID();
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -361,5 +352,5 @@ export const POST: APIRoute = async ({
     );
 
     return responseBody;
-  });
-};
+  }
+});

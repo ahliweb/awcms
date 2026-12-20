@@ -872,6 +872,8 @@ export type InvokeOptions = {
   body?: unknown;
   params?: Record<string, string>;
   locals?: Record<string, unknown>;
+  /** Astro's static route pattern (`context.routePattern`), for a route that reads it. */
+  routePattern?: string;
   cookies?: CookieJar;
   /**
    * Public-form challenge (Issue #1353). By default `invoke` adds a SOLVED
@@ -998,6 +1000,7 @@ export async function invoke<T = unknown>(
     url,
     params: options.params ?? {},
     locals: options.locals ?? {},
+    routePattern: options.routePattern,
     cookies: options.cookies ?? createCookieJar(),
     clientAddress: "127.0.0.1"
   } as unknown as APIContext;
@@ -1033,7 +1036,17 @@ export async function invoke<T = unknown>(
   }
 
   const text = await response.text();
-  const body = text.length > 0 ? (JSON.parse(text) as T) : (undefined as T);
+  // A CSV answer (the lead export, Issue #1675) is handed back as its text;
+  // everything else is parsed as before.
+  const isCsv = (response.headers.get("content-type") ?? "").startsWith(
+    "text/csv"
+  );
+  const body =
+    text.length === 0
+      ? (undefined as T)
+      : isCsv
+        ? (text as unknown as T)
+        : (JSON.parse(text) as T);
 
   return { status: response.status, body, response };
 }

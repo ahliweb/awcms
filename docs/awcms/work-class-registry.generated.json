@@ -4,17 +4,17 @@
     {
       "path": "src/pages/api/v1/abac/policies/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/abac/policies/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/access/assignments.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/access/delegated-grants/[id].ts",
@@ -44,7 +44,7 @@
     {
       "path": "src/pages/api/v1/access/modules.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/access/partner-engagements/[id].ts",
@@ -59,27 +59,27 @@
     {
       "path": "src/pages/api/v1/access/policies/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/access/policies/[id]/disable.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/access/policies/[id]/enable.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/access/policies/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/access/policies/simulate.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/analytics/devices.ts",
@@ -109,7 +109,7 @@
     {
       "path": "src/pages/api/v1/analytics/retention/purge.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/analytics/security.ts",
@@ -124,7 +124,7 @@
     {
       "path": "src/pages/api/v1/analytics/settings.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/analytics/summary.ts",
@@ -149,7 +149,7 @@
     {
       "path": "src/pages/api/v1/auth/mfa/admin/reset.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/auth/mfa/policy.ts",
@@ -199,12 +199,12 @@
     {
       "path": "src/pages/api/v1/auth/sso-providers/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/auth/sso-providers/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/auth/sso/[providerKey]/callback.ts",
@@ -877,13 +877,33 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/profile-link/index.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/profile-link/revoke.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-leads/leads/[id]/restore.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/subject-export.ts",
       "workClass": "interactive",
       "source": "factory"
     },
     {
       "path": "src/pages/api/v1/crm-leads/leads/[id]/touches.ts",
       "workClass": "interactive",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/crm-leads/leads/export.ts",
+      "workClass": "reporting",
       "source": "factory"
     },
     {
@@ -937,6 +957,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-leads/reports/funnel.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-leads/settings.ts",
       "workClass": "interactive",
       "source": "factory"
@@ -944,7 +969,7 @@
     {
       "path": "src/pages/api/v1/data-lifecycle/dry-run.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/data-lifecycle/legal-holds.ts",
@@ -954,7 +979,7 @@
     {
       "path": "src/pages/api/v1/data-lifecycle/legal-holds/[id]/release.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/data-lifecycle/registry.ts",
@@ -1029,17 +1054,17 @@
     {
       "path": "src/pages/api/v1/email/announcements/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/email/announcements/preview.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/email/messages/[id]/cancel.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/email/messages/index.ts",
@@ -1079,32 +1104,32 @@
     {
       "path": "src/pages/api/v1/email/suppressions/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/email/suppressions/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/email/templates/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/email/templates/[id]/preview.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/email/templates/[id]/restore.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/email/templates/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/email/test-recipients/[id].ts",
@@ -1349,37 +1374,37 @@
     {
       "path": "src/pages/api/v1/identity/business-scope/assignments/[id]/revoke.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/identity/business-scope/assignments/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/identity/business-scope/conflicts/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/identity/business-scope/exceptions/[id]/approve.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/identity/business-scope/exceptions/[id]/reject.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/identity/business-scope/exceptions/[id]/revoke.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/identity/business-scope/exceptions/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/idn-regions/datasets/[id]/activate.ts",
@@ -1428,6 +1453,11 @@
     },
     {
       "path": "src/pages/api/v1/inventory/balances/reconciliation.ts",
+      "workClass": "reporting",
+      "source": "factory"
+    },
+    {
+      "path": "src/pages/api/v1/inventory/balances/reconciliation/verdicts.ts",
       "workClass": "reporting",
       "source": "factory"
     },
@@ -1564,7 +1594,7 @@
     {
       "path": "src/pages/api/v1/modules/[moduleKey]/health/check.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/modules/[moduleKey]/jobs.ts",
@@ -2014,12 +2044,12 @@
     {
       "path": "src/pages/api/v1/reports/exports/[id]/disable.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/reports/exports/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/reports/exports/runs.ts",
@@ -2049,17 +2079,17 @@
     {
       "path": "src/pages/api/v1/reports/projections/[key]/rebuild/cancel.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/reports/projections/[key]/rebuild/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/reports/projections/[key]/reconcile.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/reports/projections/index.ts",
@@ -2079,22 +2109,22 @@
     {
       "path": "src/pages/api/v1/roles/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/roles/[id]/permissions.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/roles/[id]/restore.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/roles/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/seo/config.ts",
@@ -2149,7 +2179,7 @@
     {
       "path": "src/pages/api/v1/settings/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/site-profile/composed.ts",
@@ -2169,12 +2199,12 @@
     {
       "path": "src/pages/api/v1/site-search/index/rebuild.ts",
       "workClass": "reporting",
-      "source": "explicit"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/site-search/index/reconcile.ts",
       "workClass": "reporting",
-      "source": "explicit"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/site-search/index/status.ts",
@@ -2184,7 +2214,7 @@
     {
       "path": "src/pages/api/v1/site-search/settings.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/social-publishing/jobs/[id]/retry.ts",
@@ -2449,17 +2479,17 @@
     {
       "path": "src/pages/api/v1/tenant/modules/[moduleKey]/disable.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/tenant/modules/[moduleKey]/enable.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/tenant/modules/[moduleKey]/settings.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/tenant/modules/index.ts",
@@ -2554,7 +2584,7 @@
     {
       "path": "src/pages/api/v1/users/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/users/[id]/sessions/index.ts",
@@ -2569,7 +2599,7 @@
     {
       "path": "src/pages/api/v1/users/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/website-engagement/sources/[id]/index.ts",
@@ -2804,6 +2834,12 @@
       "rationale": "Scheduled retention purge (crm-follow-up:retention:purge, ADR-0159 O4, Issue #1485) — same tolerant-of-delay profile as social-publishing:retention:purge; purgeCrmFollowUp passes workClass: \"maintenance\" explicitly."
     },
     {
+      "path": "scripts/crm-leads-funnel-refresh.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled refresh of the lead funnel reporting projection (crm-leads:funnel:refresh, Issue #1681, ADR-0194), every 15 minutes — database-only: each tenant pass calls one SECURITY DEFINER function (sql/953) that re-counts the buckets touched by recent transitions. Tolerant of delay by construction: a late pass makes a report older, which the response states as `asOf`. Both its pass and its --dry-run pass workClass: \"maintenance\" explicitly."
+    },
+    {
       "path": "scripts/crm-leads-retention-sweep.ts",
       "workClass": "maintenance",
       "source": "registry",
@@ -2910,6 +2946,12 @@
       "workClass": "maintenance",
       "source": "registry",
       "rationale": "Operator-run rollback to the previously active dataset (idn-regions:rollback, ADR-0052) — same shape and same class as idn-regions:activate; run by hand to recover from a bad activation, never scheduled."
+    },
+    {
+      "path": "scripts/inventory-balances-reconcile.ts",
+      "workClass": "maintenance",
+      "source": "registry",
+      "rationale": "Scheduled, sliced stock-ledger verification (inventory:balances:reconcile, Issue #2098, ADR-0126), daily off-peak — read-only against the ledger, so a late or skipped pass only leaves the stored verdicts older (their age is shown, never hidden) and never changes stock. Each stock location is its own short tenant transaction and its own bounded statement through the narrow SECURITY DEFINER functions of sql/950, and every pick and every proof passes workClass: \"maintenance\" explicitly, including under --dry-run."
     },
     {
       "path": "scripts/news-media-r2-reconcile.ts",

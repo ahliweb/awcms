@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../../../lib/database/client";
-import { withTenant } from "../../../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -22,6 +14,13 @@ const READ_GUARD = {
   action: "read" as const
 };
 
+type PreviewBody = {
+  locale?: unknown;
+  variables?: unknown;
+};
+
+type PreviewPrepared = { body: PreviewBody | null | undefined };
+
 /**
  * `POST /api/v1/email/templates/{id}/preview` — renders a template for
  * admin preview. Never touches `awcms_email_messages`/the queue and
@@ -31,60 +30,40 @@ const READ_GUARD = {
  * sample values — `variables` still passes through the same category
  * allowlist as a real send, so a caller cannot inject an arbitrary
  * unlisted token even in preview.
+ *
+ * ADR-0193 step 4: default `write` class (a POST that reads and renders). The
+ * `read` action is admitted for a machine credential on both paths, so nothing
+ * changes for one.
  */
-export const POST: APIRoute = async ({ request, params, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-  const templateId = params.id;
+export const POST = defineTenantRoute<PreviewPrepared>({
+  workClass: "interactive",
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody<PreviewBody>(request);
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!templateId) {
-    return fail(400, "VALIDATION_ERROR", "Template id is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody<{
-    locale?: unknown;
-    variables?: unknown;
-  }>(request);
-
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const body = bodyRead.value;
-
-  const locale =
-    typeof body?.locale === "string" && body.locale.trim().length > 0
-      ? body.locale.trim()
-      : "en";
-
-  const overrideVariables =
-    body?.variables && typeof body.variables === "object"
-      ? (body.variables as Record<string, unknown>)
-      : {};
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    return { body: bodyRead.value };
+  },
+  authorize: READ_GUARD,
+  handler: async ({ tx, tenantId, prepared, params }) => {
+    const templateId = params.id;
+    const body = prepared.body;
+
+    if (!templateId) {
+      return fail(400, "VALIDATION_ERROR", "Template id is required.");
+    }
+
+    const locale =
+      typeof body?.locale === "string" && body.locale.trim().length > 0
+        ? body.locale.trim()
+        : "en";
+
+    const overrideVariables =
+      body?.variables && typeof body.variables === "object"
+        ? (body.variables as Record<string, unknown>)
+        : {};
 
     const template = await fetchActiveEmailTemplate(tx, tenantId, templateId);
 
@@ -114,5 +93,5 @@ export const POST: APIRoute = async ({ request, params, cookies }) => {
     );
 
     return ok({ locale, ...rendered });
-  });
-};
+  }
+});

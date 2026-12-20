@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](push-notifications.md)
 
-<!-- i18n-source-hash: sha256:f78b607f94443cd600ee8380ddb683a0fe4d113a9c27223ee9a77ece6a33f271 -->
+<!-- i18n-source-hash: sha256:b42e02cc0f729d8f149661e8da48e9ec888a4cfb4db571b483bcf9b8170efd1d -->
 
 # Notifikasi Push — Rahasia Auth Saat Disimpan dan Runbook Rollout
 
@@ -120,6 +120,21 @@ binding ke chat lain. Trigger tidak dapat membedakan re-key dari penukaran, jadi
 sengaja dibiarkan. Binding yang dicabut atau terhapus tidak membawa ciphertext dan
 tidak disentuh; cincin hash `TELEGRAM_CHAT_HASH_KEYS` adalah cincin terpisah dan
 tidak terpengaruh.
+
+#### Cincin titik kontak crm_leads
+
+`CRM_LEADS_ENCRYPTION_KEYS` dan `CRM_LEADS_HASH_KEYS` (`value_encrypted` dan
+`value_hash` pada `awcms_crm_lead_contact_points`) mengikuti langkah yang sama
+dengan `bun run crm-leads:contacts:rekey` (Issue #1683), yang mengenkripsi ulang
+dan menghitung ulang hash setiap titik kontak hidup di bawah kunci aktif tiap
+cincin. Bedanya: ia berjalan sebagai role khususnya sendiri (`awcms_crm_lead_rekey`,
+`CRM_LEADS_REKEY_DATABASE_URL`, tanpa fallback), bukan sebagai worker atau app,
+karena ia membaca setiap nilai kontak polos dan trigger penjaga (`sql/344`,
+`sql/954`) menolak role lain menulis nilai hidup; ia mendukung `--dry-run`; dan
+laporannya memuat baris hidup per id kunci kedua cincin (bukti pensiun kunci).
+Baris yang tidak bisa didekripsi, yang hash tersimpannya tidak cocok, atau yang
+akan menduplikasi salinan hidup lain pada lead yang sama dibiarkan dan membuat
+exit code non-nol. Runbook lengkap ada di `src/modules/crm-leads/README.md`.
 
 ### Rollback
 

@@ -339,6 +339,22 @@ async function connectAs(role: string): Promise<Bun.SQL> {
   return new Bun.SQL(url.toString(), { max: 2 });
 }
 
+/**
+ * `released_at` is stamped by the database and a released hold is final
+ * (sql/710), so a test that needs a hold released DAYS ago writes it with
+ * triggers off, as the fixture does.
+ */
+async function backdateRelease(holdId: string, days: number): Promise<void> {
+  await getAdminSql().begin(async (tx) => {
+    await tx`SET LOCAL session_replication_role = replica`;
+    await tx`
+      UPDATE awcms_data_lifecycle_legal_holds
+      SET released_at = clock_timestamp() - make_interval(days => ${days})
+      WHERE id = ${holdId}
+    `;
+  });
+}
+
 suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
   beforeAll(async () => {
     await setupIntegrationDatabase();
@@ -399,18 +415,22 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
       expect(rows[0]!.n).toBe(0);
     });
 
-    test("the job role holds NO table privilege at all, and cannot read or delete a workflow table", async () => {
+    test("the job role holds no workflow table privilege at all (only the tenant ids and its own audit INSERT, sql/947), and cannot read or delete a workflow table", async () => {
       const rows = (await getAdminSql()`
         SELECT count(*)::int AS n FROM information_schema.role_table_grants
         WHERE grantee = ${JOB} AND table_schema = 'public'
       `) as { n: number }[];
       const columns = (await getAdminSql()`
-        SELECT count(*)::int AS n FROM information_schema.column_privileges
+        SELECT DISTINCT table_name FROM information_schema.column_privileges
         WHERE grantee = ${JOB} AND table_schema = 'public'
-      `) as { n: number }[];
+        ORDER BY 1
+      `) as { table_name: string }[];
 
       expect(rows[0]!.n).toBe(0);
-      expect(columns[0]!.n).toBe(0);
+      expect(columns.map((row) => row.table_name)).toEqual([
+        "awcms_audit_events",
+        "awcms_tenants"
+      ]);
 
       const tree = await seedTree({ months: 30 });
 
@@ -463,7 +483,7 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
 
     test("only the job role (and the owner) may execute the two functions; the runtime role, the worker and PUBLIC may not", async () => {
       for (const fn of [
-        "awcms_workflow_purge_candidates(uuid,integer)",
+        "awcms_workflow_purge_candidates(uuid,integer,timestamp with time zone,uuid)",
         "awcms_workflow_purge_instance(uuid,uuid)"
       ]) {
         const rows = (await getAdminSql()`
@@ -1420,6 +1440,13 @@ suite("workflow retention purge (Issue #1818, ADR-0185 S2)", () => {
             release_reason = 'done'
         WHERE id = ${hold[0]!.id}
       `;
+
+      // Released a moment ago, and 29 days ago: still held (30-day grace).
+      expect(await purge(T1, plain.instanceId)).toEqual(NOT_PURGED);
+      await backdateRelease(hold[0]!.id, 29);
+      expect(await purge(T1, plain.instanceId)).toEqual(NOT_PURGED);
+
+      await backdateRelease(hold[0]!.id, 31);
 
       expect((await purge(T1, plain.instanceId)).purged).toBe(true);
     });

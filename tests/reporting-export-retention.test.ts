@@ -47,6 +47,7 @@ import {
 import { TABLES_PREDATING_THE_RULE } from "../scripts/data-lifecycle-table-coverage-check";
 import {
   REPORTING_EXPORT_RETENTION_FLOOR_POLICIES,
+  RETIRED_TENANT_TABLE_PRIVILEGES,
   WORKER_ROLE_GRANTS
 } from "../scripts/security-readiness";
 
@@ -513,5 +514,47 @@ describe("purgeExpiredExportRuns", () => {
       skippedForLegalHold: true
     });
     expect(events).toEqual(["count"]);
+  });
+});
+
+describe("sql/948: the runtime role loses DELETE on the export runs (Issue #2109)", () => {
+  test("the migration revokes only DELETE from awcms_app on this table", () => {
+    const text = readFileSync(
+      "sql/948_awcms_reporting_export_runs_app_no_delete.sql",
+      "utf8"
+    );
+    const code = text
+      .split("\n")
+      .filter((line) => !line.trimStart().startsWith("--"))
+      .join("\n");
+
+    expect(code).toContain(
+      "REVOKE DELETE ON awcms_reporting_export_runs FROM awcms_app;"
+    );
+    expect(code).not.toMatch(/REVOKE\s+(ALL|SELECT|INSERT|UPDATE)/i);
+  });
+
+  test("the readiness matrix pins SELECT, INSERT, UPDATE and no DELETE for awcms_app", () => {
+    expect(RETIRED_TENANT_TABLE_PRIVILEGES.awcms_reporting_export_runs).toEqual(
+      ["SELECT", "INSERT", "UPDATE"]
+    );
+  });
+
+  test("the only DELETE writer in src/ and scripts/ is the retention purge", () => {
+    const writers: string[] = [];
+
+    for (const root of ["src", "scripts"]) {
+      for (const file of new Bun.Glob("**/*.ts").scanSync(root)) {
+        const text = readFileSync(join(root, file), "utf8");
+
+        if (/DELETE\s+FROM\s+awcms_reporting_export_runs/i.test(text)) {
+          writers.push(join(root, file));
+        }
+      }
+    }
+
+    expect(writers).toEqual([
+      "src/modules/reporting/application/export-retention-purge.ts"
+    ]);
   });
 });

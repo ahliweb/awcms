@@ -109,6 +109,10 @@ type CreatePrepared = { idempotencyKey: string; input: SnapshotInput };
 
 export const POST = defineTenantRoute<CreatePrepared>({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "append-only tax computation snapshots; business data that ADR-0092 write credentials may create for integrations"
+  },
   prepare: async ({ request }) => {
     const idempotencyKey = idempotencyKeyRequired(request);
 

@@ -63,6 +63,8 @@ export const RULES: readonly Rule[] = [
   { name: "DATABASE_PGBOUNCER", required: false, type: "bool" },
   { name: "WORKER_DATABASE_URL", required: false, type: "url-postgres" },
   { name: "SETUP_DATABASE_URL", required: false, type: "url-postgres" },
+  // #2102: direct awcms_app login of the three app-role runJob jobs (PgBouncer profile).
+  { name: "APP_DIRECT_DATABASE_URL", required: false, type: "url-postgres" },
 
   // #1837 F2 — plafon 7 hari = `MAX_SESSION_TTL_MIN` di `login-policy.ts`
   // (dipin tes). Tinggal di sini karena `max` bukan bagian dari
@@ -121,6 +123,43 @@ export const RULES: readonly Rule[] = [
     type: "int",
     min: 1
   },
+  // ADR-0193: the default per-principal route rate limit of the route
+  // factories. `report` (the default) counts and logs and refuses nothing.
+  {
+    name: "ROUTE_RATE_LIMIT_MODE",
+    required: false,
+    type: "enum",
+    values: ["report", "enforce"]
+  },
+  { name: "ROUTE_RATE_LIMIT_WINDOW_SEC", required: false, type: "int", min: 1 },
+  { name: "ROUTE_WRITE_RATE_LIMIT_MAX", required: false, type: "int", min: 1 },
+  {
+    name: "ROUTE_SENSITIVE_WRITE_RATE_LIMIT_MAX",
+    required: false,
+    type: "int",
+    min: 1
+  },
+  {
+    name: "ROUTE_COSTLY_WRITE_RATE_LIMIT_MAX",
+    required: false,
+    type: "int",
+    min: 1
+  },
+  {
+    name: "ROUTE_HEAVY_READ_RATE_LIMIT_MAX",
+    required: false,
+    type: "int",
+    min: 1
+  },
+  {
+    name: "ROUTE_MACHINE_BULK_RATE_LIMIT_MAX",
+    required: false,
+    type: "int",
+    min: 1
+  },
+  // Deadline (an ISO date) after which a production profile still in `report`
+  // mode is a security:readiness finding. Set it to the step-1 deploy date + 60 days.
+  { name: "ROUTE_RATE_LIMIT_REPORT_UNTIL", required: false, type: "string" },
   { name: "SETUP_RATE_LIMIT_MAX", required: false, type: "int", min: 1 },
   { name: "SETUP_RATE_LIMIT_WINDOW_SEC", required: false, type: "int", min: 1 },
   { name: "APP_INSTANCE_COUNT", required: false, type: "int", min: 1 },
@@ -627,6 +666,22 @@ export const RULES: readonly Rule[] = [
     required: false,
     type: "url-postgres"
   },
+  // The workflow retention purge job's own login (Issue #1818, ADR-0185 S3).
+  // Read by the job only, with no fallback. The switch that lets it delete
+  // (`WORKFLOW_PURGE_ENABLED`, default off) is read next to it.
+  {
+    name: "WORKFLOW_PURGE_DATABASE_URL",
+    required: false,
+    type: "url-postgres"
+  },
+  { name: "WORKFLOW_PURGE_ENABLED", required: false, type: "bool" },
+  // The crm_leads contact-point rekey job's own login (Issue #1683, ADR-0153
+  // section 5). Read by the job only, with no fallback.
+  {
+    name: "CRM_LEADS_REKEY_DATABASE_URL",
+    required: false,
+    type: "url-postgres"
+  },
   // ADR-0174 slice S2: the token-exchange job's own login (role
   // awcms_social_token). A dedicated-role login, so it stays in the central list
   // beside its siblings (SOCIAL_PUBLISHING_DATABASE_URL, ...): the dedicated-role
@@ -971,7 +1026,26 @@ export const RULES: readonly Rule[] = [
     type: "string",
     secret: true
   },
+  // The HMAC ring that keys the hash of a reply-subscription address (Issue
+  // #1663, ADR-0179 slice 3): `keyId:base64` pairs, the first key writes, all
+  // keys match, exactly 32 random bytes each, never a key shared with another
+  // ring or secret (`commentsEmailHashKeyProblems`). Optional: without it no
+  // reply subscription is recorded (fail closed, never an unkeyed hash).
+  {
+    name: "COMMENTS_EMAIL_HASH_KEYS",
+    required: false,
+    type: "string",
+    secret: true
+  },
   { name: "COMMENTS_RETENTION_DAYS", required: false, type: "int", min: 1 },
+  // ADR-0191 step 3a: the bound on a role grant, behind a three-state switch.
+  // Unset means `report` (the check runs and audits, nothing is refused).
+  {
+    name: "IDENTITY_ACCESS_GRANTER_BOUND_MODE",
+    required: false,
+    type: "enum",
+    values: ["off", "report", "enforce"]
+  },
   // ADR-0042 edge cache (Varnish). All optional: unset means the subsystem is
   // inert. The one dangerous combination — a purge endpoint with no token, which
   // makes every invalidation fail silently — is a CRITICAL finding in

@@ -20,6 +20,7 @@
  * `deleted_at IS NULL`.
  */
 import { recordAuditEvent } from "../../logging/application/audit-log";
+import { assertRolesWithinGranterBounds } from "./granter-bounds";
 import { resolvePlatformTenant } from "../../../lib/tenant/platform-tenant";
 
 const AUDIT_MODULE_KEY = "identity_access";
@@ -419,6 +420,8 @@ export async function softDeleteRole(
  *
  * @throws {DuplicateRoleCodeError} its `role_code` was re-used by a live role
  *   while it was deleted (the partial unique index fires on restore).
+ * @throws {RoleNotWithinHoldingsError} `enforce` mode only: the role confers
+ *   more than the restorer holds tenant-wide.
  */
 export async function restoreRole(
   tx: Bun.TransactionSQL,
@@ -427,6 +430,31 @@ export async function restoreRole(
   roleId: string,
   correlationId?: string
 ): Promise<RoleAdminRecord | null> {
+  // ADR-0191 amendment: restoring a role revives its permissions for EVERY
+  // current holder (direct grants and group members added while it was
+  // deleted), so the restorer must hold every permission of the role, as when
+  // granting it. Behind the report/enforce switch; runs before the UPDATE. The
+  // row is locked FOR UPDATE first (the helper then takes FOR SHARE on the same
+  // row), and only a role that is actually soft-deleted is checked, so a retry
+  // on a live or absent role stays a plain 404 with no audit row.
+  const deleted = (await tx`
+    SELECT 1 FROM awcms_roles
+    WHERE tenant_id = ${tenantId} AND id = ${roleId} AND deleted_at IS NOT NULL
+    FOR UPDATE
+  `) as unknown[];
+
+  if (deleted.length > 0) {
+    await assertRolesWithinGranterBounds(tx, {
+      tenantId,
+      granterTenantUserId: actorTenantUserId,
+      roleIds: [roleId],
+      path: "restore_role",
+      resourceType: AUDIT_RESOURCE_TYPE_ROLE,
+      resourceId: roleId,
+      correlationId
+    });
+  }
+
   let rows: RoleRow[];
 
   try {
@@ -518,6 +546,8 @@ async function mayTenantHoldPermission(
  * would let a delegated `configure` holder alter the tenant's root role — the
  * same foot-gun `softDeleteRole` already blocks. The caller maps it to 409.
  *
+ * @throws {RoleNotWithinHoldingsError} `enforce` mode only: the permission is
+ *   not one the acting tenant user holds tenant-wide (ADR-0191 section 1(d)).
  * @throws {DuplicateRolePermissionError} the grant already exists (23505).
  * @throws {PermissionNotFoundError} `permissionId` is not in the catalog (the
  *   `permission_id` FK, 23503).
@@ -541,6 +571,25 @@ export async function grantPermissionToRole(
   if (!(await mayTenantHoldPermission(tx, tenantId, permissionId))) {
     return { outcome: "platform_scope_blocked" };
   }
+
+  // ADR-0191 section 1(d): the permission being added must be one the granter
+  // holds tenant-wide. The role row is locked FOR UPDATE first so a grant of
+  // this role (which locks it FOR SHARE while checking) either precedes this
+  // edit or waits for it. Behind the report/enforce switch.
+  await tx`
+    SELECT 1 FROM awcms_roles
+    WHERE tenant_id = ${tenantId} AND id = ${roleId}
+    FOR UPDATE
+  `;
+  await assertRolesWithinGranterBounds(tx, {
+    tenantId,
+    granterTenantUserId: actorTenantUserId,
+    permissionIds: [permissionId],
+    path: "grant_permission_to_role",
+    resourceType: AUDIT_RESOURCE_TYPE_PERMISSION,
+    resourceId: roleId,
+    correlationId
+  });
 
   try {
     await tx.savepoint(

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:3c9c8bc54f7f4dd1691c0ad4b7be8a713c61614e20cc310e6418b75ac7a55bf0 -->
+<!-- i18n-source-hash: sha256:bd79f0348e71f8284a3a1028ff62729f48905d85a756ccfc92c13d905a02d449 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -148,12 +148,34 @@ untuk tenant yang mati.
 | `visitor-analytics:purge`, `data-lifecycle:archive-purge`, purge registri media (langkah `news-media:reconcile`)               | Semua (sebelum Issue #1939 hanya `active`)                                     |
 | `data-lifecycle:retention-anonymization-propose`, `data-lifecycle:retained-profile-anonymization`, `crm-leads:retention-sweep` | Semua                                                                          |
 | `sync:retention:purge`, `domain-event-*:purge`, `crm-follow-up:retention-purge`, purge antrean social/telegram/whatsapp        | Semua (`SELECT id FROM awcms_tenants` sendiri)                                 |
+| `workflow:purge` (role dedicated `awcms_workflow_purge`, mati sampai pemilik mengaktifkannya)                                  | Semua (`fetchRetentionTenants`)                                                |
 | `edge-cache:purge`, sapuan state OAuth `channel-accounts`                                                                      | Hanya `active`, disengaja: state pengiriman atau handshake, bukan data pribadi |
 
 `tests/retention-tenant-coverage.test.ts` mengklasifikasikan setiap entrypoint
 purge, retensi, anonimisasi, dan sapuan di `scripts/`: entrypoint baru yang tidak
 terdaftar di sana, atau yang hanya membaca tenant `active` tanpa alasan tertulis,
 menggagalkan suite.
+
+### Catatan persetujuan workflow (Issue #1818, ADR-0185)
+
+Baris `awcms_workflow_*` disimpan 24 bulan setelah instance selesai (lebih lama
+untuk tipe resource yang diatur) lalu dihapus UTUH, tidak tabel per tabel, oleh
+`awcms_workflow_purge_instance`, fungsi definer yang terikat ke role pemilik
+NOLOGIN; mesin generik tidak bisa menyatakan "seluruh pohon ini atau tidak
+sama sekali" maupun perujuk yang masih dimiliki sebuah instance. Pemanggil
+terjadwalnya `workflow:purge` (`scripts/workflow-purge.ts`): ia tersambung
+sebagai role sendiri, menelusuri setiap tenant, mengambil kunci retensi
+bersama tenant sebelum tiap purge sehingga legal hold yang dibuat sementara itu
+dihormati, memurge satu instance per transaksi lewat kursor keyset dan menulis
+satu baris audit per batch; lalu ia memurge delegasi 24 bulan setelah berakhir,
+begitu tidak ada keputusan yang masih ada dan merujuknya (S4). Legal hold yang
+dilepas kurang dari 30 hari lalu masih menahan keduanya (keputusan pemilik 17
+Desember 2026). **Ia dikirim mati**: dry run kecuali `--commit`
+dan `WORKFLOW_PURGE_ENABLED=true` keduanya ada, dan baris crontab-nya
+dikomentari. Pemilik mengaktifkannya per environment setelah membaca laporan
+dry run; sampai saat itu entri ledger retensi keenam tabel workflow tetap
+seperti semula. Lihat `src/modules/workflow-approval/README.id.md` untuk
+irisan-irisannya (S3 dan S4 dikirim di sini, S5 pengaktifan tersisa).
 
 ## Legal hold
 
@@ -214,6 +236,19 @@ Selebihnya, PostgreSQL mengantrekan permintaan lock, jadi begitu pembuat menungg
 **Menambah sapuan.** Periksa hold dan jalankan statement yang mengubah data di transaksi yang **sama**, setelah pemeriksaan. `tests/legal-hold-sweep-serialization.test.ts` mengunci inventaris berkas yang memanggil guard (menambah satu berarti menambahkannya di sana, dan itulah reviewnya), bahwa di setiap fungsi yang bertanya ke guard lalu menghapus atau mengubah, keduanya berada dalam SATU callback transaksi (pemeriksaan di satu transaksi dan perubahan di transaksi lain, atau di luar transaksi, menggagalkannya), bahwa guard dan `createLegalHold` mengambil lock sebelum membaca atau menulis, dan bahwa pemanggil TypeScript untuk fungsi SQL destruktif yang sadar-hold adalah pembungkus yang dikenal dan mengunci lebih dulu. Fungsi purge `sql/795` belum punya pemanggil TypeScript; saat satu ditambahkan ia juga harus mengambil lock shared. `tests/integration/legal-hold-sweep-serialization.integration.test.ts` membuktikan perilakunya dengan dua sesi nyata, dan memuat kontrol yang mereproduksi balapan semula dengan guard tanpa lock.
 
 **Tidak tercakup.** Database tidak menegakkan hold dengan sendirinya: klausa `NOT EXISTS (...legal_holds...)` di fungsi `sql/940`, `sql/981` dan `sql/881` membaca keadaan ter-commit statement-nya sendiri dan tidak mengambil lock ini, sehingga pemanggil yang melewati lock (misalnya `SELECT awcms_crm_lead_retention_sweep(...)` yang dijalankan manual) tetap terpapar jendelanya. Penegakan hold di level database untuk setiap penulis dicatat sebagai keterbatasan terpisah.
+
+### Endpoint purge manual juga menghormati hold (Issue #2107)
+
+Sapuan terjadwal bukan satu-satunya jalur penghapusan tak terpulihkan. Empat endpoint yang dipicu operator menghapus baris secara permanen: `POST /api/v1/blog/posts/{id}/purge`, `.../blog/pages/{id}/purge`, `.../blog/institutions/{id}/purge` dan `.../media/objects/{id}/purge`. Masing-masing kini melewati guard yang sama, di **transaksi yang sama dengan penghapusan**, setelah guard mengambil lock retensi tenant mode SHARED (`src/lib/retention/manual-purge-legal-hold.ts`, `refuseManualPurgeUnderLegalHold`). Urutan di dalam route: otorisasi, `Idempotency-Key`, pencarian replay, **guard legal hold**, pemeriksaan kelayakan, hapus.
+
+- **Sumber daya yang di-hold dijawab `409 LEGAL_HOLD_ACTIVE`** dan tidak ada yang dihapus. Penolakan menulis satu baris audit berseverity `warning` (`blog.post.purge_refused_legal_hold`, `blog.page.purge_refused_legal_hold`, `blog.institution.purge_refused_legal_hold`, `news_media.object.purge_refused_legal_hold`) yang hanya memuat id sumber daya, kunci descriptor, dan id tenant user pelaku: tanpa judul, slug, isi, kunci objek, maupun id hold.
+- **Penolakan tidak disimpan untuk replay idempoten.** Hold bisa dilepas, sehingga percobaan ulang dengan `Idempotency-Key` yang sama dievaluasi ulang, bukan memutar ulang penolakan usang.
+- **Descriptor yang ditanyakan tiap endpoint.** Institusi: `blog_content.blog_institutions`. Post: `blog_content.blog_posts`. Halaman: `blog_content.blog_pages`. Media: `media_library.news_media_objects`. Semuanya terdaftar (post dan halaman sejak Issue #2127), sehingga hold bisa dicakup ke salah satunya atau ke seluruh tenant; hold yang dicakup ke institusi TIDAK melindungi post atau halaman. Ketiga descriptor blog bersifat `delegated` dengan `status_transition_then_purge` dan tanpa sweep terjadwal: mendaftarkannya tidak membuat engine menghapus apa pun, karena satu-satunya penghapusan adalah purge manual operator atas baris yang sudah di-soft-delete. Konstantanya ada di `src/modules/blog-content/domain/blog-lifecycle-keys.ts`, dan sebuah tes mengikatnya ke kunci terdaftar.
+- **Purge TTL unggahan tertunda berada di luar cakupan hold.** `purgeExpiredPendingNewsMediaObject` (job `news-media-r2-reconcile`) menghapus permanen unggahan `failed` yang melewati TTL. Baris itu tidak pernah menjadi resource nyata (tidak pernah diterbitkan, dirujuk, atau ditahan), jadi hold tidak punya apa pun untuk dilindungi dan mematuhinya hanya meninggalkan baris mati dan objek yatim di penyimpanan objek. Purge manual atas objek media nyata yang sudah di-soft-delete tetap bertanya ke guard.
+- **Hold yang ter-commit bersamaan dihormati.** Purge yang mulai saat pembuat hold memegang lock EXCLUSIVE menunggu pembuat itu commit, lalu membaca hold dan ditolak. Purge yang lebih dulu memegang lock shared selesai sebelum hold bisa dibuat, persis seperti batch sapuan.
+- **Media: byte objek.** Endpoint hanya menghapus baris registry (ADR-0056 bagian B) dan tidak memanggil API penyimpanan, sehingga penolakan membiarkan baris dan objek utuh. `news-media:reconcile` hanya meneruskan guard hold ke langkah purge registry-nya; langkah R2-nya tidak punya pemeriksaan hold sendiri dan hanya terlindungi secara tidak langsung: baris yang di-hold masih ada, sehingga objeknya bukan orphan-in-R2.
+
+Fungsi kelayakan purge instance workflow (`sql/759`) adalah bagian lain dari audit yang sama dan ditangani bersama pemanggil pertamanya, bukan di sini.
 
 ## Dry-run lifecycle planning
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](inventory-ledger.md)
 
-<!-- i18n-source-hash: sha256:c0974c3c10afab5c5b5c98fc2fd5ad4a40a002593370d212a379016c64ff9f48 -->
+<!-- i18n-source-hash: sha256:fa448296fa6ddb8db75dc5c9ae8e8b6a5a19ece737c6edb74dd3993c41710859 -->
 
 # Inventory — buku besar stok multi-lokasi (paket dokumen modul)
 
@@ -221,6 +221,7 @@ wajib.
 | `GET /inventory/balances`                             | `balances.read`      |               |                       |                                    | interactive          |
 | `PUT /inventory/balances/threshold`                   | `policy.configure`   |               | ya                    | info                               | interactive          |
 | `GET /inventory/balances/reconciliation`              | `balances.reconcile` |               |                       |                                    | reporting            |
+| `GET /inventory/balances/reconciliation/verdicts`     | `balances.reconcile` |               |                       |                                    | reporting            |
 | `POST /inventory/balances/rebuild`                    | `balances.rebuild`   | **tinggi**    | ya                    | **critical**                       | reporting            |
 
 `adjust` dan `transfer` adalah anggota `AccessAction` baru yang diklasifikasikan
@@ -232,15 +233,16 @@ role mana pun; tenant yang sudah ada memakai
 
 ### 4.2 Tabel
 
-| Tabel                               | `tenant_id` | RLS `ENABLE`+`FORCE` | `WITH CHECK` | Privilege `awcms_app`                             | FK komposit               |
-| ----------------------------------- | ----------- | -------------------- | ------------ | ------------------------------------------------- | ------------------------- |
-| `awcms_inventory_settings`          | ya (PK)     | ya                   | ya           | SELECT, INSERT, UPDATE, DELETE                    | `updated_by`              |
-| `awcms_inventory_locations`         | ya          | ya                   | ya           | SELECT, INSERT, UPDATE, DELETE                    | office, aktor             |
-| `awcms_inventory_balances`          | ya          | ya                   | ya           | SELECT, INSERT, UPDATE (**tanpa DELETE**)         | location                  |
-| `awcms_inventory_movements`         | ya          | ya                   | ya           | SELECT, INSERT (**tanpa UPDATE/DELETE/TRUNCATE**) | location, reverses, aktor |
-| `awcms_inventory_low_stock_signals` | ya          | ya                   | ya           | SELECT, INSERT (**tanpa UPDATE/DELETE/TRUNCATE**) | location, movement        |
+| Tabel                                     | `tenant_id` | RLS `ENABLE`+`FORCE` | `WITH CHECK` | Privilege `awcms_app`                             | FK komposit               |
+| ----------------------------------------- | ----------- | -------------------- | ------------ | ------------------------------------------------- | ------------------------- |
+| `awcms_inventory_settings`                | ya (PK)     | ya                   | ya           | SELECT, INSERT, UPDATE, DELETE                    | `updated_by`              |
+| `awcms_inventory_locations`               | ya          | ya                   | ya           | SELECT, INSERT, UPDATE, DELETE                    | office, aktor             |
+| `awcms_inventory_balances`                | ya          | ya                   | ya           | SELECT, INSERT, UPDATE (**tanpa DELETE**)         | location                  |
+| `awcms_inventory_movements`               | ya          | ya                   | ya           | SELECT, INSERT (**tanpa UPDATE/DELETE/TRUNCATE**) | location, reverses, aktor |
+| `awcms_inventory_low_stock_signals`       | ya          | ya                   | ya           | SELECT, INSERT (**tanpa UPDATE/DELETE/TRUNCATE**) | location, movement        |
+| `awcms_inventory_reconciliation_verdicts` | ya          | ya                   | ya           | SELECT (**tanpa INSERT/UPDATE/DELETE/TRUNCATE**)  | location                  |
 
-`awcms_worker` memegang tepat satu grant di sini, `SELECT` pada `awcms_inventory_low_stock_signals`: worker inkremental engine reporting membaca sumber proyeksi sebagai role itu. Tak ada job yang menulis modul ini.
+`awcms_worker` memegang tepat satu grant TABEL di sini, `SELECT` pada `awcms_inventory_low_stock_signals`: worker inkremental engine reporting membaca sumber proyeksi sebagai role itu. Job rekonsiliasi **tidak** memegang privilege tabel apa pun: ia hanya dapat `EXECUTE` dua fungsi `SECURITY DEFINER` dari `sql/950` (§8.1), yang menulis tabel verdik dan tak ada yang lain.
 
 ## 5. Event
 
@@ -399,14 +401,70 @@ tetap ada, inert.
 - **Kapasitas.** Buku besar tumbuh dengan setiap penjualan dan kandidat partisi
   rentang bulanan; tidak ada yang mem-purge-nya (ADR-0126 §7). Rekonsiliasi
   mengagregasi lewat `awcms_inventory_movements_item_idx` (yang meng-INCLUDE
-  `quantity_delta` sehingga dapat berjalan index-only) dan dibatasi 500 kunci per
-  panggilan.
+  `quantity_delta` sehingga dapat berjalan index-only), satu lokasi stok per
+  statement, dan dibatasi 500 kunci per panggilan; lihat §8.1 untuk biaya dan job
+  terjadwalnya.
 - **Bukti beban/rencana** (`tests/integration/inventory-ledger.integration.test.ts`,
   24.000 movement dan 4.000 saldo): UPDATE saldo terjaga adalah index scan pada
   primary key, riwayat per item dan daftar terbaru-dulu terbaca dalam urutan
   indeks tanpa `Sort`, dan probe idempotensi adalah index scan pada unique key.
   Uji beban 480 posting oleh 8 worker serentak atas 12 item selesai dalam sekitar
   0,2 dtk dengan persis stok yang tersedia terjual dan buku besar terekonsiliasi.
+
+### 8.1 Biaya rekonsiliasi: irisan per lokasi dan verdik tersimpan (Issue #2098)
+
+`balance == SUM(movements)` hanya dapat dibuktikan dengan membaca buku besar, dan
+jendela tanggal tak dapat membuktikannya, sehingga biayanya tumbuh bersama umur
+tenant. Terukur (`docs/research/inventory-reconcile-cost-2026-12-16.md`, PR
+#2136, satu mesin, pengaturan bawaan): sekitar 0,8 dtk untuk satu tenant pada
+500.000 baris buku besar bila dijalankan sebagai satu statement satu tenant penuh
+(seq scan ditambah sort yang tumpah ke disk), dan sekitar 0,13 dtk untuk satu dari
+lima lokasi (`GroupAggregate` index-only). Keputusan pemilik 16 Desember 2026
+mengambil dua bagian yang tak memerlukan perubahan skema pada buku besar:
+
+- **Per lokasi.** `GET …/balances/reconciliation?locationId=` adalah bentuk yang
+  murah dan selalu mutakhir. Panggilan tanpa skop **dipertahankan** dengan bentuk
+  dan urutan yang sama; kini dihitung sebagai statement per lokasi dengan batas
+  500 kunci dipakai bersama. Plafonnya adalah statement timeout per lokasi dan
+  jumlah lokasi, bukan umur tenant. Satu lokasi yang terlalu besar untuk
+  dibuktikan dalam timeout adalah kasus yang hanya dapat diselesaikan skema
+  checkpoint.
+- **Job terjadwal beririsan dengan verdik tersimpan.**
+  `inventory:balances:reconcile` (harian; hanya tenant aktif; kelas kerja
+  maintenance; `--dry-run`; isolasi kegagalan per tenant) membuktikan lokasi demi
+  lokasi, yang terakhir diverifikasi paling lama dulu (`checked_at` tersimpan
+  ADALAH kursornya), dan menyimpan SATU baris
+  `awcms_inventory_reconciliation_verdicts` per `(tenant, location)`: jumlah
+  kunci diperiksa, jumlah drift (dibatasi 500 dengan bendera terpotong), paling
+  banyak 25 contoh drift, hitungan negatif-di-bawah-forbid, durasi, dan
+  `checked_at`. `GET …/balances/reconciliation/verdicts` menyajikannya di bawah
+  `balances.reconcile`, dengan `ageSeconds` pada jam database. Verdik adalah
+  "per run terakhir, bukan sekarang": selalu ditampilkan beserta umurnya, yang
+  basi tidak disembunyikan, dan lokasi yang belum dijangkau job adalah
+  `never_verified`.
+- **Batas privilege.** Role worker tak memegang privilege apa pun pada buku besar
+  maupun tabel verdik. `awcms_inventory_reconcile_pick_location` (baca) dan
+  `awcms_inventory_reconcile_location` (membuktikan satu lokasi; menulis verdik)
+  adalah `SECURITY DEFINER`, dimiliki role tanpa anggota
+  `awcms_inventory_reconciler` (`SELECT` per kolom) dan hanya dapat dieksekusi
+  `awcms_worker`. Setiap angka tersimpan dihitung dalam fungsi dari buku besar,
+  sehingga verdik tak bisa dipalsukan, dan fungsi pembuktian HANYA mengembalikan
+  hitungan, sebuah bendera, dan jam (tak pernah referensi item atau kuantitas),
+  sehingga dry run tak memberi worker apa pun dari buku besar selain hitungan;
+  contoh drift ada di baris tersimpan. Fungsi menolak argumen tenant yang bukan
+  milik sesi, yang hanya menjaga dari bug pemanggil dan **bukan batas tenant**
+  (worker mengatur konteksnya sendiri, seperti di `sql/200`); yang membatasi
+  worker yang dibobol adalah apa yang dapat dilakukan fungsinya. Verdik yang
+  lebih baru tak pernah ditimpa yang lebih lama. `awcms_app` hanya boleh membaca
+  tabelnya.
+- **Drift adalah temuan.** Job mencatat dan menghitungnya tetapi tetap sukses; ia
+  tak pernah memperbaiki. Perbaikan tetap `POST …/balances/rebuild` yang diaudit.
+
+Tidak diputuskan di sini dan tidak dibangun: kolom sekuens per kunci pada buku
+besar append-only, verifikasi checkpoint-plus-delta, dan apa arti purge lifecycle
+bagi "jumlah seluruh buku besar". Semua itu butuh ADR tersendiri. Juga belum
+diputuskan: seberapa basi verdik tersimpan boleh sebelum operator perlu bertindak;
+endpoint menampilkan umur dan menyerahkan ambangnya kepada pemanggil.
 
 ## 9. Tindak lanjut
 

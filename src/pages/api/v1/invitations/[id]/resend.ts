@@ -27,7 +27,9 @@ const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export const POST = defineTenantRoute<string>({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: ({ params }): string | Response => {
     const id = params.id;
     if (!id || !UUID_PATTERN.test(id)) {
@@ -59,6 +61,14 @@ export const POST = defineTenantRoute<string>({
         404,
         "RESOURCE_NOT_FOUND",
         "No pending invitation with that id."
+      );
+    }
+
+    if (result.outcome === "role_not_within_holdings") {
+      return fail(
+        409,
+        "ROLE_NOT_WITHIN_HOLDINGS",
+        "The role confers more than you hold."
       );
     }
 

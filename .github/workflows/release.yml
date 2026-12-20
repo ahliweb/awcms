@@ -32,7 +32,7 @@ jobs:
       contents: read
     services:
       postgres:
-        image: postgres:18.7
+        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
         env:
           POSTGRES_USER: awcms
           POSTGRES_PASSWORD: awcms_password
@@ -161,6 +161,7 @@ jobs:
           tests/security-readiness-channel-accounts-access.test.ts
           tests/security-readiness-channel-accounts-claim.test.ts
           tests/security-readiness-crm-follow-up-stamp.test.ts
+          tests/security-readiness-profile-link-evidence-cleanup.test.ts
           tests/security-readiness-crm-follow-up-scope-reader.test.ts
           tests/security-readiness-telegram-consent-state.test.ts
           tests/security-readiness-telegram-engagement-dispatch.test.ts

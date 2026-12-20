@@ -18,9 +18,11 @@ export const PIPELINES_ACTIVITY_CODE = "pipelines";
 export const CONVERSIONS_ACTIVITY_CODE = "conversions";
 export const MANUAL_CONVERSIONS_ACTIVITY_CODE = "manual_conversions";
 export const CONTACT_LINKS_ACTIVITY_CODE = "contact_links";
+export const PROFILE_LINKS_ACTIVITY_CODE = "profile_links";
 export const NOTES_ACTIVITY_CODE = "notes";
 export const MILESTONES_ACTIVITY_CODE = "milestones";
 export const EXTENSIONS_ACTIVITY_CODE = "extensions";
+export const REPORTS_ACTIVITY_CODE = "reports";
 
 /**
  * The permission a person must hold, TENANT-WIDE, to be handed a lead as its
@@ -77,6 +79,26 @@ export const CRM_LEADS_GUARDS = {
     activityCode: LEADS_ACTIVITY_CODE,
     action: "restore" as const
   },
+  /**
+   * The CSV export of the lead list (Issue #1675, ADR-0153 section 4): a bulk
+   * copy of masked contact points leaves the system, so it is its own
+   * permission, never granted by `leads.read`.
+   */
+  exportLeads: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: LEADS_ACTIVITY_CODE,
+    action: "export" as const
+  },
+  /**
+   * The data subject's ACCESS export of one lead (Issue #1684, ADR-0153 section
+   * 7): a disclosure of one person's record, so it is its own permission and it
+   * requires an ENROLLED MFA factor (`requiresMfaEnrolment` on the descriptor).
+   */
+  subjectExportLeads: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: LEADS_ACTIVITY_CODE,
+    action: "subject_export" as const
+  },
   moveLeads: {
     moduleKey: CRM_LEADS_MODULE_KEY,
     activityCode: STAGES_ACTIVITY_CODE,
@@ -115,6 +137,27 @@ export const CRM_LEADS_GUARDS = {
   revokeContactLinks: {
     moduleKey: CRM_LEADS_MODULE_KEY,
     activityCode: CONTACT_LINKS_ACTIVITY_CODE,
+    action: "revoke" as const
+  },
+  /** The funnel report (Issue #1681, ADR-0194): aggregates only, narrowed by business scope for a confined caller. */
+  readReports: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: REPORTS_ACTIVITY_CODE,
+    action: "read" as const
+  },
+  readProfileLinks: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: PROFILE_LINKS_ACTIVITY_CODE,
+    action: "read" as const
+  },
+  createProfileLinks: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: PROFILE_LINKS_ACTIVITY_CODE,
+    action: "create" as const
+  },
+  revokeProfileLinks: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: PROFILE_LINKS_ACTIVITY_CODE,
     action: "revoke" as const
   },
   configureMilestones: {
@@ -187,11 +230,11 @@ export const SOURCE_KINDS = [
 export type SourceKind = (typeof SOURCE_KINDS)[number];
 
 /**
- * The source kinds THIS slice accepts through the HTTP intake. `website_form`
- * arrives only through the `website_engagement` event subscription and
- * `inbound_message` only through an explicit tenant rule (ADR-0153 section 4,
- * O8); neither consumer exists yet, so both are refused rather than accepted
- * from a caller who merely claims them.
+ * The source kinds the HTTP intake accepts. `website_form` and
+ * `inbound_message` arrive ONLY through their event consumers (Issue #1674,
+ * ADR-0153 section 4, O8), each under an enabled tenant rule and written by a
+ * database function, never through a request: a caller who merely claims either
+ * kind is refused, whether or not the consumer is active.
  */
 export const HTTP_INTAKE_SOURCE_KINDS = ["manual", "import"] as const;
 export type HttpIntakeSourceKind = (typeof HTTP_INTAKE_SOURCE_KINDS)[number];
@@ -223,6 +266,30 @@ export const WEBSITE_ENGAGEMENT_SUBMISSION_RECEIVED_EVENT_TYPE =
  */
 export const WEBSITE_FORM_LEAD_KINDS = ["lead", "contact"] as const;
 export type WebsiteFormLeadKind = (typeof WEBSITE_FORM_LEAD_KINDS)[number];
+
+/**
+ * The inbound-message intake (Issue #1674, ADR-0153 section 4, O8; owner decision
+ * of 16 December 2026). The only source today is a customer Telegram bot: the
+ * event is produced by `telegram_engagement`, which `crm_leads` names as a
+ * LITERAL (the module reads another module's event, never its code). One lead
+ * per contact; only a `message` creates one (never `/start`, never a membership
+ * update).
+ */
+export const TELEGRAM_ENGAGEMENT_PRODUCER_MODULE = "telegram_engagement";
+export const TELEGRAM_INTERACTION_RECEIVED_EVENT_TYPE =
+  "awcms.telegram_engagement.interaction.received";
+
+/** What an `inbound_message` rule names: the event kinds that create a lead. */
+export const INBOUND_MESSAGE_RULE_KINDS = ["message"] as const;
+export type InboundMessageRuleKind =
+  (typeof INBOUND_MESSAGE_RULE_KINDS)[number];
+
+/** The source kinds an intake rule may name (a closed list, like the CHECK). */
+export const INTAKE_RULE_SOURCE_KINDS = [
+  "website_form",
+  "inbound_message"
+] as const;
+export type IntakeRuleSourceKind = (typeof INTAKE_RULE_SOURCE_KINDS)[number];
 
 /** Recorded, never decided (ADR-0153 section 7, O5). Never a consent grant. */
 export const LEGAL_BASES = [
@@ -378,6 +445,9 @@ export const CRM_LEAD_CONVERTED_EVENT_TYPE = "awcms.crm_leads.lead.converted";
 export const CRM_LEAD_CONVERSION_REVERSED_EVENT_TYPE =
   "awcms.crm_leads.lead.conversion_reversed";
 export const CRM_LEAD_LOST_EVENT_TYPE = "awcms.crm_leads.lead.lost";
+/** Issue #1676: the consent authority changed (or cleared) the lead's opaque consent reference. Never a consent status. */
+export const CRM_LEAD_CONSENT_CHANGED_EVENT_TYPE =
+  "awcms.crm_leads.lead.consent_changed";
 
 export const CRM_LEADS_EVENT_TYPES = [
   CRM_LEAD_CREATED_EVENT_TYPE,
@@ -387,7 +457,8 @@ export const CRM_LEADS_EVENT_TYPES = [
   CRM_LEAD_MERGE_REVERTED_EVENT_TYPE,
   CRM_LEAD_CONVERTED_EVENT_TYPE,
   CRM_LEAD_CONVERSION_REVERSED_EVENT_TYPE,
-  CRM_LEAD_LOST_EVENT_TYPE
+  CRM_LEAD_LOST_EVENT_TYPE,
+  CRM_LEAD_CONSENT_CHANGED_EVENT_TYPE
 ] as const;
 
 /**

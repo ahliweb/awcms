@@ -2,7 +2,6 @@ import { assertUuid } from "../../../lib/database/tenant-context";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { OWNER_GRANT_EXCLUDED_PERMISSION_KEYS } from "../../_shared/owner-grant-exclusions";
 import { linkIdentityToPrincipal } from "../../identity-access/application/principal-store";
-import { hashPassword } from "../../../lib/auth/password";
 import type { SetupInitializeInput } from "../domain/setup-validation";
 
 export type PlatformBootstrapResult =
@@ -58,7 +57,17 @@ export type CreatedTenant = {
 export async function createTenantWithOwner(
   tx: Bun.SQL,
   input: SetupInitializeInput,
-  options: { grantPlatformScope: boolean; restoreTenantId?: string }
+  options: {
+    grantPlatformScope: boolean;
+    restoreTenantId?: string;
+    /**
+     * The argon2id hash of `input.ownerPassword`, made by the caller BEFORE it
+     * opened this transaction (Issue #1962: a hash inside a transaction holds a
+     * pool connection for its whole duration, and here also the row locks of a
+     * tenant creation). The plaintext in `input` is never hashed here.
+     */
+    ownerPasswordHash: string;
+  }
 ): Promise<CreatedTenant> {
   const tenantRows = await tx`
     INSERT INTO awcms_tenants (tenant_code, tenant_name)
@@ -85,7 +94,7 @@ export async function createTenantWithOwner(
   `;
   const profileId = profileRows[0]!.id as string;
 
-  const passwordHash = await hashPassword(input.ownerPassword);
+  const passwordHash = options.ownerPasswordHash;
   const identityRows = await tx`
     INSERT INTO awcms_identities (tenant_id, profile_id, login_identifier, password_hash)
     VALUES (${tenantId}, ${profileId}, ${input.ownerLoginIdentifier}, ${passwordHash})
@@ -234,7 +243,9 @@ export async function createTenantWithOwner(
  */
 export async function bootstrapPlatformTenant(
   tx: Bun.SQL,
-  input: SetupInitializeInput
+  input: SetupInitializeInput,
+  /** The argon2id hash of `input.ownerPassword`, made before the transaction. */
+  ownerPasswordHash: string
 ): Promise<PlatformBootstrapResult> {
   const claimed = await tx`
     INSERT INTO awcms_setup_state (id, locked_at)
@@ -248,7 +259,8 @@ export async function bootstrapPlatformTenant(
   }
 
   const created = await createTenantWithOwner(tx, input, {
-    grantPlatformScope: true
+    grantPlatformScope: true,
+    ownerPasswordHash
   });
 
   await tx`UPDATE awcms_setup_state SET tenant_id = ${created.tenantId} WHERE id = true`;

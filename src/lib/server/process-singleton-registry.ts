@@ -68,6 +68,10 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Short negative cache of a failed OIDC fetch; each process retries on its own clock, bounded by the TTL.",
     "Cache negatif singkat untuk pengambilan OIDC yang gagal; tiap proses mencoba ulang dengan jamnya sendiri, dibatasi TTL."
   ),
+  "src/lib/auth/password-hash-gate.ts#gate": pure(
+    "The auth_hash gate caps THIS process's concurrent argon2id work; its size is the node's vCPUs divided by APP_PROCESS_COUNT, so the processes on a node together run at most one hash per vCPU (Issue #1962).",
+    "Gerbang auth_hash membatasi kerja argon2id serentak di proses INI; ukurannya jumlah vCPU node dibagi APP_PROCESS_COUNT, sehingga proses-proses di satu node bersama-sama menjalankan paling banyak satu hash per vCPU (Issue #1962)."
+  ),
   "src/lib/database/circuit-breaker.ts#providerCircuitBreakers": bounded(
     "One breaker per provider per process; each opens on its own failure sample and half-open lets one probe per process. Accepted by design in ADR-0172; processes may disagree for seconds.",
     "Satu breaker per provider per proses; masing-masing membuka dari sampel kegagalannya sendiri dan half-open meloloskan satu probe per proses. Diterima oleh desain di ADR-0172; proses dapat berbeda pendapat beberapa detik."
@@ -79,6 +83,10 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
   "src/lib/database/client.ts#sharedClients": pure(
     "Connection pools are per process by design; the node-wide total is processes x pool max and is checked by database:capacity:check (ADR-0172 Decision 3.3).",
     "Pool koneksi per proses menurut desain; total seluruh node adalah proses x pool max dan diperiksa database:capacity:check (ADR-0172 Keputusan 3.3)."
+  ),
+  "src/lib/database/client.ts#directAppClient": pure(
+    "Memoized direct (non-PgBouncer) app-role pool used only by scheduled runJob jobs; the web process never opens it, and a pool is per process by design (ADR-0172 Decision 3.3).",
+    "Pool role app langsung (tanpa PgBouncer) yang dimemoisasi dan hanya dipakai job runJob terjadwal; proses web tidak pernah membukanya, dan pool per proses menurut desain (ADR-0172 Keputusan 3.3)."
   ),
   "src/lib/database/email-senders-verify-client.ts#client": pure(
     "Memoized dedicated-role pool used only by the email:senders:verify job (a separate container, never the app process); per process by design.",
@@ -99,6 +107,14 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
   "src/lib/database/telegram-engagement-dispatch-client.ts#client": pure(
     "Memoized dedicated-role pool used only by a job (a separate container, never the app process); per process by design.",
     "Pool peran khusus yang dimemo dan hanya dipakai satu job (container terpisah, bukan proses aplikasi); per proses menurut desain."
+  ),
+  "src/lib/database/crm-leads-rekey-client.ts#client": pure(
+    "Memoized dedicated-role pool used only by the crm-leads:contacts:rekey job (a separate container, never the app process); per process by design.",
+    "Pool peran khusus yang dimemo dan hanya dipakai job crm-leads:contacts:rekey (container terpisah, bukan proses aplikasi); per proses menurut desain."
+  ),
+  "src/lib/database/workflow-purge-client.ts#client": pure(
+    "Memoized dedicated-role pool used only by the workflow:purge job (a separate container, never the app process); per process by design.",
+    "Pool peran khusus yang dimemo dan hanya dipakai job workflow:purge (container terpisah, bukan proses aplikasi); per proses menurut desain."
   ),
   "src/lib/database/work-class.ts#gates": pure(
     "Work-class gates cap THIS process's concurrency; sizes stay per process and non-tunable (ADR-0172 Decision 6).",
@@ -251,6 +267,15 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Each process holds its own wake listener (one extra connection each); streams resume by cursor on any process (ADR-0154).",
     "Tiap proses memegang listener wake-nya sendiri (satu koneksi tambahan masing-masing); stream dilanjutkan lewat cursor di proses mana pun (ADR-0154)."
   ),
+  "src/modules/_shared/route-rate-limit-contract-gap.ts#gapOverrideForTests":
+    pure(
+      "Test seam for the 429 contract gap the enforce fence sees; null in production and cannot be set from the environment.",
+      "Seam uji untuk celah kontrak 429 yang dilihat pagar enforce; null di produksi dan tidak dapat diatur dari environment."
+    ),
+  "src/modules/_shared/route-rate-limit.ts#warnedAboutFence": pure(
+    "Warn-once flag; one notice per process.",
+    "Penanda peringatan-sekali; satu pemberitahuan per proses."
+  ),
   "src/modules/site-search/application/search-facet-cache.ts#entries": bounded(
     "30 s TTL cache of public facet counts, tenant-first key, at most 500 entries, dropped per tenant when this process writes the index; another process sees an index change within the TTL (#1980). Memory is N times the entries.",
     "Cache TTL 30 dtk untuk hitungan facet publik, kunci berawalan tenant, paling banyak 500 entri, dibuang per tenant saat proses ini menulis indeks; proses lain melihat perubahan indeks dalam TTL (#1980). Memori N kali jumlah entri."
@@ -356,6 +381,11 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "Each authorization compares the entry with the tenant's policy version in the database (exact, one cheap query, #1482 / PR #1487, owner decision K19.19); a change on another process is honoured on the very next request. The 5-minute max age is only the backstop.",
     "Setiap otorisasi membandingkan entri dengan versi kebijakan tenant di database (tepat, satu query murah, #1482 / PR #1487, keputusan pemilik K19.19); perubahan di proses lain dihormati pada request berikutnya. Usia maks 5 menit hanyalah cadangan."
   ),
+  "src/modules/identity-access/application/granter-bounds.ts#warnedModeValues":
+    pure(
+      "Warn-once memo of unrecognized IDENTITY_ACCESS_GRANTER_BOUND_MODE values; the effect is one notice per process. The resolved mode itself is derived from the env, identical in every process.",
+      "Memo peringatan-sekali nilai IDENTITY_ACCESS_GRANTER_BOUND_MODE yang tak dikenali; efeknya satu pemberitahuan per proses. Mode yang diputuskan diturunkan dari env, sama di setiap proses."
+    ),
   "src/modules/identity-access/application/session-idle-policy.ts#warned": pure(
     "Warn-once memo of out-of-bounds idle-timeout env values; the effect is one notice per process. The clamped value itself is derived from the env, identical in every process.",
     "Memo peringatan-sekali nilai env batas-diam yang di luar rentang; efeknya satu pemberitahuan per proses. Nilai yang dijepit diturunkan dari env, sama di setiap proses."

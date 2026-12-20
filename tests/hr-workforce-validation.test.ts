@@ -239,6 +239,7 @@ describe("the descriptor", () => {
       "awcms_hr_geolocation_settings",
       "awcms_hr_shift_assignments",
       "awcms_hr_shift_templates",
+      "awcms_hr_workforce_group_aggregates",
       "awcms_hr_workforce_settings"
     ]);
     expect(subject.sort()).toEqual([

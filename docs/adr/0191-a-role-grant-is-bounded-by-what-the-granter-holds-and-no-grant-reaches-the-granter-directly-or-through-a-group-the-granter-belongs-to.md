@@ -2,10 +2,10 @@
 
 # ADR-0191 — A role grant is bounded by what the granter holds, and no grant reaches the granter, directly or through a group the granter belongs to
 
-- **Status:** Proposed
-- **Review:** becomes Accepted only after the owner approves it. Until then it is a recommendation: nothing in this ADR is implemented, and the code on `main` behaves as described in Context. This change is documents only: no code, migration, OpenAPI, AsyncAPI, permission or module-registry entry.
+- **Status:** Accepted (all six steps done: #2024, #2163, #2166, #2170, #2172, #2174, #2177, and #2178 (the self-grant audit event); follow-ups open)
+- **Review:** the owner chose the five recommended answers on 2026-12-11 (recorded on PR #2042) and accepted the ADR on 2026-12-17 through the standard choice dialog (recorded on Issue #2162). All six steps of section 5 are implemented: step 1 PR #2024, step 2 PR #2163, step 3a PR #2166, step 3b PR #2170, step 4 (the impact report `bun run identity-access:granter-bounds:report`) PR #2172, step 5 (the `assignable` flag and marked pickers) PR #2174, step 6 (documents) PR #2177. Run the impact report before switching on `enforce`. The bound ships in `report`; the open follow-ups are listed at the end of this ADR.
 - **Date:** 2026-12-11
-- **Decision maker:** ahliweb (owner), awaiting approval. The owner's direction of 2026-12-11 is the strict subset rule with an exception for the `owner` role, plus refusal of role grants to a group that contains the actor; the details below are the design put forward for that approval.
+- **Decision maker:** ahliweb (owner). Accepted 2026-12-17. The owner's direction of 2026-12-11 is the strict subset rule with an exception for the `owner` role, plus refusal of role grants to a group that contains the actor; the details below are the design put forward for that approval.
 - **Related:** [ADR-0004](0004-rbac-abac-default-deny.md) (RBAC + ABAC default-deny), [ADR-0030](0030-business-scope-hierarchy-generic-authorization-layer.md) (business scope, which already refuses a self-granted assignment), [ADR-0031](0031-segregation-of-duties-conflict-enforcement.md) (SoD), [ADR-0053](0053-platform-scoped-permissions.md) (platform-scoped permissions), [ADR-0078](0078-a-grant-carries-its-own-scope.md) and [ADR-0079](0079-the-legacy-grant-table-becomes-read-only-history.md) (one grant table, one reader fragment), [ADR-0081](0081-a-user-group-is-a-subject-that-grants-roles.md) (groups are subjects that hold roles), [ADR-0082](0082-an-invitation-carries-its-own-policy.md) (invitations name roles), [ADR-0090](0090-delegated-access-prints-a-real-tenant-user.md) (delegated access), and PR #2024 (refuses a per-person role assignment whose target is the actor).
 
 ## Context
@@ -113,8 +113,41 @@ Every path that increases what a subject may do is bounded by the same check, ru
 
 ## Questions put to the owner
 
-1. Refuse adding oneself to a group that already holds a role (recommended), or only refuse granting a role to such a group?
-2. Keep the self-assignment refusal for the `owner` too (recommended), accepting that a one-person tenant needs a second person for an excluded key such as the geolocation configure key; or allow the owner to self-assign only roles that carry owner-grant exclusions, with a step-up and a critical audit event?
-3. Ship the bound in `report` mode for one release first (recommended), or enforce at once?
-4. Compare only tenant-wide holdings (recommended), or all holdings?
-5. Bring business-scope assignment roles under the same bound in this work, or treat it as a follow-up (recommended, since ADR-0030 already refuses the self-granted assignment and scopes it)?
+Answered by the owner on 2026-12-11 with every recommended option (PR #2042); the ADR was accepted on 2026-12-17.
+
+1. Refuse adding oneself to a group that already holds a role (recommended), or only refuse granting a role to such a group? **Answer:** refuse adding oneself to a group that already holds a role.
+2. Keep the self-assignment refusal for the `owner` too (recommended), accepting that a one-person tenant needs a second person for an excluded key such as the geolocation configure key; or allow the owner to self-assign only roles that carry owner-grant exclusions, with a step-up and a critical audit event? **Answer:** keep the refusal for the `owner` too.
+3. Ship the bound in `report` mode for one release first (recommended), or enforce at once? **Answer:** `report` mode for one release first.
+4. Compare only tenant-wide holdings (recommended), or all holdings? **Answer:** tenant-wide holdings only.
+5. Bring business-scope assignment roles under the same bound in this work, or treat it as a follow-up (recommended, since ADR-0030 already refuses the self-granted assignment and scopes it)? **Answer:** a follow-up.
+
+## Amendment 1 (2026-12-17): role restore is a grant path, and the pending-artifact window
+
+Decided by the owner on 2026-12-17 through the standard choice dialog, during the independent review of PR #2170.
+
+- **(A) `restoreRole` is bounded.** Restoring a soft-deleted role revives its permissions for every current holder, including group members added while the role was deleted. So the restorer must hold every permission of the role being restored: the same helper, the same switch (`off` / `report` / `enforce`), the same audit actions (`grant_bound_would_refuse` / `grant_bound_refused`, path `restore_role`), `409 ROLE_NOT_WITHIN_HOLDINGS` on `POST /api/v1/roles/{id}/restore`, and the same `owner` exception. Section 1 gains a path (h): restore a role. Only a role that is actually soft-deleted is checked; a retry on a live or absent role stays a plain 404.
+- **(B) Pending artifacts are not re-checked at redemption.** An invitation or delegated grant created before `enforce` is applied as chosen when it is accepted or redeemed (there is no acting administrator then; section 4). Instead, the step-4 impact report MUST list still-pending invitations and unredeemed delegated grants whose role exceeds their creator's holdings, and the enforce runbook says to revoke and reissue them before switching to `enforce`. No runtime change.
+- **Not yet bounded:** business-scope assignment (Question 5, a follow-up). The static gate lists it as a named exception so it stays visible.
+
+## Amendment 2 (2026-12-17): invitation resend is a grant path, and expired pending invitations are listed
+
+Decided by the owner on 2026-12-17 through the standard choice dialog ("report and bound resend"), during the independent review of PR #2172.
+
+- **Finding.** A pending invitation is never moved to `expired`, and `resendInvitation` (`POST /api/v1/invitations/{id}/resend`) renews `expires_at` with no bound check, so it revives an invitation, with the roles its creator chose earlier, for whoever resends it.
+- **(A) Resend is bounded.** The roles of the invitation are bounded by the RESENDER's tenant-wide holdings: the same helper, the same switch, the same audit actions (path `resend_invitation`) and the same `owner` exception; `409 ROLE_NOT_WITHIN_HOLDINGS` on the resend route. Section 1 gains a path (i): resend an invitation. The refusal is returned as an outcome inside the transaction so its audit row commits.
+- **(B) The impact report lists every `status = 'pending'` invitation**, whatever its `expires_at`, with a separate count of those past their expiry (resendable), and they block the readiness verdict like any other over-bound invitation. The verdict is also not ready when the switch is `off`, and the report prints the earliest `grant_bound_would_refuse` in its window so the operator can confirm `report` mode covered it.
+
+## Amendment 3 (2026-12-17): how the role pickers behave while the bound is not enforced
+
+Decided by the owner on 2026-12-17 through the standard choice dialog, at the review of PR #2174 (step 5).
+
+- The `assignable` flag is advisory and is computed in every switch mode. In `report` and `off` the server still accepts a grant the flag marks false, so the pickers keep such roles ENABLED and show a visible warning note ("gives more access than you hold; will be refused once enforcement is on", and "not enforced" for `off`). Only in `enforce` are they disabled (`aria-disabled` plus a visible reason). The Assign-button guard of `/admin/users` and the empty state of `/admin/partners` follow the same rule.
+- System roles are not offered in any picker.
+
+## Open follow-ups (2026-12-17)
+
+The plan of section 5 is complete; these remain, none of them blocking the ADR:
+
+- **Promote the bound from `report` to `enforce`.** An owner decision. Read the impact report for each tenant first, resolve what it lists, then switch; keep `IDENTITY_ACCESS_GRANTER_BOUND_MODE` for one further release as the rollback.
+- **Business-scope assignment is not bounded** (Question 5, issue #2176). It stays a named exception in the static gate.
+- **Recorded residual risks** (threat model, `docs/awcms/20_threat_model_security_architecture.md`): the check is point-in-time, ABAC conditions are not compared, the `assignable` flag does not reflect `SELF_ASSIGN_DENIED`. Each self-grant refusal writes the audit event `grant_self_assign_refused` since PR #2178.

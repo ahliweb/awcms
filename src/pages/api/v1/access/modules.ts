@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
-import { fail, ok } from "../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../lib/database/client";
-import { withTenant } from "../../../../lib/database/tenant-context";
-import { hashSessionToken } from "../../../../lib/auth/session-token";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../modules/identity-access/application/access-guard";
+import { ok } from "../../../../modules/_shared/api-response";
+import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 
 const READ_GUARD = {
   moduleKey: "identity_access",
@@ -22,34 +14,10 @@ const READ_GUARD = {
  * permissions, and decision logs) — distinct from `GET /api/v1/modules`, the
  * module-management catalog of registered modules and their lifecycle state.
  */
-export const GET: APIRoute = async ({ request, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-
-    if (!auth.allowed) {
-      return auth.denied;
-    }
-
+export const GET = defineTenantRoute({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  handler: async ({ tx }) => {
     const rows = await tx`
       SELECT module_key, activity_code, action, description
       FROM awcms_permissions
@@ -71,5 +39,5 @@ export const GET: APIRoute = async ({ request, cookies }) => {
         description: row.description ?? undefined
       }))
     });
-  });
-};
+  }
+});

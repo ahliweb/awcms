@@ -219,3 +219,60 @@ export function crmLeadWriteMessages(t: T): Record<string, string> {
     fallback: t("Could not save the change. Please try again.")
   };
 }
+
+/**
+ * The sentences the pipeline editor shows for an API error code and for the
+ * problems it finds before sending (Issue #1670). Translated on the server and
+ * handed to the script in `data-messages`: a client script cannot translate.
+ * `VERSION_CONFLICT` and `RESOURCE_NOT_FOUND` are overridden from the lead
+ * wording of {@link crmLeadWriteMessages}.
+ */
+export function crmLeadPipelineEditorMessages(t: T): Record<string, string> {
+  return {
+    ...crmLeadWriteMessages(t),
+    busy: t("Please wait…"),
+    VALIDATION_ERROR: t(
+      "Some of the details are not valid. Check the pipeline and try again."
+    ),
+    VERSION_CONFLICT: t(
+      "Someone else changed this pipeline. Reload the page and try again."
+    ),
+    RESOURCE_NOT_FOUND: t("That pipeline is no longer available."),
+    PIPELINE_CODE_TAKEN: t("This pipeline code is already in use."),
+    REVISION_UNCHANGED: t(
+      "Nothing changed: the definition is identical to the current revision."
+    ),
+    STAGES_IN_USE: t(
+      "Leads are in stages this revision removes. Choose where they move to for:"
+    ),
+    UNKNOWN_MIGRATION_SOURCE: t(
+      "A stage to move leads out of is not part of the current revision. Reload the page and try again."
+    ),
+    CONVERTED_STAGE_MIGRATION_REFUSED: t(
+      "Leads cannot be moved into or out of a converted stage this way. Record a conversion or its reversal instead:"
+    ),
+    SCOPE_UNRESOLVED: t("The business scope does not exist in this tenant."),
+    CONFIRM_REQUIRED: t(
+      "Confirm that you understand the revision cannot be changed once published."
+    ),
+    fallback: t("Could not save the pipeline. Please try again."),
+    problem_header: t(
+      "Enter a code (lower case letters, digits, - and _, 2 to 40 characters) and a name."
+    ),
+    problem_no_stage: t("Add at least one stage."),
+    problem_bad_stage_key: t(
+      "A stage key must start with a lower case letter and use only lower case letters, digits and underscores."
+    ),
+    problem_duplicate_stage_key: t("Two stages have the same key."),
+    problem_empty_stage_name: t("Every stage needs a name."),
+    problem_bad_initial: t("Choose the stage leads start in."),
+    problem_initial_converted: t(
+      "Leads cannot start in a converted stage: conversion is recorded, never assumed."
+    ),
+    problem_edge_incomplete: t(
+      "Every allowed move needs a from and a to stage."
+    ),
+    problem_edge_same_stage: t("An allowed move must change the stage."),
+    problem_edge_duplicate: t("Two allowed moves are the same.")
+  };
+}

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0092-machine-credentials-may-write.md)
 
-<!-- i18n-source-hash: sha256:8c0d7a777a079565190bbf3916265d67426d51ceb61c7076bbbdb67f0f391e88 -->
+<!-- i18n-source-hash: sha256:2773bb4340907b69b1ffcf2e6e46b2835b16c0005265121a4c3defea6739a636 -->
 
 # ADR-0092 — Kredensial mesin boleh MENULIS, dan plafonnya tetap di kode
 
@@ -111,3 +111,13 @@ Kelas tulis mendapat sentinel baru, `machine_credential_write_forbidden`.
 - **Parser CIDR yang melebar saat ragu.**
 - **Mendaur ulang sentinel `machine_credential_readonly`.**
 - **Umur setahun untuk kredensial tulis.**
+
+## Amandemen
+
+### 2026-12-17: sebuah route boleh menolak kredensial mesin sendiri, di gerbang ini (Issue #2184)
+
+Gerbang di atas mendapat masukan kedua: `authorizeInTransaction` menerima postur kredensial mesin milik route, dievaluasi dalam `if` yang sama dan di atas pencarian permission. `"refuse"` menolak kredensial mesin untuk setiap aksi, `read` termasuk; `"refuse-write"`, bawaan factory untuk route yang tidak menyatakan apa pun, menolak setiap aksi selain `read`; `{ admit: "<alasan>" }` dan postur yang tidak ada tidak menolak apa pun lewat postur. Jawabannya adalah yang sudah ditetapkan ADR ini untuk kelas tulis: baris DENY dengan `machine_credential_write_forbidden` dan id kredensialnya, `403 ACCESS_DENIED`, dan tidak ada yang dibebankan ke rate limit (kredensial read-only yang ditolak pada aksi non-read tetap memakai `machine_credential_readonly`). Ketiadaan alamat tetap penolakan. Panggilan buatan-tangan yang tidak meneruskan postur bertemu gerbang persis seperti sebelumnya.
+
+Mengapa. Route factory meneruskan alamat pemanggil, sehingga route yang dipindah ke sana dari pembukaan buatan-tangan, yang tidak meneruskan apa pun dan karena itu menolak setiap kredensial kelas tulis secara tidak sengaja, akan mulai menerimanya di dalam CIDR untuk `create` dan `update`. Penolakan yang ditulis di handler berjalan setelah keputusan dicatat sebagai allow dan setelah pembebanan. `api:tenant-route:check` kini mewajibkan setiap route factory yang guard-nya bisa `create` atau `update` menyatakan posturnya, dan setiap pemakaian `defineTenantRoute` berupa panggilan langsung agar deklarasinya selalu terbaca.
+
+Keputusan pemilik 2026-12-17: route administratif menyatakan `"refuse"`, sehingga kredensial kelas tulis ditolak di sana; setiap route yang menyatakan `{ admit }` menyebut alasannya di kode. Dua route yang guard-nya fungsi dari body, `POST /api/v1/omes/operations` dan `PATCH /api/v1/partners/{partnerTenantId}/status`, menyatakan `"refuse"` secara eksplisit. Dasar pemikiran dan verifikasi ada di [ADR-0193](0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md).

@@ -1,0 +1,262 @@
+/**
+ * granter-bounds-writers-check.ts: `bun run access:granter-bounds:check`.
+ *
+ * ADR-0191 section 4. Every source file under `src/**\/*.ts` that causes a
+ * grant, a membership grant or a permission addition must either call
+ * `assertRolesWithinGranterBounds` (in the file itself, or in the one file named
+ * as the place it is called) or be a named exception with a reason. A new writer
+ * therefore fails this gate on the day it lands, instead of on the day someone
+ * notices it hands out more than its caller holds.
+ *
+ * Pure: source text only, no database, no network. Deny-only: it fails a build
+ * or says nothing.
+ *
+ * ## The limit of this gate (file level)
+ *
+ * The gate is FILE-granular: a file that contains one call satisfies it for
+ * every writer inside that file. A second writer function added to an already
+ * wired file is therefore NOT caught here. `tests/granter-bounds-writers-gate.test.ts`
+ * closes that for the writers that exist today by pinning each bounded function
+ * BY NAME (assignRole, assignRoleToGroup, grantPermissionToRole,
+ * addUserGroupMember, createInvitation, approveRegistrationRequest, restoreRole
+ * and the delegated-grants POST). A new function in a wired file is a review
+ * item, and its name belongs in that list.
+ *
+ * ## What counts as a writer
+ *
+ * A file is a writer when its comment-stripped source contains a call to a
+ * grant function, or an `INSERT INTO` / `UPDATE` of a grant table (matched
+ * case-insensitively, whitespace-tolerant, optional `public.` schema and quotes,
+ * the same shape as `scripts/table-write-ownership-check.ts`). `UPDATE` is
+ * included because re-activating a grant widens access; `DELETE FROM` is not,
+ * because removing a grant never does.
+ *
+ * ## Why a marker scan
+ *
+ * The first assertion in the test pins that the scan still finds the writers it
+ * is meant to check, so a marker that names something nothing writes any more
+ * cannot leave the gate green by finding nothing.
+ */
+import { readdirSync, readFileSync, statSync } from "node:fs";
+import { join } from "node:path";
+
+import { stripComments } from "./lib/source-text";
+
+/** Tables whose rows are grants, memberships, offered grants or role contents. */
+const GRANT_TABLES: readonly string[] = [
+  "awcms_access_policies",
+  "awcms_user_group_members",
+  "awcms_invitation_policies",
+  "awcms_delegated_access_grants",
+  "awcms_role_permissions",
+  "awcms_business_scope_assignments"
+];
+
+/**
+ * Case-insensitive, whitespace-tolerant `INSERT INTO` / `UPDATE` of a grant
+ * table, with an optional `public.` schema and optional double quotes. The words
+ * are built from parts so this file does not itself read as a writer to
+ * `modules:table-writes:check`, which scans source text for the statement.
+ */
+export const GRANT_TABLE_WRITE = new RegExp(
+  `\\b(?:${["INSERT", "INTO"].join("\\s+")}|UPDATE)\\s+(?:"?public"?\\.)?"?(?:${GRANT_TABLES.join("|")})"?\\b`,
+  "i"
+);
+
+/** Calls that cause a grant (or apply one chosen earlier). */
+export const GRANT_CALL_MARKERS: readonly string[] = [
+  "grantRolePolicy(",
+  "grantGroupRolePolicy(",
+  "materializeMembership(",
+  "approveDelegatedAccess(",
+  "redeemDelegatedAccess("
+];
+
+/** The helper itself: it is the check, not a writer. */
+export const GRANTER_BOUNDS_FILE =
+  "src/modules/identity-access/application/granter-bounds.ts";
+
+export const BOUND_CALL = "assertRolesWithinGranterBounds(";
+
+/** A writer that applies a grant WITHOUT calling the bound, and why that is right. */
+export type NamedException = { reason: string };
+
+/** A writer whose bound is checked in another file (the route that calls it). */
+export type CheckedElsewhere = { checkedIn: string; reason: string };
+
+export type WriterClassification = NamedException | CheckedElsewhere;
+
+export const WRITER_CLASSIFICATION: Readonly<
+  Record<string, WriterClassification>
+> = {
+  "src/modules/tenant-admin/application/platform-bootstrap.ts": {
+    reason:
+      "Seeds the root of a tenant (the first owner and its permissions) from the setup wizard or tenant provisioning. There is no acting tenant user whose holdings it could exceed; ADR-0191 section 1 'Platform bootstrap'."
+  },
+  "src/modules/identity-access/application/access-policy-writer.ts": {
+    reason:
+      "The shared INSERT mechanism. It has no actor and no request context to judge against; the bound belongs to each CALLER, which this gate checks one by one."
+  },
+  "src/modules/identity-access/application/membership-materialization.ts": {
+    reason:
+      "Applies roles chosen and bounded earlier with no acting administrator at this moment (invitation acceptance, delegated-access redemption); bounded where the role is chosen, ADR-0191 section 4." +
+      " Owner decision B (2026-12-17): an invitation or delegated grant created before `enforce` is NOT re-checked when it is redeemed; the step-4 impact report must list still-pending invitations and unredeemed delegated grants that exceed their creator's holdings, and the enforce runbook says to revoke and reissue them."
+  },
+  "src/modules/identity-access/application/invitation-acceptance.ts": {
+    reason:
+      "Applies the roles an invitation already carried; the bound was checked against the INVITER at creation (`createInvitation`)." +
+      " Owner decision B (2026-12-17): an invitation or delegated grant created before `enforce` is NOT re-checked when it is redeemed; the step-4 impact report must list still-pending invitations and unredeemed delegated grants that exceed their creator's holdings, and the enforce runbook says to revoke and reissue them."
+  },
+  "src/modules/identity-access/application/delegated-access-redemption.ts": {
+    reason:
+      "Redeems a delegated grant whose role was bounded against the approver at approval (the delegated-grants route); redemption has no acting administrator." +
+      " Owner decision B (2026-12-17): an invitation or delegated grant created before `enforce` is NOT re-checked when it is redeemed; the step-4 impact report must list still-pending invitations and unredeemed delegated grants that exceed their creator's holdings, and the enforce runbook says to revoke and reissue them."
+  },
+  "src/modules/identity-access/application/business-scope-assignment-service.ts":
+    {
+      reason:
+        "ADR-0191 Q5 follow-up, not yet bounded: business-scope assignment roles are outside this work (ADR-0030 already refuses the self-granted assignment and scopes it). A new writer of this table still appears here on purpose, so the follow-up has a visible list to close."
+    },
+  "src/modules/identity-access/application/business-scope-expiry-job.ts": {
+    reason:
+      "A job that ends business-scope assignments that have elapsed (it only narrows access). Same ADR-0191 Q5 follow-up scope as the assignment service: not yet bounded."
+  },
+  "src/modules/identity-access/application/owner-permission-backfill-job.ts": {
+    reason:
+      "A job that adds newly registered tenant-scoped permissions to the system owner role of each tenant. No acting administrator, and the owner role is the root whose bound is 'every tenant permission' anyway."
+  },
+  "src/modules/identity-access/application/delegated-access-store.ts": {
+    checkedIn: "src/pages/api/v1/access/delegated-grants/index.ts",
+    reason:
+      "approveDelegatedAccess writes the grant; the route calls the bound BEFORE its savepoint so a refusal's audit row is not rolled back with it. Redemption in the same file applies the role chosen at approval." +
+      " Owner decision B (2026-12-17): an invitation or delegated grant created before `enforce` is NOT re-checked when it is redeemed; the step-4 impact report must list still-pending invitations and unredeemed delegated grants that exceed their creator's holdings, and the enforce runbook says to revoke and reissue them."
+  }
+};
+
+export type GrantWriterProblem = { file: string; message: string };
+
+export function stripCode(source: string): string {
+  return stripComments(source);
+}
+
+export function causesGrant(source: string): boolean {
+  const code = stripCode(source);
+
+  return (
+    GRANT_CALL_MARKERS.some((marker) => code.includes(marker)) ||
+    GRANT_TABLE_WRITE.test(code)
+  );
+}
+
+export function callsBound(source: string): boolean {
+  return stripCode(source).includes(BOUND_CALL);
+}
+
+/**
+ * Pure classification over `file -> source`.
+ *
+ * Problems: a grant-causing file with neither the call nor a classification; a
+ * `checkedIn` file that does not make the call; a classification that no longer
+ * names a grant writer (stale).
+ */
+export function findGrantWriterProblems(
+  sources: ReadonlyMap<string, string>,
+  classification: Readonly<
+    Record<string, WriterClassification>
+  > = WRITER_CLASSIFICATION
+): GrantWriterProblem[] {
+  const problems: GrantWriterProblem[] = [];
+
+  for (const [file, source] of sources) {
+    if (file === GRANTER_BOUNDS_FILE) continue;
+    if (!causesGrant(source)) continue;
+
+    const entry = classification[file];
+
+    if (entry === undefined) {
+      if (!callsBound(source)) {
+        problems.push({
+          file,
+          message:
+            "causes a grant but neither calls assertRolesWithinGranterBounds nor is a named exception (ADR-0191 section 4)"
+        });
+      }
+      continue;
+    }
+
+    if ("checkedIn" in entry) {
+      const other = sources.get(entry.checkedIn);
+
+      if (other === undefined || !callsBound(other)) {
+        problems.push({
+          file,
+          message: `is recorded as checked in ${entry.checkedIn}, which does not call assertRolesWithinGranterBounds`
+        });
+      }
+    }
+  }
+
+  for (const file of Object.keys(classification)) {
+    const source = sources.get(file);
+
+    if (source === undefined || !causesGrant(source)) {
+      problems.push({
+        file,
+        message:
+          "is classified as a grant writer but no longer contains a grant marker; remove the entry"
+      });
+    }
+  }
+
+  return problems.sort((a, b) => a.file.localeCompare(b.file));
+}
+
+function collectTypeScript(dir: string, out: string[]): void {
+  for (const name of readdirSync(dir)) {
+    const full = join(dir, name);
+
+    if (statSync(full).isDirectory()) collectTypeScript(full, out);
+    else if (name.endsWith(".ts")) out.push(full);
+  }
+}
+
+export function loadSources(root = "src"): Map<string, string> {
+  const files: string[] = [];
+
+  collectTypeScript(root, files);
+
+  const sources = new Map<string, string>();
+
+  for (const file of files.sort()) {
+    sources.set(file.split("\\").join("/"), readFileSync(file, "utf8"));
+  }
+
+  return sources;
+}
+
+function main(): void {
+  const sources = loadSources();
+  const problems = findGrantWriterProblems(sources);
+  const writers = [...sources].filter(([, source]) => causesGrant(source));
+
+  if (problems.length === 0) {
+    console.log(
+      `access:granter-bounds:check OK: ${writers.length} grant writer(s), each calls the granter bound or is a named exception.`
+    );
+    return;
+  }
+
+  console.error(
+    `access:granter-bounds:check FAILED: ${problems.length} finding(s).`
+  );
+
+  for (const problem of problems) {
+    console.error(`  ${problem.file}: ${problem.message}`);
+  }
+
+  process.exit(1);
+}
+
+if (import.meta.main) {
+  main();
+}

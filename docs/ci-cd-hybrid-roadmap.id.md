@@ -1,14 +1,14 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ci-cd-hybrid-roadmap.md)
 
-<!-- i18n-source-hash: sha256:5fe49bb231b62636ce45d42a4a4f6a70e4a53706224ec1d16026e19f2c8513ed -->
+<!-- i18n-source-hash: sha256:fa4fbd503ab1e01667b453d04c8f8ca29b4e7f26669f2143dc5c6b40e2d3a6ff -->
 
 # CI portabel dan keamanan rantai pasok AWCMS
 
 ## Metadata
 
-- Version: `v1.3.0`
-- Last updated: `2026-12-12`
-- Changeset: `Mencatat uji kegagalan dan bukti basi bun run ci:local (exit code 3, verdict STALE) dan celah tersisa: bukti belum disimpan per SHA.`
+- Version: `v1.4.0`
+- Last updated: `2026-12-16`
+- Changeset: `Mencatat keputusan pemilik (2026-12-16) bahwa bukti CI per SHA adalah artifact JSON dari run GitHub-hosted, beserta job dan skrip evidence yang menghasilkannya.`
 - Type: `reference`
 
 Status: usulan implementasi; tidak ada isi dokumen ini yang mengubah workflow, host, atau rahasia. Issue pelacak: https://github.com/ahliweb/awcms/issues/2056.
@@ -32,7 +32,18 @@ Status: usulan implementasi; tidak ada isi dokumen ini yang mengubah workflow, h
 ## Uji kegagalan dan bukti basi (status 2026-12-12)
 
 - Diimplementasikan di `scripts/ci-local.ts`, diuji di `tests/ci-local.test.ts`: job yang gagal membuat seluruh run gagal (exit 1) apa pun yang lulus, `--allow-skip` tidak pernah menyembunyikannya, dan run yang SHA `HEAD`-nya berubah antara awal dan akhir (atau tidak dapat dibaca di salah satu ujung) berstatus `STALE` (exit 3) dan tidak pernah `PASS`. Pemeriksaan gagal tertutup.
-- Celah tersisa: `ci:local` mencetak ringkasan tetapi tidak menyimpan catatan bukti per SHA; catatan basi yang tersimpan di disk atau dilampirkan di tempat lain belum terdeteksi. Itu perlu keputusan tentang lokasi bukti dan dilacak di issue #2056.
+- `ci:local` mencetak ringkasan tetapi tidak menyimpan apa pun; catatan yang disimpan adalah catatan hosted di bawah.
+
+## Artifact bukti per SHA (keputusan pemilik 2026-12-16)
+
+Bukti per SHA commit adalah artifact JSON yang diunggah run GitHub-hosted. Tidak ada manifes yang di-commit ke repositori.
+
+- Job `evidence` di `.github/workflows/ci.yml` berjalan setelah semua job lain (`if: always()`, `contents: read`), menjalankan `bun scripts/ci-evidence.ts`, dan mengunggah `ci-evidence.json` sebagai artifact `ci-evidence-<run id>-<run attempt>` dengan retensi eksplisit 90 hari. Ia bukan check wajib dan tidak mengubah nama check wajib mana pun.
+- Dokumennya (skema diperiksa dengan `ajv` di dalam skrip, diuji di `tests/ci-evidence.test.ts`) mencatat: SHA commit persis (head pull request, bukan merge commit), ref, dan event; repositori, workflow, id dan attempt run; OS dan arsitektur runner; versi Bun; SHA-256 `bun.lock` dan `package.json`; SHA-256 setiap file workflow beserta satu digest pipeline; dan per job hasil serta verdict-nya.
+- Verdict: hanya hasil job `success` yang `verified`; `failure` adalah `failed`; `skipped`, `cancelled`, atau yang tak dikenal adalah `not_run`, tidak pernah `verified`. Run adalah `failed` bila ada job gagal, `incomplete` bila ada job tidak berjalan, selain itu `verified`.
+- Keluarannya deterministik (tanpa jam dinding), skrip tidak memanggil jaringan dan tidak membaca rahasia.
+- Deteksi basi: `verifyEvidenceForSha` mengembalikan `STALE` bila dokumen menyebut commit yang berbeda dari yang dinilai, dan `INVALID` bila tidak sesuai skema.
+- Tersisa, tidak tercakup di sini: SBOM atau digest artefak dalam catatan ini (SBOM dan provenance image terbit tetap di `release.yml`), dan konsumen yang mengambil artifact lalu memanggil `verifyEvidenceForSha`.
 
 ## Referensi
 
@@ -55,6 +66,10 @@ Bila sebuah turunan memakai Ansible, operator memakai role dan inventory yang su
 Referensi: [Ansible check mode](https://docs.ansible.com/projects/ansible/latest/playbook_guide/playbooks_checkmode.html), [SSDF](https://csrc.nist.gov/pubs/sp/800/218/final), [SLSA](https://slsa.dev/).
 
 ## Changelog
+
+### 2026-12-16 - v1.4.0
+
+- Keputusan pemilik dicatat: bukti per SHA adalah artifact JSON dari run hosted; job `evidence`, `scripts/ci-evidence.ts`, dan pemeriksaan bukti basi dijelaskan.
 
 ### 2026-12-12 - v1.3.0
 

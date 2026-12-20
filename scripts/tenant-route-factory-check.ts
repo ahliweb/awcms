@@ -60,6 +60,29 @@
 import { readdir } from "node:fs/promises";
 import path from "node:path";
 
+import {
+  MIN_RATE_LIMIT_REASON_LENGTH,
+  evaluateRateLimitHelperLedger,
+  evaluateRateLimitLedger,
+  extractRateLimitDeclarations,
+  rateLimitReasonProblem
+} from "./lib/route-rate-limit-gate";
+import {
+  ROUTE_RATE_LIMIT_HELPER_LEDGER,
+  ROUTE_RATE_LIMIT_LEDGER
+} from "./lib/route-rate-limit-ledger";
+import { evaluateMachineWritePosture } from "./lib/machine-write-posture-gate";
+
+// Re-exported so the gate's tests keep one import site.
+export { evaluateMachineWritePosture };
+export {
+  MIN_RATE_LIMIT_REASON_LENGTH,
+  evaluateRateLimitHelperLedger,
+  evaluateRateLimitLedger,
+  extractRateLimitDeclarations,
+  rateLimitReasonProblem
+};
+
 /**
  * Each root carries its own extension set and its own remediation sentence,
  * because the answer differs: an API route must use `defineTenantRoute`, while
@@ -121,30 +144,18 @@ const NOT_YET_MIGRATED: readonly string[] = [
   //     di sini — pakai `loadAdminScreen`.
 
   // --- Rute API.
-  "src/pages/api/v1/abac/policies/[id].ts",
-  "src/pages/api/v1/abac/policies/index.ts",
-  "src/pages/api/v1/access/assignments.ts",
   "src/pages/api/v1/access/evaluate.ts",
-  "src/pages/api/v1/access/modules.ts",
-  "src/pages/api/v1/access/policies/[id].ts",
-  "src/pages/api/v1/access/policies/[id]/disable.ts",
-  "src/pages/api/v1/access/policies/[id]/enable.ts",
-  "src/pages/api/v1/access/policies/index.ts",
-  "src/pages/api/v1/access/policies/simulate.ts",
   "src/pages/api/v1/analytics/devices.ts",
   "src/pages/api/v1/analytics/events.ts",
   "src/pages/api/v1/analytics/locations.ts",
   "src/pages/api/v1/analytics/pages.ts",
   "src/pages/api/v1/analytics/realtime.ts",
-  "src/pages/api/v1/analytics/retention/purge.ts",
   "src/pages/api/v1/analytics/security.ts",
   "src/pages/api/v1/analytics/sessions.ts",
-  "src/pages/api/v1/analytics/settings.ts",
   "src/pages/api/v1/analytics/summary.ts",
   "src/pages/api/v1/auth/login.ts",
   "src/pages/api/v1/auth/logout.ts",
   "src/pages/api/v1/auth/me.ts",
-  "src/pages/api/v1/auth/mfa/admin/reset.ts",
   "src/pages/api/v1/auth/mfa/policy.ts",
   "src/pages/api/v1/auth/mfa/recovery-codes/regenerate.ts",
   "src/pages/api/v1/auth/mfa/status.ts",
@@ -154,8 +165,6 @@ const NOT_YET_MIGRATED: readonly string[] = [
   "src/pages/api/v1/auth/mfa/totp/enroll/verify.ts",
   "src/pages/api/v1/auth/mfa/totp/verify.ts",
   "src/pages/api/v1/auth/sso-policy.ts",
-  "src/pages/api/v1/auth/sso-providers/[id].ts",
-  "src/pages/api/v1/auth/sso-providers/index.ts",
   "src/pages/api/v1/auth/sso/[providerKey]/callback.ts",
   "src/pages/api/v1/auth/sso/[providerKey]/link.ts",
   "src/pages/api/v1/auth/sso/[providerKey]/start.ts",
@@ -196,9 +205,7 @@ const NOT_YET_MIGRATED: readonly string[] = [
   "src/pages/api/v1/comments/admin/bulk-moderate.ts",
   "src/pages/api/v1/comments/admin/queue.ts",
   "src/pages/api/v1/comments/admin/settings.ts",
-  "src/pages/api/v1/data-lifecycle/dry-run.ts",
   "src/pages/api/v1/data-lifecycle/legal-holds.ts",
-  "src/pages/api/v1/data-lifecycle/legal-holds/[id]/release.ts",
   "src/pages/api/v1/data-lifecycle/registry.ts",
   "src/pages/api/v1/data-lifecycle/runs.ts",
   "src/pages/api/v1/domain-events/consumers/[name]/pause.ts",
@@ -209,33 +216,16 @@ const NOT_YET_MIGRATED: readonly string[] = [
   "src/pages/api/v1/domain-events/deliveries/index.ts",
   "src/pages/api/v1/domain-events/events/[id].ts",
   "src/pages/api/v1/domain-events/events/index.ts",
-  "src/pages/api/v1/email/announcements/index.ts",
-  "src/pages/api/v1/email/announcements/preview.ts",
-  "src/pages/api/v1/email/messages/[id]/cancel.ts",
   "src/pages/api/v1/email/messages/index.ts",
-  "src/pages/api/v1/email/suppressions/[id].ts",
-  "src/pages/api/v1/email/suppressions/index.ts",
-  "src/pages/api/v1/email/templates/[id].ts",
-  "src/pages/api/v1/email/templates/[id]/preview.ts",
-  "src/pages/api/v1/email/templates/[id]/restore.ts",
-  "src/pages/api/v1/email/templates/index.ts",
   "src/pages/api/v1/form-drafts/[id].ts",
   "src/pages/api/v1/form-drafts/[id]/submit.ts",
   "src/pages/api/v1/form-drafts/index.ts",
-  "src/pages/api/v1/identity/business-scope/assignments/[id]/revoke.ts",
-  "src/pages/api/v1/identity/business-scope/assignments/index.ts",
-  "src/pages/api/v1/identity/business-scope/conflicts/index.ts",
-  "src/pages/api/v1/identity/business-scope/exceptions/[id]/approve.ts",
-  "src/pages/api/v1/identity/business-scope/exceptions/[id]/reject.ts",
-  "src/pages/api/v1/identity/business-scope/exceptions/[id]/revoke.ts",
-  "src/pages/api/v1/identity/business-scope/exceptions/index.ts",
   "src/pages/api/v1/logs/audit.ts",
   "src/pages/api/v1/media/enforcement.ts",
   "src/pages/api/v1/media/news-images/upload-sessions/[id]/cancel.ts",
   "src/pages/api/v1/media/news-images/upload-sessions/index.ts",
   "src/pages/api/v1/modules/[moduleKey].ts",
   "src/pages/api/v1/modules/[moduleKey]/health.ts",
-  "src/pages/api/v1/modules/[moduleKey]/health/check.ts",
   "src/pages/api/v1/modules/[moduleKey]/jobs.ts",
   "src/pages/api/v1/modules/[moduleKey]/permissions.ts",
   "src/pages/api/v1/modules/index.ts",
@@ -253,20 +243,11 @@ const NOT_YET_MIGRATED: readonly string[] = [
   "src/pages/api/v1/profiles/index.ts",
   "src/pages/api/v1/profiles/resolve.ts",
   "src/pages/api/v1/reports/email-health.ts",
-  "src/pages/api/v1/reports/exports/[id]/disable.ts",
-  "src/pages/api/v1/reports/exports/index.ts",
   "src/pages/api/v1/reports/exports/runs.ts",
   "src/pages/api/v1/reports/exports/runs/[id]/download.ts",
   "src/pages/api/v1/reports/exports/trigger.ts",
   "src/pages/api/v1/reports/projections/[key]/index.ts",
-  "src/pages/api/v1/reports/projections/[key]/rebuild/cancel.ts",
-  "src/pages/api/v1/reports/projections/[key]/rebuild/index.ts",
-  "src/pages/api/v1/reports/projections/[key]/reconcile.ts",
   "src/pages/api/v1/reports/projections/index.ts",
-  "src/pages/api/v1/roles/[id].ts",
-  "src/pages/api/v1/roles/[id]/permissions.ts",
-  "src/pages/api/v1/roles/[id]/restore.ts",
-  "src/pages/api/v1/roles/index.ts",
   "src/pages/api/v1/seo/config.ts",
   "src/pages/api/v1/seo/not-found/[id].ts",
   "src/pages/api/v1/seo/not-found/index.ts",
@@ -277,12 +258,8 @@ const NOT_YET_MIGRATED: readonly string[] = [
   "src/pages/api/v1/seo/redirects/index.ts",
   "src/pages/api/v1/seo/redirects/settings.ts",
   "src/pages/api/v1/seo/redirects/validate.ts",
-  "src/pages/api/v1/settings/index.ts",
   "src/pages/api/v1/site-search/index/failures.ts",
-  "src/pages/api/v1/site-search/index/rebuild.ts",
-  "src/pages/api/v1/site-search/index/reconcile.ts",
   "src/pages/api/v1/site-search/index/status.ts",
-  "src/pages/api/v1/site-search/settings.ts",
   "src/pages/api/v1/sync/conflicts/[id]/resolve.ts",
   "src/pages/api/v1/sync/conflicts/index.ts",
   "src/pages/api/v1/sync/nodes/[id].ts",
@@ -298,9 +275,6 @@ const NOT_YET_MIGRATED: readonly string[] = [
   "src/pages/api/v1/tenant/domains/[id]/set-primary.ts",
   "src/pages/api/v1/tenant/domains/[id]/verify.ts",
   "src/pages/api/v1/tenant/domains/index.ts",
-  "src/pages/api/v1/tenant/modules/[moduleKey]/disable.ts",
-  "src/pages/api/v1/tenant/modules/[moduleKey]/enable.ts",
-  "src/pages/api/v1/tenant/modules/[moduleKey]/settings.ts",
   "src/pages/api/v1/tenant/modules/index.ts",
   "src/pages/api/v1/theming/draft.ts",
   "src/pages/api/v1/theming/index.ts",
@@ -309,8 +283,6 @@ const NOT_YET_MIGRATED: readonly string[] = [
   "src/pages/api/v1/theming/retire.ts",
   "src/pages/api/v1/theming/rollback.ts",
   "src/pages/api/v1/theming/validate.ts",
-  "src/pages/api/v1/users/[id].ts",
-  "src/pages/api/v1/users/index.ts",
   "src/pages/api/v1/workflows/definitions/[id].ts",
   "src/pages/api/v1/workflows/definitions/[id]/new-version.ts",
   "src/pages/api/v1/workflows/definitions/[id]/publish.ts",
@@ -463,18 +435,68 @@ async function main(): Promise<void> {
 
   const { unlisted, stale, handRolledSuspension } =
     evaluateTenantRouteMigration(files, NOT_YET_MIGRATED);
+  // The rate limit gate reads every `.ts` file under src/ (route builders live
+  // in modules too), including the files that DEFINE the mechanism, so a default
+  // injected there cannot hide.
+  const rateLimitFiles: { path: string; content: string }[] = [];
+
+  for await (const file of walk("src", [".ts"])) {
+    const repoPath = file.split(path.sep).join("/");
+
+    rateLimitFiles.push({
+      path: repoPath,
+      content: await Bun.file(file).text()
+    });
+  }
+
+  const rateLimit = evaluateRateLimitLedger(
+    rateLimitFiles,
+    ROUTE_RATE_LIMIT_LEDGER
+  );
+  const helperLedger = evaluateRateLimitHelperLedger(
+    rateLimitFiles,
+    ROUTE_RATE_LIMIT_HELPER_LEDGER
+  );
+  const rateLimitFailures =
+    helperLedger.unlisted.length +
+    helperLedger.stale.length +
+    helperLedger.badEntry.length +
+    helperLedger.unparseable.length +
+    rateLimit.badReason.length +
+    rateLimit.unlisted.length +
+    rateLimit.stale.length +
+    rateLimit.unparseable.length +
+    rateLimit.duplicate.length;
+
+  // Issue #2184: every factory route whose guard can be `create` or `update`
+  // declares its machine-credential posture. Read over the same `src` walk, so
+  // a route built inside a module is covered as well.
+  const posture = evaluateMachineWritePosture(rateLimitFiles);
+  const postureFailures =
+    posture.missing.length +
+    posture.needless.length +
+    posture.badReason.length +
+    posture.unparseable.length;
 
   if (
     unlisted.length === 0 &&
     stale.length === 0 &&
-    handRolledSuspension.length === 0
+    handRolledSuspension.length === 0 &&
+    rateLimitFailures === 0 &&
+    postureFailures === 0
   ) {
     console.log(
       `api:tenant-route:check OK — ${files.length} berkas di ` +
         `${SCAN_ROOTS.map((scan) => scan.root).join(" + ")}: memakai defineTenantRoute, ` +
         `atau salah satu dari ${NOT_YET_MIGRATED.length} berkas yang masih antre migrasi ` +
         "(rute API: Issue #255; layar admin: R3 / Issue #424); " +
-        "0 berkas memutuskan penangguhan ADR-0073 sendiri."
+        "0 berkas memutuskan penangguhan ADR-0073 sendiri; " +
+        `${Object.keys(ROUTE_RATE_LIMIT_LEDGER).length} rate limit opt-out/override ` +
+        "entries (ADR-0193), all reasoned and ledgered; " +
+        `${Object.keys(ROUTE_RATE_LIMIT_HELPER_LEDGER).length} hand-rolled routes ` +
+        "limited through checkRouteRateLimit, all ledgered with an issue; " +
+        `${posture.inspected} defineTenantRoute routes read, ${posture.refused} refuse and ` +
+        `${posture.admitted} admit write-class machine credentials, each declared (issue #2184).`
     );
     process.exit(0);
   }
@@ -502,10 +524,95 @@ async function main(): Promise<void> {
     );
   }
 
+  for (const { key, problem } of rateLimit.badReason) {
+    console.error(`${key} — rate limit opt-out/override rejected: ${problem}.`);
+  }
+
+  for (const key of rateLimit.unlisted) {
+    console.error(
+      `${key} — declares a rate limit opt-out/override (ADR-0193) that is not in ` +
+        "ROUTE_RATE_LIMIT_LEDGER (scripts/lib/route-rate-limit-ledger.ts). Add an entry with the " +
+        "exact same reason; a new opt-out is a reviewed diff."
+    );
+  }
+
+  for (const key of rateLimit.stale) {
+    console.error(
+      `${key} — is in ROUTE_RATE_LIMIT_LEDGER but the route no longer declares that opt-out/override ` +
+        "(or its kind or reason differs). Delete or update the entry."
+    );
+  }
+
+  for (const problem of rateLimit.unparseable) {
+    console.error(
+      `${problem}. The rate limit gate fails closed on what it cannot read.`
+    );
+  }
+
+  for (const key of rateLimit.duplicate) {
+    console.error(
+      `${key} — two rate limit declarations share one ledger key; keep one per exported handler.`
+    );
+  }
+
+  for (const key of helperLedger.unlisted) {
+    console.error(
+      `${key} — calls checkRouteRateLimit (ADR-0193 step 4) but is not in ` +
+        "ROUTE_RATE_LIMIT_HELPER_LEDGER (scripts/lib/route-rate-limit-ledger.ts). Prefer moving the " +
+        "route onto defineTenantRoute; otherwise add an entry with an issue number and a reason."
+    );
+  }
+
+  for (const key of helperLedger.stale) {
+    console.error(
+      `${key} — is in ROUTE_RATE_LIMIT_HELPER_LEDGER but the handler no longer calls checkRouteRateLimit. ` +
+        "Delete the entry."
+    );
+  }
+
+  for (const { key, problem } of helperLedger.badEntry) {
+    console.error(`${key} — helper ledger entry rejected: ${problem}.`);
+  }
+
+  for (const problem of helperLedger.unparseable) {
+    console.error(
+      `${problem}. The rate limit gate fails closed on what it cannot read.`
+    );
+  }
+
+  for (const where of posture.missing) {
+    console.error(
+      `${where} — a create/update guard (or one the gate cannot read) with no machine-credential posture. ` +
+        'Declare `machineWrite: "refuse"` (a write-class credential must not reach it) or ' +
+        '`machineWrite: { admit: "<reason>" }` (plain business data that ADR-0092 intends ' +
+        "write credentials for). The factory passes the client address, so an undeclared route " +
+        "ADMITS a write-class credential inside its CIDR (ADR-0092, issue #2184)."
+    );
+  }
+
+  for (const where of posture.needless) {
+    console.error(
+      `${where} — declares machineWrite: { admit }, but every guard of this route is known and none is a ` +
+        "create/update action, so the declaration changes nothing and reads as a control that is " +
+        "not one (the ADR-0092 ceiling already refuses every other action). Remove it."
+    );
+  }
+
+  for (const { where, problem } of posture.badReason) {
+    console.error(`${where} — machineWrite admit reason rejected: ${problem}.`);
+  }
+
+  for (const problem of posture.unparseable) {
+    console.error(
+      `${problem}. The machine-write posture gate fails closed on what it cannot read.`
+    );
+  }
+
   console.error(
-    `\napi:tenant-route:check GAGAL — ${unlisted.length} berkas membuka transaksinya sendiri tanpa terdaftar, ` +
+    `\napi:tenant-route:check GAGAL — ${rateLimitFailures} rate limit ledger problems (ADR-0193), ${unlisted.length} berkas membuka transaksinya sendiri tanpa terdaftar, ` +
       `${stale.length} entri allowlist basi, ` +
-      `${handRolledSuspension.length} berkas menyalin penangguhan ADR-0073.`
+      `${handRolledSuspension.length} berkas menyalin penangguhan ADR-0073, ` +
+      `${postureFailures} machine-write posture problems (issue #2184).`
   );
 
   process.exit(1);

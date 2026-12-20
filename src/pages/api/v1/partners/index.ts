@@ -72,6 +72,7 @@ export const GET = defineTenantRoute({
 
 export const POST = defineTenantRoute<RegisterPartnerInput>({
   workClass: "interactive",
+  machineWrite: "refuse",
   prepare: async ({ request }) => {
     const body = await readJsonBody(request);
 

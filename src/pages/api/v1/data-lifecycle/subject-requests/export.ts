@@ -162,6 +162,7 @@ type Prepared = {
 };
 
 export const POST = defineTenantRoute<Prepared>({
+  rateLimit: { class: "costly_write" },
   // Not `reporting`: this is an operator waiting on a page under a statutory
   // clock, not a scheduled batch, and it reads a bounded set of rows for ONE
   // person.

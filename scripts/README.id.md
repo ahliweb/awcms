@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:61631f4c336617053103c1b6f6b12a93f50dab826df6bce20ef3d5ed69647899 -->
+<!-- i18n-source-hash: sha256:f57e10ba3803308dc27f18007a7fb11daabaaf99d3f4a40beff12c0138ec6a44 -->
 
 # Scripts AWCMS
 
@@ -27,7 +27,7 @@ lalu membangun duplikatnya.
 
 <!-- Dihasilkan `bun run scripts:inventory:generate`. JANGAN diedit tangan. -->
 
-194 target menjalankan berkas di `scripts/`; 78 di antaranya
+203 target menjalankan berkas di `scripts/`; 80 di antaranya
 ada di rantai `bun run check` (kolom **Gate**), sisanya dijalankan manual,
 terjadwal, atau oleh workflow CI tertentu.
 
@@ -37,8 +37,11 @@ terjadwal, atau oleh workflow CI tertentu.
 | `access:decision-log:coverage:check`                | `access-decision-log-coverage-check.ts`             | ✅   |
 | `access:entitlement:deny-only:check`                | `access-entitlement-deny-only-check.ts`             | ✅   |
 | `access:grant-readers:check`                        | `access-grant-readers-check.ts`                     | ✅   |
+| `access:granter-bounds:check`                       | `granter-bounds-writers-check.ts`                   | ✅   |
 | `access:permissions:enforcement:check`              | `permission-enforcement-check.ts`                   | ✅   |
 | `admin:screen-coverage:check`                       | `admin-screen-coverage-check.ts`                    | ✅   |
+| `admin:ux-rules:audit`                              | `admin-ux-rules-audit.ts`                           | —    |
+| `admin:ux-rules:check`                              | `admin-ux-rules-audit.ts`                           | ✅   |
 | `analytics:purge`                                   | `visitor-analytics-purge.ts`                        | —    |
 | `analytics:rollup`                                  | `visitor-analytics-rollup.ts`                       | —    |
 | `api:body-limit:check`                              | `request-body-limit-check.ts`                       | ✅   |
@@ -89,7 +92,10 @@ terjadwal, atau oleh workflow CI tertentu.
 | `contracts:omes:sync:check`                         | `sync-omes-contracts.ts`                            | ✅   |
 | `crm-follow-up:dispatch`                            | `crm-follow-up-dispatch.ts`                         | —    |
 | `crm-follow-up:retention:purge`                     | `crm-follow-up-retention-purge.ts`                  | —    |
+| `crm-follow-up:scope-impact:report`                 | `crm-follow-up-scope-impact-report.ts`              | —    |
 | `crm-follow-up:scope:check`                         | `crm-follow-up-scope-check.ts`                      | ✅   |
+| `crm-leads:contacts:rekey`                          | `crm-leads-contacts-rekey.ts`                       | —    |
+| `crm-leads:funnel:refresh`                          | `crm-leads-funnel-refresh.ts`                       | —    |
 | `crm-leads:retention:sweep`                         | `crm-leads-retention-sweep.ts`                      | —    |
 | `crm-leads:scope-impact:report`                     | `crm-leads-scope-impact-report.ts`                  | —    |
 | `crm-leads:scope:check`                             | `crm-leads-scope-check.ts`                          | ✅   |
@@ -145,6 +151,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `i18n:screens:check`                                | `i18n-screen-coverage-check.ts`                     | ✅   |
 | `identity-access:business-scope:expiry`             | `identity-access-business-scope-expiry.ts`          | —    |
 | `identity-access:delegated-access:expiry`           | `identity-access-delegated-access-expiry.ts`        | —    |
+| `identity-access:granter-bounds:report`             | `granter-bounds-impact-report.ts`                   | —    |
 | `identity-access:permissions:backfill`              | `identity-access-owner-permission-backfill.ts`      | —    |
 | `identity-access:sod-registry:check`                | `identity-access-sod-registry-check.ts`             | ✅   |
 | `identity-access:sso-jit-display-name:backfill`     | `identity-access-sso-jit-display-name-backfill.ts`  | —    |
@@ -156,6 +163,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `idn-regions:activate`                              | `idn-regions-activate.ts`                           | —    |
 | `idn-regions:import`                                | `idn-regions-import.ts`                             | —    |
 | `idn-regions:rollback`                              | `idn-regions-rollback.ts`                           | —    |
+| `inventory:balances:reconcile`                      | `inventory-balances-reconcile.ts`                   | —    |
 | `jobs:crontab:check`                                | `jobs-crontab.ts`                                   | ✅   |
 | `jobs:crontab:generate`                             | `jobs-crontab.ts`                                   | —    |
 | `jobs:env-allowlist:check`                          | `jobs-env-allowlist.ts`                             | ✅   |
@@ -227,6 +235,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `whatsapp:meta:preflight`                           | `whatsapp-meta-preflight.ts`                        | —    |
 | `whatsapp:queue:purge`                              | `whatsapp-queue-purge.ts`                           | —    |
 | `workflow:escalations:dispatch`                     | `workflow-escalations-dispatch.ts`                  | —    |
+| `workflow:purge`                                    | `workflow-purge.ts`                                 | —    |
 
 <!-- END GENERATED: script-inventory -->
 

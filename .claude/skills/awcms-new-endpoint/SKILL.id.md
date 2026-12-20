@@ -5,7 +5,7 @@ description: Tambah atau ubah endpoint REST AWCMS di /api/v1 dengan benar. Gunak
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:615e19e1dd18d798954bbde37d846e23a0b1486ab884a29737ddd333f644b6df -->
+<!-- i18n-source-hash: sha256:a55a2c9eca8b3f042da0fea6a63883273b2d80d22700fbdd5c5484bb5551ac04 -->
 
 # AWCMS — New / Changed API Endpoint
 
@@ -52,9 +52,23 @@ export const GET = defineTenantRoute({
   **Jangan pernah menambah baris ke daftar itu.**
 - Migrasi rute lama: satu modul per PR, tanpa perubahan perilaku, hapus barisnya
   dari daftar.
-- **Layar admin belum bisa dimigrasi:** helper `defineAdminScreen` belum ada (ia
-  Gelombang 1 dari #423). Sampai ia mendarat, jangan menambah layar `/admin/*`
-  yang membuka transaksinya sendiri — gate akan menolaknya, dan itu disengaja.
+- **`machineWrite` WAJIB pada rute yang guard-nya bisa `create` atau `update`**
+  (ADR-0092 sebagaimana diamandemen ADR-0193, Issue #2184). Factory meneruskan
+  alamat klien, sehingga rute yang tidak menyatakannya akan MENERIMA kredensial
+  mesin kelas tulis (ADR-0092) di dalam CIDR-nya. Tulis `machineWrite: "refuse"`
+  (tidak ada kredensial mesin sama sekali: ditolak untuk setiap aksi, `read`
+  termasuk; baris deny dengan `machine_credential_write_forbidden`, `403
+ACCESS_DENIED`, tidak ada yang dibebankan rate limiter) untuk rute administratif
+  dan rute mana pun yang guard-nya bisa menjadi `read` di samping aksi tulis, atau
+  `machineWrite: { admit: "<alasan>" }` untuk data bisnis biasa yang memang
+  dimaksudkan dikelola kredensial tulis. Rute yang tidak menyatakan keduanya
+  menolak setiap aksi non-read. `authorize` bentuk-fungsi dengan `"refuse"` juga
+  butuh `authorizeUnprepared` (guard tempat body tidak valid diputuskan).
+  Pemeriksaan `viaMachineCredential` buatan-tangan di handler bukan caranya (ia
+  mencatat allow dan sudah membebankan). Pakai `defineTenantRoute({ ... })` sebagai
+  panggilan langsung: alias, anggota namespace, atau ekspor ulang menggagalkan
+  gerbang. `api:tenant-route:check` menggagalkan pernyataan yang hilang, tidak
+  perlu, atau tak terbaca.
 
 ## Aturan
 

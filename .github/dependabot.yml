@@ -30,3 +30,51 @@ updates:
     commit-message:
       prefix: "chore(actions)"
       include: "scope"
+
+  # Container images are pinned `name:tag@sha256:<index digest>` (Issue #2001).
+  # Dependabot understands that form and rewrites tag and digest together, so a
+  # republished tag or a newer patch arrives as a reviewable PR instead of a
+  # silent registry change. It reads Dockerfile* and Compose files only; the
+  # `image:` entries in .github/workflows are NOT covered by it and are tracked by
+  # `bun run deps:freshness` (weekly, strict) instead.
+  - package-ecosystem: "docker"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "10:00"
+      timezone: "Asia/Jakarta"
+    open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
+    commit-message:
+      prefix: "chore(docker)"
+      include: "scope"
+    ignore:
+      # The Bun image moves in lockstep with the Bun pin (package.json
+      # packageManager, setup-bun, ci-local); see dependency-governance.md.
+      - dependency-name: "oven/bun"
+
+  - package-ecosystem: "docker-compose"
+    directories:
+      - "/deploy/pgbouncer"
+      - "/deploy/redis"
+      - "/infra/varnish"
+      - "/loadtest/ephemeral"
+    schedule:
+      interval: "weekly"
+      day: "monday"
+      time: "10:30"
+      timezone: "Asia/Jakarta"
+    open-pull-requests-limit: 3
+    labels:
+      - "dependencies"
+    commit-message:
+      prefix: "chore(docker)"
+      include: "scope"
+    ignore:
+      # A PostgreSQL or Redis major is a compatibility decision, not a bump.
+      - dependency-name: "postgres"
+        update-types: ["version-update:semver-major"]
+      - dependency-name: "redis"
+        update-types: ["version-update:semver-major"]

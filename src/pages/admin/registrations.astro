@@ -23,6 +23,11 @@ import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { isSelfRegistrationEnabled } from "../../lib/auth/self-registration-config";
 import { listRoles } from "../../modules/identity-access/application/access-directory";
+import { resolveGranterBoundMode } from "../../modules/identity-access/application/granter-bounds";
+import {
+  rolePickerDisabled,
+  rolePickerLabel
+} from "../../lib/ui/role-picker-note";
 import { getTranslatorFor } from "../../lib/i18n";
 import {
   listPendingRegistrations,
@@ -68,9 +73,13 @@ const screen = await loadAdminScreen({
     // refusing it — failed in the reviewer's face for no reason they could
     // read. This is presentation only; the refusal is the endpoint's.
     const roles = canApprove
-      ? (await listRoles(tx, ssr.tenantId))
+      ? (await listRoles(tx, ssr.tenantId, ssr.tenantUserId))
           .filter((role) => !role.isSystem)
-          .map((role) => ({ id: role.id, roleCode: role.roleCode }))
+          .map((role) => ({
+            id: role.id,
+            roleCode: role.roleCode,
+            assignable: role.assignable === true
+          }))
       : [];
 
     return { requests, roles, canApprove, canReject };
@@ -89,7 +98,8 @@ const canRead = screen.state !== "denied";
 const loadError = screen.state === "error";
 const requests: PendingRegistrationView[] =
   screen.state === "allowed" ? screen.data.requests : [];
-const roles: { id: string; roleCode: string }[] =
+const boundMode = resolveGranterBoundMode();
+const roles: { id: string; roleCode: string; assignable: boolean }[] =
   screen.state === "allowed" ? screen.data.roles : [];
 const canApprove = screen.state === "allowed" && screen.data.canApprove;
 const canReject = screen.state === "allowed" && screen.data.canReject;
@@ -183,7 +193,17 @@ const columnCount = canApprove || canReject ? 4 : 3;
                             >
                               <option value="">{t("No role")}</option>
                               {roles.map((role) => (
-                                <option value={role.id}>{role.roleCode}</option>
+                                <option
+                                  value={role.id}
+                                  disabled={rolePickerDisabled(boundMode, role)}
+                                  aria-disabled={
+                                    rolePickerDisabled(boundMode, role)
+                                      ? "true"
+                                      : undefined
+                                  }
+                                >
+                                  {rolePickerLabel(t, boundMode, role)}
+                                </option>
                               ))}
                             </select>
                           )}

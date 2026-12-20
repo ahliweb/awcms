@@ -127,6 +127,33 @@ export const METRIC_DEFINITIONS = {
     approxCardinality: "Exactly 6 — same fixed WorkClass enum.",
     privacyNote: PRIVACY_NOTE_CODE_DEFINED_ENUM
   },
+  auth_password_hash_active: {
+    name: "auth_password_hash_active",
+    type: "gauge",
+    description:
+      "Argon2id hash/verify operations currently running under the auth_hash gate (src/lib/auth/password-hash-gate.ts, Issue #1962).",
+    allowedLabelKeys: [],
+    approxCardinality: "Exactly 1 series (no labels).",
+    privacyNote: PRIVACY_NOTE_CODE_DEFINED_ENUM
+  },
+  auth_password_hash_queued: {
+    name: "auth_password_hash_queued",
+    type: "gauge",
+    description:
+      "Callers waiting in the bounded FIFO queue of the auth_hash gate (Issue #1962).",
+    allowedLabelKeys: [],
+    approxCardinality: "Exactly 1 series (no labels).",
+    privacyNote: PRIVACY_NOTE_CODE_DEFINED_ENUM
+  },
+  auth_password_hash_rejected_total: {
+    name: "auth_password_hash_rejected_total",
+    type: "counter",
+    description:
+      "Argon2id operations the auth_hash gate refused (answered 503 AUTH_BUSY), by reason: queue_full (refused at once), timeout (waited the queue timeout), aborted (the client went away while queued).",
+    allowedLabelKeys: ["reason"],
+    approxCardinality: "Exactly 3 — queue_full, timeout, aborted.",
+    privacyNote: PRIVACY_NOTE_CODE_DEFINED_ENUM
+  },
   db_pool_work_class_wait_ms: {
     name: "db_pool_work_class_wait_ms",
     type: "histogram",
@@ -802,6 +829,18 @@ export const METRIC_DEFINITIONS = {
     allowedLabelKeys: ["state"],
     approxCardinality: "Exactly 3 code-defined states.",
     privacyNote: PRIVACY_NOTE_CODE_DEFINED_ENUM
+  },
+  route_rate_limit_decisions_total: {
+    name: "route_rate_limit_decisions_total",
+    type: "counter",
+    description:
+      "Decisions of the default per-principal route rate limit that the route factories apply (ADR-0193), by route class and outcome: allowed_report_only (over budget, but the mode is report so the request was served), refused (429), degraded_local (the shared counter failed and the in-process one decided), closed_unavailable (503, costly_write only).",
+    allowedLabelKeys: ["class", "outcome"],
+    approxCardinality:
+      "5 route classes (write, sensitive_write, costly_write, heavy_read, machine_bulk) x 4 outcomes = 20 series bound, times at most N `workerId` values when `APP_PROCESS_COUNT` is above 1.",
+    privacyNote:
+      "Both label values come from fixed, code-defined enums (the route class and the decision outcome). There is deliberately no tenant, principal, route or address label: a per-principal label is unbounded and identifies a person, and the per-route breakdown lives in the sampled log line instead. " +
+      PRIVACY_NOTE_CODE_DEFINED_ENUM
   }
 } as const satisfies Record<string, MetricDefinition>;
 

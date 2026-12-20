@@ -1,0 +1,118 @@
+---
+/**
+ * The stages and allowed moves of the pipeline editor (Issue #1670), shared by
+ * the create page and the new-revision page. It renders the rows the page was
+ * given (the current revision when revising, one starter stage when creating)
+ * and the `<template>`s the script clones. For a revision it also renders one
+ * migration row per stage of the CURRENT revision, hidden until the person
+ * removes that stage (the script shows it), because a removed stage that holds
+ * leads needs an explicit target stage.
+ */
+import { getTranslatorFor } from "../../lib/i18n";
+import PipelineEdgeRow from "./PipelineEdgeRow.astro";
+import PipelineStageRow from "./PipelineStageRow.astro";
+
+interface Props {
+  stages: { key: string; name: string; category: string }[];
+  initialKey: string;
+  edges: { from: string; to: string; guards: readonly string[] }[];
+  /** Present when revising: the stage keys of the revision being replaced, with their names. */
+  previous?: { key: string; name: string }[];
+  /** `true` when the stage KEYS are published and so read-only (revising). */
+  existing: boolean;
+}
+
+const { t } = getTranslatorFor(Astro.locals.locale);
+const { stages, initialKey, edges, previous, existing } = Astro.props;
+---
+
+<fieldset aria-describedby="crm-pipeline-stages-hint">
+  <legend>{t("Stages")}</legend>
+  <p class="admin-field-hint" id="crm-pipeline-stages-hint">
+    {t(
+      "Each stage has a category from a fixed list, so reports never depend on the names you choose. A lead cannot start in a converted stage."
+    )}
+  </p>
+  <ol class="pipeline-editor-list" id="crm-pipeline-stages">
+    {stages.map((stage, index) => (
+      <PipelineStageRow
+        uid={`s${index}`}
+        stageKey={stage.key}
+        name={stage.name}
+        category={stage.category}
+        existing={existing}
+        initial={stage.key === initialKey}
+      />
+    ))}
+  </ol>
+  <div>
+    <button type="button" class="btn btn-secondary" id="crm-pipeline-add-stage">
+      {t("Add stage")}
+    </button>
+  </div>
+  <template id="crm-pipeline-stage-template">
+    <PipelineStageRow uid="__n__" />
+  </template>
+</fieldset>
+
+<fieldset aria-describedby="crm-pipeline-edges-hint">
+  <legend>{t("Allowed moves")}</legend>
+  <p class="admin-field-hint" id="crm-pipeline-edges-hint">
+    {t(
+      "A lead can only move along these edges. A condition is checked every time a lead is moved."
+    )}
+  </p>
+  <ol class="pipeline-editor-list" id="crm-pipeline-edges">
+    {edges.map((edge, index) => (
+      <PipelineEdgeRow
+        uid={`e${index}`}
+        stages={stages}
+        from={edge.from}
+        to={edge.to}
+        guards={edge.guards}
+      />
+    ))}
+  </ol>
+  <div>
+    <button type="button" class="btn btn-secondary" id="crm-pipeline-add-edge">
+      {t("Add allowed move")}
+    </button>
+  </div>
+  <template id="crm-pipeline-edge-template">
+    <PipelineEdgeRow uid="__n__" stages={stages} />
+  </template>
+</fieldset>
+
+{previous && (
+  <fieldset
+    id="crm-pipeline-migrations"
+    aria-describedby="crm-pipeline-migrations-hint"
+    hidden
+  >
+    <legend>{t("Leads in removed stages")}</legend>
+    <p class="admin-field-hint" id="crm-pipeline-migrations-hint">
+      {t(
+        "If leads are in a stage you removed, choose the stage they move to. Each moved lead gets an audited transition. A converted lead can only move to another converted stage."
+      )}
+    </p>
+    {previous.map((stage, index) => (
+      <div
+        class="admin-field pipeline-editor-migration"
+        data-migration-row
+        data-stage-key={stage.key}
+        hidden
+      >
+        <label for={`crm-migration-${index}`}>
+          {t("Move leads of {stage} to", { stage: stage.name || stage.key })}
+        </label>
+        <select
+          id={`crm-migration-${index}`}
+          data-migration-target
+          data-blank-label={t("No leads to move")}
+        >
+          <option value="">{t("No leads to move")}</option>
+        </select>
+      </div>
+    ))}
+  </fieldset>
+)}

@@ -118,6 +118,8 @@ describe("findSharedTableWrites", () => {
     // it seeds. Each entry still names a single writer.
     const PROBE_TABLES = [
       "awcms_tenants",
+      // #1818 S4: the rolled-back workflow retention probe seeds delegations.
+      "awcms_workflow_delegations",
       "awcms_channel_accounts",
       "awcms_channel_provider_connections",
       "awcms_channel_secrets",
@@ -224,7 +226,12 @@ describe("findSharedTableWrites", () => {
       "awcms_crm_lead_source_touches",
       "awcms_crm_leads_settings",
       "awcms_engagement_sources",
-      "awcms_engagement_submissions"
+      "awcms_engagement_submissions",
+      // #1674 (sql/945): the rolled-back inbound-message probe seeds Telegram
+      // contacts and message receipts of a throwaway tenant.
+      "awcms_telegram_engagement_consents",
+      "awcms_telegram_engagement_contacts",
+      "awcms_telegram_engagement_inbound"
     ];
 
     for (const entry of DOCUMENTED_EXCEPTIONS) {
@@ -308,15 +315,15 @@ describe("scripts/** is scanned (Issue #1268)", () => {
     //   `scripts/database-pgbouncer-verify.ts` creates, writes and drops
     //   itself; no migration defines it and no module can see it.
     // - `awcms_passkey_challenges`, `awcms_abac_policy_versions` and
-    //   `awcms_profile_entity_links` (#1902): only a rolled-back readiness
-    //   probe writes them literally; no module does, so tooling owns them and
-    //   an exception would forgive nothing (it is reported as `unneeded`).
+    //   (#1902): only a rolled-back readiness probe writes them literally; no
+    //   module does, so tooling owns them and an exception would forgive
+    //   nothing (it is reported as `unneeded`). `awcms_profile_entity_links`
+    //   left this list in #1678: `profile_identity` writes it now.
     const TOOLING_OWNED = new Set([
       "awcms_schema_migrations",
       "awcms_pgbouncer_verify",
       "awcms_passkey_challenges",
       "awcms_abac_policy_versions",
-      "awcms_profile_entity_links",
       // Issue #1818: only the pinned body of the purge function in
       // `scripts/lib/workflow-retention-readiness.ts` spells INSERT INTO it (a
       // string compared with pg_proc.prosrc); no module writes it literally.

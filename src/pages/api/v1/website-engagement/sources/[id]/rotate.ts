@@ -25,6 +25,7 @@ const SCOPE = "website_engagement_source_rotate";
  * recovered by rotating again with a new key, never by reading it back.
  */
 export const POST = defineTenantRoute<string>({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: ({ request }) => readIdempotencyKey(request),
   authorize: WEBSITE_ENGAGEMENT_GUARDS.manageSources,

@@ -161,6 +161,7 @@ const ACTOR_COLUMNS_OF_WRITERS: Record<string, string[]> = {
   ],
   "identity_access.registration_requests": ["reviewed_by_tenant_user_id"],
   "identity_access.tenant_auth_policies": ["updated_by"],
+  "profile_identity.profile_entity_links": ["linked_by"],
   "profile_identity.profile_identifiers": ["deleted_by", "restored_by"],
   "profile_identity.profiles": [
     "created_by",

@@ -9,7 +9,14 @@ import {
   approveDelegatedAccess,
   listDelegatedGrants
 } from "../../../../../modules/identity-access/application/delegated-access-store";
-import { DELEGATED_ACCESS_MAX_TTL_DAYS } from "../../../../../modules/identity-access/domain/delegated-access";
+import {
+  assertRolesWithinGranterBounds,
+  RoleNotWithinHoldingsError
+} from "../../../../../modules/identity-access/application/granter-bounds";
+import {
+  DELEGATED_ACCESS_MAX_TTL_DAYS,
+  validateDelegatedGrantTtl
+} from "../../../../../modules/identity-access/domain/delegated-access";
 
 /**
  * `GET`/`POST /api/v1/access/delegated-grants` — ADR-0090, Gelombang 8 PR 8.4
@@ -66,6 +73,7 @@ export const GET = defineTenantRoute({
 });
 
 export const POST = defineTenantRoute<ApprovePrepared>({
+  rateLimit: { class: "sensitive_write" },
   workClass: "interactive",
   prepare: async ({ request }): Promise<ApprovePrepared | Response> => {
     const bodyRead = await readJsonBody(request);
@@ -119,6 +127,36 @@ export const POST = defineTenantRoute<ApprovePrepared>({
   },
   authorize: ASSIGN_GUARD,
   handler: async ({ tx, tenantId, auth, prepared, now, locals }) => {
+    // ADR-0191 section 1(f): the role a delegated grant names is bounded by the
+    // approver's holdings. Behind the report/enforce switch, and OUTSIDE the
+    // savepoint below on purpose: a refusal inside it would roll the audit row
+    // back with the savepoint. A role of another tenant resolves to no
+    // permissions here and still reaches the FK-backed 404 below. Redemption
+    // later applies the role chosen here and has no acting administrator.
+    //
+    // Only for a request that would otherwise proceed: an invalid TTL is
+    // answered by `approveDelegatedAccess` below with its 400 and must not
+    // leave a `report` row for an attempt that was never going to grant.
+    try {
+      if (validateDelegatedGrantTtl(now, prepared.expiresAt).ok) {
+        await assertRolesWithinGranterBounds(tx, {
+          tenantId,
+          granterTenantUserId: auth.context.tenantUserId,
+          roleIds: [prepared.roleId],
+          path: "approve_delegated_access",
+          resourceType: "delegated_access_grant",
+          correlationId: locals.correlationId
+        });
+      }
+    } catch (error) {
+      // tx-swallow-ok: raised by application code before any write; no
+      // database error is caught here, so the transaction is still healthy.
+      if (error instanceof RoleNotWithinHoldingsError) {
+        return fail(409, "ROLE_NOT_WITHIN_HOLDINGS", error.message);
+      }
+      throw error;
+    }
+
     let result;
     try {
       result = await tx.savepoint((sp) =>

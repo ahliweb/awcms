@@ -4,9 +4,20 @@ import type { APIContext, APIRoute, AstroCookies } from "astro";
 import { resolveClientIp } from "../../lib/security/rate-limit";
 
 import { fail } from "./api-response";
+import {
+  chargeFactoryRouteRateLimit,
+  principalFromAuth,
+  type RouteRateLimitConfig
+} from "./route-rate-limit";
+import { resolveActiveSession } from "../identity-access/application/session-lookup";
 import type { BusinessScopeHierarchyPort } from "./ports/business-scope-hierarchy-port";
 import type { SoDRuleDescriptor } from "./module-contract";
+import {
+  runWithOutsideWork,
+  type OutsideTransactionWork
+} from "../../lib/auth/outside-transaction-work";
 import { hashSessionToken } from "../../lib/auth/session-token";
+import { isMachineCredentialToken } from "../../lib/auth/machine-credential-token";
 import { getDatabaseClient } from "../../lib/database/client";
 import { withTenant } from "../../lib/database/tenant-context";
 import type { WorkClass } from "../../lib/database/work-class";
@@ -19,6 +30,7 @@ import {
 import { resolveTenantContext } from "../identity-access/application/auth-context";
 import { createAuthorizationReadCache } from "../identity-access/application/authorization-read-cache";
 import type { AccessRequest } from "../identity-access/domain/access-control";
+import type { MachineWritePosture } from "../identity-access/domain/machine-credential";
 import { MFA_ENROLMENT_REQUIRED_CODE } from "../identity-access/domain/mfa-enrolment-refusal";
 import {
   isSuspensionExemptTenant,
@@ -114,7 +126,31 @@ export type TenantRouteRequestContext = {
 /** The `allowed: true` half of {@link AuthorizeResult}, so `auth.context.tenantUserId` reads exactly as in a hand-written route. */
 export type AuthorizedAccess = Extract<AuthorizeResult, { allowed: true }>;
 
-export type TenantRouteHandlerContext<TPrepared> = TenantRouteRequestContext & {
+/**
+ * Issue #1962 — what a handler may return: the `Response`, or a request to run
+ * work OUTSIDE any transaction (argon2id) and be called again.
+ *
+ * Returning an {@link OutsideTransactionWork} ends (and COMMITs) the first
+ * transaction; the factory runs the work with no transaction open, then opens a
+ * second one and calls the handler again with the work's result as `proof`. The
+ * handler therefore runs up to twice, and its first pass must not write
+ * anything it cannot afford to commit; the second pass must re-read what it
+ * decides on and treat `proof` as a claim about the state the first pass saw.
+ * A saturated `auth_hash` gate answers `503 AUTH_BUSY` before the handler's
+ * second pass. See `lib/auth/outside-transaction-work.ts`.
+ */
+export type TenantRouteHandlerResult<TProof> =
+  Response | OutsideTransactionWork<TProof>;
+
+export type TenantRouteHandlerContext<
+  TPrepared,
+  TProof = undefined
+> = TenantRouteRequestContext & {
+  /**
+   * `undefined` in the first pass; in the second, what the outside work
+   * returned (which may itself be `null`).
+   */
+  proof: TProof | undefined;
   /**
    * The tenant transaction, with `app.current_tenant_id` already set.
    *
@@ -142,7 +178,14 @@ export type TenantRouteHandlerContext<TPrepared> = TenantRouteRequestContext & {
   prepared: TPrepared;
 };
 
-export type TenantRouteConfig<TPrepared> = {
+export type TenantRouteConfig<TPrepared, TProof = undefined> = {
+  /**
+   * ADR-0193 — the default per-principal rate limit. Omit it to take the
+   * default (a class derived from the method; see `route-rate-limit.ts`).
+   * Declare a `class`, a reasoned `max`, or a reasoned `optOut`. Step 1 ships
+   * the mechanism in `ROUTE_RATE_LIMIT_MODE=report`, which refuses nothing.
+   */
+  rateLimit?: RouteRateLimitConfig;
   /**
    * REQUIRED — no default. See this file's header: the whole point is that an
    * implicit `"interactive"` becomes a written, reviewable classification.
@@ -207,6 +250,48 @@ export type TenantRouteConfig<TPrepared> = {
     sodRules?: readonly SoDRuleDescriptor[];
   };
   /**
+   * ADR-0092 / ADR-0193 step 4 (issue #2184) — what this route says about a
+   * machine credential. The factory passes the caller's address to the guard,
+   * so a route that moved from a hand-rolled opening (which passed none, and
+   * therefore refused every write-class credential by accident) would
+   * otherwise start ADMITTING one inside its CIDR for `create` and `update`.
+   *
+   * - `"refuse"` — no machine credential at all on this route. The access
+   *   guard refuses it for EVERY action, `read` included (so an any-of array or
+   *   a function form that can resolve to `read` is not a way in): a DENY row
+   *   with the `machine_credential_write_forbidden` sentinel, `403
+   *   ACCESS_DENIED`, decided BEFORE the rate limiter, so nothing is charged.
+   *   It also precedes a held `prepare` refusal: an invalid body from a machine
+   *   credential answers 403, not 400 (for the function form of `authorize`,
+   *   see `authorizeUnprepared`). It covers the route's own `authorize`
+   *   guard(s); a handler that makes a further `authorizeInTransaction` call
+   *   with a `clientIp` must pass the posture itself.
+   * - `{ admit: "<reason>" }` — a plain business-data route where ADR-0092
+   *   intends write credentials. The reason is reviewed text
+   *   (`api:tenant-route:check`).
+   * - omitted — `"refuse-write"`: every action but `read` is refused for a
+   *   machine credential, `read` is not. Beyond `read` the ADR-0092 gate
+   *   already refuses everything but `create` and `update`, and the gate below
+   *   requires every route whose guard can be `create` or `update` to declare,
+   *   so the default changes no existing route.
+   *
+   * `api:tenant-route:check` requires every route whose guard can be `create`
+   * or `update` (or that it cannot read) to declare one. A human session is
+   * never affected.
+   */
+  machineWrite?: MachineWritePosture;
+  /**
+   * The guard to evaluate for a machine credential when `prepare` refused and
+   * `authorize` is a FUNCTION (which needs a prepared body and so cannot run).
+   * Required for a function-form route that declares `machineWrite: "refuse"`
+   * (refused at definition time otherwise): without it a refused-body request
+   * from a machine credential would answer the held 4xx, which describes the
+   * schema, and leave no decision-log row. With it the credential gets the
+   * guard's own 403 and a deny row. A caller that is not a machine credential
+   * is unaffected and still gets the held refusal.
+   */
+  authorizeUnprepared?: AccessRequest;
+  /**
    * An ownership basis for the guard (ADR-0063), for a route whose subject can
    * be "my own record" — `hr_workforce` is the first (an employee reads their
    * own employment). Evaluated INSIDE the tenant transaction, before the guard,
@@ -242,10 +327,21 @@ export type TenantRouteConfig<TPrepared> = {
   prepare?: (
     context: TenantRouteRequestContext
   ) => TPrepared | Response | Promise<TPrepared | Response>;
-  /** Runs inside the tenant transaction, only when access was ALLOWED. */
+  /**
+   * Runs inside the tenant transaction, only when access was ALLOWED. May
+   * return outside work (`TenantRouteHandlerResult`): the authorization then
+   * runs again in the second transaction and writes its decision-log row a
+   * second time. Today that is `POST /api/v1/tenants` (owner password hash):
+   * a successful provisioning leaves TWO decision-log rows for the one request
+   * (both `allowed`), and a request answered from the idempotency replay or
+   * refused in the first pass leaves one. Anything counting decision-log rows
+   * per request must not assume exactly one on a route that returns work.
+   */
   handler: (
-    context: TenantRouteHandlerContext<TPrepared>
-  ) => Response | Promise<Response>;
+    context: TenantRouteHandlerContext<TPrepared, TProof>
+  ) =>
+    | TenantRouteHandlerResult<TProof>
+    | Promise<TenantRouteHandlerResult<TProof>>;
 };
 
 /**
@@ -271,7 +367,17 @@ export type TenantRouteConfig<TPrepared> = {
  * requirements (one response shape for several different failures) that a
  * shared default would quietly flatten.
  */
-export type SelfServiceTenantRouteConfig<TPrepared = undefined> = {
+export type SelfServiceTenantRouteConfig<
+  TPrepared = undefined,
+  TProof = undefined
+> = {
+  /**
+   * ADR-0193 — the default per-principal rate limit. Omit it to take the
+   * default (a class derived from the method; see `route-rate-limit.ts`).
+   * Declare a `class`, a reasoned `max`, or a reasoned `optOut`. Step 1 ships
+   * the mechanism in `ROUTE_RATE_LIMIT_MODE=report`, which refuses nothing.
+   */
+  rateLimit?: RouteRateLimitConfig;
   /**
    * ADR-0073 — WHY this route stays reachable while the tenant is suspended.
    *
@@ -330,8 +436,12 @@ export type SelfServiceTenantRouteConfig<TPrepared = undefined> = {
       tokenHash: string;
       /** Whatever `prepare` returned (`undefined` when there is no `prepare`). */
       prepared: TPrepared;
+      /** See {@link TenantRouteHandlerContext.proof}. */
+      proof: TProof | undefined;
     }
-  ) => Response | Promise<Response>;
+  ) =>
+    | TenantRouteHandlerResult<TProof>
+    | Promise<TenantRouteHandlerResult<TProof>>;
 };
 
 /**
@@ -383,10 +493,19 @@ async function refuseIfTenantSuspended(
   return fail(403, "TENANT_SUSPENDED", "Tenant is suspended.");
 }
 
-export function defineSelfServiceTenantRoute<TPrepared = undefined>(
-  config: SelfServiceTenantRouteConfig<TPrepared>
-): APIRoute {
-  return async ({ request, cookies, url, params, locals, clientAddress }) => {
+export function defineSelfServiceTenantRoute<
+  TPrepared = undefined,
+  TProof = undefined
+>(config: SelfServiceTenantRouteConfig<TPrepared, TProof>): APIRoute {
+  return async ({
+    request,
+    cookies,
+    url,
+    params,
+    locals,
+    clientAddress,
+    routePattern
+  }) => {
     const { tenantId, token } = resolveAuthInputs(request, cookies);
 
     if (!token) return config.onUnauthenticated("token");
@@ -422,31 +541,75 @@ export function defineSelfServiceTenantRoute<TPrepared = undefined>(
       prepared = prepareResult;
     }
 
-    return withTenant<Response>(
-      sqlClientForRoute(),
-      tenantId,
-      async (tx) => {
-        const suspended = await refuseIfTenantSuspended(
-          tx,
-          tenantId,
-          config.allowedWhileTenantSuspended
-        );
+    // Issue #1962: `runWithOutsideWork` runs the handler's argon2id between two
+    // transactions when it asks for that; for every other handler it is one
+    // `withTenant`, exactly as before.
+    return runWithOutsideWork<TProof>((proof) => {
+      return withTenant<Response | OutsideTransactionWork<TProof>>(
+        sqlClientForRoute(),
+        tenantId,
+        async (tx) => {
+          const suspended = await refuseIfTenantSuspended(
+            tx,
+            tenantId,
+            config.allowedWhileTenantSuspended
+          );
 
-        if (suspended) return suspended;
+          if (suspended) return suspended;
 
-        return config.handler({
-          ...requestContext,
-          tx,
-          token,
-          tokenHash: hashSessionToken(token),
-          prepared
-        });
-      },
-      {
-        workClass: config.workClass,
-        queueTimeoutMs: config.queueTimeoutMs
-      }
-    );
+          const tokenHash = hashSessionToken(token);
+
+          // ADR-0193: charge once per request (not again on the second pass of
+          // outside work). The principal is the session's identity (ONE query,
+          // `resolveActiveSession`, no activity stamp); an unauthenticated
+          // caller has none and is the handler's to answer.
+          if (proof === undefined) {
+            const limited = await chargeFactoryRouteRateLimit({
+              config: config.rateLimit,
+              request,
+              routePattern,
+              clientAddress,
+              tenantId,
+              // A savepoint: if this lookup fails inside Postgres the
+              // transaction would be aborted and the fail-open catch could
+              // not recover; the savepoint keeps the request usable.
+              resolvePrincipal: async () => {
+                const session = await tx.savepoint((sp) =>
+                  resolveActiveSession(
+                    sp,
+                    tenantId,
+                    tokenHash,
+                    requestContext.now,
+                    { countsAsActivity: false }
+                  )
+                );
+
+                return session
+                  ? { kind: "identity", id: session.identity_id }
+                  : null;
+              },
+              tx,
+              correlationId: locals.correlationId
+            });
+
+            if (limited) return limited;
+          }
+
+          return config.handler({
+            ...requestContext,
+            tx,
+            token,
+            tokenHash,
+            prepared,
+            proof
+          });
+        },
+        {
+          workClass: config.workClass,
+          queueTimeoutMs: config.queueTimeoutMs
+        }
+      );
+    }, request.signal);
   };
 }
 
@@ -475,6 +638,15 @@ export function defineSelfServiceTenantRoute<TPrepared = undefined>(
  * it is authenticating, not in a shared default that would flatten it.
  */
 export type ClientCredentialTenantRouteConfig = {
+  /**
+   * No `rateLimit` here, by design (ADR-0193 section 5): this factory has no
+   * authenticated principal before the handler, so the default limiter does not
+   * charge it. Its route owns its own per-source limiter and states that as a
+   * reasoned opt-out (ADR-0193 step 2), checked and ledgered by
+   * `api:tenant-route:check`. The field changes no behavior: it is the written
+   * reason, and the only value it accepts is an opt-out.
+   */
+  rateLimit?: Extract<RouteRateLimitConfig, { optOut: string }>;
   /**
    * ADR-0073 — see `SelfServiceTenantRouteConfig`. Omitting it refuses.
    *
@@ -866,14 +1038,57 @@ export function assertOwnershipGrantIsReadOnly(
   }
 }
 
-export function defineTenantRoute<TPrepared = undefined>(
-  config: TenantRouteConfig<TPrepared>
+/**
+ * An `admit` posture without a reason is a declaration that explains nothing,
+ * which is the failure the posture exists to prevent. Refused AT DEFINITION
+ * TIME, like `assertOwnershipGrantIsReadOnly`: the build and every test that
+ * imports the route fail, not a request in production.
+ */
+export function assertMachineWritePosture(
+  posture: MachineWritePosture | undefined
+): void {
+  if (posture === undefined || posture === "refuse") return;
+
+  if (
+    typeof posture !== "object" ||
+    posture === null ||
+    typeof posture.admit !== "string" ||
+    posture.admit.trim() === ""
+  ) {
+    throw new Error(
+      'defineTenantRoute: machineWrite must be "refuse" or { admit: "<reason>" } with a non-empty reason.'
+    );
+  }
+}
+
+export function defineTenantRoute<TPrepared = undefined, TProof = undefined>(
+  config: TenantRouteConfig<TPrepared, TProof>
 ): APIRoute {
   if (config.ownershipGrant) {
     assertOwnershipGrantIsReadOnly(config.authorize);
   }
 
-  return async ({ request, cookies, url, params, locals, clientAddress }) => {
+  assertMachineWritePosture(config.machineWrite);
+
+  if (
+    config.machineWrite === "refuse" &&
+    typeof config.authorize === "function" &&
+    !config.authorizeUnprepared
+  ) {
+    throw new Error(
+      'defineTenantRoute: a function-form authorize with machineWrite: "refuse" needs authorizeUnprepared, the guard a refused-body machine request is decided on.'
+    );
+  }
+
+  return async ({
+    request,
+    cookies,
+    url,
+    params,
+    locals,
+    clientAddress,
+    routePattern
+  }) => {
     const { tenantId, token } = resolveAuthInputs(request, cookies);
 
     if (!tenantId) {
@@ -951,6 +1166,42 @@ export function defineTenantRoute<TPrepared = undefined>(
      * carve-out to a third name.
      */
     if (heldPrepareRefusal && typeof config.authorize === "function") {
+      // Issue #2184: a machine credential on a route that refuses machine
+      // credentials is decided by the guard even though the body is invalid,
+      // so it gets the 403 and a deny row, never the schema-describing 4xx.
+      if (
+        config.machineWrite === "refuse" &&
+        config.authorizeUnprepared &&
+        isMachineCredentialToken(token)
+      ) {
+        const refusal = heldPrepareRefusal;
+        const unprepared = config.authorizeUnprepared;
+
+        return withTenant<Response>(
+          getDatabaseClient(),
+          tenantId,
+          async (tx) => {
+            const result = await authorizeInTransaction(
+              tx,
+              tenantId,
+              hashSessionToken(token),
+              requestContext.now,
+              unprepared,
+              {
+                machineWrite: "refuse",
+                clientIp: resolveClientIp(request, clientAddress)
+              }
+            );
+
+            return result.allowed ? refusal : result.denied;
+          },
+          {
+            workClass: config.workClass,
+            queueTimeoutMs: config.queueTimeoutMs
+          }
+        );
+      }
+
       return heldPrepareRefusal;
     }
 
@@ -966,102 +1217,131 @@ export function defineTenantRoute<TPrepared = undefined>(
     // returns its 503 `DATABASE_BUSY` cast to `T` on breaker-open / queue-full,
     // so `T = Response` is the assumption that makes that correct. Stated here
     // so a future edit has to break it on purpose.
-    return withTenant<Response>(
-      sql,
-      tenantId,
-      async (tx) => {
-        // Array form: any ONE of these allowed is enough to reach `handler` —
-        // see `authorize`'s own doc comment. Every candidate still goes through
-        // `authorizeInTransaction` (never a separate, ad-hoc check), and a
-        // shared read cache means the session/tenant-state reads happen once
-        // regardless of how many candidates there are (the same memo
-        // `loadAdminScreen` uses for its own any-of form, `authorization-read-
-        // cache.ts`).
-        //
-        // Unlike `loadAdminScreen`, this STOPS at the first allow rather than
-        // evaluating every candidate: a route's `handler` has no `entry`-style
-        // per-candidate readout to fill (nothing here reads "which of the N did
-        // this caller hold" the way a multi-panel screen does), so evaluating a
-        // permission the caller was never asked about would only write an extra
-        // decision-log row that reads as "adjudicate_rights was checked and
-        // denied" for a request that never needed it. The route's `handler`
-        // still makes its OWN body-shape-specific `authorizeInTransaction` calls
-        // afterwards — this loop only answers "is it worth opening the handler
-        // at all".
-        const requests: readonly AccessRequest[] = Array.isArray(guard)
-          ? guard
-          : [guard];
+    //
+    // Issue #1962: a handler may return outside work (argon2id); the factory
+    // then runs it between this transaction and a second one, which repeats the
+    // authorization (and its decision-log row) before the handler's second pass.
+    return runWithOutsideWork<TProof>((proof) => {
+      return withTenant<Response | OutsideTransactionWork<TProof>>(
+        sql,
+        tenantId,
+        async (tx) => {
+          // Array form: any ONE of these allowed is enough to reach `handler` —
+          // see `authorize`'s own doc comment. Every candidate still goes through
+          // `authorizeInTransaction` (never a separate, ad-hoc check), and a
+          // shared read cache means the session/tenant-state reads happen once
+          // regardless of how many candidates there are (the same memo
+          // `loadAdminScreen` uses for its own any-of form, `authorization-read-
+          // cache.ts`).
+          //
+          // Unlike `loadAdminScreen`, this STOPS at the first allow rather than
+          // evaluating every candidate: a route's `handler` has no `entry`-style
+          // per-candidate readout to fill (nothing here reads "which of the N did
+          // this caller hold" the way a multi-panel screen does), so evaluating a
+          // permission the caller was never asked about would only write an extra
+          // decision-log row that reads as "adjudicate_rights was checked and
+          // denied" for a request that never needed it. The route's `handler`
+          // still makes its OWN body-shape-specific `authorizeInTransaction` calls
+          // afterwards — this loop only answers "is it worth opening the handler
+          // at all".
+          const requests: readonly AccessRequest[] = Array.isArray(guard)
+            ? guard
+            : [guard];
 
-        let ownershipGrant: OwnershipGrant | undefined;
+          let ownershipGrant: OwnershipGrant | undefined;
 
-        if (config.ownershipGrant && !heldPrepareRefusal) {
-          const principal = await resolveTenantContext(
+          if (config.ownershipGrant && !heldPrepareRefusal) {
+            const principal = await resolveTenantContext(
+              tx,
+              tenantId,
+              tokenHash,
+              requestContext.now
+            );
+
+            ownershipGrant = principal
+              ? await config.ownershipGrant({
+                  ...requestContext,
+                  tx,
+                  tokenHash,
+                  tenantUserId: principal.tenantUserId,
+                  prepared
+                })
+              : undefined;
+          }
+
+          const authorizeOptions = {
+            ...config.authorizeOptions,
+            ...(ownershipGrant ? { ownershipGrant } : {}),
+            // An undeclared route refuses every non-read action for a machine
+            // credential; `read` is never refused by the default.
+            machineWrite: config.machineWrite ?? ("refuse-write" as const),
+            clientIp: resolveClientIp(request, clientAddress),
+            readCache: createAuthorizationReadCache()
+          };
+
+          const results: AuthorizeResult[] = [];
+
+          for (const request of requests) {
+            const result = await authorizeInTransaction(
+              tx,
+              tenantId,
+              tokenHash,
+              requestContext.now,
+              request,
+              authorizeOptions
+            );
+
+            results.push(result);
+
+            if (result.allowed) break;
+          }
+
+          const auth = selectAnyAllowed(results);
+
+          if (!auth.allowed) {
+            return auth.denied;
+          }
+
+          // ADR-0193: after ALLOW (a denied request never charges), before the
+          // handler and before idempotency (a replay is still a request). Only
+          // the first pass of outside work charges. The principal is the
+          // resolved tenant user or the machine credential id, never the token.
+          if (proof === undefined) {
+            const limited = await chargeFactoryRouteRateLimit({
+              config: config.rateLimit,
+              request,
+              routePattern,
+              clientAddress,
+              tenantId,
+              resolvePrincipal: async () => principalFromAuth(auth),
+              tx,
+              correlationId: auth.context.correlationId
+            });
+
+            if (limited) return limited;
+          }
+
+          // Allowed — so the caller is entitled to be told what is wrong with
+          // their input, and the decision log now carries the row saying they
+          // were here.
+          if (heldPrepareRefusal) {
+            return heldPrepareRefusal;
+          }
+
+          return config.handler({
+            ...requestContext,
             tx,
-            tenantId,
+            auth,
             tokenHash,
-            requestContext.now
-          );
-
-          ownershipGrant = principal
-            ? await config.ownershipGrant({
-                ...requestContext,
-                tx,
-                tokenHash,
-                tenantUserId: principal.tenantUserId,
-                prepared
-              })
-            : undefined;
+            prepared,
+            proof
+          });
+        },
+        {
+          workClass: config.workClass,
+          queueTimeoutMs: config.queueTimeoutMs
         }
-
-        const authorizeOptions = {
-          ...config.authorizeOptions,
-          ...(ownershipGrant ? { ownershipGrant } : {}),
-          clientIp: resolveClientIp(request, clientAddress),
-          readCache: createAuthorizationReadCache()
-        };
-
-        const results: AuthorizeResult[] = [];
-
-        for (const request of requests) {
-          const result = await authorizeInTransaction(
-            tx,
-            tenantId,
-            tokenHash,
-            requestContext.now,
-            request,
-            authorizeOptions
-          );
-
-          results.push(result);
-
-          if (result.allowed) break;
-        }
-
-        const auth = selectAnyAllowed(results);
-
-        if (!auth.allowed) {
-          return auth.denied;
-        }
-
-        // Allowed — so the caller is entitled to be told what is wrong with
-        // their input, and the decision log now carries the row saying they
-        // were here.
-        if (heldPrepareRefusal) {
-          return heldPrepareRefusal;
-        }
-
-        return config.handler({
-          ...requestContext,
-          tx,
-          auth,
-          tokenHash,
-          prepared
-        });
-      },
-      {
-        workClass: config.workClass,
-        queueTimeoutMs: config.queueTimeoutMs
-      }
-    );
+      );
+    }, request.signal);
   };
 }

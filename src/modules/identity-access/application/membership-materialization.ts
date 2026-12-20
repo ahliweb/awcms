@@ -34,14 +34,12 @@
  * resolved before the first INSERT, so a rejected acceptance leaves nothing
  * behind but its audit row.
  */
-import { randomBytes } from "node:crypto";
-
 import {
   attachIdentityToPrincipal,
   linkIdentityToPrincipal
 } from "./principal-store";
 import type { PrincipalKind } from "../domain/delegated-access";
-import { hashPassword } from "../../../lib/auth/password";
+import { generateUnusablePasswordHash } from "../../../lib/auth/password";
 import { createPersonProfileForIdentity } from "../../profile-identity/application/person-profile";
 import { grantRolePolicy } from "./access-policy-writer";
 
@@ -49,10 +47,13 @@ export type MaterializeMembershipInput = {
   loginIdentifier: string;
   displayName: string;
   /**
-   * Mints a fresh credential for a human who has none. Mutually exclusive with
-   * `existingPrincipalId`, and exactly one of the two is required.
+   * The argon2id hash of the credential to mint for a human who has none,
+   * computed by the CALLER before it opened this transaction (Issue #1962: a
+   * hash inside a transaction holds a pool connection for its whole duration).
+   * Mutually exclusive with `existingPrincipalId`, and exactly one of the two
+   * is required.
    */
-  password?: string;
+  passwordHash?: string;
   /**
    * ADR-0090 — the human ALREADY has a global credential and this membership is
    * a second (or fifth) tenant for them, so no password is minted and the
@@ -62,7 +63,8 @@ export type MaterializeMembershipInput = {
    * hash of a secret nobody knows rather than an empty string: since ADR-0085
    * authentication reads the PRINCIPAL, but a placeholder that is merely
    * malformed depends on every future reader treating malformed as "no" — and a
-   * hash of 32 random bytes is a "no" no matter who reads it or how.
+   * digest no password maps to (`generateUnusablePasswordHash`) is a "no" no
+   * matter who reads it or how.
    */
   existingPrincipalId?: string;
   /** ADR-0090. Defaults to `"user"`; `"delegated"` is the redemption path. */
@@ -149,9 +151,7 @@ export async function materializeMembership(
     emailVerified: input.emailVerified
   });
 
-  const passwordHash = await hashPassword(
-    input.password ?? randomBytes(32).toString("base64url")
-  );
+  const passwordHash = input.passwordHash ?? generateUnusablePasswordHash();
 
   const identityRows = (await tx`
     INSERT INTO awcms_identities

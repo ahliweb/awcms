@@ -74,6 +74,10 @@ type PostPrepared = { idempotencyKey: string; input: CreateDocumentInput };
  */
 export const POST = defineTenantRoute<PostPrepared>({
   workClass: "interactive",
+  machineWrite: {
+    admit:
+      "procurement documents and supplier master data; ADR-0092 write credentials are meant for ERP integrations"
+  },
   prepare: async ({ request }) => {
     const idempotencyKey = readIdempotencyKey(request);
 
