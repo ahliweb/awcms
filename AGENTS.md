@@ -203,6 +203,7 @@ tanpa tafsir:
 - **Kontrak API/event wajib**: OpenAPI untuk REST, AsyncAPI untuk domain event, disinkronkan setiap perubahan.
 - **Masking data sensitif**: data finansial/personal (NPWP, NIK, gaji, rekening bank) tidak boleh tampil polos di log atau response tanpa alasan eksplisit.
 - **Outbox/queue untuk integrasi eksternal** — payment gateway, marketplace, Coretax, logistik (biasanya diimplementasikan modul domain ERP di atas mekanisme outbox base ini) terhubung lewat outbox, bukan panggilan sinkron langsung dari jalur transaksi kritikal.
+- **Kualitas keluaran AI pada pekerjaan antarmuka dan teks publik** ([ADR-0195](docs/adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md)). Pekerjaan yang membuat atau mengubah antarmuka, teks publik, atau spesifikasi/prototipe visual WAJIB memakai skill `aw-ai-quality-review` di langkah alur 4, 11.1, dan 12: arah desain disepakati atau hasilnya diberi label draf desain; state nyata, aksesibilitas yang diuji, dan teks tanpa klaim palsu; lalu **Delivery record** (PASS/FAIL/NOT RUN/N/A dengan bukti) di badan PR. Pekerjaan backend murni menulis satu baris N/A beralasan, bukan melewatinya diam-diam. Ini disiplin review manusia, bukan check CI, dan tidak mengubah gerbang 9 atau 15.
 
 ## Guardrail keamanan
 

@@ -30,6 +30,21 @@ Closes #
 - [ ] Changeset ditambahkan bila perubahan mempengaruhi perilaku (`bun run changeset`).
 - [ ] **Tidak ada** secret, kredensial, dump DB, atau data pengguna asli dalam diff.
 
+## Delivery record kualitas keluaran AI
+
+<!-- Wajib bila PR mengubah antarmuka, teks publik, atau spesifikasi/prototipe visual (skill `aw-ai-quality-review`, ADR-0195).
+     Tiap butir: PASS / FAIL / NOT RUN / N/A + bukti (jalur berkas atau perintah), lingkungan, keparahan.
+     FAIL atau NOT RUN pada butir wajib memblokir kesiapan; N/A wajib beralasan.
+     PR backend murni / pipeline data / infrastruktur / hanya-tes: tulis satu baris, mis. "N/A: backend murni, tanpa UI". -->
+
+| Butir                                                            | Hasil | Bukti / lingkungan / keparahan |
+| ---------------------------------------------------------------- | ----- | ------------------------------ |
+| Arah desain disepakati (atau diberi label draf desain)           |       |                                |
+| State nyata: memuat, error, kosong, tanpa izin, sukses           |       |                                |
+| Aksesibilitas diuji: papan ketik, fokus, kontras, zoom, semantik |       |                                |
+| Teks publik: tanpa angka, klaim, atau testimoni karangan         |       |                                |
+| Check bawaan repo yang berlaku (kontras token, i18n, axe, lint)  |       |                                |
+
 ## Validasi yang dijalankan
 
 <!-- Perintah + hasil ringkas. Contoh: `bun test` (xx pass), `bun run api:spec:check` (OK) -->

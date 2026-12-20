@@ -146,6 +146,7 @@ Sebuah PR dianggap selesai jika:
 - Idempotency diterapkan pada mutation high-risk ERP (posting, payroll run, cancel/return, sync).
 - Soft delete diterapkan untuk resource yang deletable; data yang sudah posted/final tetap immutable.
 - Test relevan lulus; build lulus; CI hijau.
+- Bila PR mengubah antarmuka, teks publik, atau spesifikasi/prototipe visual: badan PR memuat **Delivery record** kualitas keluaran AI (tiap butir skill `aw-ai-quality-review` sebagai PASS/FAIL/NOT RUN/N/A dengan bukti, lingkungan, dan keparahan; FAIL atau NOT RUN pada butir wajib memblokir kesiapan). PR backend murni, pipeline data, infrastruktur, atau hanya-tes menulis satu baris N/A beralasan. Lihat [ADR-0195](docs/adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) dan [`.claude/skills/aw-ai-quality-review/SKILL.md`](.claude/skills/aw-ai-quality-review/SKILL.md).
 - Dokumentasi diperbarui; changeset ditambahkan bila perilaku berubah.
 - Bila perubahan menyentuh kontrak keluarga (versi module/capability/OpenAPI/AsyncAPI, versi stack, atau semantik kontrol reusable): `awcms-family-compatibility.yaml` diperbarui dan `bun run family:conformance:check` hijau — lihat [`docs/awcms/family-compatibility.md`](docs/awcms/family-compatibility.md).
 - Tidak ada secret/data sensitif dalam diff.
