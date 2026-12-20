@@ -106,6 +106,25 @@ schedule the operator runs and records in the drill log; no figure is asserted
 here. (`deploy/backup/restore-drill.sh` reports the age of the restored backup
 as `restoreRpoSeconds`: an observation of one backup, not a policy.)
 
+### Mapping to the gate-15 restore evidence
+
+Gate 15 ([`alur-pengembangan.md`](alur-pengembangan.md) §15, evidence group C,
+[ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md)) asks for the latest restore result. What this drill supplies, and what it
+does not:
+
+| Gate-15 item                                  | Where it comes from                                                                                                                              |
+| --------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------ |
+| Date, who ran it, backup source, environment  | the run report of `bun run ops:restore-drill` (local), or the drill log of section 5 (a real backup)                                             |
+| **RTO, measured**                             | `measuredRtoMs` of the report, by phase                                                                                                          |
+| Integrity checks                              | the required checks of the report                                                                                                                |
+| **RPO, achieved**                             | **an operator input, not a drill output** (this section 3): the age of the restored backup against the policy interval, written in the drill log |
+| Target RPO and RTO; maximum age of the result | **not yet set by the owner**; the gate record says so rather than inventing a number                                                             |
+
+A local drill is not production evidence (section 4). The gate-15 result for a
+release is the production drill of section 5, or the gate record says it was not
+run. Post the result as a comment on the gate-15 issue and link it from the gate
+record ([`templates/gate-record.md`](templates/gate-record.md)).
+
 ## 4. Drill log
 
 > **LOCAL.** Loopback Docker clusters on a shared developer machine

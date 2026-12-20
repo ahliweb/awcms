@@ -85,6 +85,10 @@ level. Source: [ADR-0195](../../adr/0195-adopt-development-flow-v2-1-security-ar
 | V8  | Every requirement is **one "The system SHALL" sentence with at least one Given/When/Then scenario**                                      | The requirement as written with [`requirement-template.md`](requirement-template.md); each scenario maps to a planned test, including one that must be **denied**                                                                                                                                                        | the change introduces no requirement (chore, dependency bump)       |
 | V9  | The **data-flow diagram with trust boundaries** and the **non-functional requirements** of step 1 exist as the basis for V5              | The diagram and the non-functional list. **Their absence is recorded in the V5 evidence, not as a new blocker**: write which one is missing so that the second security pass says what it could not cover                                                                                                                | never N/A as a whole: write "absent" and what it limits             |
 
+**Where the result is written.** The result of this gate is recorded in a **gate
+record** ([`gate-record.md`](gate-record.md)) pinned on the slice's gate issue
+(label `gerbang:9`), bound to the artifact SHA ([ADR-0195](../../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §3).
+
 ### Blocking defects
 
 A defect below sends the work **back to the step that holds it and then through

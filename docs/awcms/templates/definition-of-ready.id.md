@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](definition-of-ready.md)
 
-<!-- i18n-source-hash: sha256:5986037fc415b2298b2d5f6d149e896c1aa6d6f405fba1465bfaa7d9c4fabd9d -->
+<!-- i18n-source-hash: sha256:65a034e0a8f2bb7b7f16a30548d3bcc7b3f4f8859597574a93147022a516d931 -->
 
 # Definition of Ready (langkah 9 alur pengembangan)
 
@@ -89,6 +89,10 @@ karangan. Sumber: [ADR-0195](../../adr/0195-adopt-development-flow-v2-1-security
 | V7  | Setiap ancaman berperingkat **Tinggi** punya **kontrol atau penerima risiko bernama**; fitur yang memakai AI punya **bagian AI** di threat model-nya | Entri threat model ([`../20_threat_model_security_architecture.md`](../20_threat_model_security_architecture.md)) dan bagian AI: masukan, keluaran, jangkauan alat dan data, injeksi prompt, siapa yang dapat memicunya. **Belum ada templat threat model di sini** (celah tercatat), jadi tautkan entri yang dibawa issue | tidak ada ancaman berperingkat Tinggi dan tidak ada fitur memakai AI (tulis satu baris) |
 | V8  | Setiap kebutuhan adalah **satu kalimat "Sistem HARUS" dengan minimal satu skenario Given/When/Then**                                                 | Kebutuhan yang ditulis dengan [`requirement-template.md`](requirement-template.id.md); tiap skenario terpetakan ke tes yang direncanakan, termasuk satu yang harus **ditolak**                                                                                                                                             | perubahan tidak memperkenalkan kebutuhan (chore, naik versi dependensi)                 |
 | V9  | **Diagram alir data dengan batas kepercayaan** dan **kebutuhan non-fungsional** langkah 1 ada sebagai dasar V5                                       | Diagram dan daftar non-fungsionalnya. **Ketiadaannya dicatat di bukti V5, bukan sebagai penghalang baru**: tulis yang mana yang tidak ada agar pass keamanan kedua menyebut yang tidak dapat dicakupnya                                                                                                                    | tidak pernah N/A seluruhnya: tulis "tidak ada" dan apa yang dibatasinya                 |
+
+**Tempat hasilnya ditulis.** Hasil gerbang ini dicatat dalam **berita acara
+gerbang** ([`gate-record.id.md`](gate-record.id.md)) yang disematkan pada issue gerbang
+slice (label `gerbang:9`), terikat ke SHA artefak ([ADR-0195](../../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §3).
 
 ### Cacat blocking
 

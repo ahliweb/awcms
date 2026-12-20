@@ -15,7 +15,7 @@
 The owner decided one adoption. It is delivered in two pull requests so that each stays reviewable:
 
 - **PR 1 (this ADR's PR)** carries the decision and the items listed in §2.
-- **PR 2 (follows, separate)** carries the items listed in §3. **Until PR 2 lands, none of §3 is in force** and the flow document says so in its gap table.
+- **PR 2 (separate)** carries the items listed in §3. **Status note (21 December 2026): PR 2 is delivered by the pull request "adopt development flow v2.1.0 (PR 2 of 2)"; from the day it merges §3 is in force.** The decision in this ADR is unchanged; PR 2 departs from §3 nowhere. The numbers listed in §6 stay unset, and the labels `gerbang:9`, `gerbang:15` and `insiden` are created by the owner outside the repo.
 
 This ADR is the single record for both. PR 2 does not need its own ADR unless it departs from §3.
 
@@ -58,11 +58,11 @@ Adopt the upstream items that bear on **security, architecture, performance and 
 
 The skill is a **written procedure**: it grants no permission, adds no tool and imports no code. Its concepts come from the public project Anti-Slop (MIT, copyright 2026 Miqdad Badjuber), researched at revision `823aa67efe89`; **no upstream source or script is imported**, and the attribution is kept in the skill and in `docs/ai-quality-adoption.md`. This ADR is the "own ADR" that document asks for; it satisfies the pinned revision, licence record and retained notice. There is no dependency to audit because there is no code.
 
-### 3. Left to PR 2 (not in force until it lands)
+### 3. Delivered by PR 2 (in force once it merges)
 
-- A **gate record** (a minute) for gates 9 and 15, its location, binding to the artifact SHA, and the separation of checker from author.
-- **Gate-15 evidence**: supply chain (SBOM, scan pass criteria, lockfile and pins, provenance), rollback proof, and a restore test with achieved RPO and RTO.
-- An **emergency path** and a standard for incidents and post-mortems.
+- A **gate record** (a minute) for gates 9 and 15, its location, binding to the artifact SHA, and the separation of checker from author: [`templates/gate-record.md`](../awcms/templates/gate-record.md) and the flow §9 and §15.
+- **Gate-15 evidence**: supply chain (SBOM, scan pass criteria, lockfile and pins, provenance), rollback proof, and a restore test with achieved RPO and RTO: the evidence table in the flow §15, each row pointing at an artifact that already exists. The achieved RPO is an operator input, not a drill output.
+- An **emergency path** and a standard for incidents and post-mortems: the flow §Emergency path and [`incident-postmortem.md`](../awcms/incident-postmortem.md).
 
 ### 4. Not adopted, and why
 
