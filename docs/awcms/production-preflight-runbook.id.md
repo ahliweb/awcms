@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](production-preflight-runbook.md)
 
-<!-- i18n-source-hash: sha256:3cbd8137de88f0ef9a479064dedb61475256ca7e123439d7138dcff27069dc4a -->
+<!-- i18n-source-hash: sha256:75f0ee648707280622a140bf758d1251cdae784972cfa86b35ed35588a8a5ec9 -->
 
 # Preflight Produksi — Runbook Gladi, Apply, dan Rollback
 
@@ -312,6 +312,19 @@ berpasangan). Bila sebuah migrasi terapan perlu dibalik:
 3. Catat apa yang terjadi (jalur mana yang diambil, kenapa, buktinya) di
    tempat yang sama dengan tempat bukti backup Tahap 2 dicatat.
 
+### Catatan latihan rollback (bukti gerbang 15)
+
+Gerbang 15 ([`alur-pengembangan.md`](alur-pengembangan.id.md) §15, kelompok bukti B)
+memerlukan bukti bahwa rollback berfungsi, bukan hanya rencana. Buktinya adalah
+**catatan latihan rollback** dengan isian: tanggal ISO, pelaku (akun manusia, atau
+agent dan modelnya), durasi, hasil (berhasil atau gagal, beserta alasan), dan
+**artefak yang dilatih, yang harus sama (versi atau SHA) dengan rilis**. Latihan
+pada artefak lain bukan bukti untuk rilis ini. Usia maksimum catatan latihan
+**belum ditetapkan pemilik**. Posting catatan sebagai komentar pada issue gerbang 15
+dan tautkan dari berita acara gerbang
+([`templates/gate-record.md`](templates/gate-record.id.md)). Catatan tidak memuat
+rahasia, alamat IP, atau data pribadi.
+
 ## Retensi bukti
 
 Simpan, per apply produksi: dump backup + checksum (sesuai
@@ -322,4 +335,11 @@ finansial/payroll ERP, retensi bukti juga wajib memperhitungkan periode
 retensi statutori/pajak (lihat
 [`data-lifecycle.md`](data-lifecycle.md)), bukan hanya kenyamanan
 operasional.
+
+**Berita acara gerbang dan catatan latihan** (alur v2.1.0,
+[ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md)):
+berita acara gerbang 15, catatan latihan rollback di atas, dan hasil latihan restore
+([`restore-drill.md`](restore-drill.md)) berada di issue gerbang 15 rilis itu dan
+disimpan bersama bukti per-apply lainnya. Lama retensinya **belum ditetapkan
+pemilik**.
 </content>

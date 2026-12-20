@@ -1619,7 +1619,7 @@
     {
       "path": "src/pages/api/v1/news-portal/ad-placements/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/news-portal/ad-placements/active.ts",
@@ -1629,12 +1629,12 @@
     {
       "path": "src/pages/api/v1/news-portal/ad-placements/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/news-portal/homepage-sections/[id].ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/news-portal/homepage-sections/composed.ts",
@@ -1644,7 +1644,7 @@
     {
       "path": "src/pages/api/v1/news-portal/homepage-sections/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/newsletter/subscribers/[id]/suppress.ts",
@@ -2534,37 +2534,37 @@
     {
       "path": "src/pages/api/v1/theming/draft.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/theming/index.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/theming/preview.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/theming/publish.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/theming/retire.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/theming/rollback.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/theming/validate.ts",
       "workClass": "interactive",
-      "source": "default"
+      "source": "factory"
     },
     {
       "path": "src/pages/api/v1/user-groups/[id].ts",

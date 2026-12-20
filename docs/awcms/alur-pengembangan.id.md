@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](alur-pengembangan.md)
 
-<!-- i18n-source-hash: sha256:af3841d6894869776e19c834ca70cff84225ac1e11dd9a7e81f89786938fef74 -->
+<!-- i18n-source-hash: sha256:dca267ea0f89bb297c740f524a88312a8aa7795fdd15af51f4330fb37421bdb7 -->
 
 # Alur pengembangan AWCMS
 
@@ -11,7 +11,8 @@
 > nyata di repo ini, dan bila artefaknya **belum ada**, langkah itu mengatakannya
 > — celah yang ditulis lebih berguna daripada celah yang disamarkan.
 
-- **Versi alur: v2.0.0**, diadopsi oleh
+- **Versi alur: v2.1.0**, diamendemen oleh [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) (21 Desember 2026): v2.0.0 ditambah butir keamanan, arsitektur, performa, dan kualitas keluaran AI dari standar internal, dalam dua pull request. **Dokumen ini memuat keduanya**: PR 1 (langkah 1 sampai 4, 9, 10 sampai 12, 15, dan 17) dan PR 2 (berita acara gerbang, tabel bukti gerbang 15, dan jalur darurat). Versi mengikuti apa yang berubah di sini, bukan nomor hulu. Angka yang belum ditetapkan pemilik ditulis "belum ditetapkan pemilik". Lihat §Changelog.
+- **Versi dasar v2.0.0**, diadopsi oleh
   [ADR-0156](../adr/0156-adopt-development-flow-v2-validated-ux-before-data-model-frontend-backend-integration-per-slice.id.md)
   (30 Oktober 2026; sumber generik: standar lintas-portofolio internal pemilik, DL-033). v2
   memindahkan UX/UI dari langkah 8 ke langkah 4 dan memecah langkah 11 menjadi
@@ -72,6 +73,18 @@ dimiliki perubahan itu**: perubahan tanpa layar tidak punya 11.1, perubahan tanp
 backend tidak punya 11.2. Urutan di antara yang ada tetap frontend → backend →
 integrasi.
 
+**Minimum Ready dan Done per kelas (v2.1.0).** Definition of Ready ada di
+[`templates/definition-of-ready.md`](templates/definition-of-ready.md); Definition of Done ada di
+[`../../CONTRIBUTING.md`](../../CONTRIBUTING.md). Yang paling sedikit harus dipenuhi tiap kelas:
+
+| Kelas                                        | Ready (diperiksa sebelum kode)                                                           | Done (diperiksa di ujung)                                                                    |
+| -------------------------------------------- | ---------------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------- |
+| Dokumen saja, chore, dependency bump         | lingkup dan satu kalimat penerimaan yang dapat gagal                                     | `bun run check` hijau; changeset hanya bila perilaku berubah                                 |
+| Perbaikan bug, tanpa perubahan kontrak/skema | test yang gagal ditulis lebih dulu; pertanyaan DoR 3 dan 4                               | test merah sebelum dan hijau sesudah; `bun run check` hijau; changeset bila perilaku berubah |
+| Perubahan perilaku, modul yang ada           | pertanyaan DoR 1 sampai 4, baris bersyarat yang berlaku, dan V1 sampai V9 sejauh berlaku | Definition of Done; Delivery record bila antarmuka berubah (langkah 12)                      |
+| Skema baru atau kolom baru                   | yang di atas ditambah RLS, indeks FK, dan jawaban retensi tabel itu                      | yang di atas ditambah migrasi diterapkan dari nol, dan gerbang langkah 5                     |
+| Modul baru, atau perubahan lapisan fondasi   | daftar penuh termasuk V1 sampai V9, checklist admission (modul) dan ADR (fondasi)        | Definition of Done ditambah ADR admission atau fondasi diterima dan check-nya hijau          |
+
 **Kedua: langkah 1–9 menghasilkan DOKUMEN, dan dokumen di repo ini menua.**
 Aturan yang sudah berlaku tetap berlaku: sebuah dokumen yang salah lebih
 berbahaya daripada dokumen yang tidak ada, karena ia dipercaya. Kalau sebuah
@@ -114,6 +127,17 @@ BUKAN bagiannya.
 Perubahan ruang lingkup di tingkat ini **selalu** sebuah ADR. Blueprint tidak
 mengubah arah; ADR yang mengubah, dan blueprint mengikutinya.
 
+**Ditambahkan v2.1.0 (ADR-0195).** Blueprint mencatat tiga hal yang dipakai
+langkah 3 dan 9 sebagai dasarnya: **level ASVS target** (levelnya hak pemilik;
+**belum ditetapkan pemilik**, jadi tulis itu, jangan menebak), **diagram alir data
+dengan batas kepercayaan**, dan **kebutuhan non-fungsional** (performa,
+ketersediaan, kapasitas, keamanan, aksesibilitas). Threat modelling tanpa diagram
+alir data menghasilkan daftar generik. Ketiganya belum punya templat atau gerbang
+di sini; ketiadaannya dicatat di tempat ia dibutuhkan (pass keamanan kedua di
+langkah 9), tidak diterima diam-diam. ADR yang menambah vendor atau dependensi
+kritis boleh memuat bagian **Exit plan** opsional
+([`../adr/0000-template.md`](../adr/0000-template.id.md)).
+
 ## 2. Riset Pengguna + PRD
 
 **Menjawab:** siapa penggunanya, pekerjaan apa yang diselesaikan, apa bukti dari
@@ -126,18 +150,27 @@ artefak terpisah yang memuat bukti riset pengguna (wawancara, observasi, tiket
 dukungan), sehingga hari ini PRD yang memuatnya, atau memuat asumsi sebagai
 gantinya.
 
+**Bentuk kebutuhan (v2.1.0).** Tiap kebutuhan adalah **satu kalimat** ("Sistem
+HARUS …", atau pola EARS yang bersifat opsional) dengan **minimal satu skenario
+Given/When/Then** yang menjadi tes, termasuk satu yang harus ditolak bila akses
+terlibat. Templat:
+[`templates/requirement-template.md`](templates/requirement-template.id.md). Repo ini
+**tidak** mengadopsi prefiks ID `REQ-`/`CAP-`/`ALG-`/`EXIT-` (§Tidak diadopsi).
+
 ## 3. Threat Model + Privacy Analysis
 
 **Menjawab:** siapa penyerangnya, apa yang ia incar, dan data pribadi apa yang
 tersentuh.
 
-| Bagian                      | Artefak                                                                                | Status          |
-| --------------------------- | -------------------------------------------------------------------------------------- | --------------- |
-| Threat model                | [`20_threat_model_security_architecture.md`](20_threat_model_security_architecture.md) | ada             |
-| Peta kontrol                | [`standar-performa-dan-keamanan.md`](standar-performa-dan-keamanan.md)                 | ada, **hidup**  |
-| Retensi data                | [`data-lifecycle.md`](data-lifecycle.md) + gerbang `data-lifecycle:*`                  | ada, digerbangi |
-| **Privacy analysis / DPIA** | [`privacy-analysis.md`](privacy-analysis.md)                                           | ada             |
-| Per fitur                   | [`templates/privacy-analysis-template.md`](templates/privacy-analysis-template.md)     | ada             |
+| Bagian                      | Artefak                                                                                                  | Status                 |
+| --------------------------- | -------------------------------------------------------------------------------------------------------- | ---------------------- |
+| Threat model                | [`20_threat_model_security_architecture.md`](20_threat_model_security_architecture.md)                   | ada                    |
+| Peta kontrol                | [`standar-performa-dan-keamanan.md`](standar-performa-dan-keamanan.md)                                   | ada, **hidup**         |
+| Retensi data                | [`data-lifecycle.md`](data-lifecycle.md) + gerbang `data-lifecycle:*`                                    | ada, digerbangi        |
+| **Privacy analysis / DPIA** | [`privacy-analysis.md`](privacy-analysis.md)                                                             | ada                    |
+| Per fitur                   | [`templates/privacy-analysis-template.md`](templates/privacy-analysis-template.md)                       | ada                    |
+| Register pemrosesan         | [`templates/processing-register-template.md`](templates/processing-register-template.md)                 | templat, struktur saja |
+| Permintaan subjek data      | [`templates/data-subject-rights-runbook-template.md`](templates/data-subject-rights-runbook-template.md) | templat, struktur saja |
 
 Keduanya wajib dan menjawab hal berbeda: threat model menjawab "siapa
 penyerangnya", analisis privasi menjawab "data siapa yang ada di sini".
@@ -148,6 +181,22 @@ dokumen privasi lebih berbahaya daripada tidak ada angka. Ia menunjuk ke tempat
 yang digerbangi. Ia juga menyatakan apa yang **hanya bisa dijawab operator**
 (dasar hukum, DPO, transfer lintas-yurisdiksi) alih-alih berpura-pura
 menjawabnya.
+
+**Ditambahkan v2.1.0 (ADR-0195).**
+
+- **Ancaman berperingkat Tinggi tanpa kontrol dan tanpa penerima risiko bernama
+  adalah cacat blocking di gerbang 9.** Ia kembali ke langkah ini lalu melewati
+  gerbang lagi; ia tidak diloloskan dengan catatan.
+- **Bila fitur memakai AI, threat model punya bagian AI:** masukan, keluaran,
+  jangkauan alat dan data, injeksi prompt, dan siapa yang dapat memicunya.
+  **Belum ada templat threat model di sini** (celah tercatat); entri di
+  [`20_threat_model_security_architecture.md`](20_threat_model_security_architecture.md)
+  yang dibaca reviewer.
+- **Dua templat dokumen, struktur saja:**
+  [`templates/processing-register-template.md`](templates/processing-register-template.id.md) dan
+  [`templates/data-subject-rights-runbook-template.md`](templates/data-subject-rights-runbook-template.id.md).
+  Apa pun yang hanya dapat dijawab operator (dasar hukum, DPO, penerima, tenggat
+  respons) ditulis "ditetapkan operator" sampai operator mengisinya.
 
 ## 4. Visualisasi UX/UI + prototipe tervalidasi
 
@@ -175,6 +224,14 @@ masukan langsung bagi langkah 5 dan 8.
 | Laporan uji usabilitas (`UXT-*`)     | —                                                                                                                      | **belum ada**: tanpa template, tanpa skema ID, tanpa putaran uji tercatat                                                |
 | Bukti riset pengguna untuk langkah 2 | —                                                                                                                      | **belum ada** sebagai artefak; PRD (02) memuat asumsi, bukan bukti                                                       |
 | Inventaris data per layar            | —                                                                                                                      | **belum ada** sebagai template; `admin:screen-coverage:check` memetakan permission ke layar, itu pertanyaan yang berbeda |
+
+**Wajib di langkah ini (v2.1.0, ADR-0195):** skill
+[`aw-ai-quality-review`](../../.claude/skills/aw-ai-quality-review/SKILL.id.md) untuk
+pekerjaan apa pun yang membuat atau mengubah antarmuka, teks publik, atau
+spesifikasi atau prototipe visual. Arah desain **disepakati, atau hasilnya diberi
+label "draf desain"** tanpa klaim siap rilis. Keluaran alat desain atau artefak
+adalah **prototipe berstatus draf** sampai lolos token, aksesibilitas, dan state
+nyata. Pekerjaan backend murni menulis N/A beralasan.
 
 Penegakan yang sudah ada dan bekerja belakangan: `design:token-contrast:check`
 (kontras token), `i18n:screens:check`, `admin:screen-coverage:check`, dan E2E
@@ -301,6 +358,33 @@ layar, dan generator mock.
 | [`13_final_master_index_traceability.md`](13_final_master_index_traceability.md)                       | matriks traceability antar-dokumen |
 | [`templates/module-admission-decision-checklist.md`](templates/module-admission-decision-checklist.md) | checklist — modul baru             |
 
+**Ditambahkan v2.1.0 (ADR-0195).** Templat Definition of Ready memuat empat
+pemeriksaan lagi, V6 sampai V9: level ASVS target (belum ditetapkan pemilik),
+setiap ancaman Tinggi dengan kontrol atau penerima risiko bernama (**cacat
+blocking**) ditambah bagian AI bila AI dipakai, bentuk kebutuhan, serta basis alir
+data dan non-fungsional langkah 1 untuk pass kedua keamanan dan privasi
+(**ketiadaannya dicatat di butir itu**, bukan sebagai penghalang baru).
+
+### Berita acara gerbang (gerbang 9)
+
+Setiap pelaksanaan gerbang 9 ditulis sebagai satu **berita acara gerbang** dengan
+[`templates/gate-record.md`](templates/gate-record.id.md) ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §3). Berita acara
+memuat slice, **SHA atau versi artefak** yang ditinjau, pemeriksa, penulis, hasil
+per butir (`lolos`, `gagal`, atau `N/A` beralasan), temuan yang diterima sadar
+(masing-masing dengan pemilik bernama dan tenggat), dan keputusan. Ia disimpan
+sebagai **komentar tersemat pada issue gerbang** berlabel `gerbang:9` (satu issue
+per slice; labelnya dibuat pemilik). Empat aturan:
+
+1. **Terikat ke artefak.** Berita acara hanya berlaku untuk SHA atau versi itu.
+   Perubahan sesudahnya mengulang gerbang dengan berita acara baru; tidak pernah
+   "sudah ditinjau".
+2. **Pemeriksa bukan penulis.** Pemilik tunggal menandai berita acara `self-review`
+   dan tidak menyetujuinya di sesi yang sama dengan penulisan artefak. Apa yang
+   dihitung "sesi yang sama" bagi pemilik tunggal yang bekerja dengan agent
+   **belum ditetapkan pemilik**.
+3. **Agent boleh mengisi checklist dan mengumpulkan bukti, tetapi tidak menjadi pemutus tunggal gerbang 9, dan tidak memutuskan gerbang 15 atau rilis produksi** ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §5); ia tidak menyetujui PR-nya sendiri.
+4. **Retensi** berita acara gerbang **belum ditetapkan pemilik**.
+
 Definition of **Done** di `CONTRIBUTING.md` diperiksa di ujung; daftar di atas
 diperiksa di pangkal, dan itu seluruh perbedaannya.
 
@@ -322,6 +406,11 @@ dependency yang ditulis dan ID `UI`/`TBL`/`PERM`/`API` asalnya ditautkan.
 
 Satu issue = satu branch = satu PR. Bila sebuah issue tidak bisa mendarat tanpa
 meninggalkan pohon dalam keadaan lebih lemah, ia dipecah sampai bisa.
+
+Mekaniknya (judul `[Fase/SEQ] jenis: ringkasan`, satu label `jenis:`, satu
+`prioritas:`, dan satu `ukuran:`, **ukuran S atau M dan tanpa L**, bagian-bagian
+badan) ada di [`../../CONTRIBUTING.md`](../../CONTRIBUTING.md) §Issue, label, dan
+roadmap; minimum Ready dan Done per kelas adalah tabel di pendahuluan.
 
 ## 11. Implementasi + Test Otomatis
 
@@ -382,6 +471,14 @@ izin.
   sebagai gantinya (misalnya data uji di bawah gerbang yang sebenarnya), dan
   mencatatnya sebagai celah, bukan 11.1 selesai.
 
+**Wajib di 11.1 (v2.1.0):** untuk layar atau teks publik, skill
+[`aw-ai-quality-review`](../../.claude/skills/aw-ai-quality-review/SKILL.id.md) berlaku.
+**State nyata** diverifikasi (memuat, error, kosong, tanpa izin, sukses);
+**aksesibilitas diuji** (papan ketik, fokus, kontras, zoom, semantik pembaca
+layar) dan tidak pernah disimpulkan dari tangkapan layar; **teks tanpa angka,
+klaim, atau testimoni karangan**; kontrol yang dibutuhkan tidak disembunyikan demi
+estetika. Slice backend-only atau API-only menulis N/A beralasan.
+
 ### 11.2 Backend memenuhi kontrak
 
 Operasi diimplementasikan persis seperti yang dinyatakan kontrak; perbedaan
@@ -427,6 +524,13 @@ mati secara default, data uji sintetis atau teranonimisasi (data produksi tidak
 pernah masuk lingkungan uji, termasuk mock), dan kasus smoke untuk langkah 17
 ditulis di sini, bukan diimprovisasi setelah rilis.
 
+**Aturan eksekusi untuk langkah 11 dan 12 (v2.1.0).** Cara pekerjaan dibagi dan
+diverifikasi ada di [`../../AGENTS.md`](../../AGENTS.md) §Pedoman Eksekusi Wajib:
+butir 6 (tiap issue dan PR adalah unit kerja atomik), 8 (keputusan atau trade-off
+dinilai sebelum diimplementasikan), 9 (dokumentasi sama dengan kondisi nyata
+repo), 10 (gerbang merge ketat: setiap check wajib `SUCCESS`, dibaca dari status),
+dan 11 (pembersihan dan integrasi akhir). Dokumen ini tidak menyalinnya.
+
 ## 12. PR + Review + CI
 
 **Menjawab:** apakah ini boleh masuk `main`. Setiap PR dari 11.1, 11.2, dan 11.3
@@ -438,6 +542,16 @@ proteksi branch di [`branch-protection.md`](branch-protection.md).
 
 Gerbangnya: rantai `bun run check` penuh, suite DB-gated, E2E Playwright,
 job keamanan (`keamanan.yml`: SAST OpenGrep + gitleaks, ADR-0173), GitGuardian, dan changeset wajib untuk perubahan perilaku.
+
+**Delivery record kualitas keluaran AI (v2.1.0, ADR-0195).** Pull request yang
+mengubah antarmuka, teks publik, atau prototipe memuat di badannya tiap butir
+skill [`aw-ai-quality-review`](../../.claude/skills/aw-ai-quality-review/SKILL.id.md)
+sebagai **PASS, FAIL, NOT RUN, atau N/A**, dengan bukti (jalur atau perintah),
+lingkungan, dan keparahan. FAIL atau NOT RUN pada butir wajib memblokir kesiapan;
+N/A butuh alasan. PR backend murni, pipeline data, infrastruktur, atau hanya-tes
+menulis **satu baris N/A beralasan**, bukan melewatinya diam-diam. Rekaman itu
+ditinjau manusia; ia **bukan** check CI, dan review mandiri model tidak pernah
+menjadi persetujuan independen ([`../../.github/PULL_REQUEST_TEMPLATE.md`](../../.github/PULL_REQUEST_TEMPLATE.md)).
 
 **Sebelum push: `bun run ci:local`** ([`ci-local.md`](ci-local.md), Issue
 #1001). `bun run check` hanyalah job `quality`; `ci:local` juga menjalankan repo
@@ -557,6 +671,44 @@ menjalankan query terhadap basis data sungguhan — dan ia yang menangkap kelas
 kegagalan yang tak terlihat gerbang murni, mis. **role Postgres yang ternyata
 superuser sehingga FORCE RLS menjadi inert**.
 
+### Bukti gerbang 15 ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §3)
+
+Tiga kelompok bukti dilampirkan pada issue gerbang 15 (label `gerbang:15`, satu per
+rilis) dan ditautkan dari berita acaranya. Setiap baris menunjuk artefak yang
+**sudah ada** di repo ini; yang belum ada ditulis "belum ditetapkan pemilik", tidak
+dikarang.
+
+| Kelompok            | Yang harus dilampirkan                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                       | Asalnya hari ini                                                                                                                                                                                                                                                                                                                 |
+| ------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **A. Rantai pasok** | Kedua SBOM CycloneDX rilis (pohon sumber dan image); lockfile yang dipakai pipeline; aksi CI pihak ketiga di-pin ke SHA commit; pemindaian dependensi dan rahasia yang **hijau** (tidak ada temuan Critical atau High tanpa **penerima risiko bernama** dan tenggat; skala keparahan dan tenggat remediasi **belum ditetapkan pemilik**); dan **atestasi provenance** diverifikasi sebelum artefak dijalankan. Temuan rahasia berarti rotasi dulu, baru rilis.                                                                                               | [`release-process.md`](release-process.md) (`sbom-source.cdx.json`, `sbom-image.cdx.json`, `gh attestation verify`, §Verification); `bun.lock` dengan `bun install --frozen-lockfile` di `.github/workflows/ci.yml`; `uses:` di-pin SHA di `.github/workflows/`; `bun run deps:audit:check` dan `.github/workflows/keamanan.yml` |
+| **B. Rollback**     | **Catatan latihan rollback**: tanggal ISO, pelaku (akun manusia, atau agent dan model), durasi, hasil (berhasil atau gagal beserta alasan), dan **artefak yang dilatih, yang harus sama (versi atau SHA) dengan yang dirilis**. Latihan pada artefak lain tidak dihitung. Usia maksimum catatan latihan **belum ditetapkan pemilik**.                                                                                                                                                                                                                        | [`production-preflight-runbook.md`](production-preflight-runbook.md) §Rollback (catatan latihan) dan [`release-process.md`](release-process.md) §Rollback / yank guidance                                                                                                                                                        |
+| **C. Restore**      | **Hasil latihan restore** terakhir: tanggal, pelaku, sumber cadangan dan lingkungan, **RTO terukur**, dan pemeriksaan integritas. **RPO bukan keluaran drill**: RPO terealisasi (umur cadangan yang dipulihkan terhadap interval kebijakan) adalah **masukan operator** yang dicatat di drill log, seperti kata [`restore-drill.md`](restore-drill.md) §3. Target RPO dan RTO serta usia maksimum hasil restore yang diterima **belum ditetapkan pemilik**. Jangan memulihkan data pribadi ke lingkungan dengan kontrol akses lebih lemah daripada produksi. | `bun run ops:restore-drill` (`scripts/restore-drill.ts`, lokal) dan `deploy/backup/restore-drill.sh` (cadangan nyata); [`restore-drill.md`](restore-drill.md) §3 sampai §5; [`resilience-dr-verification.md`](resilience-dr-verification.md)                                                                                     |
+
+### Berita acara gerbang (gerbang 15)
+
+Keputusan gerbang 15 ditulis sebagai **berita acara gerbang**
+([`templates/gate-record.md`](templates/gate-record.id.md)) yang disematkan pada
+issue gerbang 15. Aturannya sama dengan gerbang 9 di atas: terikat ke SHA
+artefak, pemeriksa bukan penulis, agent boleh mengisi checklist. **Agent tidak
+pernah memutuskan gerbang 15 atau rilis produksi**; itu tindakan pemilik sendiri
+(lihat "Siapa yang memutuskan" di bawah). Langkah 13 ditulis `N/A` dengan
+menyebut ADR-0083, dan berita acara tidak pernah mengklaim staging atau UAT.
+
+**Dari mana SLO berasal tanpa staging (v2.1.0).** Repo ini tidak punya staging
+(ADR-0083). Rujukan SLO karena itu adalah **rilis produksi sebelumnya ditambah
+baseline integrasi 11.3**, tidak pernah angka yang dikarang untuk keperluan itu.
+SLO berangka, ambang pemindaian, serta RPO dan RTO **belum ditetapkan pemilik**.
+
+**Siapa yang memutuskan (butir terbuka).** Standar yang diikuti alur ini membatasi
+"agent bukan pemutus" ke repo di Area Approval Tinggi. **Pemilik belum menyatakan
+apakah `awcms` termasuk.** Sampai pemilik menyatakannya, perilaku ketat berlaku:
+AI tidak menyetujui pull request-nya sendiri atau rilis produksi, gerbang 15
+adalah tindakan pemilik sendiri, dan review yang diwajibkan tidak dilewati. Pernyataan di kemudian hari bahwa `awcms`
+bukan Area Approval Tinggi tidak melonggarkan apa pun dengan sendirinya: pelonggaran
+`AGENTS.md` butir 10 (EKS-15) atau gerbang 15 butuh ADR baru yang men-supersede §5,
+dan perubahan `AGENTS.md` lewat jalur templat orkestrator
+([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §5).
+
 ## 16. Deploy Produksi
 
 **Menjawab:** bagaimana bit-nya sampai ke server.
@@ -576,6 +728,10 @@ langkah pasca-deploy-nya.
 Verifikasi versi, migrasi terapan, dan jalur data — bukan hanya kode status
 halaman depan.
 
+**Jendela validasi dan kriteria rollback ditetapkan di muka, dari sumber SLO di
+atas** (rilis produksi sebelumnya ditambah baseline 11.3), tidak diimprovisasi
+setelah rilis; angkanya belum ditetapkan pemilik.
+
 ## 18. Monitoring + Post-Release Review
 
 **Menjawab:** apa yang terjadi setelahnya, dan apa yang dipelajari.
@@ -586,6 +742,7 @@ halaman depan.
 | Kapasitas basis data    | [`database-capacity-runbook.md`](database-capacity-runbook.md)    | ada    |
 | **Post-release review** | [`post-release-reviews.md`](post-release-reviews.md) + templatnya | ada    |
 | Putaran rekomendasi     | [`../PROJECT_STATE.md`](../PROJECT_STATE.md) §4                   | ada    |
+| Insiden dan postmortem  | [`incident-postmortem.md`](incident-postmortem.id.md)             | ada    |
 
 Dua register, dan pembedaannya disengaja: §4 terikat **putaran kerja** dan
 mencatat keputusan; register rilis terikat **rilis** dan mencatat apa yang
@@ -602,6 +759,61 @@ cara mengetahui apakah harganya masih pantas.
 **Aturan yang sudah berlaku:** rekomendasi wajib ditulis ke §4, termasuk yang
 DITOLAK beserta alasannya. Menurunkan ulang sebuah daftar rekomendasi memakan
 satu audit penuh; menuliskannya memakan satu paragraf.
+
+**Rilis dengan insiden.** Catatan insiden hidup di issue insiden dan postmortem-nya
+([`incident-postmortem.md`](incident-postmortem.id.md)); entri di register
+menautkannya, tidak menyalinnya, selaras dengan
+[`post-release-reviews.md`](post-release-reviews.md).
+
+## Jalur darurat ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §3)
+
+Cara memperbaiki produksi **saat insiden** tanpa melompati gerbang secara diam-diam.
+Untuk satu perubahan itu ia **menunda berita acara gerbang 9 dan 15 menjadi tinjauan
+manusia setelah-fakta**; ia tidak pernah menghapus check dan tidak melonggarkan
+gerbang: keputusan gerbang 15 dan deploy produksi tetap tindakan pemilik sendiri
+([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §5).
+
+**Kapan boleh dipakai.** Hanya saat insiden **sedang berdampak ke produksi**.
+Perubahan tanpa insiden semacam itu memakai jalur biasa.
+
+**Yang wajib.**
+
+1. **Issue insiden ber-ID** (label `insiden`; dampak, waktu mulai, dan penanggung
+   jawab) dibuat **sebelum** merge dan ditautkan dari pull request. Bentuknya ada
+   di [`incident-postmortem.md`](incident-postmortem.id.md). Bila label `insiden`
+   belum dibuat, buat issue tanpa label dan tulis `[insiden]` di judul.
+2. **Rencana rollback tertulis** ada di pull request sebelum merge.
+3. **Check wajib tidak dilewati, dan review wajib tidak dilewati.** **Merge dan
+   deploy perbaikan darurat adalah keputusan manusia pemilik.** Agent tidak
+   me-merge atau menyetujui PR-nya sendiri dan tidak memakai bypass (admin atau
+   lainnya) untuk melewati check atau review. Jalur darurat mempercepat tinjauan
+   manusia; ia tidak mengurangi check.
+4. **Tinjauan manusia setelah-fakta** atas diff yang sudah di-merge dan hasil
+   rollback atau perbaikan dicatat di issue insiden (siapa, kapan, hasil).
+   Pemilik tunggal menandainya `self-review`. Tenggatnya **belum ditetapkan
+   pemilik**.
+5. **Postmortem** menyusul. Tenggatnya **belum ditetapkan pemilik**.
+6. **Perubahan spesifikasi** akibat insiden kembali ke langkah asalnya dan lewat
+   gerbang 9 lagi setelah insiden reda; tambalan darurat tidak menggantikan
+   spesifikasi.
+7. Agent boleh menyiapkan perbaikan darurat, dan mencatat setiap tindakannya di
+   luar repo pada issue insiden (EKS-18 dan EKS-19 di `AGENTS.md`).
+
+**Yang tetap.** Apakah `awcms` Area Approval Tinggi masih butir terbuka; sampai
+pemilik menyatakannya, perilaku ketat berlaku dan deploy perbaikan darurat adalah
+tindakan pemilik sendiri. Pelonggaran apa pun butuh ADR pengganti ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §5).
+
+```mermaid
+flowchart TD
+    I{Insiden sedang berdampak ke produksi?} -->|Tidak| N[Jalur biasa]
+    I -->|Ya| IS[Buat issue insiden ber-ID, tautkan dari PR]
+    IS --> RB[Tulis rencana rollback di PR]
+    RB --> CK[Check wajib lolos, tidak ada yang dilewati]
+    CK --> MG[Pemilik memutuskan merge; pemilik men-deploy; agent tidak merge atau menyetujui]
+    MG --> TJ[Tinjauan manusia setelah-fakta di issue insiden]
+    TJ --> PM[Postmortem]
+    PM --> SP[Perubahan spesifikasi kembali ke langkahnya, lalu gerbang 9 lagi]
+```
 
 ---
 
@@ -634,7 +846,41 @@ oleh ADR yang menyebutnya.
 | 11.1    | Visual regression; layar admin SSR terhadap fixture             | **celah**; aturan SSR diputuskan, perkakas menunggu      |
 | 11.3    | Uji kontrak dua sisi; baseline kinerja terhadap SLO             | **celah** (hanya snapshot sisi konsumen)                 |
 
+Ditambahkan oleh v2.1.0 ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md)). Setiap baris adalah **celah atau
+butir terbuka**, bukan yang sudah ditutup.
+
+| Langkah | Hal                                                                                                                                                                                                                   | Sifat                                                                     |
+| ------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------- |
+| 1       | Level ASVS target, diagram alir data, dan kebutuhan non-fungsional sebagai artefak                                                                                                                                    | **celah**; level **belum ditetapkan pemilik**, tanpa templat atau gerbang |
+| 3       | Templat threat model dengan bagian AI                                                                                                                                                                                 | **celah**; entri di doc 20 yang dibaca                                    |
+| 3       | Register pemrosesan dan runbook subjek data **terisi** (templatnya ada; dasar hukum, DPO, dan penerima ditetapkan operator)                                                                                           | **celah**; masukan operator                                               |
+| 12      | Delivery record adalah disiplin review, bukan check CI                                                                                                                                                                | **keputusan**; ADR-0195                                                   |
+| 9/15    | Berita acara gerbang, bukti gerbang 15 (rantai pasok, rollback, uji restore), dan jalur darurat dengan standar insiden (PR 2): **berlaku**; label `gerbang:9`, `gerbang:15`, dan `insiden` masih harus dibuat pemilik | **selesai di teks**; label adalah tindakan di luar repo                   |
+| 15      | Angka: ambang pemindaian, RPO dan RTO, usia maksimum catatan latihan restore, tenggat tinjauan dan postmortem, retensi berita acara                                                                                   | **belum ditetapkan pemilik**; tidak dikarang                              |
+| 15      | Apa yang dihitung "sesi yang sama" untuk aturan `self-review` bila pemilik tunggal bekerja dengan agent                                                                                                               | **belum ditetapkan pemilik**; tidak dikarang                              |
+| 15      | Apakah `awcms` Area Approval Tinggi                                                                                                                                                                                   | **terbuka**; perilaku persetujuan ketat berlaku sementara                 |
+
+**Tidak diadopsi dari alur hulu, dengan alasan satu kalimat masing-masing**
+(ADR-0195 §4): metrik alur DORA dan skripnya (pengukuran, bukan kontrol keamanan
+atau desain); prefiks ID `REQ-`/`CAP-`/`ALG-`/`EXIT-` (skema penomoran yang tidak
+dibutuhkan ID bergerbang repo ini); profil mobile (MASVS; aplikasi persona hidup
+di repo konsumen, ADR-0146); tabel profil criticality portofolio (klasifikasi
+portofolio, ini satu produk); upgrade OpenAPI 3.1 ke 3.2 (perubahan toolchain tak
+terkait alur); standar Claude Design penuh (hanya aturan satu kalimat di langkah 4
+yang dipertahankan).
+
 Celah yang tersisa setelah itu **ada di dalam** dokumen yang menutupnya, bukan
 di tabel ini — terutama ketiadaan alur ekspor/penghapusan per subjek data
 ([`privacy-analysis.md`](privacy-analysis.md) §4). Ia dicatat di sana karena di
 sanalah orang yang membutuhkannya akan mencari.
+
+## Changelog
+
+### 2026-12-21 - v2.1.0
+
+- [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md): menambah level ASVS target serta basis alir data dan non-fungsional (langkah 1), bentuk kebutuhan (langkah 2), ancaman Tinggi tanpa kontrol atau penerima risiko bernama sebagai cacat blocking gerbang 9 ditambah bagian AI dan dua templat struktur saja (langkah 3), skill `aw-ai-quality-review` wajib (langkah 4, 11.1), Delivery record (langkah 12), sumber SLO tanpa staging dan butir terbuka Area Approval Tinggi (langkah 15, 17), penunjuk ke `CONTRIBUTING.md` dan `AGENTS.md` (langkah 10 sampai 12), dan minimum Ready dan Done per kelas. Angka yang belum ditetapkan pemilik tidak dikarang.
+- Versi sama, pull request kedua dari ADR-0195 yang sama: templat dan aturan **berita acara gerbang** untuk gerbang 9 dan 15 (disematkan pada issue gerbang, terikat ke SHA artefak, pemeriksa bukan penulis), **tabel bukti gerbang 15** (rantai pasok, catatan latihan rollback, hasil latihan restore; masing-masing menunjuk artefak yang sudah ada), **jalur darurat** (issue insiden, rencana rollback, tanpa check dilewati, tinjauan manusia setelah-fakta, postmortem) dengan [`incident-postmortem.md`](incident-postmortem.id.md) yang baru, dan langkah 18 yang menautkan catatan insiden. Tenggat, ambang, RPO dan RTO, usia maksimum catatan, dan retensi tetap **belum ditetapkan pemilik**; apakah `awcms` Area Approval Tinggi tetap terbuka dan perilaku ketat berlaku.
+
+### 2026-10-30 - v2.0.0
+
+- [ADR-0156](../adr/0156-adopt-development-flow-v2-validated-ux-before-data-model-frontend-backend-integration-per-slice.id.md): UX/UI pindah ke langkah 4 sebagai prototipe tervalidasi, langkah 11 terpecah menjadi 11.1 sampai 11.3 per slice, dan gerbang 9 mendapat pemeriksaan V1 sampai V5.

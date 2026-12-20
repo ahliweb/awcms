@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:aa0c2d4d6de90cfcd84bd16640e382a6389364dfda839570522ad45a6b48e36e -->
+<!-- i18n-source-hash: sha256:7b13852c8457239b8389b8baf3d7fc90363106864776301cefbbdb294afa629b -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -107,6 +107,24 @@ Gladi memulihkan dump yang diberikan; ia tidak memilihnya. RPO produksi adalah
 jadwal yang dijalankan operator dan dicatat di log gladi; tidak ada angka yang
 diklaim di sini. (`deploy/backup/restore-drill.sh` melaporkan umur backup yang
 dipulihkan sebagai `restoreRpoSeconds`: pengamatan satu backup, bukan kebijakan.)
+
+### Pemetaan ke bukti restore gerbang 15
+
+Gerbang 15 ([`alur-pengembangan.md`](alur-pengembangan.id.md) §15, kelompok bukti C,
+[ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md)) meminta hasil restore terakhir. Yang disediakan gladi ini, dan yang tidak:
+
+| Butir gerbang 15                           | Asalnya                                                                                                                                |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
+| Tanggal, pelaku, sumber backup, lingkungan | laporan run `bun run ops:restore-drill` (lokal), atau log gladi bagian 5 (backup nyata)                                                |
+| **RTO, terukur**                           | `measuredRtoMs` pada laporan, per fase                                                                                                 |
+| Pemeriksaan integritas                     | pemeriksaan wajib pada laporan                                                                                                         |
+| **RPO, terealisasi**                       | **masukan operator, bukan keluaran gladi** (bagian 3 ini): umur backup yang dipulihkan terhadap selang kebijakan, ditulis di log gladi |
+| Target RPO dan RTO; usia maksimum hasil    | **belum ditetapkan pemilik**; berita acara gerbang menyatakannya, tidak mengarang angka                                                |
+
+Gladi lokal bukan bukti produksi (bagian 4). Hasil gerbang 15 untuk sebuah rilis
+adalah gladi produksi bagian 5, atau berita acara gerbang menyatakan ia tidak
+dijalankan. Posting hasil sebagai komentar pada issue gerbang 15 dan tautkan dari
+berita acara gerbang ([`templates/gate-record.md`](templates/gate-record.id.md)).
 
 ## 4. Log gladi
 

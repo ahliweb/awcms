@@ -1,18 +1,10 @@
-import type { APIRoute } from "astro";
-
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../lib/database/client";
+import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import { enqueueModuleContentPurge } from "../../../../lib/edge-cache/content-purge";
-import { withTenant } from "../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../lib/auth/session-token";
 import { recordAuditEvent } from "../../../../modules/logging/application/audit-log";
 import {
   bodyTooLargeResponse,
@@ -46,43 +38,29 @@ const RESTORE_GUARD = {
 
 const IDEMPOTENCY_SCOPE = "theming_version_rollback";
 
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+type RollbackPrepared = { versionId: string | null };
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const idempotencyKey = request.headers.get("idempotency-key");
-
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-  const rawBody = bodyRead.value as { versionId?: unknown } | null;
-  const versionId =
-    typeof rawBody?.versionId === "string" ? rawBody.versionId : null;
-
-  const requestHash = computeRequestHash({ op: "rollback", versionId });
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      RESTORE_GUARD
-    );
-    if (!auth.allowed) {
-      return auth.denied;
+export const POST = defineTenantRoute<RollbackPrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: RESTORE_GUARD,
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+    const rawBody = bodyRead.value as { versionId?: unknown } | null;
+
+    return {
+      versionId:
+        typeof rawBody?.versionId === "string" ? rawBody.versionId : null
+    };
+  },
+  handler: async ({ tx, tenantId, auth, prepared, request, locals }) => {
+    const { versionId } = prepared;
+    const idempotencyKey = request.headers.get("idempotency-key");
+    const requestHash = computeRequestHash({ op: "rollback", versionId });
+    const correlationId = locals.correlationId;
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -171,5 +149,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
       body
     );
     return response;
-  });
-};
+  }
+});
