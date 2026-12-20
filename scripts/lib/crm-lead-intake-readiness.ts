@@ -547,13 +547,13 @@ export async function checkCrmLeadIntakerPrivileges(
     SELECT table_name, privilege_type
     FROM information_schema.role_table_grants
     WHERE grantee = ${WORKER_ROLE} AND table_schema = current_schema()
-      AND table_name = ANY (${[...LEAD_WRITE_TABLES]})
+      AND table_name = ANY (${db.array([...LEAD_WRITE_TABLES], "text")})
       AND (privilege_type <> 'SELECT' OR table_name = 'awcms_crm_lead_intake_rules')
     UNION ALL
     SELECT table_name, privilege_type
     FROM information_schema.column_privileges
     WHERE grantee = ${WORKER_ROLE} AND table_schema = current_schema()
-      AND table_name = ANY (${[...LEAD_WRITE_TABLES]})
+      AND table_name = ANY (${db.array([...LEAD_WRITE_TABLES], "text")})
       AND (privilege_type <> 'SELECT' OR table_name = 'awcms_crm_lead_intake_rules')
   `) as { table_name: string; privilege_type: string }[];
 
@@ -705,7 +705,7 @@ async function checkIntakerRole(
            pg_get_expr(p.polqual, p.polrelid) AS expression
     FROM pg_policy p JOIN pg_class c ON c.oid = p.polrelid
     WHERE p.polpermissive
-      AND c.relname = ANY (${Object.keys(spec.grants)})
+      AND c.relname = ANY (${db.array(Object.keys(spec.grants), "text")})
       AND (0::oid = ANY (p.polroles)
            OR to_regrole(${intakerRole})::oid = ANY (p.polroles))
   `) as {
