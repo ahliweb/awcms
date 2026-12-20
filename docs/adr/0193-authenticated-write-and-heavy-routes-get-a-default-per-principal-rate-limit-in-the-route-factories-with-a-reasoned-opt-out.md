@@ -326,6 +326,18 @@ Left hand-rolled, with the reason: `POST /api/v1/access/evaluate` has no permiss
 
 Contract: the 22 newly limited operations reference the shared `RateLimited` (additive 429 only; no other response changes).
 
+### 2026-12-20: step 4 wave 3b moves the news-portal admin routes (6 hand-rolled write handlers) onto the factories
+
+Step 4, third wave, second half, kept small on purpose: the four route files under `src/pages/api/v1/news-portal/{ad-placements,homepage-sections}` (collection and item routes) that opened their own tenant transaction. They move onto `defineTenantRoute` with the same permission check (`blog_content` / `ad_placements` and `homepage_sections`, action `configure`), audit rows, reference validation, edge-cache purge enqueue, error codes and response shapes. The two read handlers (list) move with them and are not charged. The ratchet goes from 153 to 149 files; measured on the tree after the move, 109 hand-rolled write handlers remain (blog 31, workflows 13, auth 12, seo 11, sync 6, theming 6, tenant 5, comments 5, and 20 in 8 smaller modules). The module has none left on the ledger; `ad-placements/active` and `homepage-sections/composed` are public reads and were never on it.
+
+Classes. All six writes keep the method default `write`: they arrange what public pages show (homepage sections, ad slots), confer no access, send nothing and build nothing, and the two deletes are containment (owner decision of 2026-12-17). No `costly_write` or `sensitive_write` route is added, so those counts stay 12 and 21.
+
+Machine credentials. The guard action is `configure`, which the ADR-0092 ceiling already refuses, so nothing changes for a credential; each write route still declares `machineWrite: "refuse"`, as wave 3a did, so the refusal is stated at the guard and recorded with the write-forbidden sentinel. The read handlers declare nothing.
+
+Differences from main, all the factory's. The body size answer, input validation and a missing path id now come after the permission answer (held by `prepare`, or checked in the handler), as in earlier waves: an unauthorized caller gets `403` and a decision-log row instead of a `400` or `413` that preceded the check. Everything else (order of reference validation, the savepoint around the homepage section key conflict, the audit and purge writes inside the transaction) is unchanged.
+
+Contract: the six newly limited operations reference the shared `RateLimited` (additive 429 only). Evidence: `tests/route-rate-limit-step4-wave3b.test.ts` (source-level, DB-free) pins the limiter reach, the class, the posture, the absence of `withTenant` and the ledger removal.
+
 ## Appendix A — authenticated write and heavy routes with no limiter today
 
 **How it was derived.** Reading code at `origin/main` `1a3b5e2df`, with a throwaway Bun script (not committed: the repo has inventory generators for counts, but none for per-route limiter coverage, and a list that is regenerated per classification PR is better produced by the reviewer running the same walker than by a committed generated file that rots) that:

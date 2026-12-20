@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md)
 
-<!-- i18n-source-hash: sha256:322483b8cf9a5c80faa39b1f75fbaa754e92ae1827a86d12355040eb9db8b190 -->
+<!-- i18n-source-hash: sha256:f767ecd230ad88da9417ff41e5ed1a02ad4879efaba99cebbb770ea5da435d70 -->
 
 # ADR-0193 — Route tulis dan route berat yang terautentikasi mendapat rate limit bawaan per principal di factory route, dengan opt-out beralasan
 
@@ -327,6 +327,18 @@ Perbedaan dari main, semuanya disengaja atau melekat pada factory.
 Dibiarkan buatan-tangan, dengan alasan: `POST /api/v1/access/evaluate` tidak punya guard izin (pemanggil menanyakan aksesnya sendiri lewat `resolveTenantContext`, pengecualian chokepoint yang sudah ada). `defineSelfServiceTenantRoute` akan menambah penolakan tenant ditangguhkan dan mengubah perilaku kredensial mesinnya, sehingga pemindahan tidak mempertahankan perilaku; ia tetap di ratchet.
 
 Kontrak: 22 operasi yang kini dibatasi merujuk `RateLimited` bersama (hanya 429 tambahan; tidak ada respons lain yang berubah).
+
+### 2026-12-20: langkah 4 gelombang 3b memindahkan rute admin news-portal (6 handler tulis buatan-tangan) ke factory
+
+Langkah 4, gelombang ketiga, bagian kedua, sengaja kecil: empat berkas rute di `src/pages/api/v1/news-portal/{ad-placements,homepage-sections}` (rute koleksi dan item) yang membuka transaksi tenant sendiri. Semuanya pindah ke `defineTenantRoute` dengan pemeriksaan izin (`blog_content` / `ad_placements` dan `homepage_sections`, aksi `configure`), baris audit, validasi referensi, antrean purge edge-cache, kode galat, dan bentuk respons yang sama. Dua handler baca (daftar) ikut pindah dan tidak ditagih. Ratchet turun dari 153 ke 149 berkas; terukur pada pohon setelah pemindahan, 109 handler tulis buatan-tangan tersisa (blog 31, workflows 13, auth 12, seo 11, sync 6, theming 6, tenant 5, comments 5, dan 20 di 8 modul kecil). Modul ini tidak punya lagi entri di ledger; `ad-placements/active` dan `homepage-sections/composed` adalah baca publik dan tidak pernah ada di sana.
+
+Kelas. Keenam tulis tetap di bawaan metode `write`: mengatur apa yang tampil di halaman publik (seksi beranda, slot iklan), tidak memberi akses, tidak mengirim, dan tidak membangun apa pun; kedua penghapusan adalah containment (keputusan pemilik 2026-12-17). Tidak ada rute `costly_write` atau `sensitive_write` baru, sehingga jumlahnya tetap 12 dan 21.
+
+Kredensial mesin. Aksi guard adalah `configure`, yang sudah ditolak plafon ADR-0092, jadi tidak ada perubahan bagi kredensial; tiap rute tulis tetap mendeklarasikan `machineWrite: "refuse"` seperti gelombang 3a, sehingga penolakan dinyatakan di guard dan tercatat dengan sentinel write-forbidden. Handler baca tidak mendeklarasikan apa pun.
+
+Perbedaan dari main, semuanya milik factory. Jawaban ukuran body, validasi input, dan id path yang hilang kini datang setelah jawaban izin (ditahan oleh `prepare`, atau diperiksa di handler), seperti gelombang sebelumnya: pemanggil tak berwenang mendapat `403` dan baris decision log, bukan `400` atau `413` yang mendahului pemeriksaan. Selebihnya (urutan validasi referensi, savepoint untuk konflik kunci seksi beranda, penulisan audit dan purge di dalam transaksi) tidak berubah.
+
+Kontrak: keenam operasi yang kini dibatasi merujuk `RateLimited` bersama (hanya 429 aditif). Bukti: `tests/route-rate-limit-step4-wave3b.test.ts` (tingkat sumber, tanpa DB) mengunci jangkauan limiter, kelas, postur, ketiadaan `withTenant`, dan penghapusan dari ledger.
 
 ## Lampiran A — route tulis dan berat terautentikasi tanpa limiter saat ini
 
