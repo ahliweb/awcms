@@ -1,18 +1,10 @@
-import type { APIRoute } from "astro";
-
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../lib/database/client";
+import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import { enqueueModuleContentPurge } from "../../../../lib/edge-cache/content-purge";
-import { withTenant } from "../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../lib/auth/session-token";
 import { recordAuditEvent } from "../../../../modules/logging/application/audit-log";
 import {
   computeRequestHash,
@@ -41,35 +33,14 @@ const ARCHIVE_GUARD = {
 
 const IDEMPOTENCY_SCOPE = "theming_version_retire";
 
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
-
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const idempotencyKey = request.headers.get("idempotency-key");
-
-  const requestHash = computeRequestHash({ op: "retire" });
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      ARCHIVE_GUARD
-    );
-    if (!auth.allowed) {
-      return auth.denied;
-    }
+export const POST = defineTenantRoute({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: ARCHIVE_GUARD,
+  handler: async ({ tx, tenantId, auth, request, locals }) => {
+    const idempotencyKey = request.headers.get("idempotency-key");
+    const requestHash = computeRequestHash({ op: "retire" });
+    const correlationId = locals.correlationId;
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -146,5 +117,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
       body
     );
     return response;
-  });
-};
+  }
+});

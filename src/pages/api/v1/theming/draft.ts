@@ -1,17 +1,9 @@
-import type { APIRoute } from "astro";
-
 import {
   fail,
   jsonResponse,
   ok
 } from "../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../lib/database/client";
-import { withTenant } from "../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import { recordAuditEvent } from "../../../../modules/logging/application/audit-log";
 import {
   bodyTooLargeResponse,
@@ -48,42 +40,32 @@ const UPDATE_GUARD = {
 
 const IDEMPOTENCY_SCOPE = "theming_draft_update";
 
-export const PUT: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+type DraftPrepared = {
+  bodyValue: unknown;
+  themeKey: string | null;
+};
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const idempotencyKey = request.headers.get("idempotency-key");
-
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const rawBody = bodyRead.value as { themeKey?: unknown } | null;
-  const themeKey =
-    typeof rawBody?.themeKey === "string" ? rawBody.themeKey : null;
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      UPDATE_GUARD
-    );
-    if (!auth.allowed) {
-      return auth.denied;
+export const PUT = defineTenantRoute<DraftPrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: UPDATE_GUARD,
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+
+    const rawBody = bodyRead.value as { themeKey?: unknown } | null;
+
+    return {
+      bodyValue: bodyRead.value,
+      themeKey: typeof rawBody?.themeKey === "string" ? rawBody.themeKey : null
+    };
+  },
+  handler: async ({ tx, tenantId, auth, prepared, request, locals }) => {
+    const { bodyValue, themeKey } = prepared;
+    const correlationId = locals.correlationId;
+    const idempotencyKey = request.headers.get("idempotency-key");
 
     // Allowed — so the caller is entitled to hear what is actually wrong, and
     // the decision log now carries the row saying they were here.
@@ -113,7 +95,7 @@ export const PUT: APIRoute = async ({ request, cookies, locals }) => {
     // descriptor, and the descriptor is only known once the refusals above have
     // been allowed to speak. Both are pure, in-memory work over a body that was
     // already read — no connection is held waiting on the client.
-    const validation = validateThemeConfig(descriptor, bodyRead.value);
+    const validation = validateThemeConfig(descriptor, bodyValue);
 
     if (!validation.ok) {
       return fail(
@@ -188,5 +170,5 @@ export const PUT: APIRoute = async ({ request, cookies, locals }) => {
       body
     );
     return response;
-  });
-};
+  }
+});

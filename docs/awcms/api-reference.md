@@ -5791,13 +5791,14 @@ Save the single draft config for a chosen theme (bounded, validated design token
 
 **Responses**
 
-| Status | Description                                                              | Schema                                 |
-| ------ | ------------------------------------------------------------------------ | -------------------------------------- |
-| 200    | Draft saved (or an idempotent replay).                                   | object                                 |
-| 400    | Validation error.                                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                              | [`ApiError`](#standard-error-envelope) |
-| 409    | The `Idempotency-Key` was already used with a different request payload. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Draft saved (or an idempotent replay).                                                                         | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | The `Idempotency-Key` was already used with a different request payload.                                       | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/theming/preview` — Create a short-lived, non-indexable preview session for the draft
 
@@ -5816,12 +5817,13 @@ Mint an authorized, short-lived, non-indexable preview of the current draft and 
 
 **Responses**
 
-| Status | Description                       | Schema                                 |
-| ------ | --------------------------------- | -------------------------------------- |
-| 200    | The preview session URL + expiry. | object                                 |
-| 400    | Validation error.                 | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.       | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.       | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The preview session URL + expiry.                                                                              | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/theming/publish` — Publish the draft as an immutable version (and make it live)
 
@@ -5839,13 +5841,14 @@ Publish the current draft as a new IMMUTABLE version and make it the live look (
 
 **Responses**
 
-| Status | Description                                                              | Schema                                 |
-| ------ | ------------------------------------------------------------------------ | -------------------------------------- |
-| 200    | Published (or an idempotent replay).                                     | object                                 |
-| 400    | Validation error.                                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                              | [`ApiError`](#standard-error-envelope) |
-| 409    | The `Idempotency-Key` was already used with a different request payload. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Published (or an idempotent replay).                                                                           | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | The `Idempotency-Key` was already used with a different request payload.                                       | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/theming/retire` — Retire the active theme (fall back to the default)
 
@@ -5863,13 +5866,14 @@ Clear the active theme pointer so the site falls back to the default theme; publ
 
 **Responses**
 
-| Status | Description                                                              | Schema                                 |
-| ------ | ------------------------------------------------------------------------ | -------------------------------------- |
-| 200    | Retired (or an idempotent replay).                                       | object                                 |
-| 400    | Validation error.                                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                              | [`ApiError`](#standard-error-envelope) |
-| 409    | The `Idempotency-Key` was already used with a different request payload. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Retired (or an idempotent replay).                                                                             | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 409    | The `Idempotency-Key` was already used with a different request payload.                                       | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/theming/rollback` — Roll the active theme back to an earlier published version
 
@@ -5889,14 +5893,15 @@ Move the active pointer to an earlier published version of this tenant (never mu
 
 **Responses**
 
-| Status | Description                                                              | Schema                                 |
-| ------ | ------------------------------------------------------------------------ | -------------------------------------- |
-| 200    | Rolled back (or an idempotent replay).                                   | object                                 |
-| 400    | Validation error.                                                        | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                              | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                              | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                      | [`ApiError`](#standard-error-envelope) |
-| 409    | The `Idempotency-Key` was already used with a different request payload. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Rolled back (or an idempotent replay).                                                                         | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | The `Idempotency-Key` was already used with a different request payload.                                       | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/theming/validate` — Validate a theme config (dry run) + preview its token CSS
 
@@ -5915,12 +5920,13 @@ Read-only: validate a proposed theme config against its theme descriptor and, wh
 
 **Responses**
 
-| Status | Description                                     | Schema                                 |
-| ------ | ----------------------------------------------- | -------------------------------------- |
-| 200    | The validation result (+ token CSS when valid). | object                                 |
-| 400    | Validation error.                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                     | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                    | Schema                                 |
+| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The validation result (+ token CSS when valid).                                                                | object                                 |
+| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ## News Media
 
