@@ -3125,6 +3125,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/news-portal/homepage-sections/{id}:
     patch:
       tags:
@@ -3173,6 +3175,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       tags:
         - News Portal Homepage Sections
@@ -3225,6 +3229,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/news-portal/ad-placements:
     get:
       tags:
@@ -3297,6 +3303,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
   /api/v1/news-portal/ad-placements/{id}:
     patch:
       tags:
@@ -3345,6 +3353,8 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+        "429":
+          $ref: "#/components/responses/RateLimited"
     delete:
       tags:
         - News Portal Ad Placements
@@ -3397,6 +3407,8 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
 components:
   schemas:
     BlogPostWriteInput:

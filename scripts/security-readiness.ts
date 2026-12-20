@@ -6990,7 +6990,7 @@ export async function checkCrmLeadRetainerPrivileges(
     FROM pg_policy p
     JOIN pg_class c ON c.oid = p.polrelid
     WHERE p.polpermissive
-      AND c.relname = ANY (${Object.keys(CRM_LEAD_RETAINER_COLUMN_GRANTS)})
+      AND c.relname = ANY (${db.array(Object.keys(CRM_LEAD_RETAINER_COLUMN_GRANTS), "text")})
       AND (
         0::oid = ANY (p.polroles)
         OR to_regrole(${CRM_LEAD_RETAINER_ROLE})::oid = ANY (p.polroles)
@@ -7071,13 +7071,13 @@ export async function checkCrmLeadWorkerGrants(db: Bun.SQL): Promise<string[]> {
     SELECT table_name, column_name, privilege_type
     FROM information_schema.column_privileges
     WHERE grantee = ${WORKER_ROLE} AND table_schema = current_schema()
-      AND table_name = ANY (${tables})
+      AND table_name = ANY (${db.array(tables, "text")})
   `) as { table_name: string; column_name: string; privilege_type: string }[];
   const tablePrivileges = (await db`
     SELECT table_name, privilege_type
     FROM information_schema.role_table_grants
     WHERE grantee = ${WORKER_ROLE} AND table_schema = current_schema()
-      AND table_name = ANY (${tables})
+      AND table_name = ANY (${db.array(tables, "text")})
   `) as { table_name: string; privilege_type: string }[];
 
   for (const row of tablePrivileges) {

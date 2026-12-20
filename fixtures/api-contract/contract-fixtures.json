@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "e316dbdc57f673c3b885515573b0e422422ccf30d382de2ccb524cf35807b35d",
-  "contentSha256": "9c2cb289b47e76aa878ce50a894dc74350696adb36cc8949451bc2e725e59c8a",
+  "contractSha256": "2e67401de48a90ba69d3657f002822f649820d81ac47362773041ac7b2477e86",
+  "contentSha256": "e44522ec4dc4c092b20d56bbb4b622f97cac7f96475ebb6ddb34ab4efbf442fc",
   "summary": {
     "operations": 790,
     "fixtures": 1961,
@@ -30452,6 +30452,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "newsPortalAdPlacementsCreate",
@@ -30554,6 +30557,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "newsPortalAdPlacementsUpdate",
@@ -30600,6 +30606,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "newsPortalAdPlacementsDelete",
@@ -30711,6 +30720,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "newsPortalHomepageSectionsCreate",
@@ -30836,6 +30848,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "newsPortalHomepageSectionsUpdate",
@@ -30876,6 +30891,9 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "newsPortalHomepageSectionsDelete",
@@ -44478,6 +44496,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "themingDraftUpdate",
@@ -44517,6 +44538,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "themingPreviewCreate",
@@ -44567,6 +44591,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "themingPublish"
@@ -44606,6 +44633,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "themingRetire"
@@ -44652,6 +44682,9 @@
               "requestId": "example"
             }
           }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "themingRollback",
@@ -44690,6 +44723,9 @@
         },
         "403": {
           "$ref": "#/sharedResponses/Forbidden"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
         }
       },
       "operationId": "themingValidate",

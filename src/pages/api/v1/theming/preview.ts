@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../lib/database/client";
-import { withTenant } from "../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import { recordAuditEvent } from "../../../../modules/logging/application/audit-log";
 import {
   bodyTooLargeResponse,
@@ -40,39 +32,26 @@ const PREVIEW_GUARD = {
   action: "create" as const
 };
 
-export const POST: APIRoute = async ({ request, cookies, locals }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+type PreviewPrepared = {
+  ttlMinutes: ReturnType<typeof resolvePreviewTtlMinutes>;
+};
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-  const rawBody = bodyRead.value as { ttlMinutes?: unknown } | null;
-  const ttlMinutes = resolvePreviewTtlMinutes(rawBody?.ttlMinutes);
-
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-  const correlationId = locals.correlationId;
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      PREVIEW_GUARD
-    );
-    if (!auth.allowed) {
-      return auth.denied;
+export const POST = defineTenantRoute<PreviewPrepared>({
+  workClass: "interactive",
+  machineWrite: "refuse",
+  authorize: PREVIEW_GUARD,
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+    const rawBody = bodyRead.value as { ttlMinutes?: unknown } | null;
+
+    return { ttlMinutes: resolvePreviewTtlMinutes(rawBody?.ttlMinutes) };
+  },
+  handler: async ({ tx, tenantId, auth, prepared, locals, now }) => {
+    const { ttlMinutes } = prepared;
+    const correlationId = locals.correlationId;
 
     const draft = await fetchDraftVersion(tx, tenantId);
     if (!draft) {
@@ -115,5 +94,5 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
       previewUrl: `/theming/preview/${urlToken}`,
       expiresAt: expiresAt.toISOString()
     });
-  });
-};
+  }
+});
