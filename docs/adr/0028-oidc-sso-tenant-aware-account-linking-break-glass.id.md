@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0028-oidc-sso-tenant-aware-account-linking-break-glass.md)
 
-<!-- i18n-source-hash: sha256:1c8be728fceff32a3b8dc9d09f39c35961cab561e6afe640759b236759b2cd90 -->
+<!-- i18n-source-hash: sha256:3dde9b05bd221d1a04d15d88580ede95a5c9315fdcfb3bfc9ca7ceb4e1ef1553 -->
 
 # ADR-0028 — OIDC/SSO tenant-aware, account linking fail-closed, dan break-glass
 
@@ -56,6 +56,8 @@ Bagian Konsekuensi di atas menyatakan jendela DNS-rebinding antara validasi dan 
 
 Yang tetap berlaku: host IP literal dan host `AUTH_SSO_ALLOW_INSECURE_HOSTS` diambil apa adanya (keduanya sudah menjadi alamat yang dihubungi); satu alamat dihubungi per hop (IPv4 diutamakan, tanpa failover connect-time ke record lain); di belakang proxy HTTP(S) yang dihormati `fetch` dari environment, proxy menerima IP, bukan nama (repo ini tidak mengonfigurasi egress proxy). Negative-cache 30 detik dan circuit breaker per-`${tenant}:${provider}` tetap membatasi probing target yang terus gagal.
 
-## Adendum 2026-12-21 — prefiks translasi yang menyisipkan IPv4 didekode (Issue #2110)
+## Adendum 2026-12-21 — prefiks translasi yang menyisipkan IPv4 (Issue #2110)
 
-Daftar blokir IPv6 kini juga mendekode alamat IPv4 yang disisipkan tiga prefiks translasi dan menerapkan daftar blokir IPv4 padanya: NAT64 lokal `64:ff9b:1::/48` (RFC 8215, tata letak /48 RFC 6052), 6to4 `2002::/16` (RFC 3056) dan Teredo `2001::/32` (RFC 4380; alamat server dan alamat klien yang di-XOR keduanya diperiksa, dan salah satu yang terblokir memblokir alamatnya). Nama yang me-resolve ke salah satu prefiks itu dengan IPv4 privat, loopback, link-local, atau metadata tersisip ditolak sebelum koneksi apa pun. **Keputusan: dekode, bukan blokir total.** Alamat yang menyisipkan IPv4 publik tetap diperlakukan seperti sebelumnya (diizinkan), sehingga tidak ada tujuan yang tadinya terjangkau menjadi tak terjangkau di luar yang sudah dilarang daftar IPv4. `tests/ssrf-embedded-ipv4.test.ts` mencakup tiap prefiks dengan kasus blokir dan izin, bentuk tekstual alternatif, dan prefiks tetangga.
+Daftar blokir IPv6 kini menangani tiga prefiks translasi: **NAT64 pakai-lokal `64:ff9b:1::/48` (RFC 8215) diblokir total**, karena posisi IPv4 tersisip bergantung pada panjang prefiks RFC 6052 pilihan operator (/32 sampai /96) dan tidak bisa dibaca dari alamat, sehingga satu dekode tunggal akan melewatkan tata letak lain; **6to4 `2002::/16` (RFC 3056) dan Teredo `2001::/32` (RFC 4380) didekode** dan IPv4 tersisip diperiksa dengan daftar blokir IPv4 (Teredo memeriksa alamat server dan alamat klien yang di-XOR; salah satu yang terblokir memblokir alamatnya). Nama yang me-resolve ke salah satunya dengan IPv4 privat, loopback, link-local, atau metadata ditolak sebelum koneksi apa pun. Alamat yang menyisipkan IPv4 publik lewat 6to4 atau Teredo tetap diperlakukan seperti sebelumnya (diizinkan). Blokir total NAT64 adalah over-block yang disengaja: ia juga menolak IPv4 publik di balik `64:ff9b:1::/48` (misalnya `64:ff9b:1::808:808`).
+
+**Batas cakupan:** prefiks spesifik-jaringan yang dipilih operator di luar `64:ff9b::/96` well-known dan `64:ff9b:1::/48` RFC 8215 (RFC 6052) tidak terdeteksi, karena tidak ada yang mengidentifikasinya pada alamat. `tests/ssrf-embedded-ipv4.test.ts` mencakup tiap prefiks dengan kasus blokir dan izin, bentuk tekstual alternatif, batas, dan prefiks tetangga, serta menunjukkan bahwa `ssrfSafeFetch` tidak pernah memanggil `fetch` untuk prefiks yang ditolak.

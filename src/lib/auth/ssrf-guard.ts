@@ -22,7 +22,8 @@
  *   3. DNS-resolve the host and reject if ANY resolved A/AAAA address is in a
  *      blocked range (private/loopback/link-local/ULA/CGNAT/metadata/multicast/
  *      reserved, plus IPv4-mapped/NAT64/6to4/Teredo IPv6 that embed a blocked v4;
- *      the local NAT64, 6to4 and Teredo prefixes are decoded since #2110). An IP
+ *      6to4 and Teredo are decoded and the local NAT64 prefix is blocked outright
+ *      since #2110). An IP
  *      literal host is validated directly. This closes "issuer_url points at an
  *      internal address" and, by validating BEFORE connecting, the primary DNS
  *      shape of a rebinding attack. (A name that flips to an internal IP in the
@@ -338,9 +339,9 @@ function ipv6Groups(ip: string): number[] | null {
 /**
  * True when an IPv6 address is NOT globally routable: unspecified, loopback,
  * ULA (fc00::/7), link-local (fe80::/10), multicast (ff00::/8), documentation,
- * and — crucially — IPv4-mapped (::ffff:0:0/96), NAT64 (64:ff9b::/96 and the
- * local-use 64:ff9b:1::/48), 6to4 (2002::/16), Teredo (2001::/32), and the
- * deprecated IPv4-compatible form (::a.b.c.d, ::/96) that embed an IPv4 address,
+ * and — crucially — IPv4-mapped (::ffff:0:0/96), NAT64 (64:ff9b::/96), 6to4 (2002::/16), Teredo (2001::/32), and the
+ * deprecated IPv4-compatible form (::a.b.c.d, ::/96) that embed an IPv4 address (the local-use NAT64 64:ff9b:1::/48 is blocked
+ * outright),
  * whose embedded v4 is re-checked against `isBlockedIpv4` (a bypass otherwise:
  * `::ffff:169.254.169.254`, `::169.254.169.254`).
  */
@@ -394,21 +395,19 @@ export function isBlockedIpv6(ip: string): boolean {
 
   // Translation prefixes that carry an IPv4 address (Issue #2110). The
   // embedded v4 is decoded and re-checked against `isBlockedIpv4`; an embedded
-  // PUBLIC v4 keeps its previous (allowed) treatment. Decode, not block
-  // outright: blocking the prefixes would also refuse public destinations that
-  // are reachable today, which the issue does not ask for.
+  // PUBLIC v4 keeps its previous (allowed) treatment (6to4 and Teredo).
   const octets = (hi: number, lo: number): string =>
     `${(hi >> 8) & 0xff}.${hi & 0xff}.${(lo >> 8) & 0xff}.${lo & 0xff}`;
   const g2 = groups[2]!;
   const g3 = groups[3]!;
-  const g4 = groups[4]!;
 
-  // Local-use NAT64 64:ff9b:1::/48 (RFC 8215). RFC 6052 /48 layout: v4 octets
-  // 1-2 in bits 48-63, bits 64-71 are the reserved "u" octet, v4 octets 3-4 in
-  // bits 72-87.
+  // Local-use NAT64 64:ff9b:1::/48 (RFC 8215): blocked outright. It is not
+  // globally routable, and the embedded v4 position depends on the operator's
+  // chosen prefix length (/32../96, RFC 6052), which cannot be told from the
+  // address, so decoding would miss operator layouts other than the one
+  // assumed. This deliberately over-blocks a public v4 behind this prefix.
   if (g0 === 0x64 && g1 === 0xff9b && g2 === 0x1) {
-    const embedded = `${(g3 >> 8) & 0xff}.${g3 & 0xff}.${g4 & 0xff}.${(g5 >> 8) & 0xff}`;
-    return isBlockedIpv4(embedded);
+    return true;
   }
 
   // 6to4 2002::/16 (RFC 3056): v4 in bits 16-47.
