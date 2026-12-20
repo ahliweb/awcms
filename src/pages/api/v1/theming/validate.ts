@@ -1,13 +1,5 @@
-import type { APIRoute } from "astro";
-
 import { fail, ok } from "../../../../modules/_shared/api-response";
-import { getDatabaseClient } from "../../../../lib/database/client";
-import { withTenant } from "../../../../lib/database/tenant-context";
-import {
-  authorizeInTransaction,
-  resolveAuthInputs
-} from "../../../../modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../../../lib/auth/session-token";
+import { defineTenantRoute } from "../../../../modules/_shared/tenant-route";
 import {
   bodyTooLargeResponse,
   readJsonBody
@@ -35,39 +27,25 @@ const READ_GUARD = {
   action: "read" as const
 };
 
-export const POST: APIRoute = async ({ request, cookies }) => {
-  const { tenantId, token } = resolveAuthInputs(request, cookies);
+type ValidatePrepared = { bodyValue: unknown; themeKey: string | null };
 
-  if (!tenantId) {
-    return fail(400, "TENANT_REQUIRED", "Tenant header is required.");
-  }
-  if (!token) {
-    return fail(401, "AUTH_REQUIRED", "Authentication required.");
-  }
-
-  const bodyRead = await readJsonBody(request);
-  if (bodyRead.tooLarge) {
-    return bodyTooLargeResponse(bodyRead.limitBytes);
-  }
-
-  const rawBody = bodyRead.value as { themeKey?: unknown } | null;
-  const themeKey =
-    typeof rawBody?.themeKey === "string" ? rawBody.themeKey : null;
-  const sql = getDatabaseClient();
-  const tokenHash = hashSessionToken(token);
-  const now = new Date();
-
-  return withTenant(sql, tenantId, async (tx) => {
-    const auth = await authorizeInTransaction(
-      tx,
-      tenantId,
-      tokenHash,
-      now,
-      READ_GUARD
-    );
-    if (!auth.allowed) {
-      return auth.denied;
+export const POST = defineTenantRoute<ValidatePrepared>({
+  workClass: "interactive",
+  authorize: READ_GUARD,
+  prepare: async ({ request }) => {
+    const bodyRead = await readJsonBody(request);
+    if (bodyRead.tooLarge) {
+      return bodyTooLargeResponse(bodyRead.limitBytes);
     }
+    const rawBody = bodyRead.value as { themeKey?: unknown } | null;
+
+    return {
+      bodyValue: bodyRead.value,
+      themeKey: typeof rawBody?.themeKey === "string" ? rawBody.themeKey : null
+    };
+  },
+  handler: async ({ prepared }) => {
+    const { bodyValue, themeKey } = prepared;
 
     if (!themeKey) {
       return fail(400, "VALIDATION_ERROR", "A themeKey string is required.");
@@ -81,7 +59,7 @@ export const POST: APIRoute = async ({ request, cookies }) => {
       );
     }
 
-    const validation = validateThemeConfig(descriptor, bodyRead.value);
+    const validation = validateThemeConfig(descriptor, bodyValue);
     if (!validation.ok) {
       return ok({ valid: false, errors: validation.errors, previewCss: null });
     }
@@ -90,5 +68,5 @@ export const POST: APIRoute = async ({ request, cookies }) => {
     // re-validates every token value before emitting it.
     const previewCss = serializeThemeTokensCss(descriptor, validation.value);
     return ok({ valid: true, errors: [], previewCss });
-  });
-};
+  }
+});

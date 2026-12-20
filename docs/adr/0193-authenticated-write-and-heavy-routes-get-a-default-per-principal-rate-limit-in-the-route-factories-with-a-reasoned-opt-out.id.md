@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md)
 
-<!-- i18n-source-hash: sha256:f767ecd230ad88da9417ff41e5ed1a02ad4879efaba99cebbb770ea5da435d70 -->
+<!-- i18n-source-hash: sha256:400fa7c23be1256c8b1059b3e070b470e7b9840f94a91cd456f26af8f89f9436 -->
 
 # ADR-0193 — Route tulis dan route berat yang terautentikasi mendapat rate limit bawaan per principal di factory route, dengan opt-out beralasan
 
@@ -339,6 +339,18 @@ Kredensial mesin. Aksi guard adalah `configure`, yang sudah ditolak plafon ADR-0
 Perbedaan dari main, semuanya milik factory. Jawaban ukuran body, validasi input, dan id path yang hilang kini datang setelah jawaban izin (ditahan oleh `prepare`, atau diperiksa di handler), seperti gelombang sebelumnya: pemanggil tak berwenang mendapat `403` dan baris decision log, bukan `400` atau `413` yang mendahului pemeriksaan. Selebihnya (urutan validasi referensi, savepoint untuk konflik kunci seksi beranda, penulisan audit dan purge di dalam transaksi) tidak berubah.
 
 Kontrak: keenam operasi yang kini dibatasi merujuk `RateLimited` bersama (hanya 429 aditif). Bukti: `tests/route-rate-limit-step4-wave3b.test.ts` (tingkat sumber, tanpa DB) mengunci jangkauan limiter, kelas, postur, ketiadaan `withTenant`, dan penghapusan dari ledger.
+
+### 2026-12-21: langkah 4 gelombang 3c memindahkan rute admin theming (6 handler tulis buatan-tangan) ke factory
+
+Langkah 4, gelombang ketiga, bagian ketiga, lagi-lagi satu modul kecil: tujuh berkas rute di `src/pages/api/v1/theming` (draft, publish, retire, rollback, preview, validate, dan baca ikhtisar) yang membuka transaksi tenant sendiri. Semuanya pindah ke `defineTenantRoute` dengan pemeriksaan izin (`theming` / `config`, `version`, `preview`), scope dan replay idempotensi, baris audit, antrean purge edge-cache, kode galat, dan bentuk respons yang sama. Baca ikhtisar juga berhenti menjalankan tiga kuerinya bersamaan pada satu koneksi transaksi yang dipesan (kontrak terdokumentasi factory); hasilnya identik. Ratchet turun dari 149 ke 142 berkas; 103 handler tulis buatan-tangan tersisa (blog 31, workflows 13, auth 12, seo 11, sync 6, tenant 5, comments 5, dan 20 di 8 modul kecil).
+
+Kelas. Keenam tulis tetap di bawaan metode `write`: theming memilih tampilan halaman publik, tidak memberi akses, tidak mengirim, dan tidak membangun apa pun. Retire adalah containment dan rollback adalah pemulihan (keputusan pemilik 2026-12-17), dan publish hanya memindahkan penunjuk aktif ke versi immutable yang sudah disusun operator yang sama. `validate` adalah dry run baca-saja lewat `POST`, sehingga juga memakai bawaan metode. Tidak ada rute `costly_write` atau `sensitive_write` baru, sehingga jumlahnya tetap 12 dan 21.
+
+Kredensial mesin. Lima tulis dengan guard berstatus (`update`, `publish`, `archive`, `restore`, `create`) mendeklarasikan `machineWrite: "refuse"`: kredensial kelas tulis ditolak di access guard dengan sentinel ADR-0092, yang diwajibkan untuk `create` dan `update` dan dinyatakan di guard untuk tiga lainnya seperti gelombang 3a dan 3b. `validate` (guard `read`) dan baca ikhtisar tidak mendeklarasikan apa pun.
+
+Perbedaan dari main, semuanya milik factory. Jawaban ukuran body dan pemeriksaan `Idempotency-Key` kini datang sesudah jawaban izin, dan jawaban ukuran body pindah dari sebelum ke sesudahnya (ditahan oleh `prepare`), seperti gelombang sebelumnya. Pencarian idempotensi, penulisan audit dan purge, dan respons tersimpan tidak berubah, dan permintaan yang ditolak limiter tidak menyimpan baris idempotensi.
+
+Kontrak: enam operasi yang baru dibatasi merujuk `RateLimited` bersama (hanya 429 tambahan). Bukti: `tests/route-rate-limit-step4-wave3c.test.ts` (tingkat sumber, tanpa DB) mengunci jangkauan limiter, kelas, postur, ketiadaan `withTenant`, dan penghapusan dari ledger; `tests/integration/route-rate-limit-step4-wave3c.integration.test.ts` menjalankan handler sungguhan (penolakan mesin dengan baris deny dan tanpa tulisan, izin sebelum penolakan, kontrak idempotensi wajib/replay/konflik, anggaran bawaan, mode lapor).
 
 ## Lampiran A — route tulis dan berat terautentikasi tanpa limiter saat ini
 

@@ -338,6 +338,18 @@ Differences from main, all the factory's. The body size answer, input validation
 
 Contract: the six newly limited operations reference the shared `RateLimited` (additive 429 only). Evidence: `tests/route-rate-limit-step4-wave3b.test.ts` (source-level, DB-free) pins the limiter reach, the class, the posture, the absence of `withTenant` and the ledger removal.
 
+### 2026-12-21: step 4 wave 3c moves the theming admin routes (6 hand-rolled write handlers) onto the factories
+
+Step 4, third wave, third part, again one small module: the seven route files under `src/pages/api/v1/theming` (draft, publish, retire, rollback, preview, validate and the overview read) that opened their own tenant transaction. They move onto `defineTenantRoute` with the same permission checks (`theming` / `config`, `version`, `preview`), idempotency scopes and replay, audit rows, edge-cache purge enqueues, error codes and response shapes. The overview read also stops running its three queries concurrently on the one reserved transaction connection (the factory's documented contract); the results are identical. The ratchet goes from 149 to 142 files; 103 hand-rolled write handlers remain (blog 31, workflows 13, auth 12, seo 11, sync 6, tenant 5, comments 5, and 20 in 8 smaller modules).
+
+Classes. All six writes keep the method default `write`: theming selects a look for public pages, confers no access, sends nothing and builds nothing. Retire is containment and rollback is recovery (owner decision of 2026-12-17), and publish only moves the active pointer to an immutable version the same operator already drafted. `validate` is a read-only dry run reached by `POST`, so it takes the method default as well. No `costly_write` or `sensitive_write` route is added, so those counts stay 12 and 21.
+
+Machine credentials. The five writes with a stateful guard (`update`, `publish`, `archive`, `restore`, `create`) declare `machineWrite: "refuse"`: a write-class credential is refused at the access guard with the ADR-0092 sentinel, which `create` and `update` required and the other three state at the guard as waves 3a and 3b did. `validate` (guard `read`) and the overview read declare nothing.
+
+Differences from main, all the factory's. The body size answer moves from before the permission answer to after it (held by `prepare`), as in earlier waves; the `Idempotency-Key` check already came after it and still does. The idempotency lookup, the audit and purge writes and the saved response are untouched, and a request the limiter refuses stores no idempotency row.
+
+Contract: the six newly limited operations reference the shared `RateLimited` (additive 429 only). Evidence: `tests/route-rate-limit-step4-wave3c.test.ts` (source-level, DB-free) pins the limiter reach, the class, the posture, the absence of `withTenant` and the ledger removal; `tests/integration/route-rate-limit-step4-wave3c.integration.test.ts` drives the real handlers (machine refusal with a deny row and nothing written, permission before refusal, the idempotency required/replay/conflict contract, the default budget, report mode).
+
 ## Appendix A — authenticated write and heavy routes with no limiter today
 
 **How it was derived.** Reading code at `origin/main` `1a3b5e2df`, with a throwaway Bun script (not committed: the repo has inventory generators for counts, but none for per-route limiter coverage, and a list that is regenerated per classification PR is better produced by the reviewer running the same walker than by a committed generated file that rots) that:
