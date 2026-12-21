@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0100-portable-text-is-the-canonical-body-format.md)
 
-<!-- i18n-source-hash: sha256:c8f6a80dea03faf08dfde7c27ab38f69002e26a3ff6ac332c5bc608f4c7260d9 -->
+<!-- i18n-source-hash: sha256:3397eb39bbd7d3b7ea08a108a92b8def0364f6add24665aa5bc36077c7fa5bf9 -->
 
 # ADR-0100 — Portable Text adalah format badan kanonik, dan kosakatanya tetap TERTUTUP
 
@@ -52,6 +52,7 @@ Perbaikan yang tampak jelas — "izinkan sedikit HTML di `text`" — justru satu
 - `awcms-astro` tetap berjalan tanpa rilis terkoordinasi, dan kehilangan pemformatan sampai ia bermigrasi — defisit yang terlihat dan bisa dipulihkan, bukan halaman kosong yang senyap.
 - Konversinya **deterministik**, jadi backfill bisa dijalankan ulang setelah gagal separuh tanpa menulis ulang setiap baris dengan key baru.
 - Satu hal sengaja TIDAK diklaim: `portable_text -> blocks -> portable_text` **bukan** round trip, dan tidak ada kode yang boleh menganggapnya begitu. Arah maju dari korpus legacy **memang** lossless, karena format lama tidak punya mark untuk hilang.
+- **Adendum (22 Desember 2026): lingkup kunci dan karakter tak terlihat.** `_key` unik di dalam array yang memegangnya (node tingkat atas, `children` satu blok, `markDefs` satu blok), ditegakkan validator saat tulis; string yang sama di dua array berbeda tetap sah. Teks span dan keterangan galeri menolak karakter kontrol, bidi, lebar-nol, dan ZWJ di luar urutan emoji (standar validasi masukan bagian 3.6) dengan kode `invisible_character` dan posisi, tanpa nilainya. Baris tersimpan tidak dimigrasikan.
 
 ## Ditolak
 

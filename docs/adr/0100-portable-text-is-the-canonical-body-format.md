@@ -50,6 +50,7 @@ The obvious fix — "allow some HTML in `text`" — is the one thing that must n
 - `awcms-astro` keeps working with no coordinated release, and loses formatting until it migrates — a visible, recoverable deficit rather than a silent blank page.
 - The conversion is **deterministic**, so the backfill is re-runnable after a partial failure without rewriting every row with fresh keys.
 - One thing is deliberately not claimed: `portable_text -> blocks -> portable_text` is **not** a round trip, and no code may assume it is. The forward direction from the legacy corpus **is** lossless, because the old format had no marks to lose.
+- **Addendum (22 December 2026): key scope and invisible characters.** `_key` is unique within the array that holds it (top-level nodes, one block's `children`, one block's `markDefs`), enforced by the write-time validator; the same string in two different arrays stays legal. Span text and gallery captions reject control, bidirectional, zero-width and non-emoji ZWJ characters (input validation standard section 3.6) with the code `invisible_character` and a position, never the value. Stored rows are not migrated.
 
 ## Rejected
 

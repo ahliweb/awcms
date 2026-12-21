@@ -1,7 +1,9 @@
 import {
   buildBlockFromEditable,
   blockToEditableNodes,
-  nextEditorKey
+  collectDocumentKeys,
+  nextEditorKey,
+  reserveEditorKeys
 } from "./portable-text-editor";
 import { sendJson } from "./admin-form-client";
 import { EDITABLE_BLOCK_INDEX_ATTRIBUTE } from "../../modules/blog-content/domain/portable-text-rendering";
@@ -218,6 +220,8 @@ export function mountBlogPreviewOverlay(doc: Document): void {
 
   const status = createStatusBar(doc);
   let body = state.document;
+  // A block saved without a key gets a fresh one; it must not reuse an existing key.
+  reserveEditorKeys(collectDocumentKeys(body));
   let editing: {
     element: HTMLElement;
     index: number;

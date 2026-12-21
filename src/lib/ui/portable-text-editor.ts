@@ -280,19 +280,79 @@ export function editableHtmlToSpans(html: string): ParsedSpan[] {
 let keyCounter = 0;
 
 /**
+ * Keys already present in the document being edited. New keys must never
+ * collide with them: the backfill and every earlier editor session wrote keys
+ * such as `b1`, `b2`, and a counter that starts at zero on every page load
+ * hands out `b1` again. The server rejects a duplicate `_key` inside one array
+ * (see `portable-text-validation.ts`), so a collision here would turn a save
+ * into a 400 — or, before that rule, silently corrupt block identity.
+ */
+const reservedKeys = new Set<string>();
+
+/** Marks existing keys as taken. Call once with `collectDocumentKeys(body)` after loading. */
+export function reserveEditorKeys(keys: Iterable<string>): void {
+  for (const key of keys) {
+    reservedKeys.add(key);
+  }
+}
+
+/**
+ * Every `_key` in a Portable Text document: nodes, spans and markDefs.
+ * Tolerant of junk (this reads stored data before it is trusted): anything
+ * that is not an object with a string `_key` is skipped.
+ */
+export function collectDocumentKeys(document: unknown): string[] {
+  const keys: string[] = [];
+
+  const visit = (value: unknown): void => {
+    if (typeof value !== "object" || value === null) {
+      return;
+    }
+
+    const record = value as Record<string, unknown>;
+    if (typeof record._key === "string") {
+      keys.push(record._key);
+    }
+
+    for (const field of ["children", "markDefs"] as const) {
+      const list = record[field];
+      if (Array.isArray(list)) {
+        list.forEach(visit);
+      }
+    }
+  };
+
+  if (Array.isArray(document)) {
+    document.forEach(visit);
+  }
+
+  return keys;
+}
+
+/**
  * Keys are position-and-counter derived rather than random.
  *
  * `crypto.randomUUID()` would work in the browser but makes two saves of an
  * untouched document differ, which turns every diff and every revision-worthy
- * comparison into noise.
+ * comparison into noise. The counter skips every reserved key, and the key it
+ * returns is reserved at once so two calls can never agree.
  */
 export function nextEditorKey(prefix: string): string {
-  keyCounter += 1;
-  return `${prefix}${keyCounter}`;
+  let key: string;
+
+  do {
+    keyCounter += 1;
+    key = `${prefix}${keyCounter}`;
+  } while (reservedKeys.has(key));
+
+  reservedKeys.add(key);
+
+  return key;
 }
 
 export function resetEditorKeysForTests(): void {
   keyCounter = 0;
+  reservedKeys.clear();
 }
 
 /** Rebuilds one block from the editable element's HTML plus its controls. */

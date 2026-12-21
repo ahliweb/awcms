@@ -1373,7 +1373,9 @@ const selectedPost = selectedPostId
   import { submitWithFieldErrors } from "../../lib/ui/admin-field-errors-client";
   import {
     buildBlockFromEditable,
-    nextEditorKey
+    collectDocumentKeys,
+    nextEditorKey,
+    reserveEditorKeys
   } from "../../lib/ui/portable-text-editor";
   import { wireMediaPickers } from "../../lib/ui/media-picker-client";
   import {
@@ -1821,6 +1823,26 @@ const selectedPost = selectedPostId
 
   function wireEditor(root: HTMLElement): void {
     interceptPaste(root);
+
+    // New keys must not collide with keys the loaded article already holds
+    // (the server refuses a duplicate `_key` inside one array).
+    for (const row of root.querySelectorAll<HTMLElement>(".pt-row")) {
+      try {
+        const opaque = row.dataset.opaque;
+        reserveEditorKeys(
+          collectDocumentKeys([
+            opaque
+              ? JSON.parse(opaque)
+              : {
+                  _key: row.dataset.key,
+                  markDefs: JSON.parse(row.dataset.markdefs || "[]")
+                }
+          ])
+        );
+      } catch {
+        // Unparseable row data is dealt with where it is read for saving.
+      }
+    }
 
     for (const button of root.querySelectorAll<HTMLButtonElement>(".pt-mark")) {
       button.addEventListener("mousedown", (event) => {

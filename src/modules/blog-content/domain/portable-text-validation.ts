@@ -1,3 +1,4 @@
+import { findInvisibleCharacter } from "../../_shared/invisible-characters";
 import { containsUnsafeHtml } from "./content-validation";
 import {
   isAllowedPortableTextHref,
@@ -43,6 +44,31 @@ import {
  * Pure module: no database, no config, no `Bun.SQL`.
  */
 
+/**
+ * ## `_key` uniqueness (Issue: editor audit EDT-07)
+ *
+ * Portable Text scopes `_key` to the ARRAY that holds it: top-level nodes,
+ * the `children` of one block, and the `markDefs` of one block each need
+ * distinct keys among themselves; the same string in two different arrays is
+ * legal and common (`b1` the block, `b1s0` its span, a markDef `k1`). The
+ * backfill (`portable-text-conversion.ts`) derives `b${index}` and
+ * `b${block}s${span}` from position, so it is unique per array by
+ * construction and no stored converted document is refused by this rule. A
+ * duplicate can only come from an editor that hands out keys without checking
+ * the document (the counter in `portable-text-editor.ts` used to), which is why
+ * the editor now reserves existing keys and this validator refuses the rest.
+ * Rows already stored with a duplicate are NOT migrated: re-saving one
+ * surfaces the refusal, same as other write-time rules in this module.
+ *
+ * ## Invisible and control characters (standard §3.6)
+ *
+ * Span text and gallery captions are multi-line free text, so tab and `\n` are
+ * allowed and every other C0/C1 control, bidi control, zero-width character and
+ * non-emoji ZWJ is REJECTED (never stripped; the paste exception lives in the
+ * editor client, standard §7.8). The message carries the stable code
+ * `invisible_character` and the code-point position, never the value.
+ */
+
 export type ValidationError = {
   field: string;
   message: string;
@@ -58,6 +84,55 @@ const KEY_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Records `key` in `seen`; returns false when the array already holds it. */
+function claimKey(seen: Set<string>, key: unknown): boolean {
+  if (typeof key !== "string" || !KEY_PATTERN.test(key)) {
+    // The pattern check reports its own error; do not double-report here.
+    return true;
+  }
+
+  if (seen.has(key)) {
+    return false;
+  }
+
+  seen.add(key);
+  return true;
+}
+
+function pushDuplicateKeyError(
+  errors: ValidationError[],
+  path: string,
+  scope: string
+): void {
+  // The value is not echoed: it is attacker-controlled text that would come
+  // straight back into an admin screen.
+  pushError(
+    errors,
+    `${path}._key`,
+    `_key must be unique within ${scope}; another entry already uses it.`
+  );
+}
+
+function checkInvisibleCharacters(
+  value: unknown,
+  path: string,
+  errors: ValidationError[]
+): void {
+  if (typeof value !== "string") {
+    return;
+  }
+
+  const finding = findInvisibleCharacter(value, { multiline: true });
+
+  if (finding) {
+    pushError(
+      errors,
+      path,
+      `Error ${finding.code}: control or invisible character at position ${finding.position}; remove it.`
+    );
+  }
 }
 
 function pushError(
@@ -101,6 +176,8 @@ function validateSpan(
 
   if (typeof raw.text !== "string") {
     pushError(errors, `${path}.text`, "text must be a string.");
+  } else {
+    checkInvisibleCharacters(raw.text, `${path}.text`, errors);
   }
 
   if (raw.marks !== undefined) {
@@ -180,6 +257,10 @@ function validateMarkDefs(
         "_key must be 1-64 characters of letters, digits, hyphen or underscore."
       );
       continue;
+    }
+
+    if (!claimKey(keys, def._key)) {
+      pushDuplicateKeyError(errors, defPath, "the markDefs of one block");
     }
 
     keys.add(def._key);
@@ -286,8 +367,15 @@ function validateBlockNode(
     return;
   }
 
+  const spanKeys = new Set<string>();
+
   for (const [index, child] of node.children.entries()) {
-    validateSpan(child, `${path}.children[${index}]`, markKeys, errors);
+    const childPath = `${path}.children[${index}]`;
+    validateSpan(child, childPath, markKeys, errors);
+
+    if (isRecord(child) && !claimKey(spanKeys, child._key)) {
+      pushDuplicateKeyError(errors, childPath, "the children of one block");
+    }
   }
 }
 
@@ -308,6 +396,8 @@ function validateGalleryNode(
       pushError(errors, itemPath, "A gallery item must be an object.");
       continue;
     }
+
+    checkInvisibleCharacters(item.caption, `${itemPath}.caption`, errors);
 
     if (item.mediaType !== "image" && item.mediaType !== "video") {
       pushError(
@@ -396,6 +486,8 @@ export function validatePortableTextDocument(
     };
   }
 
+  const nodeKeys = new Set<string>();
+
   for (const [index, raw] of value.entries()) {
     const path = `${field}[${index}]`;
 
@@ -419,6 +511,10 @@ export function validatePortableTextDocument(
         `${path}._key`,
         "_key must be 1-64 characters of letters, digits, hyphen or underscore."
       );
+    }
+
+    if (!claimKey(nodeKeys, raw._key)) {
+      pushDuplicateKeyError(errors, path, "the document");
     }
 
     if (raw._type === "block") {
