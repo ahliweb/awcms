@@ -304,8 +304,7 @@ needs proof that the rollback works, not only a plan. The proof is a **rollback
 drill record** with these fields: ISO date, who ran it (a human account, or an
 agent and its model), duration, result (success or failure, with the reason), and
 the **artifact that was drilled, which must be the same version or SHA as the
-release**. A drill on another artifact is not evidence for this release. The
-maximum age of a drill record is **not yet set by the owner**. Post the record as
+release**. A drill on another artifact is not evidence for this release. At gate 15 the record is at most 30 days old ([ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md)). Post the record as
 a comment on the gate-15 issue and link it from the gate record
 ([`templates/gate-record.md`](templates/gate-record.md)). The record carries no
 secrets, IP addresses or personal data.
@@ -325,6 +324,5 @@ convenience.
 [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md)):
 the gate-15 record, the rollback drill record above and the restore drill result
 ([`restore-drill.md`](restore-drill.md)) live on the gate-15 issue of the release
-and are kept with the rest of the per-apply evidence. Their retention length is
-**not yet set by the owner**.
+and are kept with the rest of the per-apply evidence. Their retention is at least 24 months from the release ([ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md); not a legal claim).
 </content>

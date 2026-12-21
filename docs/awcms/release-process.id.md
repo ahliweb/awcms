@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](release-process.md)
 
-<!-- i18n-source-hash: sha256:7f84e9ddc3475385c8f7e58a32c98d7a80f06a2ea837b50e892079ff45b4654e -->
+<!-- i18n-source-hash: sha256:0df35799ed8b5bc71d7bacef63d854de3034d7164ed4bb58df23371edcd025f7 -->
 
 # Release Process — Changesets, SBOM, Signing, Provenance
 
@@ -214,10 +214,7 @@ Baik Changesets maupun pipeline ini tidak pernah menghapus atau menulis ulang ve
 Rilis adalah satu masukan gerbang 15 ([`alur-pengembangan.md`](alur-pengembangan.id.md)
 §15, [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md)). Kelompok rantai pasok pada tabel bukti diisi dari pipeline ini: kedua
 SBOM CycloneDX, checksum, dan atestasi provenance yang diverifikasi dengan perintah
-di §Verification. **Kriteria lulus pemindaian** (skala keparahan temuan dependensi
-atau rahasia yang memblokir rilis, dan tenggat remediasi) **belum ditetapkan
-pemilik**; sampai ditetapkan, berita acara gerbang menyatakannya dan temuan hanya
-diterima dengan penerima risiko bernama. Catat hasilnya di berita acara gerbang
+di §Verification. **Kriteria lulus pemindaian** ([ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md)): temuan Critical atau High memblokir rilis kecuali punya penerima risiko bernama (akun manusia) dan tenggat; remediasi Critical 7 hari, High 30, Medium 90, Low upaya terbaik; penerimaan berlaku 90 hari; temuan rahasia tidak pernah diterima, rotasi dulu. Catat hasilnya di berita acara gerbang
 ([`templates/gate-record.md`](templates/gate-record.id.md)) pada issue gerbang 15.
 
 ## Sesudah rilis: post-release review (langkah 18)

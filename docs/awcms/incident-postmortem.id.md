@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](incident-postmortem.md)
 
-<!-- i18n-source-hash: sha256:128fbf26ce051ff2539a1b163ade2b9f7ca2f21b52cee7ffa4b0178315923b45 -->
+<!-- i18n-source-hash: sha256:ba44c8dbddb8afbb6edff56868cdc79f2a14e08b09074179315278508f62d9ca -->
 
 # Standar insiden dan postmortem
 
@@ -10,10 +10,8 @@
 > mengadopsi butir standar internal yang menyangkut keamanan dan operasi
 > ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §3).
 
-- **Versi alur:** v2.1.0.
-- **Angka.** Setiap tenggat, ambang, dan lama retensi di dokumen ini **belum
-  ditetapkan pemilik** dan tidak dikarang di sini. Bila pemilik menetapkannya,
-  angka ditulis di tempatnya dan tabel celah di alur diperbarui.
+- **Versi alur:** v2.1.2.
+- **Angka.** Tenggat dan lama retensi berasal dari [ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md): tinjauan setelah-fakta 2 hari kerja setelah merge; postmortem 5 hari kerja (SEV-1) atau 10 (SEV-2), tanpa tenggat untuk SEV-3; berita acara gerbang dan insiden paling sedikit 24 bulan. Tenggat hukum pelanggaran data pribadi **tidak ditetapkan** (butuh penasihat hukum).
 - **Tanpa rahasia, alamat IP, atau data pribadi** di issue insiden, komentar, atau
   postmortem. Sebut nama variabel dan hitungannya, tidak pernah nilainya.
 
@@ -108,7 +106,7 @@ Postmortem: <nomor issue insiden>
 1. Tindakan yang hanya tertulis di postmortem dan tidak punya issue dianggap belum
    ada.
 2. Postmortem menyebut peran, bukan orang, sebagai penyebab.
-3. Tenggat postmortem dan lama retensi **belum ditetapkan pemilik**.
+3. Postmortem jatuh tempo 5 hari kerja (SEV-1) atau 10 hari kerja (SEV-2) setelah insiden berakhir; retensinya paling sedikit 24 bulan ([ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md)).
 4. Bila insiden terkait sebuah rilis, entri di
    [`post-release-reviews.md`](post-release-reviews.id.md) **menautkan issue
    insiden** dan tidak menyalinnya (alur langkah 18).
@@ -162,4 +160,4 @@ bertanya ke penasihat hukum. Lihat [`privacy-analysis.md`](privacy-analysis.id.m
 - **Versi:** 1.0.0 (21 Desember 2026).
 - **Changeset (dokumen):** dokumen baru untuk PR 2 ADR-0195: bentuk issue insiden,
   keparahan, peran, templat postmortem singkat tanpa menyalahkan, dan tautan ke jalur
-  darurat serta register post-release. Angka belum ditetapkan.
+  darurat serta register post-release. Angka: ADR-0197.
