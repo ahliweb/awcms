@@ -10,7 +10,7 @@
 > step says so — a gap that is written down is more useful than a gap that is
 > disguised.
 
-- **Flow version: v2.1.0**, amended by [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) (21 December 2026): v2.0.0 plus the security, architecture, performance and AI-output-quality items of the internal standard, in two pull requests. **This document carries both**: PR 1 (steps 1 to 4, 9, 10 to 12, 15 and 17) and PR 2 (the gate record, the gate-15 evidence table and the emergency path). The version follows what changed here, not the upstream number. Numbers the owner has not set are written "not yet set by the owner". See §Changelog.
+- **Flow version: v2.1.1**, amended by [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) (21 December 2026): v2.0.0 plus the security, architecture, performance and AI-output-quality items of the internal standard, in two pull requests. **This document carries both**: PR 1 (steps 1 to 4, 9, 10 to 12, 15 and 17) and PR 2 (the gate record, the gate-15 evidence table and the emergency path). The version follows what changed here, not the upstream number. Numbers the owner has not set are written "not yet set by the owner". See §Changelog.
 - **Base version v2.0.0**, adopted by
   [ADR-0156](../adr/0156-adopt-development-flow-v2-validated-ux-before-data-model-frontend-backend-integration-per-slice.md)
   (30 October 2026; generic source: the owner's internal cross-portfolio standard, DL-033). v2 moves
@@ -374,7 +374,7 @@ the label is created by the owner). Four rules:
    does not approve it in the same session in which the artifact was written. What
    counts as the "same session" for a sole owner who works with an agent is **not
    yet set by the owner**.
-3. **An agent may fill in the checklist and gather evidence, but is never the sole decider of gate 9, and never decides gate 15 or a production release** ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §5); it does not approve its own pull request.
+3. **An agent may fill in the checklist and gather evidence, but is never the sole decider of gate 9, and never decides gate 15 or a production release** ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §5, [ADR-0196](../adr/0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.md)); it does not approve its own pull request.
 4. **Retention** of gate records is **not yet set by the owner**.
 
 The Definition of **Done** in `CONTRIBUTING.md` is checked at the end; the list
@@ -687,15 +687,21 @@ staging or UAT.
 the 11.3 integration baseline**, never a number invented for the occasion. The
 numerical SLOs, scan thresholds, RPO and RTO are **not yet set by the owner**.
 
-**Who decides (open item).** The standard this flow follows limits "an agent is
-never the decider" to repos in a High Approval Area. **The owner has not declared
-whether `awcms` is one.** Until the owner does, the strict behaviour holds: an AI
-does not approve its own pull request or a production release, gate 15 is the
-owner's own action, and required reviews are not bypassed. A later statement that `awcms` is not a High
-Approval Area does not loosen anything by itself: relaxing `AGENTS.md` item 10
-(EKS-15) or gate 15 needs a new ADR superseding §5, and the `AGENTS.md` change goes
-through the orchestrator-template path
-([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §5).
+**Who decides (High Approval Area, [ADR-0196](../adr/0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.md)).** The owner
+declared `awcms` a High Approval Area (authentication, ABAC and RLS, finance and
+payroll modules). A **human decision is required and recorded** at gate 9, gate 15
+and merge or deploy; an agent fills in the checklist and gathers evidence and is
+never the decider. An explicit owner instruction in the session (for example
+"merge this PR if CI is green"), recorded on the PR or issue under EKS-19 (who,
+what, when, evidence), is the human decision for merge or deploy; the agent does
+not merge on its own initiative or while a required check is not `SUCCESS`. An AI does not approve its own pull request or a production
+release, gate 15 is the owner's own action, and required reviews are not bypassed.
+This is a **process rule, not technical enforcement**: the ruleset on `main`
+currently has `required_approving_review_count: 0` and an Admin bypass
+([`branch-protection.md`](branch-protection.md)); whether to raise the review count
+is the owner's open decision. Relaxing `AGENTS.md` item 10 (EKS-15) or gate 15
+needs a new ADR, and the `AGENTS.md` change goes through the orchestrator-template
+path.
 
 ## 16. Deploy Production
 
@@ -774,8 +780,10 @@ production**. A change without such an incident takes the normal path.
 2. A **written rollback plan** is in the pull request before the merge.
 3. **Required checks are not skipped, and required reviews are not bypassed.** The
    **merge and the deploy of an emergency fix are the owner's human decision.** An
-   agent does not merge or approve its own pull request and does not use a bypass
-   (admin or otherwise) to get past a check or a review. The emergency path speeds
+   agent does not merge on its own initiative or approve its own pull request, and
+   does not use a bypass (admin or otherwise) to get past a check or a review. An
+   explicit owner instruction in the session, recorded on the PR or issue under
+   EKS-19, is that human decision (ADR-0196). The emergency path speeds
    up the human review; it does not reduce the checks.
 4. A **human review after the fact** of the merged diff and of the result of the
    rollback or fix is recorded on the incident issue (who, when, result). A sole
@@ -787,10 +795,10 @@ production**. A change without such an incident takes the normal path.
 7. An agent may prepare the emergency fix, and records every action it takes
    outside the repo on the incident issue (EKS-18 and EKS-19 in `AGENTS.md`).
 
-**What stays as it is.** Whether `awcms` is a High Approval Area is still an open
-item; until the owner declares it, the strict behaviour holds and the deploy of an
-emergency fix is the owner's own action. Any loosening needs a superseding ADR
-([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §5).
+**What stays as it is.** `awcms` is a High Approval Area
+([ADR-0196](../adr/0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.md)): the deploy of an emergency fix is the owner's own
+action, the human review after the fact is recorded on the incident issue, and no
+required check is skipped. Any loosening needs a superseding ADR.
 
 ```mermaid
 flowchart TD
@@ -846,7 +854,7 @@ item**, not a closed one.
 | 9/15 | Gate records, gate-15 evidence (supply chain, rollback, restore test) and the emergency path with the incident standard (PR 2): **in force**; the labels `gerbang:9`, `gerbang:15` and `insiden` still have to be created by the owner | **done in text**; labels are an action outside the repo                 |
 | 15   | Numbers: scan thresholds, RPO and RTO, maximum age of a restore-drill record, review and post-mortem deadlines, minute retention                                                                                                       | **not yet set by the owner**; not invented                              |
 | 15   | What counts as the "same session" for the `self-review` rule when a sole owner works with an agent                                                                                                                                     | **not yet set by the owner**; not invented                              |
-| 15   | Whether `awcms` is a High Approval Area                                                                                                                                                                                                | **open**; the strict approval behaviour holds meanwhile                 |
+| 15   | Whether to raise the required review count above 0 and narrow the Admin bypass (the High Approval Area rule is a process rule, ADR-0196)                                                                                               | **open**; the owner's decision, `branch-protection.md`                  |
 
 **Not adopted from the upstream flow, with the reason in one sentence each**
 (ADR-0195 §4): DORA flow metrics and the script (measurement, not a security or
@@ -863,6 +871,10 @@ flow ([`privacy-analysis.md`](privacy-analysis.md) §4). It is recorded there
 because that is where the person who needs it will look.
 
 ## Changelog
+
+### 2026-12-21 - v2.1.1
+
+- [ADR-0196](../adr/0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.md): `awcms` is declared a **High Approval Area**, closing the open item of ADR-0195 §5. Step 15 "Who decides" and the emergency path now state a recorded human decision at gates 9 and 15 and at merge or deploy; the open item leaves the gap table and a new one (raising the required review count) replaces it. Behaviour does not change and the ruleset is not touched.
 
 ### 2026-12-21 - v2.1.0
 
