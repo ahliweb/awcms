@@ -82,7 +82,9 @@ Rules:
 5. A security incident that is **not fixed yet** is not detailed on a public issue;
    follow [`../../SECURITY.md`](../../SECURITY.md) and write the issue after the fix.
 6. The human review after the fact required by the emergency path is recorded on
-   the incident issue: who, when, result. A sole owner marks it `self-review`.
+   the incident issue: who, when, result. `awcms` is a High Approval Area (ADR-0196),
+   so this human decision (a reviewer other than the author, or a `self-review` by
+   a sole owner) is required and recorded. A sole owner marks it `self-review`.
 
 ## 5. Blameless post-mortem
 
@@ -152,8 +154,9 @@ counsel. See [`privacy-analysis.md`](privacy-analysis.md).
    human review after the fact, and the retention length.
 2. Whether a sole owner's `self-review` after the fact must happen on another day
    or in another session than the one that wrote the fix.
-3. Whether `awcms` is a High Approval Area (flow §15, ADR-0195 §5); the strict
-   behaviour holds meanwhile.
+3. Whether to raise the required review count above 0 (flow §15, ADR-0196). `awcms`
+   is a High Approval Area, so the human decision below is required, but the
+   platform does not enforce it yet.
 
 ## Document status
 

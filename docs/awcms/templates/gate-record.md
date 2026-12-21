@@ -31,7 +31,7 @@
 | Checker                                      | human account; when an agent filled in the checklist, also the agent and model                                                                                |
 | Author of the specification or release       | human account responsible for the artifact                                                                                                                    |
 | Kind of check                                | `separate` (checker differs from author) or `self-review` (sole owner)                                                                                        |
-| Decider                                      | human account. An agent is never the sole decider of gate 9, and never decides gate 15 or a production release (ADR-0195 §5)                                  |
+| Decider                                      | human account. An agent is never the sole decider of gate 9, and never decides gate 15 or a production release (ADR-0196)                                     |
 | Date of the check                            | YYYY-MM-DD (time zone: ...)                                                                                                                                   |
 | Date and session of the last artifact change | YYYY-MM-DD, session: ... (used to test the `self-review` rule)                                                                                                |
 | Step 13 (ADR-0083) and 14 (derived from 13)  | `N/A`, citing [ADR-0083](../../adr/0083-this-template-deploys-to-one-environment.md); this repo has no staging and no UAT, and the record never claims either |
@@ -81,7 +81,11 @@ record, restore drill result, SBOM, CI output). No secrets or personal data.
    who works with an agent is **not yet set by the owner**.
 3. **Agents fill, owners decide.** An agent may fill in the checklist and gather
    evidence, but is never the sole decider of gate 9, and never decides gate 15 or a
-   production release (ADR-0195 §5); it does not approve its own pull request. The strict behaviour of ADR-0195 §5
-   holds until a superseding ADR says otherwise.
+   production release; it does not approve its own pull request. `awcms` is a High
+   Approval Area (ADR-0196), so a **human decision is required and recorded** in
+   the record: a checker who is a different account from the author, or a
+   `self-review` by a sole owner. An explicit owner instruction in the session recorded on the PR or issue under
+   EKS-19 counts as the human decision for merge or deploy; the agent does not merge
+   on its own initiative. This holds until a superseding ADR says otherwise.
 4. **Location.** A pinned comment on the gate issue, as above.
 5. **Retention.** Retention length of gate records: not yet set by the owner.

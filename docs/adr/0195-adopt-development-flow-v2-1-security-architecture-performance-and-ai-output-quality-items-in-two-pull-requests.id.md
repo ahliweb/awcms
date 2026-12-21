@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md)
 
-<!-- i18n-source-hash: sha256:a4a7624d8113c32f2bf2da623cf60bb7e8b2774553fc532fb68c9657b6ac3df6 -->
+<!-- i18n-source-hash: sha256:4c5b79fa3b9b4466a83fe86db9f34b79958e376ba3689990ca05bf8dae57c42c -->
 
 # ADR-0195 — Mengadopsi alur pengembangan v2.1.0: butir keamanan, arsitektur, performa, dan kualitas keluaran AI dari standar internal, dalam dua pull request
 
@@ -8,6 +8,7 @@
 - **Tanggal:** 2026-12-21
 - **Pengambil keputusan:** ahliweb (pemilik), diputuskan 2026-12-21 lewat dialog pilihan baku
 - **Mengamendemen:** [ADR-0156](0156-adopt-development-flow-v2-validated-ux-before-data-model-frontend-backend-integration-per-slice.id.md) (alur v2.0.0 menjadi v2.1.0 di [`docs/awcms/alur-pengembangan.md`](../awcms/alur-pengembangan.id.md)). Ia tidak mengubah penomoran ADR-0156 dan tidak mengamendemen ADR lain.
+- **Diamendemen oleh:** [ADR-0196](0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.id.md) (hanya §5; teks keputusan di bawah tidak diubah).
 - **Terkait:** [ADR-0083](0083-this-template-deploys-to-one-environment.id.md) (langkah 13–14 tetap TIDAK BERLAKU), [ADR-0146](0146-persona-apps-prefer-lynx-in-consumer-repos-astro-keeps-admin-and-public-web.id.md), [ADR-0055](0055-development-confined-to-awcms-and-awcms-astro.id.md), [`docs/ai-quality-adoption.md`](../ai-quality-adoption.id.md) (issue #2144). Hulu: standar lintas-portofolio internal pemilik, alur pengembangan v2.21.0 (revisi v2.1 sampai v2.21 dari alur generik, yang belum diadopsi repo ini sejak v2.0.0).
 
 **Hanya dokumen dan tata kelola.** ADR ini tidak menambah modul, migrasi, rute, path OpenAPI, kanal AsyncAPI, dependensi, perkakas, maupun check CI. Ia menambah satu skill (prosedur tertulis), tiga templat dokumen, dan teks di alur, `AGENTS.md`, `CONTRIBUTING.md`, serta templat pull request.
@@ -80,6 +81,8 @@ Skill itu **prosedur tertulis**: ia tidak memberi izin, tidak menambah alat, dan
 ### 5. Peran persetujuan manusia: diselaraskan dengan hulu, satu butir terbuka
 
 Hulu membatasi aturan "agent bukan pemutus" ke repo di **Area Approval Tinggi**; di repo produk lain gerbang lolos bila checklist lengkap dan terbukti, dengan agent mencatatnya. Pemilik memilih menyelaraskan dengan hulu.
+
+**Catatan status (21 Desember 2026): butir terbuka di bawah diselesaikan oleh [ADR-0196](0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.id.md): pemilik menyatakan `awcms` Area Approval Tinggi. Teks keputusan di bawah dipertahankan apa adanya sebagai catatan yang berlaku sampai saat itu.**
 
 **Butir terbuka: pemilik belum menyatakan apakah `awcms` termasuk Area Approval Tinggi.** Sampai pemilik menyatakannya, **perilaku ketat yang berlaku hari ini tetap**: AI tidak menyetujui pull request-nya sendiri atau rilis produksi, gerbang 15 adalah tindakan pemilik sendiri, dan review yang diwajibkan tidak dilewati. Tidak ada isi ADR ini, alur, maupun `AGENTS.md` yang melonggarkannya. **Pernyataan pemilik di kemudian hari bahwa `awcms` BUKAN Area Approval Tinggi tidak melonggarkan apa pun dengan sendirinya:** pelonggaran apa pun atas `AGENTS.md` butir 10 (EKS-15) atau gerbang 15 butuh ADR baru yang men-supersede §5 ini, dan perubahan `AGENTS.md` lewat jalur templat orkestrator. Blok templat orkestrator di `AGENTS.md` tidak diubah oleh perubahan ini.
 
