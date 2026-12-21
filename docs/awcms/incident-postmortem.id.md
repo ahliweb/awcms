@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](incident-postmortem.md)
 
-<!-- i18n-source-hash: sha256:022124efe35fd0d8fc0afe67f95190a354cdddfeeabd2121b4c985ff5a4a26f3 -->
+<!-- i18n-source-hash: sha256:128fbf26ce051ff2539a1b163ade2b9f7ca2f21b52cee7ffa4b0178315923b45 -->
 
 # Standar insiden dan postmortem
 
@@ -83,7 +83,9 @@ Aturan:
 5. Insiden keamanan yang **belum diperbaiki** tidak dirinci di issue publik; ikuti
    [`../../SECURITY.md`](../../SECURITY.md) dan tulis issue setelah perbaikan.
 6. Tinjauan manusia setelah-fakta yang diwajibkan jalur darurat dicatat di issue
-   insiden: siapa, kapan, hasil. Pemilik tunggal menandainya `self-review`.
+   insiden: siapa, kapan, hasil. `awcms` adalah Area Approval Tinggi (ADR-0196),
+   sehingga keputusan manusia ini (peninjau selain penulis, atau `self-review`
+   pemilik tunggal) wajib dan tercatat. Pemilik tunggal menandainya `self-review`.
 
 ## 5. Postmortem tanpa menyalahkan
 
@@ -151,8 +153,9 @@ bertanya ke penasihat hukum. Lihat [`privacy-analysis.md`](privacy-analysis.id.m
    setelah-fakta, dan lama retensi.
 2. Apakah `self-review` setelah-fakta pemilik tunggal harus dilakukan di hari atau
    sesi yang berbeda dari penulisan perbaikan.
-3. Apakah `awcms` Area Approval Tinggi (alur §15, ADR-0195 §5); perilaku ketat
-   berlaku selama itu.
+3. Apakah jumlah review wajib dinaikkan di atas 0 (alur §15, ADR-0196). `awcms`
+   adalah Area Approval Tinggi, sehingga keputusan manusia di bawah wajib, tetapi
+   platform belum menegakkannya.
 
 ## Status dokumen
 
