@@ -62,6 +62,14 @@ This skill builds **Astro** screens: SYSTEM admin under `/admin/*` here, and thi
 
 The layout shells (admin/POS/portal) and the route→persona→API table are in doc 14 §Screen inventory — obey its routes and its main components.
 
+## List row actions: family standard is a target, not met
+
+<!-- aspirational:mulai -->
+
+> **Target, not yet met ([ADR-0198](../../../docs/adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.md)).** The internal family row-action standard (DL-204: always-visible icons with tooltips) is adopted only as a **target**; this repo does not meet it and UX rule 8 ("One secondary verb, the rest under More") **stays in force** until an implementation ADR amending rule 8 is Accepted. Until then follow rule 8 and `tests/admin-row-actions-contract.test.ts`. **A new list screen must not add a pattern that moves away from the target** (no new text-only action rows where the shared RowActions component fits; no raw `title=` tooltips, no per-screen icon sets). Do not claim DL-204 compliance in a PR or doc.
+
+<!-- aspirational:selesai -->
+
 ## Verification
 
 - Rendering the 4 states (loading/empty/error/ready) can be demonstrated.
