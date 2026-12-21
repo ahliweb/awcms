@@ -18,8 +18,7 @@
 - **If the label does not exist yet** (`gerbang:9` or `gerbang:15`), create the
   issue without a label and write `[gerbang:9]` or `[gerbang:15]` in the title.
 - **Never write secrets, IP addresses or personal data** in the record or in the
-  evidence. Numbers that the owner has not set are written "not yet set by the
-  owner", never invented.
+  evidence. Policy numbers come from [ADR-0197](../../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md) (the RTO is provisional); a number nobody has set (ASVS level, legal deadlines) is written "not yet set by the owner", never invented.
 
 ## Gate record
 
@@ -31,7 +30,7 @@
 | Checker                                      | human account; when an agent filled in the checklist, also the agent and model                                                                                |
 | Author of the specification or release       | human account responsible for the artifact                                                                                                                    |
 | Kind of check                                | `separate` (checker differs from author) or `self-review` (sole owner)                                                                                        |
-| Decider                                      | human account. An agent is never the sole decider of gate 9, and never decides gate 15 or a production release (ADR-0195 §5)                                  |
+| Decider                                      | human account. An agent is never the sole decider of gate 9, and never decides gate 15 or a production release (ADR-0196)                                     |
 | Date of the check                            | YYYY-MM-DD (time zone: ...)                                                                                                                                   |
 | Date and session of the last artifact change | YYYY-MM-DD, session: ... (used to test the `self-review` rule)                                                                                                |
 | Step 13 (ADR-0083) and 14 (derived from 13)  | `N/A`, citing [ADR-0083](../../adr/0083-this-template-deploys-to-one-environment.md); this repo has no staging and no UAT, and the record never claims either |
@@ -50,12 +49,11 @@ point at evidence (a link, or a command and its result).
 ## Findings accepted knowingly
 
 A finding that is not fixed but is accepted, each with a named owner and a
-deadline. Write `none` when there are none. A deadline that the owner has not set
-is written "not yet set by the owner".
+deadline. Write `none` when there are none. The deadline of an accepted risk is at most 90 days from the acceptance, and the acceptor is a human account ([ADR-0197](../../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md)).
 
-| Finding | Owner   | Deadline                               |
-| ------- | ------- | -------------------------------------- |
-| ...     | account | YYYY-MM-DD or not yet set by the owner |
+| Finding | Owner   | Deadline                     |
+| ------- | ------- | ---------------------------- |
+| ...     | account | YYYY-MM-DD (at most 90 days) |
 
 ## Attached evidence
 
@@ -77,11 +75,14 @@ record, restore drill result, SBOM, CI output). No secrets or personal data.
 2. **Checker is not the author.** When the repo has more than one person, the
    checker is a different human account from the author. A sole owner marks the
    record `self-review` and does **not** approve it in the same session in which
-   the artifact was written. What counts as the "same session" for a sole owner
-   who works with an agent is **not yet set by the owner**.
+   the artifact was written. A **session** is one agent conversation together with every sub-agent it started; the approval is the owner's own human action on GitHub in a different session, and for gate 15 not earlier than the calendar day after the last commit of the artifact's SHA (the emergency path is exempt from that day) ([ADR-0197](../../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md)).
 3. **Agents fill, owners decide.** An agent may fill in the checklist and gather
    evidence, but is never the sole decider of gate 9, and never decides gate 15 or a
-   production release (ADR-0195 §5); it does not approve its own pull request. The strict behaviour of ADR-0195 §5
-   holds until a superseding ADR says otherwise.
+   production release; it does not approve its own pull request. `awcms` is a High
+   Approval Area (ADR-0196), so a **human decision is required and recorded** in
+   the record: a checker who is a different account from the author, or a
+   `self-review` by a sole owner. An explicit owner instruction in the session recorded on the PR or issue under
+   EKS-19 counts as the human decision for merge or deploy; the agent does not merge
+   on its own initiative. This holds until a superseding ADR says otherwise.
 4. **Location.** A pinned comment on the gate issue, as above.
-5. **Retention.** Retention length of gate records: not yet set by the owner.
+5. **Retention.** At least 24 months from the release ([ADR-0197](../../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md)); an operational value, not a legal claim.

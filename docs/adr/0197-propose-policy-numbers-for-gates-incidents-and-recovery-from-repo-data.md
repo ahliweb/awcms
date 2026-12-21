@@ -1,13 +1,13 @@
 🇬🇧 English (source) · 🇮🇩 [Bahasa Indonesia](0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md)
 
-# ADR-0197 — Propose the policy numbers for gates, incidents and recovery, drawn from repo data (Proposed)
+# ADR-0197 — The policy numbers for gates, incidents and recovery, proposed from repo data and approved by the owner
 
-- **Status:** Proposed. **Nothing in this ADR is in force.** No number below applies until the owner approves it through the standard choice dialog and the status becomes Accepted.
+- **Status:** Accepted. **Approved 2026-12-21**, every row as proposed (see §Approval). RTO is **provisional** until the first production restore drill measures it.
 - **Date:** 2026-12-21
-- **Decision maker:** ahliweb (owner). The owner decided on 2026-12-21 that the numbers are to be **proposed from real repo data**; the approval itself is still to come.
-- **Related:** [ADR-0195](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §6 (the numbers that "stay not yet set by the owner"), [ADR-0083](0083-this-template-deploys-to-one-environment.md) (one environment, no staging), [`docs/awcms/alur-pengembangan.md`](../awcms/alur-pengembangan.md) (gap table, §9, §15), [`restore-drill.md`](../awcms/restore-drill.md), [`release-process.md`](../awcms/release-process.md), [`production-preflight-runbook.md`](../awcms/production-preflight-runbook.md), [`observability-metrics.md`](../awcms/observability-metrics.md), [`incident-postmortem.md`](../awcms/incident-postmortem.md), [`templates/gate-record.md`](../awcms/templates/gate-record.md), [`SECURITY.md`](../../SECURITY.md).
+- **Decision maker:** ahliweb (owner), decided 2026-12-21 through the standard choice dialog, per group of rows.
+- **Related:** [ADR-0196](0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.md) (High Approval Area, closed; not reopened here), [ADR-0195](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §6 (the numbers that "stay not yet set by the owner"), [ADR-0083](0083-this-template-deploys-to-one-environment.md) (one environment, no staging), [`docs/awcms/alur-pengembangan.md`](../awcms/alur-pengembangan.md) (gap table, §9, §15), [`restore-drill.md`](../awcms/restore-drill.md), [`release-process.md`](../awcms/release-process.md), [`production-preflight-runbook.md`](../awcms/production-preflight-runbook.md), [`observability-metrics.md`](../awcms/observability-metrics.md), [`incident-postmortem.md`](../awcms/incident-postmortem.md), [`templates/gate-record.md`](../awcms/templates/gate-record.md), [`SECURITY.md`](../../SECURITY.md).
 
-**This proposal does not apply until the owner approves it row by row.** **Docs only, and a proposal only.** This ADR changes no number, placeholder or rule in the flow, the gate-record template, the incident standard, the release process or the runbooks. Those documents keep saying "not yet set by the owner" until the owner approves, and the edit list under each number says what changes then.
+**Docs and governance only.** This ADR adds no code, migration, route, dependency or check. It records the numbers and the same pull request writes them into the flow, templates and runbooks listed under each number. **The numbers apply from the merge of this pull request; the ASVS level, any legal deadline and the RTO as a measured value stay open.**
 
 ## Context
 
@@ -32,7 +32,7 @@ Facts the proposals rest on, all found on `main` on 2026-12-21:
 
 ## Decision
 
-**We propose the following values. We do not adopt them.** The numbers are grouped as the owner listed them, plus the point that the ASVS target level, also unset in ADR-0195 §6, is **not** proposed here because it needs a risk judgement the repo has no data for (§7).
+**The owner approved the following values as proposed.** The numbers are grouped as the owner listed them, plus the point that the ASVS target level, also unset in ADR-0195 §6, is **not** proposed here because it needs a risk judgement the repo has no data for (§7).
 
 ### Summary
 
@@ -67,7 +67,7 @@ Facts the proposals rest on, all found on `main` on 2026-12-21:
 - **Basis:** the exception ledger requires an owner and a `reviewDate` per entry but fixes no interval (`scripts/dependency-audit-exceptions.ts` header). 90 days is a **proposal** with no repo data.
 - **Too strict:** quarterly re-decisions on stable accepted items are overhead. **Too lax:** a "temporary" acceptance becomes permanent by accident, which the ledger header warns about.
 
-**If approved, change:** `docs/awcms/alur-pengembangan.md` (§15 evidence group A, gap table), `docs/awcms/release-process.md` (§Before a release: gate-15 evidence), `docs/awcms/templates/gate-record.md` (findings accepted knowingly), `SECURITY.md` only if the owner wants the 30 days for the fix and not the plan, plus the Indonesian mirrors.
+**Applied in:** `docs/awcms/alur-pengembangan.md` (§15 evidence group A, gap table), `docs/awcms/release-process.md` (§Before a release: gate-15 evidence), `docs/awcms/templates/gate-record.md` (findings accepted knowingly), `SECURITY.md` only if the owner wants the 30 days for the fix and not the plan, plus the Indonesian mirrors.
 
 ### b. RPO and RTO of the product
 
@@ -82,7 +82,7 @@ Facts the proposals rest on, all found on `main` on 2026-12-21:
 - **Too strict:** a 15-minute RTO would need a standby that does not exist. **Too lax:** a day of downtime for a system with a 99.9% availability SLO (about 40 minutes of error budget per 28 days) makes the SLO meaningless after one incident.
 - **A real production drill (`restore-drill.md` §5) is the thing that turns b2 from a proposal into a measured number;** until it is run, b2 stays unmeasured whichever value is chosen.
 
-**If approved, change:** `docs/awcms/restore-drill.md` (§3 table row, §7), `docs/awcms/alur-pengembangan.md` (§15 evidence group C, §17 window, gap table), `docs/awcms/production-preflight-runbook.md`, `docs/awcms/templates/gate-record.md`, `deploy/backup/README.md` only for wording, plus mirrors. **Not changed:** the cron schedule; a different RPO needs its own ADR and an engineering change.
+**Applied in:** `docs/awcms/restore-drill.md` (§3 table row, §7), `docs/awcms/alur-pengembangan.md` (§15 evidence group C, §17 window, gap table), `docs/awcms/production-preflight-runbook.md`, `docs/awcms/templates/gate-record.md`, `deploy/backup/README.md` only for wording, plus mirrors. **Not changed:** the cron schedule; a different RPO needs its own ADR and an engineering change.
 
 ### c. Maximum age of drill records
 
@@ -96,7 +96,7 @@ Facts the proposals rest on, all found on `main` on 2026-12-21:
 - **Basis:** the same-SHA rule is **measured** (it exists). The 30 days comes from the cadence: the latest tag is 32 days old (v10.12.0, 2026-11-19), so after a quiet month the cap forces a fresh drill instead of reusing an old one; the 30 is a **proposal** and a deliberate bias toward re-drilling.
 - **Too strict:** none in practice. **Too lax:** an old record on an unchanged SHA ignores a changed environment.
 
-**If approved, change:** `docs/awcms/alur-pengembangan.md` (§15 groups B and C, gap table), `docs/awcms/restore-drill.md` (§3 table), `docs/awcms/production-preflight-runbook.md` (§Rollback drill record), `docs/awcms/templates/gate-record.md`, mirrors.
+**Applied in:** `docs/awcms/alur-pengembangan.md` (§15 groups B and C, gap table), `docs/awcms/restore-drill.md` (§3 table), `docs/awcms/production-preflight-runbook.md` (§Rollback drill record), `docs/awcms/templates/gate-record.md`, mirrors.
 
 ### d. Deadlines on the emergency path
 
@@ -112,7 +112,7 @@ Facts the proposals rest on, all found on `main` on 2026-12-21:
 
 **Legal deadlines are not here.** A deadline to notify an authority or data subjects after a personal-data breach is **not proposed and not invented**: **needs legal counsel.** The post-mortem deadline above is an engineering deadline and implies nothing about any legal one.
 
-**If approved, change:** `docs/awcms/alur-pengembangan.md` (§9, emergency path items 4 and 5, gap table), `docs/awcms/incident-postmortem.md` (header "Numbers", §5 item 3), `docs/awcms/templates/gate-record.md`, `CONTRIBUTING.md` (§Issue gerbang dan jalur darurat), mirrors.
+**Applied in:** `docs/awcms/alur-pengembangan.md` (§9, emergency path items 4 and 5, gap table), `docs/awcms/incident-postmortem.md` (header "Numbers", §5 item 3), `docs/awcms/templates/gate-record.md`, `CONTRIBUTING.md` (§Issue gerbang dan jalur darurat), mirrors.
 
 ### e. Retention of gate records
 
@@ -122,7 +122,7 @@ Facts the proposals rest on, all found on `main` on 2026-12-21:
 - **Too strict** (never delete): no cost, GitHub keeps them. **Too lax** (a few months): the evidence is gone before the next audit asks for it.
 - **Needs legal counsel:** any retention that a tax, payroll or personal-data law requires for the business data the derived applications hold (`data-lifecycle.md` lines 18 to 27 already warn that those are far longer than 24 months). This number covers **our own gate evidence only** and says nothing about customer data.
 
-**If approved, change:** `docs/awcms/alur-pengembangan.md` (§15 item 4, gap table), `docs/awcms/templates/gate-record.md` (item 5), `docs/awcms/production-preflight-runbook.md` (§Evidence retention), `docs/awcms/incident-postmortem.md` (§5 item 3), mirrors.
+**Applied in:** `docs/awcms/alur-pengembangan.md` (§15 item 4, gap table), `docs/awcms/templates/gate-record.md` (item 5), `docs/awcms/production-preflight-runbook.md` (§Evidence retention), `docs/awcms/incident-postmortem.md` (§5 item 3), mirrors.
 
 ### f. What counts as the "same session" for `self-review`
 
@@ -135,7 +135,7 @@ The rule to define: a sole owner may not approve a record in the same session in
 - **Basis: no data in the repo; proposal based on common practice, the owner must confirm.** The "not the same session" principle is **measured** (it exists in the flow §15 and `gate-record.md`); the definition and the one-day wait are chosen here.
 - **Too strict:** the one-day wait slows a release by a day, which is the point; the emergency path is exempt for that reason. **Too lax:** with no definition, "another conversation opened a minute later" would pass.
 
-**If approved, change:** `docs/awcms/alur-pengembangan.md` (§15 item 2, gap table), `docs/awcms/templates/gate-record.md` (item 2), `CONTRIBUTING.md` if it repeats the rule, mirrors.
+**Applied in:** `docs/awcms/alur-pengembangan.md` (§15 item 2, gap table), `docs/awcms/templates/gate-record.md` (item 2), `CONTRIBUTING.md` if it repeats the rule, mirrors.
 
 ### 7. What this ADR leaves open
 
@@ -143,17 +143,22 @@ The rule to define: a sole owner may not approve a record in the same session in
 - **Whether `awcms` is a High Approval Area** (ADR-0195 §5): closed by ADR-0196 (Accepted); it does not depend on these numbers and is not reopened here.
 - **A staging-based SLO source** stays out (ADR-0083).
 
-## How approval works
+## Approval
 
-1. The owner approves, rejects or amends **each row** of the summary through the standard choice dialog in a separate session; nothing is approved by merging this ADR alone.
-2. The status then becomes Accepted (or Superseded by an amended ADR), with the chosen values written into **this** ADR as the single record.
-3. Only then does one follow-up change apply the "If approved, change" lists: it replaces each "not yet set by the owner" with the chosen value, updates the gap table of the flow and raises the flow version. Until then, every one of those documents stays exactly as it is.
+**Approved 2026-12-21** by the owner through the standard choice dialog, per group, every option "approve as proposed":
+
+1. Scanning and risk acceptance (a1 to a3): approved as proposed.
+2. RPO and RTO (b1, b2): approved; **RTO 4 hours is marked "(provisional)" until the first production restore drill measures it** (no production data exists today). It is written "RTO (provisional)" wherever it appears.
+3. Age and retention (c1, c2, e): approved as proposed. The 24 months of e is **not a legal claim**; statutory retention still waits for legal counsel.
+4. Emergency path and self-review (d1, d2, f): approved as proposed. A statutory deadline for personal-data breaches stays **unset** (needs legal counsel).
+
+Still open: the **target ASVS level** and **any legal deadline**. The sections below keep their "proposed" wording as the reasoning record; the values are now in force.
 
 ## Consequences
 
-- **Positive:** the owner decides on named values with their basis, the cost of being too strict or too lax, and the files that move; "measured in the repo" is kept apart from "proposal"; and the legal items are marked, not guessed.
-- **Negative / trade-off:** until approval, the gap stays open and gate 15 keeps saying "not yet set by the owner"; this ADR must not be cited as authority. Two of the values (b2 and the LOCAL-only restore time) rest on no production measurement.
-- **Neutral:** no code, script, check or document outside this ADR and the index changes.
+- **Positive:** the owner decided on named values with their basis, the cost of being too strict or too lax, and the files that move; "measured in the repo" is kept apart from "proposal"; and the legal items are marked, not guessed.
+- **Negative / trade-off:** the RTO and the restore times rest on no production measurement, so RTO is provisional; the 24 months of e is an operational value, not a legal one.
+- **Neutral:** no code, script or check changes; the flow moves to v2.1.2.
 
 ## Alternatives considered
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0032-family-compatibility-manifest-and-ci-conformance.md)
 
-<!-- i18n-source-hash: sha256:c6ae8a22f5f8e1a9dc682059414f16c26989c3306a1a9f9443d76a21808c9648 -->
+<!-- i18n-source-hash: sha256:95646aae2833e7cce8b606f3cc4ad86f320e3eece2e4f5ce11bc9fb9ac849a07 -->
 
 # ADR-0032 — Compatibility manifest keluarga AWCMS dan CI conformance terhadap standar AWCMS-Mini
 
@@ -76,3 +76,7 @@ CI tidak pernah mengunduh branch mini. Semua conformance dibuktikan terhadap kon
 - **Git submodule seluruh source mini + diff byte** — ditolak (out of scope issue): nondeterministik, bergantung repo lain live, dan menyamakan seluruh source bukan tujuan (AWCMS sengaja berbeda scope).
 - **Menambah dependency validator JSON Schema (ajv, dll.)** — ditolak: Bun-only minim-dependency (ADR-0002); validator TypeScript tulisan tangan cukup untuk skema kecil ini, JSON Schema tetap dipublikasi untuk interop.
 - **Family contract version = package release version** — ditolak: keduanya berevolusi berbeda (ADR-0008 sudah menetapkan versioning independen); lini major legacy (ADR-0024) tak boleh mengikat kontrak keluarga.
+
+## Adendum 2026-12-15 — nilai lantai kini 1.4.0
+
+Lantai `engines.bun` dan sel CI minimum-supported yang disebut di atas (Bun 1.3.0) dinaikkan ke Bun 1.4.0 oleh [ADR-0192](0192-the-minimum-supported-bun-is-1-4-0-because-the-address-pin-needs-fetch-to-verify-certificates-against-tls-servername.id.md), karena Bun 1.3.0 mengabaikan `tls.serverName` dan merusak pin alamat SSRF. Keputusan ADR ini (sebuah manifes, dan sel CI yang menjalankan lantai) tidak berubah; hanya nilai lantainya yang bergeser.

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](gate-record.md)
 
-<!-- i18n-source-hash: sha256:26842165ac5bf08ac3ae0b2fd3c0a7c10b0c62e1db7621f2fa6e710ef324057d -->
+<!-- i18n-source-hash: sha256:939f751f8c0379095eff3332fdb36667983fcee230cfbde0aba4a7befe237561 -->
 
 # Berita acara gerbang (gerbang 9 dan 15 alur pengembangan)
 
@@ -21,8 +21,7 @@
 - **Bila labelnya belum ada** (`gerbang:9` atau `gerbang:15`), buat issue tanpa
   label dan tulis `[gerbang:9]` atau `[gerbang:15]` di judul.
 - **Jangan menulis rahasia, alamat IP, atau data pribadi** di berita acara atau
-  bukti. Angka yang belum ditetapkan pemilik ditulis "belum ditetapkan pemilik",
-  tidak dikarang.
+  bukti. Angka kebijakan berasal dari [ADR-0197](../../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md) (RTO sementara); angka yang belum ditetapkan siapa pun (level ASVS, tenggat hukum) ditulis "belum ditetapkan pemilik", tidak dikarang.
 
 ## Berita acara gerbang
 
@@ -34,7 +33,7 @@
 | Pemeriksa                                      | akun manusia; bila agent mengisi checklist, tulis juga agent dan modelnya                                                                                                         |
 | Penulis spesifikasi atau rilis                 | akun manusia yang bertanggung jawab atas artefak                                                                                                                                  |
 | Jenis pemeriksaan                              | `terpisah` (pemeriksa berbeda dari penulis) atau `self-review` (pemilik tunggal)                                                                                                  |
-| Pemutus                                        | akun manusia. Agent tidak pernah menjadi pemutus tunggal gerbang 9, dan tidak memutuskan gerbang 15 atau rilis produksi (ADR-0195 §5)                                             |
+| Pemutus                                        | akun manusia. Agent tidak pernah menjadi pemutus tunggal gerbang 9, dan tidak memutuskan gerbang 15 atau rilis produksi (ADR-0196)                                                |
 | Tanggal pemeriksaan                            | YYYY-MM-DD (zona waktu: ...)                                                                                                                                                      |
 | Tanggal dan sesi perubahan artefak terakhir    | YYYY-MM-DD, sesi: ... (untuk menguji aturan `self-review`)                                                                                                                        |
 | Langkah 13 (ADR-0083) dan 14 (turunan dari 13) | `N/A`, menyebut [ADR-0083](../../adr/0083-this-template-deploys-to-one-environment.id.md); repo ini tidak punya staging dan UAT, dan berita acara tidak pernah mengklaim keduanya |
@@ -53,12 +52,11 @@ Hasil: `lolos`, `gagal`, atau `N/A`. `N/A` **wajib** disertai alasan; `lolos`
 ## Temuan diterima sadar
 
 Temuan yang tidak diperbaiki tetapi diterima, masing-masing dengan pemilik
-bernama dan tenggat. Tulis `tidak ada` bila tidak ada. Tenggat yang belum
-ditetapkan pemilik ditulis "belum ditetapkan pemilik".
+bernama dan tenggat. Tulis `tidak ada` bila tidak ada. Tenggat risiko yang diterima paling lama 90 hari sejak penerimaan, dan penerimanya akun manusia ([ADR-0197](../../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md)).
 
-| Temuan | Pemilik | Tenggat                                  |
-| ------ | ------- | ---------------------------------------- |
-| ...    | akun    | YYYY-MM-DD atau belum ditetapkan pemilik |
+| Temuan | Pemilik | Tenggat                          |
+| ------ | ------- | -------------------------------- |
+| ...    | akun    | YYYY-MM-DD (paling lama 90 hari) |
 
 ## Bukti terlampir
 
@@ -82,12 +80,14 @@ pribadi.
 2. **Pemeriksa bukan penulis.** Bila repo punya lebih dari satu orang, pemeriksa
    adalah akun manusia yang berbeda dari penulis. Pemilik tunggal menandai
    berita acara `self-review` dan **tidak** menyetujuinya di sesi yang sama
-   dengan penulisan artefak. Apa yang dihitung "sesi yang sama" bagi pemilik
-   tunggal yang bekerja dengan agent **belum ditetapkan pemilik**.
+   dengan penulisan artefak. **Sesi** adalah satu percakapan agent beserta setiap sub-agent yang dimulainya; persetujuan adalah tindakan manusia pemilik sendiri di GitHub pada sesi yang berbeda, dan untuk gerbang 15 tidak lebih awal dari hari kalender berikutnya setelah commit terakhir SHA artefak (jalur darurat dikecualikan dari jeda itu) ([ADR-0197](../../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md)).
 3. **Agent mengisi, pemilik memutuskan.** Agent boleh mengisi checklist dan
    mengumpulkan bukti, tetapi tidak menjadi pemutus tunggal gerbang 9, dan tidak
-   memutuskan gerbang 15 atau rilis produksi (ADR-0195 §5); ia tidak menyetujui
-   PR-nya sendiri. Perilaku ketat ADR-0195 §5 berlaku sampai ada
-   ADR pengganti.
+   memutuskan gerbang 15 atau rilis produksi; ia tidak menyetujui PR-nya sendiri.
+   `awcms` adalah Area Approval Tinggi (ADR-0196), sehingga **keputusan manusia
+   wajib dan tercatat** di berita acara: pemeriksa dengan akun berbeda dari
+   penulis, atau `self-review` pemilik tunggal. Instruksi eksplisit pemilik di sesi yang dicatat di PR atau issue menurut EKS-19
+   adalah keputusan manusia untuk merge atau deploy; agent tidak merge atas
+   inisiatif sendiri. Ini berlaku sampai ada ADR pengganti.
 4. **Lokasi.** Komentar tersemat pada issue gerbang, seperti di atas.
-5. **Retensi.** Lama retensi berita acara gerbang: belum ditetapkan pemilik.
+5. **Retensi.** Paling sedikit 24 bulan sejak rilis ([ADR-0197](../../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md)); nilai operasional, bukan klaim hukum.

@@ -1,15 +1,15 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md)
 
-<!-- i18n-source-hash: sha256:0c3570790d9397e6324efaf1746fa405f1b455749a0b99d1d864494d22b98818 -->
+<!-- i18n-source-hash: sha256:07b1dad7f1c3038dffb355b1502d74b0e1f8c3f70cf2056493b4f0d0ed7ccce0 -->
 
-# ADR-0197 — Mengusulkan angka kebijakan untuk gerbang, insiden, dan pemulihan, disusun dari data repo (Proposed)
+# ADR-0197 — Angka kebijakan untuk gerbang, insiden, dan pemulihan, diusulkan dari data repo dan disetujui pemilik
 
-- **Status:** Proposed (Diusulkan). **Tidak ada isi ADR ini yang berlaku.** Tidak ada angka di bawah yang berlaku sampai pemilik menyetujuinya lewat dialog pilihan baku dan status berubah menjadi Diterima.
+- **Status:** Diterima. **Disetujui 2026-12-21**, setiap baris seperti usulan (lihat §Persetujuan). RTO **sementara** sampai drill restore produksi pertama mengukurnya.
 - **Tanggal:** 2026-12-21
-- **Pengambil keputusan:** ahliweb (pemilik). Pada 2026-12-21 pemilik memutuskan angka **diusulkan dari data nyata repo**; persetujuannya sendiri belum ada.
-- **Terkait:** [ADR-0195](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §6 (angka yang "tetap belum ditetapkan pemilik"), [ADR-0083](0083-this-template-deploys-to-one-environment.id.md) (satu environment, tanpa staging), [`docs/awcms/alur-pengembangan.md`](../awcms/alur-pengembangan.id.md) (tabel celah, §9, §15), [`restore-drill.md`](../awcms/restore-drill.id.md), [`release-process.md`](../awcms/release-process.id.md), [`production-preflight-runbook.md`](../awcms/production-preflight-runbook.id.md), [`observability-metrics.md`](../awcms/observability-metrics.id.md), [`incident-postmortem.md`](../awcms/incident-postmortem.id.md), [`templates/gate-record.md`](../awcms/templates/gate-record.id.md), [`SECURITY.md`](../../SECURITY.md).
+- **Pengambil keputusan:** ahliweb (pemilik), diputuskan 2026-12-21 lewat dialog pilihan baku, per kelompok baris.
+- **Terkait:** [ADR-0196](0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.id.md) (Area Approval Tinggi, sudah ditutup; tidak dibuka lagi di sini), [ADR-0195](0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §6 (angka yang "tetap belum ditetapkan pemilik"), [ADR-0083](0083-this-template-deploys-to-one-environment.id.md) (satu environment, tanpa staging), [`docs/awcms/alur-pengembangan.md`](../awcms/alur-pengembangan.id.md) (tabel celah, §9, §15), [`restore-drill.md`](../awcms/restore-drill.id.md), [`release-process.md`](../awcms/release-process.id.md), [`production-preflight-runbook.md`](../awcms/production-preflight-runbook.id.md), [`observability-metrics.md`](../awcms/observability-metrics.id.md), [`incident-postmortem.md`](../awcms/incident-postmortem.id.md), [`templates/gate-record.md`](../awcms/templates/gate-record.id.md), [`SECURITY.md`](../../SECURITY.md).
 
-**Usulan ini tidak berlaku sampai pemilik menyetujuinya per baris.** **Hanya dokumen, dan hanya usulan.** ADR ini tidak mengubah angka, placeholder, atau aturan di alur, templat berita acara gerbang, standar insiden, proses rilis, maupun runbook. Dokumen-dokumen itu tetap berbunyi "belum ditetapkan pemilik" sampai pemilik menyetujui, dan daftar berkas di bawah tiap angka menyebut apa yang berubah saat itu.
+**Hanya dokumen dan tata kelola.** ADR ini tidak menambah kode, migrasi, rute, dependensi, atau check. Ia mencatat angka, dan pull request yang sama menuliskannya ke alur, templat, dan runbook yang tercantum di bawah tiap angka. **Angka berlaku sejak pull request ini di-merge; level ASVS, tenggat hukum apa pun, dan RTO sebagai nilai terukur tetap terbuka.**
 
 ## Konteks
 
@@ -34,7 +34,7 @@ Fakta yang mendasari usulan, semuanya ditemukan di `main` pada 2026-12-21:
 
 ## Keputusan
 
-**Kami mengusulkan nilai berikut. Kami tidak mengadopsinya.** Angka dikelompokkan seperti daftar pemilik, ditambah catatan bahwa level ASVS target, yang juga belum ditetapkan di ADR-0195 §6, **tidak** diusulkan di sini karena butuh penilaian risiko yang tidak didukung data repo (§7).
+**Pemilik menyetujui nilai berikut seperti usulan.** Angka dikelompokkan seperti daftar pemilik, ditambah catatan bahwa level ASVS target, yang juga belum ditetapkan di ADR-0195 §6, **tidak** diusulkan di sini karena butuh penilaian risiko yang tidak didukung data repo (§7).
 
 ### Ringkasan
 
@@ -69,7 +69,7 @@ Fakta yang mendasari usulan, semuanya ditemukan di `main` pada 2026-12-21:
 - **Dasar:** buku pengecualian mewajibkan pemilik dan `reviewDate` per entri tetapi tidak menetapkan interval (kepala `scripts/dependency-audit-exceptions.ts`). 90 hari adalah **usulan** tanpa data repo.
 - **Terlalu ketat:** keputusan ulang tiap kuartal pada butir stabil menambah beban. **Terlalu longgar:** penerimaan "sementara" menjadi permanen tanpa sengaja, yang diperingatkan kepala buku itu.
 
-**Bila disetujui, ubah:** `docs/awcms/alur-pengembangan.md` (§15 kelompok bukti A, tabel celah), `docs/awcms/release-process.md` (§Before a release: gate-15 evidence), `docs/awcms/templates/gate-record.md` (temuan yang diterima dengan sadar), `SECURITY.md` hanya bila pemilik ingin 30 hari berlaku untuk perbaikan dan bukan rencana, ditambah cermin Indonesia.
+**Diterapkan di:** `docs/awcms/alur-pengembangan.md` (§15 kelompok bukti A, tabel celah), `docs/awcms/release-process.md` (§Before a release: gate-15 evidence), `docs/awcms/templates/gate-record.md` (temuan yang diterima dengan sadar), `SECURITY.md` hanya bila pemilik ingin 30 hari berlaku untuk perbaikan dan bukan rencana, ditambah cermin Indonesia.
 
 ### b. RPO dan RTO produk
 
@@ -84,7 +84,7 @@ Fakta yang mendasari usulan, semuanya ditemukan di `main` pada 2026-12-21:
 - **Terlalu ketat:** RTO 15 menit butuh standby yang tidak ada. **Terlalu longgar:** sehari henti untuk sistem dengan SLO ketersediaan 99,9% (sekitar 40 menit anggaran galat per 28 hari) membuat SLO tak bermakna setelah satu insiden.
 - **Drill produksi nyata (`restore-drill.md` §5) adalah yang mengubah b2 dari usulan menjadi angka terukur;** sebelum dijalankan, b2 tetap tak terukur apa pun nilai yang dipilih.
 
-**Bila disetujui, ubah:** `docs/awcms/restore-drill.md` (baris tabel §3, §7), `docs/awcms/alur-pengembangan.md` (§15 kelompok bukti C, jendela §17, tabel celah), `docs/awcms/production-preflight-runbook.md`, `docs/awcms/templates/gate-record.md`, `deploy/backup/README.md` hanya redaksi, ditambah cermin. **Tidak diubah:** jadwal cron; RPO lain butuh ADR dan perubahan rekayasa sendiri.
+**Diterapkan di:** `docs/awcms/restore-drill.md` (baris tabel §3, §7), `docs/awcms/alur-pengembangan.md` (§15 kelompok bukti C, jendela §17, tabel celah), `docs/awcms/production-preflight-runbook.md`, `docs/awcms/templates/gate-record.md`, `deploy/backup/README.md` hanya redaksi, ditambah cermin. **Tidak diubah:** jadwal cron; RPO lain butuh ADR dan perubahan rekayasa sendiri.
 
 ### c. Usia maksimum catatan latihan
 
@@ -98,7 +98,7 @@ Fakta yang mendasari usulan, semuanya ditemukan di `main` pada 2026-12-21:
 - **Dasar:** aturan SHA yang sama **terukur** (sudah ada). 30 hari berasal dari kadensi: tag terbaru berusia 32 hari (v10.12.0, 2026-11-19), sehingga setelah sebulan sepi batas itu memaksa latihan baru alih-alih memakai ulang yang lama; angka 30 adalah **usulan** dan bias sengaja ke arah berlatih ulang.
 - **Terlalu ketat:** praktis tidak ada. **Terlalu longgar:** catatan lama pada SHA tak berubah mengabaikan lingkungan yang berubah.
 
-**Bila disetujui, ubah:** `docs/awcms/alur-pengembangan.md` (§15 kelompok B dan C, tabel celah), `docs/awcms/restore-drill.md` (tabel §3), `docs/awcms/production-preflight-runbook.md` (§Rollback drill record), `docs/awcms/templates/gate-record.md`, cermin.
+**Diterapkan di:** `docs/awcms/alur-pengembangan.md` (§15 kelompok B dan C, tabel celah), `docs/awcms/restore-drill.md` (tabel §3), `docs/awcms/production-preflight-runbook.md` (§Rollback drill record), `docs/awcms/templates/gate-record.md`, cermin.
 
 ### d. Tenggat jalur darurat
 
@@ -114,7 +114,7 @@ Fakta yang mendasari usulan, semuanya ditemukan di `main` pada 2026-12-21:
 
 **Tenggat hukum tidak ada di sini.** Tenggat memberi tahu otoritas atau subjek data setelah pelanggaran data pribadi **tidak diusulkan dan tidak dikarang**: **butuh penasihat hukum.** Tenggat postmortem di atas adalah tenggat rekayasa dan tidak menyiratkan apa pun tentang tenggat hukum.
 
-**Bila disetujui, ubah:** `docs/awcms/alur-pengembangan.md` (§9, butir 4 dan 5 jalur darurat, tabel celah), `docs/awcms/incident-postmortem.md` (butir "Numbers" di kepala, §5 butir 3), `docs/awcms/templates/gate-record.md`, `CONTRIBUTING.md` (§Issue gerbang dan jalur darurat), cermin.
+**Diterapkan di:** `docs/awcms/alur-pengembangan.md` (§9, butir 4 dan 5 jalur darurat, tabel celah), `docs/awcms/incident-postmortem.md` (butir "Numbers" di kepala, §5 butir 3), `docs/awcms/templates/gate-record.md`, `CONTRIBUTING.md` (§Issue gerbang dan jalur darurat), cermin.
 
 ### e. Retensi berita acara gerbang
 
@@ -124,7 +124,7 @@ Fakta yang mendasari usulan, semuanya ditemukan di `main` pada 2026-12-21:
 - **Terlalu ketat** (tak pernah dihapus): tanpa biaya, GitHub menyimpannya. **Terlalu longgar** (beberapa bulan): bukti hilang sebelum audit berikutnya memintanya.
 - **Butuh penasihat hukum:** retensi apa pun yang diwajibkan undang-undang pajak, penggajian, atau data pribadi untuk data bisnis yang dipegang aplikasi turunan (`data-lifecycle.md` baris 18 sampai 27 sudah memperingatkan bahwa itu jauh lebih panjang dari 24 bulan). Angka ini hanya untuk **bukti gerbang kami sendiri** dan tidak menyatakan apa pun tentang data pelanggan.
 
-**Bila disetujui, ubah:** `docs/awcms/alur-pengembangan.md` (§15 butir 4, tabel celah), `docs/awcms/templates/gate-record.md` (butir 5), `docs/awcms/production-preflight-runbook.md` (§Evidence retention), `docs/awcms/incident-postmortem.md` (§5 butir 3), cermin.
+**Diterapkan di:** `docs/awcms/alur-pengembangan.md` (§15 butir 4, tabel celah), `docs/awcms/templates/gate-record.md` (butir 5), `docs/awcms/production-preflight-runbook.md` (§Evidence retention), `docs/awcms/incident-postmortem.md` (§5 butir 3), cermin.
 
 ### f. Yang dihitung sebagai "sesi yang sama" untuk `self-review`
 
@@ -137,7 +137,7 @@ Aturan yang perlu didefinisikan: pemilik tunggal tidak boleh menyetujui berita a
 - **Dasar: tidak ada data di repo; usulan berdasar praktik umum, pemilik harus mengonfirmasi.** Prinsip "bukan sesi yang sama" **terukur** (ada di alur §15 dan `gate-record.md`); definisi dan jeda satu hari dipilih di sini.
 - **Terlalu ketat:** jeda satu hari memperlambat rilis sehari, itulah tujuannya; jalur darurat dikecualikan karena itu. **Terlalu longgar:** tanpa definisi, "percakapan lain yang dibuka semenit kemudian" akan lolos.
 
-**Bila disetujui, ubah:** `docs/awcms/alur-pengembangan.md` (§15 butir 2, tabel celah), `docs/awcms/templates/gate-record.md` (butir 2), `CONTRIBUTING.md` bila mengulang aturannya, cermin.
+**Diterapkan di:** `docs/awcms/alur-pengembangan.md` (§15 butir 2, tabel celah), `docs/awcms/templates/gate-record.md` (butir 2), `CONTRIBUTING.md` bila mengulang aturannya, cermin.
 
 ### 7. Yang dibiarkan terbuka ADR ini
 
@@ -145,17 +145,22 @@ Aturan yang perlu didefinisikan: pemilik tunggal tidak boleh menyetujui berita a
 - **Apakah `awcms` Area Approval Tinggi** (ADR-0195 §5): sudah ditutup oleh ADR-0196 (Diterima); tidak bergantung pada angka-angka ini dan tidak dibuka lagi di sini.
 - **Sumber SLO berbasis staging** tetap tidak ada (ADR-0083).
 
-## Cara persetujuan berjalan
+## Persetujuan
 
-1. Pemilik menyetujui, menolak, atau mengubah **tiap baris** ringkasan lewat dialog pilihan baku di sesi terpisah; tidak ada yang disetujui hanya dengan me-merge ADR ini.
-2. Status lalu menjadi Diterima (atau Superseded oleh ADR yang diamendemen), dengan nilai terpilih ditulis ke **ADR ini** sebagai catatan tunggal.
-3. Baru kemudian satu perubahan lanjutan menerapkan daftar "Bila disetujui, ubah", mengganti tiap "belum ditetapkan pemilik" dengan nilai terpilih, memperbarui tabel celah alur, dan menaikkan versi alur. Sampai saat itu, semua dokumen itu tetap persis seperti adanya.
+**Disetujui 2026-12-21** oleh pemilik lewat dialog pilihan baku, per kelompok, semuanya opsi "setuju seperti usulan":
+
+1. Pemindaian dan penerimaan risiko (a1 sampai a3): disetujui seperti usulan.
+2. RPO dan RTO (b1, b2): disetujui; **RTO 4 jam ditandai "(sementara)" sampai drill restore produksi pertama mengukurnya** (belum ada data produksi). Ditulis "RTO (sementara)" di mana pun ia muncul.
+3. Usia dan retensi (c1, c2, e): disetujui seperti usulan. 24 bulan pada e **bukan klaim hukum**; retensi menurut undang-undang tetap menunggu penasihat hukum.
+4. Jalur darurat dan self-review (d1, d2, f): disetujui seperti usulan. Tenggat hukum pelanggaran data pribadi tetap **tidak ditetapkan** (butuh penasihat hukum).
+
+Masih terbuka: **level ASVS target** dan **tenggat hukum apa pun**. Bagian di bawah mempertahankan kata "usulan" sebagai catatan penalaran; nilainya kini berlaku.
 
 ## Konsekuensi
 
 - **Positif:** pemilik memutuskan atas nilai bernama beserta dasarnya, biaya terlalu ketat atau terlalu longgar, dan berkas yang bergerak; "terukur di repo" dipisahkan dari "usulan"; dan butir hukum ditandai, tidak ditebak.
-- **Negatif / trade-off:** sampai disetujui, celah tetap terbuka dan gerbang 15 tetap berbunyi "belum ditetapkan pemilik"; ADR ini tidak boleh dikutip sebagai otoritas. Dua nilai (b2 dan waktu restore yang hanya LOKAL) tidak bertumpu pada pengukuran produksi.
-- **Netral:** tidak ada kode, skrip, check, atau dokumen di luar ADR ini dan indeksnya yang berubah.
+- **Negatif / trade-off:** RTO dan waktu restore tidak bertumpu pada pengukuran produksi, sehingga RTO sementara; 24 bulan pada e adalah nilai operasional, bukan hukum.
+- **Netral:** tidak ada kode, skrip, atau check yang berubah; alur naik ke v2.1.2.
 
 ## Alternatif yang dipertimbangkan
 

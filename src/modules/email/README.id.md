@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:ac8285f8f75884315fa9a91b9a27cd6f8062da74cd3ad291c11a707f25081534 -->
+<!-- i18n-source-hash: sha256:81cbccfd5ffcd8c01c0d949a0c3a363b68e2475d437a2537b1dd12f4d94a68dc -->
 
 # Email
 
@@ -62,7 +62,9 @@ worker tidak membuat dispatcher crash-loop. Template dicari sekali per
   `awcms_email_messages` per penerima. Kegagalan HTTP/jaringan/timeout/5xx
   bersifat `retryable: true`; penolakan bisnis `status:"failed"` bersifat
   `retryable: false`. Timeout + circuit breaker per provider
-  (`getProviderCircuitBreaker("email-mailketing")`).
+  (`getProviderCircuitBreaker("email-mailketing")`). Koneksi dipatok ke alamat yang
+  sudah divalidasi pelindung SSRF (bawaan pelindung sejak Issue #2048; `Host` dan
+  pemeriksaan sertifikat TLS tetap memakai `api.mailketing.co.id`).
 - `infrastructure/mailketing-v2-provider.ts` — adapter Mailketing REST API
   **v2** **opsional** (Issue #1159, ADR-0151 §1), dipilih hanya oleh
   `EMAIL_MAILKETING_API_VERSION=v2`. `POST /api/v2/send` berformat JSON; token

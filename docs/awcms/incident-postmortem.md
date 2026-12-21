@@ -8,10 +8,8 @@
 > adopts the items of the internal standard that bear on security and operation
 > ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §3).
 
-- **Flow version:** v2.1.0.
-- **Numbers.** Every deadline, threshold and retention length in this document is
-  **not yet set by the owner** and is not invented here. When the owner sets one,
-  it is written where it belongs and the gap table in the flow is updated.
+- **Flow version:** v2.1.2.
+- **Numbers.** The deadlines and the retention length come from [ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md): after-the-fact review 2 business days after the merge; post-mortem 5 business days (SEV-1) or 10 (SEV-2), none for SEV-3; gate and incident records at least 24 months. A statutory deadline for personal-data breaches is **not set** (needs legal counsel).
 - **No secrets, IP addresses or personal data** in an incident issue, a comment or
   a post-mortem. Name the variable and the count, never the value.
 
@@ -82,7 +80,9 @@ Rules:
 5. A security incident that is **not fixed yet** is not detailed on a public issue;
    follow [`../../SECURITY.md`](../../SECURITY.md) and write the issue after the fix.
 6. The human review after the fact required by the emergency path is recorded on
-   the incident issue: who, when, result. A sole owner marks it `self-review`.
+   the incident issue: who, when, result. `awcms` is a High Approval Area (ADR-0196),
+   so this human decision (a reviewer other than the author, or a `self-review` by
+   a sole owner) is required and recorded. A sole owner marks it `self-review`.
 
 ## 5. Blameless post-mortem
 
@@ -105,8 +105,7 @@ Post-mortem: <incident issue number>
 1. An action that is only written in the post-mortem and has no issue does not
    exist.
 2. A post-mortem names roles, not people, as causes.
-3. The post-mortem deadline and the retention length are **not yet set by the
-   owner**.
+3. The post-mortem is due 5 business days (SEV-1) or 10 business days (SEV-2) after the incident ends; the retention is at least 24 months ([ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md)).
 4. When the incident belongs to a release, the entry in
    [`post-release-reviews.md`](post-release-reviews.md) **links to the incident
    issue** and does not copy it (flow step 18).
@@ -152,12 +151,13 @@ counsel. See [`privacy-analysis.md`](privacy-analysis.md).
    human review after the fact, and the retention length.
 2. Whether a sole owner's `self-review` after the fact must happen on another day
    or in another session than the one that wrote the fix.
-3. Whether `awcms` is a High Approval Area (flow §15, ADR-0195 §5); the strict
-   behaviour holds meanwhile.
+3. Whether to raise the required review count above 0 (flow §15, ADR-0196). `awcms`
+   is a High Approval Area, so the human decision below is required, but the
+   platform does not enforce it yet.
 
 ## Document status
 
 - **Version:** 1.0.0 (21 December 2026).
 - **Changeset (document):** new document for ADR-0195 PR 2: incident issue shape,
   severity, roles, a short blameless post-mortem template, and links to the
-  emergency path and the post-release register. Numbers are not set.
+  emergency path and the post-release register. Numbers: ADR-0197.

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](restore-drill.md)
 
-<!-- i18n-source-hash: sha256:7b13852c8457239b8389b8baf3d7fc90363106864776301cefbbdb294afa629b -->
+<!-- i18n-source-hash: sha256:efbd5e31b8b2179ac33683c0584d78649fee98681dbf3584a488bf0417b84879 -->
 
 # Gladi backup, restore dan kelangsungan bisnis (separuh generik)
 
@@ -113,13 +113,13 @@ dipulihkan sebagai `restoreRpoSeconds`: pengamatan satu backup, bukan kebijakan.
 Gerbang 15 ([`alur-pengembangan.md`](alur-pengembangan.id.md) §15, kelompok bukti C,
 [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md)) meminta hasil restore terakhir. Yang disediakan gladi ini, dan yang tidak:
 
-| Butir gerbang 15                           | Asalnya                                                                                                                                |
-| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- |
-| Tanggal, pelaku, sumber backup, lingkungan | laporan run `bun run ops:restore-drill` (lokal), atau log gladi bagian 5 (backup nyata)                                                |
-| **RTO, terukur**                           | `measuredRtoMs` pada laporan, per fase                                                                                                 |
-| Pemeriksaan integritas                     | pemeriksaan wajib pada laporan                                                                                                         |
-| **RPO, terealisasi**                       | **masukan operator, bukan keluaran gladi** (bagian 3 ini): umur backup yang dipulihkan terhadap selang kebijakan, ditulis di log gladi |
-| Target RPO dan RTO; usia maksimum hasil    | **belum ditetapkan pemilik**; berita acara gerbang menyatakannya, tidak mengarang angka                                                |
+| Butir gerbang 15                           | Asalnya                                                                                                                                                                                                                    |
+| ------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Tanggal, pelaku, sumber backup, lingkungan | laporan run `bun run ops:restore-drill` (lokal), atau log gladi bagian 5 (backup nyata)                                                                                                                                    |
+| **RTO, terukur**                           | `measuredRtoMs` pada laporan, per fase                                                                                                                                                                                     |
+| Pemeriksaan integritas                     | pemeriksaan wajib pada laporan                                                                                                                                                                                             |
+| **RPO, terealisasi**                       | **masukan operator, bukan keluaran gladi** (bagian 3 ini): umur backup yang dipulihkan terhadap selang kebijakan, ditulis di log gladi                                                                                     |
+| Target RPO dan RTO; usia maksimum hasil    | RPO 24 jam (batas keras 48), **RTO (sementara) 4 jam** sampai drill produksi mengukurnya, hasil paling lama 14 hari ([ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md)) |
 
 Gladi lokal bukan bukti produksi (bagian 4). Hasil gerbang 15 untuk sebuah rilis
 adalah gladi produksi bagian 5, atau berita acara gerbang menyatakan ia tidak
@@ -270,6 +270,5 @@ saat itu isu tetap terbuka.
 
 - Gladi produksi (bagian 5) belum dijalankan: ia memerlukan deployment dan backup
   operator.
-- Tidak ada RPO produksi yang dinyatakan: ia mengikuti jadwal yang dijalankan
-  operator.
+- Target RPO 24 jam (ADR-0197) diberikan jadwal harian; RTO (sementara) 4 jam belum terukur sampai drill produksi pertama.
 - Pemilik `awcms_setup_state` memutuskan apakah ia memerlukan row-level security.

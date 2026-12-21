@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](production-preflight-runbook.md)
 
-<!-- i18n-source-hash: sha256:75f0ee648707280622a140bf758d1251cdae784972cfa86b35ed35588a8a5ec9 -->
+<!-- i18n-source-hash: sha256:10e077faeb323253fb615da172e724ef3a2cfc378cbb1949d8a5a0e54bfefc63 -->
 
 # Preflight Produksi — Runbook Gladi, Apply, dan Rollback
 
@@ -319,8 +319,7 @@ memerlukan bukti bahwa rollback berfungsi, bukan hanya rencana. Buktinya adalah
 **catatan latihan rollback** dengan isian: tanggal ISO, pelaku (akun manusia, atau
 agent dan modelnya), durasi, hasil (berhasil atau gagal, beserta alasan), dan
 **artefak yang dilatih, yang harus sama (versi atau SHA) dengan rilis**. Latihan
-pada artefak lain bukan bukti untuk rilis ini. Usia maksimum catatan latihan
-**belum ditetapkan pemilik**. Posting catatan sebagai komentar pada issue gerbang 15
+pada artefak lain bukan bukti untuk rilis ini. Pada gerbang 15 catatan paling lama berusia 30 hari ([ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md)). Posting catatan sebagai komentar pada issue gerbang 15
 dan tautkan dari berita acara gerbang
 ([`templates/gate-record.md`](templates/gate-record.id.md)). Catatan tidak memuat
 rahasia, alamat IP, atau data pribadi.
@@ -340,6 +339,5 @@ operasional.
 [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md)):
 berita acara gerbang 15, catatan latihan rollback di atas, dan hasil latihan restore
 ([`restore-drill.md`](restore-drill.md)) berada di issue gerbang 15 rilis itu dan
-disimpan bersama bukti per-apply lainnya. Lama retensinya **belum ditetapkan
-pemilik**.
+disimpan bersama bukti per-apply lainnya. Retensinya paling sedikit 24 bulan sejak rilis ([ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md); bukan klaim hukum).
 </content>
