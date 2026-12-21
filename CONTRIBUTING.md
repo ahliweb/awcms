@@ -65,7 +65,7 @@ Alur pengembangan ([`docs/awcms/alur-pengembangan.md`](docs/awcms/alur-pengemban
 - **`insiden`**: issue insiden ber-ID untuk insiden yang **sedang berdampak ke produksi** (dampak, waktu mulai, penanggung jawab; bentuk lengkap di [`docs/awcms/incident-postmortem.md`](docs/awcms/incident-postmortem.md)).
 - Bila labelnya belum dibuat, buat issue tanpa label dan tulis `[insiden]`, `[gerbang:9]`, atau `[gerbang:15]` di judul.
 - Ketiganya issue pelacak, bukan unit kerja, jadi tidak ber-`jenis:` dan `ukuran:`. Tanpa rahasia, alamat IP, atau data pribadi di issue ini.
-- **Jalur darurat** (alur §Emergency path) hanya untuk perbaikan saat insiden berdampak: buat issue `insiden` **sebelum merge** dan tautkan dari PR, tulis rencana rollback di PR, **jangan melewati check wajib**, lalu catat tinjauan manusia setelah-fakta dan postmortem di issue insiden. Tenggatnya belum ditetapkan pemilik.
+- **Jalur darurat** (alur §Emergency path) hanya untuk perbaikan saat insiden berdampak: buat issue `insiden` **sebelum merge** dan tautkan dari PR, tulis rencana rollback di PR, **jangan melewati check wajib**, lalu catat tinjauan manusia setelah-fakta dan postmortem di issue insiden. Tenggatnya (ADR-0197): tinjauan setelah-fakta 2 hari kerja setelah merge, postmortem 5 hari kerja (SEV-1) atau 10 (SEV-2).
 
 ## Setup pengembangan
 
