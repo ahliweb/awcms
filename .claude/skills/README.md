@@ -249,13 +249,15 @@ flowchart TD
 
 Besides skills, **subagents** are available for delegating full pieces of work:
 
-| Agent                    | Role                                                           | Tools     | Model / effort    |
-| ------------------------ | -------------------------------------------------------------- | --------- | ----------------- |
-| `awcms-coder`            | End-to-end issue implementation (Master Prompt doc 12)         | All       | Sonnet / `medium` |
-| `awcms-reviewer`         | Review a PR/diff against the DoD (read-only)                   | Read-only | Sonnet / `high`   |
-| `awcms-security-auditor` | Module security audit, go-live verdict (read-only)             | Read-only | Opus / `high`     |
-| `pelaksana-sederhana`    | Simple, mechanical, low-risk sub-tasks                         | All       | Haiku / `low`     |
-| `pelaksana-kritis`       | Critical sub-tasks (only under an Opus or higher orchestrator) | All       | Opus / `high`     |
+| Agent                    | Role                                                                        | Tools     | Model / effort                         |
+| ------------------------ | --------------------------------------------------------------------------- | --------- | -------------------------------------- |
+| `awcms-coder`            | End-to-end issue implementation (Master Prompt doc 12)                      | All       | Sonnet / `medium`                      |
+| `awcms-reviewer`         | Review a PR/diff against the DoD (read-only)                                | Read-only | Sonnet / `high`                        |
+| `awcms-security-auditor` | Module security audit, go-live verdict (read-only)                          | Read-only | Opus / `high`                          |
+| `pelaksana-sederhana`    | Simple, mechanical, low-risk sub-tasks                                      | All       | Haiku / `low`                          |
+| `pelaksana-kompleks`     | Complex sub-tasks that are not a whole issue                                | All       | Sonnet / `medium`                      |
+| `pelaksana-kritis`       | Critical sub-tasks (only under an Opus or higher orchestrator)              | All       | Opus / `high`                          |
+| `peninjau-senior`        | Reviews the plan and the final diff, one tier above the session (read-only) | Read-only | Opus / `high` by default; set per call |
 
 Usage pattern: `awcms-coder` works the issue → `awcms-reviewer` reviews it → sensitive modules are audited by `awcms-security-auditor`.
 
