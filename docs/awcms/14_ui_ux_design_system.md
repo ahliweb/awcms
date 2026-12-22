@@ -729,6 +729,8 @@ The catalogues are **hand-maintained and machine-verified** — the reverse of t
    </p>
    ```
 
+   Directly inside a component, such as `<Fragment slot="page-description">`, the space after an expression is dropped even on one line, and Prettier folds a short `{" "}` back into such a space. There, put it in the expression: `{t("Per-tenant overrides for") + " "}`.
+
    `tests/astro-template-spacing.test.ts` fails on a place that was missed. It reads texts, links, code and the plain `<span>`s of a cell. The distance around a badge, an icon or a button is the job of the stylesheet, so it does not look there.
 
 **Two gates, deliberately separate** ([ADR-0095](../adr/0095-the-interface-speaks-the-readers-language.md)):

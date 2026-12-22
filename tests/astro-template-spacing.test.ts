@@ -77,6 +77,31 @@ describe("a line break between two texts", () => {
   });
 });
 
+describe("a space on one line, directly inside a component", () => {
+  test("is dropped after an expression, so the two words touch", () => {
+    expect(
+      texts(`<Fragment slot="page-description">
+        {t("Categories and tags for")} <a href="/x">{t("blog posts")}</a>
+      </Fragment>`)
+    ).toEqual(["Categories and tags for<a>"]);
+    expect(
+      texts(
+        `<AdminFormCard>{t("One.")} {t("Two.")}{/* why */} {t("Three.")}</AdminFormCard>`
+      )
+    ).toEqual(["One.Two.", "Two.Three."]);
+  });
+
+  test("survives after an element, and in an element or a `<>` of its own", () => {
+    expect(
+      texts(`<AdminFormCard>
+        <code>x</code> {t("runs")}
+        <p>{t("They live on")} <a href="/x">x</a></p>
+        <>{t("They live on")} <a href="/x">x</a></>
+      </AdminFormCard>`)
+    ).toEqual([]);
+  });
+});
+
 describe("a line break beside a part of a cell", () => {
   test("is dropped too, whatever the value is", () => {
     expect(
@@ -203,6 +228,7 @@ test("no template of this repository has one", () => {
       found.push(`${file}:${line} ${text}`);
   }
 
-  // Found one? End the line before it with {" "}.
+  // Found one? End the line before it with {" "}. Directly inside a component,
+  // where Prettier folds that into a space that is dropped: {t("…") + " "}.
   expect(found.sort()).toEqual([]);
 });

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:76456bce60df62c2f1563e8b88a13ba14ce5b4c02c097191034f7c68c7ee00dd -->
+<!-- i18n-source-hash: sha256:32c2a4baaef3781dad8b901208b1e809206ed3cdba4f52cd5b665f2112ae53f3 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -740,6 +740,8 @@ Katalognya **dirawat tangan dan diverifikasi mesin** — kebalikan dari pipeline
      <a href="/admin/reporting">{t("Reporting")}</a>.
    </p>
    ```
+
+   Langsung di dalam sebuah komponen, misalnya `<Fragment slot="page-description">`, spasi sesudah ekspresi dibuang walau sebaris, dan Prettier melipat `{" "}` yang pendek kembali menjadi spasi seperti itu. Di sana, taruh spasinya di dalam ekspresi: `{t("Per-tenant overrides for") + " "}`.
 
    `tests/astro-template-spacing.test.ts` gagal bila ada tempat yang terlewat. Yang dibacanya: teks, tautan, kode, dan `<span>` polos di dalam sel. Jarak di sekitar lencana, ikon, atau tombol adalah urusan stylesheet, jadi tempat itu tidak diperiksanya.
 

@@ -5,7 +5,9 @@
  * Astro 7 compresses a template by the rules of JSX (`compressHTML: "jsx"`, its
  * default): white space that holds a line break is dropped next to an element or
  * an expression. A sentence with its link on the next line is then shown as
- * "They live onthe dashboard". A space that has to stay is written: `{" "}`.
+ * "They live onthe dashboard". Directly inside a component, `<Fragment>`
+ * included, the space after an expression is dropped even on one line. A space
+ * that has to stay is written: `{" "}`.
  *
  * A text that is written in the template is held against the text, link or code
  * beside it, wherever it stands. Two values are compared only in a paragraph or a
@@ -188,25 +190,40 @@ function touches(before: End, after: End, parent: string): boolean {
 export function findTouchingWords(source: string): TouchingWords[] {
   const found: TouchingWords[] = [];
 
-  const readRow = (row: readonly TemplateNode[], parent: string): void => {
+  const readRow = (
+    row: readonly TemplateNode[],
+    parent: string,
+    isSlot: boolean
+  ): void => {
     let before: End[] = [];
-    let gap = "";
+    let space: "none" | "dropped" | "kept" = "none";
 
-    for (const node of row) {
-      if (isComment(node)) continue;
+    const addSpace = (white: string, isDropped: boolean): void => {
+      // Two of them, around a comment: one that is kept is enough.
+      if (white === "" || space === "kept") return;
+      space = isDropped || white.includes("\n") ? "dropped" : "kept";
+    };
+
+    row.forEach((node, index) => {
+      if (isComment(node)) return;
 
       const raw = node.type === "JSXText" ? String(node.value) : "";
       const lead = /^\s*/.exec(raw)![0];
 
       if (raw !== "" && lead === raw) {
-        // Two spaces around a comment: the one without a line break survives.
-        gap = gap === "" || gap.includes("\n") ? raw : gap;
-        continue;
+        // The children of a component lose the space after any expression.
+        addSpace(
+          raw,
+          isSlot && row[index - 1]?.type === "JSXExpressionContainer"
+        );
+        return;
       }
 
-      const after = endsOf(node, "first");
+      addSpace(lead, false);
 
-      if ((gap + lead).includes("\n")) {
+      if (space === "dropped") {
+        const after = endsOf(node, "first");
+
         for (const left of before) {
           const right = after.find((end) => touches(left, end, parent));
           if (!right) continue;
@@ -220,15 +237,18 @@ export function findTouchingWords(source: string): TouchingWords[] {
       }
 
       before = endsOf(node, "last");
-      gap = /\s*$/.exec(raw)![0];
-    }
+      space = "none";
+      addSpace(/\s*$/.exec(raw)![0], false);
+    });
   };
 
   const walk = (node: TemplateNode, parent: string): void => {
-    const here =
-      node.type === "JSXElement" ? nameOf(node.openingElement?.name) : parent;
+    const isElement = node.type === "JSXElement";
+    const here = isElement ? nameOf(node.openingElement?.name) : parent;
+    // `<Card>`, `<Fragment>`, `<Ui.Card>` (which has no name of its own).
+    const isComponent = isElement && !/^[a-z]/.test(here);
 
-    readRow(node.children ?? [], here);
+    readRow(node.children ?? [], here, isComponent);
     for (const child of childrenOf(node)) walk(child, here);
   };
 

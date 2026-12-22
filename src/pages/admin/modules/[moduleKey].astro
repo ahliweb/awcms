@@ -96,7 +96,8 @@ function pretty(value: Record<string, unknown>): string {
       modules list and has no sidebar entry of its own, so the shell has nothing
       to derive the middle crumb from. */}
   <Fragment slot="page-description">
-    {t("Per-tenant overrides for")} <code>{moduleKey}</code>
+    {t("Per-tenant overrides for") + " "}
+    <code>{moduleKey}</code>
     {t(
       ". The module ships defaults in code; this tenant may override them key by key. What the rest of the system reads is the two merged together."
     )}
