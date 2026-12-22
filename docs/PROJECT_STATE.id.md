@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:e53a7082e4517bd7713782d61708c34afd4712b1758a7abf838a7846fd7b0b0d -->
+<!-- i18n-source-hash: sha256:6e43a672358293bcec1e298353aee7f6b139cbaf5ef976102b25ef350abd4e10 -->
 
 # AWCMS — Project State & Continuation
 
@@ -139,7 +139,7 @@ Model tata kelola dipakai-langsung/tanpa-repo-turunan (ADR-0034 §2/§3) **tidak
 | Migrasi                            | **430** (`sql/001`–`1001`)                                                                                     | `ls sql/`                                                                               |
 | ADR                                | **0000**–**0199** (`0000` = template; status ADR tertinggi: **Accepted**)                                      | `ls docs/adr/`                                                                          |
 | Layar admin                        | **110** berkas `.astro` di `src/pages/admin/`; **1 dari 40** modul tanpa `navigation:` (`telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
-| Berkas `.astro`                    | **140** (82.731 baris) — soal typecheck lihat §6                                                               | `find src -name '*.astro'`                                                              |
+| Berkas `.astro`                    | **140** (82.799 baris) — soal typecheck lihat §6                                                               | `find src -name '*.astro'`                                                              |
 | Gerbang                            | **84** di rantai `bun run check`                                                                               | `scripts.check` di `package.json`, dipisah pada `&&`                                    |
 | Kontrak                            | OpenAPI modular per-modul + AsyncAPI; `MODULE_CONTRACT_VERSION` **4.24.0**                                     | `openapi/`, `asyncapi/`, `_shared/module-contract.ts`                                   |
 
@@ -4816,10 +4816,11 @@ pending_verification`.
 
   **Angka yang tersisa, semuanya ber-ledger yang hanya boleh MENYUSUT:**
 
-  | Ledger                                               | Sekarang         | Artinya                                                |
-  | ---------------------------------------------------- | ---------------- | ------------------------------------------------------ |
-  | `i18n:screens:check`                                 | **0** (dulu 18)  | layar yang masih merender literal template Inggris     |
-  | `MAX_UNTRANSLATED_ID_ENTRIES` (`i18n:catalog:check`) | **0** (dulu 718) | msgid dideklarasikan tetapi `msgstr` `id` masih kosong |
+  | Ledger                                                 | Sekarang           | Artinya                                                                      |
+  | ------------------------------------------------------ | ------------------ | ---------------------------------------------------------------------------- |
+  | `i18n:screens:check`                                   | **0** (dulu 18)    | layar yang masih merender literal template Inggris                           |
+  | `i18n:screens:check`, skrip browser (22 Desember 2026) | **605** (dulu 628) | teks yang ditulis skrip browser, yang tidak bisa menerjemahkan; di 62 berkas |
+  | `MAX_UNTRANSLATED_ID_ENTRIES` (`i18n:catalog:check`)   | **0** (dulu 718)   | msgid dideklarasikan tetapi `msgstr` `id` masih kosong                       |
 
   **Langkah 1 DITUTUP — 718 → 0, dan angkanya menyembunyikan satu cacat. 15 Agustus 2026.**
 

@@ -3787,6 +3787,15 @@ msgstr "UTC — baris yang lebih tua dari ini"
 msgid "Validate"
 msgstr "Validasi"
 
+msgid "The configuration could not be checked. Please try again."
+msgstr "Konfigurasi tidak dapat diperiksa. Silakan coba lagi."
+
+msgid "Valid — this configuration would produce a clean stylesheet."
+msgstr "Valid — konfigurasi ini menghasilkan stylesheet yang bersih."
+
+msgid "Not valid — {count} problem(s) to fix:"
+msgstr "Tidak valid — {count} masalah perlu diperbaiki:"
+
 msgid "validated"
 msgstr "validated"
 
@@ -4267,6 +4276,27 @@ msgstr "Memuat kosakata…"
 
 msgid "Loading institutions…"
 msgstr "Memuat institusi…"
+
+msgid "None defined yet."
+msgstr "Belum ada yang dibuat."
+
+msgid "Channels"
+msgstr "Kanal"
+
+msgid "Topics"
+msgstr "Topik"
+
+msgid "You do not have permission to read the taxonomy, so terms cannot be assigned here."
+msgstr "Anda tidak punya izin untuk membaca taksonomi, jadi istilah tidak dapat ditetapkan di sini."
+
+msgid "The taxonomy could not be loaded. Terms were left unchanged."
+msgstr "Taksonomi tidak dapat dimuat. Istilah tidak diubah."
+
+msgid "You do not have permission to read institutions, so they cannot be assigned here."
+msgstr "Anda tidak punya izin untuk membaca lembaga, jadi lembaga tidak dapat ditetapkan di sini."
+
+msgid "Institutions could not be loaded. They were left unchanged."
+msgstr "Lembaga tidak dapat dimuat. Pilihannya tidak diubah."
 
 msgid "Site profile"
 msgstr "Profil situs"
@@ -13340,6 +13370,9 @@ msgstr "Undangan dikirim ke alamat yang Anda masukkan. Selama masih tertunda, An
 msgid "The token is shown once, after you issue it."
 msgstr "Token ditampilkan sekali, setelah Anda menerbitkannya."
 
+msgid "Token (shown once — copy it now, then reload this page):"
+msgstr "Token (ditampilkan sekali — salin sekarang, lalu muat ulang halaman ini):"
+
 msgid "The token is shown once, on this page, and cannot be fetched again. If it leaks, revoke the credential from the list below."
 msgstr "Token ditampilkan sekali, di halaman ini, dan tidak dapat diambil lagi. Jika bocor, cabut kredensial dari daftar di bawah."
 
@@ -13354,6 +13387,9 @@ msgstr "Libatkan mitra"
 
 msgid "Approve delegated access"
 msgstr "Setujui akses terdelegasi"
+
+msgid "Access code (shown once — copy it now):"
+msgstr "Kode akses (ditampilkan sekali — salin sekarang):"
 
 msgid "This lead already has the most notes it can hold. Erase one first."
 msgstr "Prospek ini sudah memiliki catatan sebanyak yang dapat ditampung. Hapus salah satu terlebih dahulu."
@@ -13430,6 +13466,27 @@ msgstr "Keluarkan perangkat ini? Ia harus masuk lagi."
 
 msgid "Sign this user out everywhere? Every live session ends and they must sign in again."
 msgstr "Keluarkan pengguna ini di semua tempat? Setiap sesi aktif berakhir dan ia harus masuk lagi."
+
+msgid "Loading sessions…"
+msgstr "Memuat sesi…"
+
+msgid "Sessions could not be loaded."
+msgstr "Sesi tidak dapat dimuat."
+
+msgid "No live sessions."
+msgstr "Tidak ada sesi aktif."
+
+msgid "{count} live session(s)."
+msgstr "{count} sesi aktif."
+
+msgid "unknown device"
+msgstr "perangkat tidak dikenal"
+
+msgid "ip not recorded"
+msgstr "ip tidak tercatat"
+
+msgid "this session"
+msgstr "sesi ini"
 
 msgid "Showing {count} row"
 msgid_plural "Showing {count} rows"
