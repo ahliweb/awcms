@@ -116,12 +116,17 @@ points at Varnish directly over the internal network (`http://<varnish-service>:
 - **A literal space in a ban expression makes invalidation NEVER work.**
   Varnish splits a ban expression on whitespace into
   `<field> <operator> <argument>`. The first form that was sent, `(^| )key( |$)`,
-  has a space inside the regex → the wrong number of tokens → the ban is rejected with
-  `Wrong number of arguments`. What makes it dangerous: the BAN handler still
-  replies **200**, so `sendEdgeCachePurge` records success, the queue row is
-  marked done, and the content stays stale until the TTL expires. No test,
-  log, or metric goes red. Found only by putting Varnish in front of
-  staging and seeing `X-Cache` stay `HIT` after a purge. The correct form:
+  has a space inside the regex → the wrong number of tokens → the ban is refused
+  (`Wrong number of arguments` on Varnish 7.5; on the pinned 9.1.1
+  `std.ban_error()` says `Regex compile error: missing closing parenthesis`,
+  which is the text to look for in the log). What made it dangerous: the BAN handler
+  replied **200** anyway, so `sendEdgeCachePurge` recorded success, the queue row was
+  marked done, and the content stayed stale until the TTL expired. No test,
+  log, or metric went red. Found only by putting Varnish in front of
+  staging and seeing `X-Cache` stay `HIT` after a purge. Since Issue #2225 the
+  handler calls `std.ban()` and answers **500** with Varnish's reason when the
+  expression is refused, so the row is retried and parks in `failed`. Do not go
+  back to the `ban()` action: it cannot report a refusal. The correct form:
   `(^|[[:space:]])key([[:space:]]|$)`. **Quoting the regex does not help** —
   token splitting happens before quote handling (verified on Varnish 7.5 and 9.1.1).
   Guarded by `tests/edge-cache.test.ts`, which reads `infra/varnish/default.vcl`
