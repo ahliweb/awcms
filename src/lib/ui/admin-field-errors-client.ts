@@ -109,6 +109,13 @@ export function describeRejectedFields(
   fieldErrors: readonly ApiFieldError[],
   labels: Readonly<Record<string, string>>
 ): string | null {
+  // A block message names the block and the reason and never echoes the input,
+  // so it is more useful to the author than the raw field path.
+  const block = fieldErrors.find((error) => error.message.startsWith("Block "));
+  if (block) {
+    return block.message;
+  }
+
   const named = [
     ...new Set(fieldErrors.map((error) => labels[error.field] ?? error.field))
   ];

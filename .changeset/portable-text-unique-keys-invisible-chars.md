@@ -9,3 +9,5 @@ Follow-ups from the independent audit: the editor, the preview overlay and revis
 Client asset budget: `blog_content` declares `clientAssetAllowance.appBytes` 2,700 (module contract 4.11.0 mechanism; the central budget and baselines are unchanged) for the duplicate-key repair shipped to the editor and the preview overlay. APP measured 467,785 B on main (limit 467,946 B) and 470,539 B with this change.
 
 Second audit round: the repair is linear (one pass over markDefs, a per-prefix key cursor; a block with 100,000 markDefs took 51 s before), the validator caps markDefs at 1,000 per block, videoNews `caption` is multi-line, the legacy import normalizes CRLF and CR to LF before validation, restore logic lives in the pure `prepareRestoredBody`, and the editor's row write-back is the testable `repairEditorRows`.
+
+The admin blog editor now shows the refused block number and reason instead of a raw field path.
