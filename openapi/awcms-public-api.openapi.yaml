@@ -6323,7 +6323,7 @@ paths:
         - Blog Content
       operationId: blogRestorePostRevision
       summary: Restore a post to an earlier revision
-      description: Gated by blog_content.revisions.restore. High-risk, requires Idempotency-Key. Restoring APPENDS a new revision snapshot of the restored content — it never overwrites or removes the revision being restored from.
+      description: Gated by blog_content.revisions.restore. High-risk, requires Idempotency-Key. Restoring APPENDS a new revision snapshot of the restored content — it never overwrites or removes the revision being restored from. The restored body meets the same write-time rules as a live PATCH. Duplicate _keys are repaired, and any other violation (for example invisible characters) is refused with 422 and block-numbered messages. The same rules apply to every write of bodyPortableText - a repeated _key within one array (top-level nodes, one block's children, one block's markDefs) or a control or invisible character in text is refused with 400, with a message naming the block number and never echoing the value.
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CorrelationId"

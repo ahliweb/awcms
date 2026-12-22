@@ -101,6 +101,12 @@ function claimKey(seen: Set<string>, key: unknown): boolean {
   return true;
 }
 
+/** "Block 3" for a path starting `field[2]`, so a writer can find the block on screen. */
+function blockLabel(path: string): string {
+  const match = /\[(\d+)\]/.exec(path);
+  return match ? `Block ${Number(match[1]) + 1}: ` : "";
+}
+
 function pushDuplicateKeyError(
   errors: ValidationError[],
   path: string,
@@ -111,26 +117,27 @@ function pushDuplicateKeyError(
   pushError(
     errors,
     `${path}._key`,
-    `_key must be unique within ${scope}; another entry already uses it.`
+    `${blockLabel(path)}_key must be unique within ${scope}; another entry already uses it.`
   );
 }
 
 function checkInvisibleCharacters(
   value: unknown,
   path: string,
-  errors: ValidationError[]
+  errors: ValidationError[],
+  multiline = true
 ): void {
   if (typeof value !== "string") {
     return;
   }
 
-  const finding = findInvisibleCharacter(value, { multiline: true });
+  const finding = findInvisibleCharacter(value, { multiline });
 
   if (finding) {
     pushError(
       errors,
       path,
-      `Error ${finding.code}: control or invisible character at position ${finding.position}; remove it.`
+      `${blockLabel(path)}Error ${finding.code}: control or invisible character at position ${finding.position}; remove it.`
     );
   }
 }
@@ -270,6 +277,8 @@ function validateMarkDefs(
       continue;
     }
 
+    checkInvisibleCharacters(def.href, `${defPath}.href`, errors, false);
+
     if (def.href.length > MAX_PORTABLE_TEXT_HREF_LENGTH) {
       pushError(
         errors,
@@ -398,6 +407,7 @@ function validateGalleryNode(
     }
 
     checkInvisibleCharacters(item.caption, `${itemPath}.caption`, errors);
+    checkInvisibleCharacters(item.url, `${itemPath}.url`, errors, false);
 
     if (item.mediaType !== "image" && item.mediaType !== "video") {
       pushError(
@@ -440,6 +450,11 @@ function validateVideoNewsNode(
 
   if (typeof node.videoId !== "string" || node.videoId.length === 0) {
     pushError(errors, `${path}.videoId`, "videoId is required.");
+  }
+
+  // Rendered text fields; other properties are deliberately not inspected here.
+  for (const field of ["title", "caption", "sourceLabel"] as const) {
+    checkInvisibleCharacters(node[field], `${path}.${field}`, errors, false);
   }
 }
 

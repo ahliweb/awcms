@@ -303,27 +303,22 @@ export function reserveEditorKeys(keys: Iterable<string>): void {
  */
 export function collectDocumentKeys(document: unknown): string[] {
   const keys: string[] = [];
-
-  const visit = (value: unknown): void => {
-    if (typeof value !== "object" || value === null) {
-      return;
-    }
-
-    const record = value as Record<string, unknown>;
-    if (typeof record._key === "string") {
-      keys.push(record._key);
-    }
-
-    for (const field of ["children", "markDefs"] as const) {
-      const list = record[field];
-      if (Array.isArray(list)) {
-        list.forEach(visit);
-      }
-    }
+  const add = (value: unknown): void => {
+    const key = (value as { _key?: unknown } | null)?._key;
+    if (typeof key === "string") keys.push(key);
   };
 
   if (Array.isArray(document)) {
-    document.forEach(visit);
+    for (const node of document as {
+      children?: unknown;
+      markDefs?: unknown;
+    }[]) {
+      add(node);
+      // Exactly the two nested levels Portable Text has: children, markDefs.
+      for (const list of [node?.children, node?.markDefs]) {
+        if (Array.isArray(list)) list.forEach(add);
+      }
+    }
   }
 
   return keys;

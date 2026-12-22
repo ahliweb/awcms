@@ -5,6 +5,7 @@ import {
   nextEditorKey,
   reserveEditorKeys
 } from "./portable-text-editor";
+import { repairPortableTextKeys } from "../../modules/blog-content/domain/portable-text-key-repair";
 import { sendJson } from "./admin-form-client";
 import { EDITABLE_BLOCK_INDEX_ATTRIBUTE } from "../../modules/blog-content/domain/portable-text-rendering";
 import { PREVIEW_STATE_ELEMENT_ID } from "../../modules/blog-content/domain/preview-overlay";
@@ -222,6 +223,9 @@ export function mountBlogPreviewOverlay(doc: Document): void {
   let body = state.document;
   // A block saved without a key gets a fresh one; it must not reuse an existing key.
   reserveEditorKeys(collectDocumentKeys(body));
+  // Keys an older editor duplicated would make the PATCH of this document fail.
+  body = repairPortableTextKeys(body, (prefix) => nextEditorKey(prefix))
+    .document as typeof body;
   let editing: {
     element: HTMLElement;
     index: number;

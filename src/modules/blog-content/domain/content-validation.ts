@@ -1,3 +1,4 @@
+import { findInvisibleCharacter } from "../../_shared/invisible-characters";
 import { isValidSlug } from "./slug-policy";
 
 export type ValidationError = {
@@ -112,6 +113,55 @@ export function validateExcerptField(value: unknown): ValidationError | null {
   return null;
 }
 
+/**
+ * Section 3.6 on the text of legacy `contentJson.blocks` (paragraph, heading
+ * and quote `text`, list `items`), multi-line. PATCH and POST may send only
+ * `contentJson` (the projection of the body), and that path never reaches the
+ * Portable Text validator, so without this a body written there skipped the
+ * rule. Other block fields are not inspected.
+ */
+function findInvisibleInContentBlocks(
+  value: Record<string, unknown>
+): ValidationError | null {
+  const blocks = value.blocks;
+
+  if (!Array.isArray(blocks)) {
+    return null;
+  }
+
+  for (const [index, block] of blocks.entries()) {
+    if (typeof block !== "object" || block === null) {
+      continue;
+    }
+
+    const record = block as Record<string, unknown>;
+    const texts: [string, unknown][] = [["text", record.text]];
+
+    if (Array.isArray(record.items)) {
+      for (const [itemIndex, item] of record.items.entries()) {
+        texts.push([`items[${itemIndex}]`, item]);
+      }
+    }
+
+    for (const [name, text] of texts) {
+      if (typeof text !== "string") {
+        continue;
+      }
+
+      const finding = findInvisibleCharacter(text, { multiline: true });
+
+      if (finding) {
+        return {
+          field: `contentJson.blocks[${index}].${name}`,
+          message: `Block ${index + 1}: Error ${finding.code}: control or invisible character at position ${finding.position}; remove it.`
+        };
+      }
+    }
+  }
+
+  return null;
+}
+
 export function validateContentJsonField(
   value: unknown
 ): ValidationError | null {
@@ -120,6 +170,14 @@ export function validateContentJsonField(
       field: "contentJson",
       message: "contentJson is required and must be an object."
     };
+  }
+
+  const invisible = findInvisibleInContentBlocks(
+    value as Record<string, unknown>
+  );
+
+  if (invisible) {
+    return invisible;
   }
 
   if (containsUnsafeHtml(JSON.stringify(value))) {

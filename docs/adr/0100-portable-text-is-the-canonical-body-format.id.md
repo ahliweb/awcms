@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0100-portable-text-is-the-canonical-body-format.md)
 
-<!-- i18n-source-hash: sha256:3397eb39bbd7d3b7ea08a108a92b8def0364f6add24665aa5bc36077c7fa5bf9 -->
+<!-- i18n-source-hash: sha256:0bed6d028261df5dfbd0c4defa37304804532d161740976faaf1252c74d22712 -->
 
 # ADR-0100 — Portable Text adalah format badan kanonik, dan kosakatanya tetap TERTUTUP
 
@@ -52,7 +52,7 @@ Perbaikan yang tampak jelas — "izinkan sedikit HTML di `text`" — justru satu
 - `awcms-astro` tetap berjalan tanpa rilis terkoordinasi, dan kehilangan pemformatan sampai ia bermigrasi — defisit yang terlihat dan bisa dipulihkan, bukan halaman kosong yang senyap.
 - Konversinya **deterministik**, jadi backfill bisa dijalankan ulang setelah gagal separuh tanpa menulis ulang setiap baris dengan key baru.
 - Satu hal sengaja TIDAK diklaim: `portable_text -> blocks -> portable_text` **bukan** round trip, dan tidak ada kode yang boleh menganggapnya begitu. Arah maju dari korpus legacy **memang** lossless, karena format lama tidak punya mark untuk hilang.
-- **Adendum (22 Desember 2026): lingkup kunci dan karakter tak terlihat.** `_key` unik di dalam array yang memegangnya (node tingkat atas, `children` satu blok, `markDefs` satu blok), ditegakkan validator saat tulis; string yang sama di dua array berbeda tetap sah. Teks span dan keterangan galeri menolak karakter kontrol, bidi, lebar-nol, dan ZWJ di luar urutan emoji (standar validasi masukan bagian 3.6) dengan kode `invisible_character` dan posisi, tanpa nilainya. Baris tersimpan tidak dimigrasikan.
+- **Adendum (22 Desember 2026): lingkup kunci dan karakter tak terlihat.** `_key` unik di dalam array yang memegangnya (node tingkat atas, `children` satu blok, `markDefs` satu blok), ditegakkan validator saat tulis; string yang sama di dua array berbeda tetap sah. Teks span dan keterangan galeri menolak karakter kontrol, bidi, lebar-nol, dan ZWJ di luar urutan emoji (standar validasi masukan bagian 3.6) dengan kode `invisible_character` dan posisi, tanpa nilainya. Baris tersimpan tidak dimigrasikan. Batas yang diketahui, dicatat dan tidak diputuskan di sini: (a) pengecualian tempel standar bagian 7.8 (hapus dengan pemberitahuan terlihat) belum diimplementasikan, sehingga karakter tak terlihat hasil tempel ditolak saat simpan; (b) himpunan yang ditolak lebih lebar daripada normalizer nama tampilan pada satu arah (U+200C dan U+200D non-emoji, yang dipakai teks Persia, India, Pegon, dan Sinhala) dan lebih sempit pada arah lain (LRM, RLM, ALM, karakter tag, dan karakter `Cf` lain tidak ditolak); keduanya bahan amandemen standar, tidak diubah di sini; (c) surrogate tunggal tidak ditolak. Editor dan overlay pratinjau memperbaiki kunci ganda artikel lama saat dimuat (markDef terakhir untuk satu kunci menang, seperti renderer), dan pemulihan revisi juga memperbaikinya lalu memvalidasi ulang.
 
 ## Ditolak
 

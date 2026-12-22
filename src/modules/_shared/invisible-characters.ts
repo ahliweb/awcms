@@ -7,8 +7,9 @@
  * cleaned because an identity provider sends it and the writer cannot fix it;
  * authored body text is refused, because silently removing characters from
  * what an editor typed changes the document without telling the editor. The
- * only sanctioned removal is paste, and that happens in the editor client with
- * a visible notice (standard §7.8), never here.
+ * standard's one sanctioned removal, paste with a visible notice (§7.8), is NOT
+ * implemented anywhere yet: pasted invisible characters are refused here at
+ * save time like any other (known gap, recorded in ADR-0100's addendum).
  *
  * Pure module: no database, no config, no I/O. The result carries a stable
  * code and the code-point index, and NEVER the offending value (standard §4.7).

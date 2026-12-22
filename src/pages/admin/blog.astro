@@ -1377,6 +1377,7 @@ const selectedPost = selectedPostId
     nextEditorKey,
     reserveEditorKeys
   } from "../../lib/ui/portable-text-editor";
+  import { repairPortableTextKeys } from "../../modules/blog-content/domain/portable-text-key-repair";
   import { wireMediaPickers } from "../../lib/ui/media-picker-client";
   import {
     fetchPickableInstitutions,
@@ -1824,24 +1825,39 @@ const selectedPost = selectedPostId
   function wireEditor(root: HTMLElement): void {
     interceptPaste(root);
 
-    // New keys must not collide with keys the loaded article already holds
-    // (the server refuses a duplicate `_key` inside one array).
-    for (const row of root.querySelectorAll<HTMLElement>(".pt-row")) {
+    // Reserve the loaded article's keys so new ones never collide, then repair
+    // keys an older editor already duplicated (the server refuses a repeated
+    // `_key` within one array). Rows are the unit: opaque rows carry their node,
+    // text rows their block key and markDefs (spans are rebuilt on save).
+    const rows = [...root.querySelectorAll<HTMLElement>(".pt-row")];
+    const nodes = rows.map((row): unknown => {
       try {
-        const opaque = row.dataset.opaque;
-        reserveEditorKeys(
-          collectDocumentKeys([
-            opaque
-              ? JSON.parse(opaque)
-              : {
-                  _key: row.dataset.key,
-                  markDefs: JSON.parse(row.dataset.markdefs || "[]")
-                }
-          ])
-        );
+        return row.dataset.opaque
+          ? JSON.parse(row.dataset.opaque)
+          : {
+              _key: row.dataset.key,
+              markDefs: JSON.parse(row.dataset.markdefs || "[]")
+            };
       } catch {
-        // Unparseable row data is dealt with where it is read for saving.
+        return null;
       }
+    });
+    reserveEditorKeys(collectDocumentKeys(nodes));
+    const repaired = repairPortableTextKeys(nodes, (prefix) =>
+      nextEditorKey(prefix)
+    );
+
+    if (repaired.changed) {
+      (repaired.document as Record<string, unknown>[]).forEach((node, i) => {
+        const row = rows[i];
+        if (!row || !node) return;
+        if (row.dataset.opaque) {
+          row.dataset.opaque = JSON.stringify(node);
+        } else {
+          row.dataset.key = String(node._key);
+          row.dataset.markdefs = JSON.stringify(node.markDefs ?? []);
+        }
+      });
     }
 
     for (const button of root.querySelectorAll<HTMLButtonElement>(".pt-mark")) {

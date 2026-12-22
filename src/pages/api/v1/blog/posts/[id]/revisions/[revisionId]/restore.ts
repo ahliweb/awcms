@@ -36,6 +36,8 @@ import {
 import { validateNewsMediaReferencesForFullOnlineR2Mode } from "../../../../../../../../modules/blog-content/application/news-media-reference-gate";
 import { validateVideoNewsThumbnailReferencesForFullOnlineR2Mode } from "../../../../../../../../modules/blog-content/application/video-news-thumbnail-reference-gate";
 import { mediaLibraryPortAdapter } from "../../../../../../../../modules/media-library/application/media-library-port-adapter";
+import { repairPortableTextKeys } from "../../../../../../../../modules/blog-content/domain/portable-text-key-repair";
+import { validatePortableTextDocument } from "../../../../../../../../modules/blog-content/domain/portable-text-validation";
 import { validateAndNormalizeContentJsonVideoBlocks } from "../../../../../../../../modules/blog-content/domain/video-news-block-validation";
 
 const RESTORE_GUARD = {
@@ -231,12 +233,38 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
     // This is the "restore revision bypasses the new write path" defect class
     // this epic has already hit once, closed at the one call site that can
     // reintroduce a legacy body into a live post.
-    const restoredBody =
+    const rawRestoredBody =
       revision.bodyPortableText.length > 0
         ? revision.bodyPortableText
         : contentBlocksToPortableText(
             readLegacyBlocks(normalizedContentJson) ?? []
           );
+
+    // A restore is a write, so it meets the same write-time rules as a live
+    // PATCH (ADR-0100). Two kinds of old revision exist:
+    //
+    // - duplicate `_key`s, written by editors before the uniqueness rule:
+    //   REPAIRED here (same pure repair the editor uses on load), because the
+    //   keys carry no meaning to an author and refusing would lock a legitimate
+    //   restore behind a defect the author cannot see;
+    // - invisible or control characters, or anything else the validator
+    //   refuses: REJECTED with 422 and the validator's block-numbered messages,
+    //   because removing characters from an old article silently is exactly
+    //   what the standard (section 3.6) forbids. The author edits the revision's
+    //   text in the live post instead.
+    const restoredBody = repairPortableTextKeys(rawRestoredBody)
+      .document as typeof rawRestoredBody;
+    const restoredBodyValidation = validatePortableTextDocument(restoredBody);
+
+    if (!restoredBodyValidation.valid) {
+      return fail(
+        422,
+        "VALIDATION_ERROR",
+        "This revision's body no longer passes the current content rules and cannot be restored as is.",
+        {},
+        restoredBodyValidation.errors
+      );
+    }
 
     const updated = await updateBlogPost(tx, tenantId, postId, {
       title: revision.title,
