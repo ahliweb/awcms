@@ -19,5 +19,8 @@ export const MINIMUM_PATCHED_VERSIONS: Readonly<Record<string, string>> = {
   "@astrojs/internal-helpers": "0.13.3",
   // Fixed in 8.1.0 (three moderate advisories); `svgo` and `css-select` asked for
   // `^7.0.0` until the override (Issue #2069).
-  "css-what": "8.1.0"
+  "css-what": "8.1.0",
+  // Fixed in 4.1.0 (two high and four moderate advisories); `css-select` asked for
+  // `^3.2.2` until the override (Issue #2242).
+  domutils: "4.1.0"
 };
