@@ -5,7 +5,7 @@ description: Implementasikan layar/komponen UI AWCMS sesuai design system. Gunak
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:2f8fa9b9d4423371167e0a9735a720e86f6e4efefe09445d8a651d1585a92f48 -->
+<!-- i18n-source-hash: sha256:c229410889d3a9b15841e23823dbcbdc5adb64f465cdcaee024afb30a5246c22 -->
 
 # AWCMS — UI Screen / Component
 
@@ -63,6 +63,14 @@ Skill ini membangun layar **Astro**: admin SISTEM di bawah `/admin/*` di sini, d
 ## Wireframe & inventory
 
 Layout shell (admin/POS/portal) dan tabel route→persona→API ada di doc 14 §Screen inventory — patuhi route dan komponen utamanya.
+
+## Aksi baris daftar: standar keluarga adalah target, belum terpenuhi
+
+<!-- aspirational:mulai -->
+
+> **Target, belum terpenuhi ([ADR-0198](../../../docs/adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.id.md)).** Standar aksi baris keluarga internal (DL-204: ikon selalu terlihat dengan tooltip) diadopsi hanya sebagai **target**; repo ini belum memenuhinya dan aturan 8 UX ("One secondary verb, the rest under More") **tetap berlaku** sampai ADR implementasi yang mengubah aturan 8 Diterima. Sampai saat itu ikuti aturan 8 dan `tests/admin-row-actions-contract.test.ts`. **Layar daftar baru tidak boleh menambah pola yang menjauh dari target** (tidak menambah baris aksi teks baru bila komponen RowActions bersama cocok; tanpa tooltip `title=` mentah, tanpa set ikon per layar). Jangan mengklaim kepatuhan DL-204 di PR atau dokumen.
+
+<!-- aspirational:selesai -->
 
 ## Verifikasi
 
