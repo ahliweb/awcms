@@ -1,0 +1,207 @@
+/**
+ * Issue #2245: no word touches the link, the code or the sentence next to it.
+ *
+ * The scan of the whole tree is the guard; the cases above it pin what counts.
+ */
+import { readFileSync } from "node:fs";
+
+import { describe, expect, test } from "bun:test";
+
+import { findTouchingWords } from "../scripts/lib/astro-template-spacing";
+
+const texts = (source: string): string[] =>
+  findTouchingWords(source).map(({ text }) => text);
+
+describe("a line break between a text and an inline element", () => {
+  test("is dropped by the build, so the two words touch", () => {
+    expect(
+      texts(`<p>
+        {t("They live on")}
+        <a href="/x">{t("the dashboard")}</a>
+      </p>`)
+    ).toEqual(["They live on<a>"]);
+    expect(
+      texts(`<p>
+        <code>src/lib/</code>
+        {t("is where it lives.")}
+      </p>`)
+    ).toEqual(["</code>is where it lives."]);
+    expect(
+      texts(`<p>
+        Written without a translation
+        <strong>here</strong>
+        and there.
+      </p>`)
+    ).toEqual(["Written without a translation<strong>", "</strong>and there."]);
+  });
+
+  test("is found in every kind of text, with the line it stands on", () => {
+    const source = `<Fragment slot="hint">
+      {tx("menu", "Current mode")}
+      <strong>{mode}</strong>
+      {tn("one", "%d many", count)}
+      <em>x</em>
+      {"literal"}
+      <kbd>y</kbd>
+      {\`\${count} left\`}
+    </Fragment>`;
+
+    expect(findTouchingWords(source)).toEqual([
+      { line: 3, text: "Current mode<strong>" },
+      { line: 4, text: "</strong>one" },
+      { line: 5, text: "one<em>" },
+      { line: 6, text: "</em>literal" },
+      { line: 7, text: "literal<kbd>" },
+      { line: 8, text: "</kbd>{} left" }
+    ]);
+  });
+});
+
+describe("a line break between two texts", () => {
+  test("is dropped as well, so the two sentences touch", () => {
+    expect(
+      texts(`<p>
+        {t("It runs in {image}.", { image })}
+        {t("Then set the variables.")}
+      </p>`)
+    ).toEqual(["It runs in {image}.Then set the variables."]);
+  });
+
+  test("says nothing about a value that only the page knows", () => {
+    expect(
+      texts(`<option>
+        {account.name}
+        {account.isActive ? "" : \` (\${t("inactive")})\`}
+      </option>`)
+    ).toEqual([]);
+  });
+});
+
+describe("a line break beside a part of a cell", () => {
+  test("is dropped too, whatever the value is", () => {
+    expect(
+      texts(`<td>
+        {policy.code}
+        <span class="cell-secondary">{policy.description}</span>
+      </td>`)
+    ).toEqual(["{}<span>"]);
+    expect(
+      texts(`<td>
+        <code>{entry.path}</code>
+        <span class="admin-muted">{entry.label}</span>
+      </td>`)
+    ).toEqual(["</code><span>"]);
+  });
+
+  test("is dropped before a link in the cell", () => {
+    expect(
+      texts(`<td>
+        <span class="cell-muted">{task.id}</span>
+        <a class="quick-link" href={href}>{t("History")}</a>
+      </td>`)
+    ).toEqual(["</span><a>"]);
+  });
+
+  test("counts when only a condition shows the part", () => {
+    expect(
+      texts(`<td>
+        <span class="cell-muted">{item.deletedAt}</span>
+        {item.reason && <span class="cell-muted">{item.reason}</span>}
+        {item.note ? t("noted") : ""}
+      </td>`)
+    ).toEqual(["</span><span>", "</span>noted"]);
+  });
+
+  test("does not count when the part brings its own space", () => {
+    expect(
+      texts(`<td>
+        <span class="cell-code">{task.key}</span>
+        <span class="cell-muted"> · {task.name}</span>
+        <span class="cell-muted">
+          {" "}
+          · {task.owner}
+        </span>
+        <span class="cell-muted" set:text={\` · \${task.note}\`} />
+        {task.due && \` · \${task.due}\`}
+      </td>`)
+    ).toEqual([]);
+  });
+});
+
+describe("what is not a touching word", () => {
+  test("a space that survives: written, on the same line, or in the text", () => {
+    expect(
+      texts(`<p>
+        {t("They live on")}{" "}
+        <a href="/x">x</a>
+        {" "}
+        {t("today")} <code>y</code>
+        {" — and more"}
+        <b>z</b>
+        {t(" ends with one ")}
+        <i>w</i>
+      </p>`)
+    ).toEqual([" — and more<b>"]);
+  });
+
+  test("punctuation that belongs to the word beside it", () => {
+    expect(
+      texts(`<p>
+        <code>x</code>
+        {t(", then the rest (")}
+        <code>y</code>
+        {t(") and on")}
+      </p>`)
+    ).toEqual([]);
+  });
+
+  test("a comment between the two changes nothing", () => {
+    expect(
+      texts(`<p>
+        {t("Read")}
+        {/* why */}
+        <a href="/x">x</a> {/* a space stands before this one */}
+        {t("first")}
+      </p>`)
+    ).toEqual(["Read<a>"]);
+  });
+
+  test("an element whose distance is the job of the stylesheet", () => {
+    expect(
+      texts(`<div>
+        <span class="admin-status-pill-dot" />
+        {t("Open")}
+        <span class="count-pill">{count}</span>
+        <button type="button">{t("Close")}</button>
+        <a class="btn btn-secondary" href="/x">{t("Cancel")}</a>
+        <p>{t("A paragraph")}</p>
+      </div>`)
+    ).toEqual([]);
+    expect(
+      texts(`<li>
+        <span class="cell-code">{event.id}</span>
+        <span class="cell-muted">{event.type}</span>
+      </li>`)
+    ).toEqual([]);
+  });
+
+  test("a value that belongs to the text before it", () => {
+    expect(
+      texts(`<dd>
+        {minutesToClock(start)}-
+        {minutesToClock(end)}
+      </dd>`)
+    ).toEqual([]);
+  });
+});
+
+test("no template of this repository has one", () => {
+  const found: string[] = [];
+
+  for (const file of new Bun.Glob("src/**/*.astro").scanSync()) {
+    for (const { line, text } of findTouchingWords(readFileSync(file, "utf8")))
+      found.push(`${file}:${line} ${text}`);
+  }
+
+  expect(found.sort()).toEqual([]);
+});
