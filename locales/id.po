@@ -4163,6 +4163,9 @@ msgstr "Bernomor"
 msgid "Preserved as-is — edit it in the media library."
 msgstr "Dipertahankan apa adanya — sunting di pustaka media."
 
+msgid "This article's body is stored in an older format that cannot be converted, so it cannot be edited here. Saving the other fields leaves it unchanged. Ask an administrator to repair it."
+msgstr "Isi artikel ini tersimpan dalam format lama yang tidak bisa dikonversi, jadi tidak bisa disunting di sini. Menyimpan kolom lain tidak mengubah isinya. Minta administrator memperbaikinya."
+
 msgid "Unlink"
 msgstr "Lepas tautan"
 

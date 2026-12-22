@@ -228,6 +228,10 @@ export function appRoleUrlForDatabase(database: string): string {
   return buildUrl(database, APP_ROLE_NAME, APP_ROLE_PASSWORD);
 }
 
+export function workerRoleUrlForDatabase(database: string): string {
+  return buildUrl(database, WORKER_ROLE_NAME, WORKER_ROLE_PASSWORD);
+}
+
 export function adminUrlForDatabase(database: string): string {
   return buildUrl(database);
 }
