@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](edge-cache-architecture.md)
 
-<!-- i18n-source-hash: sha256:1358baa26a03bfc8f0f0dad4dfae8677c90afc50ef63d498e7dadc64c079bf83 -->
+<!-- i18n-source-hash: sha256:f62beadcf70c2ec531facf42cffe183860fe3f1ebf79f956567c1bdcb7da95a2 -->
 
 # Arsitektur cache tepi (Varnish)
 
@@ -156,7 +156,10 @@ terulang pada lapisan berikutnya bila tidak diingat.
 1. **Spasi literal di ekspresi ban.** `(^| )key( |$)` — Varnish memecah ekspresi
    ban pada whitespace, jadi jumlah token salah dan setiap ban ditolak
    `Wrong number of arguments`. Handler tetap membalas 200. Perbaikan:
-   `(^|[[:space:]])key([[:space:]]|$)`.
+   `(^|[[:space:]])key([[:space:]]|$)`. Sejak Issue #2225 handler memanggil
+   `std.ban()` dan menjawab 500 bila Varnish menolak ekspresinya, jadi baris
+   antrean dicoba ulang lalu berhenti di `failed`; alasan dari Varnish ada di
+   jawabannya dan di `varnishlog -g raw -i VCL_Log`.
 2. **Method `BAN` tidak pernah terkirim.** Bun mengirimkan method non-standar
    sebagai `GET` (`fetch` maupun `node:http`, diverifikasi 1.3.14 lewat
    `varnishlog -i ReqMethod`). Setiap purge jatuh ke origin dan 404.

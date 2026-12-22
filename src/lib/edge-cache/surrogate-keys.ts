@@ -134,7 +134,12 @@ export function escapeForBanRegex(literal: string): string {
  * handling, so `~ "(^| )x( |$)"` fails identically. Verified against Varnish
  * 7.5.
  *
- * This must stay byte-compatible with the `ban(...)` call in
+ * Since Issue #2225 the handler calls `std.ban()` and answers 500 when Varnish
+ * refuses the expression, so the same mistake now leaves a failed purge row
+ * and no longer a silent one. The shape is still pinned here, because a failed
+ * row is found after a deployment and this test before one.
+ *
+ * This must stay byte-compatible with the `std.ban(...)` call in
  * `infra/varnish/default.vcl`; `tests/edge-cache.test.ts` asserts both.
  */
 export function buildBanExpression(key: string): string {

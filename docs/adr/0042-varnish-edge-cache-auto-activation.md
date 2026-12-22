@@ -163,3 +163,17 @@ list makes the request non-cacheable.
   point is to answer without waking the application.
 - **A deny-list ("cache everything except `/admin`").** Exactly the failure mode
   that makes a shared cache dangerous: a new private route is cached by default.
+
+## Addendum 2026-12-22 — a refused ban is reported (Issue #2225)
+
+The Decision above says that the BAN handler "still replies `200`" when Varnish
+refuses the expression. That described the handler as it was built and is no
+longer true. The handler now calls `std.ban()`, which reports a refusal where
+the `ban()` action could not, and answers `500` with Varnish's own reason. The
+purge client already treats a 5xx as worth another pass, so the queue row is
+retried and parks in `failed` after `PURGE_MAX_ATTEMPTS`.
+
+Nothing else in this decision changes: the key still travels raw, the charset is
+still checked on both sides, and the shape of the expression is still pinned by
+`tests/edge-cache.test.ts`, because a failed row is found after a deployment and
+a test before one.

@@ -91,11 +91,26 @@ sub vcl_recv {
         # parses a ban expression by splitting it on whitespace into
         # `<field> <operator> <argument>`; a literal space inside the regex
         # yields the wrong token count and the ban is rejected with
-        # `Wrong number of arguments`. This handler still returns 200 in that
-        # case, so the origin records the purge as delivered and the object
-        # stays cached until its TTL — invalidation silently never happens.
-        # Quoting the regex does not help; the split happens first.
-        ban("obj.http.Surrogate-Key ~ (^|[[:space:]])" + req.http.X-Edge-Purge-Key + "([[:space:]]|$)");
+        # `Wrong number of arguments`. Quoting the regex does not help; the
+        # split happens first.
+        #
+        # `std.ban()` rather than the `ban()` action, because only the function
+        # says whether Varnish took the expression. With `ban()` this handler
+        # answered 200 for a ban that was refused: the origin marked the purge
+        # as delivered and the object stayed cached until its TTL, with nothing
+        # anywhere reporting it (Issue #2225).
+        #
+        # The key has passed the charset check above, so a refusal here means
+        # THIS FILE builds a bad expression. That is a 5xx: the origin keeps the
+        # queue row out of `done`, tries again, and parks the row in `failed`
+        # if nobody repairs the expression. Varnish's own reason goes to the
+        # log (`varnishlog -g raw -i VCL_Log`) and into the answer, where the
+        # person running `curl -X BAN` by hand reads it.
+        if (!std.ban("obj.http.Surrogate-Key ~ (^|[[:space:]])" + req.http.X-Edge-Purge-Key + "([[:space:]]|$)")) {
+            std.log("edge-cache purge refused: " + std.ban_error());
+
+            return (synth(500, "Ban refused: " + std.ban_error()));
+        }
 
         return (synth(200, "Banned"));
     }
