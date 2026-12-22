@@ -7,8 +7,11 @@
  */
 import { test, expect, type Page } from "@playwright/test";
 
+const tenantId = process.env.E2E_TENANT_ID;
+const databaseUrl = process.env.DATABASE_URL;
 const seeded = Boolean(
-  process.env.E2E_TENANT_ID &&
+  tenantId &&
+  databaseUrl &&
   process.env.E2E_LOGIN_IDENTIFIER &&
   process.env.E2E_PASSWORD
 );
@@ -20,13 +23,15 @@ const LISTS = [
     kind: "post",
     screen: "/admin/blog",
     api: "/api/v1/blog/posts",
-    resourceType: "blog_post"
+    resourceType: "blog_post",
+    table: "awcms_blog_posts"
   },
   {
     kind: "page",
     screen: "/admin/blog-pages",
     api: "/api/v1/blog/pages",
-    resourceType: "blog_page"
+    resourceType: "blog_page",
+    table: "awcms_blog_pages"
   }
 ];
 
@@ -50,10 +55,27 @@ async function createDraft(
   return ((await response.json()).data as { id: string }).id;
 }
 
-test.describe("deleting from the blog lists", () => {
-  test.skip(!seeded, "requires a seeded tenant");
+/** The reason on the deleted row itself, which no screen or API shows. */
+async function storedReason(table: string, id: string): Promise<unknown> {
+  const sql = new Bun.SQL(databaseUrl!, { max: 1 });
 
-  for (const { kind, screen, api, resourceType } of LISTS) {
+  try {
+    return await sql.begin(async (tx: Bun.SQL) => {
+      await tx.unsafe(`SET LOCAL app.current_tenant_id = '${tenantId}'`);
+      const [row] = await tx`
+        SELECT delete_reason FROM ${tx(table)} WHERE id = ${id}
+      `;
+      return row?.delete_reason;
+    });
+  } finally {
+    await sql.end();
+  }
+}
+
+test.describe("deleting from the blog lists", () => {
+  test.skip(!seeded, "requires a seeded tenant and DATABASE_URL");
+
+  for (const { kind, screen, api, resourceType, table } of LISTS) {
     test(`a ${kind} is deleted with the reason that was typed`, async ({
       page
     }) => {
@@ -85,6 +107,8 @@ test.describe("deleting from the blog lists", () => {
       await expect(row).toHaveCount(0);
       await page.goto(`${screen}?view=deleted`);
       await expect(row).toHaveCount(1);
+
+      expect(await storedReason(table, id)).toBe(reason);
 
       const audit = await page.request.get(
         `/api/v1/logs/audit?resourceType=${resourceType}&limit=50`
