@@ -11,3 +11,5 @@ Client asset budget: `blog_content` declares `clientAssetAllowance.appBytes` 2,7
 Second audit round: the repair is linear (one pass over markDefs, a per-prefix key cursor; a block with 100,000 markDefs took 51 s before), the validator caps markDefs at 1,000 per block, videoNews `caption` is multi-line, the legacy import normalizes CRLF and CR to LF before validation, restore logic lives in the pure `prepareRestoredBody`, and the editor's row write-back is the testable `repairEditorRows`.
 
 The admin blog editor now shows the refused block number and reason instead of a raw field path.
+
+An article that the backfill has not converted and that holds such a character still opens in the editor with its text, so the author can remove the character; the backfill skips it. Legacy CRLF and CR line endings become LF in the conversion.

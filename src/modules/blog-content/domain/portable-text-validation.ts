@@ -1,4 +1,7 @@
-import { findInvisibleCharacter } from "../../_shared/invisible-characters";
+import {
+  findInvisibleCharacter,
+  INVISIBLE_CHARACTER_ERROR_CODE
+} from "../../_shared/invisible-characters";
 import { containsUnsafeHtml } from "./content-validation";
 import {
   isAllowedPortableTextHref,
@@ -147,6 +150,11 @@ function checkInvisibleCharacters(
       `${blockLabel(path)}Error ${finding.code}: control or invisible character at position ${finding.position}; remove it.`
     );
   }
+}
+
+/** Whether an error is about a character that the author has to remove. */
+export function isInvisibleCharacterError(error: ValidationError): boolean {
+  return error.message.includes(`Error ${INVISIBLE_CHARACTER_ERROR_CODE}: `);
 }
 
 function pushError(

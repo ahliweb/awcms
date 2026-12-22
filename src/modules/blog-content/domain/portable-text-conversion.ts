@@ -65,6 +65,16 @@ function plainSpan(text: string, key: string): PortableTextSpan {
 }
 
 /**
+ * CRLF and a lone CR become LF, as they do for imported HTML: a line break is
+ * text, not one of the control characters the validator refuses.
+ */
+function withLineFeeds<T>(value: T): T {
+  return JSON.parse(JSON.stringify(value), (_key, entry: unknown) =>
+    typeof entry === "string" ? entry.replace(/\r\n?/g, "\n") : entry
+  ) as T;
+}
+
+/**
  * `ContentBlock[]` -> Portable Text.
  *
  * A `list` block becomes SEVERAL Portable Text blocks — one per item, each
@@ -77,7 +87,7 @@ export function contentBlocksToPortableText(
 ): PortableTextDocument {
   const out: PortableTextDocument = [];
 
-  for (const block of blocks) {
+  for (const block of withLineFeeds(blocks)) {
     const index = out.length;
 
     switch (block.type) {
