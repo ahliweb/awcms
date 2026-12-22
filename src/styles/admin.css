@@ -2443,7 +2443,10 @@
  * wrap at all. On the dashboard's "Sync Health" card in Indonesian, the
  * language a new tenant starts in, the two did not fit one line of a 320px
  * screen, and the badge ended 14px past its edge (measured). Now the badge
- * goes to a line of its own, still at the far end.
+ * goes to a line of its own, still at the far end. Width is not what decides
+ * it: in the three-column grid at 1280px the same header is 278px wide, the
+ * badge was 21.5px outside its box there (measured), and it goes under the
+ * title there too.
  *
  * `flex: 1` and not `flex-wrap` alone: with only the wrap, a long title would
  * be what moves to the second line, and its icon would stay behind on the
@@ -3815,10 +3818,10 @@
  *
  *   1. The hairline before the account drops (1px, 3px of margin each side and
  *      one 8px gap) and the theme toggle becomes the 32px square the other
- *      icon controls already are (it was 38px: a 16px glyph, 10px of padding
+ *      icon controls already are (it was 37px: a 15px glyph, 10px of padding
  *      each side and the border; the rule is in `ThemeToggle.astro`, beside
- *      the one that hides its label). That is real room: the row now needs
- *      353.3px, so "owner" is whole at 360px with 6.7px to spare.
+ *      the one that hides its label). That is 20px of real room: the row now
+ *      needs 353.3px, so "owner" is whole at 360px with 6.7px to spare.
  *   2. The brand cluster may not shrink, so everything the row lacks reaches
  *      the right-hand group, and inside it the account cluster is the only
  *      thing that may. Its link shrinks with it (`min-width: 0`; without that

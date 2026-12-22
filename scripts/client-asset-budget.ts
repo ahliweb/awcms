@@ -1725,10 +1725,8 @@ export const READER_BUDGET_BYTES = 39_000;
  * (440,416 -> 440,846). All of it is CSS: the phone rules for the top bar row
  * in `src/styles/admin.css` and `ThemeToggle.astro`, the dashboard card header
  * that wraps, the button label that may wrap below 360px, and `overflow-wrap`
- * on the hint paragraphs. CI measured the APP surface 267 B over the effective
- * budget (468,213 B against 467,946 B) on the commit before the last of those
- * rules, which adds 23 B minified: 290 B over, plus the usual 140 B margin.
- * The gate re-measures.
+ * on the hint paragraphs. CI measured the APP surface 290 B over the effective
+ * budget (468,236 B against 467,946 B); 290 B plus the usual 140 B margin.
  */
 export const APP_BUDGET_BYTES = 440_846;
 
