@@ -5,7 +5,7 @@ description: Tulis test AWCMS sesuai strategi berlapis (unit, integration, API c
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:75c6315f96d4c1d236095188c159bdf01701f580115c2e12de7c4207dc6ebe7d -->
+<!-- i18n-source-hash: sha256:f35deba69ba25c6a41637994ed88fa8a50c4cd73d7fd09385d24d0fafb2341ba -->
 
 > **TITIK BUTA YANG WAJIB DIKETAHUI — `.astro` tidak diperiksa tipe sama
 > sekali.** `bun run typecheck` adalah `tsc --noEmit`, dan `tsc` **tidak bisa
@@ -56,8 +56,9 @@ pelanggaran `color-contrast`/`label`/`link-name`. Lapisan puncak piramida itu
 `awcms-browser-test` dan dijalankan lewat `bun run test:e2e`, tidak pernah
 lewat `bun test` — lihat skill itu sebelum menulis atau mengubah apa pun di
 bawah `tests/e2e/`. Itu mencakup sapuan overflow responsif
-(`responsive-360.e2e.ts`, Issue #884) yang meliputi 360px, 640×360 (zoom 200%
-pada desktop 1280×720), 768px (tablet potret) dan 1024px.
+(`responsive-360.e2e.ts`, Issue #884) yang meliputi 320×256 (zoom 400% pada
+desktop 1280×1024, Issue #2222), 360px, 640×360 (zoom 200% pada desktop
+1280×720), 768px (tablet potret) dan 1024px.
 
 ## Target unit test
 

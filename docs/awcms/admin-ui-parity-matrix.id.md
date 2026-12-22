@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](admin-ui-parity-matrix.md)
 
-<!-- i18n-source-hash: sha256:ee920b8a6feff2c431469adfad5482840c8434ef6beb9b73258a8870d2ad29e6 -->
+<!-- i18n-source-hash: sha256:84a4195eca683051ae76b630909001e544e383620f65f38eca309604bb6c97c2 -->
 
 # Matriks paritas UI/UX admin AWCMS ↔ awcms-one
 
@@ -804,7 +804,8 @@ list-style: none; margin: 0; padding: 0; }` untuk wrapper `<ol>`-nya sendiri
   ledger berkas itu sendiri).
 - **Sapuan responsive/E2E:** `tests/e2e/responsive-360.e2e.ts` (360px/1024px
   pada saat issue ini; sejak #884 ia menyapu 360px, 640×360 = zoom browser
-  200% pada desktop 1280×720, 768px tablet potret, dan 1024px — tanpa scroll
+  200% pada desktop 1280×720, 768px tablet potret, dan 1024px, dan sejak
+  #2222 juga 320×256 = zoom browser 400% pada desktop 1280×1024 — tanpa scroll
   menyamping di semuanya) dan `tests/e2e/admin-screens-render.e2e.ts`
   (setiap layar admin merender) dijalankan ulang terhadap Postgres 18.4
   segar + migrasi penuh + tenant yang di-seed — keduanya hijau, plus suite

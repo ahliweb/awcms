@@ -1,7 +1,8 @@
 /**
- * Every static admin screen fits a 360px-wide viewport, AND a 640px-wide one
- * (200% browser zoom on a 1280×720 desktop), AND a 768px-wide one (tablet
- * portrait), AND a 1024px-wide one.
+ * Every static admin screen fits a 320px-wide viewport (400% browser zoom on a
+ * 1280×1024 desktop), AND a 360px-wide one, AND a 640px-wide one (200% zoom on
+ * a 1280×720 desktop), AND a 768px-wide one (tablet portrait), AND a
+ * 1024px-wide one.
  *
  * ## The gap this closes
  *
@@ -59,6 +60,28 @@
  * file, and no exclusions — because the property under test is identical;
  * only the viewport differs.
  *
+ * ## 320px (400% zoom) joined for #2222
+ *
+ * 320 CSS px is the width WCAG 2.2 SC 1.4.10 (Reflow) itself names, and the
+ * sweep stopped 40px short of it. Nothing loaded an admin screen there, so the
+ * top bar sticking out of the screen at that width was found by hand: its
+ * account link has a floor of its own (avatar plus role line) and the row
+ * cannot wrap, so every screen scrolled sideways by 25px for a person with one
+ * role and by up to 125px for a person with several.
+ *
+ * It is 320×256 and not 320×640 for the reason 640×360 is not 640×640: this is
+ * a 1280×1024 desktop at 400% zoom, and a zoomed desktop is short. A person at
+ * that zoom has five lines of text in view; a second scroll direction on top
+ * of that is what the criterion exists to prevent.
+ *
+ * ## The sweep reads Indonesian
+ *
+ * A tenant made by `POST /api/v1/setup/initialize` starts with
+ * `default_locale = 'id'` (the column's default, `sql/002`), and this file sets
+ * no `awcms_locale` cookie. So every width here is the width of the Indonesian
+ * label, and a number in a failure message has to be read against that label,
+ * not against the English one in the page's source.
+ *
  * ## Why this is a sibling of `admin-screens-render.e2e.ts`, not a change to it
  *
  * That sweep already discovers every admin route and loads each one as the
@@ -90,8 +113,9 @@
  *
  * A bare `false` is a useless failure message, so on overflow this also
  * collects which elements caused it — tag name, id/class if present, and the
- * measured right edge — capped at 5 so the message stays readable instead of
- * dumping the whole DOM.
+ * measured left and right edges — capped at 5 so the message stays readable
+ * instead of dumping the whole DOM. Elements inside a box that clips or
+ * scrolls sideways are left out: see `findOverflowOffenders`.
  *
  * Like the render sweep, this uses `expect.soft` per route: a hard assertion
  * would stop at the first broken screen, and the point of a fleet sweep is to
@@ -129,6 +153,11 @@ import {
 // than a file-level `test.use({ viewport })`, because that API can only
 // express one fixed viewport for the whole file/describe.
 const VIEWPORTS = [
+  {
+    width: 320,
+    height: 256,
+    why: "400% zoom of 1280×1024, the width WCAG 1.4.10 names"
+  },
   {
     width: 360,
     height: 640,
@@ -168,17 +197,38 @@ const routes = discoverAdminRoutes(ADMIN_PAGES_ROOT).filter(
   (route) => !route.dynamic
 );
 
-/** One element whose right edge sticks out past the viewport. */
+/**
+ * One thing that reaches past the viewport: an element's own box, or the
+ * content of a box that is itself inside the screen (`content: true`).
+ */
 type Offender = {
   tag: string;
   identity: string;
+  left: number;
   right: number;
+  content: boolean;
 };
 
 /**
  * Collect up to `MAX_REPORTED_OFFENDERS` elements whose
  * `getBoundingClientRect().right` exceeds the viewport width, so a failure
  * message names actual culprits rather than just a scrollWidth number.
+ *
+ * An element inside a box that clips or scrolls sideways is left out (Issue
+ * #2222). Its own edge is past the viewport, but it is not what widens the
+ * page: a wide table in a `.table-scroll` wrapper scrolls inside the wrapper.
+ * Before this, the first cells of such a table took every place in the list
+ * on most screens at 320px, and the element that did widen the page was not
+ * named. If the clipping box itself sticks out, it is listed in its own right.
+ *
+ * `left` is reported next to `right` because the pair gives the element's
+ * width, which says whether it is too wide or only pushed too far.
+ *
+ * Text and generated content have no element of their own. A long word in a
+ * block that fits the screen sticks out of the block, and no element's
+ * rectangle shows it: `/admin/reporting` scrolled 22px sideways at 320px with
+ * nothing in the list. So the innermost boxes whose CONTENT runs past the edge
+ * are listed too, marked `content of`.
  */
 async function findOverflowOffenders(
   page: Page,
@@ -187,24 +237,89 @@ async function findOverflowOffenders(
 ): Promise<Offender[]> {
   return page.evaluate(
     ({ viewportWidth, limit }) => {
-      const offenders: { tag: string; identity: string; right: number }[] = [];
+      const offenders: {
+        tag: string;
+        identity: string;
+        left: number;
+        right: number;
+        content: boolean;
+      }[] = [];
+      const reported: Element[] = [];
 
-      for (const el of document.querySelectorAll("body *")) {
-        if (offenders.length >= limit) break;
+      const clippedByAnAncestor = (el: Element): boolean => {
+        for (
+          let box = el.parentElement;
+          box && box !== document.body;
+          box = box.parentElement
+        ) {
+          if (getComputedStyle(box).overflowX !== "visible") return true;
+        }
 
-        const rect = el.getBoundingClientRect();
-        if (rect.right <= viewportWidth) continue;
+        return false;
+      };
 
+      const identityOf = (el: Element): string => {
         const id = el.id ? `#${el.id}` : "";
         const cls =
           typeof el.className === "string" && el.className.trim()
             ? `.${el.className.trim().split(/\s+/).join(".")}`
             : "";
 
+        return `${id}${cls}`;
+      };
+
+      for (const el of document.querySelectorAll("body *")) {
+        if (offenders.length >= limit) break;
+
+        const rect = el.getBoundingClientRect();
+        if (rect.right <= viewportWidth) continue;
+        if (clippedByAnAncestor(el)) continue;
+
+        reported.push(el);
         offenders.push({
           tag: el.tagName.toLowerCase(),
-          identity: `${id}${cls}`,
-          right: Math.round(rect.right)
+          identity: identityOf(el),
+          left: Math.round(rect.left),
+          right: Math.round(rect.right),
+          content: false
+        });
+      }
+
+      // Boxes that fit the screen and hold something that does not. A box that
+      // holds an element already listed is left out: that element is the
+      // answer, and so is one inside a listed element.
+      const holders: { el: Element; left: number; right: number }[] = [];
+
+      for (const el of document.querySelectorAll("body *")) {
+        const style = getComputedStyle(el);
+        if (style.display === "inline" || style.overflowX !== "visible") {
+          continue;
+        }
+        if (el.scrollWidth <= el.clientWidth + 1) continue;
+
+        const rect = el.getBoundingClientRect();
+        const contentRight = rect.left + el.clientLeft + el.scrollWidth;
+        if (contentRight <= viewportWidth + 1) continue;
+        if (clippedByAnAncestor(el)) continue;
+        if (reported.some((box) => el.contains(box) || box.contains(el))) {
+          continue;
+        }
+
+        holders.push({ el, left: rect.left, right: contentRight });
+      }
+
+      for (const holder of holders) {
+        if (offenders.length >= limit) break;
+        if (holders.some((o) => o !== holder && holder.el.contains(o.el))) {
+          continue;
+        }
+
+        offenders.push({
+          tag: holder.el.tagName.toLowerCase(),
+          identity: identityOf(holder.el),
+          left: Math.round(holder.left),
+          right: Math.round(holder.right),
+          content: true
         });
       }
 
@@ -281,7 +396,11 @@ test.describe("every static admin screen fits its target viewport", () => {
           MAX_REPORTED_OFFENDERS
         );
         const offenderList = offenders
-          .map((o) => `<${o.tag}${o.identity}> right=${o.right}px`)
+          .map(
+            (o) =>
+              `${o.content ? "content of " : ""}<${o.tag}${o.identity}> ` +
+              `left=${o.left}px right=${o.right}px`
+          )
           .join(", ");
 
         expect
@@ -290,10 +409,9 @@ test.describe("every static admin screen fits its target viewport", () => {
             `${route.url} (${route.source}) scrolls sideways at ${width}px: ` +
               `document.documentElement.scrollWidth is ${scrollWidth}px. ` +
               (offenders.length > 0
-                ? `Elements sticking out past ${width}px: ${offenderList}.`
-                : "No single element was found past the edge — the overflow " +
-                  "may come from a combination (e.g. flex/grid children) " +
-                  "rather than one element.")
+                ? `Sticking out past ${width}px: ${offenderList}.`
+                : "Nothing was found past the edge: no element's own box, " +
+                  "and no box whose content runs past it.")
           )
           .toBeLessThanOrEqual(width + OVERFLOW_TOLERANCE_PX);
       }

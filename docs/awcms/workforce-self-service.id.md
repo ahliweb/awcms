@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](workforce-self-service.md)
 
-<!-- i18n-source-hash: sha256:8161ff6865309a2f999b91d3cac1c6cb0f0c694198cc7cc3b653a9311f6c11fa -->
+<!-- i18n-source-hash: sha256:b96379249896f6911d3e374688782e0052a7083e93b751f9c9aa8037af5727ac -->
 
 # Swalayan tenaga kerja — layar karyawan, supervisor, dan HR
 
@@ -123,8 +123,8 @@ Layar hanya memakai primitif admin bersama (tabel `data-table--stack` dengan
 `admin-stat-card`, `admin-status-pill`). Setiap status adalah label yang
 diterjemahkan, bukan enum mentah. String adalah entri `t()` gettext di
 `locales/en.po` dan `locales/id.po`. `tests/e2e/a11y-axe.e2e.ts` mencakup
-kelimanya dengan axe dan `tests/e2e/responsive-360.e2e.ts` menyapunya pada 360,
-640, 768, dan 1024 px secara otomatis (ia menemukan `src/pages/admin/**`).
+kelimanya dengan axe dan `tests/e2e/responsive-360.e2e.ts` menyapunya pada 320,
+360, 640, 768, dan 1024 px secara otomatis (ia menemukan `src/pages/admin/**`).
 
 ## 6. Butir bukti
 
