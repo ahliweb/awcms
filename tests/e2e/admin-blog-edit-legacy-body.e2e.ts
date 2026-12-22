@@ -107,7 +107,8 @@ test.describe("editing a post with a legacy body", () => {
     const id = await createLegacyPost(page, `legacy-bad-${run}`, blocks);
 
     await page.goto(`/admin/blog?edit=${id}`);
-    await expect(page.locator("#edit-body-unavailable")).toBeVisible();
+    const notice = page.locator("#edit-body-unavailable");
+    await expect(notice).toBeVisible();
     await expect(page.locator("#edit-body-editor")).toHaveCount(0);
 
     const { violations } = await new AxeBuilder({ page })
@@ -117,6 +118,16 @@ test.describe("editing a post with a legacy body", () => {
     expect(
       violations.map(({ id: rule, nodes }) => [rule, nodes.length])
     ).toEqual([]);
+
+    for (const width of [320, 375, 768, 1024, 1440]) {
+      await page.setViewportSize({ width, height: 800 });
+      const { right, overflow } = await notice.evaluate((element) => ({
+        right: element.getBoundingClientRect().right,
+        overflow: element.scrollWidth - element.clientWidth
+      }));
+      expect(right, `right edge at ${width}px`).toBeLessThanOrEqual(width);
+      expect(overflow, `text overflow at ${width}px`).toBeLessThanOrEqual(0);
+    }
 
     const stored = await renameInForm(page, id, "Judul baru");
     expect(stored.title).toBe("Judul baru");
