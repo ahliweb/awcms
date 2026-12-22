@@ -20,10 +20,10 @@
  * remainder next run" convention the scheduled-publish job and the audit-log
  * purge already use.
  *
- * A row whose converted body the write path would refuse is left unchanged and
- * counted in `skippedInvalid` (Issue #2212), with one warning per row that names
- * it. Such a run also exits non-zero, and running it again changes nothing until
- * the row's `content_json.blocks` is corrected.
+ * A row whose converted body would be refused or incomplete is left unchanged
+ * and counted in `skippedInvalid` (Issue #2212), with one warning per row that
+ * names it. Such a run also exits non-zero, and running it again changes nothing
+ * until the row's `content_json.blocks` is corrected.
  *
  * Not a scheduled job: it is a one-shot cutover step, so it carries no crontab
  * entry. An operator runs it once with `--commit` after `sql/134` is applied,
@@ -63,7 +63,7 @@ export function backfillOutcome(run: {
 
   if (run.skippedInvalid > 0) {
     notes.push(
-      `${run.skippedInvalid} row(s) skipped: the converted body fails validation. The log has one warning per row, with its id.`
+      `${run.skippedInvalid} row(s) skipped: the body cannot be converted. The log has one warning per row, with its id.`
     );
   }
 
@@ -105,7 +105,11 @@ async function main() {
             const tenantResult = await backfillPortableTextForTenant(
               sql,
               tenant.id,
-              { commit, correlationId: ctx.correlationId }
+              {
+                commit,
+                correlationId: ctx.correlationId,
+                signal: ctx.signal
+              }
             );
 
             scanned += tenantResult.scanned;

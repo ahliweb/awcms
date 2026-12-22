@@ -2,8 +2,8 @@
  * Issue #2212 against a real PostgreSQL: the Portable Text backfill stores only
  * bodies the write path would accept, and says how many rows it left alone.
  *
- * Run as the application role under FORCE RLS (`getRuntimeSql()`), which is the
- * connection the job uses when `WORKER_DATABASE_URL` is not set.
+ * Run as the application role under FORCE RLS (`getRuntimeSql()`), the role the
+ * command connects as.
  */
 import {
   afterAll,
@@ -15,19 +15,26 @@ import {
 } from "bun:test";
 
 import {
+  appRoleUrlForDatabase,
+  EPHEMERAL_DATABASE_NAME,
   getAdminSql,
   getRuntimeSql,
   integrationEnabled,
   resetDatabase,
   setupIntegrationDatabase,
-  teardownIntegrationDatabase
+  teardownIntegrationDatabase,
+  workerRoleActivated,
+  workerRoleUrlForDatabase
 } from "./harness";
 import {
   getLogSink,
   setLogSink,
   type LogEntry
 } from "../../src/lib/logging/logger";
-import { backfillPortableTextForTenant } from "../../src/modules/blog-content/application/portable-text-backfill";
+import {
+  backfillPortableTextForTenant,
+  type PortableTextBackfillOptions
+} from "../../src/modules/blog-content/application/portable-text-backfill";
 
 const TENANT = "a2212000-0000-4000-8000-00000000000a";
 const AUTHOR = "a2212000-0000-4000-8000-000000000001";
@@ -83,7 +90,7 @@ async function stored(
   return { body: rows[0]!.body, contentText: rows[0]!.content_text };
 }
 
-function run(options: { commit: boolean; batchLimit?: number }) {
+function run(options: PortableTextBackfillOptions) {
   return backfillPortableTextForTenant(getRuntimeSql(), TENANT, options);
 }
 
@@ -154,6 +161,13 @@ suite("Portable Text backfill (Issue #2212)", () => {
       await seed(paragraph("<script>alert(1)</script>")),
       await seed({ blocks: [{ type: "list", ordered: false }] }),
       await seed({ blocks: [null] }),
+      // The converter would drop the second block without a word.
+      await seed({
+        blocks: [
+          { type: "paragraph", text: "Kept" },
+          { type: "ordered_list", items: ["Lost"] }
+        ]
+      }),
       // Valid for the validator, but not for the search-text derivation.
       await seed({
         blocks: [
@@ -176,10 +190,10 @@ suite("Portable Text backfill (Issue #2212)", () => {
     const accepted = await seed(paragraph("Isi yang sah"));
 
     expect(await run({ commit: true })).toEqual({
-      scanned: 8,
+      scanned: 9,
       converted: 1,
       skippedNoBlocks: 0,
-      skippedInvalid: 7,
+      skippedInvalid: 8,
       partial: false
     });
     for (const id of refused) {
@@ -191,11 +205,8 @@ suite("Portable Text backfill (Issue #2212)", () => {
     expect((await stored(accepted)).contentText).toBe("Isi yang sah");
   });
 
-  test("does not blank the search text of a body with no known block", async () => {
-    const id = await seed(
-      { blocks: [{ type: "iframe_embed", src: "https://example.test" }] },
-      { contentText: "still searchable" }
-    );
+  test("does not blank the search text of a row that has no blocks", async () => {
+    const id = await seed({ blocks: [] }, { contentText: "still searchable" });
 
     expect(await run({ commit: true })).toEqual({
       scanned: 1,
@@ -221,8 +232,9 @@ suite("Portable Text backfill (Issue #2212)", () => {
     expect((await stored(first)).contentText).toBe("Satu");
     expect((await stored(second)).contentText).toBe("client text");
 
+    // The batch is full again, but nothing is behind it.
     const secondRun = await run({ commit: true, batchLimit: 1 });
-    expect(secondRun).toMatchObject({ converted: 1, partial: true });
+    expect(secondRun).toMatchObject({ converted: 1, partial: false });
     expect((await stored(second)).contentText).toBe("Dua");
 
     // Only the two skipped rows are left: the job is finished, not "partial".
@@ -241,6 +253,38 @@ suite("Portable Text backfill (Issue #2212)", () => {
     expect(await run({ commit: true, batchLimit: 1 })).toMatchObject({
       converted: 1
     });
+    expect((await stored(page)).contentText).toBe("Kontak");
+  });
+
+  test("stops before the next page when the job is aborted, and says so", async () => {
+    const id = await seed(paragraph("Satu"));
+
+    expect(
+      await run({ commit: true, signal: AbortSignal.abort() })
+    ).toMatchObject({ scanned: 0, converted: 0, partial: true });
+    expect((await stored(id)).contentText).toBe("client text");
+  });
+
+  test("the command converts pages, which awcms_worker may only read", async () => {
+    expect(workerRoleActivated).toBe(true);
+    const page = await seed(paragraph("Kontak"), { table: "awcms_blog_pages" });
+
+    const command = Bun.spawnSync(
+      ["bun", "scripts/blog-portable-text-backfill.ts", "--commit"],
+      {
+        env: {
+          ...process.env,
+          DATABASE_URL: appRoleUrlForDatabase(EPHEMERAL_DATABASE_NAME),
+          WORKER_DATABASE_URL: workerRoleUrlForDatabase(EPHEMERAL_DATABASE_NAME)
+        },
+        stdout: "pipe",
+        stderr: "pipe"
+      }
+    );
+    const output = `${command.stdout}\n${command.stderr}`;
+
+    expect(output).not.toContain("permission denied");
+    expect(command.exitCode, output).toBe(0);
     expect((await stored(page)).contentText).toBe("Kontak");
   });
 

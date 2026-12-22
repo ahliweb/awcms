@@ -28,14 +28,15 @@ import { convertLegacyBody } from "../domain/legacy-body-conversion";
  * DETERMINISTIC (position-derived keys, no clock, no randomness), a second run
  * after a crash converts only what the first one missed and rewrites nothing.
  *
- * ## A body the write path would refuse is not written (Issue #2212)
+ * ## A body that would be refused or incomplete is not written (Issue #2212)
  *
  * Legacy `blocks` were never validated structurally, so a conversion can yield
- * a document `validatePortableTextDocument` rejects, such as a level 7 heading.
- * Storing it would leave an article its author can no longer save. The row is
- * left alone instead: it keeps rendering through the `content_json` fallback of
- * `renderBlogBodyHtml`, and the run counts it and logs its id, never its text.
- * Correcting `content_json.blocks` and running the job again converts it.
+ * a document `validatePortableTextDocument` rejects, such as a level 7 heading,
+ * or one that lacks a block of an unknown type. Storing the first would leave
+ * an article its author can no longer save. The row is left alone instead: it
+ * keeps rendering through the `content_json` fallback of `renderBlogBodyHtml`,
+ * and the run counts it and logs its id, never its text. Correcting
+ * `content_json.blocks` and running the job again converts it.
  *
  * ## One transaction per page, not per tenant
  *
@@ -62,16 +63,18 @@ export type PortableTextBackfillOptions = {
    */
   batchLimit?: number;
   correlationId?: string;
+  /** Checked before each page; an aborted run reports `partial`. */
+  signal?: AbortSignal;
 };
 
 export type PortableTextBackfillResult = {
   scanned: number;
   converted: number;
-  /** Rows with nothing to convert: no `blocks` array, or no block of a known type. */
+  /** Rows with nothing to convert: no `blocks` array, or nothing in it. */
   skippedNoBlocks: number;
-  /** Rows whose converted body the write path would refuse. Left unchanged. */
+  /** Rows whose converted body would be refused or incomplete. Left unchanged. */
   skippedInvalid: number;
-  /** `true` when this run stopped at its batch limit; the next run continues. */
+  /** `true` when this run stopped with rows left to read; the next run continues. */
   partial: boolean;
 };
 
@@ -88,6 +91,7 @@ const TABLES = ["awcms_blog_posts", "awcms_blog_pages"] as const;
 
 export type PortableTextBackfillTable = (typeof TABLES)[number];
 
+/** A row that another transaction holds is left out, and not counted; the next run reads it. */
 async function selectLegacyRows(
   tx: Bun.SQL,
   tenantId: string,
@@ -136,22 +140,23 @@ async function backfillPage(
   afterId: string,
   options: { commit: boolean; batchLimit: number; correlationId?: string }
 ): Promise<BackfillPage> {
-  const rows = await selectLegacyRows(
+  // One row more than the page holds, so that a full last page is not mistaken
+  // for one with rows behind it.
+  const found = await selectLegacyRows(
     tx,
     tenantId,
     table,
     afterId,
-    options.batchLimit
+    options.batchLimit + 1
   );
+  const rows = found.slice(0, options.batchLimit);
   const page: BackfillPage = {
     scanned: rows.length,
     converted: 0,
     skippedNoBlocks: 0,
     skippedInvalid: 0,
     nextAfterId:
-      rows.length < options.batchLimit
-        ? null
-        : (rows[rows.length - 1]?.id ?? null)
+      found.length > rows.length ? (rows[rows.length - 1]?.id ?? null) : null
   };
 
   for (const row of rows) {
@@ -217,7 +222,7 @@ export async function backfillPortableTextForTenant(
 ): Promise<PortableTextBackfillResult> {
   const commit = options.commit ?? false;
   const batchLimit = options.batchLimit ?? PORTABLE_TEXT_BACKFILL_BATCH_LIMIT;
-  const { correlationId } = options;
+  const { correlationId, signal } = options;
   const totals: PortableTextBackfillResult = {
     scanned: 0,
     converted: 0,
@@ -231,6 +236,11 @@ export async function backfillPortableTextForTenant(
     let afterId: string | null = NIL_UUID;
 
     while (afterId !== null) {
+      if (signal?.aborted) {
+        totals.partial = true;
+        break;
+      }
+
       const pageStart: string = afterId;
       const page: BackfillPage = await withTenantOrThrow(
         sql,

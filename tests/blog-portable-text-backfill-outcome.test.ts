@@ -1,7 +1,7 @@
 /**
  * Issue #2212: what an operator reads at the end of
- * `bun run blog:portable-text:backfill`. A green exit must mean that nothing is
- * left to convert and no row was refused.
+ * `bun run blog:portable-text:backfill`. A green exit must mean that the run
+ * read every tenant to the end and refused no row.
  */
 import { describe, expect, test } from "bun:test";
 
