@@ -1200,10 +1200,10 @@ export const blogContentModule = defineModule({
       schedule: {
         mode: "manual",
         because:
-          "One-shot data migration (ADR-0100). It converts each legacy content_json.blocks body into body_portable_text exactly once; its selection predicate is body_portable_text = '[]'::jsonb, so a scheduled re-run would find nothing and burn a connection every night forever. An operator runs it with --commit after sql/134 is applied, repeating until the report stops saying partial."
+          "One-shot data migration (ADR-0100). It converts each legacy content_json.blocks body into body_portable_text exactly once; its selection predicate is body_portable_text = '[]'::jsonb, so a scheduled re-run would find nothing and burn a connection every night forever. An operator runs it with --commit after sql/134 is applied, repeating while the report says that tenants still have rows to convert."
       },
       purpose:
-        "Convert legacy content_json.blocks bodies to the canonical Portable Text column for every active tenant, rewriting content_text from the converted body. DRY-RUN unless --commit.",
+        "Convert legacy content_json.blocks bodies to the canonical Portable Text column for every active tenant, rewriting content_text from the converted body. A body the write path would refuse is left unchanged and counted (skippedInvalid). DRY-RUN unless --commit.",
       recommendedSchedule:
         "Once, by an operator, immediately after sql/134 is applied. Repeat until the run reports no remaining rows.",
       environmentNotes:

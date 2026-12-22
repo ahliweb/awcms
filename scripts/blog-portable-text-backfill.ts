@@ -20,9 +20,13 @@
  * remainder next run" convention the scheduled-publish job and the audit-log
  * purge already use.
  *
- * Not a scheduled job: it is a one-shot cutover step, so it carries no job
- * descriptor and no crontab entry. An operator runs it once with `--commit`
- * after `sql/134` is applied, repeating until `partial` is false.
+ * A row whose converted body the write path would refuse is left unchanged and
+ * counted in `skippedInvalid` (Issue #2212). Such a run also exits non-zero, and
+ * running it again does not help: the log names the rows, and a person decides.
+ *
+ * Not a scheduled job: it is a one-shot cutover step, so it carries no crontab
+ * entry. An operator runs it once with `--commit` after `sql/134` is applied,
+ * repeating while the report says that tenants still have rows to convert.
  */
 import { getWorkerDatabaseClient } from "../src/lib/database/client";
 import {
@@ -36,6 +40,38 @@ import {
 } from "../src/lib/jobs/job-runner";
 import { fetchActiveTenants } from "../src/lib/jobs/batching";
 import { backfillPortableTextForTenant } from "../src/modules/blog-content/application/portable-text-backfill";
+
+/** Turns the counts of one run into its status and the line an operator reads. */
+export function backfillOutcome(run: {
+  commit: boolean;
+  converted: number;
+  partialTenants: number;
+  skippedInvalid: number;
+}): { status: "success" | "partial"; detail: string | undefined } {
+  const notes: string[] = [];
+
+  if (!run.commit) {
+    notes.push(
+      `dry-run: ${run.converted} row(s) WOULD be converted. Re-run with --commit to write.`
+    );
+  } else if (run.partialTenants > 0) {
+    notes.push(
+      `${run.partialTenants} tenant(s) still have rows to convert; run again.`
+    );
+  }
+
+  if (run.skippedInvalid > 0) {
+    notes.push(
+      `${run.skippedInvalid} row(s) skipped: the converted body fails validation. The log lists their ids.`
+    );
+  }
+
+  return {
+    status:
+      run.partialTenants > 0 || run.skippedInvalid > 0 ? "partial" : "success",
+    detail: notes.length > 0 ? notes.join(" ") : undefined
+  };
+}
 
 async function main() {
   const sql = getWorkerDatabaseClient();
@@ -57,6 +93,7 @@ async function main() {
           let scanned = 0;
           let converted = 0;
           let skippedNoBlocks = 0;
+          let skippedInvalid = 0;
           let partialTenants = 0;
 
           for (const tenant of tenants) {
@@ -73,26 +110,27 @@ async function main() {
             scanned += tenantResult.scanned;
             converted += tenantResult.converted;
             skippedNoBlocks += tenantResult.skippedNoBlocks;
+            skippedInvalid += tenantResult.skippedInvalid;
             if (tenantResult.partial) {
               partialTenants += 1;
             }
           }
 
           return {
-            status:
-              partialTenants > 0 ? ("partial" as const) : ("success" as const),
+            ...backfillOutcome({
+              commit,
+              converted,
+              partialTenants,
+              skippedInvalid
+            }),
             itemCounts: {
               tenantsChecked: tenants.length,
               scanned,
               converted,
               skippedNoBlocks,
+              skippedInvalid,
               partialTenants
-            },
-            detail: commit
-              ? partialTenants > 0
-                ? `${partialTenants} tenant(s) still have rows to convert; run again.`
-                : undefined
-              : `dry-run: ${converted} row(s) WOULD be converted. Re-run with --commit to write.`
+            }
           };
         }
       },
