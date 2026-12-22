@@ -93,9 +93,12 @@ test.describe("deleting from the blog lists", () => {
 
       const submit = panel.locator("[data-reason-panel-submit]");
       await expect(submit).toBeDisabled();
+      // It has to look disabled as well, or a click on it seems to do nothing.
+      await expect(submit).toHaveCSS("opacity", "0.55");
 
       const reason = `Duplikat ${kind} ${run}`;
       await panel.locator("[data-reason-panel-textarea]").fill(reason);
+      await expect(submit).toHaveCSS("opacity", "1");
       const answer = page.waitForResponse(
         (response) =>
           response.request().method() === "DELETE" &&
