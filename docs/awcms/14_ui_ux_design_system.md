@@ -724,11 +724,11 @@ The catalogues are **hand-maintained and machine-verified** — the reverse of t
 **Two gates, deliberately separate** ([ADR-0095](../adr/0095-the-interface-speaks-the-readers-language.md)):
 
 - `bun run i18n:catalog:check` — **consistency.** Recompiles every `.po` and compares bytes (so a `.generated.ts` cannot drift from its source); asserts every msgid the code asks for is declared; checks each catalogue's `nplurals` against the code's plural table; checks placeholder parity between msgid and msgstr; and reports the still-untranslated `id` count against a ledger that **may only shrink**.
-- `bun run i18n:screens:check` — **coverage.** Finds admin screens still rendering literal English text nodes, against its own shrink-only ledger of named screens. A new screen cannot join a list that never grows.
+- `bun run i18n:screens:check` — **coverage.** Finds admin screens still rendering literal English text nodes, against its own shrink-only ledger of named screens. A new screen cannot join a list that never grows. It also counts the text that browser scripts write (Issue #2223): a script cannot translate, so a sentence written there is English for every reader. Those counts are kept per file in `scripts/lib/i18n-script-text-ledger.ts` and may only shrink as well; a file that is not listed there may write none. The way off the list is to render the sentence with `t()` into a `data-msg-*` attribute and read it from there.
 
 Fusing the two would produce a gate that is green while every answer it gives is wrong; both scripts' headers say so at length.
 
-What the coverage gate deliberately does **not** scan: attributes. `aria-label="Close"` needs translating just as much, but `class="admin-card"` looks identical to the scanner, and a gate that reports class names trains its readers to ignore it. So a screen that passes may still have an untranslated `placeholder` or `aria-label` — check those by hand.
+What the coverage gate deliberately does **not** scan: attributes. `aria-label="Close"` needs translating just as much, but `class="admin-card"` looks identical to the scanner, and a gate that reports class names trains its readers to ignore it. So a screen that passes may still have an untranslated `placeholder` or `aria-label` — check those by hand. It does not read the shared client modules under `src/lib/ui` either.
 
 ### No raw enums, and `data-label` is translated (Issue #861, item 4 of #854)
 

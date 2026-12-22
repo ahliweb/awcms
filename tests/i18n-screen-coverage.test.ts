@@ -10,7 +10,11 @@
  */
 import { describe, expect, test } from "bun:test";
 
-import { extractTemplateText } from "../scripts/i18n-screen-coverage-check";
+import {
+  extractScriptText,
+  extractTemplateText,
+  scriptLedgerProblems
+} from "../scripts/i18n-screen-coverage-check";
 
 const frontmatter = `---\nconst t = (value: string) => value;\n---\n`;
 
@@ -110,5 +114,129 @@ describe("extractTemplateText — text the scanner must still see", () => {
 
     expect(texts).toContain("A rendered heading");
     expect(texts.join(" ")).not.toContain("A frontmatter string");
+  });
+});
+
+/**
+ * The script half (Issue #2223). A client script cannot translate, so a
+ * sentence written there is English for every reader, and the template scan
+ * above strips `<script>` by design and never saw it.
+ */
+describe("extractScriptText — reader text written in a browser script", () => {
+  const screen = (script: string): string =>
+    `${frontmatter}<p>Template text</p>\n<script>\n${script}\n</script>`;
+
+  test.each([
+    ["textContent", `empty.textContent = "None defined yet.";`],
+    ["one word", `remove.textContent = "Remove";`],
+    ["an attribute", `input.setAttribute("aria-label", "Close panel");`],
+    ["a message box", `errorBox.show("Could not save. Please try again.");`],
+    ["a confirmation", `await confirmAction("Delete this row?");`],
+    ["a busy label", `lockElement(button, "Saving…");`],
+    ["a returned sentence", `return "That code is already in use.";`],
+    ["a label map", `const LEGENDS = { category: "Categories" };`],
+    ["a fallback", `box.textContent = box.dataset.msgEmpty ?? "Nothing here";`],
+    ["lower case prose", `parts.push("ip not recorded");`],
+    ["an escaped ellipsis", `lockElement(button, "Saving\\u2026");`],
+    ["a value in place of a word", "box.textContent = ` (expires ${at} UTC)`;"]
+  ])("%s is found", (_name, script) => {
+    expect(extractScriptText(screen(script))).toHaveLength(1);
+  });
+
+  test("a template literal is one text, with its values left out", () => {
+    expect(
+      extractScriptText(
+        screen("box.textContent = `Token (shown once): ${result.data.token}`;")
+      )
+    ).toEqual(["Token (shown once): {}"]);
+  });
+
+  test("a text nested inside a template value is found as well", () => {
+    expect(
+      extractScriptText(
+        screen('box.textContent = `Row ${busy ? "Still loading" : id} done`;')
+      )
+    ).toEqual(["Still loading", "Row {} done"]);
+  });
+
+  test("a quote inside a regular expression does not open a string", () => {
+    expect(
+      extractScriptText(
+        screen(
+          `const parts = value.split(/["',]/).map((v) => v.trim());\n` +
+            `box.textContent = "Visible sentence.";`
+        )
+      )
+    ).toEqual(["Visible sentence."]);
+  });
+
+  test.each([
+    ["a selector", `document.querySelector("button[type=submit]");`],
+    [
+      "a selector passed to a typed call",
+      `group.querySelectorAll<HTMLInputElement | HTMLSelectElement>("input, select");`
+    ],
+    ["an element id", `document.getElementById("Main content");`],
+    ["a class list", `row.className = "btn btn-secondary";`],
+    [
+      "a class list picked by a condition",
+      `dot.className = ok ? "admin-pill admin-pill--ok" : "admin-pill admin-pill--bad";`
+    ],
+    ["a header", `const headers = { "Idempotency-Key": key };`],
+    ["a compared value", `if (event.key === "Escape") close();`],
+    ["a switch value", `switch (event.key) { case "Enter": submit(); }`],
+    ["an error code", `if (code === "RATE_LIMITED") retry();`],
+    ["a media query", `window.matchMedia("(prefers-color-scheme: dark)");`],
+    ["a developer error", `throw new Error("The form is missing its id");`],
+    [
+      "an audit reason, which is stored data",
+      `sendJson("DELETE", url, { reason: "Deleted from the admin console." });`
+    ],
+    ["a comment", `// This sentence explains the code.`],
+    [
+      "text the server handed over",
+      `box.textContent = box.dataset.msgEmpty ?? "";`
+    ]
+  ])("%s is not reader text", (_name, script) => {
+    expect(extractScriptText(screen(script))).toEqual([]);
+  });
+
+  test("the frontmatter runs on the server and is not a browser script", () => {
+    expect(
+      extractScriptText(
+        `---\n// A <script> cannot translate, so the text goes down.\nconst label = t("Server sentence.");\n---\n<p>Text</p>`
+      )
+    ).toEqual([]);
+  });
+});
+
+describe("scriptLedgerProblems — the list may only shrink", () => {
+  const found = new Map<string, readonly string[]>([
+    ["a.astro", ["First sentence.", "Second sentence."]]
+  ]);
+
+  test("an exact count passes", () => {
+    expect(scriptLedgerProblems(found, { "a.astro": 2 })).toEqual([]);
+  });
+
+  test("a new text on a screen that has none is refused", () => {
+    const problems = scriptLedgerProblems(found, {});
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("a.astro");
+    expect(problems[0]).toContain("First sentence.");
+  });
+
+  test("one more text than recorded is refused", () => {
+    expect(scriptLedgerProblems(found, { "a.astro": 1 })).toHaveLength(1);
+  });
+
+  test("a count that fell has to be lowered, so it cannot grow back", () => {
+    const problems = scriptLedgerProblems(found, { "a.astro": 3 });
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("2");
+  });
+
+  test("an entry whose texts are all gone has to be removed", () => {
+    expect(scriptLedgerProblems(new Map(), { "a.astro": 1 })).toHaveLength(1);
   });
 });

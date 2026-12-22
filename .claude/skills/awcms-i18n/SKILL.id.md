@@ -5,7 +5,7 @@ description: Tambah/ubah string UI atau konten multi-bahasa AWCMS yang benar. Gu
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:7d06d26049b6747648ae1509171fee74e93633786d6d464d3c637b6503d0e217 -->
+<!-- i18n-source-hash: sha256:782da1f89d5b15b559662f2f2bc01c4b9b62604a9eaaf65faaafb16cb68aa82a -->
 
 # AWCMS — i18n (String UI & Konten Multi-bahasa)
 
@@ -35,16 +35,17 @@ Pakai `tx("konteks", "Order")` bila satu kata Inggris yang sama butuh dua terjem
    Sebuah modul boleh memiliki string-nya sendiri dalam **fragmen**: `src/modules/<modul>/locales/en.po` dan `id.po` (#1460, epik #1356). `i18n:compile` menggabungkan berkas pusat dan semua fragmen ke `*.generated.ts` terurut yang sama, sehingga memindahkan entri di antara keduanya tidak mengubah apa pun di bundel. Fragmen tidak butuh header (yang mendeklarasikan `Language:` harus cocok dengan nama berkasnya); msgid yang dideklarasikan dua kali di mana pun (pusat + fragmen, atau dua modul), fragmen di direktori tanpa `module.ts`, atau berkas yang bukan `<locale-didukung>.po` menggagalkan gerbang. Deployment tanpa fragmen berperilaku persis seperti sebelumnya. Entri yang ada tetap di `locales/*.po` untuk saat ini; pindahkan hanya bersama tes yang me-grep berkas itu.
 3. **`bun run i18n:compile`** lalu commit `src/lib/i18n/catalogs/*.generated.ts` hasil regenerasi bersama berkas `.po`-nya. `i18n:catalog:check` mengompilasi ulang dan membandingkan byte, jadi berkas generated yang basi = gerbang merah, bukan perbedaan senyap.
 4. **Script klien tidak bisa menerjemahkan.** Katalognya modul server, dan mengirimkannya berarti mengirim kedua bahasa ke setiap browser. Kirim string yang sudah diterjemahkan sebagai atribut `data-*` — pola yang dipakai `AdminLayout.astro` untuk label busy tombol keluar, dan `ThemeToggle` untuk tiga label mode-nya.
+   Namai kalimatnya `data-msg-<nama>` di elemen yang menampilkannya, baca dengan `dataset.msgNama`, dan biarkan skrip mengisi placeholder seperti `{count}`. `tests/admin-i18n-labels.test.ts` gagal bila skrip sebuah halaman membaca pesan yang tidak dikirim halamannya. `reason` audit adalah data tersimpan dan tetap satu kalimat baku, apa pun bahasa orangnya.
 5. **Pesan per error code** saat ini dipetakan **per layar, inline** (`blog-ads.astro`, `blog-homepage.astro`). Tidak ada `translateErrorCode`/`buildClientErrorMessages` dan tidak ada `src/lib/i18n/error-messages.ts`, apa pun kata dokumen lama. Peta terpusat layak dibangun; sampai itu ada, ikuti pola lokalnya dan jaga konsistensi kalimatnya dengan tangan.
 
 ## Dua gerbang, sengaja dipisah
 
 - **`bun run i18n:catalog:check` — konsistensi.** Mengompilasi ulang setiap `.po` dan membandingkan byte; memastikan setiap msgid yang diminta kode sudah dideklarasikan; mencocokkan `nplurals` tiap katalog dengan `PLURAL_FORM_COUNT`; memeriksa paritas `{placeholder}` antara msgid dan msgstr; melaporkan jumlah `id` yang belum diterjemahkan terhadap **ledger yang hanya boleh MENGECIL**.
-- **`bun run i18n:screens:check` — cakupan.** Mencari layar admin yang masih merender teks Inggris literal, terhadap ledger-nya sendiri berisi nama-nama layar yang juga hanya boleh mengecil. Layar yang baru ditambahkan wajib diterjemahkan karena ia tidak bisa bergabung ke daftar yang tidak pernah bertambah.
+- **`bun run i18n:screens:check` — cakupan.** Mencari layar admin yang masih merender teks Inggris literal, terhadap ledger-nya sendiri berisi nama-nama layar yang juga hanya boleh mengecil. Layar yang baru ditambahkan wajib diterjemahkan karena ia tidak bisa bergabung ke daftar yang tidak pernah bertambah. Gerbang ini juga menghitung teks yang ditulis skrip browser, per berkas, terhadap `scripts/lib/i18n-script-text-ledger.ts` (Issue #2223). Berkas yang tidak terdaftar di sana tidak boleh menulis satu pun; turunkan angkanya di perubahan yang mengeluarkan teksnya.
 
-Menyatukan keduanya akan menghasilkan gerbang yang hijau sementara semua jawabannya salah; header kedua skrip itu menjelaskannya panjang lebar. **Jangan menaikkan ledger mana pun** — begitulah utang terjemahan menjadi permanen.
+Menyatukan keduanya akan menghasilkan gerbang yang hijau sementara semua jawabannya salah; header kedua skrip itu menjelaskannya panjang lebar. **Jangan menaikkan satu pun ledger ini** — begitulah utang terjemahan menjadi permanen.
 
-Yang sengaja **tidak** dipindai gerbang cakupan: atribut. `aria-label="Close"` sama butuhnya diterjemahkan, tetapi `class="admin-card"` terlihat identik bagi pemindai, dan gerbang yang melaporkan nama kelas melatih pembacanya untuk mengabaikannya. Jadi layar yang lolos masih bisa punya `placeholder`, `aria-label`, atau `title` yang belum diterjemahkan — periksa itu dengan tangan.
+Yang sengaja **tidak** dipindai gerbang cakupan: atribut. `aria-label="Close"` sama butuhnya diterjemahkan, tetapi `class="admin-card"` terlihat identik bagi pemindai, dan gerbang yang melaporkan nama kelas melatih pembacanya untuk mengabaikannya. Jadi layar yang lolos masih bisa punya `placeholder`, `aria-label`, atau `title` yang belum diterjemahkan — periksa itu dengan tangan. Modul klien bersama di `src/lib/ui` juga tidak dibacanya.
 
 ## Enum/status tertutup, dan `data-label`, tidak pernah teks mentah (Issue #861)
 

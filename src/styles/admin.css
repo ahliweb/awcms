@@ -1669,6 +1669,14 @@
   border-radius: var(--radius-md);
   background: var(--color-surface);
   color: var(--color-text-muted);
+  /* A notice can hold one word with nowhere to break. The one-time token of
+     `/admin/machine-credentials` is 83 characters; it ran out of the notice
+     and the whole page scrolled sideways, 333px at 375px wide (measured for
+     Issue #2223). `anywhere` and not `break-word`, as for `.cell-muted` below:
+     the word then also stops counting towards the notice's minimum width, so
+     a notice inside a grid or flex track cannot hold that track open. Prose
+     still breaks at its spaces first. */
+  overflow-wrap: anywhere;
 }
 
 /* ==================================================================== */
