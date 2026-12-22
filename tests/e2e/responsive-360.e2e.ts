@@ -1,7 +1,8 @@
 /**
- * Every static admin screen fits a 360px-wide viewport, AND a 640px-wide one
- * (200% browser zoom on a 1280×720 desktop), AND a 768px-wide one (tablet
- * portrait), AND a 1024px-wide one.
+ * Every static admin screen fits a 320px-wide viewport (400% browser zoom on a
+ * 1280×1024 desktop), AND a 360px-wide one, AND a 640px-wide one (200% zoom on
+ * a 1280×720 desktop), AND a 768px-wide one (tablet portrait), AND a
+ * 1024px-wide one.
  *
  * ## The gap this closes
  *
@@ -58,6 +59,20 @@
  * added to the SAME sweep with the SAME assertion and tolerance — not a new
  * file, and no exclusions — because the property under test is identical;
  * only the viewport differs.
+ *
+ * ## 320px (400% zoom) joined for #2222
+ *
+ * 320 CSS px is the width WCAG 2.2 SC 1.4.10 (Reflow) itself names, and the
+ * sweep stopped 40px short of it. Nothing loaded an admin screen there, so the
+ * top bar sticking out of the screen at that width was found by hand: its
+ * account link has a floor of its own (avatar plus role line) and the row
+ * cannot wrap, so every screen scrolled sideways by 25px for a person with one
+ * role and by up to 125px for a person with several.
+ *
+ * It is 320×256 and not 320×640 for the reason 640×360 is not 640×640: this is
+ * a 1280×1024 desktop at 400% zoom, and a zoomed desktop is short. A person at
+ * that zoom has five lines of text in view; a second scroll direction on top
+ * of that is what the criterion exists to prevent.
  *
  * ## Why this is a sibling of `admin-screens-render.e2e.ts`, not a change to it
  *
@@ -129,6 +144,11 @@ import {
 // than a file-level `test.use({ viewport })`, because that API can only
 // express one fixed viewport for the whole file/describe.
 const VIEWPORTS = [
+  {
+    width: 320,
+    height: 256,
+    why: "400% zoom of 1280×1024, the width WCAG 1.4.10 names"
+  },
   {
     width: 360,
     height: 640,
