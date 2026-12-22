@@ -869,7 +869,7 @@ const columnCount = canActOnAny ? 10 : 9;
                     <span
                       class="cell-strong"
                       set:text={item.originalFilename ?? item.objectKey}
-                    />
+                    />{" "}
                     <span class="cell-muted" set:text={item.objectKey} />
                   </td>
                   <td data-label={t("Type")} set:text={item.mimeType} />
@@ -910,7 +910,7 @@ const columnCount = canActOnAny ? 10 : 9;
                       <>
                         <span class="cell-muted">
                           {formatTimestamp(item.deletedAt)}
-                        </span>
+                        </span>{" "}
                         <span
                           class="cell-muted"
                           set:text={item.deleteReason ?? ""}

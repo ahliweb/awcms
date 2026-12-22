@@ -302,9 +302,9 @@ const editingBodyText = editingPage
   <Fragment slot="page-description">
     {t(
       "Standing site content \u2014 about, contact, policies. Pages have a narrower lifecycle than posts:"
-    )}
+    )}{" "}
     <strong>{t("draft, published, archived")}</strong>
-    {t(", with no review queue and no scheduling. Posts live on")}
+    {t(", with no review queue and no scheduling. Posts live on")}{" "}
     <a href="/admin/blog">{t("the blog console")}</a>.
   </Fragment>
 
@@ -718,8 +718,8 @@ const editingBodyText = editingPage
         <p class="form-legend">
           {t(
             "Creates a draft. Separate paragraphs with a blank line \u2014 each one becomes a"
-          )}
-          <code>{t("paragraph")}</code>
+          )}{" "}
+          <code>{t("paragraph")}</code>{" "}
           {t("block, the only block type this editor writes.")}
         </p>
         <p

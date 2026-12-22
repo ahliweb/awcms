@@ -720,6 +720,16 @@ The catalogues are **hand-maintained and machine-verified** — the reverse of t
 1. Use `t("The English sentence")` — or `tn()` for a count, `tx()` when the same English word needs two translations by context.
 2. Add the `msgid`/`msgstr` pair to `locales/en.po` **and** `locales/id.po`. There is nothing to extract; the gate below is what tells you if you forgot.
 3. Run `bun run i18n:compile` and commit the regenerated `catalogs/*.generated.ts` alongside the `.po` files.
+4. Write the space that has to stay. The build drops white space that holds a line break next to an element or an expression, so a text and the link on its next line are shown as one word. End the first line with `{" "}` (Issue #2245):
+
+   ```astro
+   <p>
+     {t("Reports are sent once a day, at the hour that is set on")}{" "}
+     <a href="/admin/reporting">{t("Reporting")}</a>.
+   </p>
+   ```
+
+   `tests/astro-template-spacing.test.ts` fails on a place that was missed. It reads texts, links, code and the plain `<span>`s of a cell. The distance around a badge, an icon or a button is the job of the stylesheet, so it does not look there.
 
 **Two gates, deliberately separate** ([ADR-0095](../adr/0095-the-interface-speaks-the-readers-language.md)):
 

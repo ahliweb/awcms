@@ -203,5 +203,6 @@ test("no template of this repository has one", () => {
       found.push(`${file}:${line} ${text}`);
   }
 
+  // Found one? End the line before it with {" "}.
   expect(found.sort()).toEqual([]);
 });

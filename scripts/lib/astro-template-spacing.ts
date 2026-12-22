@@ -119,8 +119,10 @@ function endsOf(node: TemplateNode | undefined, side: Side): End[] {
         ? [{ text: part.value }]
         : [];
     case "TemplateLiteral": {
-      const { cooked } = pick(part.quasis)!.value as { cooked: string };
-      return [cooked === "" ? VALUE : { text: cooked }];
+      const text = part
+        .quasis!.map(({ value }) => (value as { cooked: string }).cooked)
+        .join(VALUE.text);
+      return [{ text, isValue: text === VALUE.text }];
     }
     case "JSXExpressionContainer":
       return endsOf(part.expression, side);
