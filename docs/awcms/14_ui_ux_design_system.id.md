@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:184ee124a30d3cc193a8dbfa7ffc35e2984b0f71f31919cf2bd005bbc310b944 -->
+<!-- i18n-source-hash: sha256:47c6fa8a00dba948adfa0b29af8a0a5a2d885b76d87cd286f7acfe2a88244f2e -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -425,6 +425,10 @@ Sebuah layar selesai bila keempat belas butir ini benar.
 8. **Aksi baris.** Satu kata kerja sekunder, sisanya di bawah "Lainnya". Aksi
    destruktif diletakkan terakhir dan membuka dialog konfirmasi dengan alasan
    wajib. Tidak ada tombol merah padat di dalam baris.
+   > **Catatan status ([ADR-0198](../adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.id.md)):** standar aksi baris
+   > keluarga internal (DL-204: ikon selalu terlihat dengan tooltip) adalah
+   > **target, belum terpenuhi**. Aturan ini tidak berubah dan tetap berlaku
+   > sampai ADR implementasi yang mengubahnya Diterima.
 9. **Aksi berisiko paling akhir, di zona berisiko, dan perubahan hak meminta
    step-up.** Apa pun yang mengubah hak (peran, izin, kredensial) memerlukan
    step-up baru.
