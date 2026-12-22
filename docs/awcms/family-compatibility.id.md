@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](family-compatibility.md)
 
-<!-- i18n-source-hash: sha256:b1e96822a1417422b5f82295f02c88426c07e38a93ff20026a166238be1c96f0 -->
+<!-- i18n-source-hash: sha256:1df282a66f692f6178bb7dfb218ffd1ee1aba0e2812cfadb980868ba56db9850 -->
 
 # Manifes kontrak keluarga AWCMS
 
@@ -73,6 +73,10 @@ Selisih sengaja dari kontrak yang repo ini ikat — hari ini berarti kontrak [`a
 | `owasp-edition-pin-owned-here`      | Pin edisi OWASP/ASVS dimiliki repo ini; `awcms-astro` mengikutinya                                                                                                                                                 | ADR-0068 | 2027-02-04 |
 | `coop-corp-cross-origin-isolation`  | Repo ini kirim COOP/CORP; `awcms-astro` tidak — CORP DITOLAK eksplisit di sana                                                                                                                                     | ADR-0069 | 2027-02-04 |
 | `admin-user-surface-in-awcms-astro` | ADR-0051 **sebagaimana ditulis** berbunyi seluruh layar admin di sini; ADR-0070 mempersempitnya ke layar SISTEM — permukaan admin **USER** (tak pernah `owner`) boleh di `awcms-astro` bila situsnya menyatakannya | ADR-0070 | 2027-02-04 |
+
+### Posture standar hulu (bukan divergence)
+
+[ADR-0198](../adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.id.md) mengadopsi dua standar lintas-portofolio internal sebagai standar **target**, editor konten kaya (DL-203) dan aksi baris daftar admin (DL-204), dan mencatat celah terukurnya. Keduanya **bukan** entri `intentionalDivergences`: registri itu untuk selisih dari kontrak yang dimiliki repo ini atau diikat bersama `awcms-astro`, dan gerbangnya (alasan, pemilik, `reviewDate`, ADR) tidak cocok untuk target hulu. `family:conformance:check` tidak berubah. Usulan keamanan terpadu (DL-202) non-normatif di hulu dan **tidak** diadopsi. Tidak ada klaim kepatuhan; migrasi tanpa jadwal dan dilacak di dua issue.
 
 ## 6. Gate, contract test, dan evidence report
 
