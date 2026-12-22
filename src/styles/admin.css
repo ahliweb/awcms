@@ -329,12 +329,21 @@
  * signal), then — in the block at the foot of this file — the brand WORDMARK
  * and the language select's option text.
  *
- * The account role line does NOT drop, and an earlier `display: none` for it
+ * The account role line stays down to 360px. An earlier `display: none` for it
  * here was DEAD CODE: `.admin-account-meta` is declared below with
  * `display: flex` at the same specificity, so the later rule won and the line
- * rendered on a phone regardless. It is removed rather than moved, because the
- * line is genuinely wanted and is already bounded by `max-width: 150px` plus an
- * ellipsis — a long role list cannot widen the row.
+ * rendered on a phone regardless. It was removed rather than moved, because
+ * the line is wanted.
+ *
+ * This comment went on to say the line "is already bounded by
+ * `max-width: 150px` plus an ellipsis — a long role list cannot widen the
+ * row". That was wrong, and nobody had measured it. The bound is a MAXIMUM:
+ * `.admin-user-menu` was `flex: none`, so nothing let the line get narrower
+ * than its text. A long role list held the row 46px too wide at 414px and
+ * 125px too wide at 320px, and one short role still held it 25px too wide at
+ * 320px (Issue #2222). The rules that let the cluster give way are in the
+ * block at the foot of this file, after `.admin-account-meta` is declared, for
+ * the reason given in the paragraph above.
  */
 @media (max-width: 1024px) {
   .admin-palette-open,
@@ -3746,6 +3755,54 @@
     width: 2.25rem;
     min-width: 0;
     text-indent: -100vw;
+  }
+}
+
+/*
+ * Issue #2222 — the account cluster gives way too.
+ *
+ * It was the one thing in the row that could not. Sideways scroll of the page,
+ * measured in a browser on the build before this rule (CSS px):
+ *
+ *   role text        320  340  360  390  414  480
+ *   "owner"           25    9    0    0    0    0
+ *   five roles       125  108   91   66   46    0
+ *
+ * So a one-role account fitted at 360px, which is where the width sweep
+ * stopped, and nothing loaded the admin at 320px, the width WCAG 2.2
+ * SC 1.4.10 (Reflow) names.
+ *
+ * Two steps:
+ *
+ *   1. Below 768px the cluster may shrink, so a long role list ends in the
+ *      ellipsis `.admin-account-name` already declares. `.admin-user-menu`
+ *      was `flex: none` because, shrunk on its own, it let the link stick out
+ *      of it (ahliweb/awcms#843); the link is allowed to shrink with it here,
+ *      which is the half that was missing then.
+ *   2. Below 360px the role line drops. Shrinking is not enough there: 10px is
+ *      left for it, which renders as a bare ellipsis. The initials still link
+ *      to `/admin/account`, and the link's accessible name is the `sr-only`
+ *      "My account: {roles}" text, which this does not touch.
+ *
+ * These rules are HERE and not beside the other phone rules near the top of
+ * the file because `.admin-account-meta { display: flex }` is declared between
+ * the two places with the same specificity. Above it, the `display: none`
+ * below loses, which is how the previous rule for this never took effect.
+ */
+@media (max-width: 767.98px) {
+  .admin-user-menu {
+    flex: 0 1 auto;
+    min-width: 0;
+  }
+
+  .admin-account-link {
+    min-width: 0;
+  }
+}
+
+@media (max-width: 359.98px) {
+  .admin-account-meta {
+    display: none;
   }
 }
 

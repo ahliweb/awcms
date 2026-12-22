@@ -192,6 +192,7 @@ const routes = discoverAdminRoutes(ADMIN_PAGES_ROOT).filter(
 type Offender = {
   tag: string;
   identity: string;
+  left: number;
   right: number;
 };
 
@@ -199,6 +200,16 @@ type Offender = {
  * Collect up to `MAX_REPORTED_OFFENDERS` elements whose
  * `getBoundingClientRect().right` exceeds the viewport width, so a failure
  * message names actual culprits rather than just a scrollWidth number.
+ *
+ * An element inside a box that clips or scrolls sideways is left out (Issue
+ * #2222). Its own edge is past the viewport, but it is not what widens the
+ * page: a wide table in a `.table-scroll` wrapper scrolls inside the wrapper.
+ * Before this, the first cells of such a table took every place in the list
+ * on most screens at 320px, and the element that did widen the page was not
+ * named. If the clipping box itself sticks out, it is listed in its own right.
+ *
+ * `left` is reported next to `right` because the pair gives the element's
+ * width, which says whether it is too wide or only pushed too far.
  */
 async function findOverflowOffenders(
   page: Page,
@@ -207,13 +218,31 @@ async function findOverflowOffenders(
 ): Promise<Offender[]> {
   return page.evaluate(
     ({ viewportWidth, limit }) => {
-      const offenders: { tag: string; identity: string; right: number }[] = [];
+      const offenders: {
+        tag: string;
+        identity: string;
+        left: number;
+        right: number;
+      }[] = [];
+
+      const clippedByAnAncestor = (el: Element): boolean => {
+        for (
+          let box = el.parentElement;
+          box && box !== document.body;
+          box = box.parentElement
+        ) {
+          if (getComputedStyle(box).overflowX !== "visible") return true;
+        }
+
+        return false;
+      };
 
       for (const el of document.querySelectorAll("body *")) {
         if (offenders.length >= limit) break;
 
         const rect = el.getBoundingClientRect();
         if (rect.right <= viewportWidth) continue;
+        if (clippedByAnAncestor(el)) continue;
 
         const id = el.id ? `#${el.id}` : "";
         const cls =
@@ -224,6 +253,7 @@ async function findOverflowOffenders(
         offenders.push({
           tag: el.tagName.toLowerCase(),
           identity: `${id}${cls}`,
+          left: Math.round(rect.left),
           right: Math.round(rect.right)
         });
       }
@@ -301,7 +331,9 @@ test.describe("every static admin screen fits its target viewport", () => {
           MAX_REPORTED_OFFENDERS
         );
         const offenderList = offenders
-          .map((o) => `<${o.tag}${o.identity}> right=${o.right}px`)
+          .map(
+            (o) => `<${o.tag}${o.identity}> left=${o.left}px right=${o.right}px`
+          )
           .join(", ");
 
         expect
