@@ -181,13 +181,23 @@ Ordering inside the run is not `fullyParallel` alone — see convention 7.
      `document.documentElement.scrollWidth <= innerWidth` for overflow.
 
    The overflow sweep (`tests/e2e/responsive-360.e2e.ts`, Issue #884) does
-   exactly that for every static admin screen at four viewports: **360px**
-   (narrowest phone), **640×360** (a 1280×720 desktop at 200% browser zoom —
+   exactly that for every static admin screen at five viewports: **320×256**
+   (a 1280×1024 desktop at 400% browser zoom; 320 CSS px is the width WCAG 2.2
+   SC 1.4.10 names, Issue #2222), **360px** (narrowest phone), **640×360** (a
+   1280×720 desktop at 200% browser zoom —
    WCAG 2.1 SC 1.4.10 measures reflow in CSS px and Playwright has no real
    zoom API, so the equivalent CSS viewport stands in; the HEIGHT matters
    too), **768px** (tablet portrait) and **1024px**. Add a width as a
    `{width, height, why}` entry in its `VIEWPORTS` table — one `test()` each,
    same assertion, never an exemption or a larger tolerance.
+
+   **No sideways scroll is not proof that a row fits** (Issue #2222). A flex
+   group with `min-width: 0` shrinks while its children keep their width, so
+   they leave its box and slide over the next control; the page is no wider
+   and the sweep passes. The first fix for the top bar did exactly that at
+   360px. `tests/e2e/admin-topbar-narrow.e2e.ts` compares each control in the
+   row with the next one for that reason. When a change makes something
+   shrinkable, measure the neighbours, and look at a screenshot.
 
 7. **Every new spec must be classified into a WAVE, and the read wave is
    enforced at run time.** All specs share ONE seeded tenant, so a spec that

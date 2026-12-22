@@ -105,8 +105,9 @@
  *
  * A bare `false` is a useless failure message, so on overflow this also
  * collects which elements caused it — tag name, id/class if present, and the
- * measured right edge — capped at 5 so the message stays readable instead of
- * dumping the whole DOM.
+ * measured left and right edges — capped at 5 so the message stays readable
+ * instead of dumping the whole DOM. Elements inside a box that clips or
+ * scrolls sideways are left out: see `findOverflowOffenders`.
  *
  * Like the render sweep, this uses `expect.soft` per route: a hard assertion
  * would stop at the first broken screen, and the point of a fleet sweep is to
@@ -188,12 +189,16 @@ const routes = discoverAdminRoutes(ADMIN_PAGES_ROOT).filter(
   (route) => !route.dynamic
 );
 
-/** One element whose right edge sticks out past the viewport. */
+/**
+ * One thing that reaches past the viewport: an element's own box, or the
+ * content of a box that is itself inside the screen (`content: true`).
+ */
 type Offender = {
   tag: string;
   identity: string;
   left: number;
   right: number;
+  content: boolean;
 };
 
 /**
@@ -210,6 +215,12 @@ type Offender = {
  *
  * `left` is reported next to `right` because the pair gives the element's
  * width, which says whether it is too wide or only pushed too far.
+ *
+ * Text and generated content have no element of their own. A long word in a
+ * block that fits the screen sticks out of the block, and no element's
+ * rectangle shows it: `/admin/reporting` scrolled 22px sideways at 320px with
+ * nothing in the list. So the innermost boxes whose CONTENT runs past the edge
+ * are listed too, marked `content of`.
  */
 async function findOverflowOffenders(
   page: Page,
@@ -223,7 +234,9 @@ async function findOverflowOffenders(
         identity: string;
         left: number;
         right: number;
+        content: boolean;
       }[] = [];
+      const reported: Element[] = [];
 
       const clippedByAnAncestor = (el: Element): boolean => {
         for (
@@ -237,6 +250,16 @@ async function findOverflowOffenders(
         return false;
       };
 
+      const identityOf = (el: Element): string => {
+        const id = el.id ? `#${el.id}` : "";
+        const cls =
+          typeof el.className === "string" && el.className.trim()
+            ? `.${el.className.trim().split(/\s+/).join(".")}`
+            : "";
+
+        return `${id}${cls}`;
+      };
+
       for (const el of document.querySelectorAll("body *")) {
         if (offenders.length >= limit) break;
 
@@ -244,17 +267,51 @@ async function findOverflowOffenders(
         if (rect.right <= viewportWidth) continue;
         if (clippedByAnAncestor(el)) continue;
 
-        const id = el.id ? `#${el.id}` : "";
-        const cls =
-          typeof el.className === "string" && el.className.trim()
-            ? `.${el.className.trim().split(/\s+/).join(".")}`
-            : "";
-
+        reported.push(el);
         offenders.push({
           tag: el.tagName.toLowerCase(),
-          identity: `${id}${cls}`,
+          identity: identityOf(el),
           left: Math.round(rect.left),
-          right: Math.round(rect.right)
+          right: Math.round(rect.right),
+          content: false
+        });
+      }
+
+      // Boxes that fit the screen and hold something that does not. A box that
+      // holds an element already listed is left out: that element is the
+      // answer, and so is one inside a listed element.
+      const holders: { el: Element; left: number; right: number }[] = [];
+
+      for (const el of document.querySelectorAll("body *")) {
+        const style = getComputedStyle(el);
+        if (style.display === "inline" || style.overflowX !== "visible") {
+          continue;
+        }
+        if (el.scrollWidth <= el.clientWidth + 1) continue;
+
+        const rect = el.getBoundingClientRect();
+        const contentRight = rect.left + el.clientLeft + el.scrollWidth;
+        if (contentRight <= viewportWidth + 1) continue;
+        if (clippedByAnAncestor(el)) continue;
+        if (reported.some((box) => el.contains(box) || box.contains(el))) {
+          continue;
+        }
+
+        holders.push({ el, left: rect.left, right: contentRight });
+      }
+
+      for (const holder of holders) {
+        if (offenders.length >= limit) break;
+        if (holders.some((o) => o !== holder && holder.el.contains(o.el))) {
+          continue;
+        }
+
+        offenders.push({
+          tag: holder.el.tagName.toLowerCase(),
+          identity: identityOf(holder.el),
+          left: Math.round(holder.left),
+          right: Math.round(holder.right),
+          content: true
         });
       }
 
@@ -332,7 +389,9 @@ test.describe("every static admin screen fits its target viewport", () => {
         );
         const offenderList = offenders
           .map(
-            (o) => `<${o.tag}${o.identity}> left=${o.left}px right=${o.right}px`
+            (o) =>
+              `${o.content ? "content of " : ""}<${o.tag}${o.identity}> ` +
+              `left=${o.left}px right=${o.right}px`
           )
           .join(", ");
 
@@ -342,10 +401,9 @@ test.describe("every static admin screen fits its target viewport", () => {
             `${route.url} (${route.source}) scrolls sideways at ${width}px: ` +
               `document.documentElement.scrollWidth is ${scrollWidth}px. ` +
               (offenders.length > 0
-                ? `Elements sticking out past ${width}px: ${offenderList}.`
-                : "No single element was found past the edge — the overflow " +
-                  "may come from a combination (e.g. flex/grid children) " +
-                  "rather than one element.")
+                ? `Sticking out past ${width}px: ${offenderList}.`
+                : "Nothing was found past the edge: no element's own box, " +
+                  "and no box whose content runs past it.")
           )
           .toBeLessThanOrEqual(width + OVERFLOW_TOLERANCE_PX);
       }

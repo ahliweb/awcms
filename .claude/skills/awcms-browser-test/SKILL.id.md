@@ -5,7 +5,7 @@ description: Tulis/jalankan browser E2E test AWCMS dengan Playwright di atas Bun
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:235126068b396558cc547d53b37edfbc41836696f72d461a71bce748e3d277bd -->
+<!-- i18n-source-hash: sha256:cd91987c5345942264da040c834d141292abca33e2b44ddfd79d325a5cff46ab -->
 
 # AWCMS — Browser E2E Test (Playwright + Bun)
 
@@ -186,14 +186,26 @@ test:e2e` (atau `bunx playwright test`) diam-diam menjalankan proses
      `document.documentElement.scrollWidth <= innerWidth` untuk overflow.
 
    Sapuan overflow (`tests/e2e/responsive-360.e2e.ts`, Issue #884) melakukan
-   persis itu untuk setiap layar admin statis pada empat viewport: **360px**
-   (ponsel tersempit), **640×360** (desktop 1280×720 pada zoom browser 200% —
+   persis itu untuk setiap layar admin statis pada lima viewport: **320×256**
+   (desktop 1280×1024 pada zoom browser 400%; 320 piksel CSS adalah lebar yang
+   disebut WCAG 2.2 SC 1.4.10, Issue #2222), **360px** (ponsel tersempit),
+   **640×360** (desktop 1280×720 pada zoom browser 200% —
    WCAG 2.1 SC 1.4.10 mengukur reflow dalam piksel CSS dan Playwright tak
    punya API zoom sungguhan, jadi viewport CSS yang setara dipakai; tingginya
    juga penting), **768px** (tablet potret) dan **1024px**. Tambahkan lebar
    sebagai entri `{width, height, why}` di tabel `VIEWPORTS`-nya — satu
    `test()` masing-masing, asersi yang sama, tanpa pengecualian atau toleransi
    lebih besar.
+
+   **Tidak bisa digulir menyamping bukan bukti sebuah baris muat** (Issue
+   #2222). Kelompok flex ber-`min-width: 0` menyusut sementara anak-anaknya
+   tetap selebar semula, jadi mereka keluar dari kotaknya dan bergeser menimpa
+   kontrol berikutnya; halamannya tidak melebar dan sapuan tetap lulus.
+   Perbaikan pertama untuk topbar melakukan persis itu di 360px.
+   `tests/e2e/admin-topbar-narrow.e2e.ts` membandingkan setiap kontrol di baris
+   itu dengan kontrol berikutnya karena alasan itu. Bila sebuah perubahan
+   membuat sesuatu bisa menyusut, ukur tetangganya, dan lihat tangkapan
+   layarnya.
 
 7. **Setiap spec baru WAJIB diklasifikasikan ke sebuah GELOMBANG, dan
    gelombang baca ditegakkan saat RUNTIME.** Semua spec berbagi SATU tenant

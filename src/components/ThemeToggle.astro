@@ -126,5 +126,13 @@ const MODE_ICONS = [
     .theme-toggle-label {
       display: none;
     }
+
+    /* With the word gone the box holds one 16px glyph, so it is the same 32px
+       square as the other icon controls in the row (`min-width` in
+       `.admin-topbar-btn`). The 20px of side padding was room the row did not
+       have: see the Issue #2222 block in `admin.css`. */
+    .theme-toggle {
+      padding: 0;
+    }
   }
 </style>

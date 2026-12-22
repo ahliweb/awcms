@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](07_sprint_testing_production_readiness.md)
 
-<!-- i18n-source-hash: sha256:3363d98b920e9005a040a3785af3ff60508ecb4c3b6eae2e23ae3810771a68c4 -->
+<!-- i18n-source-hash: sha256:701baf5a113461d06b74a5f1b30e8e134caea87d2dc950dfc3ec06ae045bdc4c -->
 
 # Bagian 7 — Sprint Plan, Testing Checklist, dan Production Readiness
 
@@ -253,8 +253,10 @@ playwright test`, Bun-only), terpisah dari `bun test`
 
 > **Sapuan overflow responsif (Issue #884).** `tests/e2e/responsive-360.e2e.ts`
 > memuat setiap layar `/admin/*` statis dan menegaskan
-> `document.documentElement.scrollWidth <= innerWidth` (+1px) pada empat
-> viewport: **360px** (ponsel tersempit), **640×360** (desktop 1280×720 pada
+> `document.documentElement.scrollWidth <= innerWidth` (+1px) pada lima
+> viewport: **320×256** (desktop 1280×1024 pada zoom browser 400%; 320 piksel
+> CSS adalah lebar yang disebut WCAG 2.2 SC 1.4.10; Issue #2222), **360px**
+> (ponsel tersempit), **640×360** (desktop 1280×720 pada
 > zoom browser 200% — WCAG 2.1 SC 1.4.10 mengukur reflow dalam piksel CSS dan
 > Playwright tak punya API zoom, jadi viewport CSS yang setara dipakai),
 > **768px** (tablet potret) dan **1024px** (tumpang-tindih topbar #843). Tiap

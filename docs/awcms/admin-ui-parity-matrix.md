@@ -756,7 +756,8 @@ index.astro`'s one remaining `.stat-value` hit was a stale doc-comment
   values — see that file's own ledger comments).
 - **Responsive/E2E sweep:** `tests/e2e/responsive-360.e2e.ts` (360px/1024px
   at the time of this issue; since #884 it sweeps 360px, 640×360 = 200%
-  browser zoom of a 1280×720 desktop, 768px tablet portrait and 1024px —
+  browser zoom of a 1280×720 desktop, 768px tablet portrait and 1024px, and
+  since #2222 also 320×256 = 400% browser zoom of a 1280×1024 desktop —
   no sideways scroll at any of them) and `tests/e2e/admin-screens-render.e2e.ts` (every
   admin screen renders) re-run against a fresh Postgres 18.4 + full
   migration + seeded tenant — both green, plus the full `bun run test:e2e`

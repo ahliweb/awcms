@@ -338,11 +338,11 @@
  * This comment went on to say the line "is already bounded by
  * `max-width: 150px` plus an ellipsis — a long role list cannot widen the
  * row". That was wrong, and nobody had measured it. The bound is a MAXIMUM:
- * `.admin-user-menu` was `flex: none`, so nothing let the line get narrower
+ * `.admin-user-menu` is `flex: none`, so nothing let the line get narrower
  * than its text. A long role list held the row 46px too wide at 414px and
  * 125px too wide at 320px, and one short role still held it 25px too wide at
- * 320px (Issue #2222). The rules that let the cluster give way are in the
- * block at the foot of this file, after `.admin-account-meta` is declared, for
+ * 320px (Issue #2222). The rules that let the role text give way are in the
+ * Issue #2222 block further down, after `.admin-account-meta` is declared, for
  * the reason given in the paragraph above.
  */
 @media (max-width: 1024px) {
@@ -2422,9 +2422,30 @@
  */
 .card-header {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: var(--sp-2);
   margin-bottom: var(--sp-3);
+}
+
+/*
+ * Issue #2222 — the header wraps, and the title takes the room that is left.
+ *
+ * A title cannot get narrower than its longest word and the badge does not
+ * wrap at all. On the dashboard's "Sync Health" card in Indonesian, the
+ * language a new tenant starts in, the two did not fit one line of a 320px
+ * screen, and the badge ended 14px past its edge (measured). Now the badge
+ * goes to a line of its own, still at the far end.
+ *
+ * `flex: 1` and not `flex-wrap` alone: with only the wrap, a long title would
+ * be what moves to the second line, and its icon would stay behind on the
+ * first. With it the title counts as its longest word when the lines are
+ * made up, stays beside its icon, and wraps inside the room it gets. On a line
+ * that holds all three it changes nothing: the title is left-aligned in a
+ * wider box and the badge is where it was.
+ */
+.card-header > h2 {
+  flex: 1;
 }
 
 /* The badge is what goes to the far end — see above. Declared here so the
@@ -3759,39 +3780,65 @@
 }
 
 /*
- * Issue #2222 — the account cluster gives way too.
+ * Issue #2222 — the role text gives way, and only the role text.
  *
- * It was the one thing in the row that could not. Sideways scroll of the page,
- * measured in a browser on the build before this rule (CSS px):
+ * The account cluster was the one thing in the row that could not. Sideways
+ * scroll of the whole page, measured in a browser on the build before this
+ * block (CSS px):
  *
  *   role text        320  340  360  390  414  480
  *   "owner"           25    9    0    0    0    0
- *   five roles       125  108   91   66   46    0
+ *   three roles      125  108   91   66   46    0
  *
  * So a one-role account fitted at 360px, which is where the width sweep
  * stopped, and nothing loaded the admin at 320px, the width WCAG 2.2
  * SC 1.4.10 (Reflow) names.
  *
- * Two steps:
+ * Letting the cluster shrink is not enough, and the first attempt at this did
+ * exactly that. `.admin-brand-cluster` and `.admin-topbar-right` are both
+ * `min-width: 0`, so the row's missing width was shared out between them by
+ * size. A group that "shrinks" keeps its children at their full width; they
+ * leave its box. The page stopped scrolling sideways and the brand tile slid
+ * under the sync indicator instead, and "owner" was cut to "o…" at 360px,
+ * where it had been shown whole. Neither shows up as overflow.
  *
- *   1. Below 768px the cluster may shrink, so a long role list ends in the
- *      ellipsis `.admin-account-name` already declares. `.admin-user-menu`
- *      was `flex: none` because, shrunk on its own, it let the link stick out
- *      of it (ahliweb/awcms#843); the link is allowed to shrink with it here,
- *      which is the half that was missing then.
- *   2. Below 360px the role line drops. Shrinking is not enough there: 10px is
- *      left for it, which renders as a bare ellipsis. The initials still link
- *      to `/admin/account`, and the link's accessible name is the `sr-only`
+ * What the rules below do, on a row that was 374px wide with one short role:
+ *
+ *   1. The hairline before the account drops (15px with its gap) and the theme
+ *      toggle becomes the 32px square the other icon controls already are
+ *      (6px; in `ThemeToggle.astro`, beside the rule that hides its label).
+ *      That is real room: 353px, so "owner" is whole at 360px with 7px over.
+ *   2. The brand cluster may not shrink, so everything the row lacks reaches
+ *      the right-hand group, and inside it the account cluster is the only
+ *      thing that may. Its link shrinks with it (`min-width: 0`; without that
+ *      the link leaves the cluster, which is ahliweb/awcms#843), down to the
+ *      role text, which ends in the ellipsis it already declares.
+ *   3. Below 360px the role line drops: 309px. Under 20px would be left for
+ *      it, which is an ellipsis and nothing else. The initials still link to
+ *      `/admin/account`, and the link's accessible name is the `sr-only`
  *      "My account: {roles}" text, which this does not touch.
  *
+ * A control added to this row costs its width plus an 8px gap out of those
+ * numbers. `tests/e2e/admin-topbar-narrow.e2e.ts` measures the row control by
+ * control at ten widths and says which one no longer fits.
+ *
  * These rules are HERE and not beside the other phone rules near the top of
- * the file because `.admin-account-meta { display: flex }` is declared between
- * the two places with the same specificity. Above it, the `display: none`
- * below loses, which is how the previous rule for this never took effect.
+ * the file because `.admin-account-meta { display: flex }` and
+ * `.admin-user-menu { flex: none }` are declared between the two places with
+ * the same specificity. Above them, the rules below lose, which is how the
+ * previous `display: none` for the role line never took effect.
  */
 @media (max-width: 767.98px) {
+  .admin-topbar-divider {
+    display: none;
+  }
+
+  .admin-brand-cluster {
+    flex-shrink: 0;
+  }
+
   .admin-user-menu {
-    flex: 0 1 auto;
+    flex-shrink: 1;
     min-width: 0;
   }
 
@@ -3803,6 +3850,31 @@
 @media (max-width: 359.98px) {
   .admin-account-meta {
     display: none;
+  }
+}
+
+/*
+ * Issue #2222 — below 360px a button's label may wrap.
+ *
+ * `nowrap` is right for a row of buttons and wrong for a label that is longer
+ * than the room it has: the button keeps its width and the page scrolls
+ * sideways. Two did at 320px, in Indonesian (measured): "Kelola daftar dan
+ * kampanye Mailketing" on `/admin/email-senders`, a 294px button that ended
+ * 30px past the screen, and "Wajibkan persetujuan" on
+ * `/admin/social-publishing/rules`, 12px past.
+ *
+ * Only below 360px. Those are the widths this issue is the first to support,
+ * so nothing that was right before can change: from 360px up a button is
+ * exactly what it was. A label that wraps needs room above and below it, which
+ * the one-line button gets from `min-height` alone.
+ */
+@media (max-width: 359.98px) {
+  .btn,
+  .btn-primary,
+  .btn-secondary,
+  .btn-danger {
+    padding-block: var(--sp-1);
+    white-space: normal;
   }
 }
 
