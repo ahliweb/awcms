@@ -364,20 +364,22 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
                   }
                 >
                   <span class="admin-status-pill-dot" aria-hidden="true" />
-                  {seoConfig.defaultRobotsNoindex ? "noindex" : "indexable"}
+                  {seoConfig.defaultRobotsNoindex
+                    ? t("noindex")
+                    : t("indexable")}
                 </span>
               </td>
             </tr>
             <tr>
               <td data-label={t("Setting")}>{t("Sitemap served")}</td>
               <td data-label={t("Value")}>
-                {seoConfig.sitemapEnabled ? "Yes" : "No"}
+                {seoConfig.sitemapEnabled ? t("Yes") : t("No")}
               </td>
             </tr>
             <tr>
               <td data-label={t("Setting")}>{t("Feeds served")}</td>
               <td data-label={t("Value")}>
-                {seoConfig.feedsEnabled ? "Yes" : "No"}
+                {seoConfig.feedsEnabled ? t("Yes") : t("No")}
               </td>
             </tr>
             <tr>
@@ -541,7 +543,7 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
             {t("yes")}
           </option>
           <option value="false" selected={!seoConfig.sitemapEnabled}>
-            no
+            {t("no")}
           </option>
         </select>
 
@@ -551,7 +553,7 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
             {t("yes")}
           </option>
           <option value="false" selected={!seoConfig.feedsEnabled}>
-            no
+            {t("no")}
           </option>
         </select>
 
@@ -615,8 +617,8 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
               <td data-label={t("Policy")}>{t("Legacy /blog redirect")}</td>
               <td data-label={t("Value")}>
                 {redirectSettings.legacyBlogRedirectEnabled
-                  ? "enabled"
-                  : "disabled"}
+                  ? t("enabled")
+                  : t("disabled")}
               </td>
             </tr>
           </tbody>
@@ -812,7 +814,7 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
         </label>
         <select id="redirect-preserve-query" name="preserveQuery">
           <option value="false" selected>
-            no
+            {t("no")}
           </option>
           <option value="true">{t("yes")}</option>
         </select>
@@ -887,8 +889,8 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
                     </span>
                     <span class="empty-state-text">
                       {canCreateRedirect
-                        ? "Create one above, or widen the filters."
-                        : "Rules created for this tenant will appear here."}
+                        ? t("Create one above, or widen the filters.")
+                        : t("Rules created for this tenant will appear here.")}
                     </span>
                   </div>
                 </td>
@@ -966,16 +968,16 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
                         data-redirect-query={rule.id}
                       >
                         <option value="false" selected={!rule.preserveQuery}>
-                          no
+                          {t("no")}
                         </option>
                         <option value="true" selected={rule.preserveQuery}>
                           {t("yes")}
                         </option>
                       </select>
                     ) : rule.preserveQuery ? (
-                      "yes"
+                      t("yes")
                     ) : (
-                      "no"
+                      t("no")
                     )}
                   </td>
                   <td data-label={t("Hits")}>
@@ -1246,7 +1248,7 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
                       data-tone={row.resolvedAt ? "success" : "warning"}
                     >
                       <span class="admin-status-pill-dot" aria-hidden="true" />
-                      {row.resolvedAt ? "resolved" : "open"}
+                      {row.resolvedAt ? t("resolved") : t("open")}
                     </span>
                   </td>
                   {showNotFoundActions && (

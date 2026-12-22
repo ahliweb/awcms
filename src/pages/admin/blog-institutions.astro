@@ -269,17 +269,21 @@ const hasFilter = branchFilter !== undefined;
                     </span>
                     <span class="empty-state-title">
                       {showDeleted
-                        ? "No deleted institutions"
+                        ? t("No deleted institutions")
                         : hasFilter
-                          ? "No institutions in this branch"
-                          : "No institutions yet"}
+                          ? t("No institutions in this branch")
+                          : t("No institutions yet")}
                     </span>
                     <span class="empty-state-text">
                       {showDeleted
-                        ? "Nothing to restore."
+                        ? t("Nothing to restore.")
                         : hasFilter
-                          ? "Clear the filter above to see every institution."
-                          : "Create one below to start filing articles against a body."}
+                          ? t(
+                              "Clear the filter above to see every institution."
+                            )
+                          : t(
+                              "Create one below to start filing articles against a body."
+                            )}
                     </span>
                   </div>
                 </td>

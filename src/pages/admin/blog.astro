@@ -530,7 +530,7 @@ const institutionPickerText = {
         class="quick-link"
         href={linkWith({ view: showsBin ? null : "deleted" })}
       >
-        {showsBin ? "← Back to live posts" : "View deleted posts"}
+        {showsBin ? t("← Back to live posts") : t("View deleted posts")}
       </a>
     </form>
   )}
@@ -538,7 +538,7 @@ const institutionPickerText = {
   {canRead && !loadError && (
     <section class="admin-section fade-in-up" aria-labelledby="post-list-title">
       <h2 class="admin-section-title" id="post-list-title">
-        {showsBin ? "Deleted posts" : "Posts"}
+        {showsBin ? t("Deleted posts") : t("Posts")}
         <span class="count-pill">{total}</span>
       </h2>
 
@@ -572,17 +572,19 @@ const institutionPickerText = {
                     </span>
                     <span class="empty-state-title">
                       {showsBin
-                        ? "Nothing in the bin"
+                        ? t("Nothing in the bin")
                         : hasFilters
-                          ? "No posts match these filters"
-                          : "No posts yet"}
+                          ? t("No posts match these filters")
+                          : t("No posts yet")}
                     </span>
                     <span class="empty-state-text">
                       {showsBin
-                        ? "Deleted posts appear here until they are purged."
+                        ? t("Deleted posts appear here until they are purged.")
                         : hasFilters
-                          ? "Clear or widen the filters above to see more posts."
-                          : "Create a draft below to get started."}
+                          ? t(
+                              "Clear or widen the filters above to see more posts."
+                            )
+                          : t("Create a draft below to get started.")}
                     </span>
                   </div>
                 </td>
@@ -784,7 +786,7 @@ const institutionPickerText = {
             </a>
           )}
           <span class="cell-muted">
-            {t("Page")} {pageNumber} of {lastPage}
+            {t("Page {page} of {total}", { page: pageNumber, total: lastPage })}
           </span>
           {pageNumber < lastPage && (
             <a

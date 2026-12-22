@@ -342,7 +342,7 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
           data-tone={emailHealth.isHealthy ? "success" : "warning"}
         >
           <span class="admin-status-pill-dot" aria-hidden="true" />
-          {emailHealth.isHealthy ? "healthy" : "needs attention"}
+          {emailHealth.isHealthy ? t("healthy") : t("needs attention")}
         </span>
       </h2>
       <p class="admin-card-hint">
@@ -388,8 +388,8 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
           <span class="admin-stat-card-label">{t("Dispatch")}</span>
           <span class="admin-stat-card-value admin-stat-card-value--mono">
             {emailHealth.emailEnabled
-              ? (emailHealth.provider ?? "enabled")
-              : "disabled"}
+              ? (emailHealth.provider ?? t("enabled"))
+              : t("disabled")}
           </span>
           {/* Process env, not a per-tenant setting — see `fetchEmailHealthReport`. */}
           <span class="admin-stat-card-caption">
@@ -509,8 +509,8 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
                     <summary>
                       {t("Reconciliation \u00b7")}{" "}
                       {latest.mismatch
-                        ? "mismatch against source"
-                        : "matched source"}{" "}
+                        ? t("mismatch against source")
+                        : t("matched source")}{" "}
                       · {formatTimestamp(latest.executedAt)}
                     </summary>
                     <table class="data-table data-table--stack">
@@ -540,7 +540,7 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
                               {detail.sourceTotal}
                             </td>
                             <td data-label={t("Match")}>
-                              {detail.mismatch ? "differs" : "equal"}
+                              {detail.mismatch ? t("differs") : t("equal")}
                             </td>
                           </tr>
                         ))}
@@ -765,7 +765,7 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
                       data-tone={config.enabled ? "success" : "neutral"}
                     >
                       <span class="admin-status-pill-dot" aria-hidden="true" />
-                      {config.enabled ? "enabled" : "retired"}
+                      {config.enabled ? t("enabled") : t("retired")}
                     </span>
                   </td>
                   <td data-label={t("Created")}>
@@ -980,7 +980,7 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
                       </a>
                     ) : (
                       <span class="cell-muted">
-                        {isExpired(run) ? "expired" : "unavailable"}
+                        {isExpired(run) ? t("expired") : t("unavailable")}
                       </span>
                     )}
                   </td>

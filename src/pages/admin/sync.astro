@@ -412,7 +412,9 @@ const queueColumns = canRetryQueue ? 7 : 6;
                             node.status === "active" ? "inactive" : "active"
                           }
                         >
-                          {node.status === "active" ? "Deactivate" : "Activate"}
+                          {node.status === "active"
+                            ? t("Deactivate")
+                            : t("Activate")}
                         </button>
                       </div>
                     </td>

@@ -500,12 +500,14 @@ const deliveryColumns = canReplay ? 7 : 6;
                       data-tone={consumer.isPaused ? "warning" : "success"}
                     >
                       <span class="admin-status-pill-dot" aria-hidden="true" />
-                      {consumer.isPaused ? "paused" : "running"}
+                      {consumer.isPaused ? t("paused") : t("running")}
                     </span>
                     {consumer.isPaused && (
                       <span class="cell-muted">
                         {" "}
-                        since {formatTimestamp(consumer.pausedAt)}
+                        {t("since {time}", {
+                          time: formatTimestamp(consumer.pausedAt)
+                        })}
                         {consumer.pausedReason && (
                           <span set:text={` · ${consumer.pausedReason}`} />
                         )}

@@ -174,8 +174,8 @@ const canCreate = screen.state === "allowed" && screen.data.canCreate;
                   <span class="empty-state-title">{t("No profiles yet")}</span>
                   <span class="empty-state-text">
                     {canCreate
-                      ? "Create the first profile using the form above."
-                      : "Profiles created for this tenant will appear here."}
+                      ? t("Create the first profile using the form above.")
+                      : t("Profiles created for this tenant will appear here.")}
                   </span>
                 </div>
               </td>
