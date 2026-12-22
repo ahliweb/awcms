@@ -3797,6 +3797,15 @@ msgstr ""
 msgid "Validate"
 msgstr ""
 
+msgid "The configuration could not be checked. Please try again."
+msgstr ""
+
+msgid "Valid — this configuration would produce a clean stylesheet."
+msgstr ""
+
+msgid "Not valid — {count} problem(s) to fix:"
+msgstr ""
+
 msgid "validated"
 msgstr ""
 
@@ -4276,6 +4285,27 @@ msgid "Loading vocabularies…"
 msgstr ""
 
 msgid "Loading institutions…"
+msgstr ""
+
+msgid "None defined yet."
+msgstr ""
+
+msgid "Channels"
+msgstr ""
+
+msgid "Topics"
+msgstr ""
+
+msgid "You do not have permission to read the taxonomy, so terms cannot be assigned here."
+msgstr ""
+
+msgid "The taxonomy could not be loaded. Terms were left unchanged."
+msgstr ""
+
+msgid "You do not have permission to read institutions, so they cannot be assigned here."
+msgstr ""
+
+msgid "Institutions could not be loaded. They were left unchanged."
 msgstr ""
 
 msgid "Site profile"
@@ -13408,6 +13438,9 @@ msgstr ""
 msgid "The token is shown once, after you issue it."
 msgstr ""
 
+msgid "Token (shown once — copy it now, then reload this page):"
+msgstr ""
+
 msgid "The token is shown once, on this page, and cannot be fetched again. If it leaks, revoke the credential from the list below."
 msgstr ""
 
@@ -13421,6 +13454,9 @@ msgid "Engage a partner"
 msgstr ""
 
 msgid "Approve delegated access"
+msgstr ""
+
+msgid "Access code (shown once — copy it now):"
 msgstr ""
 
 msgid "This lead already has the most notes it can hold. Erase one first."
@@ -13498,6 +13534,27 @@ msgid "Sign this device out? It must sign in again."
 msgstr ""
 
 msgid "Sign this user out everywhere? Every live session ends and they must sign in again."
+msgstr ""
+
+msgid "Loading sessions…"
+msgstr ""
+
+msgid "Sessions could not be loaded."
+msgstr ""
+
+msgid "No live sessions."
+msgstr ""
+
+msgid "{count} live session(s)."
+msgstr ""
+
+msgid "unknown device"
+msgstr ""
+
+msgid "ip not recorded"
+msgstr ""
+
+msgid "this session"
 msgstr ""
 
 msgid "Showing {count} row"

@@ -170,7 +170,8 @@ import {
 import { getTranslatorFor } from "../../lib/i18n";
 import {
   blogContentStatusLabel,
-  blogContentVisibilityLabel
+  blogContentVisibilityLabel,
+  blogTaxonomyHeadings
 } from "../../lib/i18n/labels/blog-content";
 
 const ssr = Astro.locals.ssrContext!;
@@ -436,6 +437,35 @@ const postColumns = 5 + (showsRowActions ? 1 : 0);
 const selectedPost = selectedPostId
   ? (posts.find((post) => post.id === selectedPostId) ?? null)
   : null;
+
+/**
+ * What the term and institution pickers say, translated HERE and read by the
+ * browser from `data-msg-*` attributes: a client script cannot translate.
+ */
+const termPickerText = {
+  ...Object.fromEntries(
+    Object.entries(blogTaxonomyHeadings(t)).map(([type, heading]) => [
+      `data-msg-${type}`,
+      heading
+    ])
+  ),
+  "data-msg-empty": t("None defined yet."),
+  "data-msg-forbidden": t(
+    "You do not have permission to read the taxonomy, so terms cannot be assigned here."
+  ),
+  "data-msg-failed": t(
+    "The taxonomy could not be loaded. Terms were left unchanged."
+  )
+};
+const institutionPickerText = {
+  "data-msg-empty": t("None defined yet."),
+  "data-msg-forbidden": t(
+    "You do not have permission to read institutions, so they cannot be assigned here."
+  ),
+  "data-msg-failed": t(
+    "Institutions could not be loaded. They were left unchanged."
+  )
+};
 ---
 
 <AdminLayout title={t("Blog posts")}>
@@ -1036,6 +1066,7 @@ const selectedPost = selectedPostId
             class="term-picker"
             id="edit-term-picker"
             data-selected={editingPostTermIds.join(",")}
+            {...termPickerText}
           >
             <p class="form-hint">{t("Loading vocabularies…")}</p>
           </div>
@@ -1052,6 +1083,7 @@ const selectedPost = selectedPostId
             class="institution-picker"
             id="edit-institution-picker"
             data-selected={editingPostInstitutionIds.join(",")}
+            {...institutionPickerText}
           >
             <p class="form-hint">{t("Loading institutions…")}</p>
           </div>
@@ -1252,7 +1284,12 @@ const selectedPost = selectedPostId
               category/tag/channel/topic four different questions. */}
         <fieldset class="admin-fieldset">
           <legend>{t("Categories, channels and topics")}</legend>
-          <div class="term-picker" id="create-term-picker" data-selected="">
+          <div
+            class="term-picker"
+            id="create-term-picker"
+            data-selected=""
+            {...termPickerText}
+          >
             <p class="form-hint">{t("Loading vocabularies…")}</p>
           </div>
         </fieldset>
@@ -1268,6 +1305,7 @@ const selectedPost = selectedPostId
             class="institution-picker"
             id="create-institution-picker"
             data-selected=""
+            {...institutionPickerText}
           >
             <p class="form-hint">{t("Loading institutions…")}</p>
           </div>
@@ -1430,15 +1468,9 @@ const selectedPost = selectedPostId
   /**
    * Issue #595 — the term pickers. Rendered from the browser because the
    * vocabulary lives behind `blog_content.taxonomies.read`, which this screen
-   * does not hold and deliberately does not borrow.
+   * does not hold and deliberately does not borrow. The headings and the other
+   * sentences are translated by the server and read from `data-msg-*`.
    */
-  const TAXONOMY_LEGENDS: Record<string, string> = {
-    category: "Categories",
-    tag: "Tags",
-    channel: "Channels",
-    topic: "Topics"
-  };
-
   function renderTermGroups(host: HTMLElement, groups: TermGroup[]): void {
     const selected = new Set(
       (host.dataset.selected ?? "").split(",").filter((id) => id !== "")
@@ -1453,7 +1485,8 @@ const selectedPost = selectedPostId
       const heading = document.createElement("p");
       heading.className = "term-group-title";
       heading.textContent =
-        TAXONOMY_LEGENDS[group.taxonomyType] ?? group.taxonomyType;
+        host.getAttribute(`data-msg-${group.taxonomyType}`) ??
+        group.taxonomyType;
       block.append(heading);
 
       if (group.terms.length === 0) {
@@ -1461,7 +1494,7 @@ const selectedPost = selectedPostId
         empty.className = "form-hint";
         // Says the vocabulary is EMPTY, not that this build has no picker
         // for it — the second is what an absent group would imply.
-        empty.textContent = "None defined yet.";
+        empty.textContent = host.dataset.msgEmpty ?? "";
         block.append(empty);
         host.append(block);
         continue;
@@ -1501,9 +1534,9 @@ const selectedPost = selectedPostId
     for (const host of hosts) {
       if (!result.ok) {
         host.textContent =
-          result.reason === "forbidden"
-            ? "You do not have permission to read the taxonomy, so terms cannot be assigned here."
-            : "The taxonomy could not be loaded. Terms were left unchanged.";
+          (result.reason === "forbidden"
+            ? host.dataset.msgForbidden
+            : host.dataset.msgFailed) ?? "";
         // Marked so the submit handler can tell "no terms chosen" apart from
         // "the vocabulary never loaded" — sending [] on the second would
         // silently strip every term the post already has.
@@ -1534,9 +1567,9 @@ const selectedPost = selectedPostId
     for (const host of hosts) {
       if (!result.ok) {
         host.textContent =
-          result.reason === "forbidden"
-            ? "You do not have permission to read institutions, so they cannot be assigned here."
-            : "Institutions could not be loaded. They were left unchanged.";
+          (result.reason === "forbidden"
+            ? host.dataset.msgForbidden
+            : host.dataset.msgFailed) ?? "";
         host.dataset.failed = "true";
         continue;
       }
@@ -1550,7 +1583,7 @@ const selectedPost = selectedPostId
       if (result.institutions.length === 0) {
         const empty = document.createElement("p");
         empty.className = "form-hint";
-        empty.textContent = "None defined yet.";
+        empty.textContent = host.dataset.msgEmpty ?? "";
         host.append(empty);
         continue;
       }

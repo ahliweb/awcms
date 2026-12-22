@@ -62,13 +62,41 @@
  * that was being emptied. Until then: an empty ledger means "no untranslated
  * text after a TAG", which is less than "nothing untranslated".
  *
+ * ## Text written by a browser script (Issue #2223)
+ *
+ * The template scan skips `<script>` because code is not template text. What a
+ * script WRITES to the page is, and a script cannot translate: the catalogue is
+ * a server module. So every error, confirmation and busy label written there is
+ * English for every reader. An empty screen ledger never said so, and more than
+ * six hundred of them had collected behind it.
+ *
+ * They are now counted per file, against a ledger of their own
+ * (`lib/i18n-script-text-ledger.ts`) that may only shrink. The fix is to render
+ * the text with `t()` into a `data-msg-*` attribute and read it from there.
+ *
+ * What this half does not see: text in the shared modules under `src/lib/ui`,
+ * a sentence put together from single lower-case words, and text that arrives
+ * in an API response.
+ *
  * Pure: reads source text. No database, no network.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
 
+import { SCRIPT_TEXT_AWAITING_TRANSLATION } from "./lib/i18n-script-text-ledger";
+import { listFilesRecursive } from "./lib/repo-files";
+import { astroScripts } from "./lib/single-flight-scan";
+import {
+  stringLiterals,
+  stripComments,
+  type StringLiteral
+} from "./lib/source-text";
+
 const REPO_ROOT = join(import.meta.dir, "..");
 const SCREENS_ROOT = join(REPO_ROOT, "src", "pages", "admin");
+
+/** Where the admin's browser scripts are written inside `.astro` files. */
+const SCRIPT_ROOTS = ["src/pages/admin", "src/components", "src/layouts"];
 
 /**
  * Admin screens NOT yet migrated to `t()`, and therefore still rendering English
@@ -328,6 +356,72 @@ export function isTranslatableText(text: string): boolean {
   return true;
 }
 
+/**
+ * Positions whose string is a name for the machine, whatever it looks like: a
+ * compared value, a class, a selector, an event, a developer error. The audit
+ * `reason` belongs here as well: it is stored data, and a record must not
+ * change language with the person who caused it.
+ */
+const MACHINE_POSITION =
+  /(?:[=!]==?|\bcase|\breason:|\bclassName\s*=|\b(?:querySelector(?:All)?|closest|matches|matchMedia|getElementById|createElement(?:NS)?|[gs]etAttribute(?:NS)?|(?:has|remove|toggle)Attribute|(?:add|remove)EventListener|classList\.\w+|console\.\w+|onAction|onSubmit|onSubmitAll|fetch)(?:<[^()]*>)?\(|\bnew\s+\w*(?:Error|Event|URL)\()\s*$/;
+
+/** A selector, a path, a URL or a media type. */
+const MACHINE_SHAPE =
+  /^(?:[.#[*@/<]|https?:|data:)|\[[\w-]+[~|^$*]?[=\]]|^[\w.+-]+\/[\w.+*-]+$/;
+
+/** `btn btn-secondary`: lower-case names, at least one of them hyphenated. */
+const CLASS_LIST = /^(?=.*[-_])[a-z][\w-]*(?:\s+[a-z][\w-]*)*$/;
+
+/** A capitalised word on its own ("Remove", "Saving…"), or two words in a row. */
+const READER_SHAPE =
+  /^\W*[A-Z][a-z]{2,}(?:[\s….,:;!?'")]|$)|[A-Za-z]{2,}[.,:;!?)]*\s+[("“—]*\s*[A-Za-z]{2,}/;
+
+function isReaderText({ text, before }: StringLiteral): boolean {
+  const plain = text.trim();
+  // A value standing where a word would ("expires {} UTC") counts as one.
+  const sentence = plain.replace(/(?<=^|\s)\{\}(?=$|[\s.,:;!?)])/g, "value");
+
+  return (
+    /[A-Za-z]{3}/.test(plain) &&
+    READER_SHAPE.test(sentence) &&
+    !MACHINE_SHAPE.test(plain) &&
+    !CLASS_LIST.test(plain) &&
+    !MACHINE_POSITION.test(before)
+  );
+}
+
+/** The reader text an `.astro` file writes in its browser scripts. */
+export function extractScriptText(source: string): string[] {
+  return stringLiterals(stripComments(astroScripts(source)))
+    .filter(isReaderText)
+    .map((literal) => literal.text);
+}
+
+/** What the script ledger and the tree disagree about, one line per file. */
+export function scriptLedgerProblems(
+  found: ReadonlyMap<string, readonly string[]>,
+  ledger: Readonly<Record<string, number>>
+): string[] {
+  const problems: string[] = [];
+
+  for (const file of new Set([...found.keys(), ...Object.keys(ledger)])) {
+    const texts = found.get(file) ?? [];
+    const allowed = ledger[file] ?? 0;
+
+    if (texts.length > allowed) {
+      problems.push(
+        `${file} writes ${texts.length} text(s) in a browser script and the ledger allows ${allowed}. A script cannot translate: render the text with t() into a data-msg-* attribute and read it from there (see /admin/users for the pattern). Texts: ${texts.map((text) => JSON.stringify(text.slice(0, 60))).join(", ")}`
+      );
+    } else if (texts.length < allowed) {
+      problems.push(
+        `${file} is on the script ledger with ${allowed} text(s) but has ${texts.length} now: ${texts.length === 0 ? "remove the entry" : `lower the entry to ${texts.length}`}, so the number cannot grow back.`
+      );
+    }
+  }
+
+  return problems;
+}
+
 function scan(screen: string): Finding | null {
   const source = readFileSync(join(SCREENS_ROOT, screen), "utf8");
   const offenders = extractTemplateText(source).filter(isTranslatableText);
@@ -339,6 +433,23 @@ function scan(screen: string): Finding | null {
     count: offenders.length,
     samples: offenders.slice(0, 3)
   };
+}
+
+/** Reader text in browser scripts, by repo-relative file. */
+export function findScriptText(): Map<string, string[]> {
+  const found = new Map<string, string[]>();
+
+  for (const root of SCRIPT_ROOTS) {
+    for (const full of listFilesRecursive(join(REPO_ROOT, root), {
+      extensions: [".astro"]
+    })) {
+      const texts = extractScriptText(readFileSync(full, "utf8"));
+
+      if (texts.length > 0) found.set(relative(REPO_ROOT, full), texts);
+    }
+  }
+
+  return found;
 }
 
 function main(): void {
@@ -388,6 +499,12 @@ function main(): void {
     }
   }
 
+  const scriptText = findScriptText();
+
+  problems.push(
+    ...scriptLedgerProblems(scriptText, SCRIPT_TEXT_AWAITING_TRANSLATION)
+  );
+
   if (problems.length > 0) {
     process.stderr.write(
       `i18n:screens:check FAILED — ${problems.length} problem(s):\n\n`
@@ -400,9 +517,10 @@ function main(): void {
   }
 
   const done = screens.length - untranslated.length;
+  const inScripts = [...scriptText.values()].flat().length;
 
   process.stdout.write(
-    `i18n:screens:check OK — ${done}/${screens.length} admin screens translated; ${SCREENS_AWAITING_TRANSLATION.length} on the shrink-only ledger.\n`
+    `i18n:screens:check OK — template text translated on ${done}/${screens.length} admin screens, ${SCREENS_AWAITING_TRANSLATION.length} on the shrink-only ledger; ${inScripts} text(s) in the browser scripts of ${scriptText.size} files still on the script ledger.\n`
   );
 }
 

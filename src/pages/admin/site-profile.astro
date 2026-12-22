@@ -269,6 +269,7 @@ const profile: SiteProfileView | null =
           <div
             id="profile-social-links"
             data-links={JSON.stringify(profile.socialLinks)}
+            data-msg-remove={t("Remove")}
           />
           <button
             type="button"
@@ -333,7 +334,7 @@ const profile: SiteProfileView | null =
     const remove = document.createElement("button");
     remove.type = "button";
     remove.className = "btn btn-secondary";
-    remove.textContent = "Remove";
+    remove.textContent = socialHost.dataset.msgRemove ?? "";
     remove.addEventListener("click", () => row.remove());
 
     row.append(platformInput, urlInput, remove);
