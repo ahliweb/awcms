@@ -414,6 +414,10 @@ A screen is finished when all fourteen are true.
 8. **Row actions.** One secondary verb, the rest under "More". A destructive
    action is last and opens a confirm dialog with a mandatory reason. No solid
    red button inside a row.
+   > **Status note ([ADR-0198](../adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.md)):** the internal family
+   > row-action standard (DL-204: always-visible icons with tooltips) is a
+   > **target, not yet met**. This rule is unchanged and stays in force until an
+   > implementation ADR amending it is Accepted.
 9. **Risky actions go last, in a risky zone, and permission changes ask for
    step-up.** Anything that changes rights (roles, permissions, credentials)
    requires a fresh step-up.

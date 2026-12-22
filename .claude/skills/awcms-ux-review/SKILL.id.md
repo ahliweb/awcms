@@ -5,7 +5,7 @@ description: Audit dan tingkatkan kualitas UI/UX AWCMS di atas baseline design s
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:7916afda70faae179eed0e4280897ac29843844e92c7fffe934e9a7daeda7fc3 -->
+<!-- i18n-source-hash: sha256:3428cc35f85c9c63702dc37481a51559817cf88f940e4ac3c04e1a8841e93b63 -->
 
 # AWCMS — UI/UX Improvement Review
 
@@ -36,6 +36,14 @@ Ukur dulu, baru ubah: identifikasi masalah nyata (heuristik usability, hasil axe
 ## Heuristik usability (Nielsen, ringkas)
 
 Visibilitas status sistem · kecocokan dengan dunia nyata · kontrol & kebebasan user (undo/cancel) · konsistensi & standar · pencegahan error (konfirmasi aksi destruktif) · recognition over recall · fleksibilitas (shortcut) · desain minimalis · pesan error membantu pemulihan · bantuan/dokumentasi bila perlu.
+
+## Audit aksi baris: standar keluarga adalah target, belum terpenuhi
+
+<!-- aspirational:mulai -->
+
+> **Target, belum terpenuhi ([ADR-0198](../../../docs/adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.id.md)).** Saat mengaudit layar daftar, nilai aksi baris terhadap aturan 8 UX (masih berlaku) dan tes kontraknya. Catat temuan bila layar menjauh dari target DL-204 (tombol ikon buatan sendiri, tooltip `title=` mentah, menu aksi yang tak terjangkau tanpa JavaScript), tetapi jangan melaporkan "ikon atau tooltip hilang" sebagai cacat: itu celah yang sudah diketahui dan dilacak, dan aturan 8 melarang perbaikannya sampai sebuah ADR mengubahnya.
+
+<!-- aspirational:selesai -->
 
 ## Output
 

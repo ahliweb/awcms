@@ -72,6 +72,10 @@ Deliberate differences from a contract this repo must bind against — today tha
 | `coop-corp-cross-origin-isolation`  | This repo sends COOP/CORP; `awcms-astro` sends neither — CORP is explicitly REJECTED there                                                                                                         | ADR-0069 | 2027-02-04 |
 | `admin-user-surface-in-awcms-astro` | ADR-0051 **as written** says every admin screen is built here; ADR-0070 narrows it to SYSTEM screens — a **USER** admin surface (never `owner`) may live in `awcms-astro` when a site declares one | ADR-0070 | 2027-02-04 |
 
+### Upstream standards posture (not a divergence)
+
+[ADR-0198](../adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.md) adopts two internal cross-portfolio standards as **target** standards, the rich-content editor (DL-203) and the admin list row actions (DL-204), and records the measured gap. They are **not** `intentionalDivergences` entries: that registry is for differences from a contract this repo owns or binds against with `awcms-astro`, and its gate (reason, owner, `reviewDate`, ADR) does not fit an upstream target. `family:conformance:check` is unchanged. The unified-security proposal (DL-202) is non-normative upstream and is **not** adopted. No compliance is claimed; the migration is unscheduled and tracked in two issues.
+
 ## 6. Gate, contract tests, and evidence report
 
 `bun run family:conformance:check` validates the manifest against the schema AND cross-references each version against the real source, checks the divergence allow-list, then emits a pass/fail-per-contract **evidence report**. The report is built only from version strings + contract names — it **never** contains secrets/DSN/env (asserted by `assertEvidenceReportSecretFree`). Write it to a file: `bun run family:conformance:check --report <path>` or the `FAMILY_CONFORMANCE_REPORT_PATH` env.
