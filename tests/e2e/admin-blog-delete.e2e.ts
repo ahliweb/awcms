@@ -1,0 +1,87 @@
+// @e2e-wave: write
+/**
+ * Deleting a post and a page from their admin lists (Issue #2244).
+ *
+ * The API refuses a delete without a `reason`. Both screens used to send none,
+ * so every delete failed with a 400 that only a browser test can notice.
+ */
+import { test, expect } from "@playwright/test";
+
+const seeded = Boolean(
+  process.env.E2E_TENANT_ID &&
+  process.env.E2E_LOGIN_IDENTIFIER &&
+  process.env.E2E_PASSWORD
+);
+
+const run = Date.now().toString(36);
+
+const LISTS = [
+  {
+    kind: "post",
+    screen: "/admin/blog",
+    api: "/api/v1/blog/posts",
+    resourceType: "blog_post"
+  },
+  {
+    kind: "page",
+    screen: "/admin/blog-pages",
+    api: "/api/v1/blog/pages",
+    resourceType: "blog_page"
+  }
+];
+
+type AuditEntry = {
+  resourceId: string | null;
+  attributes: { reason?: string } | null;
+};
+
+test.describe("deleting from the blog lists", () => {
+  test.skip(!seeded, "requires a seeded tenant");
+
+  for (const { kind, screen, api, resourceType } of LISTS) {
+    test(`a ${kind} is deleted with the reason that was typed`, async ({
+      page
+    }) => {
+      const title = `Hapus ${kind} ${run}`;
+      const created = await page.request.post(api, {
+        data: { title, slug: `hapus-${kind}-${run}`, bodyPortableText: [] }
+      });
+      expect(created.ok(), await created.text()).toBe(true);
+      const { id } = (await created.json()).data as { id: string };
+
+      await page.goto(screen);
+      const row = page.locator("tr", { hasText: title });
+      await row.locator("[data-row-menu-trigger]").click();
+      await row.locator(`.${kind}-delete-btn`).click();
+
+      const panel = page.locator("[data-reason-panel]");
+      await expect(panel).toBeVisible();
+      await expect(panel.getByRole("heading")).toContainText(title);
+
+      const submit = panel.locator("[data-reason-panel-submit]");
+      await expect(submit).toBeDisabled();
+
+      const reason = `Duplikat ${kind} ${run}`;
+      await panel.locator("[data-reason-panel-textarea]").fill(reason);
+      const answer = page.waitForResponse(
+        (response) =>
+          response.request().method() === "DELETE" &&
+          response.url().endsWith(`${api}/${id}`)
+      );
+      await submit.click();
+      expect((await answer).status()).toBe(200);
+
+      await expect(row).toHaveCount(0);
+      await page.goto(`${screen}?view=deleted`);
+      await expect(row).toHaveCount(1);
+
+      const audit = await page.request.get(
+        `/api/v1/logs/audit?resourceType=${resourceType}&limit=50`
+      );
+      expect(audit.ok(), await audit.text()).toBe(true);
+      const { items } = (await audit.json()).data as { items: AuditEntry[] };
+      const entry = items.find((item) => item.resourceId === id);
+      expect(entry?.attributes?.reason).toBe(reason);
+    });
+  }
+});
