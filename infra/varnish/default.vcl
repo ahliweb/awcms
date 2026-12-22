@@ -90,9 +90,11 @@ sub vcl_recv {
         # `[[:space:]]` rather than a literal space is NOT cosmetic. Varnish
         # parses a ban expression by splitting it on whitespace into
         # `<field> <operator> <argument>`; a literal space inside the regex
-        # yields the wrong token count and the ban is rejected with
-        # `Wrong number of arguments`. Quoting the regex does not help; the
-        # split happens first.
+        # yields the wrong token count and the ban is refused. Varnish 7.5
+        # said `Wrong number of arguments`; 9.1.1, the pinned release, says
+        # `Regex compile error: missing closing parenthesis` (measured for
+        # Issue #2225). Quoting the regex does not help; the split happens
+        # first.
         #
         # `std.ban()` rather than the `ban()` action, because only the function
         # says whether Varnish took the expression. With `ban()` this handler

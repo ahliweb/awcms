@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0042-varnish-edge-cache-auto-activation.md)
 
-<!-- i18n-source-hash: sha256:de79f3b09cd6b8d9d8b64856a571d30a6b25149bbb4290ae9164db20b1378226 -->
+<!-- i18n-source-hash: sha256:9623c0f34de50a695b3b8904c483dfb1cd1675156db15a9e27af71642ee2e057 -->
 
 # ADR-0042 — Lapisan cache tepi Varnish dengan aktivasi otomatis berbasis tekanan origin
 
@@ -171,6 +171,14 @@ berlaku lagi. Handler kini memanggil `std.ban()`, yang melaporkan penolakan
 (aksi `ban()` tidak bisa), dan menjawab `500` beserta alasan dari Varnish. Klien
 purge sudah memperlakukan 5xx sebagai layak dicoba lagi, jadi baris antrean
 dicoba ulang lalu berhenti di `failed` setelah `PURGE_MAX_ATTEMPTS`.
+
+Terukur pada image 9.1.1 yang dipin, dengan spasi literal dikembalikan ke
+ekspresinya: handler menjawab
+`500 Ban refused: Regex compile error: missing closing parenthesis`, alasan yang
+sama ada di `varnishlog -g raw -i VCL_Log`, dan kedua baris antrean berhenti di
+`failed` setelah lima percobaan. Handler sebelumnya, dengan ekspresi yang sama,
+menjawab `200 Banned` padahal Varnish tidak menyimpan ban apa pun, dan kedua
+baris ditandai `done` sementara halaman lama tetap tersaji.
 
 Selebihnya keputusan ini tidak berubah: kunci tetap dikirim apa adanya, charset
 tetap diperiksa di kedua sisi, dan bentuk ekspresinya tetap dipatok

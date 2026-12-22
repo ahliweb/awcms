@@ -116,7 +116,8 @@ export function escapeForBanRegex(literal: string): string {
  * Varnish parses a ban expression by splitting it on **whitespace** into
  * `<field> <operator> <argument>` triplets. A literal space anywhere in the
  * regex — including inside `(^| )` — therefore produces the wrong token count
- * and the ban is rejected with `Wrong number of arguments`.
+ * and the ban is refused: `Wrong number of arguments` on Varnish 7.5,
+ * `Regex compile error: missing closing parenthesis` on the pinned 9.1.1.
  *
  * The original form of this expression used `(^| )`/`( |$)` and was rejected
  * every single time. Nothing surfaced it: the VCL's BAN handler still returned

@@ -254,8 +254,9 @@ describe("surrogate keys", () => {
   test("the ban expression contains no literal whitespace in its regex", () => {
     // Varnish splits a ban expression on whitespace into
     // `<field> <operator> <argument>`. A literal space inside the regex — which
-    // is what `(^| )` is — makes the token count wrong and Varnish rejects the
-    // ban with `Wrong number of arguments`.
+    // is what `(^| )` is — makes the token count wrong and Varnish refuses the
+    // ban (`Wrong number of arguments` on 7.5, `Regex compile error: missing
+    // closing parenthesis` on the pinned 9.1.1).
     //
     // That is exactly what shipped. The VCL's BAN handler answered 200
     // regardless, so the origin marked the purge delivered and the object

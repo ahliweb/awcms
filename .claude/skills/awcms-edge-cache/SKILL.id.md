@@ -5,7 +5,7 @@ description: Lapisan cache tepi Varnish SUDAH ADA di repo ini (ADR-0042; `src/li
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:0693ff18f47873628591cf64e02bda090ed6d9d565931d0bd2b14f7c28e73b5f -->
+<!-- i18n-source-hash: sha256:061408faf2a4c06b17b3dace0a2d60bc06a30577ef9c7b2df4bfb3c110d6536d -->
 
 # AWCMS — Edge cache (Varnish)
 
@@ -120,7 +120,9 @@ deployment menunjuk langsung ke Varnish lewat jaringan internal (`http://<varnis
   Varnish memecah ekspresi ban pada whitespace menjadi
   `<field> <operator> <argument>`. Bentuk pertama yang dikirim, `(^| )key( |$)`,
   punya spasi di dalam regex → jumlah token salah → ban ditolak
-  `Wrong number of arguments`. Yang dulu membuatnya berbahaya: handler BAN tetap
+  (`Wrong number of arguments` di Varnish 7.5; di 9.1.1 yang dipin,
+  `std.ban_error()` berbunyi `Regex compile error: missing closing parenthesis`,
+  dan itulah teks yang dicari di log). Yang dulu membuatnya berbahaya: handler BAN tetap
   membalas **200**, jadi `sendEdgeCachePurge` mencatat sukses, baris antrean
   ditandai selesai, dan konten tetap basi sampai TTL habis. Tidak ada test,
   log, atau metrik yang merah. Ditemukan hanya dengan memasang Varnish di depan

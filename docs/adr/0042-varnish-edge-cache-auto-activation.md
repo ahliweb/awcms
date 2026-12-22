@@ -173,6 +173,14 @@ the `ban()` action could not, and answers `500` with Varnish's own reason. The
 purge client already treats a 5xx as worth another pass, so the queue row is
 retried and parks in `failed` after `PURGE_MAX_ATTEMPTS`.
 
+Measured on the pinned 9.1.1 image with the literal space put back into the
+expression: the handler answered
+`500 Ban refused: Regex compile error: missing closing parenthesis`, the same
+reason was in `varnishlog -g raw -i VCL_Log`, and both queue rows parked in
+`failed` after five attempts. The previous handler, given the same expression,
+answered `200 Banned` while Varnish held no ban, and both rows were marked
+`done` with the old page still served.
+
 Nothing else in this decision changes: the key still travels raw, the charset is
 still checked on both sides, and the shape of the expression is still pinned by
 `tests/edge-cache.test.ts`, because a failed row is found after a deployment and
