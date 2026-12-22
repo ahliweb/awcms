@@ -109,3 +109,137 @@ export function stripComments(source: string): string {
 
   return out.join("");
 }
+
+/** One string or template literal of a comment-free source. */
+export type StringLiteral = {
+  /** The value, with escapes decoded and every `${…}` of a template as `{}`. */
+  text: string;
+  /** The code just before the opening quote: what the string is used for. */
+  before: string;
+};
+
+/** How much code before a literal is kept: one call with its first arguments. */
+const BEFORE_LENGTH = 80;
+
+/** `\uXXXX`, `\u{X}` and `\xXX`, read from just after the backslash. */
+const CODE_POINT_ESCAPE =
+  /^(?:u\{([0-9a-f]+)\}|u([0-9a-f]{4})|x([0-9a-f]{2}))/i;
+
+/** The escapes that do not simply stand for the character after them. */
+const WHITESPACE_ESCAPES: Readonly<Record<string, string>> = {
+  n: "\n",
+  r: "\r",
+  t: "\t"
+};
+
+/** What may stand before a `/` that opens a regular expression. */
+const BEFORE_REGEX =
+  /(?:^|[(,=:[!&|?{};+\-*%~^<>]|\b(?:return|typeof|case|of|in))\s*$/;
+
+/**
+ * Every string and template literal of `code`, in the order they close.
+ *
+ * `code` has to be free of comments (see {@link stripComments}). Two things are
+ * read rather than guessed, because both occur in the admin scripts and either
+ * one would shift every quote after it: a literal inside the `${…}` of a
+ * template is returned as a literal of its own, and a quote inside a regular
+ * expression (`/["',]/`) does not open a string.
+ */
+export function stringLiterals(code: string): StringLiteral[] {
+  const found: StringLiteral[] = [];
+  let index = 0;
+
+  const add = (start: number, text: string): void => {
+    found.push({
+      text,
+      before: code.slice(Math.max(0, start - BEFORE_LENGTH), start)
+    });
+  };
+
+  const readQuoted = (quote: string): void => {
+    const start = index;
+    let text = "";
+    index += 1;
+
+    while (index < code.length && code[index] !== quote) {
+      if (code[index] === "\\") {
+        index += 1;
+        const point = CODE_POINT_ESCAPE.exec(code.slice(index, index + 10));
+
+        if (point) {
+          text += String.fromCodePoint(
+            Number.parseInt(point[1] ?? point[2] ?? point[3]!, 16)
+          );
+          index += point[0].length;
+        } else {
+          const char = code[index] ?? "";
+          text += WHITESPACE_ESCAPES[char] ?? char;
+          index += 1;
+        }
+      } else if (
+        quote === "`" &&
+        code[index] === "$" &&
+        code[index + 1] === "{"
+      ) {
+        index += 2;
+        readCode(true);
+        text += "{}";
+        index += 1;
+      } else {
+        text += code[index];
+        index += 1;
+      }
+    }
+
+    index += 1;
+    add(start, text);
+  };
+
+  const skipRegex = (): void => {
+    let inClass = false;
+    index += 1;
+
+    // A regular expression cannot span lines, so a line end also stops a `/`
+    // that turned out to be a division.
+    while (index < code.length && code[index] !== "\n") {
+      const char = code[index];
+
+      if (char === "\\") index += 1;
+      else if (char === "[") inClass = true;
+      else if (char === "]") inClass = false;
+      else if (char === "/" && !inClass) break;
+
+      index += 1;
+    }
+
+    index += 1;
+  };
+
+  // Reads to the end, or up to the `}` that closes the template value it is in.
+  const readCode = (inTemplate: boolean): void => {
+    let depth = 0;
+
+    while (index < code.length) {
+      const char = code[index]!;
+
+      if (inTemplate && char === "}" && depth === 0) return;
+      if (char === "{") depth += 1;
+      if (char === "}") depth -= 1;
+
+      if (char === '"' || char === "'" || char === "`") {
+        readQuoted(char);
+      } else if (
+        char === "/" &&
+        BEFORE_REGEX.test(code.slice(Math.max(0, index - 20), index))
+      ) {
+        skipRegex();
+      } else {
+        index += 1;
+      }
+    }
+  };
+
+  readCode(false);
+
+  return found;
+}

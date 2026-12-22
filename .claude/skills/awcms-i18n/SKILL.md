@@ -33,16 +33,17 @@ Use `tx("context", "Order")` when the same English word needs two different tran
    A module may instead own its strings in a **fragment**: `src/modules/<module>/locales/en.po` and `id.po` (#1460, epic #1356). `i18n:compile` merges the central file and every fragment into the same sorted `*.generated.ts`, so moving an entry between them changes nothing in the bundle. A fragment needs no header (one that declares a `Language:` must match its filename); a msgid declared twice anywhere (central + fragment, or two modules), a fragment under a directory with no `module.ts`, or a file that is not `<supported-locale>.po` fails the gate. A deployment with no fragments behaves exactly as before. Existing entries stay in `locales/*.po` for now; move them only together with the tests that grep those files.
 3. **`bun run i18n:compile`** and commit the regenerated `src/lib/i18n/catalogs/*.generated.ts` alongside the `.po` files. `i18n:catalog:check` recompiles and compares bytes, so a stale generated file is a red gate, not a silent divergence.
 4. **Client scripts cannot translate.** The catalogue is a server module, and shipping it would send both languages to every browser. Pass the translated string down as a `data-*` attribute — the pattern `AdminLayout.astro` uses for its logout button's busy label, and `ThemeToggle` for its three mode labels.
+   Name a sentence `data-msg-<name>` on the element that shows it, read it with `dataset.msgName`, and let the script fill a placeholder such as `{count}`. `tests/admin-i18n-labels.test.ts` fails when a page's script reads a message its page does not hand down. An audit `reason` is stored data and stays one fixed sentence, whatever language the person uses.
 5. **Error-code messages** are currently mapped **per screen, inline** (`blog-ads.astro`, `blog-homepage.astro`). There is no `translateErrorCode`/`buildClientErrorMessages` and no `src/lib/i18n/error-messages.ts`, whatever older docs say. A central map is worth building; until then, follow the local pattern and keep the wording consistent by hand.
 
 ## Two gates, deliberately separate
 
 - **`bun run i18n:catalog:check` — consistency.** Recompiles every `.po` and compares bytes; asserts every msgid the code asks for is declared; checks each catalogue's `nplurals` against `PLURAL_FORM_COUNT`; checks `{placeholder}` parity between msgid and msgstr; reports the untranslated `id` count against a **shrink-only ledger**.
-- **`bun run i18n:screens:check` — coverage.** Finds admin screens still rendering literal English text nodes, against its own shrink-only ledger of named screens. A newly added screen must be translated because it cannot join a list that never grows.
+- **`bun run i18n:screens:check` — coverage.** Finds admin screens still rendering literal English text nodes, against its own shrink-only ledger of named screens. A newly added screen must be translated because it cannot join a list that never grows. It also counts the text that browser scripts write, per file, against `scripts/lib/i18n-script-text-ledger.ts` (Issue #2223). A file that is not listed there may write none; lower the number in the change that takes text off it.
 
-Fusing them would produce a gate that is green while every answer it gives is wrong; both script headers say so at length. **Do not raise either ledger** — that is how translation debt becomes permanent.
+Fusing them would produce a gate that is green while every answer it gives is wrong; both script headers say so at length. **Do not raise any of these ledgers** — that is how translation debt becomes permanent.
 
-What the coverage gate deliberately does **not** scan: attributes. `aria-label="Close"` needs translating just as much, but `class="admin-card"` looks identical to the scanner, and a gate that reports class names trains its readers to ignore it. So a passing screen may still have an untranslated `placeholder`, `aria-label` or `title` — check those by hand.
+What the coverage gate deliberately does **not** scan: attributes. `aria-label="Close"` needs translating just as much, but `class="admin-card"` looks identical to the scanner, and a gate that reports class names trains its readers to ignore it. So a passing screen may still have an untranslated `placeholder`, `aria-label` or `title` — check those by hand. It does not read the shared client modules under `src/lib/ui` either.
 
 ## Closed enums/status values, and `data-label`, are never raw text (Issue #861)
 
@@ -113,7 +114,7 @@ exhaustiveness.
 
 - Switch the locale (switcher/cookie/tenant `default_locale`) → the whole UI changes language, **including page content**, not just the shell.
 - No flash of the wrong language during SSR.
-- `bun run i18n:catalog:check` and `bun run i18n:screens:check` both green, with neither ledger raised.
+- `bun run i18n:catalog:check` and `bun run i18n:screens:check` both green, with no ledger raised.
 - IDR/date formatters follow the correct locale and timezone.
 
 ## Related skills

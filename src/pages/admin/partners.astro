@@ -279,6 +279,7 @@ const maxExpiry = new Date(
           id="partners-access-code"
           class="state-notice"
           role="alert"
+          data-msg-code={t("Access code (shown once — copy it now):")}
           hidden
         />
 
@@ -492,7 +493,7 @@ const maxExpiry = new Date(
 
     if (result.ok && result.data?.accessCode) {
       if (codeBox) {
-        codeBox.textContent = `Access code (shown once — copy it now): ${result.data.accessCode}`;
+        codeBox.textContent = `${codeBox.dataset.msgCode ?? ""} ${result.data.accessCode}`;
         codeBox.hidden = false;
       }
       unlock();
