@@ -3,6 +3,7 @@
 # Edge cache architecture (Varnish)
 
 > Decision: [ADR-0042](../adr/0042-varnish-edge-cache-auto-activation.md).
+> Image series and its support date: [ADR-0199](../adr/0199-varnish-moves-to-the-9-1-lts-series-because-7-5-no-longer-receives-security-fixes.md).
 > Code: [`src/lib/edge-cache/`](../../src/lib/edge-cache/),
 > [`infra/varnish/`](../../infra/varnish/), migration `sql/068`.
 

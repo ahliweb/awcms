@@ -5,7 +5,7 @@ description: Lapisan cache tepi Varnish SUDAH ADA di repo ini (ADR-0042; `src/li
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:bd5fe5eb1aa80dada4ab33ef7bdb3fb24159d92d147d8169c696503a6c21c215 -->
+<!-- i18n-source-hash: sha256:60d47faddcf3872045b6a8912c62a81f54389c14b7f02a51d879ac49aa0429c0 -->
 
 # AWCMS — Edge cache (Varnish)
 
@@ -126,13 +126,14 @@ deployment menunjuk langsung ke Varnish lewat jaringan internal (`http://<varnis
   log, atau metrik yang merah. Ditemukan hanya dengan memasang Varnish di depan
   staging dan melihat `X-Cache` tetap `HIT` sesudah purge. Bentuk benar:
   `(^|[[:space:]])key([[:space:]]|$)`. **Mengutip regex tidak menolong** —
-  pemecahan token terjadi sebelum penanganan kutip (diverifikasi di Varnish 7.5).
+  pemecahan token terjadi sebelum penanganan kutip (diverifikasi di Varnish 7.5 dan 9.1.1).
   Dijaga `tests/edge-cache.test.ts` yang membaca `infra/varnish/default.vcl`
   langsung; unit test murni tidak bisa menangkap ini karena ekspresi dibangun
   di VCL, bukan di TypeScript.
 - **`varnishcache/varnish` bukan repository Docker Hub.** Compose overlay awal
   menamainya dan gagal `pull access denied` bagi siapa pun yang mencoba
-  memakainya. Image yang benar: `varnish:7.5` (Docker Official Image).
+  memakainya. Image yang benar adalah Docker Official Image `varnish`; versinya
+  di-pin di `infra/varnish/docker-compose.varnish.yml` (9.1 LTS, ADR-0199).
 - **`/blog/{code}/search` adalah TIGA segmen** sehingga cocok dengan pola
   `blog-post` — padahal dokumentasi menyatakan surface query-driven dikecualikan.
   Ditangkap oleh probe gate, bukan oleh review. Sub-rute reserved baru di bawah
