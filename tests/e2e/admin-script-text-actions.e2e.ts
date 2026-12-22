@@ -8,6 +8,10 @@
  * a dry run that stores nothing. The request that would issue a credential is
  * answered by the spec, so no credential exists afterwards and the token on the
  * page is a made-up word.
+ *
+ * The token test also measures the notice at phone widths: a real token is 83
+ * characters with nowhere to break, and the notice used to let it run out of
+ * the screen.
  */
 import { expect, test } from "@playwright/test";
 
@@ -24,8 +28,17 @@ const isValidateRequest = (url: URL): boolean =>
 const isCredentialRequest = (url: URL): boolean =>
   url.pathname === "/api/v1/access/machine-credentials";
 
-/** Not a credential: the spec answers the request, so nothing issues one. */
-const MADE_UP_TOKEN = "example-token-shown-once";
+/**
+ * Not a credential: the spec answers the request, so nothing issues one.
+ *
+ * It is as long as a real token (83 characters: prefix, tenant id, secret) and,
+ * like a real one, has nowhere a line can break. A short word fits the notice
+ * at any width and says nothing about the screen a person gets. One repeated
+ * letter, so that no secret scanner reads it as a credential.
+ */
+const MADE_UP_TOKEN = "t".repeat(83);
+/** Phone widths at which the notice must still hold the token. */
+const TOKEN_NOTICE_WIDTHS = [320, 375];
 
 for (const locale of LOCALES) {
   test.describe(`text a browser script writes after a POST, in ${locale}`, () => {
@@ -128,6 +141,30 @@ for (const locale of LOCALES) {
       await expect(box).toHaveText(
         `${say(locale, "Token (shown once — copy it now, then reload this page):")} ${MADE_UP_TOKEN}`
       );
+
+      // The token is one word. Before `.state-notice` was told to break a word
+      // that does not fit, it ran out of the notice and took the page with it:
+      // the whole screen scrolled sideways by 333px at 375px wide. The notice
+      // is measured and not the page, so that this does not depend on anything
+      // else on the screen fitting.
+      for (const width of TOKEN_NOTICE_WIDTHS) {
+        await page.setViewportSize({ width, height: 640 });
+
+        const notice = await box.evaluate((el) => ({
+          content: el.scrollWidth,
+          box: el.clientWidth,
+          right: Math.round(el.getBoundingClientRect().right)
+        }));
+
+        expect(
+          notice.content,
+          `the token runs ${notice.content - notice.box}px out of its notice at ${width}px`
+        ).toBeLessThanOrEqual(notice.box + 1);
+        expect(
+          notice.right,
+          `the notice ends at ${notice.right}px on a ${width}px screen`
+        ).toBeLessThanOrEqual(width);
+      }
     });
   });
 }
