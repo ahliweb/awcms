@@ -5,7 +5,7 @@ description: Modul blog_content SUDAH di-port ke repo ini (PR #214) dan sejak **
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:323ea952938c78e50a9d9e0242a2b37a7024f1dfd12938b1e4c5bed17c1bd233 -->
+<!-- i18n-source-hash: sha256:72d80a1934e94f947fe6a716fff4aee19a4d7252ab785d6c860854dfd9285ae0 -->
 
 # AWCMS — Blog Content Module
 
@@ -197,6 +197,14 @@ Admin UI mini: `awcms-mini:src/pages/admin/blog/internal-tag-links.astro` (layar
 19. **Theme mode adalah override, bukan engine baru** — `awcms_tenants.default_theme` (migration 002) tetap satu-satunya sumber default. Tabel/endpoint theme modul manapun (blog atau modul lain di masa depan) harus fallback ke situ saat tidak ada override, sama seperti `theme-settings-directory.ts`'s `fetchBlogThemeSettings`.
 20. **HISTORIS sejak ADR-0044/#300** — `news_portal` kini SATU modul dengan ini, jadi tidak ada lagi kolaborasi lintas-modul yang perlu port di antara keduanya; pola port-nya tetap berlaku untuk `media_library`. (Aslinya: kolaborasi dengan `news_portal` lewat capability port, BUKAN import langsung — Issue #681, epic #679, lihat ADR-0011 dan skill `awcms-news-portal` §681 untuk detail penuh). `application`/`domain` file `blog_content` DILARANG `import ... from` tree `application`/`domain` milik `news_portal` — kapabilitas apa pun yang dibutuhkan dari `news_portal` (mis. validasi/resolusi media R2) diterima lewat parameter port (`_shared/ports/news-media-port.ts`'s `NewsMediaPort`), disuntikkan pemanggil (route handler). Dijaga otomatis oleh `tests/module-boundary.test.ts` — PR yang menambah import lintas-modul baru akan gagal test ini.
 21. **Setiap handler yang MENGUBAH konten blog wajib meng-enqueue purge cache tepi** (ADR-0042). Panggil `enqueueModuleContentPurge(tx, tenantId, "blog_content", "<alasan>")` dari `src/lib/edge-cache/content-purge.ts` **di dalam transaksi yang sama** dengan perubahannya — itulah inti pola outbox (ADR-0006): publish yang di-rollback tidak meninggalkan purge nyasar, dan publish yang commit tidak bisa kehilangan purge-nya. Sudah terpasang di `posts/index.ts` (create), `posts/[id].ts` (update + delete), dan `blog-scheduled-publish.ts`. Lingkupnya **modul, bukan resource** — respons ter-cache ditandai key tenant/surface/modul saja, jadi ban ber-scope resource tidak akan cocok dengan objek apa pun sementara antrean melaporkan sukses. No-op saat `EDGE_CACHE_MODE=off`, jadi aman dipanggil tanpa syarat. `tests/edge-cache-content-purge.test.ts` mengunci hitungan pemanggilan **di tingkat sumber** untuk ketiga berkas itu: menambah handler mutasi keempat tanpa enqueue tidak akan memerahkan test handler mana pun — tetapi akan menyajikan halaman basi sampai TTL habis. Perbarui daftar test itu bersama handler barunya.
+
+## Editor konten kaya: standar keluarga adalah target, belum terpenuhi
+
+<!-- aspirational:mulai -->
+
+> **Target, belum terpenuhi ([ADR-0198](../../../docs/adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.id.md)).** Standar editor keluarga internal (DL-203, TipTap) diadopsi hanya sebagai **target**. Editor di sini masih `contenteditable` plus `document.execCommand` dan textarea yang menghasilkan Portable Text (ADR-0100), dan keputusan lama menolak TipTap tetap berlaku sampai ADR implementasi mengubahnya. Kunci blok ganda dan penolakan karakter tak terlihat sedang diperbaiki di pull request terpisah; jangan menjanjikannya maupun migrasinya. Jangan menambah dependensi TipTap atau ProseMirror, dan jangan mengklaim kepatuhan DL-203, di PR atau dokumen mana pun.
+
+<!-- aspirational:selesai -->
 
 ## Belum ada — jangan asumsikan sudah dikerjakan
 
