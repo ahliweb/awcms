@@ -181,6 +181,10 @@ reason was in `varnishlog -g raw -i VCL_Log`, and both queue rows parked in
 answered `200 Banned` while Varnish held no ban, and both rows were marked
 `done` with the old page still served.
 
+In that measurement a single run of the job spent all five attempts. Since Issue
+#2236 the first unavailable answer ends the sends of the run, so a row parks in
+`failed` only after five runs have failed on it.
+
 Nothing else in this decision changes: the key still travels raw, the charset is
 still checked on both sides, and the shape of the expression is still pinned by
 `tests/edge-cache.test.ts`, because a failed row is found after a deployment and
