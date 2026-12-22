@@ -5,7 +5,7 @@ description: Tambah/ubah string UI atau konten multi-bahasa AWCMS yang benar. Gu
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:94ace840a6d33bbbfcff74060f4cb08643f9395fe845fae019c47c75907ab2b6 -->
+<!-- i18n-source-hash: sha256:a89ba34cc2cafe00ceb2eaeb0c8f3ac3abb3d616adb703f4f97d09c1f86660a2 -->
 
 # AWCMS — i18n (String UI & Konten Multi-bahasa)
 
@@ -45,7 +45,7 @@ Pakai `tx("konteks", "Order")` bila satu kata Inggris yang sama butuh dua terjem
 
 Menyatukan keduanya akan menghasilkan gerbang yang hijau sementara semua jawabannya salah; header kedua skrip itu menjelaskannya panjang lebar. **Jangan menaikkan satu pun ledger ini** — begitulah utang terjemahan menjadi permanen.
 
-Yang sengaja **tidak** dipindai gerbang cakupan: atribut. `aria-label="Close"` sama butuhnya diterjemahkan, tetapi `class="admin-card"` terlihat identik bagi pemindai, dan gerbang yang melaporkan nama kelas melatih pembacanya untuk mengabaikannya. Jadi layar yang lolos masih bisa punya `placeholder`, `aria-label`, atau `title` yang belum diterjemahkan — periksa itu dengan tangan. Teks yang sampai ke templat lewat sebuah nama (peta label atau konstanta di frontmatter, argumen fungsi bantu) tidak diikutinya, dan modul klien bersama di `src/lib/ui` juga tidak dibacanya.
+Yang sengaja **tidak** dipindai gerbang cakupan: atribut. `aria-label="Close"` sama butuhnya diterjemahkan, tetapi `class="admin-card"` terlihat identik bagi pemindai, dan gerbang yang melaporkan nama kelas melatih pembacanya untuk mengabaikannya. Jadi layar yang lolos masih bisa punya `placeholder`, `aria-label`, atau `title` yang belum diterjemahkan — periksa itu dengan tangan. Teks yang sampai ke templat lewat sebuah nama (peta label atau konstanta di frontmatter, argumen fungsi bantu) tidak diikutinya, begitu pula literal yang diterima terjemahan apa adanya (`{ role: "owner" }`), dan modul klien bersama di `src/lib/ui` juga tidak dibacanya.
 
 ## Enum/status tertutup, dan `data-label`, tidak pernah teks mentah (Issue #861)
 

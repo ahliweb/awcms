@@ -5,7 +5,7 @@
  * It reads the syntax tree instead of the source text (Issue #2233). The scanner
  * before it walked the characters and could not tell prose from the code around
  * it, so it left out whatever stood inside an expression, whatever followed one,
- * any sentence containing a word like "return", and any word of two letters. 142
+ * any sentence containing a word like "return", and any word of two letters. 143
  * texts on 28 screens were English for every reader while the gate said that all
  * screens were translated.
  *
@@ -23,6 +23,8 @@
  *   tree tells them from `class` or `data-*`.
  * - A text that reaches the template under a name: a label map or a constant in
  *   the frontmatter, or the argument of a helper function.
+ * - A literal that a translation takes as it is, `{ role: "owner" }`: that is how
+ *   a name is kept out of the sentence.
  */
 import { createRequire } from "node:module";
 
@@ -213,7 +215,16 @@ export function extractTemplateText(source: string): string[] {
           callee?.type === "MemberExpression" ? nameOf(callee.property) : "";
         const maps = method === "map" || method === "flatMap";
 
-        if (TRANSLATORS.has(nameOf(callee))) return;
+        if (TRANSLATORS.has(nameOf(callee))) {
+          // `{ role: "owner" }` hands over a name as it is. A value that is
+          // worked out, `{ parent: name ?? "none" }`, is text of its own.
+          for (const { value } of node.arguments?.flatMap(
+            (argument) => argument.properties ?? []
+          ) ?? []) {
+            if (isNode(value) && value.type !== "Literal") walk(value, shown);
+          }
+          return;
+        }
 
         // `["a", "b"].join(", ")` shows its list; `list.map(render)` shows what
         // `render` returns; a function called on the spot shows its own result.

@@ -6922,6 +6922,30 @@ msgstr "Grup yang didefinisikan untuk tenant ini akan muncul di sini."
 msgid "Local"
 msgstr "Lokal"
 
+msgid "never updated"
+msgstr "belum pernah diperbarui"
+
+msgid "{count}s ago"
+msgstr "{count} detik lalu"
+
+msgid "{count}m ago"
+msgstr "{count} menit lalu"
+
+msgid "{count}h ago"
+msgstr "{count} jam lalu"
+
+msgid "{count}d ago"
+msgstr "{count} hari lalu"
+
+msgid "every {count}m"
+msgstr "setiap {count} menit"
+
+msgid "every {count}h"
+msgstr "setiap {count} jam"
+
+msgid "every {count}d"
+msgstr "setiap {count} hari"
+
 # ADR-0127 — the `tax` module display name (module registry; the admin screens are a follow-up).
 
 msgid "Tax"

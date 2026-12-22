@@ -119,6 +119,40 @@ describe("a page hands down every message its script reads (Issue #2223)", () =>
   }
 });
 
+/** `i18n:screens:check` does not follow a text that reaches the template under a name. */
+describe("the states of two screens follow the reader's language (Issue #2233)", () => {
+  const screen = (name: string): string =>
+    readFileSync(join(ADMIN_PAGES_ROOT, name), "utf8");
+
+  test("/admin/blog offers the label of a status or visibility, not the stored value", () => {
+    const choices = [
+      ...screen("blog.astro").matchAll(
+        /BLOG_CONTENT_\w+\.map\(\(value\) => \((.*?)<\/option>/gs
+      )
+    ].map((match) => match[1]!);
+
+    expect(choices).toHaveLength(3);
+
+    for (const choice of choices) {
+      expect(choice).toMatch(
+        /\{blogContent(?:Status|Visibility)Label\(t, value\)\}/
+      );
+    }
+  });
+
+  test.each(["formatAge", "formatInterval"])(
+    "/admin/reporting: %s returns translated text only",
+    (name) => {
+      const body = new RegExp(`function ${name}\\(.*?\\n}\\n`, "s").exec(
+        screen("reporting.astro")
+      )?.[0];
+
+      expect(body).toContain("return t(");
+      expect(body).not.toMatch(/return\s+["`]/);
+    }
+  );
+});
+
 describe("shared enum label helpers stay exhaustive (Issue #861)", () => {
   const t = getTranslator("en").t;
 

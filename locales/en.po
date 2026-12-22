@@ -6932,6 +6932,30 @@ msgstr ""
 msgid "Local"
 msgstr ""
 
+msgid "never updated"
+msgstr ""
+
+msgid "{count}s ago"
+msgstr ""
+
+msgid "{count}m ago"
+msgstr ""
+
+msgid "{count}h ago"
+msgstr ""
+
+msgid "{count}d ago"
+msgstr ""
+
+msgid "every {count}m"
+msgstr ""
+
+msgid "every {count}h"
+msgstr ""
+
+msgid "every {count}d"
+msgstr ""
+
 # ADR-0127 — the `tax` module display name (module registry; the admin screens are a follow-up).
 
 msgid "Tax"

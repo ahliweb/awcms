@@ -275,17 +275,25 @@ function isoTimestamp(value: Date | string): string {
 
 /** Seconds since the last successful update, rendered for a human. */
 function formatAge(ageSeconds: number | null): string {
-  if (ageSeconds === null) return "never updated";
-  if (ageSeconds < 90) return `${Math.round(ageSeconds)}s ago`;
-  if (ageSeconds < 5400) return `${Math.round(ageSeconds / 60)}m ago`;
-  if (ageSeconds < 172800) return `${Math.round(ageSeconds / 3600)}h ago`;
-  return `${Math.round(ageSeconds / 86400)}d ago`;
+  if (ageSeconds === null) return t("never updated");
+  if (ageSeconds < 90) {
+    return t("{count}s ago", { count: Math.round(ageSeconds) });
+  }
+  if (ageSeconds < 5400) {
+    return t("{count}m ago", { count: Math.round(ageSeconds / 60) });
+  }
+  if (ageSeconds < 172800) {
+    return t("{count}h ago", { count: Math.round(ageSeconds / 3600) });
+  }
+  return t("{count}d ago", { count: Math.round(ageSeconds / 86400) });
 }
 
 function formatInterval(minutes: number): string {
-  if (minutes % 1440 === 0) return `every ${minutes / 1440}d`;
-  if (minutes % 60 === 0) return `every ${minutes / 60}h`;
-  return `every ${minutes}m`;
+  if (minutes % 1440 === 0) {
+    return t("every {count}d", { count: minutes / 1440 });
+  }
+  if (minutes % 60 === 0) return t("every {count}h", { count: minutes / 60 });
+  return t("every {count}m", { count: minutes });
 }
 
 /** `expiresAt` in the past means the download endpoint answers 410, not the bytes. */
@@ -413,7 +421,10 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
       <p class="admin-card-hint">
         {t(
           "Freshness is computed live from the last successful update, never read back from a stored column \u2014 a projection whose updater stopped running ages into {stale} on its own rather than staying frozen at {current}.",
-          { stale: "stale", current: "current" }
+          {
+            stale: freshnessLabel("stale"),
+            current: freshnessLabel("current")
+          }
         )}
       </p>
 

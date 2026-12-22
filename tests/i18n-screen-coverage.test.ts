@@ -129,8 +129,8 @@ describe("extractTemplateText — text the scanner must still see", () => {
 });
 
 /**
- * Issue #2233. The gate said "110/110 screens translated" while 142 texts on 28
- * of them were English for every reader: 129 inside an expression, 8 after one, 4
+ * Issue #2233. The gate said "110/110 screens translated" while 143 texts on 28
+ * of them were English for every reader: 130 inside an expression, 8 after one, 4
  * words of two letters, and 1 sentence that the scanner took for code because it
  * contains "return".
  */
@@ -187,6 +187,11 @@ describe("extractTemplateText — text inside an expression", () => {
       ["Ready", "Not ready"]
     ],
     [
+      "a value worked out for a translated sentence",
+      `<p>{t("Parent: {parent}", { parent: name ?? "none" })}</p>`,
+      ["none"]
+    ],
+    [
       "an element nested in an expression",
       `<ul>{rows.map((row) => <li>{row.on ? "Running" : row.name}</li>)}</ul>`,
       ["Running"]
@@ -221,6 +226,10 @@ describe("extractTemplateText — text inside an expression", () => {
     ["a translated text", `<p>{t("Saved")}</p>`],
     ["a translated plural", `<p>{tn("1 row", "%d rows", n)}</p>`],
     ["a translated text in a context", `<p>{tx("noun", "Order")}</p>`],
+    [
+      "a name handed to a translated sentence",
+      `<p>{t("System roles (such as {role})", { role: "owner" })}</p>`
+    ],
     [
       "translated branches",
       `<button>{on ? t("Disable") : t("Enable")}</button>`

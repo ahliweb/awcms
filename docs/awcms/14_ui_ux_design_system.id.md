@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:19b98f95feac0069fd73558e3d42126fe11fc65b258442502150205a00b1a028 -->
+<!-- i18n-source-hash: sha256:a3b753e2c9149871dd8899e19d6919b02ecb61afbdc5284a42d67e2b35cf07ad -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -740,7 +740,7 @@ Katalognya **dirawat tangan dan diverifikasi mesin** — kebalikan dari pipeline
 
 Menyatukan keduanya akan menghasilkan gerbang yang hijau sementara semua jawabannya salah; header kedua skrip itu menjelaskannya panjang lebar.
 
-Yang sengaja **tidak** dipindai gerbang cakupan: atribut. `aria-label="Close"` sama butuhnya diterjemahkan, tetapi `class="admin-card"` terlihat identik bagi pemindai, dan gerbang yang melaporkan nama kelas melatih pembacanya untuk mengabaikannya. Jadi layar yang lolos masih bisa punya `placeholder` atau `aria-label` yang belum diterjemahkan — periksa itu dengan tangan. Teks yang sampai ke templat lewat sebuah nama (peta label atau konstanta di frontmatter, argumen fungsi bantu) tidak diikutinya, dan modul klien bersama di `src/lib/ui` juga tidak dibacanya.
+Yang sengaja **tidak** dipindai gerbang cakupan: atribut. `aria-label="Close"` sama butuhnya diterjemahkan, tetapi `class="admin-card"` terlihat identik bagi pemindai, dan gerbang yang melaporkan nama kelas melatih pembacanya untuk mengabaikannya. Jadi layar yang lolos masih bisa punya `placeholder` atau `aria-label` yang belum diterjemahkan — periksa itu dengan tangan. Teks yang sampai ke templat lewat sebuah nama (peta label atau konstanta di frontmatter, argumen fungsi bantu) tidak diikutinya, begitu pula literal yang diterima terjemahan apa adanya (`{ role: "owner" }`), dan modul klien bersama di `src/lib/ui` juga tidak dibacanya.
 
 ### Tidak ada enum mentah, dan `data-label` diterjemahkan (Issue #861, item 4 dari #854)
 

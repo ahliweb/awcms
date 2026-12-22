@@ -34,7 +34,7 @@
  * So a screen that passes may still have an untranslated `aria-label` or
  * `placeholder`. Claiming otherwise would be the "green while every answer is
  * wrong" failure this gate was written to avoid, and it has had it once: until
- * Issue #2233 it reported every screen as translated while 142 texts, nearly all
+ * Issue #2233 it reported every screen as translated while 143 texts, nearly all
  * of them inside an expression, were English for every reader.
  *
  * ## Text written by a browser script (Issue #2223)

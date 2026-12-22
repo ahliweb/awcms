@@ -43,7 +43,7 @@ Use `tx("context", "Order")` when the same English word needs two different tran
 
 Fusing them would produce a gate that is green while every answer it gives is wrong; both script headers say so at length. **Do not raise any of these ledgers** — that is how translation debt becomes permanent.
 
-What the coverage gate deliberately does **not** scan: attributes. `aria-label="Close"` needs translating just as much, but `class="admin-card"` looks identical to the scanner, and a gate that reports class names trains its readers to ignore it. So a passing screen may still have an untranslated `placeholder`, `aria-label` or `title` — check those by hand. It does not follow a text that reaches the template under a name (a label map or a constant in the frontmatter, the argument of a helper), and it does not read the shared client modules under `src/lib/ui` either.
+What the coverage gate deliberately does **not** scan: attributes. `aria-label="Close"` needs translating just as much, but `class="admin-card"` looks identical to the scanner, and a gate that reports class names trains its readers to ignore it. So a passing screen may still have an untranslated `placeholder`, `aria-label` or `title` — check those by hand. It does not follow a text that reaches the template under a name (a label map or a constant in the frontmatter, the argument of a helper) or a literal that a translation takes as it is (`{ role: "owner" }`), and it does not read the shared client modules under `src/lib/ui` either.
 
 ## Closed enums/status values, and `data-label`, are never raw text (Issue #861)
 

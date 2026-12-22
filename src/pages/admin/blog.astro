@@ -513,7 +513,7 @@ const institutionPickerText = {
         </option>
         {BLOG_CONTENT_STATUSES.map((value) => (
           <option value={value} selected={statusFilter === value}>
-            {value}
+            {blogContentStatusLabel(t, value)}
           </option>
         ))}
       </select>
@@ -962,7 +962,7 @@ const institutionPickerText = {
           <select id="edit-visibility" name="visibility">
             {BLOG_CONTENT_VISIBILITIES.map((value) => (
               <option value={value} selected={editingPost.visibility === value}>
-                {value}
+                {blogContentVisibilityLabel(t, value)}
               </option>
             ))}
           </select>
@@ -1255,7 +1255,9 @@ const institutionPickerText = {
           {t("Visibility")}
           <select id="create-visibility" name="visibility">
             {BLOG_CONTENT_VISIBILITIES.map((value) => (
-              <option value={value}>{value}</option>
+              <option value={value}>
+                {blogContentVisibilityLabel(t, value)}
+              </option>
             ))}
           </select>
         </label>

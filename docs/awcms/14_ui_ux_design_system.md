@@ -728,7 +728,7 @@ The catalogues are **hand-maintained and machine-verified** — the reverse of t
 
 Fusing the two would produce a gate that is green while every answer it gives is wrong; both scripts' headers say so at length.
 
-What the coverage gate deliberately does **not** scan: attributes. `aria-label="Close"` needs translating just as much, but `class="admin-card"` looks identical to the scanner, and a gate that reports class names trains its readers to ignore it. So a screen that passes may still have an untranslated `placeholder` or `aria-label` — check those by hand. It does not follow a text that reaches the template under a name (a label map or a constant in the frontmatter, the argument of a helper), and it does not read the shared client modules under `src/lib/ui` either.
+What the coverage gate deliberately does **not** scan: attributes. `aria-label="Close"` needs translating just as much, but `class="admin-card"` looks identical to the scanner, and a gate that reports class names trains its readers to ignore it. So a screen that passes may still have an untranslated `placeholder` or `aria-label` — check those by hand. It does not follow a text that reaches the template under a name (a label map or a constant in the frontmatter, the argument of a helper) or a literal that a translation takes as it is (`{ role: "owner" }`), and it does not read the shared client modules under `src/lib/ui` either.
 
 ### No raw enums, and `data-label` is translated (Issue #861, item 4 of #854)
 
