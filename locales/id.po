@@ -6634,6 +6634,330 @@ msgstr "Buka kotak masuk persetujuan"
 msgid "Availability is advisory: the existing endpoints check permission, approval and state again when you send. Approval decisions are made only in the approval inbox."
 msgstr "Ketersediaan bersifat saran: endpoint yang sudah ada memeriksa izin, persetujuan, dan status lagi saat Anda mengirim. Keputusan persetujuan hanya dibuat di kotak masuk persetujuan."
 
+# Issue #2233 — texts that the admin screens keep inside an expression (a condition, a map, a sentence split by a value).
+
+msgid "No tasks match these filters"
+msgstr "Tidak ada tugas yang cocok dengan filter ini"
+
+msgid "Nothing awaiting a decision"
+msgstr "Tidak ada yang menunggu keputusan"
+
+msgid "Clear or widen the filters above to see more tasks."
+msgstr "Bersihkan atau perluas filter di atas untuk melihat lebih banyak tugas."
+
+msgid "Tasks appear here when a module starts a workflow instance."
+msgstr "Tugas muncul di sini ketika sebuah modul memulai instance alur kerja."
+
+msgid "any workflow"
+msgstr "setiap alur kerja"
+
+msgid "any resource"
+msgstr "setiap sumber daya"
+
+msgid "No deleted institutions"
+msgstr "Tidak ada lembaga terhapus"
+
+msgid "No institutions in this branch"
+msgstr "Tidak ada lembaga di cabang ini"
+
+msgid "No institutions yet"
+msgstr "Belum ada lembaga"
+
+msgid "Nothing to restore."
+msgstr "Tidak ada yang perlu dipulihkan."
+
+msgid "Clear the filter above to see every institution."
+msgstr "Bersihkan filter di atas untuk melihat semua lembaga."
+
+msgid "Create one below to start filing articles against a body."
+msgstr "Buat satu di bawah untuk mulai mengaitkan artikel dengan sebuah lembaga."
+
+msgid "← Back to live pages"
+msgstr "← Kembali ke halaman aktif"
+
+msgid "View deleted pages"
+msgstr "Lihat halaman terhapus"
+
+msgid "Deleted pages"
+msgstr "Halaman terhapus"
+
+msgid "Pages"
+msgstr "Halaman"
+
+msgid "Nothing in the bin"
+msgstr "Tempat sampah kosong"
+
+msgid "No pages match these filters"
+msgstr "Tidak ada halaman yang cocok dengan filter ini"
+
+msgid "No pages yet"
+msgstr "Belum ada halaman"
+
+msgid "Deleted pages appear here until they are purged."
+msgstr "Halaman terhapus muncul di sini sampai dibersihkan permanen."
+
+msgid "Clear or widen the filters above to see more pages."
+msgstr "Bersihkan atau perluas filter di atas untuk melihat lebih banyak halaman."
+
+msgid "Create a draft below to get started."
+msgstr "Buat draf di bawah untuk memulai."
+
+msgid "child of"
+msgstr "turunan dari"
+
+msgid "Page {page} of {total}"
+msgstr "Halaman {page} dari {total}"
+
+msgid "{count} column · sidebar {position}"
+msgid_plural "{count} columns · sidebar {position}"
+msgstr[0] "{count} kolom · menu samping {position}"
+
+msgid "Edit template"
+msgstr "Sunting templat"
+
+msgid "Save template"
+msgstr "Simpan templat"
+
+msgid "Edit menu"
+msgstr "Sunting menu"
+
+msgid "Create a menu"
+msgstr "Buat menu"
+
+msgid "Save menu"
+msgstr "Simpan menu"
+
+msgid "Create menu"
+msgstr "Buat menu"
+
+msgid "Edit widget"
+msgstr "Sunting widget"
+
+msgid "Create a widget"
+msgstr "Buat widget"
+
+msgid "Save widget"
+msgstr "Simpan widget"
+
+msgid "Create widget"
+msgstr "Buat widget"
+
+msgid "left"
+msgstr "kiri"
+
+msgid "right"
+msgstr "kanan"
+
+msgid "set as a blog-specific override."
+msgstr "disetel sebagai penimpaan khusus blog."
+
+msgid "inherited from the tenant default."
+msgstr "diwarisi dari default tenant."
+
+msgid "No terms of this type"
+msgstr "Tidak ada istilah bertipe ini"
+
+msgid "No categories or tags yet"
+msgstr "Belum ada kategori atau tag"
+
+msgid "Clear the filter above to see every term."
+msgstr "Bersihkan filter di atas untuk melihat semua istilah."
+
+msgid "Create one below to start organising posts."
+msgstr "Buat satu di bawah untuk mulai mengelompokkan postingan."
+
+msgid "← Back to live posts"
+msgstr "← Kembali ke postingan aktif"
+
+msgid "View deleted posts"
+msgstr "Lihat postingan terhapus"
+
+msgid "Deleted posts"
+msgstr "Postingan terhapus"
+
+msgid "Posts"
+msgstr "Postingan"
+
+msgid "No posts match these filters"
+msgstr "Tidak ada postingan yang cocok dengan filter ini"
+
+msgid "No posts yet"
+msgstr "Belum ada postingan"
+
+msgid "Deleted posts appear here until they are purged."
+msgstr "Postingan terhapus muncul di sini sampai dibersihkan permanen."
+
+msgid "Clear or widen the filters above to see more posts."
+msgstr "Bersihkan atau perluas filter di atas untuk melihat lebih banyak postingan."
+
+msgid "every role"
+msgstr "setiap peran"
+
+msgid "Exceptions run at most {days} days, and are approved by whoever holds"
+msgstr "Pengecualian berlaku paling lama {days} hari, dan disetujui oleh siapa pun yang memegang"
+
+msgid "no"
+msgstr "tidak"
+
+msgid "paused"
+msgstr "dijeda"
+
+msgid "running"
+msgstr "berjalan"
+
+msgid "since {time}"
+msgstr "sejak {time}"
+
+msgid "Create your first email template using the form above."
+msgstr "Buat templat email pertama Anda dengan formulir di atas."
+
+msgid "Email templates configured for this tenant will appear here."
+msgstr "Templat email yang dikonfigurasi untuk tenant ini akan muncul di sini."
+
+msgid "one active tenant"
+msgstr "satu tenant aktif"
+
+msgid "serving more than one tenant"
+msgstr "melayani lebih dari satu tenant"
+
+msgid "This deployment serves more than one tenant. A change here reaches all of them at once."
+msgstr "Deployment ini melayani lebih dari satu tenant. Perubahan di sini menjangkau semuanya sekaligus."
+
+msgid "This deployment currently has one tenant, but the data is platform-wide: the same change would reach every tenant added later."
+msgstr "Deployment ini saat ini punya satu tenant, tetapi datanya berlaku untuk seluruh platform: perubahan yang sama akan menjangkau setiap tenant yang ditambahkan kemudian."
+
+msgid "No superseded version to return to."
+msgstr "Belum ada versi sebelumnya untuk dipulihkan."
+
+msgid "This tenant last changed it on {date}."
+msgstr "Tenant ini terakhir mengubahnya pada {date}."
+
+msgid "This tenant has never overridden anything — the defaults are in force."
+msgstr "Tenant ini belum pernah menimpa apa pun — nilai default yang berlaku."
+
+msgid "Create your first office using the form above."
+msgstr "Buat kantor pertama Anda dengan formulir di atas."
+
+msgid "Offices created for this tenant will appear here."
+msgstr "Kantor yang dibuat untuk tenant ini akan muncul di sini."
+
+msgid "Create the first profile using the form above."
+msgstr "Buat profil pertama dengan formulir di atas."
+
+msgid "Profiles created for this tenant will appear here."
+msgstr "Profil yang dibuat untuk tenant ini akan muncul di sini."
+
+msgid "healthy"
+msgstr "sehat"
+
+msgid "needs attention"
+msgstr "perlu perhatian"
+
+msgid "mismatch against source"
+msgstr "tidak cocok dengan sumber"
+
+msgid "matched source"
+msgstr "cocok dengan sumber"
+
+msgid "differs"
+msgstr "berbeda"
+
+msgid "equal"
+msgstr "sama"
+
+msgid "retired"
+msgstr "dipensiunkan"
+
+msgid "expired"
+msgstr "kedaluwarsa"
+
+msgid "unavailable"
+msgstr "tidak tersedia"
+
+msgid "system"
+msgstr "sistem"
+
+msgid "custom"
+msgstr "kustom"
+
+msgid "Environment ({variable})"
+msgstr "Environment ({variable})"
+
+msgid "Encrypted at rest"
+msgstr "Terenkripsi saat disimpan"
+
+msgid "open"
+msgstr "terbuka"
+
+msgid "noindex"
+msgstr "noindex"
+
+msgid "Create one above, or widen the filters."
+msgstr "Buat satu di atas, atau perluas filternya."
+
+msgid "Rules created for this tenant will appear here."
+msgstr "Aturan yang dibuat untuk tenant ini akan muncul di sini."
+
+msgid "These values shape the public search surface."
+msgstr "Nilai-nilai ini membentuk permukaan pencarian publik."
+
+msgid "Read-only — you do not have permission to change these."
+msgstr "Hanya baca — Anda tidak punya izin untuk mengubahnya."
+
+msgid "Add your first domain mapping using the form above."
+msgstr "Tambahkan pemetaan domain pertama Anda dengan formulir di atas."
+
+msgid "Domain mappings for this tenant will appear here."
+msgstr "Pemetaan domain untuk tenant ini akan muncul di sini."
+
+msgid "one active tenant — provisioning a second flips this"
+msgstr "satu tenant aktif — menyediakan yang kedua mengubah mode ini"
+
+msgid "derived from the active-tenant count, never configured"
+msgstr "diturunkan dari jumlah tenant aktif, tidak pernah dikonfigurasi"
+
+msgid "Read-only — you do not have permission to change the draft."
+msgstr "Hanya baca — Anda tidak punya izin untuk mengubah draf."
+
+msgid "Editing this tenant's saved draft. Saving replaces it; publishing promotes it to an immutable version."
+msgstr "Menyunting draf tersimpan tenant ini. Menyimpan akan menggantinya; menerbitkan mempromosikannya menjadi versi tak-berubah."
+
+msgid "No saved draft for this theme yet — these are the theme's defaults. Saving creates the draft."
+msgstr "Belum ada draf tersimpan untuk tema ini — ini nilai default temanya. Menyimpan akan membuat drafnya."
+
+msgid "Create the first group using the form above."
+msgstr "Buat grup pertama dengan formulir di atas."
+
+msgid "Groups defined for this tenant will appear here."
+msgstr "Grup yang didefinisikan untuk tenant ini akan muncul di sini."
+
+msgid "Local"
+msgstr "Lokal"
+
+msgid "never updated"
+msgstr "belum pernah diperbarui"
+
+msgid "{count}s ago"
+msgstr "{count} detik lalu"
+
+msgid "{count}m ago"
+msgstr "{count} menit lalu"
+
+msgid "{count}h ago"
+msgstr "{count} jam lalu"
+
+msgid "{count}d ago"
+msgstr "{count} hari lalu"
+
+msgid "every {count}m"
+msgstr "setiap {count} menit"
+
+msgid "every {count}h"
+msgstr "setiap {count} jam"
+
+msgid "every {count}d"
+msgstr "setiap {count} hari"
+
 # ADR-0127 — the `tax` module display name (module registry; the admin screens are a follow-up).
 
 msgid "Tax"

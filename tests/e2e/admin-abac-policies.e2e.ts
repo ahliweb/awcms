@@ -55,8 +55,9 @@ test.describe("admin ABAC policies write (authenticated)", () => {
     await expect(table).toContainText(newCode);
     await expect(page.locator("#policy-create-error")).toBeHidden();
 
-    // The new row is active, so its toggle offers "Disable". Click it and
-    // confirm the row's Active cell flips to "no" after the reload.
+    // The new row is active, so its toggle turns it off. Click it and confirm
+    // that the reloaded row is inactive. The state is read from `data-active`:
+    // the label follows the reader's language (Issue #2233).
     const newRow = page.locator("#abac-policies-table tbody tr", {
       hasText: newCode
     });
@@ -65,7 +66,7 @@ test.describe("admin ABAC policies write (authenticated)", () => {
     await newTrigger.click();
     await expect(newTrigger).toHaveAttribute("aria-expanded", "true");
     const toggle = newRow.locator("button.policy-toggle");
-    await expect(toggle).toHaveText("Disable");
+    await expect(toggle).toHaveAttribute("data-active", "true");
 
     // The toggle triggers a full reload; re-resolve the row afterwards.
     await Promise.all([page.waitForLoadState("load"), toggle.click()]);
@@ -76,8 +77,9 @@ test.describe("admin ABAC policies write (authenticated)", () => {
     const reloadedTrigger = reloadedRow.locator("[data-row-menu-trigger]");
     await reloadedTrigger.click();
     await expect(reloadedTrigger).toHaveAttribute("aria-expanded", "true");
-    await expect(reloadedRow.locator("button.policy-toggle")).toHaveText(
-      "Enable"
+    await expect(reloadedRow.locator("button.policy-toggle")).toHaveAttribute(
+      "data-active",
+      "false"
     );
   });
 });

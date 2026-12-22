@@ -376,7 +376,7 @@ const editingBodyText = editingPage
         class="quick-link"
         href={linkWith({ view: showsBin ? null : "deleted", edit: null })}
       >
-        {showsBin ? "← Back to live pages" : "View deleted pages"}
+        {showsBin ? t("← Back to live pages") : t("View deleted pages")}
       </a>
     </form>
   )}
@@ -384,7 +384,7 @@ const editingBodyText = editingPage
   {canRead && !loadError && (
     <section class="admin-section fade-in-up" aria-labelledby="page-list-title">
       <h2 class="admin-section-title" id="page-list-title">
-        {showsBin ? "Deleted pages" : "Pages"}
+        {showsBin ? t("Deleted pages") : t("Pages")}
         <span class="count-pill">{total}</span>
       </h2>
 
@@ -418,17 +418,19 @@ const editingBodyText = editingPage
                     </span>
                     <span class="empty-state-title">
                       {showsBin
-                        ? "Nothing in the bin"
+                        ? t("Nothing in the bin")
                         : hasFilters
-                          ? "No pages match these filters"
-                          : "No pages yet"}
+                          ? t("No pages match these filters")
+                          : t("No pages yet")}
                     </span>
                     <span class="empty-state-text">
                       {showsBin
-                        ? "Deleted pages appear here until they are purged."
+                        ? t("Deleted pages appear here until they are purged.")
                         : hasFilters
-                          ? "Clear or widen the filters above to see more pages."
-                          : "Create a draft below to get started."}
+                          ? t(
+                              "Clear or widen the filters above to see more pages."
+                            )
+                          : t("Create a draft below to get started.")}
                     </span>
                   </div>
                 </td>
@@ -446,7 +448,7 @@ const editingBodyText = editingPage
                     {entry.parentPageId && (
                       <span class="cell-muted">
                         {" "}
-                        · child of{" "}
+                        · {t("child of")}{" "}
                         <span class="cell-code">{entry.parentPageId}</span>
                       </span>
                     )}
@@ -590,7 +592,7 @@ const editingBodyText = editingPage
             </a>
           )}
           <span class="cell-muted">
-            {t("Page")} {pageNumber} of {lastPage}
+            {t("Page {page} of {total}", { page: pageNumber, total: lastPage })}
           </span>
           {pageNumber < lastPage && (
             <a

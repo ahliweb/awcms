@@ -332,10 +332,14 @@ const showLifecycleActions = canPublish || canRetire || canPreview;
       >
         <p class="form-legend">
           {!canUpdate
-            ? "Read-only — you do not have permission to change the draft."
+            ? t("Read-only — you do not have permission to change the draft.")
             : isEditingSavedDraft
-              ? "Editing this tenant's saved draft. Saving replaces it; publishing promotes it to an immutable version."
-              : "No saved draft for this theme yet — these are the theme's defaults. Saving creates the draft."}
+              ? t(
+                  "Editing this tenant's saved draft. Saving replaces it; publishing promotes it to an immutable version."
+                )
+              : t(
+                  "No saved draft for this theme yet — these are the theme's defaults. Saving creates the draft."
+                )}
         </p>
         <p
           id="theming-draft-error"

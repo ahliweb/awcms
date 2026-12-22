@@ -183,8 +183,8 @@ const colCount = canMutate ? 6 : 5;
                   <span class="empty-state-title">{t("No groups yet")}</span>
                   <span class="empty-state-text">
                     {canCreate
-                      ? "Create the first group using the form above."
-                      : "Groups defined for this tenant will appear here."}
+                      ? t("Create the first group using the form above.")
+                      : t("Groups defined for this tenant will appear here.")}
                   </span>
                 </div>
               </td>
@@ -197,7 +197,7 @@ const colCount = canMutate ? 6 : 5;
                 </td>
                 <td data-label={t("Name")}>{group.groupName}</td>
                 <td data-label={t("Source")}>
-                  {group.source === "scim" ? "Directory" : "Local"}
+                  {group.source === "scim" ? t("Directory") : t("Local")}
                 </td>
                 <td data-label={t("Members")}>{group.memberCount}</td>
                 <td data-label={t("Roles held")}>{group.roleCount}</td>

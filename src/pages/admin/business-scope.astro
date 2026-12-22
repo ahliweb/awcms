@@ -552,7 +552,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
                       </th>
                       <td data-label={t("Role")}>
                         <span class="cell-code">
-                          {assignment.roleId ?? "every role"}
+                          {assignment.roleId ?? t("every role")}
                         </span>
                       </td>
                       <td data-label={t("Scope")}>
@@ -562,7 +562,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
                         {day(assignment.effectiveFrom)} →{" "}
                         {assignment.effectiveTo
                           ? day(assignment.effectiveTo)
-                          : "open-ended"}
+                          : t("open-ended")}
                       </td>
                       <td
                         data-label={t("Status")}
@@ -832,9 +832,11 @@ const decidedColumns = canRevokeException ? 7 : 6;
                     {EXCEPTABLE_RULES.map((rule) => (
                       <p class="admin-card-hint">
                         <span class="cell-code">{rule.ruleKey}</span> —{" "}
-                        {rule.description} Exceptions run at most{" "}
-                        {rule.exceptionPolicy.maxDurationDays} days, and are
-                        approved by whoever holds{" "}
+                        {rule.description}{" "}
+                        {t(
+                          "Exceptions run at most {days} days, and are approved by whoever holds",
+                          { days: rule.exceptionPolicy.maxDurationDays }
+                        )}{" "}
                         <span class="cell-code">
                           {rule.exceptionPolicy.requiresApprovalPermission}
                         </span>

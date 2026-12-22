@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:b6a32004e66f488b4fc710f6d35732a5c5eb00fd28c3a4c285bb215e7a2737a8 -->
+<!-- i18n-source-hash: sha256:d9499cc59cf2e81060f9b112f1bf265e2211ddfe8e86d5914e5b7983ee120573 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -736,11 +736,11 @@ Katalognya **dirawat tangan dan diverifikasi mesin** — kebalikan dari pipeline
 **Dua gerbang, sengaja dipisah** ([ADR-0095](../adr/0095-the-interface-speaks-the-readers-language.id.md)):
 
 - `bun run i18n:catalog:check` — **konsistensi.** Mengompilasi ulang setiap `.po` dan membandingkan byte (sehingga `.generated.ts` tak bisa melenceng dari sumbernya); memastikan setiap msgid yang diminta kode sudah dideklarasikan; mencocokkan `nplurals` tiap katalog dengan tabel jamak di kode; memeriksa paritas placeholder antara msgid dan msgstr; dan melaporkan jumlah `id` yang belum diterjemahkan terhadap ledger yang **hanya boleh mengecil**.
-- `bun run i18n:screens:check` — **cakupan.** Mencari layar admin yang masih merender teks Inggris literal, terhadap ledger-nya sendiri berisi nama-nama layar yang juga hanya boleh mengecil. Layar baru tak bisa bergabung ke daftar yang tidak pernah bertambah. Gerbang ini juga menghitung teks yang ditulis skrip browser (Issue #2223): skrip tidak bisa menerjemahkan, jadi kalimat yang ditulis di sana berbahasa Inggris bagi semua pembaca. Jumlahnya dicatat per berkas di `scripts/lib/i18n-script-text-ledger.ts` dan juga hanya boleh mengecil; berkas yang tidak terdaftar di sana tidak boleh menulis satu pun. Cara keluar dari daftar itu: render kalimatnya dengan `t()` ke atribut `data-msg-*`, lalu baca dari sana.
+- `bun run i18n:screens:check` — **cakupan.** Mencari layar admin yang masih merender teks Inggris literal, terhadap ledger-nya sendiri berisi nama-nama layar yang juga hanya boleh mengecil. Layar baru tak bisa bergabung ke daftar yang tidak pernah bertambah. Gerbang ini membaca pohon sintaks templat dengan parser yang dipakai build, jadi sebuah teks dihitung di mana pun letaknya: di antara dua tag, di dalam ekspresi (`{on ? "Disable" : "Enable"}`), atau sesudahnya (Issue #2233). Gerbang ini juga menghitung teks yang ditulis skrip browser (Issue #2223): skrip tidak bisa menerjemahkan, jadi kalimat yang ditulis di sana berbahasa Inggris bagi semua pembaca. Jumlahnya dicatat per berkas di `scripts/lib/i18n-script-text-ledger.ts` dan juga hanya boleh mengecil; berkas yang tidak terdaftar di sana tidak boleh menulis satu pun. Cara keluar dari daftar itu: render kalimatnya dengan `t()` ke atribut `data-msg-*`, lalu baca dari sana.
 
 Menyatukan keduanya akan menghasilkan gerbang yang hijau sementara semua jawabannya salah; header kedua skrip itu menjelaskannya panjang lebar.
 
-Yang sengaja **tidak** dipindai gerbang cakupan: atribut. `aria-label="Close"` sama butuhnya diterjemahkan, tetapi `class="admin-card"` terlihat identik bagi pemindai, dan gerbang yang melaporkan nama kelas melatih pembacanya untuk mengabaikannya. Jadi layar yang lolos masih bisa punya `placeholder` atau `aria-label` yang belum diterjemahkan — periksa itu dengan tangan. Modul klien bersama di `src/lib/ui` juga tidak dibacanya.
+Yang sengaja **tidak** dipindai gerbang cakupan: atribut. `aria-label="Close"` sama butuhnya diterjemahkan, tetapi `class="admin-card"` terlihat identik bagi pemindai, dan gerbang yang melaporkan nama kelas melatih pembacanya untuk mengabaikannya. Jadi layar yang lolos masih bisa punya `placeholder` atau `aria-label` yang belum diterjemahkan — periksa itu dengan tangan. Teks yang sampai ke templat lewat sebuah nama (peta label atau konstanta di frontmatter, argumen fungsi bantu) tidak diikutinya, begitu pula literal yang diterima terjemahan apa adanya (`{ role: "owner" }`), dan modul klien bersama di `src/lib/ui` juga tidak dibacanya.
 
 ### Tidak ada enum mentah, dan `data-label` diterjemahkan (Issue #861, item 4 dari #854)
 

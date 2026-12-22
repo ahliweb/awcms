@@ -162,8 +162,12 @@ const canCreate = screen.state === "allowed" && screen.data.canCreate;
                   <span class="empty-state-title">{t("No templates yet")}</span>
                   <span class="empty-state-text">
                     {canCreate
-                      ? "Create your first email template using the form above."
-                      : "Email templates configured for this tenant will appear here."}
+                      ? t(
+                          "Create your first email template using the form above."
+                        )
+                      : t(
+                          "Email templates configured for this tenant will appear here."
+                        )}
                   </span>
                 </div>
               </td>
@@ -181,7 +185,7 @@ const canCreate = screen.state === "allowed" && screen.data.canCreate;
                     data-tone={template.isActive ? "success" : "neutral"}
                   >
                     <span class="admin-status-pill-dot" aria-hidden="true" />
-                    {template.isActive ? "active" : "inactive"}
+                    {template.isActive ? t("active") : t("inactive")}
                   </span>
                 </td>
               </tr>

@@ -228,8 +228,8 @@ function domainStatusLabel(value: string): string {
                   <span class="empty-state-title">{t("No domains yet")}</span>
                   <span class="empty-state-text">
                     {canCreate
-                      ? "Add your first domain mapping using the form above."
-                      : "Domain mappings for this tenant will appear here."}
+                      ? t("Add your first domain mapping using the form above.")
+                      : t("Domain mappings for this tenant will appear here.")}
                   </span>
                 </div>
               </td>
@@ -270,7 +270,7 @@ function domainStatusLabel(value: string): string {
                   </span>
                 </td>
                 <td data-label={t("Primary")}>
-                  {domain.isPrimary ? "Yes" : "—"}
+                  {domain.isPrimary ? t("Yes") : "—"}
                 </td>
                 {showActions && (
                   <td data-label={t("Actions")} class="stacked-block">

@@ -347,7 +347,7 @@ const colCount = canConfigure ? 5 : 4;
                     class="admin-status-pill"
                     data-tone={role.isSystem ? "warning" : "neutral"}
                   >
-                    {role.isSystem ? "system" : "custom"}
+                    {role.isSystem ? t("system") : t("custom")}
                   </span>
                 </td>
                 <td data-label={t("Permissions")}>

@@ -5,7 +5,7 @@ description: Tambah/ubah string UI atau konten multi-bahasa AWCMS yang benar. Gu
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:782da1f89d5b15b559662f2f2bc01c4b9b62604a9eaaf65faaafb16cb68aa82a -->
+<!-- i18n-source-hash: sha256:a89ba34cc2cafe00ceb2eaeb0c8f3ac3abb3d616adb703f4f97d09c1f86660a2 -->
 
 # AWCMS — i18n (String UI & Konten Multi-bahasa)
 
@@ -41,11 +41,11 @@ Pakai `tx("konteks", "Order")` bila satu kata Inggris yang sama butuh dua terjem
 ## Dua gerbang, sengaja dipisah
 
 - **`bun run i18n:catalog:check` — konsistensi.** Mengompilasi ulang setiap `.po` dan membandingkan byte; memastikan setiap msgid yang diminta kode sudah dideklarasikan; mencocokkan `nplurals` tiap katalog dengan `PLURAL_FORM_COUNT`; memeriksa paritas `{placeholder}` antara msgid dan msgstr; melaporkan jumlah `id` yang belum diterjemahkan terhadap **ledger yang hanya boleh MENGECIL**.
-- **`bun run i18n:screens:check` — cakupan.** Mencari layar admin yang masih merender teks Inggris literal, terhadap ledger-nya sendiri berisi nama-nama layar yang juga hanya boleh mengecil. Layar yang baru ditambahkan wajib diterjemahkan karena ia tidak bisa bergabung ke daftar yang tidak pernah bertambah. Gerbang ini juga menghitung teks yang ditulis skrip browser, per berkas, terhadap `scripts/lib/i18n-script-text-ledger.ts` (Issue #2223). Berkas yang tidak terdaftar di sana tidak boleh menulis satu pun; turunkan angkanya di perubahan yang mengeluarkan teksnya.
+- **`bun run i18n:screens:check` — cakupan.** Mencari layar admin yang masih merender teks Inggris literal, terhadap ledger-nya sendiri berisi nama-nama layar yang juga hanya boleh mengecil. Layar yang baru ditambahkan wajib diterjemahkan karena ia tidak bisa bergabung ke daftar yang tidak pernah bertambah. Gerbang ini membaca pohon sintaks templat, jadi sebuah teks dihitung di mana pun letaknya: di antara dua tag, di dalam ekspresi (`{on ? "Disable" : "Enable"}`), atau sesudahnya (Issue #2233). Gerbang ini juga menghitung teks yang ditulis skrip browser, per berkas, terhadap `scripts/lib/i18n-script-text-ledger.ts` (Issue #2223). Berkas yang tidak terdaftar di sana tidak boleh menulis satu pun; turunkan angkanya di perubahan yang mengeluarkan teksnya.
 
 Menyatukan keduanya akan menghasilkan gerbang yang hijau sementara semua jawabannya salah; header kedua skrip itu menjelaskannya panjang lebar. **Jangan menaikkan satu pun ledger ini** — begitulah utang terjemahan menjadi permanen.
 
-Yang sengaja **tidak** dipindai gerbang cakupan: atribut. `aria-label="Close"` sama butuhnya diterjemahkan, tetapi `class="admin-card"` terlihat identik bagi pemindai, dan gerbang yang melaporkan nama kelas melatih pembacanya untuk mengabaikannya. Jadi layar yang lolos masih bisa punya `placeholder`, `aria-label`, atau `title` yang belum diterjemahkan — periksa itu dengan tangan. Modul klien bersama di `src/lib/ui` juga tidak dibacanya.
+Yang sengaja **tidak** dipindai gerbang cakupan: atribut. `aria-label="Close"` sama butuhnya diterjemahkan, tetapi `class="admin-card"` terlihat identik bagi pemindai, dan gerbang yang melaporkan nama kelas melatih pembacanya untuk mengabaikannya. Jadi layar yang lolos masih bisa punya `placeholder`, `aria-label`, atau `title` yang belum diterjemahkan — periksa itu dengan tangan. Teks yang sampai ke templat lewat sebuah nama (peta label atau konstanta di frontmatter, argumen fungsi bantu) tidak diikutinya, begitu pula literal yang diterima terjemahan apa adanya (`{ role: "owner" }`), dan modul klien bersama di `src/lib/ui` juga tidak dibacanya.
 
 ## Enum/status tertutup, dan `data-label`, tidak pernah teks mentah (Issue #861)
 
