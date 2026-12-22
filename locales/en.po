@@ -6631,6 +6631,331 @@ msgstr ""
 msgid "Availability is advisory: the existing endpoints check permission, approval and state again when you send. Approval decisions are made only in the approval inbox."
 msgstr ""
 
+# Issue #2233 — texts that the admin screens keep inside an expression (a condition, a map, a sentence split by a value).
+
+msgid "No tasks match these filters"
+msgstr ""
+
+msgid "Nothing awaiting a decision"
+msgstr ""
+
+msgid "Clear or widen the filters above to see more tasks."
+msgstr ""
+
+msgid "Tasks appear here when a module starts a workflow instance."
+msgstr ""
+
+msgid "any workflow"
+msgstr ""
+
+msgid "any resource"
+msgstr ""
+
+msgid "No deleted institutions"
+msgstr ""
+
+msgid "No institutions in this branch"
+msgstr ""
+
+msgid "No institutions yet"
+msgstr ""
+
+msgid "Nothing to restore."
+msgstr ""
+
+msgid "Clear the filter above to see every institution."
+msgstr ""
+
+msgid "Create one below to start filing articles against a body."
+msgstr ""
+
+msgid "← Back to live pages"
+msgstr ""
+
+msgid "View deleted pages"
+msgstr ""
+
+msgid "Deleted pages"
+msgstr ""
+
+msgid "Pages"
+msgstr ""
+
+msgid "Nothing in the bin"
+msgstr ""
+
+msgid "No pages match these filters"
+msgstr ""
+
+msgid "No pages yet"
+msgstr ""
+
+msgid "Deleted pages appear here until they are purged."
+msgstr ""
+
+msgid "Clear or widen the filters above to see more pages."
+msgstr ""
+
+msgid "Create a draft below to get started."
+msgstr ""
+
+msgid "child of"
+msgstr ""
+
+msgid "Page {page} of {total}"
+msgstr ""
+
+msgid "{count} column · sidebar {position}"
+msgid_plural "{count} columns · sidebar {position}"
+msgstr[0] ""
+msgstr[1] ""
+
+msgid "Edit template"
+msgstr ""
+
+msgid "Save template"
+msgstr ""
+
+msgid "Edit menu"
+msgstr ""
+
+msgid "Create a menu"
+msgstr ""
+
+msgid "Save menu"
+msgstr ""
+
+msgid "Create menu"
+msgstr ""
+
+msgid "Edit widget"
+msgstr ""
+
+msgid "Create a widget"
+msgstr ""
+
+msgid "Save widget"
+msgstr ""
+
+msgid "Create widget"
+msgstr ""
+
+msgid "left"
+msgstr ""
+
+msgid "right"
+msgstr ""
+
+msgid "set as a blog-specific override."
+msgstr ""
+
+msgid "inherited from the tenant default."
+msgstr ""
+
+msgid "No terms of this type"
+msgstr ""
+
+msgid "No categories or tags yet"
+msgstr ""
+
+msgid "Clear the filter above to see every term."
+msgstr ""
+
+msgid "Create one below to start organising posts."
+msgstr ""
+
+msgid "← Back to live posts"
+msgstr ""
+
+msgid "View deleted posts"
+msgstr ""
+
+msgid "Deleted posts"
+msgstr ""
+
+msgid "Posts"
+msgstr ""
+
+msgid "No posts match these filters"
+msgstr ""
+
+msgid "No posts yet"
+msgstr ""
+
+msgid "Deleted posts appear here until they are purged."
+msgstr ""
+
+msgid "Clear or widen the filters above to see more posts."
+msgstr ""
+
+msgid "every role"
+msgstr ""
+
+msgid "Exceptions run at most {days} days, and are approved by whoever holds"
+msgstr ""
+
+msgid "no"
+msgstr ""
+
+msgid "paused"
+msgstr ""
+
+msgid "running"
+msgstr ""
+
+msgid "since {time}"
+msgstr ""
+
+msgid "Create your first email template using the form above."
+msgstr ""
+
+msgid "Email templates configured for this tenant will appear here."
+msgstr ""
+
+msgid "one active tenant"
+msgstr ""
+
+msgid "serving more than one tenant"
+msgstr ""
+
+msgid "This deployment serves more than one tenant. A change here reaches all of them at once."
+msgstr ""
+
+msgid "This deployment currently has one tenant, but the data is platform-wide: the same change would reach every tenant added later."
+msgstr ""
+
+msgid "No superseded version to return to."
+msgstr ""
+
+msgid "This tenant last changed it on {date}."
+msgstr ""
+
+msgid "This tenant has never overridden anything — the defaults are in force."
+msgstr ""
+
+msgid "Create your first office using the form above."
+msgstr ""
+
+msgid "Offices created for this tenant will appear here."
+msgstr ""
+
+msgid "Create the first profile using the form above."
+msgstr ""
+
+msgid "Profiles created for this tenant will appear here."
+msgstr ""
+
+msgid "healthy"
+msgstr ""
+
+msgid "needs attention"
+msgstr ""
+
+msgid "mismatch against source"
+msgstr ""
+
+msgid "matched source"
+msgstr ""
+
+msgid "differs"
+msgstr ""
+
+msgid "equal"
+msgstr ""
+
+msgid "retired"
+msgstr ""
+
+msgid "expired"
+msgstr ""
+
+msgid "unavailable"
+msgstr ""
+
+msgid "system"
+msgstr ""
+
+msgid "custom"
+msgstr ""
+
+msgid "Environment ({variable})"
+msgstr ""
+
+msgid "Encrypted at rest"
+msgstr ""
+
+msgid "open"
+msgstr ""
+
+msgid "noindex"
+msgstr ""
+
+msgid "Create one above, or widen the filters."
+msgstr ""
+
+msgid "Rules created for this tenant will appear here."
+msgstr ""
+
+msgid "These values shape the public search surface."
+msgstr ""
+
+msgid "Read-only — you do not have permission to change these."
+msgstr ""
+
+msgid "Add your first domain mapping using the form above."
+msgstr ""
+
+msgid "Domain mappings for this tenant will appear here."
+msgstr ""
+
+msgid "one active tenant — provisioning a second flips this"
+msgstr ""
+
+msgid "derived from the active-tenant count, never configured"
+msgstr ""
+
+msgid "Read-only — you do not have permission to change the draft."
+msgstr ""
+
+msgid "Editing this tenant's saved draft. Saving replaces it; publishing promotes it to an immutable version."
+msgstr ""
+
+msgid "No saved draft for this theme yet — these are the theme's defaults. Saving creates the draft."
+msgstr ""
+
+msgid "Create the first group using the form above."
+msgstr ""
+
+msgid "Groups defined for this tenant will appear here."
+msgstr ""
+
+msgid "Local"
+msgstr ""
+
+msgid "never updated"
+msgstr ""
+
+msgid "{count}s ago"
+msgstr ""
+
+msgid "{count}m ago"
+msgstr ""
+
+msgid "{count}h ago"
+msgstr ""
+
+msgid "{count}d ago"
+msgstr ""
+
+msgid "every {count}m"
+msgstr ""
+
+msgid "every {count}h"
+msgstr ""
+
+msgid "every {count}d"
+msgstr ""
+
 # ADR-0127 — the `tax` module display name (module registry; the admin screens are a follow-up).
 
 msgid "Tax"

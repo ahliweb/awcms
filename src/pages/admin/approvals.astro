@@ -427,13 +427,17 @@ const selectedTask = selectedInstanceId
                     </span>
                     <span class="empty-state-title">
                       {hasFilters
-                        ? "No tasks match these filters"
-                        : "Nothing awaiting a decision"}
+                        ? t("No tasks match these filters")
+                        : t("Nothing awaiting a decision")}
                     </span>
                     <span class="empty-state-text">
                       {hasFilters
-                        ? "Clear or widen the filters above to see more tasks."
-                        : "Tasks appear here when a module starts a workflow instance."}
+                        ? t(
+                            "Clear or widen the filters above to see more tasks."
+                          )
+                        : t(
+                            "Tasks appear here when a module starts a workflow instance."
+                          )}
                     </span>
                   </div>
                 </td>
@@ -725,8 +729,8 @@ const selectedTask = selectedInstanceId
                   </td>
                   <td data-label={t("Scope")}>
                     <span class="cell-muted">
-                      {row.workflow_key ?? "any workflow"} ·{" "}
-                      {row.resource_type ?? "any resource"}
+                      {row.workflow_key ?? t("any workflow")} ·{" "}
+                      {row.resource_type ?? t("any resource")}
                     </span>
                   </td>
                   <td data-label={t("From")}>

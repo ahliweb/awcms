@@ -520,8 +520,10 @@ const mfaContradiction =
                       </td>
                       <td data-label={t("Secret")}>
                         {provider.secretSource === "env"
-                          ? `Environment (${provider.clientSecretEnvVar})`
-                          : "Encrypted at rest"}
+                          ? t("Environment ({variable})", {
+                              variable: provider.clientSecretEnvVar ?? "—"
+                            })
+                          : t("Encrypted at rest")}
                       </td>
                       <td data-label={t("State")}>
                         <span
@@ -532,7 +534,7 @@ const mfaContradiction =
                             class="admin-status-pill-dot"
                             aria-hidden="true"
                           />
-                          {provider.enabled ? "Enabled" : "Disabled"}
+                          {provider.enabled ? t("Enabled") : t("Disabled")}
                         </span>
                       </td>
                     </tr>
