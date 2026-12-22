@@ -229,6 +229,14 @@ describe("editableHtmlToSpans is a whitelist, not a sanitizer", () => {
   test("entities decode back to their characters", () => {
     expect(editableHtmlToSpans("&amp;&lt;&gt;&quot;")[0]?.text).toBe('&<>"');
   });
+
+  test("a non-breaking space comes back as that character, not as its entity", () => {
+    expect(editableHtmlToSpans("Rp&nbsp;10.000")).toEqual([
+      { text: "Rp\u00a010.000", marks: [] }
+    ]);
+    // An author who types the entity itself gets those six characters back.
+    expect(editableHtmlToSpans("&amp;nbsp;")[0]?.text).toBe("&nbsp;");
+  });
 });
 
 describe("orphaned annotations are pruned with their marks", () => {
