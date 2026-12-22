@@ -1,12 +1,6 @@
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import { log } from "../../../lib/logging/logger";
-import type { PortableTextDocument } from "../domain/portable-text";
-import {
-  contentBlocksToPortableText,
-  portableTextToPlainText,
-  readLegacyBlocks
-} from "../domain/portable-text-conversion";
-import { validatePortableTextDocument } from "../domain/portable-text-validation";
+import { convertLegacyBody } from "../domain/legacy-body-conversion";
 
 /**
  * One-shot conversion of every legacy `content_json.blocks` body into
@@ -94,45 +88,6 @@ const TABLES = ["awcms_blog_posts", "awcms_blog_pages"] as const;
 
 export type PortableTextBackfillTable = (typeof TABLES)[number];
 
-type ConvertedBody =
-  | { kind: "converted"; document: PortableTextDocument; plainText: string }
-  | { kind: "nothing-to-convert" }
-  /** `field` is the path of the first problem, never content. */
-  | { kind: "invalid"; field: string };
-
-function convertLegacyBody(contentJson: unknown): ConvertedBody {
-  const blocks = readLegacyBlocks(contentJson);
-
-  if (blocks === null) {
-    return { kind: "nothing-to-convert" };
-  }
-
-  try {
-    const document = contentBlocksToPortableText(blocks);
-
-    // Also covers a body made only of unknown block types. Writing that back as
-    // `[]` would select the row again on every run and blank its `content_text`.
-    if (document.length === 0) {
-      return { kind: "nothing-to-convert" };
-    }
-
-    const result = validatePortableTextDocument(document);
-
-    return result.valid
-      ? {
-          kind: "converted",
-          document,
-          plainText: portableTextToPlainText(document)
-        }
-      : { kind: "invalid", field: result.errors[0]!.field };
-  } catch {
-    // Both conversions trust their input type. A stored `list` without `items`
-    // or a caption that is a number makes them throw, which would end the run
-    // for every tenant that comes after this row.
-    return { kind: "invalid", field: "content_json.blocks" };
-  }
-}
-
 async function selectLegacyRows(
   tx: Bun.SQL,
   tenantId: string,
@@ -202,12 +157,16 @@ async function backfillPage(
   for (const row of rows) {
     const body = convertLegacyBody(row.content_json);
 
+    // Writing an empty body back would select the row again on every run and
+    // blank its `content_text`.
     if (body.kind === "nothing-to-convert") {
       page.skippedNoBlocks += 1;
       continue;
     }
 
     if (body.kind === "invalid") {
+      // Counted, never thrown: an exception here would end the run for every
+      // tenant that comes after this row.
       page.skippedInvalid += 1;
       log("warning", "blog-content.portable-text.backfill-row-refused", {
         correlationId: options.correlationId,
