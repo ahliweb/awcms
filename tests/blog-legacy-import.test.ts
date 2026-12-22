@@ -774,3 +774,35 @@ describe("sections: the row is placed on the consuming site, or it is refused", 
     expect(result.categoriesPerArticle).toEqual([["UNKNOWN"]]);
   });
 });
+
+describe("the converted body meets the write-time rules (ADR-0100, section 3.6)", () => {
+  test("an article holding a zero-width space is refused alone, the others are accepted", () => {
+    const plan = plan_([
+      record({ legacyId: "1", slug: "satu", bodyHtml: "<p>a\u200Bb</p>" }),
+      record({ legacyId: "2", slug: "dua", bodyHtml: "<p>bersih</p>" })
+    ]);
+
+    expect(plan.accepted.map((r) => r.legacyId)).toEqual(["2"]);
+    expect(plan.refusals).toHaveLength(1);
+    expect(plan.refusals[0]?.legacyId).toBe("1");
+    expect(plan.refusals[0]?.reasons.join(" ")).toContain(
+      "invisible_character"
+    );
+  });
+
+  test("a C1 control is refused", () => {
+    const plan = plan_([record({ bodyHtml: "<p>a\u0085b</p>" })]);
+    expect(plan.accepted).toHaveLength(0);
+    expect(plan.refusals).toHaveLength(1);
+  });
+
+  test("CRLF inside a paragraph is normalized, not refused", () => {
+    const plan = plan_([
+      record({ bodyHtml: "<p>Baris satu\r\nbaris dua\rtiga</p>" })
+    ]);
+    expect(plan.refusals).toEqual([]);
+    expect(plan.accepted).toHaveLength(1);
+    const body = [...plan.acceptedBodies.values()][0];
+    expect(JSON.stringify(body)).not.toContain("\\r");
+  });
+});

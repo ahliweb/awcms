@@ -1,3 +1,5 @@
+import { repairPortableTextKeys } from "../../modules/blog-content/domain/portable-text-key-repair";
+import type { KeyMinter } from "../../modules/blog-content/domain/portable-text-key-repair";
 import type {
   PortableTextAnnotation,
   PortableTextBlock,
@@ -322,6 +324,48 @@ export function collectDocumentKeys(document: unknown): string[] {
   }
 
   return keys;
+}
+
+/** The per-row state `blog.astro` keeps in `data-*` attributes. */
+export type EditorRowState = {
+  key?: string;
+  markdefs?: string;
+  opaque?: string;
+};
+
+/**
+ * Reserves the loaded rows' keys and repairs duplicates an older editor stored.
+ * Pure on plain data so the page's write-back is testable without a DOM; returns
+ * the SAME array when nothing needed repair, and untouched rows by reference.
+ */
+export function repairEditorRows(
+  rows: EditorRowState[],
+  mint: KeyMinter
+): EditorRowState[] {
+  const nodes = rows.map((row): unknown => {
+    try {
+      return row.opaque
+        ? JSON.parse(row.opaque)
+        : { _key: row.key, markDefs: JSON.parse(row.markdefs || "[]") };
+    } catch {
+      return null;
+    }
+  });
+  reserveEditorKeys(collectDocumentKeys(nodes));
+  const fixed = repairPortableTextKeys(nodes, mint);
+
+  if (!fixed.changed) return rows;
+
+  return rows.map((row, i) => {
+    const node = (fixed.document as Record<string, unknown>[])[i];
+    if (node === nodes[i] || !node) return row;
+    return row.opaque
+      ? { opaque: JSON.stringify(node) }
+      : {
+          key: String(node._key),
+          markdefs: JSON.stringify(node.markDefs ?? [])
+        };
+  });
 }
 
 /**

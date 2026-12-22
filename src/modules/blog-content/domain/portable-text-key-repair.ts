@@ -41,64 +41,75 @@ type Rec = Record<string, unknown>;
 const isRec = (v: unknown): v is Rec =>
   typeof v === "object" && v !== null && !Array.isArray(v);
 
-/** Smallest `${prefix}${n}` not in `taken`; deterministic. */
-export const defaultKeyMinter: KeyMinter = (prefix, taken) => {
-  let n = 1;
-  while (taken.has(prefix + n)) n += 1;
-  return prefix + n;
-};
+/**
+ * Deterministic minter with one cursor per prefix: it never restarts from 1,
+ * and `taken` is a Set, so a call is O(1) amortized and a whole repair is linear.
+ */
+export function createKeyMinter(): KeyMinter {
+  const cursors = new Map<string, number>();
+  return (prefix, taken) => {
+    let n = cursors.get(prefix) ?? 0;
+    let key: string;
+    do {
+      n += 1;
+      key = prefix + n;
+    } while (taken.has(key));
+    cursors.set(prefix, n);
+    return key;
+  };
+}
+
+const keyOf = (v: unknown): string | undefined =>
+  isRec(v) && typeof v._key === "string" ? v._key : undefined;
 
 /** First holder of a key keeps it; later holders get a minted key. */
 function dedupe(list: unknown[], prefix: string, mint: KeyMinter): unknown[] {
-  const taken = new Set<string>();
-  for (const n of list)
-    if (isRec(n) && typeof n._key === "string") taken.add(n._key);
+  const taken = new Set(list.map(keyOf).filter(Boolean) as string[]);
   const seen = new Set<string>();
   let changed = false;
   const out = list.map((n) => {
-    if (!isRec(n) || typeof n._key !== "string") return n;
-    if (!seen.has(n._key)) return (seen.add(n._key), n);
+    const k = keyOf(n);
+    if (k === undefined) return n;
+    if (!seen.has(k)) return (seen.add(k), n);
     const key = mint(prefix, taken);
     taken.add(key);
     seen.add(key);
     changed = true;
-    return { ...n, _key: key };
+    return { ...(n as Rec), _key: key };
   });
   return changed ? out : list;
 }
 
 export function repairPortableTextKeys(
   document: unknown,
-  mint: KeyMinter = defaultKeyMinter
+  mint: KeyMinter
 ): KeyRepairResult {
   if (!Array.isArray(document)) return { document, changed: false };
 
-  let changed = false;
   const nodes = dedupe(document, "b", mint);
+  let changed = nodes !== document;
   const out = nodes.map((node) => {
     if (!isRec(node)) return node;
     let next: Rec = node;
+    const { children, markDefs } = node;
 
-    if (Array.isArray(node.children)) {
-      const children = dedupe(node.children, "s", mint);
-      if (children !== node.children) next = { ...next, children };
+    if (Array.isArray(children)) {
+      const fixed = dedupe(children, "s", mint);
+      if (fixed !== children) next = { ...next, children: fixed };
     }
 
-    if (Array.isArray(node.markDefs)) {
+    if (Array.isArray(markDefs)) {
       // The last definition of a key wins, as in the renderer's Map.
-      const defs = node.markDefs;
-      const kept = defs.filter(
-        (d, i) =>
-          !isRec(d) ||
-          defs.findLastIndex((e) => isRec(e) && e._key === d._key) === i
+      const last = new Map(markDefs.map((d, i) => [keyOf(d), i]));
+      const kept = markDefs.filter(
+        (d, i) => keyOf(d) === undefined || last.get(keyOf(d)) === i
       );
-      if (kept.length !== defs.length) next = { ...next, markDefs: kept };
+      if (kept.length !== markDefs.length) next = { ...next, markDefs: kept };
     }
 
-    if (next !== node) changed = true;
+    changed ||= next !== node;
     return next;
   });
 
-  changed ||= nodes !== document;
-  return changed ? { document: out, changed } : { document, changed };
+  return { document: changed ? out : document, changed };
 }

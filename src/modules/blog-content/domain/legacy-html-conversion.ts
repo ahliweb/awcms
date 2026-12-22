@@ -494,7 +494,11 @@ export function convertLegacyHtmlToPortableText(
 
   for (const token of tokenize(html)) {
     if (token.kind === "text") {
-      if (discardDepth === 0) push(decodeEntities(token.value));
+      // HTML input preprocessing: CRLF and a lone CR become LF BEFORE entity
+      // decoding, so a source line break is accepted while a decoded `&#13;`
+      // (a deliberate character reference) still reaches the validator.
+      if (discardDepth === 0)
+        push(decodeEntities(token.value.replace(/\r\n?/g, "\n")));
       continue;
     }
 
