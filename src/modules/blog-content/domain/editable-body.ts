@@ -4,7 +4,6 @@ import {
 } from "./blog-body-rendering";
 import { convertLegacyBody } from "./legacy-body-conversion";
 import type { PortableTextDocument } from "./portable-text";
-import { readLegacyBlocks } from "./portable-text-conversion";
 
 /**
  * The body the admin editor may open for a row, or `null` when it must not
@@ -29,9 +28,9 @@ export function resolveEditableBody(
 
   const legacy = convertLegacyBody(body.contentJson);
 
-  if (legacy.kind === "converted") {
-    return legacy.document;
+  if (legacy.kind === "invalid") {
+    return null;
   }
 
-  return (readLegacyBlocks(body.contentJson) ?? []).length > 0 ? null : [];
+  return legacy.kind === "converted" ? legacy.document : [];
 }

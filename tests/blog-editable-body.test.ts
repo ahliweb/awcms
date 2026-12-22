@@ -45,7 +45,12 @@ describe("resolveEditableBody", () => {
   });
 
   test("opens an empty editor for a post that has no body at all", () => {
-    for (const contentJson of [{}, { blocks: [] }, { sidecar: true }]) {
+    for (const contentJson of [
+      {},
+      { blocks: [] },
+      { sidecar: true },
+      { blocks: [{ type: "list", ordered: false, items: [] }] }
+    ]) {
       expect(
         resolveEditableBody({ bodyPortableText: [], contentJson })
       ).toEqual([]);
@@ -74,5 +79,15 @@ describe("resolveEditableBody", () => {
     ]
   ])("offers no editor over stored blocks with %s", (_label, block) => {
     expect(openLegacy(block)).toBeNull();
+  });
+
+  // Opening the rest would lose the unknown block on the first save.
+  test("offers no editor when only one of several blocks has an unknown type", () => {
+    expect(
+      openLegacy(
+        { type: "paragraph", text: "Isi" },
+        { type: "ordered_list", items: ["Satu"] }
+      )
+    ).toBeNull();
   });
 });

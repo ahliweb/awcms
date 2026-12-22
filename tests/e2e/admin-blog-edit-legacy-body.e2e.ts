@@ -83,24 +83,21 @@ test.describe("editing a post with a legacy body", () => {
   test("opens with its text, and renaming it keeps that text", async ({
     page
   }) => {
-    const id = await createLegacyPost(page, `legacy-ok-${run}`, [
-      { type: "paragraph", text: "Isi lama yang harus tetap ada." }
-    ]);
+    // With a non-breaking space, which `innerHTML` returns as `&nbsp;`.
+    const text = "Isi lama: Rp\u00a010.000 per bulan.";
+    const blocks = [{ type: "paragraph", text }];
+    const id = await createLegacyPost(page, `legacy-ok-${run}`, blocks);
 
     await page.goto(`/admin/blog?edit=${id}`);
-    await expect(page.locator("#edit-body-rows")).toContainText(
-      "Isi lama yang harus tetap ada."
-    );
+    await expect(page.locator("#edit-body-rows")).toContainText("Isi lama:");
     await expect(page.locator("#edit-body-unavailable")).toHaveCount(0);
 
     const stored = await renameInForm(page, id, "Judul baru");
     expect(stored.title).toBe("Judul baru");
     expect(stored.bodyPortableText.map((node) => node.children)).toMatchObject([
-      [{ text: "Isi lama yang harus tetap ada." }]
+      [{ text }]
     ]);
-    expect(stored.contentJson.blocks).toEqual([
-      { type: "paragraph", text: "Isi lama yang harus tetap ada." }
-    ]);
+    expect(stored.contentJson.blocks).toEqual(blocks);
   });
 
   test("shows a notice when the body cannot be converted, and renaming leaves it untouched", async ({
