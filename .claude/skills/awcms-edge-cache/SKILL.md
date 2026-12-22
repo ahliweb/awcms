@@ -123,13 +123,14 @@ points at Varnish directly over the internal network (`http://<varnish-service>:
   log, or metric goes red. Found only by putting Varnish in front of
   staging and seeing `X-Cache` stay `HIT` after a purge. The correct form:
   `(^|[[:space:]])key([[:space:]]|$)`. **Quoting the regex does not help** —
-  token splitting happens before quote handling (verified on Varnish 7.5).
+  token splitting happens before quote handling (verified on Varnish 7.5 and 9.1.1).
   Guarded by `tests/edge-cache.test.ts`, which reads `infra/varnish/default.vcl`
   directly; a pure unit test cannot catch this because the expression is built
   in the VCL, not in TypeScript.
 - **`varnishcache/varnish` is not a Docker Hub repository.** The initial compose overlay
   named it and failed with `pull access denied` for anyone who tried
-  to use it. The correct image: `varnish:7.5` (Docker Official Image).
+  to use it. The correct image is the Docker Official Image `varnish`; the version is
+  pinned in `infra/varnish/docker-compose.varnish.yml` (9.1 LTS, ADR-0199).
 - **`/blog/{code}/search` is THREE segments** and therefore matches the
   `blog-post` pattern — even though the documentation states that query-driven surfaces are excluded.
   Caught by the gate's probe, not by review. Any new reserved sub-route under

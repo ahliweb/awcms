@@ -22,10 +22,11 @@
 
 services:
   varnish:
-    # Docker Official Image. (There is no `varnishcache/varnish` repository on
+    # Docker Official Image, 9.1 LTS series: supported until 2028-04-30, see
+    # ADR-0199. (There is no `varnishcache/varnish` repository on
     # Docker Hub — an earlier revision of this file named one, so `compose up`
     # failed with `pull access denied` for anybody who tried to adopt it.)
-    image: varnish:7.5@sha256:4d0bb287d87b7b2121424e6cc24499ac50267e8ffe3122b9cbb9356a6a7c4e48
+    image: varnish:9.1.1@sha256:bf2054a9f77fd233eaefc8023523ab95fc80abbacc5040eafcc6f0cee4ba72ca
     depends_on:
       - app
     # 80 is Varnish's own listener; publish it wherever your TLS terminator
