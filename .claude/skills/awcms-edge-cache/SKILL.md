@@ -132,6 +132,18 @@ points at Varnish directly over the internal network (`http://<varnish-service>:
   Guarded by `tests/edge-cache.test.ts`, which reads `infra/varnish/default.vcl`
   directly; a pure unit test cannot catch this because the expression is built
   in the VCL, not in TypeScript.
+- **Claiming again in the same run is not a retry** (Issue #2236). The job claims
+  until nothing is `pending`, and a failed row goes back to `pending`, so one run
+  used to claim the same row five times: an outage that lasted one run parked
+  every waiting row in `failed`, and nothing requeues those. Now the first 5xx,
+  timeout or refused connection stops the sends for the rest of the run, for
+  every tenant, and only the row that was tried loses an attempt. A 4xx still
+  parks its row at once. When you add a step that can fail, separate the failures
+  that concern the row from those that concern the service behind it, and stop
+  the run for the second kind. Guarded by
+  `tests/integration/edge-cache-purge-job.integration.test.ts`, which runs the
+  real job against a server that fails; a test of the queue functions or of the
+  client alone stays green.
 - **`varnishcache/varnish` is not a Docker Hub repository.** The initial compose overlay
   named it and failed with `pull access denied` for anyone who tried
   to use it. The correct image is the Docker Official Image `varnish`; the version is

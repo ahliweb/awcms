@@ -12,11 +12,24 @@
  *
  * ## Exit behaviour
  *
- * A send failure is recorded on the row and the pass continues: one unreachable
- * key must not strand the rest of the batch. The job only reports failure for a
- * fault that prevents it running at all. That means a green exit does NOT imply
+ * A request that Varnish REJECTS (4xx) parks its row and the pass continues: one
+ * bad row must not strand the rest of the batch. The job only reports failure for
+ * a fault that prevents it running at all. That means a green exit does NOT imply
  * every invalidation landed — the `failed` count in the summary line is what
  * says that.
+ *
+ * ## An outage spends one attempt per run (Issue #2236)
+ *
+ * A 5xx, a timeout or a refused connection says something about Varnish, not
+ * about the row, and it holds for the next row as well. So the first one stops
+ * the sends for the rest of the run, for every tenant (`varnishHalt`). The row
+ * that was sent goes back to `pending` with its attempt counted; the claimed
+ * rows behind it are released without one. The attempt is counted so that an
+ * endpoint that never recovers still parks rows in `failed`, one at a time,
+ * where an operator sees them.
+ *
+ * Without the stop, the next pass of the same run claimed the row again, and an
+ * outage of a few seconds parked every waiting row: five attempts, one run.
  *
  * ## Retention (ADR-0076)
  *
@@ -107,6 +120,8 @@ async function main(): Promise<void> {
 
   let sent = 0;
   let failed = 0;
+  let varnishReleased = 0;
+  let varnishHalt: "unavailable" | null = null;
   let prunedCompleted = 0;
   let prunedFailed = 0;
   let heldTenants = 0;
@@ -118,7 +133,7 @@ async function main(): Promise<void> {
 
     for (const tenant of tenants) {
       for (let pass = 0; pass < MAX_PASSES_PER_TENANT; pass += 1) {
-        if (cdnHalt !== null) {
+        if (varnishHalt !== null || cdnHalt !== null) {
           break;
         }
 
@@ -141,7 +156,7 @@ async function main(): Promise<void> {
 
         const varnishOk: typeof claimed = [];
 
-        for (const row of claimed) {
+        for (const [index, row] of claimed.entries()) {
           const outcome = await sendEdgeCachePurge(row.surrogate_key, {
             config
           });
@@ -152,28 +167,55 @@ async function main(): Promise<void> {
             continue;
           }
 
+          // Rows behind an outage were never sent, so they keep their attempt.
+          const untried =
+            !outcome.ok && outcome.retryable ? claimed.slice(index + 1) : [];
+
           // Each outcome is committed on its own so a crash mid-batch loses at
           // most one row's status, not the whole pass's progress.
           await withTenantOrThrow(
             sql,
             tenant.id,
-            (tx) =>
-              outcome.ok
-                ? markEdgeCachePurgeDone(tx, row.id, new Date())
-                : markEdgeCachePurgeFailed(
-                    tx,
-                    row.id,
-                    outcome.detail,
-                    new Date(),
-                    !outcome.retryable
-                  ),
+            async (tx) => {
+              const stamp = new Date();
+
+              if (outcome.ok) {
+                await markEdgeCachePurgeDone(tx, row.id, stamp);
+
+                return;
+              }
+
+              await markEdgeCachePurgeFailed(
+                tx,
+                row.id,
+                outcome.detail,
+                stamp,
+                !outcome.retryable
+              );
+
+              for (const item of untried) {
+                await releaseEdgeCachePurge(
+                  tx,
+                  item.id,
+                  "Varnish purge paused (unavailable); will retry.",
+                  stamp
+                );
+              }
+            },
             { workClass: "background_sync" }
           );
 
           if (outcome.ok) {
             sent += 1;
-          } else {
-            failed += 1;
+            continue;
+          }
+
+          failed += 1;
+
+          if (outcome.retryable) {
+            varnishReleased += untried.length;
+            varnishHalt = "unavailable";
+            break;
           }
         }
 
@@ -250,7 +292,10 @@ async function main(): Promise<void> {
     console.log(
       `edge-cache:purge complete — correlationId=${correlationId} ` +
         `mode=${config.mode} tenants=${tenants.length} ` +
-        `sent=${sent} failed=${failed} prunedCompleted=${prunedCompleted} ` +
+        `sent=${sent} failed=${failed} ` +
+        `varnishReleased=${varnishReleased} ` +
+        `varnishHalt=${varnishHalt ?? "none"} ` +
+        `prunedCompleted=${prunedCompleted} ` +
         `prunedFailed=${prunedFailed} legalHoldTenants=${heldTenants} ` +
         `cdn=${cdn.enabled ? "on" : "off"} cdnPurged=${cdnPurged} ` +
         `cdnFailed=${cdnFailed} cdnReleased=${cdnReleased} ` +

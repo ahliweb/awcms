@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](edge-cache-architecture.md)
 
-<!-- i18n-source-hash: sha256:4e6183c62e5ccdc221169310e139624cdf9c8432dfb934965754503a95e57c49 -->
+<!-- i18n-source-hash: sha256:01dfef0e71298dc879c70e4393c6045accf30220e23daf898de2f5d888e6107f -->
 
 # Arsitektur cache tepi (Varnish)
 
@@ -137,6 +137,21 @@ Modul konten memanggil `enqueueEdgeCachePurge(tx, tenantId, scopes, reason)`
 **di transaksi konten yang sama** (pola outbox ADR-0006). Pengirimannya dikerjakan
 worker dengan lease + retry.
 
+Pengiriman bisa gagal dengan dua cara, dan worker memperlakukannya berbeda:
+
+- **4xx**: permintaannya sendiri yang salah (token, key). Barisnya langsung
+  berhenti di `failed` dan run lanjut ke baris berikutnya.
+- **5xx, timeout, atau koneksi ditolak**: Varnish sedang tidak tersedia, untuk
+  baris ini dan juga baris berikutnya. Run berhenti mengirim, untuk semua tenant.
+  Baris yang sudah dicoba kembali ke `pending` dengan satu percobaan dihitung;
+  baris lain yang sudah diklaim kembali tanpa dihitung (Issue #2236).
+
+Jadi satu gangguan memakai satu percobaan per run, dan sebuah baris baru berhenti
+di `failed` setelah lima run gagal mengirimkannya. Baris ringkasan melaporkan
+penghentian itu sebagai `varnishHalt=unavailable`, dengan jumlah baris yang
+dikembalikan di `varnishReleased`. Job tetap keluar dengan kode 0, jadi pantau
+baris ringkasan itu dan baris `failed`, bukan kode keluarnya.
+
 Protokol kabel: **`POST /__edge-cache-purge`** dengan header
 `X-Edge-Purge-Token` + `X-Edge-Purge-Key`. VCL juga tetap menerima method `BAN`
 asli, jadi `curl -X BAN` tetap jalan untuk operator; aplikasi **tidak bisa**
@@ -158,7 +173,7 @@ terulang pada lapisan berikutnya bila tidak diingat.
    `Wrong number of arguments`. Handler tetap membalas 200. Perbaikan:
    `(^|[[:space:]])key([[:space:]]|$)`. Sejak Issue #2225 handler memanggil
    `std.ban()` dan menjawab 500 bila Varnish menolak ekspresinya, jadi baris
-   antrean dicoba ulang lalu berhenti di `failed`; alasan dari Varnish ada di
+   antrean dicoba ulang di run berikutnya lalu berhenti di `failed`; alasan dari Varnish ada di
    jawabannya dan di `varnishlog -g raw -i VCL_Log`. Untuk kesalahan ini,
    9.1.1 yang dipin berbunyi `Regex compile error: missing closing parenthesis`,
    bukan kalimat versi 7.5 di atas.
