@@ -398,7 +398,7 @@ stack:
     declared: "^11.2.0"
     source: package.json dependencies["@astrojs/node"]
   typescript:
-    declared: "^7.0.2"
+    declared: "^7.1.2"
     source: package.json devDependencies.typescript
   postgres:
     declared: "18.7"
