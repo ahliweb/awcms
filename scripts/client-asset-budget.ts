@@ -1720,12 +1720,17 @@ export const READER_BUDGET_BYTES = 39_000;
  * (+4,100 B, written against 429,440 B) is stacked on it, giving
  * 440,416 B; the gate re-measures the combined bundle.
  *
- * **Raised for Issue #2222** (the top bar at phone widths: the account cluster
- * gives way, so the row fits a 320px screen). PROVISIONAL figure, +440 B, so
- * that CI builds and measures the branch; replaced by the measured overage
- * plus the usual 140 B margin before the pull request leaves draft.
+ * **Raised for Issue #2222** (the top bar at phone widths, and four screens
+ * that were too wide at 320px for reasons of their own): +430 B
+ * (440,416 -> 440,846). All of it is CSS: the phone rules for the top bar row
+ * in `src/styles/admin.css` and `ThemeToggle.astro`, the dashboard card header
+ * that wraps, the button label that may wrap below 360px, and `overflow-wrap`
+ * on the hint paragraphs. CI measured the APP surface 267 B over the effective
+ * budget (468,213 B against 467,946 B) on the commit before the last of those
+ * rules, which adds 23 B minified: 290 B over, plus the usual 140 B margin.
+ * The gate re-measures.
  */
-export const APP_BUDGET_BYTES = 440_856;
+export const APP_BUDGET_BYTES = 440_846;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.

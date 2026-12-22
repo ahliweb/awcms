@@ -5,7 +5,7 @@ description: Tulis/jalankan browser E2E test AWCMS dengan Playwright di atas Bun
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:cd91987c5345942264da040c834d141292abca33e2b44ddfd79d325a5cff46ab -->
+<!-- i18n-source-hash: sha256:59d43a440d794d711bfc77ca0198b87316e09b6e604d41dd82e1bd92a14cf80a -->
 
 # AWCMS — Browser E2E Test (Playwright + Bun)
 
@@ -196,6 +196,13 @@ test:e2e` (atau `bunx playwright test`) diam-diam menjalankan proses
    sebagai entri `{width, height, why}` di tabel `VIEWPORTS`-nya — satu
    `test()` masing-masing, asersi yang sama, tanpa pengecualian atau toleransi
    lebih besar.
+
+   **Sapuan membaca bahasa Indonesia.** Tenant yang dibuat
+   `POST /api/v1/setup/initialize` mulai dengan `default_locale = 'id'`
+   (default kolomnya di `sql/002`), dan spec yang tidak memasang cookie
+   `awcms_locale` dilayani dalam bahasa tenant. Jadi lebar di pesan gagal
+   adalah lebar label bahasa Indonesia. Pasang cookie itu bila sebuah spec
+   butuh bahasa Inggris.
 
    **Tidak bisa digulir menyamping bukan bukti sebuah baris muat** (Issue
    #2222). Kelompok flex ber-`min-width: 0` menyusut sementara anak-anaknya

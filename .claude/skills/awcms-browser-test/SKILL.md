@@ -191,6 +191,13 @@ Ordering inside the run is not `fullyParallel` alone — see convention 7.
    `{width, height, why}` entry in its `VIEWPORTS` table — one `test()` each,
    same assertion, never an exemption or a larger tolerance.
 
+   **The sweep reads Indonesian.** A tenant made by
+   `POST /api/v1/setup/initialize` starts with `default_locale = 'id'` (the
+   column's default in `sql/002`), and a spec that sets no `awcms_locale`
+   cookie is served in the tenant's language. A width in a failure message is
+   therefore the width of the Indonesian label. Set the cookie when a spec
+   needs English.
+
    **No sideways scroll is not proof that a row fits** (Issue #2222). A flex
    group with `min-width: 0` shrinks while its children keep their width, so
    they leave its box and slide over the next control; the page is no wider

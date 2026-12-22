@@ -1742,13 +1742,21 @@
 }
 
 /* Intro text under a card heading, and help text under one control. Same
-   treatment because they answer the same question at two scales. */
+   treatment because they answer the same question at two scales.
+
+   `overflow-wrap: anywhere` (Issue #2222): this is prose, and prose here can
+   name an identifier. A projection's description on `/admin/reporting` holds
+   `awcms.domain-event-runtime.sample.recorded`, one word about 300px wide in
+   a 238px paragraph at 320px, and the page scrolled 22px sideways (measured
+   in CI). A word breaks only when it does not fit a line of its own;
+   `anywhere` and not `break-word` for the reason given at `.cell-muted`. */
 .admin-card-hint,
 .admin-field-hint {
   margin: 0 0 var(--sp-3);
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
   line-height: var(--lh-relaxed);
+  overflow-wrap: anywhere;
 }
 
 .admin-field-hint {
@@ -3802,25 +3810,37 @@
  * under the sync indicator instead, and "owner" was cut to "o…" at 360px,
  * where it had been shown whole. Neither shows up as overflow.
  *
- * What the rules below do, on a row that was 374px wide with one short role:
+ * What the rules below do. The widths are measured on this build, control by
+ * control, with the seeded owner's one role ("owner", 35px of text):
  *
- *   1. The hairline before the account drops (15px with its gap) and the theme
- *      toggle becomes the 32px square the other icon controls already are
- *      (6px; in `ThemeToggle.astro`, beside the rule that hides its label).
- *      That is real room: 353px, so "owner" is whole at 360px with 7px over.
+ *   1. The hairline before the account drops (1px, 3px of margin each side and
+ *      one 8px gap) and the theme toggle becomes the 32px square the other
+ *      icon controls already are (it was 38px: a 16px glyph, 10px of padding
+ *      each side and the border; the rule is in `ThemeToggle.astro`, beside
+ *      the one that hides its label). That is real room: the row now needs
+ *      353.3px, so "owner" is whole at 360px with 6.7px to spare.
  *   2. The brand cluster may not shrink, so everything the row lacks reaches
  *      the right-hand group, and inside it the account cluster is the only
  *      thing that may. Its link shrinks with it (`min-width: 0`; without that
  *      the link leaves the cluster, which is ahliweb/awcms#843), down to the
- *      role text, which ends in the ellipsis it already declares.
- *   3. Below 360px the role line drops: 309px. Under 20px would be left for
- *      it, which is an ellipsis and nothing else. The initials still link to
- *      `/admin/account`, and the link's accessible name is the `sr-only`
- *      "My account: {roles}" text, which this does not touch.
+ *      role text, which ends in the ellipsis it already declares. A
+ *      51-character role list gets 41.5px at 360px and, from 480px up, the
+ *      150px that `.admin-account-meta` is capped at; no other control in the
+ *      row narrows or is covered for it.
+ *   3. Below 360px the role line drops: the row needs 309.5px, which leaves
+ *      10.5px at 320px. Under 20px would be left for the line, which is an
+ *      ellipsis and nothing else. The initials still link to `/admin/account`,
+ *      and the link's accessible name is the `sr-only` "My account: {roles}"
+ *      text, which this does not touch.
  *
  * A control added to this row costs its width plus an 8px gap out of those
  * numbers. `tests/e2e/admin-topbar-narrow.e2e.ts` measures the row control by
  * control at ten widths and says which one no longer fits.
+ *
+ * From 768px up none of these rules applies, so the row there is what it was.
+ * An account with a long role list still takes its width out of the theme
+ * toggle at those widths (32px at 768px and 54.5px at 1024px instead of
+ * 83.6px, so the toggle's word is covered or cut). Not fixed here.
  *
  * These rules are HERE and not beside the other phone rules near the top of
  * the file because `.admin-account-meta { display: flex }` and
@@ -3858,10 +3878,9 @@
  *
  * `nowrap` is right for a row of buttons and wrong for a label that is longer
  * than the room it has: the button keeps its width and the page scrolls
- * sideways. Two did at 320px, in Indonesian (measured): "Kelola daftar dan
- * kampanye Mailketing" on `/admin/email-senders`, a 294px button that ended
- * 30px past the screen, and "Wajibkan persetujuan" on
- * `/admin/social-publishing/rules`, 12px past.
+ * sideways. Two did at 320px with their Indonesian labels (measured in CI): a
+ * 294px button on `/admin/email-senders` ended 30px past the screen, and a
+ * 165px one on `/admin/social-publishing/rules` 12px past.
  *
  * Only below 360px. Those are the widths this issue is the first to support,
  * so nothing that was right before can change: from 360px up a button is

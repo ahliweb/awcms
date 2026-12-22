@@ -74,6 +74,14 @@
  * that zoom has five lines of text in view; a second scroll direction on top
  * of that is what the criterion exists to prevent.
  *
+ * ## The sweep reads Indonesian
+ *
+ * A tenant made by `POST /api/v1/setup/initialize` starts with
+ * `default_locale = 'id'` (the column's default, `sql/002`), and this file sets
+ * no `awcms_locale` cookie. So every width here is the width of the Indonesian
+ * label, and a number in a failure message has to be read against that label,
+ * not against the English one in the page's source.
+ *
  * ## Why this is a sibling of `admin-screens-render.e2e.ts`, not a change to it
  *
  * That sweep already discovers every admin route and loads each one as the
