@@ -15,7 +15,8 @@ import type { PortableTextDocument } from "./portable-text";
  * was typed into it.
  *
  * `null` means blocks are stored but cannot be converted, so an editor could
- * only overwrite them.
+ * only overwrite them. A body whose only fault is an invisible character does
+ * open: the save is refused with the block number until the author removes it.
  *
  * Pure module: no database, no config, no I/O.
  */
@@ -32,5 +33,5 @@ export function resolveEditableBody(
     return null;
   }
 
-  return legacy.kind === "converted" ? legacy.document : [];
+  return legacy.kind === "nothing-to-convert" ? [] : legacy.document;
 }

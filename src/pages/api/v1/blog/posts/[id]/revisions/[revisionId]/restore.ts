@@ -36,6 +36,7 @@ import {
 import { validateNewsMediaReferencesForFullOnlineR2Mode } from "../../../../../../../../modules/blog-content/application/news-media-reference-gate";
 import { validateVideoNewsThumbnailReferencesForFullOnlineR2Mode } from "../../../../../../../../modules/blog-content/application/video-news-thumbnail-reference-gate";
 import { mediaLibraryPortAdapter } from "../../../../../../../../modules/media-library/application/media-library-port-adapter";
+import { prepareRestoredBody } from "../../../../../../../../modules/blog-content/domain/portable-text-restore";
 import { validateAndNormalizeContentJsonVideoBlocks } from "../../../../../../../../modules/blog-content/domain/video-news-block-validation";
 
 const RESTORE_GUARD = {
@@ -231,12 +232,28 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
     // This is the "restore revision bypasses the new write path" defect class
     // this epic has already hit once, closed at the one call site that can
     // reintroduce a legacy body into a live post.
-    const restoredBody =
+    const rawRestoredBody =
       revision.bodyPortableText.length > 0
         ? revision.bodyPortableText
         : contentBlocksToPortableText(
             readLegacyBlocks(normalizedContentJson) ?? []
           );
+
+    // A restore is a write: it meets the same write-time rules as a live PATCH
+    // (see `prepareRestoredBody`: duplicate keys repaired, anything else 422).
+    const prepared = prepareRestoredBody(rawRestoredBody);
+
+    if (!prepared.ok) {
+      return fail(
+        422,
+        "VALIDATION_ERROR",
+        "This revision's body no longer passes the current content rules and cannot be restored as is.",
+        {},
+        prepared.errors
+      );
+    }
+
+    const restoredBody = prepared.body;
 
     const updated = await updateBlogPost(tx, tenantId, postId, {
       title: revision.title,

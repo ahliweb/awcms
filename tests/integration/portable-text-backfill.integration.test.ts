@@ -311,6 +311,13 @@ suite("Portable Text backfill (Issue #2212)", () => {
     }
   });
 
+  test("leaves a body with an invisible character to its author", async () => {
+    const id = await seed(paragraph("Isi\u200b lama"));
+
+    expect((await run({ commit: true })).skippedInvalid).toBe(1);
+    expect(await stored(id)).toEqual({ body: [], contentText: "client text" });
+  });
+
   test("names each refused row in the log, without its content", async () => {
     const post = await seed(paragraph("<script>rahasia</script>"));
     const page = await seed(

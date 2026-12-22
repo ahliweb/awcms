@@ -1,3 +1,7 @@
+import {
+  findInvisibleCharacter,
+  INVISIBLE_CHARACTER_ERROR_CODE
+} from "../../_shared/invisible-characters";
 import { containsUnsafeHtml } from "./content-validation";
 import {
   isAllowedPortableTextHref,
@@ -43,6 +47,32 @@ import {
  * Pure module: no database, no config, no `Bun.SQL`.
  */
 
+/**
+ * ## `_key` uniqueness (Issue: editor audit EDT-07)
+ *
+ * Portable Text scopes `_key` to the ARRAY that holds it: top-level nodes,
+ * the `children` of one block, and the `markDefs` of one block each need
+ * distinct keys among themselves; the same string in two different arrays is
+ * legal and common (`b1` the block, `b1s0` its span, a markDef `k1`). The
+ * backfill (`portable-text-conversion.ts`) derives `b${index}` and
+ * `b${block}s${span}` from position, so it is unique per array by
+ * construction and no stored converted document is refused by this rule. A
+ * duplicate can only come from an editor that hands out keys without checking
+ * the document (the counter in `portable-text-editor.ts` used to), which is why
+ * the editor now reserves existing keys and this validator refuses the rest.
+ * Rows already stored with a duplicate are NOT migrated in the database; the
+ * editor, the preview overlay and revision restore repair them on load
+ * (`portable-text-key-repair.ts`), so this validator stays stateless and strict.
+ *
+ * ## Invisible and control characters (standard §3.6)
+ *
+ * Span text and gallery captions are multi-line free text, so tab and `\n` are
+ * allowed and every other C0/C1 control, bidi control, zero-width character and
+ * non-emoji ZWJ is REJECTED (never stripped; the paste exception of standard
+ * §7.8 is not implemented anywhere yet, see `_shared/invisible-characters.ts`). The message carries the stable code
+ * `invisible_character` and the code-point position, never the value.
+ */
+
 export type ValidationError = {
   field: string;
   message: string;
@@ -53,11 +83,78 @@ export const MAX_PORTABLE_TEXT_NODES = 2000;
 export const MAX_PORTABLE_TEXT_SPANS_PER_BLOCK = 500;
 export const MAX_PORTABLE_TEXT_LIST_LEVEL = 6;
 export const MAX_PORTABLE_TEXT_HREF_LENGTH = 2048;
+/**
+ * Annotations per block. Each used markDef needs a span (500 per block), so a
+ * legitimate block never gets near this; the cap exists so one block cannot
+ * carry a hundred thousand definitions inside the 5 MB body limit.
+ */
+export const MAX_PORTABLE_TEXT_MARKDEFS_PER_BLOCK = 1000;
 
 const KEY_PATTERN = /^[A-Za-z0-9_-]{1,64}$/;
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/** Records `key` in `seen`; returns false when the array already holds it. */
+function claimKey(seen: Set<string>, key: unknown): boolean {
+  if (typeof key !== "string" || !KEY_PATTERN.test(key)) {
+    // The pattern check reports its own error; do not double-report here.
+    return true;
+  }
+
+  if (seen.has(key)) {
+    return false;
+  }
+
+  seen.add(key);
+  return true;
+}
+
+/** "Block 3" for a path starting `field[2]`, so a writer can find the block on screen. */
+function blockLabel(path: string): string {
+  const match = /\[(\d+)\]/.exec(path);
+  return match ? `Block ${Number(match[1]) + 1}: ` : "";
+}
+
+function pushDuplicateKeyError(
+  errors: ValidationError[],
+  path: string,
+  scope: string
+): void {
+  // The value is not echoed: it is attacker-controlled text that would come
+  // straight back into an admin screen.
+  pushError(
+    errors,
+    `${path}._key`,
+    `${blockLabel(path)}_key must be unique within ${scope}; another entry already uses it.`
+  );
+}
+
+function checkInvisibleCharacters(
+  value: unknown,
+  path: string,
+  errors: ValidationError[],
+  multiline = true
+): void {
+  if (typeof value !== "string") {
+    return;
+  }
+
+  const finding = findInvisibleCharacter(value, { multiline });
+
+  if (finding) {
+    pushError(
+      errors,
+      path,
+      `${blockLabel(path)}Error ${finding.code}: control or invisible character at position ${finding.position}; remove it.`
+    );
+  }
+}
+
+/** Whether an error is about a character that the author has to remove. */
+export function isInvisibleCharacterError(error: ValidationError): boolean {
+  return error.message.includes(`Error ${INVISIBLE_CHARACTER_ERROR_CODE}: `);
 }
 
 function pushError(
@@ -101,6 +198,8 @@ function validateSpan(
 
   if (typeof raw.text !== "string") {
     pushError(errors, `${path}.text`, "text must be a string.");
+  } else {
+    checkInvisibleCharacters(raw.text, `${path}.text`, errors);
   }
 
   if (raw.marks !== undefined) {
@@ -153,6 +252,15 @@ function validateMarkDefs(
     return keys;
   }
 
+  if (raw.length > MAX_PORTABLE_TEXT_MARKDEFS_PER_BLOCK) {
+    pushError(
+      errors,
+      path,
+      `${blockLabel(path)}A block may hold at most ${MAX_PORTABLE_TEXT_MARKDEFS_PER_BLOCK} annotations.`
+    );
+    return keys;
+  }
+
   for (const [index, def] of raw.entries()) {
     const defPath = `${path}[${index}]`;
 
@@ -182,12 +290,18 @@ function validateMarkDefs(
       continue;
     }
 
+    if (!claimKey(keys, def._key)) {
+      pushDuplicateKeyError(errors, defPath, "the markDefs of one block");
+    }
+
     keys.add(def._key);
 
     if (typeof def.href !== "string") {
       pushError(errors, `${defPath}.href`, "A link annotation requires href.");
       continue;
     }
+
+    checkInvisibleCharacters(def.href, `${defPath}.href`, errors, false);
 
     if (def.href.length > MAX_PORTABLE_TEXT_HREF_LENGTH) {
       pushError(
@@ -286,8 +400,15 @@ function validateBlockNode(
     return;
   }
 
+  const spanKeys = new Set<string>();
+
   for (const [index, child] of node.children.entries()) {
-    validateSpan(child, `${path}.children[${index}]`, markKeys, errors);
+    const childPath = `${path}.children[${index}]`;
+    validateSpan(child, childPath, markKeys, errors);
+
+    if (isRecord(child) && !claimKey(spanKeys, child._key)) {
+      pushDuplicateKeyError(errors, childPath, "the children of one block");
+    }
   }
 }
 
@@ -308,6 +429,9 @@ function validateGalleryNode(
       pushError(errors, itemPath, "A gallery item must be an object.");
       continue;
     }
+
+    checkInvisibleCharacters(item.caption, `${itemPath}.caption`, errors);
+    checkInvisibleCharacters(item.url, `${itemPath}.url`, errors, false);
 
     if (item.mediaType !== "image" && item.mediaType !== "video") {
       pushError(
@@ -350,6 +474,14 @@ function validateVideoNewsNode(
 
   if (typeof node.videoId !== "string" || node.videoId.length === 0) {
     pushError(errors, `${path}.videoId`, "videoId is required.");
+  }
+
+  // Rendered text fields; other properties are deliberately not inspected here.
+  // `caption` is multi-line free text (like a gallery caption); `title` and
+  // `sourceLabel` are single-line.
+  checkInvisibleCharacters(node.caption, `${path}.caption`, errors);
+  for (const field of ["title", "sourceLabel"] as const) {
+    checkInvisibleCharacters(node[field], `${path}.${field}`, errors, false);
   }
 }
 
@@ -396,6 +528,8 @@ export function validatePortableTextDocument(
     };
   }
 
+  const nodeKeys = new Set<string>();
+
   for (const [index, raw] of value.entries()) {
     const path = `${field}[${index}]`;
 
@@ -419,6 +553,10 @@ export function validatePortableTextDocument(
         `${path}._key`,
         "_key must be 1-64 characters of letters, digits, hyphen or underscore."
       );
+    }
+
+    if (!claimKey(nodeKeys, raw._key)) {
+      pushDuplicateKeyError(errors, path, "the document");
     }
 
     if (raw._type === "block") {

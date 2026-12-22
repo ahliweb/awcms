@@ -171,6 +171,7 @@ import { withTenantOrThrow } from "../src/lib/database/tenant-context";
 import { logScriptFailure } from "../src/lib/logging/error-log";
 import { safeErrorDetail } from "../src/lib/logging/error-sanitizer";
 import { convertLegacyHtmlToPortableText } from "../src/modules/blog-content/domain/legacy-html-conversion";
+import { validatePortableTextDocument } from "../src/modules/blog-content/domain/portable-text-validation";
 import { parseLegacyImportRecord } from "../src/modules/blog-content/domain/legacy-import-record";
 import type { LegacyImportRecord } from "../src/modules/blog-content/domain/legacy-import-record";
 import {
@@ -607,6 +608,23 @@ export function planLegacyImportRows({
           (rejection) =>
             `${rejection.reason} at offset ${rejection.offset}: ${rejection.found}` +
             (rejection.detail ? ` (${rejection.detail})` : "")
+        )
+      });
+      continue;
+    }
+
+    // The converted body must pass the same write-time rules as a live save
+    // (duplicate keys, invisible characters, closed vocabulary). A body that
+    // fails is one article's refusal, reported with the others, never a crash
+    // halfway through a commit batch.
+    const bodyValidation = validatePortableTextDocument(body.document);
+
+    if (!bodyValidation.valid) {
+      refusals.push({
+        line: lineNumber,
+        legacyId: record.value.legacyId,
+        reasons: bodyValidation.errors.map(
+          (error) => `${error.field}: ${error.message}`
         )
       });
       continue;

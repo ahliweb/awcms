@@ -169,7 +169,7 @@ async function backfillPage(
       continue;
     }
 
-    if (body.kind === "invalid") {
+    if (body.kind !== "converted") {
       // Counted, never thrown: an exception here would end the run for every
       // tenant that comes after this row.
       page.skippedInvalid += 1;

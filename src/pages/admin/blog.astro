@@ -1384,7 +1384,8 @@ const selectedPost = selectedPostId
   import { submitWithFieldErrors } from "../../lib/ui/admin-field-errors-client";
   import {
     buildBlockFromEditable,
-    nextEditorKey
+    nextEditorKey,
+    repairEditorRows
   } from "../../lib/ui/portable-text-editor";
   import { wireMediaPickers } from "../../lib/ui/media-picker-client";
   import {
@@ -1832,6 +1833,26 @@ const selectedPost = selectedPostId
 
   function wireEditor(root: HTMLElement): void {
     interceptPaste(root);
+
+    // Reserve the loaded article's keys and repair duplicates an older editor
+    // stored (the server refuses a repeated `_key` within one array).
+    const rows = [...root.querySelectorAll<HTMLElement>(".pt-row")];
+    const states = repairEditorRows(
+      rows.map((r) => ({
+        key: r.dataset.key,
+        markdefs: r.dataset.markdefs,
+        opaque: r.dataset.opaque
+      })),
+      nextEditorKey
+    );
+    states.forEach((state, i) => {
+      const data = rows[i]!.dataset;
+      if (state.opaque) data.opaque = state.opaque;
+      else {
+        if (state.key !== undefined) data.key = state.key;
+        if (state.markdefs !== undefined) data.markdefs = state.markdefs;
+      }
+    });
 
     for (const button of root.querySelectorAll<HTMLButtonElement>(".pt-mark")) {
       button.addEventListener("mousedown", (event) => {

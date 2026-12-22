@@ -1,3 +1,5 @@
+import { repairPortableTextKeys } from "../../modules/blog-content/domain/portable-text-key-repair";
+import type { KeyMinter } from "../../modules/blog-content/domain/portable-text-key-repair";
 import type {
   PortableTextAnnotation,
   PortableTextBlock,
@@ -288,19 +290,116 @@ export function editableHtmlToSpans(html: string): ParsedSpan[] {
 let keyCounter = 0;
 
 /**
+ * Keys already present in the document being edited. New keys must never
+ * collide with them: the backfill and every earlier editor session wrote keys
+ * such as `b1`, `b2`, and a counter that starts at zero on every page load
+ * hands out `b1` again. The server rejects a duplicate `_key` inside one array
+ * (see `portable-text-validation.ts`), so a collision here would turn a save
+ * into a 400 — or, before that rule, silently corrupt block identity.
+ */
+const reservedKeys = new Set<string>();
+
+/** Marks existing keys as taken. Call once with `collectDocumentKeys(body)` after loading. */
+export function reserveEditorKeys(keys: Iterable<string>): void {
+  for (const key of keys) {
+    reservedKeys.add(key);
+  }
+}
+
+/**
+ * Every `_key` in a Portable Text document: nodes, spans and markDefs.
+ * Tolerant of junk (this reads stored data before it is trusted): anything
+ * that is not an object with a string `_key` is skipped.
+ */
+export function collectDocumentKeys(document: unknown): string[] {
+  const keys: string[] = [];
+  const add = (value: unknown): void => {
+    const key = (value as { _key?: unknown } | null)?._key;
+    if (typeof key === "string") keys.push(key);
+  };
+
+  if (Array.isArray(document)) {
+    for (const node of document as {
+      children?: unknown;
+      markDefs?: unknown;
+    }[]) {
+      add(node);
+      // Exactly the two nested levels Portable Text has: children, markDefs.
+      for (const list of [node?.children, node?.markDefs]) {
+        if (Array.isArray(list)) list.forEach(add);
+      }
+    }
+  }
+
+  return keys;
+}
+
+/** The per-row state `blog.astro` keeps in `data-*` attributes. */
+export type EditorRowState = {
+  key?: string;
+  markdefs?: string;
+  opaque?: string;
+};
+
+/**
+ * Reserves the loaded rows' keys and repairs duplicates an older editor stored.
+ * Pure on plain data so the page's write-back is testable without a DOM; returns
+ * the SAME array when nothing needed repair, and untouched rows by reference.
+ */
+export function repairEditorRows(
+  rows: EditorRowState[],
+  mint: KeyMinter
+): EditorRowState[] {
+  const nodes = rows.map((row): unknown => {
+    try {
+      return row.opaque
+        ? JSON.parse(row.opaque)
+        : { _key: row.key, markDefs: JSON.parse(row.markdefs || "[]") };
+    } catch {
+      return null;
+    }
+  });
+  reserveEditorKeys(collectDocumentKeys(nodes));
+  const fixed = repairPortableTextKeys(nodes, mint);
+
+  if (!fixed.changed) return rows;
+
+  return rows.map((row, i) => {
+    const node = (fixed.document as Record<string, unknown>[])[i];
+    if (node === nodes[i] || !node) return row;
+    return row.opaque
+      ? { opaque: JSON.stringify(node) }
+      : {
+          key: String(node._key),
+          markdefs: JSON.stringify(node.markDefs ?? [])
+        };
+  });
+}
+
+/**
  * Keys are position-and-counter derived rather than random.
  *
  * `crypto.randomUUID()` would work in the browser but makes two saves of an
  * untouched document differ, which turns every diff and every revision-worthy
- * comparison into noise.
+ * comparison into noise. The counter skips every reserved key, and the key it
+ * returns is reserved at once so two calls can never agree.
  */
 export function nextEditorKey(prefix: string): string {
-  keyCounter += 1;
-  return `${prefix}${keyCounter}`;
+  let key: string;
+
+  do {
+    keyCounter += 1;
+    key = `${prefix}${keyCounter}`;
+  } while (reservedKeys.has(key));
+
+  reservedKeys.add(key);
+
+  return key;
 }
 
 export function resetEditorKeysForTests(): void {
   keyCounter = 0;
+  reservedKeys.clear();
 }
 
 /** Rebuilds one block from the editable element's HTML plus its controls. */

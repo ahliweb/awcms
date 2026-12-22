@@ -81,6 +81,26 @@ describe("resolveEditableBody", () => {
     expect(openLegacy(block)).toBeNull();
   });
 
+  // Refusing to open it would hide the one place where the author can fix it.
+  test.each([
+    ["a zero-width space", "Isi\u200b lama"],
+    ["a byte order mark", "\ufeffIsi lama"],
+    ["a bidirectional override", "Isi \u202elama"]
+  ])("opens a legacy body that holds %s, unchanged", (_label, text) => {
+    expect(openLegacy({ type: "paragraph", text })).toMatchObject([
+      { children: [{ text }] }
+    ]);
+  });
+
+  test("still offers no editor when something else is refused as well", () => {
+    expect(
+      openLegacy(
+        { type: "paragraph", text: "Isi\u200b lama" },
+        { type: "heading", level: 7, text: "Judul" }
+      )
+    ).toBeNull();
+  });
+
   // Opening the rest would lose the unknown block on the first save.
   test("offers no editor when only one of several blocks has an unknown type", () => {
     expect(
