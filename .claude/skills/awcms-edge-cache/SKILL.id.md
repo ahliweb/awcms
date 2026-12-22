@@ -5,7 +5,7 @@ description: Lapisan cache tepi Varnish SUDAH ADA di repo ini (ADR-0042; `src/li
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:061408faf2a4c06b17b3dace0a2d60bc06a30577ef9c7b2df4bfb3c110d6536d -->
+<!-- i18n-source-hash: sha256:51571a3dcdd4a39d39f5551c5688aeeb19d1d2193e19a54c10e576c5946e4af2 -->
 
 # AWCMS — Edge cache (Varnish)
 
@@ -135,6 +135,19 @@ deployment menunjuk langsung ke Varnish lewat jaringan internal (`http://<varnis
   Dijaga `tests/edge-cache.test.ts` yang membaca `infra/varnish/default.vcl`
   langsung; unit test murni tidak bisa menangkap ini karena ekspresi dibangun
   di VCL, bukan di TypeScript.
+- **Mengklaim lagi di run yang sama bukan percobaan ulang** (Issue #2236). Job
+  mengklaim sampai tidak ada lagi yang `pending`, sedangkan baris yang gagal
+  kembali ke `pending`, jadi satu run dulu mengklaim baris yang sama lima kali:
+  gangguan selama satu run membuat semua baris yang menunggu berhenti di
+  `failed`, dan tidak ada yang mengantrekannya lagi. Kini 5xx, timeout, atau
+  koneksi ditolak yang pertama menghentikan pengiriman di sisa run, untuk semua
+  tenant, dan hanya baris yang sudah dicoba yang kehilangan satu percobaan. 4xx
+  tetap langsung menghentikan barisnya di `failed`. Saat menambah langkah yang
+  bisa gagal, pisahkan kegagalan yang menyangkut barisnya dari kegagalan layanan
+  di belakangnya, dan hentikan run untuk jenis kedua. Dijaga
+  `tests/integration/edge-cache-purge-job.integration.test.ts`, yang menjalankan
+  job sungguhan terhadap server yang gagal; tes atas fungsi antrean saja atau
+  kliennya saja tetap hijau.
 - **`varnishcache/varnish` bukan repository Docker Hub.** Compose overlay awal
   menamainya dan gagal `pull access denied` bagi siapa pun yang mencoba
   memakainya. Image yang benar adalah Docker Official Image `varnish`; versinya

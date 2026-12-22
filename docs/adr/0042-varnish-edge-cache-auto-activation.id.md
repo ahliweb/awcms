@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0042-varnish-edge-cache-auto-activation.md)
 
-<!-- i18n-source-hash: sha256:9623c0f34de50a695b3b8904c483dfb1cd1675156db15a9e27af71642ee2e057 -->
+<!-- i18n-source-hash: sha256:f6be335175559568dc3a8af3b0a4cec756170bfc113f2465dfd74d36d7c58cb5 -->
 
 # ADR-0042 — Lapisan cache tepi Varnish dengan aktivasi otomatis berbasis tekanan origin
 
@@ -179,6 +179,11 @@ sama ada di `varnishlog -g raw -i VCL_Log`, dan kedua baris antrean berhenti di
 `failed` setelah lima percobaan. Handler sebelumnya, dengan ekspresi yang sama,
 menjawab `200 Banned` padahal Varnish tidak menyimpan ban apa pun, dan kedua
 baris ditandai `done` sementara halaman lama tetap tersaji.
+
+Pada pengukuran itu satu run job menghabiskan kelima percobaannya. Sejak Issue
+#2236 jawaban pertama yang menandakan Varnish tidak tersedia mengakhiri
+pengiriman di run itu, jadi sebuah baris baru berhenti di `failed` setelah lima
+run gagal mengirimkannya.
 
 Selebihnya keputusan ini tidak berubah: kunci tetap dikirim apa adanya, charset
 tetap diperiksa di kedua sisi, dan bentuk ekspresinya tetap dipatok

@@ -147,7 +147,8 @@ export async function markEdgeCachePurgeDone(
  * For back-pressure and configuration faults at the CDN (rate limit, rejected
  * credential): nothing is wrong with the row, so it must not walk toward the
  * dead-letter just because the account-wide limit was hit or a token expired.
- * `claim` already counted this attempt, so it is given back here.
+ * Also for rows claimed behind an unavailable Varnish: they were never sent
+ * (Issue #2236). `claim` already counted this attempt, so it is given back here.
  */
 export async function releaseEdgeCachePurge(
   tx: SqlExecutor,
@@ -168,8 +169,9 @@ export async function releaseEdgeCachePurge(
 
 /**
  * Record a failed attempt. Rows that have exhausted `PURGE_MAX_ATTEMPTS` move to
- * `failed` and stop being claimed; everything else returns to `pending` for the
- * next pass.
+ * `failed` and stop being claimed; everything else returns to `pending` for a
+ * later run. The caller must stop claiming after a retryable failure: a claim in
+ * the same run would take the row again and spend its next attempt.
  *
  * `left(…, 500)` bounds the stored error: the message can carry an upstream
  * response body, and an unbounded column here would let a misbehaving edge fill
