@@ -290,6 +290,7 @@ export function initReasonPanel(
     elements!.description.hidden = config.description === null;
     elements!.description.textContent = config.description ?? "";
     elements!.submit.textContent = config.submitLabel;
+    elements!.submit.classList.toggle("btn-danger", config.danger);
     elements!.submit.classList.toggle("btn-danger--solid", config.danger);
     elements!.submit.classList.toggle("btn-primary", !config.danger);
     resetPanel();
