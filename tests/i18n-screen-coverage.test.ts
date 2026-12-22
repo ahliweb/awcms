@@ -12,9 +12,12 @@ import { describe, expect, test } from "bun:test";
 
 import {
   extractScriptText,
-  extractTemplateText,
   scriptLedgerProblems
 } from "../scripts/i18n-screen-coverage-check";
+import {
+  extractTemplateText,
+  isTranslatableText
+} from "../scripts/lib/astro-template-text";
 
 const frontmatter = `---\nconst t = (value: string) => value;\n---\n`;
 
@@ -114,6 +117,127 @@ describe("extractTemplateText — text the scanner must still see", () => {
 
     expect(texts).toContain("A rendered heading");
     expect(texts.join(" ")).not.toContain("A frontmatter string");
+  });
+});
+
+/**
+ * Issue #2233. The gate said "110/110 screens translated" while 142 texts on 28
+ * of them were English for every reader: 129 inside an expression, 8 after one, 4
+ * words of two letters, and 1 sentence that the scanner took for code because it
+ * contains "return".
+ */
+describe("extractTemplateText — text inside an expression", () => {
+  const texts = (markup: string): string[] =>
+    extractTemplateText(`${frontmatter}${markup}`).filter(isTranslatableText);
+
+  test.each([
+    [
+      "both branches of a condition",
+      `<button>{on ? "Disable" : "Enable"}</button>`,
+      ["Disable", "Enable"]
+    ],
+    [
+      "every branch of a chained condition",
+      `<h2>{bin ? "Nothing in the bin" : filtered ? "No match" : "None yet"}</h2>`,
+      ["Nothing in the bin", "No match", "None yet"]
+    ],
+    [
+      "a text behind &&",
+      `<p>{late && "Needs attention"}</p>`,
+      ["Needs attention"]
+    ],
+    ["a fallback", `<td>{name ?? "Anonymous"}</td>`, ["Anonymous"]],
+    [
+      "a template literal, with its values left out",
+      "<td>{`Environment (${name})`}</td>",
+      ["Environment ({})"]
+    ],
+    ["a concatenation", `<td>{"Expires on " + day}</td>`, ["Expires on"]],
+    [
+      "a text returned by a map callback",
+      `<ul>{rows.map((row) => (row.ok ? "Matched" : row.name))}</ul>`,
+      ["Matched"]
+    ],
+    [
+      "the parts of a joined list, not the separator",
+      `<p>{[late && "Overdue", name].filter(Boolean).join(" and ")}</p>`,
+      ["Overdue"]
+    ],
+    [
+      "a text picked from an inline map",
+      `<td>{{ open: "Still open", done: "Closed" }[state]}</td>`,
+      ["Still open", "Closed"]
+    ],
+    [
+      "a text returned by a function called on the spot",
+      `<p>{(() => { if (late) { return "Too late"; } return "On time"; })()}</p>`,
+      ["Too late", "On time"]
+    ],
+    [
+      "the set:text directive",
+      `<p set:text={ready ? "Ready" : "Not ready"} />`,
+      ["Ready", "Not ready"]
+    ],
+    [
+      "an element nested in an expression",
+      `<ul>{rows.map((row) => <li>{row.on ? "Running" : row.name}</li>)}</ul>`,
+      ["Running"]
+    ]
+  ])("%s", (_name, markup, expected) => {
+    expect(texts(markup)).toEqual(expected);
+  });
+
+  test.each([
+    ["a count and its noun", `<caption>{n} column(s)</caption>`, ["column(s)"]],
+    [
+      "a sentence split by two values",
+      `<p>Runs for {days} days at {hour} sharp</p>`,
+      ["Runs for", "days at", "sharp"]
+    ]
+  ])("text that follows an expression: %s", (_name, markup, expected) => {
+    expect(texts(markup)).toEqual(expected);
+  });
+
+  test("a sentence with a word that is also a keyword", () => {
+    expect(texts(`<p>No superseded version to return to.</p>`)).toEqual([
+      "No superseded version to return to."
+    ]);
+  });
+
+  test("a word of two letters", () => {
+    expect(texts(`<td>{on ? "Yes" : "No"}</td>`)).toEqual(["Yes", "No"]);
+    expect(texts(`<p>{page} of {last}</p>`)).toEqual(["of"]);
+  });
+
+  test.each([
+    ["a translated text", `<p>{t("Saved")}</p>`],
+    ["a translated plural", `<p>{tn("1 row", "%d rows", n)}</p>`],
+    ["a translated text in a context", `<p>{tx("noun", "Order")}</p>`],
+    [
+      "translated branches",
+      `<button>{on ? t("Disable") : t("Enable")}</button>`
+    ],
+    ["a compared value", `{status === "published" && <hr />}`],
+    ["a class picked by a condition", `<i class={on ? "pill on" : "pill"} />`],
+    [
+      "values that are mapped over",
+      `{["draft", "published"].map((s) => <option value={s}>{label(s)}</option>)}`
+    ],
+    ["a key handed to a function", `<td>{statusLabel("published")}</td>`],
+    ["an entity", `<span>&nbsp;&middot;&nbsp;</span>`],
+    ["a name in code", `<p>{t("Locale")} <code>en</code> <kbd>Esc</kbd></p>`],
+    [
+      "what a function inside a rendered function returns",
+      `<p>{(() => { const key = () => "sort key"; return label(key()); })()}</p>`
+    ],
+    ["a value with a unit in the code", `<td>{format(value, "currency")}</td>`]
+  ])("%s is not an untranslated text", (_name, markup) => {
+    expect(texts(markup)).toEqual([]);
+  });
+
+  /** An unreadable screen has no text to report, which would read as finished. */
+  test("a screen that does not parse is refused, not reported as clean", () => {
+    expect(() => extractTemplateText(`<p>{label(</p>`)).toThrow(/parse/i);
   });
 });
 
