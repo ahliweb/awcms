@@ -392,10 +392,10 @@ stack:
       declared: "1.4.0"
       source: .github/workflows/ci.yml minimum-supported job setup-bun (== engines floor)
   astro:
-    declared: "^7.5.0"
+    declared: "^7.5.2"
     source: package.json dependencies.astro
   astroNode:
-    declared: "^11.2.0"
+    declared: "^11.2.1"
     source: package.json dependencies["@astrojs/node"]
   typescript:
     declared: "^7.0.2"

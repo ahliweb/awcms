@@ -51,8 +51,8 @@ A manifest `declared` value MUST equal the real value at the `source` it points 
 | Bun (pin)        | `1.4.5`   | `>=1.4.0`         | `package.json` `packageManager` / `engines.bun`                |
 | Bun (CI current) | `1.4.5`   | —                 | `.github/workflows/ci.yml` job `quality` `setup-bun`           |
 | Bun (CI minimum) | —         | `1.4.0`           | `.github/workflows/ci.yml` job `minimum-supported` `setup-bun` |
-| Astro            | `^7.5.0`  | `^7.5.0`          | `package.json` `dependencies.astro`                            |
-| `@astrojs/node`  | `^11.2.0` | `^11.2.0`         | `package.json` `dependencies`                                  |
+| Astro            | `^7.5.2`  | `^7.5.2`          | `package.json` `dependencies.astro`                            |
+| `@astrojs/node`  | `^11.2.1` | `^11.2.1`         | `package.json` `dependencies`                                  |
 | TypeScript       | `^7.0.2`  | `^7.0.2`          | `package.json` `devDependencies`                               |
 | PostgreSQL       | `18.7`    | `18.7`            | `.github/workflows/ci.yml` `services.postgres`                 |
 
