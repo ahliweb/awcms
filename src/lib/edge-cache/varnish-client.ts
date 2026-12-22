@@ -39,10 +39,10 @@
  * ## Timeouts and why failure is quiet-but-recorded
  *
  * Every send is bounded by an `AbortController`. A hung edge must not hold a
- * worker: the row's lease simply expires and another pass retries it. A failed
- * BAN is written to `last_error` rather than thrown, because the correct
- * response to "the cache did not acknowledge" is to retry, not to abort the
- * remaining invalidations in the batch.
+ * worker: the row's lease simply expires and another run retries it. A failed
+ * BAN is returned rather than thrown, and `retryable` says what it means for the
+ * rows behind it: a rejected request concerns that row alone, while an
+ * unavailable Varnish ends the sends of the run (`scripts/edge-cache-purge.ts`).
  */
 import { loadEdgeCacheConfig, type EdgeCacheConfig } from "./config";
 
@@ -142,7 +142,7 @@ export async function sendEdgeCachePurge(
 
     // 4xx is a rejected request (bad token, bad key) — retrying is pointless
     // and would mask a misconfiguration behind five identical failures. 5xx and
-    // anything else is worth another pass. That includes the 500 the bundled
+    // anything else is worth another run. That includes the 500 the bundled
     // VCL answers when Varnish refuses the ban expression: the row stays out
     // of `done` and parks in `failed` if the expression is not repaired.
     return {

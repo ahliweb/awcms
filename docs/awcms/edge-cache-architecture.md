@@ -136,6 +136,21 @@ Content modules call `enqueueEdgeCachePurge(tx, tenantId, scopes, reason)`
 **inside the same content transaction** (the ADR-0006 outbox pattern). Delivery is
 done by a worker with a lease + retry.
 
+A send can fail in two ways, and the worker treats them differently:
+
+- **4xx**: the request itself is wrong (token, key). The row parks in `failed` at
+  once and the run goes on with the next row.
+- **5xx, timeout or refused connection**: Varnish is unavailable, for this row and
+  for the next. The run stops sending, for every tenant. The row it tried goes
+  back to `pending` with one attempt counted; the claimed rows behind it go back
+  with none (Issue #2236).
+
+An outage therefore costs one attempt per run, and a row parks in `failed` only
+after five runs have failed on it. The summary line reports the stop as
+`varnishHalt=unavailable`, with the number of rows handed back in
+`varnishReleased`. The job still exits 0, so watch that line and the `failed`
+rows, not the exit code.
+
 The wire protocol: **`POST /__edge-cache-purge`** with the headers
 `X-Edge-Purge-Token` + `X-Edge-Purge-Key`. The VCL also still accepts the real
 `BAN` method, so `curl -X BAN` still works for operators; the application
@@ -158,7 +173,7 @@ will recur on the next layer if it is not remembered.
    rejected with `Wrong number of arguments`. The handler still replied 200. Fix:
    `(^|[[:space:]])key([[:space:]]|$)`. Since Issue #2225 the handler calls
    `std.ban()` and answers 500 when Varnish refuses the expression, so the queue
-   row is retried and then parks in `failed`; Varnish's reason is in the answer
+   row is retried on later runs and then parks in `failed`; Varnish's reason is in the answer
    and in `varnishlog -g raw -i VCL_Log`. For this mistake the pinned 9.1.1 says
    `Regex compile error: missing closing parenthesis`, not the 7.5 wording
    above.
