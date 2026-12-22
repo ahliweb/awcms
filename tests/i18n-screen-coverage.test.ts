@@ -40,10 +40,10 @@ describe("extractTemplateText — regions that must be stripped", () => {
    * whatever precedes the `>`. Attributes on an end tag are ignored, not
    * rejected. So every form below really does close the script.
    *
-   * Missing one is not a near-miss. The quantifier is lazy, so an unrecognised
-   * close does not fail locally — it runs on to the NEXT close in the file and
-   * swallows every line between. The literals in that span are then not
-   * reported at all, and the gate's number goes DOWN.
+   * Missing one is not a near-miss. A scanner that does not recognise a close
+   * runs on to the NEXT one in the file and swallows every line between. The
+   * literals in that span are then not reported at all, and the gate's number
+   * goes DOWN.
    */
   test.each([
     ["plain", "</script>"],
@@ -65,8 +65,7 @@ describe("extractTemplateText — regions that must be stripped", () => {
 
   test.each([
     ["plain", "</style>"],
-    ["trailing space", "</style >"],
-    ["ignored attribute", '</style media="all">']
+    ["trailing space", "</style >"]
   ])("a style closed by a %s end tag is stripped", (_name, close) => {
     const texts = extractTemplateText(
       `${frontmatter}<style>.a { content: "Styled"; }${close}\n<p>Label after style</p>`
@@ -74,6 +73,15 @@ describe("extractTemplateText — regions that must be stripped", () => {
 
     expect(texts).toContain("Label after style");
     expect(texts.join(" ")).not.toContain("Styled");
+  });
+
+  /** The build rejects this form, so what matters is that nothing is swallowed. */
+  test("a style closed by an end tag with an attribute is refused", () => {
+    expect(() =>
+      extractTemplateText(
+        `${frontmatter}<style>.a { content: "Styled"; }</style media="all">\n<p>Label after style</p>`
+      )
+    ).toThrow(/does not parse/);
   });
 
   test("JSX comments are prose ABOUT the template, not template text", () => {
