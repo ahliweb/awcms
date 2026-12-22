@@ -137,7 +137,7 @@ The used-directly/no-derived-repo governance model (ADR-0034 §2/§3) is **uncha
 | Migrations                        | **430** (`sql/001`–`1001`)                                                                                      | `ls sql/`                                                                               |
 | ADR                               | **0000**–**0199** (`0000` = template; highest ADR status: **Accepted**)                                         | `ls docs/adr/`                                                                          |
 | Admin screens                     | **110** `.astro` files in `src/pages/admin/`; **1 of 40** modules without `navigation:` (`telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
-| `.astro` files                    | **140** (82.807 lines) — on typechecking see §6                                                                 | `find src -name '*.astro'`                                                              |
+| `.astro` files                    | **140** (82.873 lines) — on typechecking see §6                                                                 | `find src -name '*.astro'`                                                              |
 | Gates                             | **84** in the `bun run check` chain                                                                             | `scripts.check` in `package.json`, split on `&&`                                        |
 | Contracts                         | Modular per-module OpenAPI + AsyncAPI; `MODULE_CONTRACT_VERSION` **4.24.0**                                     | `openapi/`, `asyncapi/`, `_shared/module-contract.ts`                                   |
 
@@ -4637,11 +4637,11 @@ pending_verification`.
 
   **The numbers that remain, all carrying a ledger that may only SHRINK:**
 
-  | Ledger                                                   | Now               | What it means                                                          |
-  | -------------------------------------------------------- | ----------------- | ---------------------------------------------------------------------- |
-  | `i18n:screens:check`                                     | **0** (was 18)    | screens still rendering English template literals                      |
-  | `i18n:screens:check`, browser scripts (22 December 2026) | **605** (was 628) | texts written by a browser script, which cannot translate; in 62 files |
-  | `MAX_UNTRANSLATED_ID_ENTRIES` (`i18n:catalog:check`)     | **0** (was 718)   | msgids declared but the `id` `msgstr` is still empty                   |
+  | Ledger                                                   | Now               | What it means                                                                                                                                                           |
+  | -------------------------------------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+  | `i18n:screens:check`                                     | **0** (was 18)    | screens still rendering English template literals; since 22 December 2026 also inside and after expressions, where 143 texts on 28 screens had not been counted (#2233) |
+  | `i18n:screens:check`, browser scripts (22 December 2026) | **605** (was 628) | texts written by a browser script, which cannot translate; in 62 files                                                                                                  |
+  | `MAX_UNTRANSLATED_ID_ENTRIES` (`i18n:catalog:check`)     | **0** (was 718)   | msgids declared but the `id` `msgstr` is still empty                                                                                                                    |
 
   **Step 1 is CLOSED — 718 → 0, and the count was hiding a defect. 15 August 2026.**
 

@@ -349,7 +349,7 @@ const hasTenantWideHold = holds.some(
                 <td data-label={t("Archive")}>
                   {descriptor.archive.archivable
                     ? descriptor.archive.format
-                    : "no"}
+                    : t("no")}
                 </td>
                 <td data-label={t("Deletion")}>{descriptor.deletion.mode}</td>
                 <td data-label={t("Legal hold")}>

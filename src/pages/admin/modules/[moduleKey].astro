@@ -141,8 +141,12 @@ function pretty(value: Record<string, unknown>): string {
         <p class="admin-card-hint">
           {t("Schema version")} {view.schemaVersion}.{" "}
           {view.updatedAt
-            ? `This tenant last changed it on ${view.updatedAt.slice(0, 10)}.`
-            : "This tenant has never overridden anything — the defaults are in force."}
+            ? t("This tenant last changed it on {date}.", {
+                date: view.updatedAt.slice(0, 10)
+              })
+            : t(
+                "This tenant has never overridden anything — the defaults are in force."
+              )}
         </p>
         <pre id="module-settings-effective">{pretty(view.effective)}</pre>
       </section>

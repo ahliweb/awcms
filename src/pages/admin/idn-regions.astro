@@ -504,7 +504,7 @@ const numberFormatter = new Intl.NumberFormat("en-US");
         <div class="admin-stat-card">
           <span class="admin-stat-card-label">{t("Active version")}</span>
           <span class="admin-stat-card-value admin-stat-card-value--mono">
-            {activeDataset ? activeDataset.datasetCode : "none"}
+            {activeDataset ? activeDataset.datasetCode : t("none")}
           </span>
           {activeDataset && (
             <span class="admin-stat-card-caption">
@@ -535,8 +535,8 @@ const numberFormatter = new Intl.NumberFormat("en-US");
           </span>
           <span class="admin-stat-card-caption">
             {tenancyMode === "single"
-              ? "one active tenant"
-              : "serving more than one tenant"}
+              ? t("one active tenant")
+              : t("serving more than one tenant")}
           </span>
         </div>
       </div>
@@ -568,8 +568,12 @@ const numberFormatter = new Intl.NumberFormat("en-US");
       <h2 class="admin-section-title">{t("Serve a different version")}</h2>
       <p class="admin-card-hint">
         {tenancyMode === "multi"
-          ? "This deployment serves more than one tenant. A change here reaches all of them at once."
-          : "This deployment currently has one tenant, but the data is platform-wide: the same change would reach every tenant added later."}
+          ? t(
+              "This deployment serves more than one tenant. A change here reaches all of them at once."
+            )
+          : t(
+              "This deployment currently has one tenant, but the data is platform-wide: the same change would reach every tenant added later."
+            )}
       </p>
       {canRollback && (
         <div class="admin-toolbar">
@@ -582,7 +586,9 @@ const numberFormatter = new Intl.NumberFormat("en-US");
             {t("Roll back to previous version")}
           </button>
           {!hasPreviousDataset && (
-            <span class="cell-muted">No superseded version to return to.</span>
+            <span class="cell-muted">
+              {t("No superseded version to return to.")}
+            </span>
           )}
         </div>
       )}
