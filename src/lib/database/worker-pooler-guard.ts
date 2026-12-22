@@ -26,7 +26,7 @@
  *     first label starts with `pgbouncer`: pooled, refuse.
  *  2. `client.ts` marked the pool as pooled
  *     (`pooled-client-registry.ts`; checked FIRST, so it holds even for an
- *     unreadable endpoint): the app pool under `DATABASE_PGBOUNCER=true` (three
+ *     unreadable endpoint): the app pool under `DATABASE_PGBOUNCER=true` (the
  *     app-role jobs lock on it), or the shared worker pool, which found no
  *     `WORKER_DATABASE_URL` and fell back to the web connection while
  *     `DATABASE_PGBOUNCER=true` (`isPgBouncerMode()`). Refuse.
