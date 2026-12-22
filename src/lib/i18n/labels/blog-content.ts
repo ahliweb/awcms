@@ -18,6 +18,7 @@ import {
   type BlogContentStatus,
   type BlogContentVisibility
 } from "../../../modules/blog-content/domain/post-status";
+import type { TaxonomyType } from "../../../modules/blog-content/domain/taxonomy-policy";
 
 /**
  * Accepts a plain `string` (not just `BlogContentStatus`) because
@@ -54,4 +55,20 @@ export function blogContentVisibilityLabel(
   };
 
   return LABELS[visibility] ?? visibility;
+}
+
+/**
+ * One heading per vocabulary for the article form's term picker. A browser
+ * script draws that picker and cannot translate, so the page renders these into
+ * `data-msg-<type>` attributes (Issue #2223).
+ */
+export function blogTaxonomyHeadings(
+  t: Translator["t"]
+): Record<TaxonomyType, string> {
+  return {
+    category: t("Categories"),
+    tag: t("Tags"),
+    channel: t("Channels"),
+    topic: t("Topics")
+  };
 }

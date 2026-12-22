@@ -380,7 +380,17 @@ const summary = filtered
         tabindex="0"
         aria-labelledby="users-table-caption"
       >
-        <table class="data-table data-table--stack" id="users-table">
+        <table
+          class="data-table data-table--stack"
+          id="users-table"
+          data-msg-sessions-loading={t("Loading sessions…")}
+          data-msg-sessions-failed={t("Sessions could not be loaded.")}
+          data-msg-sessions-none={t("No live sessions.")}
+          data-msg-sessions-count={t("{count} live session(s).")}
+          data-msg-session-device={t("unknown device")}
+          data-msg-session-ip={t("ip not recorded")}
+          data-msg-session-current={t("this session")}
+        >
           <caption id="users-table-caption">
             {tn("{count} user", "{count} users", pageUsers.length, {
               count: pageUsers.length
@@ -671,6 +681,11 @@ const summary = filtered
     }
   }
 
+  /** The panel's sentences: the server translated them onto the table. */
+  function sessionText(): DOMStringMap {
+    return document.getElementById("users-table")?.dataset ?? {};
+  }
+
   /**
    * Built with `createElement` + `textContent`, never `innerHTML`. Every field
    * here is server-derived and already coarse (`summarizeUserAgent` emits a
@@ -679,6 +694,7 @@ const summary = filtered
    * true, and the safe construction costs nothing.
    */
   function renderSessions(list: HTMLUListElement, sessions: SessionSummary[]) {
+    const text = sessionText();
     list.replaceChildren();
 
     for (const session of sessions) {
@@ -693,17 +709,17 @@ const summary = filtered
       const details = document.createElement("span");
       details.className = "cell-muted";
       details.textContent = [
-        session.userAgentSummary ?? "unknown device",
+        session.userAgentSummary ?? text.msgSessionDevice,
         session.originAuth,
         session.assuranceLevel,
         // Null when the deployment has no stable hash key — say so rather than
         // rendering an empty gap the reader has to interpret.
         session.clientIpHash
           ? `ip ${session.clientIpHash.slice(0, 12)}`
-          : "ip not recorded",
-        session.isCallerSession ? "this session" : null
+          : text.msgSessionIp,
+        session.isCallerSession ? text.msgSessionCurrent : null
       ]
-        .filter((part) => part !== null)
+        .filter(Boolean)
         .join(" · ");
       item.append(details);
 
@@ -728,20 +744,22 @@ const summary = filtered
 
     panel.hidden = false;
     button.setAttribute("aria-expanded", "true");
-    status.textContent = "Loading sessions…";
+    const text = sessionText();
+    status.textContent = text.msgSessionsLoading ?? "";
     list.replaceChildren();
 
     const sessions = await fetchSessions(userId);
 
     if (sessions === null) {
-      status.textContent = "Sessions could not be loaded.";
+      status.textContent = text.msgSessionsFailed ?? "";
       return;
     }
 
     status.textContent =
-      sessions.length === 0
-        ? "No live sessions."
-        : `${sessions.length} live session(s).`;
+      (sessions.length === 0
+        ? text.msgSessionsNone
+        : text.msgSessionsCount?.replace("{count}", String(sessions.length))) ??
+      "";
     renderSessions(list, sessions);
   });
 

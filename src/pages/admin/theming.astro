@@ -501,7 +501,16 @@ const showLifecycleActions = canPublish || canRetire || canPreview;
         role="status"
         hidden
       >
-        <span id="theming-validate-summary" />
+        <span
+          id="theming-validate-summary"
+          data-msg-failed={t(
+            "The configuration could not be checked. Please try again."
+          )}
+          data-msg-valid={t(
+            "Valid — this configuration would produce a clean stylesheet."
+          )}
+          data-msg-invalid={t("Not valid — {count} problem(s) to fix:")}
+        />
         <ul id="theming-validate-errors" />
       </div>
     </section>
@@ -804,8 +813,7 @@ const showLifecycleActions = canPublish || canRetire || canPreview;
 
     if (!result.ok) {
       if (validateSummary) {
-        validateSummary.textContent =
-          "The configuration could not be checked. Please try again.";
+        validateSummary.textContent = validateSummary.dataset.msgFailed ?? "";
       }
       if (validateResult) validateResult.hidden = false;
       unlock();
@@ -818,9 +826,13 @@ const showLifecycleActions = canPublish || canRetire || canPreview;
       : [];
 
     if (validateSummary) {
-      validateSummary.textContent = valid
-        ? "Valid — this configuration would produce a clean stylesheet."
-        : `Not valid — ${errors.length} problem(s) to fix:`;
+      validateSummary.textContent =
+        (valid
+          ? validateSummary.dataset.msgValid
+          : validateSummary.dataset.msgInvalid?.replace(
+              "{count}",
+              String(errors.length)
+            )) ?? "";
     }
     // `textContent` only: these are field-level messages about the caller's own
     // input, never markup.
