@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](family-compatibility.md)
 
-<!-- i18n-source-hash: sha256:65e5d76d3453ce08e1871b0ce6b09b2e591117aa6bda5a5efe0e3c72296d95b7 -->
+<!-- i18n-source-hash: sha256:fa8a43ced43338971a09c06cec7a65c59455f9bfc310b290962ad469905dad54 -->
 
 # Manifes kontrak keluarga AWCMS
 
@@ -55,7 +55,7 @@ Nilai `declared` di manifest WAJIB sama dengan nilai nyata di sumber yang ditunj
 | Bun (CI minimum) | —         | `1.4.0`           | `.github/workflows/ci.yml` job `minimum-supported` `setup-bun` |
 | Astro            | `^7.5.2`  | `^7.5.2`          | `package.json` `dependencies.astro`                            |
 | `@astrojs/node`  | `^11.2.1` | `^11.2.1`         | `package.json` `dependencies`                                  |
-| TypeScript       | `^7.0.2`  | `^7.0.2`          | `package.json` `devDependencies`                               |
+| TypeScript       | `^7.1.2`  | `^7.1.2`          | `package.json` `devDependencies`                               |
 | PostgreSQL       | `18.7`    | `18.7`            | `.github/workflows/ci.yml` `services.postgres`                 |
 
 Minimum-supported **dijalankan nyata**, bukan sekadar dideklarasikan: job `minimum-supported` men-setup Bun `1.4.0` (== floor `engines.bun`) lalu menjalankan `bun install --frozen-lockfile` + `typecheck` + `build` (Astro SSR) + `family:conformance:check`. Gate meng-assert himpunan versi Bun di CI = TEPAT {current, minimum} DAN `ciMinimum` == floor `engines` — jadi menghapus job minimum atau menggeser floor memerahkan gate. Astro/@astrojs/node/TypeScript "minimum" == range caret current-nya, jadi tak butuh cell terpisah; PostgreSQL hanya 18.7 (tanpa floor terpisah). Runtime Astro SSR di atas Bun (adapter `@astrojs/node`) dieksekusi nyata oleh `bun run build` (di `check` DAN cell minimum) dan job `e2e-smoke` yang men-start server (`bun ./dist/standalone-entry.mjs`) → login → SSR render; keberadaan `e2e-smoke` di-assert `tests/family-conformance-ci-parity.test.ts` (tak ada test SSR standalone — build+start+probe duplikat hanya menjalankan ulang e2e-smoke).

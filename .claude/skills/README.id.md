@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:b379b1424a1ec747cfc2b9695c609c08cce61f8a8d4fb1229a6dbc930370e3f5 -->
+<!-- i18n-source-hash: sha256:feec686be9587a49e8bee97777a224f6693b03dd073f0c478593a6b3ad0901b7 -->
 
 # AWCMS Project Skills
 
@@ -251,13 +251,15 @@ flowchart TD
 
 Selain skill, tersedia **subagent** untuk delegasi kerja penuh:
 
-| Agent                    | Peran                                                   | Tools     | Model / effort    |
-| ------------------------ | ------------------------------------------------------- | --------- | ----------------- |
-| `awcms-coder`            | Implementasi issue end-to-end (Prompt Induk doc 12)     | Semua     | Sonnet / `medium` |
-| `awcms-reviewer`         | Review PR/diff terhadap DoD (read-only)                 | Read-only | Sonnet / `high`   |
-| `awcms-security-auditor` | Audit keamanan modul, verdict go-live (read-only)       | Read-only | Opus / `high`     |
-| `pelaksana-sederhana`    | Sub-tugas sederhana, mekanis, risiko rendah             | Semua     | Haiku / `low`     |
-| `pelaksana-kritis`       | Sub-tugas kritis (hanya saat orchestrator Opus ke atas) | Semua     | Opus / `high`     |
+| Agent                    | Peran                                                                  | Tools     | Model / effort                             |
+| ------------------------ | ---------------------------------------------------------------------- | --------- | ------------------------------------------ |
+| `awcms-coder`            | Implementasi issue end-to-end (Prompt Induk doc 12)                    | Semua     | Sonnet / `medium`                          |
+| `awcms-reviewer`         | Review PR/diff terhadap DoD (read-only)                                | Read-only | Sonnet / `high`                            |
+| `awcms-security-auditor` | Audit keamanan modul, verdict go-live (read-only)                      | Read-only | Opus / `high`                              |
+| `pelaksana-sederhana`    | Sub-tugas sederhana, mekanis, risiko rendah                            | Semua     | Haiku / `low`                              |
+| `pelaksana-kompleks`     | Sub-tugas kompleks yang bukan satu issue utuh                          | Semua     | Sonnet / `medium`                          |
+| `pelaksana-kritis`       | Sub-tugas kritis (hanya saat orchestrator Opus ke atas)                | Semua     | Opus / `high`                              |
+| `peninjau-senior`        | Meninjau rencana dan diff akhir, satu tingkat di atas sesi (read-only) | Read-only | Opus / `high` bawaan; diatur per panggilan |
 
 Pola pakai: `awcms-coder` mengerjakan issue → `awcms-reviewer` mereview → modul sensitif diaudit `awcms-security-auditor`.
 

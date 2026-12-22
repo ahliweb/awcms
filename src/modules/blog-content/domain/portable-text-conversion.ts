@@ -244,6 +244,9 @@ export function portableTextToContentBlocks(
  * should still be findable. `videoId` and `provider` are excluded — they are
  * identifiers, and indexing them would let a search for a bare id surface
  * every article embedding that clip.
+ *
+ * U+00A0 becomes a plain space: with a C-locale database, PostgreSQL reads
+ * "Menteri\u00a0Ani" as one word, and a search for either name finds nothing.
  */
 export function portableTextToPlainText(
   document: PortableTextDocument
@@ -275,7 +278,7 @@ export function portableTextToPlainText(
     }
   }
 
-  return parts.join("\n\n");
+  return parts.join("\n\n").replace(/\u00a0/g, " ");
 }
 
 /**
