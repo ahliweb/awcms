@@ -298,7 +298,7 @@ describe("the shipped VCL agrees with the origin", () => {
     ).text();
 
     expect(compose).toMatch(
-      /^\s*image:\s*varnish:\d+\.\d+(?:@sha256:[0-9a-f]{64})?\s*$/m
+      /^\s*image:\s*varnish:\d+\.\d+(?:\.\d+)?(?:@sha256:[0-9a-f]{64})?\s*$/m
     );
   });
 
