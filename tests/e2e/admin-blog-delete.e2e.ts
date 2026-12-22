@@ -5,7 +5,7 @@
  * The API refuses a delete without a `reason`. Both screens used to send none,
  * so every delete failed with a 400 that only a browser test can notice.
  */
-import { test, expect } from "@playwright/test";
+import { test, expect, type Page } from "@playwright/test";
 
 const seeded = Boolean(
   process.env.E2E_TENANT_ID &&
@@ -35,6 +35,21 @@ type AuditEntry = {
   attributes: { reason?: string } | null;
 };
 
+/** Creates a draft with this title and returns its id. */
+async function createDraft(
+  page: Page,
+  api: string,
+  title: string
+): Promise<string> {
+  const slug = title.toLowerCase().replaceAll(" ", "-");
+  const response = await page.request.post(api, {
+    data: { title, slug, bodyPortableText: [] }
+  });
+  expect(response.ok(), await response.text()).toBe(true);
+
+  return ((await response.json()).data as { id: string }).id;
+}
+
 test.describe("deleting from the blog lists", () => {
   test.skip(!seeded, "requires a seeded tenant");
 
@@ -43,11 +58,7 @@ test.describe("deleting from the blog lists", () => {
       page
     }) => {
       const title = `Hapus ${kind} ${run}`;
-      const created = await page.request.post(api, {
-        data: { title, slug: `hapus-${kind}-${run}`, bodyPortableText: [] }
-      });
-      expect(created.ok(), await created.text()).toBe(true);
-      const { id } = (await created.json()).data as { id: string };
+      const id = await createDraft(page, api, title);
 
       await page.goto(screen);
       const row = page.locator("tr", { hasText: title });
@@ -84,4 +95,29 @@ test.describe("deleting from the blog lists", () => {
       expect(entry?.attributes?.reason).toBe(reason);
     });
   }
+
+  test("a cancelled delete keeps the row and returns focus to its menu button", async ({
+    page
+  }) => {
+    const title = `Batal hapus ${run}`;
+    await createDraft(page, "/api/v1/blog/posts", title);
+    await page.goto("/admin/blog");
+    const row = page.locator("tr", { hasText: title });
+    const menuButton = row.locator("[data-row-menu-trigger]");
+
+    // Keyboard only: Delete is the last item of a draft's menu.
+    await menuButton.focus();
+    await page.keyboard.press("Enter");
+    await page.keyboard.press("End");
+    await page.keyboard.press("Enter");
+
+    const reason = page.locator("[data-reason-panel-textarea]");
+    await expect(reason).toBeFocused();
+    await expect(reason).toHaveValue("");
+
+    await page.keyboard.press("Escape");
+    await expect(reason).toBeHidden();
+    await expect(menuButton).toBeFocused();
+    await expect(row).toHaveCount(1);
+  });
 });

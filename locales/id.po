@@ -5865,6 +5865,18 @@ msgstr "Dicatat pada baris audit objek media."
 msgid "Could not delete the media object. Please try again."
 msgstr "Tidak dapat menghapus objek media. Silakan coba lagi."
 
+msgid "It can be restored from \"{view}\" until it is purged."
+msgstr "Dapat dipulihkan lewat \"{view}\" sampai dibersihkan permanen."
+
+msgid "Could not delete the post. Please try again."
+msgstr "Tidak dapat menghapus postingan. Silakan coba lagi."
+
+msgid "Could not delete the page. Please try again."
+msgstr "Tidak dapat menghapus halaman. Silakan coba lagi."
+
+msgid "Deleting…"
+msgstr "Menghapus…"
+
 msgid "Pause {name}?"
 msgstr "Jeda {name}?"
 

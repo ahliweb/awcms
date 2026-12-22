@@ -128,6 +128,7 @@
  * a `posts.submit` or `posts.review` — neither of those is seeded anywhere.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import ReasonPanel from "../../components/ReasonPanel.astro";
 import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
@@ -740,8 +741,17 @@ const institutionPickerText = {
                             type="button"
                             role="menuitem"
                             class="admin-row-menu-item admin-row-menu-item--danger post-delete-btn"
-                            data-post-id={post.id}
-                            data-post-title={post.title}
+                            data-reason-title={t("Delete {label}?", {
+                              label: `"${post.title}"`
+                            })}
+                            data-reason-description={t(
+                              'It can be restored from "{view}" until it is purged.',
+                              { view: t("View deleted posts") }
+                            )}
+                            data-reason-action={`/api/v1/blog/posts/${post.id}`}
+                            data-reason-method="DELETE"
+                            data-reason-label={t("Delete")}
+                            data-reason-danger
                           >
                             {t("Delete")}
                           </button>
@@ -1402,6 +1412,15 @@ const institutionPickerText = {
       </form>
     </section>
   )}
+
+  <ReasonPanel
+    cancelLabel={t("Cancel")}
+    reasonLabel={t("Reason")}
+    reasonHint={t("Recorded in the audit trail.")}
+    defaultSubmitLabel={t("Confirm")}
+    defaultBusyLabel={t("Deleting…")}
+    defaultFailureMessage={t("Could not delete the post. Please try again.")}
+  />
 </AdminLayout>
 
 <script>
@@ -1409,6 +1428,7 @@ const institutionPickerText = {
   // `<script>` with no imports, and this app's CSP is `default-src 'self'`
   // with no `'unsafe-inline'` — an inlined script is blocked and the page's
   // behaviour dies silently. Importing forces an external `/_astro/*.js`.
+  import { initReasonPanel } from "../../lib/ui/reason-panel-client";
   import { initRowActions } from "../../lib/ui/row-actions-client";
   import {
     field,
@@ -1757,31 +1777,6 @@ const institutionPickerText = {
       failure: "Could not submit the post for review. Please try again."
     }
   );
-
-  onAction(".post-delete-btn", async (button) => {
-    const postId = button.dataset.postId;
-    if (!postId) return;
-    const title = button.dataset.postTitle ?? "this post";
-
-    if (
-      !(await confirmAction(
-        `Delete "${title}"? It is soft-deleted — recoverable until it is purged.`
-      ))
-    ) {
-      return;
-    }
-
-    await mutateAndReload(
-      button,
-      actionError,
-      () =>
-        // Soft delete needs no key: the endpoint's `deleted_at IS NULL` guard
-        // makes a repeat a no-op rather than a second deletion.
-        sendJson("DELETE", `/api/v1/blog/posts/${postId}`),
-      "Could not delete the post. Please try again.",
-      "Deleting…"
-    );
-  });
 
   onAction(".revision-restore-btn", async (button) => {
     const postId = button.dataset.postId;
@@ -2156,4 +2151,6 @@ const institutionPickerText = {
   });
 
   initRowActions();
+  // Delete: the API refuses one without a reason (Issue #2244).
+  initReasonPanel();
 </script>
