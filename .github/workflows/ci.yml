@@ -119,7 +119,7 @@ jobs:
     # run under a non-superuser role there).
     services:
       postgres:
-        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
         env:
           POSTGRES_USER: awcms
           POSTGRES_PASSWORD: awcms_ci_password
@@ -307,7 +307,7 @@ jobs:
     # pre-migrated here for the DB-gated suites this job exists to run.
     services:
       postgres:
-        image: postgres:18.7@sha256:64c8b0d31e4ab6ea665e8426ea406a94bf52de3c05b3a4a8bf713704eefa9328
+        image: postgres:18.7@sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579
         env:
           POSTGRES_USER: awcms
           POSTGRES_PASSWORD: awcms_ci_password
