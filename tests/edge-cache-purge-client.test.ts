@@ -151,6 +151,25 @@ describe("sendEdgeCachePurge on the wire", () => {
     expect(unavailable).toMatchObject({ ok: false, retryable: true });
   });
 
+  test("the 500 of a refused ban keeps the purge out of done (Issue #2225)", async () => {
+    // The bundled VCL answers 500 when Varnish refuses the ban expression. The
+    // job marks a row done only for `ok: true`, and gives up at once only for
+    // `retryable: false`.
+    received = [];
+    respondWith = 500;
+
+    const refused = await sendEdgeCachePurge("t:abc", {
+      config: configFor(endpoint())
+    });
+
+    expect(refused).toEqual({
+      ok: false,
+      detail: "Varnish rejected the purge with status 500.",
+      retryable: true
+    });
+    expect(received).toHaveLength(1);
+  });
+
   test("an unsafe key is refused before anything is sent", async () => {
     received = [];
     respondWith = 200;

@@ -5,7 +5,7 @@ description: Lapisan cache tepi Varnish SUDAH ADA di repo ini (ADR-0042; `src/li
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:60d47faddcf3872045b6a8912c62a81f54389c14b7f02a51d879ac49aa0429c0 -->
+<!-- i18n-source-hash: sha256:061408faf2a4c06b17b3dace0a2d60bc06a30577ef9c7b2df4bfb3c110d6536d -->
 
 # AWCMS — Edge cache (Varnish)
 
@@ -120,11 +120,16 @@ deployment menunjuk langsung ke Varnish lewat jaringan internal (`http://<varnis
   Varnish memecah ekspresi ban pada whitespace menjadi
   `<field> <operator> <argument>`. Bentuk pertama yang dikirim, `(^| )key( |$)`,
   punya spasi di dalam regex → jumlah token salah → ban ditolak
-  `Wrong number of arguments`. Yang membuatnya berbahaya: handler BAN tetap
+  (`Wrong number of arguments` di Varnish 7.5; di 9.1.1 yang dipin,
+  `std.ban_error()` berbunyi `Regex compile error: missing closing parenthesis`,
+  dan itulah teks yang dicari di log). Yang dulu membuatnya berbahaya: handler BAN tetap
   membalas **200**, jadi `sendEdgeCachePurge` mencatat sukses, baris antrean
   ditandai selesai, dan konten tetap basi sampai TTL habis. Tidak ada test,
   log, atau metrik yang merah. Ditemukan hanya dengan memasang Varnish di depan
-  staging dan melihat `X-Cache` tetap `HIT` sesudah purge. Bentuk benar:
+  staging dan melihat `X-Cache` tetap `HIT` sesudah purge. Sejak Issue #2225
+  handler memanggil `std.ban()` dan menjawab **500** beserta alasan dari Varnish
+  bila ekspresinya ditolak, jadi barisnya dicoba ulang lalu berhenti di `failed`.
+  Jangan kembali ke aksi `ban()`: ia tidak bisa melaporkan penolakan. Bentuk benar:
   `(^|[[:space:]])key([[:space:]]|$)`. **Mengutip regex tidak menolong** —
   pemecahan token terjadi sebelum penanganan kutip (diverifikasi di Varnish 7.5 dan 9.1.1).
   Dijaga `tests/edge-cache.test.ts` yang membaca `infra/varnish/default.vcl`

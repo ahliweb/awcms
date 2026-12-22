@@ -254,13 +254,15 @@ describe("surrogate keys", () => {
   test("the ban expression contains no literal whitespace in its regex", () => {
     // Varnish splits a ban expression on whitespace into
     // `<field> <operator> <argument>`. A literal space inside the regex — which
-    // is what `(^| )` is — makes the token count wrong and Varnish rejects the
-    // ban with `Wrong number of arguments`.
+    // is what `(^| )` is — makes the token count wrong and Varnish refuses the
+    // ban (`Wrong number of arguments` on 7.5, `Regex compile error: missing
+    // closing parenthesis` on the pinned 9.1.1).
     //
-    // Nothing else catches this. The VCL's BAN handler returns 200 regardless,
-    // so the origin marks the purge delivered and the object stays cached until
-    // its TTL. Invalidation silently never happens. That is exactly what
-    // shipped, and it was only found by running Varnish in front of staging.
+    // That is exactly what shipped. The VCL's BAN handler answered 200
+    // regardless, so the origin marked the purge delivered and the object
+    // stayed cached until its TTL; it was only found by running Varnish in
+    // front of staging. The handler now answers 500 for a refused ban (Issue
+    // #2225), which is found after a deployment. This is found before one.
     const expression = buildBanExpression("t:abc");
     const [field, operator, ...rest] = expression.split(/\s+/);
 
@@ -270,6 +272,14 @@ describe("surrogate keys", () => {
   });
 });
 
+/** A VCL source without its `#` comments, which describe the old handler. */
+function vclCode(vcl: string): string {
+  return vcl
+    .split("\n")
+    .filter((line) => !line.trim().startsWith("#"))
+    .join("\n");
+}
+
 describe("the shipped VCL agrees with the origin", () => {
   test("default.vcl builds the same ban expression shape", async () => {
     // A file-level assertion on purpose: the runtime ban expression is built by
@@ -277,9 +287,9 @@ describe("the shipped VCL agrees with the origin", () => {
     // between these two is invisible to every other test in this suite — and
     // its symptom is silent staleness rather than an error.
     const vcl = await Bun.file("infra/varnish/default.vcl").text();
-    const banCall = vcl
+    const banCall = vclCode(vcl)
       .split("\n")
-      .find((line) => line.trim().startsWith("ban("));
+      .find((line) => line.includes("std.ban("));
 
     expect(banCall).toBeDefined();
     expect(banCall).toContain("(^|[[:space:]])");
@@ -287,6 +297,30 @@ describe("the shipped VCL agrees with the origin", () => {
     // The bug, stated as the thing that must never come back.
     expect(banCall).not.toContain("(^| )");
     expect(banCall).not.toContain("( |$)");
+  });
+
+  test("default.vcl reports a ban that Varnish refused (Issue #2225)", async () => {
+    // The `ban()` action cannot say that Varnish refused the expression, so the
+    // handler answered 200 for a ban that never existed and the queue marked
+    // the row done. `std.ban()` returns false for the same refusal.
+    //
+    // Checked on the file because nothing in TypeScript runs this branch. What
+    // the branch does in a real Varnish is in the pull request of this issue.
+    const handler = vclCode(await Bun.file("infra/varnish/default.vcl").text())
+      .split("sub vcl_recv {")[1]!
+      .split("Banned")[0]!;
+
+    // The action that cannot report is gone, not kept beside the function.
+    expect(handler).not.toMatch(/(?<![.\w])ban\s*\(/);
+
+    // The refusal is the condition, and it is answered before the 200.
+    const refused = handler.split(/if\s*\(\s*!\s*std\.ban\(/)[1];
+
+    expect(refused).toBeDefined();
+    // A 5xx: the purge client retries it, and the row never reaches `done`.
+    expect(refused).toMatch(/return\s*\(\s*synth\(\s*500\b/);
+    // Varnish's own reason is written where an operator can read it.
+    expect(refused).toMatch(/std\.log\([^;]*std\.ban_error\(\)/);
   });
 
   test("the compose overlay names an image that exists on Docker Hub", async () => {

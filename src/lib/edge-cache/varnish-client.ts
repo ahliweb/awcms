@@ -2,7 +2,8 @@
  * Varnish invalidation client — ADR-0042 §10.
  *
  * Sends one purge request per surrogate key. The bundled VCL turns it into
- * `ban(obj.http.Surrogate-Key ~ (^|[[:space:]])<key>([[:space:]]|$))`.
+ * `std.ban("obj.http.Surrogate-Key ~ (^|[[:space:]])<key>([[:space:]]|$)")`
+ * and answers 500 when Varnish refuses that expression (Issue #2225).
  *
  * ## Why `POST /__edge-cache-purge` and not the `BAN` method
  *
@@ -141,7 +142,9 @@ export async function sendEdgeCachePurge(
 
     // 4xx is a rejected request (bad token, bad key) — retrying is pointless
     // and would mask a misconfiguration behind five identical failures. 5xx and
-    // anything else is worth another pass.
+    // anything else is worth another pass. That includes the 500 the bundled
+    // VCL answers when Varnish refuses the ban expression: the row stays out
+    // of `done` and parks in `failed` if the expression is not repaired.
     return {
       ok: false,
       detail: `Varnish rejected the purge with status ${response.status}.`,

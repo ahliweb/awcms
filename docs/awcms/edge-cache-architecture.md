@@ -156,7 +156,12 @@ will recur on the next layer if it is not remembered.
 1. **Literal spaces in the ban expression.** `(^| )key( |$)` — Varnish splits ban
    expressions on whitespace, so the token count was wrong and every ban was
    rejected with `Wrong number of arguments`. The handler still replied 200. Fix:
-   `(^|[[:space:]])key([[:space:]]|$)`.
+   `(^|[[:space:]])key([[:space:]]|$)`. Since Issue #2225 the handler calls
+   `std.ban()` and answers 500 when Varnish refuses the expression, so the queue
+   row is retried and then parks in `failed`; Varnish's reason is in the answer
+   and in `varnishlog -g raw -i VCL_Log`. For this mistake the pinned 9.1.1 says
+   `Regex compile error: missing closing parenthesis`, not the 7.5 wording
+   above.
 2. **The `BAN` method was never sent.** Bun sends non-standard methods as `GET`
    (both `fetch` and `node:http`, verified on 1.3.14 via
    `varnishlog -i ReqMethod`). Every purge fell through to the origin and 404'd.
