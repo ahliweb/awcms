@@ -22,6 +22,11 @@ import {
   setupIntegrationDatabase,
   teardownIntegrationDatabase
 } from "./harness";
+import {
+  getLogSink,
+  setLogSink,
+  type LogEntry
+} from "../../src/lib/logging/logger";
 import { backfillPortableTextForTenant } from "../../src/modules/blog-content/application/portable-text-backfill";
 
 const TENANT = "a2212000-0000-4000-8000-00000000000a";
@@ -149,6 +154,20 @@ suite("Portable Text backfill (Issue #2212)", () => {
       await seed(paragraph("<script>alert(1)</script>")),
       await seed({ blocks: [{ type: "list", ordered: false }] }),
       await seed({ blocks: [null] }),
+      // Valid for the validator, but not for the search-text derivation.
+      await seed({
+        blocks: [
+          {
+            type: "gallery",
+            items: [{ mediaType: "image", url: "/a.jpg", caption: 5 }]
+          }
+        ]
+      }),
+      await seed({
+        blocks: [
+          { type: "video_news", provider: "youtube", videoId: "x", title: 5 }
+        ]
+      }),
       await seed(
         { blocks: [{ type: "paragraph" }] },
         { table: "awcms_blog_pages" }
@@ -157,10 +176,10 @@ suite("Portable Text backfill (Issue #2212)", () => {
     const accepted = await seed(paragraph("Isi yang sah"));
 
     expect(await run({ commit: true })).toEqual({
-      scanned: 6,
+      scanned: 8,
       converted: 1,
       skippedNoBlocks: 0,
-      skippedInvalid: 5,
+      skippedInvalid: 7,
       partial: false
     });
     for (const id of refused) {
@@ -214,20 +233,81 @@ suite("Portable Text backfill (Issue #2212)", () => {
     });
   });
 
-  test("a dry run counts the same rows and writes nothing", async () => {
-    const valid = await seed(paragraph("Halo"));
+  test("skipped rows do not hide the pages behind them either", async () => {
+    const table = "awcms_blog_pages";
+    await seed({ sidecar: true }, { table, id: rowId("1", 1) });
+    const page = await seed(paragraph("Kontak"), { table, id: rowId("e", 1) });
+
+    expect(await run({ commit: true, batchLimit: 1 })).toMatchObject({
+      converted: 1
+    });
+    expect((await stored(page)).contentText).toBe("Kontak");
+  });
+
+  test("a dry run counts every row, past the batch limit, and writes nothing", async () => {
+    const valid = [
+      await seed(paragraph("Satu")),
+      await seed(paragraph("Dua")),
+      await seed(paragraph("Tiga"))
+    ];
     await seed(paragraph("<script>1</script>"));
 
-    expect(await run({ commit: false })).toEqual({
-      scanned: 2,
-      converted: 1,
+    expect(await run({ commit: false, batchLimit: 1 })).toEqual({
+      scanned: 4,
+      converted: 3,
       skippedNoBlocks: 0,
       skippedInvalid: 1,
       partial: false
     });
-    expect(await stored(valid)).toEqual({
-      body: [],
-      contentText: "client text"
-    });
+    for (const id of valid) {
+      expect(await stored(id)).toEqual({
+        body: [],
+        contentText: "client text"
+      });
+    }
+  });
+
+  test("names each refused row in the log, without its content", async () => {
+    const post = await seed(paragraph("<script>rahasia</script>"));
+    const page = await seed(
+      { blocks: [{ type: "heading", level: 7, text: "rahasia" }] },
+      { table: "awcms_blog_pages" }
+    );
+    const entries: LogEntry[] = [];
+    const previous = getLogSink();
+    setLogSink((entry) => entries.push(entry));
+
+    try {
+      await run({ commit: true });
+    } finally {
+      setLogSink(previous);
+    }
+
+    const refused = entries.filter(
+      (entry) =>
+        entry.message === "blog-content.portable-text.backfill-row-refused"
+    );
+    expect(
+      refused.map(({ level, table, rowId: id, field }) => ({
+        level,
+        table,
+        id,
+        field
+      }))
+    ).toEqual([
+      {
+        level: "warning",
+        table: "awcms_blog_posts",
+        id: post,
+        field: "bodyPortableText"
+      },
+      {
+        level: "warning",
+        table: "awcms_blog_pages",
+        id: page,
+        field: "bodyPortableText[0].style"
+      }
+    ]);
+    expect(JSON.stringify(entries)).not.toContain("rahasia");
   });
 });

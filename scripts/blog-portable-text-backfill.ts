@@ -21,8 +21,9 @@
  * purge already use.
  *
  * A row whose converted body the write path would refuse is left unchanged and
- * counted in `skippedInvalid` (Issue #2212). Such a run also exits non-zero, and
- * running it again does not help: the log names the rows, and a person decides.
+ * counted in `skippedInvalid` (Issue #2212), with one warning per row that names
+ * it. Such a run also exits non-zero, and running it again changes nothing until
+ * the row's `content_json.blocks` is corrected.
  *
  * Not a scheduled job: it is a one-shot cutover step, so it carries no crontab
  * entry. An operator runs it once with `--commit` after `sql/134` is applied,
@@ -62,7 +63,7 @@ export function backfillOutcome(run: {
 
   if (run.skippedInvalid > 0) {
     notes.push(
-      `${run.skippedInvalid} row(s) skipped: the converted body fails validation. The log lists their ids.`
+      `${run.skippedInvalid} row(s) skipped: the converted body fails validation. The log has one warning per row, with its id.`
     );
   }
 

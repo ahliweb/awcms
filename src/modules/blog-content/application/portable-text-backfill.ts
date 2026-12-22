@@ -41,6 +41,13 @@ import { validatePortableTextDocument } from "../domain/portable-text-validation
  * Storing it would leave an article its author can no longer save. The row is
  * left alone instead: it keeps rendering through the `content_json` fallback of
  * `renderBlogBodyHtml`, and the run counts it and logs its id, never its text.
+ * Correcting `content_json.blocks` and running the job again converts it.
+ *
+ * ## One transaction per page, not per tenant
+ *
+ * A skipped row still matches the predicate, so a run pages past it by id; one
+ * fixed batch would let 500 skipped rows hide every row behind them. Each page
+ * commits on its own, which keeps the `FOR UPDATE` locks to one page of rows.
  *
  * ## What it deliberately does NOT do
  *
@@ -55,6 +62,10 @@ import { validatePortableTextDocument } from "../domain/portable-text-validation
 export type PortableTextBackfillOptions = {
   /** `false` (the default) counts and reports; `true` writes. */
   commit?: boolean;
+  /**
+   * Rows read per transaction. A committing run also stops, per table, after
+   * the page on which it has converted this many. A dry run reads every row.
+   */
   batchLimit?: number;
   correlationId?: string;
 };
@@ -66,14 +77,11 @@ export type PortableTextBackfillResult = {
   skippedNoBlocks: number;
   /** Rows whose converted body the write path would refuse. Left unchanged. */
   skippedInvalid: number;
-  /** `true` when this run filled its batch; the remainder is finished on the next run. */
+  /** `true` when this run stopped at its batch limit; the next run continues. */
   partial: boolean;
 };
 
 export const PORTABLE_TEXT_BACKFILL_BATCH_LIMIT = 500;
-
-/** How many refused rows one log line names; `skippedInvalid` has the full count. */
-const MAX_LOGGED_INVALID_ROWS = 20;
 
 const NIL_UUID = "00000000-0000-0000-0000-000000000000";
 
@@ -86,16 +94,10 @@ const TABLES = ["awcms_blog_posts", "awcms_blog_pages"] as const;
 
 export type PortableTextBackfillTable = (typeof TABLES)[number];
 
-/** Names a refused row for the operator. `field` is a path, never content. */
-type InvalidRow = {
-  table: PortableTextBackfillTable;
-  id: string;
-  field: string;
-};
-
 type ConvertedBody =
-  | { kind: "converted"; document: PortableTextDocument }
+  | { kind: "converted"; document: PortableTextDocument; plainText: string }
   | { kind: "nothing-to-convert" }
+  /** `field` is the path of the first problem, never content. */
   | { kind: "invalid"; field: string };
 
 function convertLegacyBody(contentJson: unknown): ConvertedBody {
@@ -105,27 +107,30 @@ function convertLegacyBody(contentJson: unknown): ConvertedBody {
     return { kind: "nothing-to-convert" };
   }
 
-  let document: PortableTextDocument;
-
   try {
-    document = contentBlocksToPortableText(blocks);
+    const document = contentBlocksToPortableText(blocks);
+
+    // Also covers a body made only of unknown block types. Writing that back as
+    // `[]` would select the row again on every run and blank its `content_text`.
+    if (document.length === 0) {
+      return { kind: "nothing-to-convert" };
+    }
+
+    const result = validatePortableTextDocument(document);
+
+    return result.valid
+      ? {
+          kind: "converted",
+          document,
+          plainText: portableTextToPlainText(document)
+        }
+      : { kind: "invalid", field: result.errors[0]!.field };
   } catch {
-    // The converter trusts its input type; a stored `list` without `items` is
-    // enough to make it throw, which would abort the whole tenant.
+    // Both conversions trust their input type. A stored `list` without `items`
+    // or a caption that is a number makes them throw, which would end the run
+    // for every tenant that comes after this row.
     return { kind: "invalid", field: "content_json.blocks" };
   }
-
-  // Also covers a body made only of unknown block types. Writing that back as
-  // `[]` would select the row again on every run and blank its `content_text`.
-  if (document.length === 0) {
-    return { kind: "nothing-to-convert" };
-  }
-
-  const result = validatePortableTextDocument(document);
-
-  return result.valid
-    ? { kind: "converted", document }
-    : { kind: "invalid", field: result.errors[0]!.field };
 }
 
 async function selectLegacyRows(
@@ -160,87 +165,89 @@ async function selectLegacyRows(
       `)) as LegacyRow[];
 }
 
-async function backfillOneTable(
+type BackfillPage = {
+  scanned: number;
+  converted: number;
+  skippedNoBlocks: number;
+  skippedInvalid: number;
+  /** Where the next page starts, or `null` when the table has no more rows. */
+  nextAfterId: string | null;
+};
+
+async function backfillPage(
   tx: Bun.SQL,
   tenantId: string,
   table: PortableTextBackfillTable,
-  commit: boolean,
-  batchLimit: number
-): Promise<PortableTextBackfillResult & { invalidRows: InvalidRow[] }> {
-  const invalidRows: InvalidRow[] = [];
-  let scanned = 0;
-  let converted = 0;
-  let skippedNoBlocks = 0;
-  let afterId = NIL_UUID;
+  afterId: string,
+  options: { commit: boolean; batchLimit: number; correlationId?: string }
+): Promise<BackfillPage> {
+  const rows = await selectLegacyRows(
+    tx,
+    tenantId,
+    table,
+    afterId,
+    options.batchLimit
+  );
+  const page: BackfillPage = {
+    scanned: rows.length,
+    converted: 0,
+    skippedNoBlocks: 0,
+    skippedInvalid: 0,
+    nextAfterId:
+      rows.length < options.batchLimit
+        ? null
+        : (rows[rows.length - 1]?.id ?? null)
+  };
 
-  // A skipped row still matches the predicate, so the scan pages past it by id.
-  // One fixed batch would let 500 skipped rows hide every row behind them.
-  for (;;) {
-    const rows = await selectLegacyRows(
-      tx,
-      tenantId,
-      table,
-      afterId,
-      batchLimit
-    );
-    scanned += rows.length;
+  for (const row of rows) {
+    const body = convertLegacyBody(row.content_json);
 
-    for (const row of rows) {
-      const body = convertLegacyBody(row.content_json);
-
-      if (body.kind === "nothing-to-convert") {
-        skippedNoBlocks += 1;
-        continue;
-      }
-
-      if (body.kind === "invalid") {
-        invalidRows.push({ table, id: row.id, field: body.field });
-        continue;
-      }
-
-      if (commit) {
-        const { document } = body;
-        const plainText = portableTextToPlainText(document);
-
-        // `content_text` is rewritten from the converted body in the same
-        // statement. Leaving the client-supplied value would preserve exactly the
-        // drift ADR-0100 §3 exists to end — a search index that believes text
-        // nobody can find in the article.
-        if (table === "awcms_blog_posts") {
-          await tx`
-            UPDATE awcms_blog_posts
-            SET body_portable_text = ${document}::jsonb,
-                content_text = ${plainText}
-            WHERE tenant_id = ${tenantId} AND id = ${row.id}
-          `;
-        } else {
-          await tx`
-            UPDATE awcms_blog_pages
-            SET body_portable_text = ${document}::jsonb,
-                content_text = ${plainText}
-            WHERE tenant_id = ${tenantId} AND id = ${row.id}
-          `;
-        }
-      }
-
-      converted += 1;
+    if (body.kind === "nothing-to-convert") {
+      page.skippedNoBlocks += 1;
+      continue;
     }
 
-    const exhausted = rows.length < batchLimit;
-
-    if (exhausted || converted >= batchLimit) {
-      return {
-        scanned,
-        converted,
-        skippedNoBlocks,
-        skippedInvalid: invalidRows.length,
-        partial: !exhausted,
-        invalidRows
-      };
+    if (body.kind === "invalid") {
+      page.skippedInvalid += 1;
+      log("warning", "blog-content.portable-text.backfill-row-refused", {
+        correlationId: options.correlationId,
+        tenantId,
+        moduleKey: "blog_content",
+        table,
+        rowId: row.id,
+        field: body.field
+      });
+      continue;
     }
 
-    afterId = rows[rows.length - 1]!.id;
+    if (options.commit) {
+      const { document, plainText } = body;
+
+      // `content_text` is rewritten from the converted body in the same
+      // statement. Leaving the client-supplied value would preserve exactly the
+      // drift ADR-0100 §3 exists to end — a search index that believes text
+      // nobody can find in the article.
+      if (table === "awcms_blog_posts") {
+        await tx`
+          UPDATE awcms_blog_posts
+          SET body_portable_text = ${document}::jsonb,
+              content_text = ${plainText}
+          WHERE tenant_id = ${tenantId} AND id = ${row.id}
+        `;
+      } else {
+        await tx`
+          UPDATE awcms_blog_pages
+          SET body_portable_text = ${document}::jsonb,
+              content_text = ${plainText}
+          WHERE tenant_id = ${tenantId} AND id = ${row.id}
+        `;
+      }
+    }
+
+    page.converted += 1;
   }
+
+  return page;
 }
 
 /** Converts one tenant's posts and pages. */
@@ -251,48 +258,54 @@ export async function backfillPortableTextForTenant(
 ): Promise<PortableTextBackfillResult> {
   const commit = options.commit ?? false;
   const batchLimit = options.batchLimit ?? PORTABLE_TEXT_BACKFILL_BATCH_LIMIT;
+  const { correlationId } = options;
+  const totals: PortableTextBackfillResult = {
+    scanned: 0,
+    converted: 0,
+    skippedNoBlocks: 0,
+    skippedInvalid: 0,
+    partial: false
+  };
 
-  return withTenantOrThrow(
-    sql,
-    tenantId,
-    async (tx) => {
-      const totals: PortableTextBackfillResult = {
-        scanned: 0,
-        converted: 0,
-        skippedNoBlocks: 0,
-        skippedInvalid: 0,
-        partial: false
-      };
-      const invalidRows: InvalidRow[] = [];
+  for (const table of TABLES) {
+    let convertedInTable = 0;
+    let afterId: string | null = NIL_UUID;
 
-      for (const table of TABLES) {
-        const result = await backfillOneTable(
-          tx,
-          tenantId,
-          table,
-          commit,
-          batchLimit
-        );
-
-        totals.scanned += result.scanned;
-        totals.converted += result.converted;
-        totals.skippedNoBlocks += result.skippedNoBlocks;
-        totals.skippedInvalid += result.skippedInvalid;
-        totals.partial = totals.partial || result.partial;
-        invalidRows.push(...result.invalidRows);
-      }
-
-      log("info", "blog-content.portable-text.backfill", {
-        correlationId: options.correlationId,
+    while (afterId !== null) {
+      const pageStart: string = afterId;
+      const page: BackfillPage = await withTenantOrThrow(
+        sql,
         tenantId,
-        moduleKey: "blog_content",
-        commit,
-        ...totals,
-        invalidRows: invalidRows.slice(0, MAX_LOGGED_INVALID_ROWS)
-      });
+        (tx) =>
+          backfillPage(tx, tenantId, table, pageStart, {
+            commit,
+            batchLimit,
+            correlationId
+          }),
+        { workClass: "maintenance" }
+      );
 
-      return totals;
-    },
-    { workClass: "maintenance" }
-  );
+      totals.scanned += page.scanned;
+      totals.converted += page.converted;
+      totals.skippedNoBlocks += page.skippedNoBlocks;
+      totals.skippedInvalid += page.skippedInvalid;
+      convertedInTable += page.converted;
+      afterId = page.nextAfterId;
+
+      if (commit && afterId !== null && convertedInTable >= batchLimit) {
+        totals.partial = true;
+        break;
+      }
+    }
+  }
+
+  log("info", "blog-content.portable-text.backfill", {
+    correlationId,
+    tenantId,
+    moduleKey: "blog_content",
+    commit,
+    ...totals
+  });
+
+  return totals;
 }

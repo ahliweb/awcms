@@ -493,9 +493,9 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 #   One-shot data migration (ADR-0100). It converts each legacy
 #   content_json.blocks body into body_portable_text exactly once; its selection
 #   predicate is body_portable_text = '[]'::jsonb, so a scheduled re-run would
-#   find nothing and burn a connection every night forever. An operator runs it
-#   with --commit after sql/134 is applied, repeating while the report says that
-#   tenants still have rows to convert.
+#   find nothing new to convert and burn a connection every night forever. An
+#   operator runs it with --commit after sql/134 is applied, repeating while the
+#   report says that tenants still have rows to convert.
 
 # channel-accounts:secrets:rekey
 #   A key-rotation action (Issue #1140): run by an operator after adding a new
