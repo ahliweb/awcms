@@ -615,18 +615,22 @@ Fields: `defaultLocale`/`defaultVisibility`/`postsPerPage`/`seoDefaultTitle`/`se
 **What EXISTS in this repo: one screen, `/admin/blog`** (`src/pages/admin/blog.astro`,
 ADR-0051) — a post lifecycle console: a filtered list (title search, status)
 with page-numbered pagination, per-row publish/schedule/archive/soft-delete/
-restore/purge/submit-review actions, a revisions panel (`?post=<id>`) with restore, and a
-new-draft form. Eleven permissions are exercised from there; gated by
-`tests/admin-blog-page-contract.test.ts`.
+restore/purge/submit-review actions, a revisions panel (`?post=<id>`) with restore, a
+new-draft form, and an edit form (`?edit=<id>`). Eleven permissions are exercised from
+there; gated by `tests/admin-blog-page-contract.test.ts`.
 
-Three things are DELIBERATELY absent from that screen, and the differences matter:
+**The body in the edit form.** The block editor reads and writes `body_portable_text`
+(ADR-0100). A post the backfill has not converted opens with its `content_json.blocks`
+converted on the fly, and the first save stores the result as the canonical body
+(Issue #2216). If the blocks cannot be converted, the form shows a notice instead of
+the editor, and saving the other fields leaves the body alone. To repair such a post,
+send `PATCH /api/v1/blog/posts/{id}` with the whole corrected `contentJson` and no
+`bodyPortableText`; the editor then opens it.
 
-- **A body/content editor.** Writing a post body means a rich-text/Markdown surface
-  plus SEO fields, terms, and featured media — that is an editor, not a corner of a
-  list. `posts.update` is still exercised through "submit for review".
-- **`posts.export`.** Declared in the descriptor and seeded by `sql/036`, and **there
-  is not a single endpoint that enforces it**. A screen cannot exercise a
-  permission without a surface; its button would send a request that 404s.
+Two things are DELIBERATELY absent from that screen, and the differences matter:
+
+- **`posts.export`.** Seeded by `sql/036`, then revoked by `sql/089` (ADR-0058): no
+  endpoint ever performed an export, so there is nothing for a screen to offer.
 - **`search.read`.** The endpoint exists, but the admin list already has its own
   search (`ILIKE` on the title, which tolerates an empty query — precisely what
   `websearch_to_tsquery` behind `search.read` rejects). Two search boxes
