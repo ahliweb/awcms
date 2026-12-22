@@ -1207,7 +1207,7 @@ export const blogContentModule = defineModule({
       recommendedSchedule:
         "Once, by an operator, immediately after sql/134 is applied. Repeat while the run reports tenants that still have rows to convert.",
       environmentNotes:
-        "No external provider call — pure database conversion. Needs WORKER_DATABASE_URL; awcms_worker already holds the SELECT/UPDATE it uses.",
+        "No external provider call — pure database conversion. Runs on DATABASE_URL (awcms_app), because awcms_worker may only read awcms_blog_pages (sql/136). Its advisory lock needs a direct connection: behind PgBouncer, run it with DATABASE_PGBOUNCER=false and a DATABASE_URL that reaches PostgreSQL directly.",
       safeInOfflineLan: true
     },
     {
