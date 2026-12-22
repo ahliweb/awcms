@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](implementation-scientific-basis.md)
 
-<!-- i18n-source-hash: sha256:e731c52989eda9d261b22def82122dbe68a728c7d0e6ff4d56ba85947eb23637 -->
+<!-- i18n-source-hash: sha256:ea169b1ec3b037a5cb9bcc333f10b5874faecf70d072cf242a908461e389b9df -->
 
 # Dasar ilmiah implementasi AWCMS — library, fitur, skrip, basis data
 
@@ -39,7 +39,7 @@ bukan sebagai daftar yang dipelihara.
 **Yang ditemukan.** `package.json` pada commit ini mendeklarasikan **2
 dependensi runtime** dan **9 dependensi pengembangan**:
 
-- runtime: `astro ^7.5.0`, `@astrojs/node ^11.2.0`
+- runtime: `astro ^7.5.2`, `@astrojs/node ^11.2.1`
 - pengembangan: `typescript`, `prettier`, `prettier-plugin-astro`,
   `@playwright/test`, `@axe-core/playwright`, `@changesets/cli`, `ajv`, `yaml`,
   `@types/bun`
