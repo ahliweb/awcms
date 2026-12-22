@@ -1,10 +1,11 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](edge-cache-architecture.md)
 
-<!-- i18n-source-hash: sha256:2136684a7fd4f1b567fff2e7bea7252a6e6351a8fc6f7ca61e62682b58b1c55d -->
+<!-- i18n-source-hash: sha256:1358baa26a03bfc8f0f0dad4dfae8677c90afc50ef63d498e7dadc64c079bf83 -->
 
 # Arsitektur cache tepi (Varnish)
 
 > Keputusan: [ADR-0042](../adr/0042-varnish-edge-cache-auto-activation.md).
+> Seri image dan batas dukungannya: [ADR-0199](../adr/0199-varnish-moves-to-the-9-1-lts-series-because-7-5-no-longer-receives-security-fixes.id.md).
 > Kode: [`src/lib/edge-cache/`](../../src/lib/edge-cache/),
 > [`infra/varnish/`](../../infra/varnish/), migrasi `sql/068`.
 
