@@ -2032,7 +2032,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "No subject request has been made in this tenant.": ["Belum ada permintaan subjek data yang diajukan di tenant ini."],
   "No submissions yet": ["Belum ada kiriman"],
   "No subscribers match this filter.": ["Tidak ada pelanggan yang cocok dengan filter ini."],
-  "No superseded version to return to.": ["Tidak ada versi sebelumnya untuk dikembalikan."],
+  "No superseded version to return to.": ["Belum ada versi sebelumnya untuk dipulihkan."],
   "No supplier activity falls in this range.": ["Tidak ada aktivitas pemasok dalam rentang ini."],
   "No supplier matches. Register one to start.": ["Tidak ada pemasok yang cocok. Daftarkan satu untuk memulai."],
   "No sync nodes": ["Tidak ada node sinkronisasi"],

@@ -6815,7 +6815,7 @@ msgid "This deployment currently has one tenant, but the data is platform-wide: 
 msgstr "Deployment ini saat ini punya satu tenant, tetapi datanya berlaku untuk seluruh platform: perubahan yang sama akan menjangkau setiap tenant yang ditambahkan kemudian."
 
 msgid "No superseded version to return to."
-msgstr "Tidak ada versi sebelumnya untuk dikembalikan."
+msgstr "Belum ada versi sebelumnya untuk dipulihkan."
 
 msgid "This tenant last changed it on {date}."
 msgstr "Tenant ini terakhir mengubahnya pada {date}."
