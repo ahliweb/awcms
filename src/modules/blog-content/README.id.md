@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:3a03054401043225e0e1b063ee43d35fe0b21d93abcd85584023973882d45041 -->
+<!-- i18n-source-hash: sha256:c00ecdf01dc57140b7f0429df8380229db7aa7e7a93afa35ebee80a48fa590d6 -->
 
 # Blog Content
 
@@ -618,18 +618,24 @@ Field: `defaultLocale`/`defaultVisibility`/`postsPerPage`/`seoDefaultTitle`/`seo
 **Yang ADA di repo ini: satu layar, `/admin/blog`** (`src/pages/admin/blog.astro`,
 ADR-0051) — konsol siklus hidup post: daftar ber-filter (search judul, status)
 dengan pagination bernomor halaman, aksi baris publish/schedule/archive/soft-delete/
-restore/purge/submit-review, panel revisi (`?post=<id>`) dengan restore, dan form
-draft baru. Sebelas permission digerakkan dari sana; digerbangi
-`tests/admin-blog-page-contract.test.ts`.
+restore/purge/submit-review, panel revisi (`?post=<id>`) dengan restore, form
+draft baru, dan form sunting (`?edit=<id>`). Sebelas permission digerakkan dari
+sana; digerbangi `tests/admin-blog-page-contract.test.ts`.
 
-Tiga hal yang SENGAJA tidak ada di layar itu, dan bedanya penting:
+**Isi artikel di form sunting.** Editor blok membaca dan menulis `body_portable_text`
+(ADR-0100). Artikel yang belum dikonversi backfill terbuka dengan
+`content_json.blocks` yang dikonversi saat itu juga, dan simpan pertama menyimpan
+hasilnya sebagai isi kanonik (Issue #2216). Bila blok itu tidak bisa dikonversi, form
+menampilkan pemberitahuan sebagai ganti editor, dan menyimpan kolom lain tidak
+mengubah isinya. Untuk memperbaikinya, kirim `PATCH /api/v1/blog/posts/{id}` berisi
+seluruh `contentJson` yang sudah dibetulkan tanpa `bodyPortableText`; editor lalu
+bisa membukanya.
 
-- **Editor body/konten.** Menulis body post berarti permukaan rich-text/Markdown
-  plus field SEO, term, dan featured media — itu editor, bukan sudut sebuah
-  daftar. `posts.update` tetap digerakkan lewat "submit for review".
-- **`posts.export`.** Dideklarasikan descriptor dan di-seed `sql/036`, dan **tidak
-  ada satu pun endpoint yang menegakkannya**. Layar tidak bisa menggerakkan
-  permission tanpa permukaan; tombolnya akan mengirim request yang 404.
+Dua hal yang SENGAJA tidak ada di layar itu, dan bedanya penting:
+
+- **`posts.export`.** Di-seed `sql/036`, lalu dicabut `sql/089` (ADR-0058): tidak
+  pernah ada endpoint yang melakukan ekspor, jadi tidak ada yang bisa ditawarkan
+  layar.
 - **`search.read`.** Endpoint-nya ada, tapi daftar admin sudah punya pencarian
   sendiri (`ILIKE` judul, yang mentoleransi query kosong — hal yang justru
   ditolak `websearch_to_tsquery` di balik `search.read`). Dua kotak pencari

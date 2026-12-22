@@ -157,6 +157,7 @@ import {
   MAX_META_DESCRIPTION_LENGTH,
   MAX_SEO_TITLE_LENGTH
 } from "../../modules/blog-content/domain/seo-validation";
+import { resolveEditableBody } from "../../modules/blog-content/domain/editable-body";
 import {
   blockToEditableHtml,
   describeOpaqueNode,
@@ -383,10 +384,12 @@ const editingPostInstitutionIds =
  * exactly what this issue removes: a gallery is now an OPAQUE CARD carried
  * through byte-identical, so the post is editable without its blocks being at
  * risk.
+ *
+ * `null` (Issue #2216): the stored body cannot be converted, so the form shows
+ * a notice instead of an editor that could only overwrite it.
  */
-const editorRows = editingPost
-  ? toEditorRows(editingPost.bodyPortableText)
-  : [];
+const editableBody = editingPost ? resolveEditableBody(editingPost) : [];
+const editorRows = editableBody ? toEditorRows(editableBody) : null;
 
 const STATUS_VARIANT: Record<string, string> = {
   draft: "neutral",
@@ -944,75 +947,83 @@ const selectedPost = selectedPostId
           />
         </label>
 
-        <div class="pt-editor" id="edit-body-editor">
-          <div class="pt-toolbar" role="toolbar" aria-label={t("Formatting")}>
-            <button type="button" class="pt-mark" data-mark="strong">
-              <strong>B</strong>
-            </button>
-            <button type="button" class="pt-mark" data-mark="em">
-              <em>I</em>
-            </button>
-            <button type="button" class="pt-mark" data-mark="code">
-              {"<>"}
-            </button>
-            <button type="button" class="pt-link">
-              {t("Link")}
-            </button>
-            <button type="button" class="pt-unlink">
-              {t("Unlink")}
-            </button>
-            <select class="pt-style" aria-label={t("Block style")}>
-              {PORTABLE_TEXT_BLOCK_STYLES.map((style) => (
-                <option value={style}>{style}</option>
-              ))}
-            </select>
-            <button type="button" class="pt-list" data-list="bullet">
-              {t("Bullet")}
-            </button>
-            <button type="button" class="pt-list" data-list="number">
-              {t("Numbered")}
-            </button>
-            <button type="button" class="pt-add">
-              {t("Add block")}
-            </button>
-          </div>
+        {editorRows ? (
+          <div class="pt-editor" id="edit-body-editor">
+            <div class="pt-toolbar" role="toolbar" aria-label={t("Formatting")}>
+              <button type="button" class="pt-mark" data-mark="strong">
+                <strong>B</strong>
+              </button>
+              <button type="button" class="pt-mark" data-mark="em">
+                <em>I</em>
+              </button>
+              <button type="button" class="pt-mark" data-mark="code">
+                {"<>"}
+              </button>
+              <button type="button" class="pt-link">
+                {t("Link")}
+              </button>
+              <button type="button" class="pt-unlink">
+                {t("Unlink")}
+              </button>
+              <select class="pt-style" aria-label={t("Block style")}>
+                {PORTABLE_TEXT_BLOCK_STYLES.map((style) => (
+                  <option value={style}>{style}</option>
+                ))}
+              </select>
+              <button type="button" class="pt-list" data-list="bullet">
+                {t("Bullet")}
+              </button>
+              <button type="button" class="pt-list" data-list="number">
+                {t("Numbered")}
+              </button>
+              <button type="button" class="pt-add">
+                {t("Add block")}
+              </button>
+            </div>
 
-          <div class="pt-rows" id="edit-body-rows">
-            {editorRows.map((row) =>
-              row.opaque ? (
-                <div
-                  class="pt-row pt-row--opaque"
-                  data-opaque={JSON.stringify(row.node)}
-                >
-                  <span class="pt-opaque-label">
-                    {describeOpaqueNode(row.node)}
-                  </span>
-                  <span class="cell-muted">
-                    {t("Preserved as-is — edit it in the media library.")}
-                  </span>
-                </div>
-              ) : (
-                <div
-                  class="pt-row"
-                  data-key={(row.node as PortableTextBlock)._key}
-                  data-style={(row.node as PortableTextBlock).style}
-                  data-list={(row.node as PortableTextBlock).listItem ?? ""}
-                  data-markdefs={JSON.stringify(
-                    (row.node as PortableTextBlock).markDefs ?? []
-                  )}
-                >
+            <div class="pt-rows" id="edit-body-rows">
+              {editorRows.map((row) =>
+                row.opaque ? (
                   <div
-                    class="pt-block"
-                    contenteditable="true"
-                    set:html={blockToEditableHtml(
-                      row.node as PortableTextBlock
+                    class="pt-row pt-row--opaque"
+                    data-opaque={JSON.stringify(row.node)}
+                  >
+                    <span class="pt-opaque-label">
+                      {describeOpaqueNode(row.node)}
+                    </span>
+                    <span class="cell-muted">
+                      {t("Preserved as-is — edit it in the media library.")}
+                    </span>
+                  </div>
+                ) : (
+                  <div
+                    class="pt-row"
+                    data-key={(row.node as PortableTextBlock)._key}
+                    data-style={(row.node as PortableTextBlock).style}
+                    data-list={(row.node as PortableTextBlock).listItem ?? ""}
+                    data-markdefs={JSON.stringify(
+                      (row.node as PortableTextBlock).markDefs ?? []
                     )}
-                  />
-                </div>
-              )
-            )}
+                  >
+                    <div
+                      class="pt-block"
+                      contenteditable="true"
+                      set:html={blockToEditableHtml(
+                        row.node as PortableTextBlock
+                      )}
+                    />
+                  </div>
+                )
+              )}
+            </div>
           </div>
-        </div>
+        ) : (
+          <p class="state-notice" id="edit-body-unavailable">
+            {t(
+              "This article's body is stored in an older format that cannot be converted, so it cannot be edited here. Saving the other fields leaves it unchanged. Ask an administrator to repair it."
+            )}
+          </p>
+        )}
 
         {/* Issue #595 — terms. The vocabulary is read from the BROWSER
               against `GET /api/v1/blog/terms`, which enforces

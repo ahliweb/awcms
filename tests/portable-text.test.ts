@@ -356,6 +356,27 @@ describe("plain-text derivation for the search index", () => {
     expect(portableTextToPlainText(RICH)).not.toContain("abcdefghijk");
     expect(portableTextToPlainText(RICH)).not.toContain("youtube");
   });
+
+  test("turns a non-breaking space into a plain one, so both words stay searchable", () => {
+    expect(
+      portableTextToPlainText([
+        {
+          _type: "block",
+          _key: "b0",
+          style: "normal",
+          children: [
+            {
+              _type: "span",
+              _key: "s0",
+              text: "Menteri\u00a0Ani\u00a0",
+              marks: []
+            }
+          ],
+          markDefs: []
+        }
+      ])
+    ).toBe("Menteri Ani ");
+  });
 });
 
 describe("rendering", () => {

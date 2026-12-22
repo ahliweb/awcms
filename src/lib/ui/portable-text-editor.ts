@@ -71,8 +71,16 @@ function escapeHtmlText(value: string): string {
     .replace(/"/g, "&quot;");
 }
 
+/**
+ * The entities a browser writes into the text of `innerHTML`, back to their
+ * characters. `&nbsp;` is one of them: browsers write U+00A0 that way, and they
+ * put U+00A0 into a `contenteditable` themselves for a double or final space.
+ * It stays U+00A0 here, because this is the author's text coming back, not the
+ * filler that `legacy-html-conversion.ts` turns into a plain space.
+ */
 function decodeEntities(value: string): string {
   return value
+    .replace(/&nbsp;/g, "\u00a0")
     .replace(/&lt;/g, "<")
     .replace(/&gt;/g, ">")
     .replace(/&quot;/g, '"')

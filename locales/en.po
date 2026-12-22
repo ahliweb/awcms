@@ -4173,6 +4173,9 @@ msgstr ""
 msgid "Preserved as-is — edit it in the media library."
 msgstr ""
 
+msgid "This article's body is stored in an older format that cannot be converted, so it cannot be edited here. Saving the other fields leaves it unchanged. Ask an administrator to repair it."
+msgstr ""
+
 msgid "Unlink"
 msgstr ""
 
