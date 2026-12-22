@@ -115,7 +115,7 @@ with translated `data-label`, `admin-segmented` filters, `admin-stat-card`
 tiles, `admin-status-pill`). Every status is a translated label, never the raw
 enum. Strings are gettext `t()` entries in `locales/en.po` and `locales/id.po`.
 `tests/e2e/a11y-axe.e2e.ts` covers all five with axe and
-`tests/e2e/responsive-360.e2e.ts` sweeps them at 360, 640, 768 and 1024 px
+`tests/e2e/responsive-360.e2e.ts` sweeps them at 320, 360, 640, 768 and 1024 px
 automatically (it discovers `src/pages/admin/**`).
 
 ## 6. Proof items

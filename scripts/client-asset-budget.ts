@@ -1719,8 +1719,18 @@ export const READER_BUDGET_BYTES = 39_000;
  * Rebase note: `main` had moved to 436,316 B, so this branch's own raise
  * (+4,100 B, written against 429,440 B) is stacked on it, giving
  * 440,416 B; the gate re-measures the combined bundle.
+ *
+ * **Raised for Issue #2222** (the top bar at phone widths, and four screens
+ * that were too wide at 320px for reasons of their own): +231 B
+ * (440,416 -> 440,647). All of it is CSS: the phone rules for the top bar row
+ * in `src/styles/admin.css` and `ThemeToggle.astro`, the dashboard card header
+ * that wraps, the button label that may wrap below 360px, and `overflow-wrap`
+ * on the hint paragraphs. On the branch alone CI measured the APP surface
+ * 290 B over the effective budget (468,236 B against 467,946 B). Issue #2223
+ * landed first and took 199 B off the surface, which leaves 91 B over; 91 B
+ * plus the usual 140 B margin. The gate re-measures the combined bundle.
  */
-export const APP_BUDGET_BYTES = 440_416;
+export const APP_BUDGET_BYTES = 440_647;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.
