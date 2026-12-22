@@ -35,6 +35,14 @@ Measure first, then change: identify real problems (usability heuristics, axe/co
 
 Visibility of system status · match with the real world · user control & freedom (undo/cancel) · consistency & standards · error prevention (confirm destructive actions) · recognition over recall · flexibility (shortcuts) · minimalist design · error messages that help recovery · help/documentation where needed.
 
+## Row actions audit: family standard is a target, not met
+
+<!-- aspirational:mulai -->
+
+> **Target, not yet met ([ADR-0198](../../../docs/adr/0198-adopt-the-family-editor-and-row-action-standards-as-target-standards-with-the-current-gap-recorded.md)).** When auditing a list screen, judge row actions against UX rule 8 (still in force) and the contract test. Record a finding if a screen moves away from the DL-204 target (hand-made icon buttons, raw `title=` tooltips, an action menu unreachable without JavaScript), but do not report "missing icons or tooltips" as a defect: that is the known, tracked gap, and rule 8 forbids the fix until an ADR amends it.
+
+<!-- aspirational:selesai -->
+
 ## Output
 
 A ranked list of findings (a11y blocker → major → minor → polish), each finding with: location (file/component), impact on the user, and a suggested patch. Verification: the 4 states can be demonstrated, keyboard-only passes, axe/contrast passes AA (in a real browser, not just static HTML), no hardcoded strings/colours, no raw `fetch` (go through `sendJson` from `src/lib/ui/admin-form-client.ts` — use whatever is already on that page, do not mix patterns).
