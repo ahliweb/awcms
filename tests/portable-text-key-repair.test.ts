@@ -228,6 +228,8 @@ describe("wiring contracts (a removed call must turn these red)", () => {
     );
     expect(src).toMatch(/prepareRestoredBody\(rawRestoredBody\)/);
     expect(src).toMatch(/restoredBody = prepared\.body/);
+    // The persisted body is the repaired one, never the raw revision body.
+    expect(src).toMatch(/bodyPortableText: restoredBody\b/);
     expect(src).toMatch(/if \(!prepared\.ok\) \{\s*return fail\(\s*422/);
   });
 

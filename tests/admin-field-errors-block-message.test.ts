@@ -45,6 +45,15 @@ describe("describeRejectedFields with block-level errors", () => {
     ).toBe("The server rejected Title. Correct that field and try again.");
   });
 
+  test("does not echo a message that only starts with the word Block", () => {
+    expect(
+      describeRejectedFields(
+        [{ field: "title", message: "Block list <input> is not allowed." }],
+        labels
+      )
+    ).toBe("The server rejected Title. Correct that field and try again.");
+  });
+
   test("returns null when no field is named", () => {
     expect(describeRejectedFields([], labels)).toBeNull();
   });

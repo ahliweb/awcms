@@ -21,11 +21,16 @@
  *
  * ## What is surfaced, and what is not
  *
- * Only the field NAMES, mapped through the caller's own label map. The
- * server's message string is never echoed, so the "generic copy only — never
- * surface internal detail" rule every other admin screen follows still holds:
- * an unknown field falls back to its own key, which is a name the form chose,
+ * The field NAMES, mapped through the caller's own label map. The server's
+ * message string is not echoed, so the "generic copy only — never surface
+ * internal detail" rule every other admin screen follows still holds: an
+ * unknown field falls back to its own key, which is a name the form chose,
  * not a sentence the server wrote.
+ *
+ * One exception: a message that starts with `Block <n>: ` (the blog body
+ * validators) is shown as written, because a field path does not tell the
+ * author what to fix. A server message with that prefix must never contain
+ * submitted input.
  */
 
 import {
@@ -111,7 +116,7 @@ export function describeRejectedFields(
 ): string | null {
   // A block message names the block and the reason and never echoes the input,
   // so it is more useful to the author than the raw field path.
-  const block = fieldErrors.find((error) => error.message.startsWith("Block "));
+  const block = fieldErrors.find((error) => /^Block \d+: /.test(error.message));
   if (block) {
     return block.message;
   }
