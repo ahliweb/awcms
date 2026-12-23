@@ -179,6 +179,52 @@ async function checkRenders(
     .toBe(0);
 }
 
+/**
+ * A form may size a button, but it must not redraw one whose class says how it
+ * looks. `.admin-create-form` did, and "Choose image" and "Dry run" looked
+ * exactly like the submit button beside them (Issue #2258).
+ *
+ * The yardstick is the same class on a button just outside the form, so this
+ * holds for any colours and any theme. `.btn-inline--danger` is left out: a
+ * form outlines it on purpose (Issue #2246).
+ */
+async function checkButtonsKeepTheirLook(
+  page: Page,
+  url: string
+): Promise<void> {
+  const redrawn = await page.evaluate(() => {
+    const look = (button: Element): string => {
+      const { color, backgroundColor, border } = getComputedStyle(button);
+      return `${color} on ${backgroundColor}, border ${border}`;
+    };
+
+    const buttons = document.querySelectorAll(
+      "form button:is(.btn-secondary, .btn-inline):not(.btn-inline--danger)"
+    );
+
+    return [...buttons].flatMap((button) => {
+      const outside = document.createElement("button");
+      outside.className = button.className;
+      button.closest("form")?.after(outside);
+      const [here, there] = [look(button), look(outside)];
+      outside.remove();
+
+      return here === there
+        ? []
+        : [
+            `"${button.textContent?.trim()}" is ${here}; outside it is ${there}`
+          ];
+    });
+  });
+
+  expect
+    .soft(
+      redrawn,
+      `${url}: a form redraws buttons that have a look of their own`
+    )
+    .toEqual([]);
+}
+
 test.describe("every admin screen renders", () => {
   test.skip(
     !seeded,
@@ -215,7 +261,9 @@ test.describe("every admin screen renders", () => {
     ).toEqual(["/admin/partner-registry", "/admin/tenants"]);
   });
 
-  test("every static admin screen renders", async ({ page }) => {
+  test("every static admin screen renders, and its forms leave classed buttons alone", async ({
+    page
+  }) => {
     test.setTimeout(180_000);
     // Already authenticated as the owner: the `setup` project logged in once
     // and this project reuses that session. See `tests/e2e/auth.setup.ts`.
@@ -227,6 +275,7 @@ test.describe("every admin screen renders", () => {
         route.source,
         route.platformScoped ? "either" : "contents"
       );
+      await checkButtonsKeepTheirLook(page, route.url);
     }
   });
 
