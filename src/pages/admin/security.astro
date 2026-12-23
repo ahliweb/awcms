@@ -365,16 +365,16 @@ const mfaContradiction =
 
             <label for="security-allowed-domains">
               {t("Allowed email domains (comma separated; empty means any)")}
+              <input
+                id="security-allowed-domains"
+                name="allowedEmailDomains"
+                type="text"
+                autocomplete="off"
+                spellcheck={false}
+                value={policy.allowedEmailDomains.join(", ")}
+                disabled={!canUpdatePolicy}
+              />
             </label>
-            <input
-              id="security-allowed-domains"
-              name="allowedEmailDomains"
-              type="text"
-              autocomplete="off"
-              spellcheck={false}
-              value={policy.allowedEmailDomains.join(", ")}
-              disabled={!canUpdatePolicy}
-            />
 
             <p class="form-legend">{t("Break-glass accounts")}</p>
             <p class="admin-card-hint">

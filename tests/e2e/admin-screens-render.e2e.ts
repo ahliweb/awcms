@@ -249,13 +249,14 @@ async function checkBoxesStandBesideTheirWords(
       const label = box.labels?.[0];
       if (!label) continue;
 
-      const words = document.createRange();
-      words.selectNodeContents(label);
-      if (label.contains(box)) words.setStartAfter(box);
+      const square = box.getBoundingClientRect();
+      const inside = document.createRange();
+      inside.selectNodeContents(label);
+      const text = [...inside.getClientRects()].find(
+        ({ left, top }) => left !== square.left || top !== square.top
+      );
 
       // Nothing is painted for a box inside a closed or hidden section.
-      const [text] = words.getClientRects();
-      const square = box.getBoundingClientRect();
       if (!text || square.width === 0) continue;
 
       measured += 1;

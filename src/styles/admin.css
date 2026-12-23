@@ -1903,6 +1903,12 @@
   margin-top: 0.2em;
 }
 
+/* As tall as a field, so the words line up with the text in the field or button
+   that shares the row. */
+.admin-create-form > label:has(> :is([type="checkbox"], [type="radio"])) {
+  padding-block: var(--sp-2);
+}
+
 /*
  * Choice list (Issue #1724): a fieldset of checkbox rows that replaces
  * `<select multiple>`. The item area scrolls once the list is long, and every
