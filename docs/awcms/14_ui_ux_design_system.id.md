@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:091b9cb611e6326883d8b753839448a3041c7c132ebd6aa1f4a66d815bd018f1 -->
+<!-- i18n-source-hash: sha256:8f3decdf811467ba066996a54ac8860bb5ad61dfd2c2cc32bf25a3b94b137137 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -280,6 +280,7 @@ Empat bagian bersama menjaga layar System (`/admin/*`) tetap seragam. Pakai sebe
 - `seconds`: untuk daftar kejadian, yang beberapa di antaranya bisa jatuh dalam satu menit.
 - Di dalam kalimat terjemahan, pakai `formatUtcDateTime()` dari `src/lib/i18n`. Skrip halaman yang menggambar ulang sebuah daftar memakai `utcDateTime()` dari `src/lib/ui/admin-form-client.ts`, yang menulis kata yang sama dengan `seconds`.
 - Jangan pernah menampilkan nilai tersimpannya (`2026-12-23T03:41:44.498Z`), baik langsung maupun lewat fungsi milik halaman. `tests/astro-template-times.test.ts` gagal bila sebuah templat atau skrip halaman melakukannya.
+- Kontrol `datetime-local` menampilkan jam setempat pembaca, dan hanya peramban yang tahu zona waktunya. Untuk waktu tersimpan, taruh nilainya di `data-instant`, jangan di `value`, lalu panggil `showStoredDateTimes()` di skrip halaman. `localDateTimeToInstant()` membaca kontrolnya. `tests/admin-schedule-fields.test.ts` gagal bila sebuah templat mengisi kontrol itu sendiri.
 
 ### Pola halaman data (ADR-0149)
 
