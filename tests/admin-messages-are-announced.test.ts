@@ -24,8 +24,8 @@ import { stripComments } from "../scripts/lib/source-text";
 const BOX_ID = /\bmessageBox\(\s*"([^"]+)"/g;
 const ERROR_CLASS = /(?:^|[\s-])error(?:\s|$)/;
 
-/** Messages that a script of their own shows, without `messageBox()`. */
-const OTHER_IDS = ["admin-palette-empty"];
+/** Where the palette and the menu filter say that nothing matches. */
+const OTHER_IDS = ["admin-palette-status", "admin-sidebar-status"];
 
 /** The attributes of an element; the value of an expression reads as "". */
 function attributesOf(element: TemplateNode): Map<string, string> {
