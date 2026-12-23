@@ -224,6 +224,63 @@ async function checkButtonsLookLikeTheirClass(
     .toEqual([]);
 }
 
+/**
+ * A checkbox or radio button stands just before its own words, on their line.
+ * The form rules are written for fields: they stretched the box to the width of
+ * the column and put the words underneath, so "Assign to me" and its box no
+ * longer read as a pair (Issue #2269).
+ *
+ * Returns how many boxes were measured, so that the caller can tell a clean
+ * sweep from one that looked at nothing.
+ */
+async function checkBoxesStandBesideTheirWords(
+  page: Page,
+  url: string
+): Promise<number> {
+  const { measured, apart } = await page.evaluate(() => {
+    const apart: string[] = [];
+    let measured = 0;
+
+    const boxes = document.querySelectorAll<HTMLInputElement>(
+      ".admin-main input:is([type=checkbox], [type=radio])"
+    );
+
+    for (const box of boxes) {
+      const label = box.labels?.[0];
+      if (!label) continue;
+
+      const words = document.createRange();
+      words.selectNodeContents(label);
+      if (label.contains(box)) words.setStartAfter(box);
+
+      // Nothing is painted for a box inside a closed or hidden section.
+      const [text] = words.getClientRects();
+      const square = box.getBoundingClientRect();
+      if (!text || square.width === 0) continue;
+
+      measured += 1;
+      const gap = Math.round(text.left - square.right);
+      const sameLine = text.top < square.bottom && text.bottom > square.top;
+
+      if (!sameLine || gap < 0 || gap > 16) {
+        const name = label.textContent?.replace(/\s+/g, " ").trim();
+        apart.push(
+          `"${name}" starts ${gap} px after a box ${Math.round(square.width)} px wide` +
+            (sameLine ? "" : ", on another line")
+        );
+      }
+    }
+
+    return { measured, apart };
+  });
+
+  expect
+    .soft(apart, `${url}: checkboxes and radio buttons away from their words`)
+    .toEqual([]);
+
+  return measured;
+}
+
 test.describe("every admin screen renders", () => {
   test.skip(
     !seeded,
@@ -260,12 +317,13 @@ test.describe("every admin screen renders", () => {
     ).toEqual(["/admin/partner-registry", "/admin/tenants"]);
   });
 
-  test("every static admin screen renders, and its buttons look like their class", async ({
+  test("every static admin screen renders, with its buttons and checkboxes in shape", async ({
     page
   }) => {
     test.setTimeout(180_000);
     // Already authenticated as the owner: the `setup` project logged in once
     // and this project reuses that session. See `tests/e2e/auth.setup.ts`.
+    let boxes = 0;
 
     for (const route of staticRoutes) {
       await checkRenders(
@@ -275,7 +333,10 @@ test.describe("every admin screen renders", () => {
         route.platformScoped ? "either" : "contents"
       );
       await checkButtonsLookLikeTheirClass(page, route.url);
+      boxes += await checkBoxesStandBesideTheirWords(page, route.url);
     }
+
+    expect(boxes, "the sweep measured hardly any checkbox").toBeGreaterThan(50);
   });
 
   for (const route of dynamicRoutes) {
@@ -333,6 +394,7 @@ test.describe("every admin screen renders", () => {
       ).not.toMatch(/\[[^\]]+\]/);
 
       await checkRenders(page, href, route.source);
+      await checkBoxesStandBesideTheirWords(page, href);
     });
   }
 });
