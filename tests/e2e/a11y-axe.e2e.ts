@@ -1,6 +1,6 @@
 /**
- * Automated accessibility smoke — `@axe-core/playwright` over representative
- * admin routes changed by epic #858, in both themes and at two viewports.
+ * Automated accessibility smoke — `@axe-core/playwright` over every admin
+ * screen that opens without an id, in both themes and at two viewports.
  *
  * ## Why this exists
  *
@@ -14,18 +14,21 @@
  *
  * ## Scope
  *
- * Eight representative routes: the dashboard, a moderation queue
- * (`.admin-bulk-bar` + confirm dialog), a `.admin-status-pill` list screen
- * (`/admin/users`), a `.admin-timeline` screen (`/admin/approvals`), the
- * media grid (`ReasonPanel` delete), the OMES control-center index, one OMES
- * detail screen (`/admin/omes/jobs`), and a settings screen with the
- * `SettingsSaveBar` (`/admin/site-profile`). Each is scanned in light AND
- * dark theme, at 360px (narrowest real phone width, matching
- * `responsive-360.e2e.ts`) and desktop (the `read` project's native
- * 1280x720), against the WCAG 2.0, 2.1 and 2.2 A/AA rule sets (2.2 AA is the admin target since
+ * Every static admin screen, found on disk like in the other sweeps
+ * (`support/admin-routes.ts`), plus the `STATES` below that only a query
+ * string reaches. Each is scanned in light AND dark theme, at 360px (narrowest
+ * real phone width, matching `responsive-360.e2e.ts`) and desktop, against the
+ * WCAG 2.0, 2.1 and 2.2 A/AA rule sets (2.2 AA is the admin target since
  * 2026-11-20; `wcag22aa` adds axe's `target-size` rule). A run fails on
  * any `critical`/`serious` violation; `moderate`/`minor` are informational
  * only (axe itself, not this repo, decides what belongs in which bucket).
+ *
+ * The list was written by hand until Issue #2246, and four screens that nobody
+ * had added to it were failing. "Purge permanently" on `/admin/seo` was red
+ * text on a blue button, 1.07:1.
+ *
+ * Two things are still not scanned: detail screens, which need an id, and
+ * whatever appears only once the tenant has data.
  *
  * `ConfirmDialog` and `ReasonPanel` (ADR-0125) are scanned separately, each
  * OPENED THROUGH A REAL BUTTON on a page where doing so performs no
@@ -61,6 +64,7 @@ import AxeBuilder from "@axe-core/playwright";
 
 import { test, expect, type Page } from "./support/e2e-read-wave";
 
+import { discoverAdminRoutes, ADMIN_PAGES_ROOT } from "./support/admin-routes";
 import { THEME_STORAGE_KEY } from "../../src/lib/security/theme-init-script";
 
 /**
@@ -87,66 +91,30 @@ const VIEWPORTS = [
   { label: "desktop", width: 1280, height: 800 }
 ] as const;
 
-/** Representative routes changed by epic #858 (issue #877's explicit list). */
-const ROUTES = [
-  { path: "/admin", label: "dashboard" },
-  { path: "/admin/comments", label: "comments moderation queue" },
-  { path: "/admin/users", label: "users (.admin-status-pill list)" },
-  // Issue #1196 — the data-page pattern's three states on its first adopter:
-  // chips + a sorted header (`aria-sort`) + a non-default page size, and the
-  // empty state that names a query nothing matches.
-  {
-    path: "/admin/users?status=active&sort=status&dir=desc&limit=10",
-    label: "users (filter chips, aria-sort, page size 10)"
-  },
-  {
-    path: "/admin/users?q=zz-no-such-user-zz",
-    label: "users (empty state naming the query)"
-  },
-  { path: "/admin/approvals", label: "approvals (.admin-timeline)" },
-  { path: "/admin/media", label: "media" },
-  { path: "/admin/omes", label: "OMES control centre index" },
-  { path: "/admin/omes/jobs", label: "OMES jobs (detail screen)" },
-  { path: "/admin/site-profile", label: "site profile (SettingsSaveBar)" },
-  // Issue #894 — the two screens that flipped `inventory` and `tax` to `active`.
-  // Both are multi-form and table-heavy, which is where contrast and label
-  // defects have collected before.
-  { path: "/admin/inventory", label: "inventory (balances view)" },
-  {
-    path: "/admin/inventory?view=movements",
-    label: "inventory (movements + adjust/transfer forms)"
-  },
-  { path: "/admin/tax", label: "tax (rule profiles + draft form)" },
-  { path: "/admin/tax?view=report", label: "tax (reconciliation form)" },
-  // Issue #905 — the screen that flipped `procurement` to `active`.
-  {
-    path: "/admin/procurement",
-    label: "procurement (suppliers + create form)"
-  },
-  {
-    path: "/admin/procurement?view=documents",
-    label: "procurement (documents + line editor)"
-  },
-  {
-    path: "/admin/procurement?view=policy",
-    label: "procurement (policy form)"
-  },
-  // Issue #942 — the six screens that flipped `booking` to `active`. Forms,
-  // stacked tables, segmented filters and a time/date-input-heavy schedule form.
-  { path: "/admin/booking/reservations", label: "booking reservations" },
-  { path: "/admin/booking/resources", label: "booking resources (+ pools)" },
-  { path: "/admin/booking/offerings", label: "booking offerings (form)" },
-  { path: "/admin/booking/schedules", label: "booking schedules + closures" },
-  { path: "/admin/booking/blocks", label: "booking blocked nights" },
-  { path: "/admin/booking/policy", label: "booking policy (SettingsSaveBar)" },
-  // Issue #952 — the employee self-service, supervisor and HR screens: stacked
-  // tables, a segmented period filter, stat cards and a correction request form.
-  { path: "/admin/hr/my-work", label: "hr my work (shifts, attendance, form)" },
-  { path: "/admin/hr/my-metrics", label: "hr my workforce metrics" },
-  { path: "/admin/hr/my-commission", label: "hr my commission" },
-  { path: "/admin/hr/team", label: "hr my team" },
-  { path: "/admin/hr/workforce", label: "hr workforce (HR view)" }
-] as const;
+const screens = discoverAdminRoutes(ADMIN_PAGES_ROOT).filter(
+  (route) => !route.dynamic
+);
+
+/** States of those screens that only a query string reaches. */
+const STATES = [
+  // Issue #1196: filter chips, a sorted header (`aria-sort`), a page size of 10.
+  "/admin/users?status=active&sort=status&dir=desc&limit=10",
+  // The empty state that names the query.
+  "/admin/users?q=zz-no-such-user-zz",
+  "/admin/inventory?view=movements",
+  "/admin/tax?view=report",
+  "/admin/procurement?view=documents",
+  "/admin/procurement?view=policy"
+];
+
+const PATHS = [...screens.map((screen) => screen.url), ...STATES];
+
+/** Destructive buttons a fresh tenant shows, one per place they can stand. */
+const DESTRUCTIVE_BUTTONS = [
+  { path: "/admin/seo", button: "#redirect-purge-btn" }, // in a form
+  { path: "/admin/site-search", button: "#site-search-rebuild" }, // on the page
+  { path: "/admin/theming", button: "#theming-retire" } // on the page
+];
 
 const tenantId = process.env.E2E_TENANT_ID;
 const loginIdentifier = process.env.E2E_LOGIN_IDENTIFIER;
@@ -179,16 +147,20 @@ function describeViolations(violations: AxeViolation[]): string[] {
 }
 
 /**
- * Run axe against the current page/state and soft-assert no blocking
- * violation. `expect.soft` (not a hard assertion) so one broken screen does
- * not hide every other one in the same run — the same reporting shape
- * `admin-screens-render.e2e.ts` and `responsive-360.e2e.ts` use for their
- * fleet sweeps.
+ * Run axe against the current page/state, or against one element of it, and
+ * soft-assert no blocking violation. `expect.soft` (not a hard assertion) so
+ * one broken screen does not hide every other one in the same run — the same
+ * reporting shape `admin-screens-render.e2e.ts` and `responsive-360.e2e.ts`
+ * use for their fleet sweeps.
  */
-async function scanForViolations(page: Page, context: string): Promise<void> {
-  const results = await new AxeBuilder({ page })
-    .withTags([...WCAG_TAGS])
-    .analyze();
+async function scanForViolations(
+  page: Page,
+  context: string,
+  selector?: string
+): Promise<void> {
+  const builder = new AxeBuilder({ page }).withTags([...WCAG_TAGS]);
+  if (selector) builder.include(selector);
+  const results = await builder.analyze();
 
   const blocking = results.violations.filter(
     (v) => v.impact && BLOCKING_IMPACTS.has(v.impact)
@@ -250,24 +222,29 @@ test.describe("admin a11y smoke (axe-core, WCAG 2.0/2.1/2.2 A+AA)", () => {
   // always sees.
   test.use({ reducedMotion: "reduce" });
 
-  test("representative admin routes have no critical/serious axe violations in light and dark theme, at 360px and desktop", async ({
-    page
-  }) => {
-    test.setTimeout(600_000);
+  test("the route walk found the screens", () => {
+    // Same guard as the other sweeps: with no routes, every scan below passes
+    // by having nothing to do.
+    expect(
+      screens.length,
+      "no static admin screens were discovered under src/pages/admin"
+    ).toBeGreaterThan(40);
+  });
 
-    // Establish the app's origin first (localStorage is origin-scoped and
-    // cannot be set before any navigation has happened), then start driving
-    // the real theme mechanism for every subsequent load.
-    await page.goto(ROUTES[0]!.path);
+  for (const theme of THEMES) {
+    for (const viewport of VIEWPORTS) {
+      test(`no admin screen has a critical/serious axe violation (${theme} theme, ${viewport.label})`, async ({
+        page
+      }) => {
+        test.setTimeout(600_000);
 
-    for (const theme of THEMES) {
-      await setTheme(page, theme);
+        await page.setViewportSize(viewport);
+        // localStorage is origin-scoped, so a page has to be open first.
+        await page.goto("/admin");
+        await setTheme(page, theme);
 
-      for (const route of ROUTES) {
-        for (const viewport of VIEWPORTS) {
-          await page.setViewportSize(viewport);
-
-          const response = await page.goto(route.path);
+        for (const path of PATHS) {
+          const response = await page.goto(path);
           const status = response?.status() ?? 0;
 
           // Axe has nothing meaningful to scan on a page that never painted,
@@ -275,15 +252,46 @@ test.describe("admin a11y smoke (axe-core, WCAG 2.0/2.1/2.2 A+AA)", () => {
           // vacuous — a render that throws is a 404 here, not a 500. So a
           // non-200 is a soft failure of its own, then the scan is skipped.
           expect
-            .soft(status, `${route.path} (${theme}, ${viewport.label})`)
+            .soft(status, `${path} (${theme}, ${viewport.label})`)
             .toBe(200);
           if (status !== 200) continue;
 
           await scanForViolations(
             page,
-            `${route.path} (${route.label}, ${theme} theme, ${viewport.label})`
+            `${path} (${theme} theme, ${viewport.label})`
           );
         }
+      });
+    }
+  }
+
+  // Axe measures the colours on screen, so a hover colour is measured only
+  // while the pointer is on the control.
+  test("destructive buttons stay readable under the pointer", async ({
+    page
+  }) => {
+    test.setTimeout(60_000);
+
+    await page.goto("/admin");
+
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+
+      for (const { path, button } of DESTRUCTIVE_BUTTONS) {
+        await page.goto(path);
+        await page.locator(button).hover();
+        // The colours fade in. A scan halfway measures neither state.
+        await page
+          .locator(button)
+          .evaluate((element) =>
+            Promise.all(element.getAnimations().map((fade) => fade.finished))
+          );
+
+        await scanForViolations(
+          page,
+          `${button} under the pointer (${path}, ${theme} theme)`,
+          button
+        );
       }
     }
   });
