@@ -274,6 +274,7 @@ Four shared pieces keep the System screens (`/admin/*`) from drifting. Use them 
 - `seconds`: for a list of events, where several can fall in one minute.
 - Inside a translated sentence, use `formatUtcDateTime()` from `src/lib/i18n`. A page script that redraws a list uses `utcDateTime()` from `src/lib/ui/admin-form-client.ts`, which writes the same words as `seconds`.
 - Never print the stored value (`2026-12-23T03:41:44.498Z`), neither directly nor through a helper of the page. `tests/astro-template-times.test.ts` fails when a template or a page script does.
+- A `datetime-local` control shows the reader's own time, and only the browser knows their timezone. For a stored time, put the value in `data-instant`, never in `value`, and call `showStoredDateTimes()` in the page script. `localDateTimeToInstant()` reads the control. `tests/admin-schedule-fields.test.ts` fails when a template fills such a control itself.
 
 ### Data-page pattern (ADR-0149)
 
