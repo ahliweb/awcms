@@ -263,8 +263,7 @@
 
 /* A link in these rows is larger than its words and puts them in its top left
    corner. A button puts them in its middle. */
-.admin-form-actions > .btn-inline,
-.row-actions > .btn-inline {
+:is(.admin-form-actions, .row-actions) > .btn-inline {
   align-content: center;
   text-align: center;
 }
@@ -382,11 +381,6 @@
   .data-table--stack td.stacked-block .row-actions {
     flex-direction: column;
     align-items: stretch;
-  }
-
-  /* A status is a label, not a control: it stays as wide as its words. */
-  .data-table--stack td.stacked-block .admin-status-pill {
-    align-self: flex-start;
   }
 
   /* Comfortable touch targets for any control living inside a table on mobile
