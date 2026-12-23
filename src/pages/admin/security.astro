@@ -295,9 +295,8 @@ const mfaContradiction =
             <p class="state-notice" id="security-sso-contradiction">
               {t(
                 "SSO is required for this tenant, but SSO sign-in is switched off for this deployment. Nobody outside the break-glass list can sign in until"
-              )}
-              <code>{t("AUTH_SSO_ENABLED")}</code>
-              {t("is turned on.")}
+              )}{" "}
+              <code>{t("AUTH_SSO_ENABLED")}</code> {t("is turned on.")}
             </p>
           )}
 
@@ -475,8 +474,8 @@ const mfaContradiction =
           <p class="admin-card-hint">
             {t(
               "Read-only here. Adding, editing and removing a provider stays on"
-            )}
-            <code>{t("/api/v1/auth/sso-providers")}</code>
+            )}{" "}
+            <code>{t("/api/v1/auth/sso-providers")}</code>{" "}
             {t(
               "\u2014 those writes carry a client secret, and a form that posts one deserves its own change."
             )}

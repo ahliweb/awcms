@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:d9499cc59cf2e81060f9b112f1bf265e2211ddfe8e86d5914e5b7983ee120573 -->
+<!-- i18n-source-hash: sha256:a23c9fcbbbdcc30601d513aefd8e5a60730405dc6ce03d183ca114e1ac07e4f3 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -732,6 +732,18 @@ Katalognya **dirawat tangan dan diverifikasi mesin** — kebalikan dari pipeline
 1. Pakai `t("Kalimat Inggrisnya")` — atau `tn()` untuk jumlah, `tx()` bila satu kata Inggris butuh dua terjemahan menurut konteks.
 2. Tambahkan pasangan `msgid`/`msgstr` ke `locales/en.po` **dan** `locales/id.po`. Tak ada yang perlu diekstrak; gerbang di bawah inilah yang memberitahu kalau kamu lupa.
 3. Jalankan `bun run i18n:compile` dan commit `catalogs/*.generated.ts` hasil regenerasi bersama berkas `.po`-nya.
+4. Tulis spasi yang harus tetap ada. Build membuang spasi yang memuat ganti baris di sebelah elemen atau ekspresi, sehingga sebuah teks dan tautan di baris berikutnya tampil sebagai satu kata. Akhiri baris pertamanya dengan `{" "}` (Issue #2245):
+
+   ```astro
+   <p>
+     {t("Reports are sent once a day, at the hour that is set on")}{" "}
+     <a href="/admin/reporting">{t("Reporting")}</a>.
+   </p>
+   ```
+
+   Langsung di dalam sebuah komponen, misalnya `<Fragment slot="page-description">`, spasi sesudah ekspresi dibuang walau sebaris, dan Prettier melipat `{" "}` yang pendek kembali menjadi spasi seperti itu. Di sana, taruh spasinya di dalam ekspresi: `{t("Per-tenant overrides for") + " "}`.
+
+   `tests/astro-template-spacing.test.ts` gagal bila ada tempat yang terlewat. Yang dibacanya: teks, tautan, kode, dan `<span>` polos di dalam sel. Jarak di sekitar lencana, ikon, atau tombol adalah urusan stylesheet, jadi tempat itu tidak diperiksanya.
 
 **Dua gerbang, sengaja dipisah** ([ADR-0095](../adr/0095-the-interface-speaks-the-readers-language.id.md)):
 

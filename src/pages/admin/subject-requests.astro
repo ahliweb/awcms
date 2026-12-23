@@ -174,7 +174,7 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
   <Fragment slot="page-description">
     {t(
       "Exports and erasures answered for a named person. A subject is answered"
-    )}
+    )}{" "}
     <strong>{t("per tenant")}</strong>
     {t(
       ": this page covers what THIS tenant holds, and a person who belongs to several tenants has a separate request in each."
@@ -214,8 +214,7 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
 
           <form id="subject-export-form" class="admin-form">
             <p class="admin-card-hint">
-              {t("This is a")}
-              <strong>{t("disclosure")}</strong>
+              {t("This is a")} <strong>{t("disclosure")}</strong>
               {t(
                 ", not a read: it is audited as one, and the reason you give is part of that record. The result appears below and is not offered for download. A retried request is answered from a short-lived record (up to 30 days) that holds no pay data."
               )}

@@ -284,7 +284,7 @@ const editingWidget =
   <Fragment slot="page-description">
     {t(
       "How the blog looks: page templates, navigation menus, sidebar and footer widgets, and the theme mode. Content itself lives on"
-    )}
+    )}{" "}
     <a href="/admin/blog">{t("the blog console")}</a>.
   </Fragment>
 
@@ -555,8 +555,7 @@ const editingWidget =
       </h2>
 
       <p class="form-hint" id="menu-items-note">
-        {t("Menu")}
-        <strong>{t("items")}</strong>
+        {t("Menu")} <strong>{t("items")}</strong>{" "}
         {t(
           "are not edited here. The API replaces the entire item list on every save, so a flat form would delete every item it did not happen to render."
         )}
@@ -907,7 +906,7 @@ const editingWidget =
       </h2>
 
       <p class="admin-card-hint" id="theme-source">
-        {t("Current mode is")}
+        {t("Current mode is")}{" "}
         <strong class="cell-code" data-theme-mode={theme.mode}>
           {themeModeLabel(theme.mode)}
         </strong>
