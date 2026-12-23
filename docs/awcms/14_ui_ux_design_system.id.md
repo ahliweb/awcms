@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:b612e74a3ea0ac084f1677ef8b02dcace095a83b57fc58f4b556bb9535a9d765 -->
+<!-- i18n-source-hash: sha256:cf4bf2cb0f1611ae56522004b732350b8ff8263e1ca7f066cadd26011571d6e5 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -272,6 +272,8 @@ Tiga bagian bersama menjaga layar System (`/admin/*`) tetap seragam. Pakai sebel
 
 `tests/admin-row-actions-contract.test.ts` memuat daftar layar yang sudah diubah; tambahkan layarmu ke sana.
 
+**Tombol yang bersebelahan** berdiri di dalam `<div class="admin-form-actions">` di formulir atau panel, dan di dalam `<div class="row-actions">` di sel tabel yang tidak memakai `RowActions`. Keduanya memberi jarak 8 px, juga saat barisnya melipat. Tanpa kelas seperti itu tombolnya menempel, karena build membuang ganti baris di antaranya (Issue #2268). `tests/astro-template-spacing.test.ts` gagal bila ada pasangan tanpa kelas itu.
+
 ### Pola halaman data (ADR-0149)
 
 Layar daftar yang dicari, dipersempit, atau di-paging pembaca dibangun dari
@@ -405,8 +407,9 @@ sebagai komponen bersama; kesesuaian setiap layar dengan templatnya adalah
 
 Sebuah layar selesai bila keempat belas butir ini benar.
 
-1. **Satu primer.** Paling banyak satu `.btn-primary` per kartu atau dialog,
-   paling kanan.
+1. **Satu primer.** Paling banyak satu `.btn-primary` per kartu atau dialog.
+   Tombol utama berdiri paling awal (paling kiri) di antara tombol sebuah
+   formulir, dan paling akhir (paling kanan) di dialog dan di bilah simpan.
 2. **Tidak ada tombol bawaan browser.** Setiap `<button>` membawa kelas tombol
    (`.btn-primary`, `.btn-secondary`, `.btn-ghost`, `.btn-danger`,
    `.btn-small`, atau tombol ikon). Label berupa kata kerja plus objek.
@@ -480,7 +483,7 @@ temuan di layar sebelum memperbaikinya.
 
 - [ ] Templat disebut (T1-T6) dan kerangkanya cocok.
 - [ ] Tidak ada `<h1>` sendiri; judul lewat `AdminLayout`.
-- [ ] Paling banyak satu `.btn-primary` per kartu atau dialog.
+- [ ] Paling banyak satu `.btn-primary` per kartu atau dialog, paling awal di formulir dan paling akhir di dialog.
 - [ ] Setiap `<button>` berkelas tombol (`grep` `<button` tanpa `class`).
 - [ ] Setiap formulir berada dalam kartu formulir dengan bilah aksi kaki.
 - [ ] Tidak ada `<select multiple>` (`grep -rn "select[^>]*multiple" src/pages/admin`).
@@ -745,7 +748,7 @@ Katalognya **dirawat tangan dan diverifikasi mesin** — kebalikan dari pipeline
 
    Langsung di dalam sebuah komponen, misalnya `<Fragment slot="page-description">`, spasi sesudah ekspresi dibuang walau sebaris, dan Prettier melipat `{" "}` yang pendek kembali menjadi spasi seperti itu. Di sana, taruh spasinya di dalam ekspresi: `{t("Per-tenant overrides for") + " "}`.
 
-   `tests/astro-template-spacing.test.ts` gagal bila ada tempat yang terlewat. Yang dibacanya: teks, tautan, kode, dan `<span>` polos di dalam sel. Jarak di sekitar lencana, ikon, atau tombol adalah urusan stylesheet, jadi tempat itu tidak diperiksanya.
+   `tests/astro-template-spacing.test.ts` gagal bila ada tempat yang terlewat. Yang dibacanya: teks, tautan, kode, dan `<span>` polos di dalam sel. Jarak di sekitar lencana atau ikon adalah urusan stylesheet, jadi tempat itu tidak diperiksanya. Dua tombol yang bersebelahan diperiksa: keduanya butuh kelas yang memberi jarak, bukan sebuah spasi.
 
 **Dua gerbang, sengaja dipisah** ([ADR-0095](../adr/0095-the-interface-speaks-the-readers-language.id.md)):
 

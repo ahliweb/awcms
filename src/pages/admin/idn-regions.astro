@@ -1203,26 +1203,28 @@ const numberFormatter = new Intl.NumberFormat("en-US");
                       {regionTierLabel(region.level)}
                     </td>
                     <td data-label={t("Action")}>
-                      {region.level < 4 && (
+                      <div class="row-actions">
+                        {region.level < 4 && (
+                          <a
+                            class="btn-inline"
+                            href={regionQueryLink({
+                              level: String(region.level + 1),
+                              parentCode: region.code,
+                              search: null,
+                              after: null,
+                              code: null
+                            })}
+                          >
+                            {t("Browse children")}
+                          </a>
+                        )}
                         <a
                           class="btn-inline"
-                          href={regionQueryLink({
-                            level: String(region.level + 1),
-                            parentCode: region.code,
-                            search: null,
-                            after: null,
-                            code: null
-                          })}
+                          href={regionQueryLink({ code: region.code })}
                         >
-                          {t("Browse children")}
+                          {t("View path")}
                         </a>
-                      )}{" "}
-                      <a
-                        class="btn-inline"
-                        href={regionQueryLink({ code: region.code })}
-                      >
-                        {t("View path")}
-                      </a>
+                      </div>
                     </td>
                   </tr>
                 ))}

@@ -15,8 +15,8 @@
  * cell: elsewhere the stylesheet may lay them out, as it does with badges and
  * icons, and a template cannot tell.
  *
- * Two buttons need more than a space, so there the stylesheet is asked: a class of
- * the element around them has to lay its children out with a `gap`.
+ * Two buttons need more than a space: a class of the element around them has to lay
+ * its children out with a `gap`, so there the stylesheet is asked.
  */
 import {
   childrenOf,
@@ -114,6 +114,14 @@ function attributeOf(
   return found?.value as TemplateNode | undefined;
 }
 
+/** A `<Fragment>` without a slot: its children belong to the element around it. */
+function isPlainFragment(node: TemplateNode): boolean {
+  return (
+    nameOf(node.openingElement?.name) === "Fragment" &&
+    !attributeOf(node, "slot")
+  );
+}
+
 /** The classes of an element, as far as they are written as plain text. */
 function classesOf(element: TemplateNode): string[] {
   const value = attributeOf(element, "class")?.value;
@@ -193,6 +201,7 @@ function endsOf(node: TemplateNode | undefined, side: Side): End[] {
       return endsOf(pick(partsOf(part)), side);
     case "JSXElement": {
       const inner = attributeOf(part, "set:text") ?? pick(partsOf(part));
+      if (isPlainFragment(part)) return endsOf(inner, side);
       if (isButton(part)) {
         // An icon has no text, and its button is still a button.
         const [label = VALUE] = endsOf(inner, "first");
@@ -247,6 +256,12 @@ function forEachPair(source: string, visit: (pair: Pair) => void): void {
     row.forEach((node, index) => {
       if (isComment(node)) return;
 
+      const written = unwrapped(node);
+      if (written?.type === "Literal" && written.value === " ") {
+        space = "kept";
+        return;
+      }
+
       const raw = node.type === "JSXText" ? String(node.value) : "";
       const lead = /^\s*/.exec(raw)![0];
 
@@ -285,10 +300,7 @@ function forEachPair(source: string, visit: (pair: Pair) => void): void {
     const here = isElement ? nameOf(node.openingElement?.name) : parent;
     // `<Card>`, `<Fragment>`, `<Ui.Card>` (which has no name of its own).
     const isComponent = isElement && !/^[a-z]/.test(here);
-    // A plain `<Fragment>` leaves the layout to the element around it.
-    const isBox =
-      isElement && (here !== "Fragment" || attributeOf(node, "slot"));
-    const box = isBox ? node : outer;
+    const box = isElement && !isPlainFragment(node) ? node : outer;
 
     readRow(node.children ?? [], here, box, isComponent);
     for (const child of childrenOf(node)) walk(child, here, box);
@@ -353,17 +365,17 @@ function isSpaced(
     : classesOf(box).some((name) => spaced.has(name));
 }
 
-/** Every pair of buttons with nothing between them. */
+/** Every pair of buttons that no class keeps apart. */
 export function findTouchingButtons(
   source: string,
   spaced: ReadonlySet<string>
 ): Touching[] {
   const found: Touching[] = [];
 
-  forEachPair(source, ({ before, after, space, box, line }) => {
+  forEachPair(source, ({ before, after, box, line }) => {
     const left = before.find((end) => end.isButton);
     const right = after.find((end) => end.isButton);
-    if (!left || !right || space === "kept" || isSpaced(box, spaced)) return;
+    if (!left || !right || isSpaced(box, spaced)) return;
 
     found.push({ line, text: `${left.text} | ${right.text}` });
   });

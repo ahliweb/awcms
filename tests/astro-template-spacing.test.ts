@@ -235,14 +235,16 @@ describe("two buttons", () => {
   const pairs = (source: string): string[] =>
     findTouchingButtons(source, spaced).map(({ text }) => text);
 
-  test("touch when nothing around them sets a distance", () => {
+  test("touch when no class around them sets a distance", () => {
     for (const open of ["div", 'div class="flex"', 'p class="planned"']) {
-      expect(
-        pairs(`<${open}>
-          <button type="submit">{t("Create lead")}</button>
-          <a class="btn btn-secondary" href="/x">{t("Cancel")}</a>
-        </${open.split(" ")[0]}>`)
-      ).toEqual(["Create lead | Cancel"]);
+      for (const space of ["", '{" "}']) {
+        expect(
+          pairs(`<${open}>
+            <button type="submit">{t("Create lead")}</button>${space}
+            <a class="btn btn-secondary" href="/x">{t("Cancel")}</a>
+          </${open.split(" ")[0]}>`)
+        ).toEqual(["Create lead | Cancel"]);
+      }
     }
   });
 
@@ -260,14 +262,12 @@ describe("two buttons", () => {
     ).toEqual(["Reveal | {}", "{} | Copy", "Copy | Move"]);
   });
 
-  test("do not touch where a rule, a space or something else is between", () => {
+  test("do not touch where a class or another element keeps them apart", () => {
     const [one, two] = ["<button>A</button>", "<button>B</button>"];
 
     for (const row of [
       `<div class="wide row">${one}${two}</div>`,
       `<td class="group"><Fragment>${one}${two}</Fragment></td>`,
-      `<p>${one}{" "}${two}</p>`,
-      `<p>${one} ${two}</p>`,
       `<p>${one}<input />${two}</p>`,
       `<p>{isOpen ? (${one}) : (${two})}</p>`,
       `<p><a href="/x">x</a>${two}</p>`,

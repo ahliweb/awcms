@@ -286,26 +286,28 @@ const canReinstate = screen.state === "allowed" && screen.data.canReinstate;
                     </td>
                     {(canSuspend || canReinstate) && (
                       <td data-label={t("Reach")}>
-                        {partner.status === "active" && canSuspend && (
-                          <button
-                            type="button"
-                            class="btn-inline btn-inline--danger js-suspend-partner"
-                            data-partner-tenant-id={partner.partnerTenantId}
-                            data-partner-code={partner.partnerCode}
-                          >
-                            {t("Suspend")}
-                          </button>
-                        )}
-                        {partner.status === "suspended" && canReinstate && (
-                          <button
-                            type="button"
-                            class="module-toggle js-reinstate-partner"
-                            data-partner-tenant-id={partner.partnerTenantId}
-                            data-partner-code={partner.partnerCode}
-                          >
-                            {t("Reinstate")}
-                          </button>
-                        )}
+                        <div class="row-actions">
+                          {partner.status === "active" && canSuspend && (
+                            <button
+                              type="button"
+                              class="btn-inline btn-inline--danger js-suspend-partner"
+                              data-partner-tenant-id={partner.partnerTenantId}
+                              data-partner-code={partner.partnerCode}
+                            >
+                              {t("Suspend")}
+                            </button>
+                          )}
+                          {partner.status === "suspended" && canReinstate && (
+                            <button
+                              type="button"
+                              class="module-toggle js-reinstate-partner"
+                              data-partner-tenant-id={partner.partnerTenantId}
+                              data-partner-code={partner.partnerCode}
+                            >
+                              {t("Reinstate")}
+                            </button>
+                          )}
+                        </div>
                       </td>
                     )}
                   </tr>

@@ -364,22 +364,24 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
                   </td>
                   {canDecide && (
                     <td>
-                      <button
-                        type="button"
-                        class="js-decide-request btn-inline btn-inline--danger"
-                        data-request-id={request.id}
-                        data-decision="approve"
-                      >
-                        {t("Approve and erase")}
-                      </button>
-                      <button
-                        type="button"
-                        class="js-decide-request btn-inline btn-inline--danger"
-                        data-request-id={request.id}
-                        data-decision="reject"
-                      >
-                        {t("Reject")}
-                      </button>
+                      <div class="row-actions">
+                        <button
+                          type="button"
+                          class="js-decide-request btn-inline btn-inline--danger"
+                          data-request-id={request.id}
+                          data-decision="approve"
+                        >
+                          {t("Approve and erase")}
+                        </button>
+                        <button
+                          type="button"
+                          class="js-decide-request btn-inline btn-inline--danger"
+                          data-request-id={request.id}
+                          data-decision="reject"
+                        >
+                          {t("Reject")}
+                        </button>
+                      </div>
                     </td>
                   )}
                 </tr>
