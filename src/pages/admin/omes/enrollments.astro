@@ -97,7 +97,10 @@ import { loadAdminScreen } from "../../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../../lib/logging/error-log";
 import { decodeKeysetCursor } from "../../../modules/_shared/keyset-pagination";
 import { getTranslatorFor } from "../../../lib/i18n";
-import { omesEnrollmentStatusLabel } from "../../../lib/i18n/labels/omes-enrollment";
+import {
+  omesEnrollmentStatusLabel,
+  omesEnrollmentStatusTone
+} from "../../../lib/i18n/labels/omes-enrollment";
 import { OMES_GUARDS } from "../../../modules/omes-control/domain/permissions";
 import { fetchServers } from "../../../modules/omes-control/application/server-directory";
 import {
@@ -113,12 +116,6 @@ function readParam(name: string): string {
 }
 
 const STATUS_OPTIONS = ["pending", "enrolled", "revoked", "expired"] as const;
-const STATUS_VARIANT: Record<string, string> = {
-  pending: "info",
-  enrolled: "success",
-  revoked: "danger",
-  expired: "neutral"
-};
 const REVOCABLE_STATUSES = new Set(["pending", "enrolled"]);
 /** Mirrors enrollment-management.ts's own ELIGIBLE_STATUSES for issuance. */
 const ELIGIBLE_FOR_ISSUANCE_STATUS = "offline";
@@ -388,9 +385,7 @@ function linkWith(overrides: Record<string, string | null>): string {
                     >
                       <span
                         class="admin-status-pill"
-                        data-tone={
-                          STATUS_VARIANT[enrollment.status] ?? "neutral"
-                        }
+                        data-tone={omesEnrollmentStatusTone(enrollment.status)}
                       >
                         <span
                           class="admin-status-pill-dot"
