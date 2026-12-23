@@ -16,7 +16,7 @@ import { isHeartbeatStale } from "../domain/staleness";
 export type ServerEnrollmentEvidence = {
   workerId: string;
   status: string;
-  publicKeyFingerprint: string;
+  publicKeyFingerprint: string | null;
   enrolledAt: string | null;
   revokedAt: string | null;
 };
@@ -65,9 +65,12 @@ export const SERVER_LIST_LIMIT = 100;
  * an enrolled worker's public key the SAME way this file already does for
  * `fetchServerDetail`'s enrollment evidence — one hashing routine, not two
  * that could quietly drift.
+ *
+ * `null` while the enrollment has no key: the worker sends it with its answer to
+ * the token (sql/158), and that answer may never come (Issue #2279).
  */
-export function fingerprintPublicKey(publicKey: string): string {
-  return createHash("sha256").update(publicKey).digest("hex");
+export function fingerprintPublicKey(publicKey: string | null): string | null {
+  return publicKey && createHash("sha256").update(publicKey).digest("hex");
 }
 
 export async function fetchServers(
@@ -128,7 +131,7 @@ export type ServerDetail = ServerSummary & {
 type EnrollmentRow = {
   worker_id: string;
   status: string;
-  public_key: string;
+  public_key: string | null;
   enrolled_at: Date | null;
   revoked_at: Date | null;
 };

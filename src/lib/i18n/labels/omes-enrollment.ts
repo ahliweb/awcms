@@ -1,6 +1,6 @@
 /**
- * Translated label for OMES worker-enrollment `status` (Issue #861, item 4 of
- * #854).
+ * Translated label and pill tone for OMES worker-enrollment `status` (Issue
+ * #861, item 4 of #854).
  *
  * `status` ("pending" | "enrolled" | "revoked" | "expired",
  * `src/modules/omes-control/application/enrollment-directory.ts`, CHECK in
@@ -15,6 +15,7 @@
  * unrecognised value falls back to the raw string.
  */
 import type { Translator } from "../catalog";
+import type { StatusTone } from "./channel-accounts";
 
 type EnrollmentStatus = "pending" | "enrolled" | "revoked" | "expired";
 
@@ -41,4 +42,17 @@ export function omesEnrollmentStatusLabel(
   };
 
   return LABELS[status];
+}
+
+export function omesEnrollmentStatusTone(status: string): StatusTone {
+  if (!isEnrollmentStatus(status)) return "neutral";
+
+  const TONES: Record<EnrollmentStatus, StatusTone> = {
+    pending: "info",
+    enrolled: "success",
+    revoked: "danger",
+    expired: "neutral"
+  };
+
+  return TONES[status];
 }
