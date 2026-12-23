@@ -60,7 +60,8 @@ import {
   integrationEnabled,
   reassertRuntimeRoleLogins,
   setupIntegrationDatabase,
-  teardownIntegrationDatabase
+  teardownIntegrationDatabase,
+  turnOnAutovacuum
 } from "../integration/harness";
 import { answerAvailability } from "../../src/modules/booking/application/booking-availability-directory";
 import { placeHold } from "../../src/modules/booking/application/booking-hold-service";
@@ -1045,6 +1046,7 @@ export async function main(): Promise<number> {
   enforceThresholds = args.thresholds;
 
   await setupIntegrationDatabase();
+  await turnOnAutovacuum();
   pool = createRuntimePool(Math.max(32, ...args.profile.raceWorkers) + 2);
 
   try {
