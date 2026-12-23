@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:f19589e7cbb8cac4351350a4d76ce8bc24d916dd0f53e6afa2757b62447b4861 -->
+<!-- i18n-source-hash: sha256:d238e7a7eec03a61f38039936771585f3790291943da5680ce74769dd0e137ea -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -157,7 +157,7 @@ Komponen dasar direncanakan di `src/components/ui`, dipakai lintas persona dan l
 
 _Kolom:_ Komponen — Catatan penting
 
-- **Button:** varian primary/secondary/ghost/danger; state loading & disabled. Di dalam `.admin-create-form` tombol yang tidak menyebut tampilannya diberi isian seperti tombol utama; `.btn-secondary`, `.btn-danger`, dan `.btn-inline` memakai tampilannya sendiri, dan `.btn-inline--danger` juga diberi garis di sana (Issue #2246, #2258)
+- **Button:** varian primary/secondary/ghost/danger; state loading & disabled. Di dalam `.admin-create-form` setiap tombol diberi isian seperti tombol utama, kecuali `.btn-secondary`, `.btn-danger`, dan `.btn-inline`, yang memakai tampilannya sendiri; `.btn-inline--danger` juga diberi garis di sana (Issue #2246, #2258)
 - **Input / NumberInput:** label, hint, error; NumberInput untuk qty/harga/nominal jurnal (mono)
 - **Select / Combobox:** Combobox mendukung search akun/produk/vendor/karyawan
 - **Checkbox / Radio / Switch:** switch untuk consent & feature toggle

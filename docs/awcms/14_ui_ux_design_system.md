@@ -155,7 +155,7 @@ The base components are planned to live in `src/components/ui`, used across pers
 
 _Columns:_ Component — Key notes
 
-- **Button:** primary/secondary/ghost/danger variants; loading & disabled states. Inside `.admin-create-form` a button that does not say how it looks is filled like the primary one; `.btn-secondary`, `.btn-danger` and `.btn-inline` keep their own look, and `.btn-inline--danger` also gets an outline there (Issues #2246, #2258)
+- **Button:** primary/secondary/ghost/danger variants; loading & disabled states. Inside `.admin-create-form` every button is filled like the primary one, except `.btn-secondary`, `.btn-danger` and `.btn-inline`, which keep their own look; `.btn-inline--danger` also gets an outline there (Issues #2246, #2258)
 - **Input / NumberInput:** label, hint, error; NumberInput for qty/price/journal amounts (mono)
 - **Select / Combobox:** Combobox supports account/product/vendor/employee search
 - **Checkbox / Radio / Switch:** switch for consent & feature toggles
