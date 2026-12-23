@@ -2026,7 +2026,7 @@
 .form-error {
   border-left-color: var(--color-danger);
   background: var(--color-surface);
-  color: var(--color-danger-strong);
+  color: var(--color-danger);
 }
 
 /* ---- Buttons ------------------------------------------------------- */
@@ -3161,7 +3161,7 @@
 
 .reason-panel-error {
   margin: var(--sp-2) 0 0;
-  color: var(--color-danger-strong);
+  color: var(--color-danger);
   font-size: var(--fs-sm);
 }
 
