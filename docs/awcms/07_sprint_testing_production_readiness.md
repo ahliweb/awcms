@@ -235,7 +235,7 @@ playwright test`, Bun-only), separate from `bun test`
 > against every static `/admin/*` screen, found on disk, plus the states that
 > only a query string reaches — in light AND dark theme (the
 > app's real `localStorage["awcms_theme"]` mechanism, not a CSS override), at
-> 360px and desktop, plus three destructive buttons under the pointer and the
+> 360px and desktop, plus five buttons under the pointer and the
 > ADR-0125 `ConfirmDialog`/`ReasonPanel` opened then cancelled. A new screen
 > is covered without an entry anywhere (Issue #2246; before it, the spec
 > scanned eight screens listed by hand). Not covered: screens that need an id,
