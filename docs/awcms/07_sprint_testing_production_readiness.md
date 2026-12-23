@@ -232,12 +232,14 @@ playwright test`, Bun-only), separate from `bun test`
 
 > **Automated accessibility smoke (`@axe-core/playwright`, Issue #877).**
 > `tests/e2e/a11y-axe.e2e.ts` runs `AxeBuilder` (WCAG 2.0/2.1/2.2 A+AA tags, `wcag22aa` included)
-> against representative admin routes — `/admin`, `/admin/comments`,
-> `/admin/users`, `/admin/approvals`, `/admin/media`, `/admin/omes`,
-> `/admin/omes/jobs`, `/admin/site-profile` — in light AND dark theme (the
+> against every static `/admin/*` screen, found on disk, plus the states that
+> only a query string reaches — in light AND dark theme (the
 > app's real `localStorage["awcms_theme"]` mechanism, not a CSS override), at
-> 360px and desktop, plus the ADR-0125 `ConfirmDialog`/`ReasonPanel` opened
-> then cancelled. It fails on any `critical`/`serious` violation and is
+> 360px and desktop, plus three destructive buttons under the pointer and the
+> ADR-0125 `ConfirmDialog`/`ReasonPanel` opened then cancelled. A new screen
+> is covered without an entry anywhere (Issue #2246; before it, the spec
+> scanned eight screens listed by hand). Not covered: screens that need an id,
+> and content that appears only once the tenant has data. It fails on any `critical`/`serious` violation and is
 > classified READ_WAVE (`tests/e2e/support/e2e-waves.ts`) — every dialog it
 > opens is cancelled, never submitted, so it mutates nothing through the app.
 > Run for real while adding it, it found and this repo fixed five shipped

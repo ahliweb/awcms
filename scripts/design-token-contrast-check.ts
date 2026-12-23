@@ -42,9 +42,9 @@
  * visible in review as a rule with no entry; and the registry fails when a
  * token it names disappears, so it cannot quietly stop measuring after a rename.
  *
- * It does NOT check contrast against `--color-bg`, only against the surfaces
- * text actually sits on. Nothing in this admin puts text directly on the page
- * background — every screen's text is inside a card, a table or the shell.
+ * `--color-bg` counts as a surface: the page head, the breadcrumb and a row of
+ * buttons outside a card stand straight on it. This docblock used to say that
+ * nothing does, and a red button shipped there at 4.4999:1 (Issue #2246).
  *
  * Pure arithmetic on one file. No database, no network, no build output.
  */
@@ -149,6 +149,38 @@ const PAIRS: readonly Pair[] = [
     renderedBy: "admin.css .data-table th, .admin-table th, .admin-palette-open"
   },
 
+  // ---- Text straight on the page ground, with no card under it -----------
+  {
+    fg: "color-text",
+    bg: "color-bg",
+    min: AA_NORMAL,
+    renderedBy: "admin.css .admin-main h1"
+  },
+  {
+    fg: "color-text-muted",
+    bg: "color-bg",
+    min: AA_NORMAL,
+    renderedBy: "admin.css .admin-page-description"
+  },
+  {
+    fg: "color-text-faint",
+    bg: "color-bg",
+    min: AA_NORMAL,
+    renderedBy: "admin.css .admin-breadcrumb"
+  },
+  {
+    fg: "color-primary",
+    bg: "color-bg",
+    min: AA_NORMAL,
+    renderedBy: "tokens.css `a` in a page description"
+  },
+  {
+    fg: "color-danger-on-soft",
+    bg: "color-bg",
+    min: AA_NORMAL,
+    renderedBy: "admin-screens.css .btn-inline--danger outside a card"
+  },
+
   // ---- Solid fills carrying `--color-primary-contrast` --------------------
   // The `-strong` family exists for exactly these. See tokens.css.
   {
@@ -184,7 +216,14 @@ const PAIRS: readonly Pair[] = [
     fg: "color-primary-on-soft",
     bg: "color-primary-soft",
     min: AA_NORMAL,
-    renderedBy: "admin.css .admin-sidebar a[aria-current], .admin-chip--active"
+    renderedBy:
+      "admin.css .admin-sidebar a[aria-current], .admin-chip--active; admin-screens.css .btn-inline:hover"
+  },
+  {
+    fg: "color-primary-on-soft",
+    bg: "color-surface-2",
+    min: AA_NORMAL,
+    renderedBy: "admin.css links in .admin-note, .admin-empty"
   },
   {
     fg: "color-success-on-soft",
@@ -204,7 +243,7 @@ const PAIRS: readonly Pair[] = [
     bg: "color-danger-soft",
     min: AA_NORMAL,
     renderedBy:
-      "admin.css .admin-status-pill[data-tone='danger'], .admin-sidebar-count"
+      "admin.css .admin-status-pill[data-tone='danger'], .admin-sidebar-count; .btn-danger:hover, .btn-inline--danger:hover"
   },
   {
     fg: "color-info-on-soft",
@@ -235,6 +274,18 @@ const PAIRS: readonly Pair[] = [
     bg: "color-surface",
     min: AA_NORMAL,
     renderedBy: "admin.css .admin-stat-card-delta[data-tone='positive']"
+  },
+  {
+    fg: "color-danger-on-soft",
+    bg: "color-surface",
+    min: AA_NORMAL,
+    renderedBy: "admin-screens.css .btn-inline--danger in a card or a table"
+  },
+  {
+    fg: "color-danger-on-soft",
+    bg: "color-surface-3",
+    min: AA_NORMAL,
+    renderedBy: "admin-screens.css .btn-inline--danger in a hovered table row"
   },
 
   // ---- Non-text contrast (1.4.11): control boundaries --------------------
@@ -462,7 +513,7 @@ async function main(): Promise<void> {
 
       if (ratio < pair.min) {
         failures.push(
-          `[${theme.name}] --${pair.fg} (${foreground}) on --${pair.bg} (${background}) = ${ratio.toFixed(2)}:1, below the required ${pair.min}:1.\n` +
+          `[${theme.name}] --${pair.fg} (${foreground}) on --${pair.bg} (${background}) = ${(Math.floor(ratio * 100) / 100).toFixed(2)}:1, below the required ${pair.min}:1.\n` +
             `    rendered by: ${pair.renderedBy}\n` +
             `    fix the TOKEN, not this threshold — see the \`-strong\` and \`-on-soft\` docblocks in ${TOKENS_FILE} for why one hue needs more than one value.`
         );
