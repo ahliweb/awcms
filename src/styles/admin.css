@@ -1625,6 +1625,20 @@
   opacity: 0.75;
 }
 
+/* The fill above outranks a class, so a destructive button in the form gets
+   the outline of `.btn-danger` back here. Without this, "Purge permanently"
+   on /admin/seo was red text on the blue fill, 1.07:1. */
+.admin-create-form button:is(.btn-danger, .btn-inline--danger) {
+  background: transparent;
+  border: 1px solid var(--color-danger);
+  color: var(--color-danger);
+}
+.admin-create-form
+  button:is(.btn-danger, .btn-inline--danger):hover:not(:disabled) {
+  background: var(--color-danger-soft);
+  color: var(--color-danger-on-soft);
+}
+
 .admin-create-error {
   width: 100%;
   color: var(--color-primary-contrast);
@@ -2000,6 +2014,12 @@
   border-left-color: var(--color-border);
   background: var(--color-surface-2);
   color: var(--color-text-muted);
+}
+
+/* A plain link is 4.30:1 on this ground in the dark theme. `:where()` adds no
+   weight, so a button in the box keeps its own colour. */
+:where(.admin-note, .admin-empty) a {
+  color: var(--color-primary-on-soft);
 }
 
 .admin-error,
@@ -2736,10 +2756,6 @@
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
   line-height: var(--lh-relaxed);
-}
-
-.admin-secondary {
-  color: var(--color-text-muted);
 }
 
 .admin-sidebar-group,
@@ -3969,6 +3985,12 @@
 .admin-stat-card-caption {
   font-size: var(--fs-2xs);
   color: var(--color-text-faint);
+}
+
+/* In a `<dl>` the value and the caption are both a `<dd>`, which the browser
+   indents by 40px. */
+.admin-stat-card > dd {
+  margin: 0;
 }
 
 /*

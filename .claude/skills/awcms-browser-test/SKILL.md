@@ -242,12 +242,14 @@ Ordering inside the run is not `fullyParallel` alone — see convention 7.
 (`bun add -d @axe-core/playwright`) — the paragraph that used to live in this
 section claiming otherwise was corrected once the harness actually shipped.
 `tests/e2e/a11y-axe.e2e.ts` runs `AxeBuilder` (WCAG 2.0/2.1/2.2 A+AA tags, `wcag22aa` included) against
-eight representative admin routes — `/admin`, `/admin/comments`,
-`/admin/users`, `/admin/approvals`, `/admin/media`, `/admin/omes`,
-`/admin/omes/jobs`, `/admin/site-profile` — in light AND dark theme (via the
+every static admin screen (`discoverAdminRoutes`, so a new screen needs no
+entry; add a line to `STATES` for a state that only a query string reaches) in
+light AND dark theme (via the
 real `localStorage["awcms_theme"]` mechanism `theme-init-script.ts` reads, not
 a CSS override or `prefers-color-scheme` emulation), at 360px and desktop, and
-fails on any `critical`/`serious` violation. It also opens the ADR-0125
+fails on any `critical`/`serious` violation. It does not see screens that need
+an id, content that needs tenant data, or a hover state, except for the
+buttons in `DESTRUCTIVE_BUTTONS` (Issue #2246). It also opens the ADR-0125
 `ConfirmDialog` (`/admin/offices`' delete button — the seeded head office row
 always exists) and `ReasonPanel` (`/admin/modules`' disable button — a
 non-core module is enabled by default), scans each while open, then

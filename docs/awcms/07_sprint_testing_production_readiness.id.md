@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](07_sprint_testing_production_readiness.md)
 
-<!-- i18n-source-hash: sha256:701baf5a113461d06b74a5f1b30e8e134caea87d2dc950dfc3ec06ae045bdc4c -->
+<!-- i18n-source-hash: sha256:a85d095121dc88c649d131dabce3f795dbc6693fd91907018ad981c1b502b6ce -->
 
 # Bagian 7 — Sprint Plan, Testing Checklist, dan Production Readiness
 
@@ -235,12 +235,15 @@ playwright test`, Bun-only), terpisah dari `bun test`
 
 > **Smoke aksesibilitas otomatis (`@axe-core/playwright`, Issue #877).**
 > `tests/e2e/a11y-axe.e2e.ts` menjalankan `AxeBuilder` (tag WCAG 2.0/2.1/2.2
-> A+AA, termasuk `wcag22aa`) terhadap rute admin representatif — `/admin`, `/admin/comments`,
-> `/admin/users`, `/admin/approvals`, `/admin/media`, `/admin/omes`,
-> `/admin/omes/jobs`, `/admin/site-profile` — dalam tema terang MAUPUN gelap
+> A+AA, termasuk `wcag22aa`) terhadap setiap layar `/admin/*` statis yang
+> ditemukan dari berkasnya, plus keadaan yang hanya dicapai query string —
+> dalam tema terang MAUPUN gelap
 > (mekanisme sungguhan aplikasi `localStorage["awcms_theme"]`, bukan override
-> CSS), pada 360px dan desktop, plus `ConfirmDialog`/`ReasonPanel` ADR-0125
-> dibuka lalu dibatalkan. Ia gagal pada pelanggaran `critical`/`serious` apa
+> CSS), pada 360px dan desktop, plus tiga tombol destruktif di bawah penunjuk
+> dan `ConfirmDialog`/`ReasonPanel` ADR-0125 dibuka lalu dibatalkan. Layar baru
+> ikut dipindai tanpa entri di mana pun (Issue #2246; sebelumnya spec ini
+> memindai delapan layar dari daftar tangan). Yang belum tercakup: layar yang
+> butuh id, dan isi yang baru muncul setelah tenant punya data. Ia gagal pada pelanggaran `critical`/`serious` apa
 > pun dan diklasifikasikan READ_WAVE (`tests/e2e/support/e2e-waves.ts`) —
 > setiap dialog yang dibukanya dibatalkan, tidak pernah dikirim, sehingga
 > tidak memutasi apa pun lewat aplikasi. Dijalankan sungguhan saat

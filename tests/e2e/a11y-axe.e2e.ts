@@ -23,7 +23,7 @@
  * any `critical`/`serious` violation; `moderate`/`minor` are informational
  * only (axe itself, not this repo, decides what belongs in which bucket).
  *
- * The list was written by hand until Issue #2246, and four screens that nobody
+ * The list was written by hand until Issue #2246, and six screens that nobody
  * had added to it were failing. "Purge permanently" on `/admin/seo` was red
  * text on a blue button, 1.07:1.
  *
