@@ -29,7 +29,7 @@ import {
   type MissionControlReplayEvent,
   type MissionControlReplayWindow
 } from "../../../modules/omes-control/domain/mission-control-types";
-import { utcDateTime } from "../utc-date-time";
+import { utcDateTime } from "../admin-form-client";
 import { VISUAL_STATE_TONE, el, isSafeDetailRoute } from "./vocab";
 
 type Dict = Record<string, string>;

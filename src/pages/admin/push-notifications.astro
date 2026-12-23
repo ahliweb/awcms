@@ -423,11 +423,11 @@ const messageColumns = canCancel ? 8 : 7;
         <p class="admin-card-hint">
           {t("Oldest still waiting:")}{" "}
           <strong data-push-time="oldestPendingAt">
-            <AdminTime value={summary?.oldestPendingAt ?? null} />
+            <AdminTime value={summary?.oldestPendingAt ?? null} seconds />
           </strong>{" "}
           {t("· next retry due:")}{" "}
           <strong data-push-time="nextAttemptAt">
-            <AdminTime value={summary?.nextAttemptAt ?? null} />
+            <AdminTime value={summary?.nextAttemptAt ?? null} seconds />
           </strong>
         </p>
       </section>
@@ -667,7 +667,8 @@ const messageColumns = canCancel ? 8 : 7;
     holdForNavigation,
     messageBox,
     onAction,
-    sendJson
+    sendJson,
+    utcDateTime
   } from "../../lib/ui/admin-form-client";
   import {
     disablePushOnThisDevice,
@@ -925,7 +926,7 @@ const messageColumns = canCancel ? 8 : 7;
             ? summary.oldestPendingAt
             : summary.nextAttemptAt;
 
-        cell.textContent = value ?? "—";
+        cell.textContent = value ? utcDateTime(value) : "—";
       }
     });
 

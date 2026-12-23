@@ -270,8 +270,8 @@ Four shared pieces keep the System screens (`/admin/*`) from drifting. Use them 
 
 - `none`: the translated words to show when there is no time. The default is a dash.
 - `seconds`: for a list of events, where several can fall in one minute.
-- Inside a translated sentence, use `formatUtcDateTime()` from `src/lib/i18n`. A page script that redraws a list uses `utcDateTime()` from `src/lib/ui/utc-date-time.ts`, which writes the same words as `seconds`.
-- Never print the stored value (`2026-12-23T03:41:44.498Z`), neither directly nor through a helper of the page. `tests/astro-template-times.test.ts` fails when a template does.
+- Inside a translated sentence, use `formatUtcDateTime()` from `src/lib/i18n`. A page script that redraws a list uses `utcDateTime()` from `src/lib/ui/admin-form-client.ts`, which writes the same words as `seconds`.
+- Never print the stored value (`2026-12-23T03:41:44.498Z`), neither directly nor through a helper of the page. `tests/astro-template-times.test.ts` fails when a template or a page script does.
 
 ### Data-page pattern (ADR-0149)
 

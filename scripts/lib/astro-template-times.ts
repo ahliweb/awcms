@@ -1,16 +1,18 @@
 /**
- * Times that a template prints the way the database stores them, such as
+ * Times that a page shows the way the database stores them, such as
  * `2026-12-23T03:41:44.498Z` (Issue #2261). Used by
  * `tests/astro-template-times.test.ts`.
  *
- * A field is taken for a time by its name. It is raw when it is shown as it is,
- * or through a function of the page that hands it back. `toISOString()` is raw
- * whatever it is called on. Every other function and method is taken for a
- * formatter.
+ * It reads what a template shows, and what a script writes into the page: a live
+ * list that prints raw times undoes a correct template after a few seconds.
  *
- * It does not see a stored text under another name, or a time that a page script
- * writes. `tests/e2e/admin-screens-render.e2e.ts` reads what the screens really
- * show.
+ * A field is taken for a time by its name. It is raw when it is shown as it is,
+ * or through a constant or a function of the page that hands it on.
+ * `toISOString()` is raw whatever it is called on. Every other function and
+ * method is taken for a formatter.
+ *
+ * It does not see a stored text under another name, such as `event.at`.
+ * `tests/e2e/admin-screens-render.e2e.ts` reads what the screens really show.
  */
 import {
   childrenOf,
@@ -23,12 +25,20 @@ import {
 
 const TIME_FIELD = /(?:At|Until|Timestamp|_at|as_of)$/;
 
+/** They fill the values they are given into a sentence. */
+const SENTENCES = new Set([...TRANSLATORS, "fill"]);
+
+/** How a script shows a text: it sets one of these, or calls one of these. */
+const SHOWN_PROPERTY = /^(?:textContent|innerText|innerHTML)$/;
+const SHOWING_FUNCTION = /^(?:show|el|escapeHtml)$/;
+
 export interface RawTime {
   readonly line: number;
   readonly field: string;
 }
 
 type Values = readonly (TemplateNode | undefined)[] | undefined;
+type Report = (node: TemplateNode, field: string | undefined) => void;
 
 const isFunction = (node: TemplateNode | undefined): boolean =>
   /Function/.test(node?.type ?? "");
@@ -47,14 +57,19 @@ function returnedBy(fn: TemplateNode): TemplateNode[] {
   return read(fn.body);
 }
 
-export function findRawTimes(source: string): RawTime[] {
-  const found: RawTime[] = [];
-
-  /** The functions of the page, and those that are being read. */
+/**
+ * Finds the first raw time among some values, with the functions and constants
+ * of `code`: the frontmatter for a template, and the script itself for a script.
+ */
+function rawTimeFinder(
+  code: TemplateNode | undefined
+): (values: Values) => string | undefined {
   const functions = new Map<string, TemplateNode>();
-  const beingRead = new Set<TemplateNode>();
+  const constants = new Map<string, TemplateNode[]>();
+  /** The functions and constants that are being followed. */
+  const followed = new Set<unknown>();
 
-  /** The first of these values that is a raw time. `times`: more names of one. */
+  /** `times`: more names of a time, the parameters of a followed function. */
   const rawTimeIn = (
     values: Values,
     times?: ReadonlySet<string>
@@ -73,7 +88,12 @@ export function findRawTimes(source: string): RawTime[] {
     switch (value?.type) {
       case "Identifier": {
         const name = nameOf(value);
-        return times?.has(name) || TIME_FIELD.test(name) ? name : undefined;
+        if (times?.has(name)) return name;
+
+        const given = constants.get(name);
+        if (given) return follow(given, () => rawTimeIn(given));
+
+        return TIME_FIELD.test(name) ? name : undefined;
       }
 
       case "MemberExpression": {
@@ -104,7 +124,7 @@ export function findRawTimes(source: string): RawTime[] {
         if (nameOf(callee?.property) === "toISOString") {
           return rawTimeIn([callee?.object], times) ?? "toISOString()";
         }
-        if (TRANSLATORS.has(nameOf(callee))) {
+        if (SENTENCES.has(nameOf(callee))) {
           const given = value.arguments?.flatMap((one) => one.properties ?? []);
           return rawTimeIn(
             given?.map((entry) => entry.value as TemplateNode),
@@ -126,29 +146,74 @@ export function findRawTimes(source: string): RawTime[] {
     called: TemplateNode,
     time: string | undefined
   ): string | undefined => {
-    if (beingRead.has(called)) return undefined;
-
     const parameters = new Set(
       time ? called.params?.map((parameter) => nameOf(parameter)) : []
     );
-
-    beingRead.add(called);
-    const shown = rawTimeIn(returnedBy(called), parameters);
-    beingRead.delete(called);
+    const shown = follow(called, () =>
+      rawTimeIn(returnedBy(called), parameters)
+    );
 
     return shown && parameters.has(shown) ? time : shown;
   };
 
-  const collectFunctions = (node: TemplateNode): void => {
-    const fn = isFunction(node) ? node : node.init;
-    if (node.id && fn && isFunction(fn)) functions.set(nameOf(node.id), fn);
+  const follow = (
+    what: unknown,
+    read: () => string | undefined
+  ): string | undefined => {
+    if (followed.has(what)) return undefined;
 
-    childrenOf(node).forEach(collectFunctions);
+    followed.add(what);
+    const time = read();
+    followed.delete(what);
+
+    return time;
   };
 
-  const readTemplate = (node: TemplateNode): void => {
-    if (node.type === "AstroFrontmatter") {
-      collectFunctions(node);
+  const collect = (node: TemplateNode): void => {
+    const name = node.id ? nameOf(node.id) : "";
+    const given = isFunction(node) ? node : node.init;
+
+    if (name && given) {
+      if (isFunction(given)) functions.set(name, given);
+      else constants.set(name, [...(constants.get(name) ?? []), given]);
+    }
+
+    childrenOf(node).forEach(collect);
+  };
+
+  if (code) collect(code);
+
+  return (values) => rawTimeIn(values);
+}
+
+function readScript(script: TemplateNode, report: Report): void {
+  const rawTimeIn = rawTimeFinder(script);
+
+  const read = (node: TemplateNode): void => {
+    const callee = unwrapped(node.callee);
+
+    if (SHOWN_PROPERTY.test(nameOf(node.left?.property))) {
+      report(node, rawTimeIn([node.right]));
+    }
+    if (SHOWING_FUNCTION.test(nameOf(callee?.property) || nameOf(callee))) {
+      report(node, rawTimeIn(node.arguments));
+    }
+
+    childrenOf(node).forEach(read);
+  };
+
+  read(script);
+}
+
+function readTemplate(page: TemplateNode, report: Report): void {
+  const isFrontmatter = (node: TemplateNode): boolean =>
+    node.type === "AstroFrontmatter";
+  const rawTimeIn = rawTimeFinder(childrenOf(page).find(isFrontmatter));
+
+  const read = (node: TemplateNode): void => {
+    if (isFrontmatter(node)) return;
+    if (node.type === "AstroScript") {
+      readScript(node, report);
       return;
     }
     if (
@@ -157,17 +222,37 @@ export function findRawTimes(source: string): RawTime[] {
     ) {
       return;
     }
-
     if (node.type === "JSXExpressionContainer") {
-      const field = rawTimeIn([node]);
-      const line = source.slice(0, node.start).split("\n").length;
-      if (field) found.push({ line, field });
+      report(node, rawTimeIn([node]));
     }
 
-    childrenOf(node).forEach(readTemplate);
+    childrenOf(node).forEach(read);
   };
 
-  readTemplate(parseTemplate(source));
+  read(page);
+}
+
+function rawTimesFoundBy(
+  source: string,
+  read: (page: TemplateNode, report: Report) => void
+): RawTime[] {
+  const found: RawTime[] = [];
+
+  read(parseTemplate(source), (node, field) => {
+    const line = source.slice(0, node.start).split("\n").length;
+    if (field) found.push({ line, field });
+  });
 
   return found;
 }
+
+/** The raw times of an `.astro` file: its template and its scripts. */
+export const findRawTimes = (source: string): RawTime[] =>
+  rawTimesFoundBy(source, readTemplate);
+
+/** The raw times that a module of client code writes into the page. */
+export const findRawTimesInModule = (source: string): RawTime[] =>
+  rawTimesFoundBy(`---\n${source}\n---`, readScript).map(({ line, field }) => ({
+    line: line - 1,
+    field
+  }));

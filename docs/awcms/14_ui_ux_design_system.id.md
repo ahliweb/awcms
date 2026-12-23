@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:3fcc62c3f1a35c2dd8a4b74cab42d8c57c37eb17dcc909f59b76ed61b08b9b61 -->
+<!-- i18n-source-hash: sha256:9413ec30a1e8a7e260f5b859041442ef2b6561894f7d5e78e7ac12d9875fda77 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -276,8 +276,8 @@ Empat bagian bersama menjaga layar System (`/admin/*`) tetap seragam. Pakai sebe
 
 - `none`: kata terjemahan yang tampil bila waktunya tidak ada. Bawaannya tanda pisah.
 - `seconds`: untuk daftar kejadian, yang beberapa di antaranya bisa jatuh dalam satu menit.
-- Di dalam kalimat terjemahan, pakai `formatUtcDateTime()` dari `src/lib/i18n`. Skrip halaman yang menggambar ulang sebuah daftar memakai `utcDateTime()` dari `src/lib/ui/utc-date-time.ts`, yang menulis kata yang sama dengan `seconds`.
-- Jangan pernah menampilkan nilai tersimpannya (`2026-12-23T03:41:44.498Z`), baik langsung maupun lewat fungsi milik halaman. `tests/astro-template-times.test.ts` gagal bila sebuah templat melakukannya.
+- Di dalam kalimat terjemahan, pakai `formatUtcDateTime()` dari `src/lib/i18n`. Skrip halaman yang menggambar ulang sebuah daftar memakai `utcDateTime()` dari `src/lib/ui/admin-form-client.ts`, yang menulis kata yang sama dengan `seconds`.
+- Jangan pernah menampilkan nilai tersimpannya (`2026-12-23T03:41:44.498Z`), baik langsung maupun lewat fungsi milik halaman. `tests/astro-template-times.test.ts` gagal bila sebuah templat atau skrip halaman melakukannya.
 
 ### Pola halaman data (ADR-0149)
 

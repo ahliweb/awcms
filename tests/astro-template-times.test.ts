@@ -7,7 +7,10 @@ import { readFileSync } from "node:fs";
 
 import { describe, expect, test } from "bun:test";
 
-import { findRawTimes } from "../scripts/lib/astro-template-times";
+import {
+  findRawTimes,
+  findRawTimesInModule
+} from "../scripts/lib/astro-template-times";
 
 const fields = (source: string): string[] =>
   findRawTimes(source).map(({ field }) => field);
@@ -60,6 +63,21 @@ describe("a raw time", () => {
 
     expect(fields(page)).toEqual(["toISOString()"]);
   });
+
+  test("is also one that a page script shows", () => {
+    for (const line of [
+      `cell.textContent = summary.nextAttemptAt ?? "—";`,
+      `const value = summary.nextAttemptAt;
+       cell.textContent = value ?? "—";`,
+      `box.show(\`Token, expires \${data.nextAttemptAt}\`);`,
+      `row.innerHTML = \`<b>\${escapeHtml(data.nextAttemptAt)}</b>\`;`,
+      `row.append(el("span", "", fill(ui.due, { time: data.nextAttemptAt })));`
+    ]) {
+      expect(fields(`<p>x</p><script>${line}</script>`)).toEqual([
+        "nextAttemptAt"
+      ]);
+    }
+  });
 });
 
 describe("what is not a raw time", () => {
@@ -73,6 +91,18 @@ describe("what is not a raw time", () => {
       `<td>{row.attempts}</td>`
     ]) {
       expect(fields(markup)).toEqual([]);
+    }
+  });
+
+  test("a time that a page script formats, sends or asks about", () => {
+    for (const line of [
+      `cell.textContent = utcDateTime(summary.nextAttemptAt);`,
+      `const createdAt = utcDateTime(row.createdAt);
+       cell.textContent = createdAt;`,
+      `box.show(row.expiredAt ? ui.expired : ui.open);`,
+      `send({ expiresAt: row.expiresAt }, \`/runs?before=\${row.createdAt}\`);`
+    ]) {
+      expect(fields(`<script>${line}</script>`)).toEqual([]);
     }
   });
 
@@ -90,15 +120,23 @@ describe("what is not a raw time", () => {
   });
 });
 
-test("no template of this repository prints one", () => {
-  const found = [...new Bun.Glob("src/**/*.astro").scanSync()]
-    .sort()
-    .flatMap((file) =>
-      findRawTimes(readFileSync(file, "utf8")).map(
-        ({ line, field }) => `${file}:${line} ${field}`
+test("no screen or script of this repository shows one", () => {
+  const found = (
+    [
+      ["src/**/*.astro", findRawTimes],
+      ["src/lib/ui/**/*.ts", findRawTimesInModule]
+    ] as const
+  ).flatMap(([files, find]) =>
+    [...new Bun.Glob(files).scanSync()]
+      .sort()
+      .flatMap((file) =>
+        find(readFileSync(file, "utf8")).map(
+          ({ line, field }) => `${file}:${line} ${field}`
+        )
       )
-    );
+  );
 
-  // Found one? Write it with `<AdminTime value={…} />`.
+  // Found one? Write it with `<AdminTime value={…} />`, or with `utcDateTime()`
+  // in a script.
   expect(found).toEqual([]);
 });

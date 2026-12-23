@@ -469,7 +469,8 @@ function linkWith(overrides: Record<string, string | null>): string {
     messageBox,
     mutateAndReload,
     onAction,
-    sendJsonForData
+    sendJsonForData,
+    utcDateTime
   } from "../../../lib/ui/admin-form-client";
   import { confirmAction } from "../../../lib/ui/confirm-dialog-client";
 
@@ -507,7 +508,7 @@ function linkWith(overrides: Record<string, string | null>): string {
 
     if (result.ok && result.data?.enrollmentChallenge) {
       tokenBox.show(
-        `Token (worker ${result.data.workerId}, expires ${result.data.expiresAt}) — copy now, reload after: ${result.data.enrollmentChallenge}`
+        `Token (worker ${result.data.workerId}, expires ${utcDateTime(result.data.expiresAt)}) — copy now, reload after: ${result.data.enrollmentChallenge}`
       );
       unlock();
       return;

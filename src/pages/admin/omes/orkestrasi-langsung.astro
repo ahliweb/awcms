@@ -348,8 +348,7 @@ const events: ProjectedOrchestrationEvent[] =
   // trivially, since it always re-renders from the server's current,
   // authoritative list rather than patching in place).
   import { escapeHtml } from "../../../lib/html/escape";
-  import { messageBox } from "../../../lib/ui/admin-form-client";
-  import { utcDateTime } from "../../../lib/ui/utc-date-time";
+  import { messageBox, utcDateTime } from "../../../lib/ui/admin-form-client";
 
   const connectivity = messageBox("omes-orkestrasi-activity-connectivity");
 

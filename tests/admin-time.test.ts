@@ -1,12 +1,12 @@
 /**
  * The words of a stored time on an admin screen (Issue #2261). `AdminTime.astro`
  * renders `formatUtcDateTime()`; `tests/astro-template-times.test.ts` keeps raw
- * times out of the templates.
+ * times out of the templates and the page scripts.
  */
 import { afterEach, describe, expect, test } from "bun:test";
 
 import { formatUtcDateTime, SUPPORTED_LOCALES } from "../src/lib/i18n";
-import { utcDateTime } from "../src/lib/ui/utc-date-time";
+import { utcDateTime } from "../src/lib/ui/admin-form-client";
 
 const STORED = "2026-12-23T03:41:44.498Z";
 
