@@ -30,6 +30,10 @@
  * Two things are still not scanned: detail screens, which need an id, and
  * whatever appears only once the tenant has data.
  *
+ * Error messages are scanned although nothing fails here: the sweep shows the
+ * hidden message boxes first. Before Issue #2241 it did not, and error text at
+ * 3.81:1 in the dark theme passed every scan.
+ *
  * `ConfirmDialog` and `ReasonPanel` (ADR-0125) are scanned separately, each
  * OPENED THROUGH A REAL BUTTON on a page where doing so performs no
  * mutation: `/admin/offices`' delete button for the confirm dialog (the
@@ -178,6 +182,24 @@ async function scanForViolations(
 }
 
 /**
+ * Show every message box that waits for something to fail, the way
+ * `messageBox().show()` (`src/lib/ui/admin-form-client.ts`) does it, but
+ * without the failed request.
+ */
+async function showMessageBoxes(page: Page): Promise<void> {
+  await page.evaluate(() => {
+    const boxes = document.querySelectorAll<HTMLElement>(
+      ':is([role="alert"], .admin-error, .form-error)[hidden]'
+    );
+
+    for (const box of boxes) {
+      if (box.childElementCount === 0) box.textContent = "Error message";
+      box.hidden = false;
+    }
+  });
+}
+
+/**
  * Set `localStorage[THEME_STORAGE_KEY]` on the app's own origin, then reload
  * so the inline init script (`theme-init-script.ts`) resolves `data-theme`
  * from the new value — the exact mechanism a real click on `ThemeToggle`
@@ -256,6 +278,7 @@ test.describe("admin a11y smoke (axe-core, WCAG 2.0/2.1/2.2 A+AA)", () => {
             .toBe(200);
           if (status !== 200) continue;
 
+          await showMessageBoxes(page);
           await scanForViolations(
             page,
             `${path} (${theme} theme, ${viewport.label})`
@@ -324,30 +347,41 @@ test.describe("admin a11y smoke (axe-core, WCAG 2.0/2.1/2.2 A+AA)", () => {
     await expect(dialog).toBeHidden();
   });
 
-  test("the ADR-0125 ReasonPanel has no critical/serious axe violations while open (opened then cancelled, no mutation)", async ({
+  test("the ADR-0125 ReasonPanel has no critical/serious axe violations while open, its error message included (cancelled, no mutation)", async ({
     page
   }) => {
     test.setTimeout(60_000);
 
-    // /admin/modules always has at least one enabled, non-core module (every
-    // fresh tenant ships with e.g. blog-content/theming/media-library
-    // enabled), so its "Disable" button reliably opens the shared reason
-    // panel with no fixture of its own.
-    await page.goto("/admin/modules");
+    await page.goto("/admin");
 
-    const disableButton = page
-      .locator(".module-toggle[data-reason-action]")
-      .first();
-    await expect(disableButton).toBeVisible();
-    await disableButton.click();
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
 
-    const panel = page.locator("[data-reason-panel]");
-    await expect(panel).toBeVisible();
+      // /admin/modules always has at least one enabled, non-core module (every
+      // fresh tenant ships with e.g. blog-content/theming/media-library
+      // enabled), so its "Disable" button reliably opens the shared reason
+      // panel with no fixture of its own.
+      await page.goto("/admin/modules");
 
-    await scanForViolations(page, "reason panel (open, /admin/modules)");
+      const disableButton = page
+        .locator(".module-toggle[data-reason-action]")
+        .first();
+      await expect(disableButton).toBeVisible();
+      await disableButton.click();
 
-    // Cancel — never submit. No PATCH/POST request is ever sent.
-    await page.locator("[data-reason-panel-cancel]").click();
-    await expect(panel).toBeHidden();
+      const panel = page.locator("[data-reason-panel]");
+      await expect(panel).toBeVisible();
+
+      await showMessageBoxes(page);
+      await expect(panel.locator("[data-reason-panel-error]")).toBeVisible();
+      await scanForViolations(
+        page,
+        `reason panel (open, /admin/modules, ${theme} theme)`
+      );
+
+      // Cancel — never submit. No PATCH/POST request is ever sent.
+      await page.locator("[data-reason-panel-cancel]").click();
+      await expect(panel).toBeHidden();
+    }
   });
 });
