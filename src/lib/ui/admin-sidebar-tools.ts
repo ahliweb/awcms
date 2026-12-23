@@ -41,6 +41,8 @@
  * them to the DOM.
  */
 
+import { typingAnnouncer } from "./typing-announcer";
+
 /** `localStorage` key of the closed folds. Bump the suffix if the shape changes. */
 export const SIDEBAR_FOLDS_STORAGE_KEY = "awcms:admin-sidebar:closed:v1";
 
@@ -200,6 +202,9 @@ export function initAdminSidebarTools(root: Document = document): void {
     "[data-sidebar-collapse]"
   );
   const empty = tools.querySelector<HTMLElement>("[data-sidebar-empty]");
+  const announce = typingAnnouncer(
+    root.querySelector<HTMLElement>("#admin-sidebar-status")
+  );
   const folds = Array.from(
     nav.querySelectorAll<HTMLDetailsElement>(COLLAPSIBLE)
   );
@@ -320,6 +325,7 @@ export function initAdminSidebarTools(root: Document = document): void {
 
     if (empty) {
       empty.hidden = !active || shown > 0;
+      announce(empty.hidden ? null : empty.textContent);
     }
   };
 

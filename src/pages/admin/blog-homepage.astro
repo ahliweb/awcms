@@ -198,7 +198,7 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
     </p>
   )}
 
-  <p class="form-error" id="homepage-action-error" hidden></p>
+  <p class="form-error" id="homepage-action-error" role="alert" hidden></p>
 
   {canRead && !loadError && (
     <section
@@ -331,7 +331,7 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
         {editing ? t("Edit section") : t("Add section")}
       </h2>
 
-      <p class="form-error" id="homepage-form-error" hidden />
+      <p class="form-error" id="homepage-form-error" role="alert" hidden />
 
       <form id="homepage-section-form" class="admin-form">
         <input
