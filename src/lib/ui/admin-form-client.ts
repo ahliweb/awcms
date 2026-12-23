@@ -71,6 +71,7 @@
  *   `tests/single-flight-source-contract.test.ts` fails when a page script
  *   binds `submit` or a mutating `click` outside these helpers.
  */
+import { LOCALE_INTL_TAG, type Locale } from "../i18n/locales";
 import { confirmAction } from "./confirm-dialog-client";
 
 /**
@@ -535,6 +536,24 @@ export function localDateTimeToInstant(id: string): string | null {
   const parsed = new Date(raw);
 
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+/**
+ * A stored time for a text that a page script writes, in the words that
+ * `AdminTime.astro` uses with `seconds`: "23 Dec 2026, 03:41:44 UTC".
+ *
+ * It does not call `formatUtcDateTime()`, which would bring its options and its
+ * cache into every admin page for this one line. `tests/admin-time.test.ts`
+ * holds the two to the same words.
+ */
+export function utcDateTime(value: string): string {
+  const language = document.documentElement.lang as Locale;
+
+  return new Date(value).toLocaleString(LOCALE_INTL_TAG[language], {
+    dateStyle: "medium",
+    timeStyle: "long",
+    timeZone: "UTC"
+  });
 }
 
 /**

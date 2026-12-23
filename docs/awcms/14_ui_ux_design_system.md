@@ -244,9 +244,9 @@ dark fill reuses `--color-sidebar-bg`/`--color-sidebar-surface` rather than a
 new colour, since it is the same "dark chrome on a light canvas" role as the
 topbar/sidebar.
 
-### System-screen components: AdminFormCard, RowActions, field hints (Issues #1725, #1726, #1728, #1796)
+### System-screen components: AdminFormCard, RowActions, AdminTime, field hints (Issues #1725, #1726, #1728, #1796, #2261)
 
-Three shared pieces keep the System screens (`/admin/*`) from drifting. Use them before writing bespoke markup.
+Four shared pieces keep the System screens (`/admin/*`) from drifting. Use them before writing bespoke markup.
 
 **`AdminFormCard`** (`src/components/AdminFormCard.astro`) renders a create/edit form as a titled card.
 
@@ -265,6 +265,13 @@ Three shared pieces keep the System screens (`/admin/*`) from drifting. Use them
 - **Use it** for rows that have several equal plain buttons. **Do not use it** for a row whose actions open a hidden edit form: that needs its own design. An item may open a dialog, the reason panel included (`/admin/blog`): the client moves focus to the More button before the item's handler runs, so closing the dialog returns there. The sweep of Issue #1796 records which screens were converted and which were left out, and why.
 
 `tests/admin-row-actions-contract.test.ts` lists the converted screens; add yours to it.
+
+**`AdminTime`** (`src/components/AdminTime.astro`) shows a stored time. `<AdminTime value={row.createdAt} />` writes "23 Dec 2026, 03:41 UTC" in the reader's language, with the zone in the text and the exact value in `<time datetime>`.
+
+- `none`: the translated words to show when there is no time. The default is a dash.
+- `seconds`: for a list of events, where several can fall in one minute.
+- Inside a translated sentence, use `formatUtcDateTime()` from `src/lib/i18n`. A page script that redraws a list uses `utcDateTime()` from `src/lib/ui/admin-form-client.ts`, which writes the same words as `seconds`.
+- Never print the stored value (`2026-12-23T03:41:44.498Z`), neither directly nor through a helper of the page. `tests/astro-template-times.test.ts` fails when a template or a page script does.
 
 ### Data-page pattern (ADR-0149)
 
@@ -711,7 +718,7 @@ i18n uses **two separate layers** according to the source of the text:
 - **Cookie, not localStorage**: unlike the theme toggle (pure CSS, which can be "fixed up" on the client before paint), the locale changes text that has already been SSR-rendered — the server must know the locale **before** rendering, and only a cookie is sent along with the request.
 - **The language switcher** (`LanguageSwitcher.astro`) shows a **flag icon** per language + that language's own native name, not translated into the active locale (e.g. 🇬🇧 English, 🇮🇩 Bahasa Indonesia); choosing one sets the cookie and then does a full reload (not an instant swap like the theme).
 - **Error messages, and the seam that is still open.** There is no `src/lib/i18n/error-messages.ts` and no injected `{code: message}` map — an earlier revision of this document described both as if they existed. What screens actually do is map `errorCode` to text **per screen**, inline (`blog-ads.astro`, `blog-homepage.astro`), which means the same code can read differently on two screens and a new code is easy to leave unhandled. The catalogue itself is a server module, so client code genuinely cannot reach it; the pattern that works today is the one `AdminLayout` uses for its own script — pass the translated string down as a `data-*` attribute. A central map is worth building; do not describe it as built.
-- **Local formatting**: numbers/currency (IDR + locale-appropriate thousands separators) and dates (`Asia/Jakarta`, `Intl.DateTimeFormat`/`NumberFormat`) are locale-aware — `src/lib/i18n/format.ts`.
+- **Local formatting**: numbers/currency (IDR + locale-appropriate thousands separators) and dates (`Intl.DateTimeFormat`/`NumberFormat`) are locale-aware — `src/lib/i18n/format.ts`. The caller always names the time zone; a stored time on an admin screen goes through `AdminTime` (§System-screen components).
 
 ### Compilation, coverage, and the two gates
 

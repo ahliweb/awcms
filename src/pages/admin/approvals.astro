@@ -54,6 +54,7 @@
  * - the module key is `workflow`, not `workflow_approval` (the directory name).
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminTime from "../../components/AdminTime.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -262,16 +263,6 @@ const canCreateDelegation =
 const canRevokeDelegation =
   screen.state === "allowed" && screen.data.canRevokeDelegation;
 
-function formatTimestamp(value: Date | string | null): string {
-  if (value === null) return "—";
-  return typeof value === "string" ? value : value.toISOString();
-}
-
-/** `<time datetime>` needs a real ISO string, never the "—" placeholder. */
-function isoTimestamp(value: Date | string): string {
-  return typeof value === "string" ? value : value.toISOString();
-}
-
 /** Rebuilds the current query string with one key replaced — keeps filters across paging. */
 function linkWith(overrides: Record<string, string | null>): string {
   const params = new URLSearchParams(Astro.url.search);
@@ -473,7 +464,7 @@ const selectedTask = selectedInstanceId
                   </td>
                   <td data-label={t("Due")}>
                     <span class="cell-muted">
-                      {formatTimestamp(task.dueAt)}
+                      <AdminTime value={task.dueAt} />
                     </span>
                     {task.overdue && (
                       <span class="admin-status-pill" data-tone="warning">
@@ -636,9 +627,7 @@ const selectedTask = selectedInstanceId
                 </span>
               </div>
               <div class="admin-timeline-meta">
-                <time datetime={isoTimestamp(entry.createdAt)}>
-                  {formatTimestamp(entry.createdAt)}
-                </time>
+                <AdminTime value={entry.createdAt} />
                 {" \u00b7 "}
                 {entry.actorTenantUserId ?? "—"}
               </div>
@@ -735,12 +724,12 @@ const selectedTask = selectedInstanceId
                   </td>
                   <td data-label={t("From")}>
                     <span class="cell-muted">
-                      {formatTimestamp(row.effective_from)}
+                      <AdminTime value={row.effective_from} />
                     </span>
                   </td>
                   <td data-label={t("To")}>
                     <span class="cell-muted">
-                      {formatTimestamp(row.effective_to)}
+                      <AdminTime value={row.effective_to} />
                     </span>
                   </td>
                   <td data-label={t("Status")} data-status={row.status}>

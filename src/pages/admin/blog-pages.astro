@@ -75,6 +75,7 @@
  * is the authority.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminTime from "../../components/AdminTime.astro";
 import ReasonPanel from "../../components/ReasonPanel.astro";
 import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
@@ -248,10 +249,6 @@ const STATUS_VARIANT: Record<string, string> = {
   published: "success",
   archived: "warning"
 };
-
-function formatTimestamp(value: Date | null): string {
-  return value ? value.toISOString() : "—";
-}
 
 /** Rebuilds the current query string with keys replaced — keeps filters across paging. */
 function linkWith(overrides: Record<string, string | null>): string {
@@ -470,7 +467,7 @@ const editingBodyText = editingPage
                   </td>
                   <td data-label={t("Updated")}>
                     <span class="cell-muted">
-                      {formatTimestamp(entry.updatedAt)}
+                      <AdminTime value={entry.updatedAt} />
                     </span>
                   </td>
                   {showsRowActions && (

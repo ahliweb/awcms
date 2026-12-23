@@ -12,6 +12,7 @@
  * before this screen ever sees it.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminTime from "../../../components/AdminTime.astro";
 import "../../../styles/admin-screens.css";
 import "../../../styles/omes-control-center.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
@@ -275,7 +276,10 @@ const staleCount = deployments.filter((deployment) => deployment.stale).length;
                     </td>
                     <td data-label={t("Last reconciled")}>
                       <span class="cell-muted">
-                        {deployment.lastReconciledAt ?? t("never")}
+                        <AdminTime
+                          value={deployment.lastReconciledAt}
+                          none={t("never")}
+                        />
                       </span>
                     </td>
                     <td data-label={t("Desired state")}>

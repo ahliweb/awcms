@@ -60,7 +60,8 @@ describe("admin-timeline-wave4 (#863): history-flow screens adopt .admin-timelin
       const source = await readFile(screenPath, "utf8");
       const itemCount = (source.match(/class="admin-timeline-item"/g) ?? [])
         .length;
-      const timeCount = (source.match(/<time\s/g) ?? []).length;
+      // `AdminTime` renders the `<time datetime>` (Issue #2261).
+      const timeCount = (source.match(/<(?:time|AdminTime)\s/g) ?? []).length;
 
       expect(itemCount).toBeGreaterThan(0);
       expect(timeCount).toBeGreaterThan(0);

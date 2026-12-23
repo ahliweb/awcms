@@ -31,7 +31,7 @@ import {
   type MissionControlSceneNode,
   type MissionControlSceneView
 } from "../../../modules/omes-control/domain/mission-control-types";
-import { messageBox } from "../admin-form-client";
+import { messageBox, utcDateTime } from "../admin-form-client";
 import { layoutScene, type SceneLayout } from "./layout";
 import type { ActionLabels, ActionsApi } from "./actions";
 import type { ReplayApi, ReplayHost } from "./replay";
@@ -169,11 +169,15 @@ export function startMissionControl(): void {
     );
   }
 
+  const observedText = (at: string | null): string =>
+    at ? fill(ui.observed, { time: utcDateTime(at) }) : (ui.notObserved ?? "");
+
   // ---- source strip, as-of badge, truncation notice ----------------------
   function renderMeta(): void {
     if (!scene) return;
     const asOf = document.getElementById("omes-mc-asof");
-    if (asOf) asOf.textContent = fill(ui.asOf, { time: scene.as_of });
+    if (asOf)
+      asOf.textContent = fill(ui.asOf, { time: utcDateTime(scene.as_of) });
     const strip = document.getElementById("omes-mc-sources");
     if (strip) {
       strip.replaceChildren(
@@ -190,13 +194,7 @@ export function startMissionControl(): void {
               SOURCE_TONE[source.status] ?? "neutral",
               word(L.sourceStates, source.status)
             ),
-            el(
-              "span",
-              "cell-muted",
-              source.observed_at
-                ? fill(ui.observed, { time: source.observed_at })
-                : (ui.notObserved ?? "")
-            )
+            el("span", "cell-muted", observedText(source.observed_at))
           );
           return li;
         })
@@ -240,11 +238,7 @@ export function startMissionControl(): void {
       el(
         "span",
         "cell-muted",
-        `${word(L.freshness, node.freshness)} · ${
-          node.observed_at
-            ? fill(ui.observed, { time: node.observed_at })
-            : (ui.notObserved ?? "")
-        }`
+        `${word(L.freshness, node.freshness)} · ${observedText(node.observed_at)}`
       )
     );
     li.append(btn);
@@ -355,7 +349,10 @@ export function startMissionControl(): void {
     set("sourceState", node.source_state);
     set("state", word(L.states, node.visual_state));
     set("freshness", word(L.freshness, node.freshness));
-    set("observed", node.observed_at ?? ui.notObserved ?? "");
+    set(
+      "observed",
+      node.observed_at ? utcDateTime(node.observed_at) : (ui.notObserved ?? "")
+    );
     set("summary", node.summary ?? "");
     const summaryRow = hud.querySelector<HTMLElement>(
       "[data-hud-row='summary']"
