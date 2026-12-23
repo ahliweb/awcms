@@ -130,11 +130,6 @@ const bySlot = AD_PLACEMENT_KEYS.map((key) => ({
 }));
 
 const filledSlots = bySlot.filter((slot) => slot.placements.length > 0).length;
-
-/** `datetime-local` wants `YYYY-MM-DDTHH:mm`; the column is `timestamptz`. */
-function toLocalInputValue(value: Date | null): string {
-  return value ? value.toISOString().slice(0, 16) : "";
-}
 ---
 
 <AdminLayout
@@ -549,7 +544,7 @@ function toLocalInputValue(value: Date | null): string {
             id="ad-starts-at"
             name="startsAt"
             type="datetime-local"
-            value={toLocalInputValue(editing?.startsAt ?? null)}
+            data-instant={editing?.startsAt?.toISOString()}
           />
         </div>
 
@@ -559,7 +554,7 @@ function toLocalInputValue(value: Date | null): string {
             id="ad-ends-at"
             name="endsAt"
             type="datetime-local"
-            value={toLocalInputValue(editing?.endsAt ?? null)}
+            data-instant={editing?.endsAt?.toISOString()}
           />
           <p class="form-hint">
             {t(
@@ -658,7 +653,8 @@ function toLocalInputValue(value: Date | null): string {
     mutateAndReload,
     onAction,
     onSubmit,
-    sendJson
+    sendJson,
+    showStoredDateTimes
   } from "../../lib/ui/admin-form-client";
   import { confirmAction } from "../../lib/ui/confirm-dialog-client";
   import { wireMediaPickers } from "../../lib/ui/media-picker-client";
@@ -668,6 +664,7 @@ function toLocalInputValue(value: Date | null): string {
 
   const BASE = "/api/v1/news-portal/ad-placements";
 
+  showStoredDateTimes();
   wireMediaPickers("No image attached.");
 
   onAction(".ad-delete-btn", async (button) => {

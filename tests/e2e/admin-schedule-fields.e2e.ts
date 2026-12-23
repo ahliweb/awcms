@@ -54,7 +54,7 @@ async function addVerifiedImage(): Promise<string> {
 
 const FORMS = [
   {
-    kind: "homepage section",
+    kind: "a homepage section",
     api: "/api/v1/news-portal/homepage-sections",
     screen: "/admin/blog-homepage",
     form: "#homepage-section-form",
@@ -68,7 +68,7 @@ const FORMS = [
     })
   },
   {
-    kind: "ad",
+    kind: "an ad",
     api: "/api/v1/news-portal/ad-placements",
     screen: "/admin/blog-ads",
     form: "#ad-placement-form",
@@ -88,7 +88,7 @@ test.describe("the schedule fields, for a reader in WIB", () => {
   test.skip(!seeded, "requires a seeded tenant and DATABASE_URL");
 
   for (const { kind, api, screen, form, startsAt, endsAt, body } of FORMS) {
-    test(`of a ${kind} show the reader's time and keep the stored one`, async ({
+    test(`of ${kind} show the reader's time and keep the stored one`, async ({
       page
     }) => {
       const created = await page.request.post(api, {
