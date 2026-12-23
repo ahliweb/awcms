@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:18e7c6ff4b1983bef44b18292309b6fdd3f1dc67d3dfeb90872431e3702ad5c9 -->
+<!-- i18n-source-hash: sha256:b612e74a3ea0ac084f1677ef8b02dcace095a83b57fc58f4b556bb9535a9d765 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -160,7 +160,7 @@ _Kolom:_ Komponen — Catatan penting
 - **Button:** varian primary/secondary/ghost/danger; state loading & disabled. `.btn` memberi bentuknya, dan kelas di sebelahnya memberi tampilannya: `btn btn-primary` tampil seperti `btn-primary` (Issue #2264). Di dalam `.admin-create-form` setiap tombol diberi isian seperti tombol utama, kecuali `.btn-secondary`, `.btn-danger`, dan `.btn-inline`, yang memakai tampilannya sendiri; `.btn-inline--danger` juga diberi garis di sana (Issue #2246, #2258)
 - **Input / NumberInput:** label, hint, error; NumberInput untuk qty/harga/nominal jurnal (mono)
 - **Select / Combobox:** Combobox mendukung search akun/produk/vendor/karyawan
-- **Checkbox / Radio / Switch:** switch untuk consent & feature toggle
+- **Checkbox / Radio / Switch:** switch untuk consent & feature toggle. Kotak centang atau tombol radio menjadi isi pertama `<label>` yang menamainya; gaya formulir lalu menaruh keduanya berdampingan, jadi ia tidak perlu kelas sendiri (Issue #2269)
 - **Dialog / Drawer:** fokus terperangkap, `Esc` menutup — `<dialog>` native yang dibuka `showModal()`, yang memasok focus trap, Esc-to-close, inert-nya halaman, backdrop, dan pengembalian fokus tanpa satu baris script pun. **Command palette** (`src/lib/ui/admin-command-palette.ts`, ADR-0120) adalah contoh kerja pertama; `ConfirmDialog` dan `ReasonPanel` (ADR-0125, §Dialog konfirmasi / panel alasan / save bar pengaturan di bawah) adalah contoh kedua dan ketiga, menggantikan `window.confirm()`/`window.prompt()` di setiap layar admin yang cocok dengan bentuknya. Sidebar admin sendiri (drawer mobile) BUKAN `<dialog>` — tetap `<nav>` statis di desktop, focus trap-nya ditulis manual.
 - **Toast:** sukses/error/info; non-blocking
 - **Table / DataGrid:** sort, pagination keyset, kolom sticky, row density — dipakai untuk daftar entri jurnal, purchase order, stock adjustment, payroll run; shell scroll-container + `<caption>` aksesibel + empty-row standar; row rendering (badge, form, tombol per baris) tetap tanggung jawab pemanggil

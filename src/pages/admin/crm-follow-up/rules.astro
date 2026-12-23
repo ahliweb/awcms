@@ -877,7 +877,7 @@ function durationText(totalMinutes: number): string {
               role="status"
               aria-live="polite"
             ></p>
-            <label class="checkbox-label" for="rule-notify-assign">
+            <label for="rule-notify-assign">
               <input
                 id="rule-notify-assign"
                 type="checkbox"
@@ -885,7 +885,7 @@ function durationText(totalMinutes: number): string {
               />
               {t("Notify when assigned")}
             </label>
-            <label class="checkbox-label" for="rule-notify-due">
+            <label for="rule-notify-due">
               <input
                 id="rule-notify-due"
                 type="checkbox"
@@ -913,7 +913,7 @@ function durationText(totalMinutes: number): string {
             </p>
             <div role="group" aria-labelledby="rule-days-legend">
               {dayOptions.map((day) => (
-                <label class="checkbox-label" for={`rule-day-${day}`}>
+                <label for={`rule-day-${day}`}>
                   <input
                     id={`rule-day-${day}`}
                     type="checkbox"
