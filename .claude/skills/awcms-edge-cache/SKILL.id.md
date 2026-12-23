@@ -5,7 +5,7 @@ description: Lapisan cache tepi Varnish SUDAH ADA di repo ini (ADR-0042; `src/li
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:51571a3dcdd4a39d39f5551c5688aeeb19d1d2193e19a54c10e576c5946e4af2 -->
+<!-- i18n-source-hash: sha256:e28122e59c5da09e30ee6c4722609ecf9f0b9e24a3e99b68151128b886c24786 -->
 
 # AWCMS — Edge cache (Varnish)
 
@@ -141,10 +141,13 @@ deployment menunjuk langsung ke Varnish lewat jaringan internal (`http://<varnis
   gangguan selama satu run membuat semua baris yang menunggu berhenti di
   `failed`, dan tidak ada yang mengantrekannya lagi. Kini 5xx, timeout, atau
   koneksi ditolak yang pertama menghentikan pengiriman di sisa run, untuk semua
-  tenant, dan hanya baris yang sudah dicoba yang kehilangan satu percobaan. 4xx
-  tetap langsung menghentikan barisnya di `failed`. Saat menambah langkah yang
-  bisa gagal, pisahkan kegagalan yang menyangkut barisnya dari kegagalan layanan
-  di belakangnya, dan hentikan run untuk jenis kedua. Dijaga
+  tenant, dan hanya baris yang sudah dicoba yang kehilangan satu percobaan. Token
+  atau alamat pemanggil yang ditolak (401, 403) juga menghentikan run, tidak
+  memakai percobaan, dan membuat job keluar dengan kode 1 (Issue #2248), karena
+  itu tidak menyangkut key-nya. 4xx lain tetap langsung menghentikan barisnya di
+  `failed`. Saat menambah langkah yang bisa gagal, pisahkan kegagalan yang
+  menyangkut barisnya dari kegagalan layanan di belakangnya, dan hentikan run
+  untuk jenis kedua. Dijaga
   `tests/integration/edge-cache-purge-job.integration.test.ts`, yang menjalankan
   job sungguhan terhadap server yang gagal; tes atas fungsi antrean saja atau
   kliennya saja tetap hijau.

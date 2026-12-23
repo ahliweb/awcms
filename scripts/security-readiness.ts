@@ -13647,7 +13647,7 @@ export function checkEdgeCacheConfigured(
       severity: "critical",
       status: "fail",
       evidence:
-        "EDGE_CACHE_PURGE_ENDPOINT is set without EDGE_CACHE_PURGE_TOKEN. The bundled VCL rejects unauthenticated BAN requests with 403, so every invalidation fails silently and published content stays stale at the edge indefinitely."
+        "EDGE_CACHE_PURGE_ENDPOINT is set without EDGE_CACHE_PURGE_TOKEN. The bundled VCL rejects unauthenticated BAN requests with 403, so every invalidation is refused and published content stays stale at the edge indefinitely."
     };
   }
 
