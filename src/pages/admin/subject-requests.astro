@@ -33,6 +33,7 @@
  * check (Issue #1018). The page says so rather than claiming "never stored".
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminTime from "../../components/AdminTime.astro";
 import AdminFormCard from "../../components/AdminFormCard.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
@@ -340,7 +341,9 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
                   <td data-label={t("Requested by")}>
                     {request.requestedBy ?? t("Retention sweep (automatic)")}
                   </td>
-                  <td data-label={t("Requested at")}>{request.requestedAt}</td>
+                  <td data-label={t("Requested at")}>
+                    <AdminTime value={request.requestedAt} />
+                  </td>
                   <td data-label={t("Ground")}>{request.reason}</td>
                   <td data-label={t("What approving writes")}>
                     <details>

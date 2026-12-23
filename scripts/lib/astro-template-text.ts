@@ -49,6 +49,10 @@ export interface TemplateNode {
   readonly body?: TemplateNode;
   readonly expression?: TemplateNode;
   readonly quasis?: readonly TemplateNode[];
+  readonly expressions?: readonly TemplateNode[];
+  readonly id?: TemplateNode;
+  readonly init?: TemplateNode;
+  readonly params?: readonly TemplateNode[];
   readonly openingElement?: TemplateNode;
   readonly children?: readonly TemplateNode[];
 }

@@ -32,6 +32,7 @@
  * terminal event must never render as successful completion.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminTime from "../../../components/AdminTime.astro";
 import "../../../styles/admin-screens.css";
 import "../../../styles/omes-control-center.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
@@ -137,10 +138,6 @@ const trees: OrchestrationTreeSummary[] =
   screen.state === "allowed" ? screen.data.trees : [];
 const events: ProjectedOrchestrationEvent[] =
   screen.state === "allowed" ? screen.data.events : [];
-
-function formatTimestamp(value: string | null): string {
-  return value ?? "—";
-}
 ---
 
 <AdminLayout
@@ -328,7 +325,7 @@ function formatTimestamp(value: string | null): string {
                 <span class="cell-code">{event.subagentId}</span>
                 <span class="cell-muted">{event.effectiveEventType}</span>
                 <span class="cell-muted">
-                  {formatTimestamp(event.eventTimestamp)}
+                  <AdminTime value={event.eventTimestamp} seconds />
                 </span>
                 {event.summary && (
                   <span class="cell-muted">{event.summary}</span>
@@ -351,7 +348,7 @@ function formatTimestamp(value: string | null): string {
   // trivially, since it always re-renders from the server's current,
   // authoritative list rather than patching in place).
   import { escapeHtml } from "../../../lib/html/escape";
-  import { messageBox } from "../../../lib/ui/admin-form-client";
+  import { messageBox, utcDateTime } from "../../../lib/ui/admin-form-client";
 
   const connectivity = messageBox("omes-orkestrasi-activity-connectivity");
 
@@ -439,7 +436,7 @@ function formatTimestamp(value: string | null): string {
           <span class="admin-status-pill"${variant ? ` data-tone="${variant}"` : ""}><span class="admin-status-pill-dot" aria-hidden="true"></span>${escapeHtml(label)}</span>
           <span class="cell-code">${escapeHtml(event.subagentId)}</span>
           <span class="cell-muted">${escapeHtml(event.effectiveEventType)}</span>
-          <span class="cell-muted">${escapeHtml(event.eventTimestamp)}</span>
+          <span class="cell-muted">${escapeHtml(utcDateTime(event.eventTimestamp))}</span>
           ${event.summary ? `<span class="cell-muted">${escapeHtml(event.summary)}</span>` : ""}
         </li>`;
       })

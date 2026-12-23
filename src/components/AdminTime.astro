@@ -1,0 +1,29 @@
+---
+/**
+ * AdminTime — a stored time on an admin screen (Issue #2261): "23 Dec 2026,
+ * 03:41 UTC" in the reader's language, with the exact value in `datetime`.
+ *
+ * Without a value it shows a dash, or the words in `none`.
+ */
+import { formatUtcDateTime } from "../lib/i18n";
+
+type Props = {
+  value: Date | string | null | undefined;
+  /** What to show when there is no time, already translated. */
+  none?: string;
+  /** For a list of events, where several can fall in one minute. */
+  seconds?: boolean;
+};
+
+const { value, none = "—", seconds = false } = Astro.props;
+const date = new Date(value ?? "");
+const text = formatUtcDateTime(Astro.locals.locale, date, {
+  timeStyle: seconds ? "medium" : "short"
+});
+---
+
+{Number.isNaN(date.getTime()) ? (
+  none
+) : (
+  <time datetime={date.toISOString()}>{text}</time>
+)}

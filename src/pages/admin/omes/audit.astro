@@ -26,6 +26,7 @@
  * same table, not a second writer or a competing authority.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminTime from "../../../components/AdminTime.astro";
 import "../../../styles/admin-screens.css";
 import "../../../styles/omes-control-center.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
@@ -400,7 +401,9 @@ function severityVariant(severity: string): string {
                 projections.map((projection) => (
                   <tr data-projection-row={projection.id}>
                     <td data-label={t("Recorded")}>
-                      <span class="cell-muted">{projection.recordedAt}</span>
+                      <span class="cell-muted">
+                        <AdminTime value={projection.recordedAt} seconds />
+                      </span>
                     </td>
                     <td data-label={t("Server")}>
                       <span class="cell-code">{projection.serverId}</span>

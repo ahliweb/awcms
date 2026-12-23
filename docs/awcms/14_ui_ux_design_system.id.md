@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:335a7366a3152d6659ed6e7daf886c84abc0e929b454d0f38894e071f83d41ce -->
+<!-- i18n-source-hash: sha256:091b9cb611e6326883d8b753839448a3041c7c132ebd6aa1f4a66d815bd018f1 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -250,9 +250,9 @@ fill gelap save bar memakai ulang
 `--color-sidebar-bg`/`--color-sidebar-surface` alih-alih warna baru, karena
 perannya sama seperti topbar/sidebar: "chrome gelap di atas kanvas terang".
 
-### Komponen layar System: AdminFormCard, RowActions, petunjuk bidang (Isu #1725, #1726, #1728, #1796)
+### Komponen layar System: AdminFormCard, RowActions, AdminTime, petunjuk bidang (Isu #1725, #1726, #1728, #1796, #2261)
 
-Tiga bagian bersama menjaga layar System (`/admin/*`) tetap seragam. Pakai sebelum menulis markup sendiri.
+Empat bagian bersama menjaga layar System (`/admin/*`) tetap seragam. Pakai sebelum menulis markup sendiri.
 
 **`AdminFormCard`** (`src/components/AdminFormCard.astro`) menampilkan form buat/ubah sebagai kartu berjudul.
 
@@ -273,6 +273,13 @@ Tiga bagian bersama menjaga layar System (`/admin/*`) tetap seragam. Pakai sebel
 `tests/admin-row-actions-contract.test.ts` memuat daftar layar yang sudah diubah; tambahkan layarmu ke sana.
 
 **Tombol yang bersebelahan** berdiri di dalam `<div class="admin-form-actions">` di formulir atau panel, dan di dalam `<div class="row-actions">` di sel tabel yang tidak memakai `RowActions`. Keduanya memberi jarak 8 px, juga saat barisnya melipat. Tanpa kelas seperti itu tombolnya menempel, karena build membuang ganti baris di antaranya (Issue #2268). `tests/astro-template-spacing.test.ts` gagal bila ada pasangan tanpa kelas itu. Di ponsel, setiap tombol di sel tabel kecuali `btn-inline` selebar selnya. Sel yang memuat tombol seperti itu di samping tombol lain juga diberi kelas `stacked-block`, sehingga keduanya tersusun ke bawah, di bawah nama kolomnya.
+
+**`AdminTime`** (`src/components/AdminTime.astro`) menampilkan waktu tersimpan. `<AdminTime value={row.createdAt} />` menulis "23 Des 2026, 03.41 UTC" dalam bahasa pembaca, dengan zona di dalam teksnya dan nilai persisnya di `<time datetime>`.
+
+- `none`: kata terjemahan yang tampil bila waktunya tidak ada. Bawaannya tanda pisah.
+- `seconds`: untuk daftar kejadian, yang beberapa di antaranya bisa jatuh dalam satu menit.
+- Di dalam kalimat terjemahan, pakai `formatUtcDateTime()` dari `src/lib/i18n`. Skrip halaman yang menggambar ulang sebuah daftar memakai `utcDateTime()` dari `src/lib/ui/admin-form-client.ts`, yang menulis kata yang sama dengan `seconds`.
+- Jangan pernah menampilkan nilai tersimpannya (`2026-12-23T03:41:44.498Z`), baik langsung maupun lewat fungsi milik halaman. `tests/astro-template-times.test.ts` gagal bila sebuah templat atau skrip halaman melakukannya.
 
 ### Pola halaman data (ADR-0149)
 
@@ -726,7 +733,7 @@ i18n memakai **dua lapisan terpisah** sesuai sumber teksnya:
 - **Cookie, bukan localStorage**: berbeda dari toggle tema (CSS murni, bisa "diperbaiki" di klien sebelum paint), locale mengubah teks yang sudah di-render SSR — server harus tahu locale **sebelum** merender, dan hanya cookie yang ikut terkirim bersama request.
 - **Language switcher** (`LanguageSwitcher.astro`) menampilkan **ikon bendera** per bahasa + nama asli bahasa itu sendiri, bukan diterjemahkan ke locale aktif (mis. 🇬🇧 English, 🇮🇩 Bahasa Indonesia); memilih men-set cookie lalu reload penuh (bukan swap instan seperti tema).
 - **Pesan error, dan celah yang masih terbuka.** Tidak ada `src/lib/i18n/error-messages.ts` dan tidak ada peta `{code: pesan}` yang di-inject — revisi terdahulu dokumen ini menjelaskan keduanya seolah ada. Yang sebenarnya dilakukan layar adalah memetakan `errorCode` ke teks **per layar**, inline (`blog-ads.astro`, `blog-homepage.astro`), yang berarti kode yang sama bisa berbunyi berbeda di dua layar dan kode baru mudah terlewat. Katalognya memang modul server, jadi kode klien betul-betul tidak bisa mencapainya; pola yang berjalan hari ini adalah pola yang dipakai `AdminLayout` untuk script-nya sendiri — kirim string yang sudah diterjemahkan sebagai atribut `data-*`. Peta terpusat layak dibangun; jangan menuliskannya seolah sudah dibangun.
-- **Format lokal**: angka/mata uang (IDR + pemisah ribuan sesuai locale) dan tanggal (`Asia/Jakarta`, `Intl.DateTimeFormat`/`NumberFormat`) sadar-locale — `src/lib/i18n/format.ts`.
+- **Format lokal**: angka/mata uang (IDR + pemisah ribuan sesuai locale) dan tanggal (`Intl.DateTimeFormat`/`NumberFormat`) sadar-locale — `src/lib/i18n/format.ts`. Pemanggil selalu menyebut zona waktunya; waktu tersimpan di layar admin lewat `AdminTime` (§Komponen layar System).
 
 ### Kompilasi, cakupan, dan dua gerbangnya
 

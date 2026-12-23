@@ -128,6 +128,7 @@
  * a `posts.submit` or `posts.review` — neither of those is seeded anywhere.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminTime from "../../components/AdminTime.astro";
 import ReasonPanel from "../../components/ReasonPanel.astro";
 import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
@@ -401,10 +402,6 @@ const STATUS_VARIANT: Record<string, string> = {
   archived: "warning"
 };
 
-function formatTimestamp(value: Date | null): string {
-  return value ? value.toISOString() : "—";
-}
-
 /** Rebuilds the current query string with one key replaced — keeps filters across paging. */
 function linkWith(overrides: Record<string, string | null>): string {
   const params = new URLSearchParams(Astro.url.search);
@@ -620,12 +617,12 @@ const institutionPickerText = {
                   </td>
                   <td data-label={t("Published")}>
                     <span class="cell-muted">
-                      {formatTimestamp(post.publishedAt)}
+                      <AdminTime value={post.publishedAt} />
                     </span>
                   </td>
                   <td data-label={t("Updated")}>
                     <span class="cell-muted">
-                      {formatTimestamp(post.updatedAt)}
+                      <AdminTime value={post.updatedAt} />
                     </span>
                   </td>
                   {showsRowActions && (
@@ -890,7 +887,7 @@ const institutionPickerText = {
                   </td>
                   <td data-label={t("Created")}>
                     <span class="cell-muted">
-                      {formatTimestamp(revision.createdAt)}
+                      <AdminTime value={revision.createdAt} />
                     </span>
                   </td>
                   {canRestoreRevisions && (

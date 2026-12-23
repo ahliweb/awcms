@@ -41,6 +41,7 @@
  * sent at ingest time.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminTime from "../../../components/AdminTime.astro";
 import "../../../styles/admin-screens.css";
 import "../../../styles/omes-control-center.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
@@ -158,10 +159,6 @@ function canRenderApprove(row: AiPrivacyPostureSummary): boolean {
     return false;
   }
   return decision.reasonCodes.length > 0;
-}
-
-function formatTimestamp(value: string | null): string {
-  return value ?? "—";
 }
 ---
 
@@ -302,7 +299,7 @@ function formatTimestamp(value: string | null): string {
                     </td>
                     <td data-label={t("Last verified")}>
                       <span class="cell-muted">
-                        {formatTimestamp(row.lastVerifiedAt)}
+                        <AdminTime value={row.lastVerifiedAt} />
                       </span>
                     </td>
                     <td data-label={t("Actions")}>
@@ -450,7 +447,7 @@ function formatTimestamp(value: string | null): string {
                     </td>
                     <td data-label={t("Decided")}>
                       <span class="cell-muted">
-                        {formatTimestamp(approval.decidedAt)}
+                        <AdminTime value={approval.decidedAt} />
                       </span>
                     </td>
                   </tr>

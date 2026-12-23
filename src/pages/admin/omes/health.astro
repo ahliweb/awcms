@@ -31,6 +31,7 @@
  * `source: "hermes"`, exactly as captured, never invented here.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminTime from "../../../components/AdminTime.astro";
 import "../../../styles/admin-screens.css";
 import "../../../styles/omes-control-center.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
@@ -299,9 +300,9 @@ function checkEntries(checks: unknown): [string, unknown][] {
                       )}
                     </td>
                     <td data-label={t("Captured")}>
-                      <time class="cell-muted" datetime={snapshot.capturedAt}>
-                        {snapshot.capturedAt}
-                      </time>
+                      <span class="cell-muted">
+                        <AdminTime value={snapshot.capturedAt} />
+                      </span>
                     </td>
                     <td data-label={t("Checks (source-attributed)")}>
                       {checkEntries(snapshot.checks).length === 0 ? (
@@ -385,9 +386,7 @@ function checkEntries(checks: unknown): [string, unknown][] {
                   )}
                 </div>
                 <div class="admin-timeline-meta">
-                  <time datetime={snapshot.capturedAt}>
-                    {snapshot.capturedAt}
-                  </time>
+                  <AdminTime value={snapshot.capturedAt} />
                 </div>
                 {checkEntries(snapshot.checks).length === 0 ? (
                   <span class="cell-muted">—</span>
