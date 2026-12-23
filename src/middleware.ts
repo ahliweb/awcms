@@ -81,6 +81,9 @@ const PROTECTED_PREFIX = "/admin";
 const API_PREFIX = "/api/";
 const CORRELATION_ID_HEADER = "X-Correlation-ID";
 
+/** `src/pages/500.ts`, which Astro renders in a second pass for a request that threw. */
+const ERROR_PAGE_PATTERN = "/500";
+
 function resolveCorrelationId(request: Request): string {
   return resolveCorrelationIdValue(request.headers.get(CORRELATION_ID_HEADER));
 }
@@ -307,6 +310,15 @@ const handleRequest: MiddlewareHandler = async (context, nextHandler) => {
       context.url.pathname
     );
 
+  /**
+   * The error page skips every step below (Issue #2283). They have run for the
+   * request that failed, and the one that failed it, such as reading the
+   * session, would fail again.
+   */
+  if (context.routePattern === ERROR_PAGE_PATTERN) {
+    return finalize(await next());
+  }
+
   if (
     context.url.pathname.startsWith(API_PREFIX) &&
     !checkContentLengthCeiling(context.request)
@@ -494,9 +506,16 @@ const handleRequest: MiddlewareHandler = async (context, nextHandler) => {
  * branch added to `handleRequest` later is covered without anyone remembering.
  * Labels use Astro's static route pattern, never the URL; see
  * `src/lib/observability/http-request-metrics.ts`.
+ *
+ * The error page is not recorded: the request that failed already is, as a 500
+ * of its own route.
  */
-export const onRequest = defineMiddleware((context, next) =>
-  instrumentHttpRequest(
+export const onRequest = defineMiddleware((context, next) => {
+  if (context.routePattern === ERROR_PAGE_PATTERN) {
+    return handleRequest(context, next);
+  }
+
+  return instrumentHttpRequest(
     { method: context.request.method, routePattern: context.routePattern },
     // #1642 — an automatic request (`x-awcms-background: 1`, set by the admin
     // polling clients) is checked for liveness but does not slide the
@@ -505,5 +524,5 @@ export const onRequest = defineMiddleware((context, next) =>
       (isBackgroundRequest(context.request)
         ? await withoutSessionActivity(() => handleRequest(context, next))
         : await handleRequest(context, next)) as Response
-  )
-);
+  );
+});

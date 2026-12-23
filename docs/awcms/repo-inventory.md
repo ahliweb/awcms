@@ -13,7 +13,7 @@
 | Tables with `FORCE` RLS             | 278   |
 | RLS-free tables (global, by design) | 22    |
 | Test files                          | 1363  |
-| Route files                         | 750   |
+| Route files                         | 751   |
 | ADR                                 | 400   |
 
 ### Modules
@@ -816,7 +816,7 @@
 | --------------- | ----- |
 | `/api/v1/**`    | 608   |
 | `/admin/**`     | 111   |
-| publik / anonim | 31    |
+| publik / anonim | 32    |
 
 <!-- END GENERATED: repo-inventory -->
 
