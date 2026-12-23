@@ -1882,34 +1882,39 @@
   resize: vertical;
 }
 
-/* Checkbox rows read left-to-right; the column stack above would put the box
-   on its own line above its own label. Scoped under `.admin-form` /
-   `.admin-field` because `.admin-form label` (0,1,1) outranks a bare
-   `.admin-checkbox` (0,1,0) and kept the column direction (Issue #1722).
+/* A checkbox or radio button is not a field: it keeps its own size and stands
+   before its words, in every kind of form. The rule looks for the box itself,
+   because a class was forgotten on many screens (Issues #1722, #2269).
    `flex-start` pins the box to the first line of a wrapping description. */
-.admin-checkbox,
-.admin-form .admin-checkbox,
-.admin-field .admin-checkbox {
+:is(.admin-form, .admin-field, .admin-create-form)
+  label:has(> :is([type="checkbox"], [type="radio"])) {
+  display: flex;
   flex-direction: row;
   align-items: flex-start;
   gap: var(--sp-2);
   color: var(--color-text);
 }
 
-.admin-form .admin-checkbox input,
-.admin-field .admin-checkbox input {
+:is(.admin-form, .admin-field, .admin-create-form)
+  :is([type="checkbox"], [type="radio"]) {
   width: auto;
   min-height: 0;
   flex: 0 0 auto;
   margin-top: 0.2em;
 }
 
+/* As tall as a field, so the words line up with the text in the field or button
+   that shares the row. */
+.admin-create-form > label:has(> :is([type="checkbox"], [type="radio"])),
+.pipeline-editor-row label:has(> [type="radio"]) {
+  padding-block: var(--sp-2);
+}
+
 /*
  * Choice list (Issue #1724): a fieldset of checkbox rows that replaces
- * `<select multiple>`. Rows reuse `.admin-checkbox` (scoped above so they sit
- * beside their text inside `.admin-form`). The item area scrolls once the list
- * is long, and every row is still a real checkbox, so the scroll region is
- * keyboard reachable through its own controls.
+ * `<select multiple>`. The item area scrolls once the list is long, and every
+ * row is still a real checkbox, so the scroll region is keyboard reachable
+ * through its own controls.
  */
 .admin-choice-list {
   display: flex;

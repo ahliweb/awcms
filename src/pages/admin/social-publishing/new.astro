@@ -255,10 +255,7 @@ const messages = {
 
               return (
                 <div>
-                  <label
-                    class="checkbox-label"
-                    for={`social-publishing-account-${account.id}`}
-                  >
+                  <label for={`social-publishing-account-${account.id}`}>
                     <input
                       id={`social-publishing-account-${account.id}`}
                       type="checkbox"
@@ -271,11 +268,13 @@ const messages = {
                           : `social-publishing-account-why-${account.id}`
                       }
                     />
-                    {account.displayName}
-                    <span class="cell-muted">
-                      {" "}
-                      {channelProviderLabel(t, account.provider)} ·{" "}
-                      {channelAccountKindLabel(t, account.accountKind)}
+                    <span>
+                      {account.displayName}
+                      <span class="cell-muted">
+                        {" "}
+                        {channelProviderLabel(t, account.provider)} ·{" "}
+                        {channelAccountKindLabel(t, account.accountKind)}
+                      </span>
                     </span>
                   </label>
                   {!usable && (

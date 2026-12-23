@@ -314,7 +314,7 @@ const modes = ["turnstile", "none"] as const;
             <fieldset>
               <legend>{t("Accepts")}</legend>
               {kinds.map((kind) => (
-                <label class="admin-checkbox">
+                <label>
                   <input
                     type="checkbox"
                     name="acceptedKinds"
@@ -344,7 +344,7 @@ const modes = ["turnstile", "none"] as const;
                 </p>
               ) : (
                 domains.map((domain) => (
-                  <label class="admin-checkbox">
+                  <label>
                     <input type="checkbox" name="domainIds" value={domain.id} />
                     {domain.hostname}
                   </label>

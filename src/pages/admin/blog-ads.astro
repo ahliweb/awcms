@@ -528,13 +528,15 @@ function formatWindow(placement: AdPlacementView): string {
         </div>
 
         <div class="form-row">
-          <label for="ad-active">{t("Active")}</label>
-          <input
-            id="ad-active"
-            name="isActive"
-            type="checkbox"
-            checked={editing ? editing.isActive : true}
-          />
+          <label for="ad-active">
+            <input
+              id="ad-active"
+              name="isActive"
+              type="checkbox"
+              checked={editing ? editing.isActive : true}
+            />
+            {t("Active")}
+          </label>
         </div>
 
         <div class="form-row">
