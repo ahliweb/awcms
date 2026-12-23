@@ -119,7 +119,8 @@ const HOVERED_BUTTONS = [
   { path: "/admin/site-search", button: "#site-search-rebuild" }, // destructive, on the page
   { path: "/admin/theming", button: "#theming-retire" }, // destructive, on the page
   { path: "/admin/site-profile", button: "#profile-add-social" }, // secondary, in a form
-  { path: "/admin/seo", button: "#redirect-validate-btn" } // inline, in a form
+  { path: "/admin/seo", button: "#redirect-validate-btn" }, // inline, in a form
+  { path: "/admin/users", button: ".data-toolbar-submit" } // main, with `btn`
 ];
 
 const tenantId = process.env.E2E_TENANT_ID;

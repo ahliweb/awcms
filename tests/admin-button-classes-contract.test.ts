@@ -131,6 +131,23 @@ describe("Issue #1723: admin buttons carry a button class", () => {
     expect(offenders).toEqual([]);
   });
 
+  test("a card of actions has one main button (Issue #2264)", async () => {
+    for (const [file, title] of [
+      ["src/pages/admin/crm-leads/[id].astro", "crm-lead-actions-title"],
+      [
+        "src/pages/admin/social-publishing/[id].astro",
+        "social-publication-actions-title"
+      ]
+    ] as const) {
+      const source = await readFile(file, "utf8");
+      const start = source.indexOf(`aria-labelledby="${title}"`);
+      expect(start).toBeGreaterThan(0);
+      const card = source.slice(start, source.indexOf("</section>", start));
+
+      expect(card.match(/btn-primary/g), file).toHaveLength(1);
+    }
+  });
+
   test("the vocabulary classes the screens rely on are defined", async () => {
     const css =
       (await readFile("src/styles/admin.css", "utf8")) +
