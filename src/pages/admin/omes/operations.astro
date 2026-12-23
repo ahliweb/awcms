@@ -22,6 +22,7 @@
  * requirement) — there is no second, OMES-specific approval inbox here.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminTime from "../../../components/AdminTime.astro";
 import "../../../styles/admin-screens.css";
 import "../../../styles/omes-control-center.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
@@ -319,7 +320,9 @@ function approvalsLink(request: OperationRequestSummary): string {
                       </span>
                     </td>
                     <td data-label={t("Requested")}>
-                      <span class="cell-muted">{request.createdAt}</span>
+                      <span class="cell-muted">
+                        <AdminTime value={request.createdAt} />
+                      </span>
                     </td>
                     <td data-label={t("Approval")}>
                       {request.workflowInstanceId ? (

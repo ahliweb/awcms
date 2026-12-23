@@ -26,6 +26,7 @@ describe("a raw time", () => {
         "observed_at"
       ],
       [`<p set:text={" · " + event.eventTimestamp} />`, "eventTimestamp"],
+      [`<p>{t("As of {time}", { time: scene.as_of })}</p>`, "as_of"],
       [`<p>{run.finishedAt.toISOString()}</p>`, "finishedAt"],
       [`<p>{new Date().toISOString()}</p>`, "toISOString()"],
       [`{rows.map((row) => (<b>{row.createdAt}</b>))}`, "createdAt"]
@@ -49,6 +50,15 @@ describe("a raw time", () => {
         fields(`---\n${body}\n---\n<td>{show(row.createdAt)}</td>`)
       ).toEqual(["createdAt"]);
     }
+  });
+
+  test("is one that a function of the page writes, whatever the field is called", () => {
+    const page = `---
+      function show(value: Date) { return value.toISOString(); }
+      ---
+      <td>{show(delegation.effective_from)}</td>`;
+
+    expect(fields(page)).toEqual(["toISOString()"]);
   });
 });
 

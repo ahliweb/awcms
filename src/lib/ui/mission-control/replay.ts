@@ -29,6 +29,7 @@ import {
   type MissionControlReplayEvent,
   type MissionControlReplayWindow
 } from "../../../modules/omes-control/domain/mission-control-types";
+import { utcDateTime } from "../utc-date-time";
 import { VISUAL_STATE_TONE, el, isSafeDetailRoute } from "./vocab";
 
 type Dict = Record<string, string>;
@@ -171,8 +172,8 @@ export function startReplay(host: ReplayHost): ReplayApi {
   }
 
   function setBanner(asOf: string): void {
-    shownAsOf = asOf;
-    if (bannerEl) bannerEl.textContent = text("banner", { time: asOf });
+    shownAsOf = utcDateTime(asOf);
+    if (bannerEl) bannerEl.textContent = text("banner", { time: shownAsOf });
   }
 
   function cancelRequests(): void {
@@ -255,7 +256,7 @@ export function startReplay(host: ReplayHost): ReplayApi {
       )
     );
     btn.append(
-      el("span", "cell-muted", event.at),
+      el("span", "cell-muted", utcDateTime(event.at)),
       el("span", "omes-mc-kind", host.labels.kinds?.[event.kind] ?? event.kind),
       el("span", "omes-mc-label", event.source_id),
       pill
@@ -297,8 +298,8 @@ export function startReplay(host: ReplayHost): ReplayApi {
           text("gapLine", {
             source: host.labels.sources?.[gap.source_kind] ?? gap.source_kind,
             reason: L[`reason_${gap.reason}`] ?? gap.reason,
-            from: gap.from,
-            to: gap.to
+            from: utcDateTime(gap.from),
+            to: utcDateTime(gap.to)
           })
         )
       )
@@ -307,16 +308,17 @@ export function startReplay(host: ReplayHost): ReplayApi {
 
   function renderPosition(): void {
     const total = events.length;
+    const at = utcDateTime(asOfFor(pos));
     const label =
       pos === 0
         ? (L.windowStart ?? "")
         : text("position", {
             n: String(pos),
             total: String(total),
-            time: asOfFor(pos)
+            time: at
           });
     if (atEl) {
-      atEl.textContent = `${asOfFor(pos)} — ${label}`;
+      atEl.textContent = `${at} — ${label}`;
       atEl.setAttribute("aria-live", playing ? "off" : "polite");
     }
     if (scrub) {
@@ -559,7 +561,9 @@ export function startReplay(host: ReplayHost): ReplayApi {
       const now = Math.floor(host.serverNow() / 1000) * 1000;
       host.announce(
         text("announceHistory", {
-          time: wire(fromUrl?.at ?? fromUrl?.from ?? now - DEFAULT_RANGE_MS)
+          time: utcDateTime(
+            wire(fromUrl?.at ?? fromUrl?.from ?? now - DEFAULT_RANGE_MS)
+          )
         })
       );
       if (fromUrl) void load(fromUrl.from, fromUrl.to, fromUrl.at);

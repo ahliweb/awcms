@@ -42,6 +42,7 @@ import {
 import { auditSeverityLabel } from "../src/lib/i18n/labels/audit-severity";
 import { omesEnrollmentStatusLabel } from "../src/lib/i18n/labels/omes-enrollment";
 import { omesOperationStatusLabel } from "../src/lib/i18n/labels/omes-operation";
+import { tenantStatusLabel } from "../src/lib/i18n/labels/tenant-status";
 import { getTranslator } from "../src/lib/i18n";
 import {
   BLOG_CONTENT_STATUSES,
@@ -239,5 +240,12 @@ describe("shared enum label helpers stay exhaustive (Issue #861)", () => {
     expect(omesOperationStatusLabel(t, "not_a_real_status")).toBe(
       "not_a_real_status"
     );
+  });
+
+  test("tenantStatusLabel translates every known status, and only those", () => {
+    for (const status of ["active", "inactive", "suspended"] as const) {
+      expect(tenantStatusLabel(t, status)).not.toBe(status);
+    }
+    expect(tenantStatusLabel(t, "not_a_real_status")).toBe("not_a_real_status");
   });
 });

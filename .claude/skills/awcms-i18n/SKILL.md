@@ -101,7 +101,7 @@ exhaustiveness.
 
 ## Locale-aware formatters
 
-`src/lib/i18n/format.ts` — `formatNumber`/`formatCurrency`/`formatDate`/`formatDateTime`, built on `Intl` with `LOCALE_INTL_TAG` and the timezone fixed to `Asia/Jakarta`. **Gotcha**: `Intl.NumberFormat` currency style inserts U+00A0 (no-break space) between symbol and number, not an ordinary space — a test asserting `" "` fails for a reason you cannot see in the diff.
+`src/lib/i18n/format.ts` — `formatNumber`/`formatCurrency`/`formatDate`/`formatDateTime`, built on `Intl` with `LOCALE_INTL_TAG`. The caller always names the time zone; a stored time on an admin screen goes through `AdminTime.astro` (doc 14 §System-screen components). **Gotcha**: `Intl.NumberFormat` currency style inserts U+00A0 (no-break space) between symbol and number, not an ordinary space — a test asserting `" "` fails for a reason you cannot see in the diff.
 
 ## Adding a new locale (`ms`/`ar`, etc.)
 

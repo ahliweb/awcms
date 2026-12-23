@@ -35,6 +35,7 @@
  * `tests/e2e/admin-offices.e2e.ts`.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminTime from "../../components/AdminTime.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { permissionKey } from "../../modules/identity-access/domain/access-control";
@@ -45,6 +46,7 @@ import { classifySyncHealthDisplay } from "../../modules/reporting/domain/sync-h
 import { fetchModuleUsageReport } from "../../modules/reporting/application/module-usage-report";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { getTranslatorFor } from "../../lib/i18n";
+import { tenantStatusLabel } from "../../lib/i18n/labels/tenant-status";
 
 const ssr = Astro.locals.ssrContext!;
 const { t } = getTranslatorFor(Astro.locals.locale);
@@ -221,8 +223,11 @@ const ICON_MODULES =
               <dt>{t("Tenant")}</dt>
               <dd>
                 {dashboard.tenantActivity.tenantName}
-                <span class="badge badge--muted">
-                  {dashboard.tenantActivity.tenantStatus}
+                <span
+                  class="badge badge--muted"
+                  data-status={dashboard.tenantActivity.tenantStatus}
+                >
+                  {tenantStatusLabel(t, dashboard.tenantActivity.tenantStatus)}
                 </span>
               </dd>
             </div>
@@ -236,7 +241,9 @@ const ICON_MODULES =
             </div>
             <div class="row">
               <dt>{t("Last login")}</dt>
-              <dd>{dashboard.tenantActivity.mostRecentLoginAt ?? "—"}</dd>
+              <dd>
+                <AdminTime value={dashboard.tenantActivity.mostRecentLoginAt} />
+              </dd>
             </div>
           </dl>
         </section>

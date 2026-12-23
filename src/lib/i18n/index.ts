@@ -69,7 +69,8 @@ export {
   formatCurrency,
   formatDate,
   formatDateTime,
-  formatNumber
+  formatNumber,
+  formatUtcDateTime
 } from "./format";
 export {
   DEFAULT_LOCALE,

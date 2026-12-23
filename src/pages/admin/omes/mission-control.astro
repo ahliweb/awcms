@@ -66,7 +66,7 @@ import "../../../styles/admin-screens.css";
 import "../../../styles/omes-control-center.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../../lib/logging/error-log";
-import { getTranslatorFor } from "../../../lib/i18n";
+import { formatUtcDateTime, getTranslatorFor } from "../../../lib/i18n";
 import { composeMissionControlSceneForViewer } from "../../../modules/omes-control/application/mission-control-directory";
 import {
   MISSION_CONTROL_VISUAL_STATES,
@@ -358,8 +358,17 @@ const clientScene = scene
     })
   : "";
 
+/** With seconds, like the script that redraws these every few seconds. */
+function shownTime(value: string): string {
+  return formatUtcDateTime(Astro.locals.locale, value, {
+    timeStyle: "medium"
+  });
+}
+
 function observedText(value: string | null): string {
-  return value ? t("Observed {time}", { time: value }) : t("Not observed");
+  return value
+    ? t("Observed {time}", { time: shownTime(value) })
+    : t("Not observed");
 }
 ---
 
@@ -432,7 +441,7 @@ function observedText(value: string | null): string {
               </span>
             </span>
             <span class="cell-muted" id="omes-mc-asof">
-              {t("As of {time}", { time: scene.as_of })}
+              {t("As of {time}", { time: shownTime(scene.as_of) })}
             </span>
           </p>
           <h2 class="admin-section-title" id="omes-mc-sources-title">

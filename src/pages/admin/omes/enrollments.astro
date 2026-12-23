@@ -90,6 +90,7 @@
  * gate is added.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminTime from "../../../components/AdminTime.astro";
 import "../../../styles/admin-screens.css";
 import "../../../styles/omes-control-center.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
@@ -174,10 +175,6 @@ const nextCursor: string | null =
   screen.state === "allowed" ? screen.data.nextCursor : null;
 const eligibleServers =
   screen.state === "allowed" ? screen.data.eligibleServers : [];
-
-function formatTimestamp(value: string | null): string {
-  return value ?? "—";
-}
 
 function linkWith(overrides: Record<string, string | null>): string {
   const params = new URLSearchParams(Astro.url.search);
@@ -280,7 +277,9 @@ function linkWith(overrides: Record<string, string | null>): string {
                       </span>
                     </td>
                     <td data-label={t("Registered")}>
-                      <span class="cell-muted">{server.createdAt}</span>
+                      <span class="cell-muted">
+                        <AdminTime value={server.createdAt} />
+                      </span>
                     </td>
                     <td data-label={t("Actions")}>
                       <button
@@ -411,17 +410,17 @@ function linkWith(overrides: Record<string, string | null>): string {
                     </td>
                     <td data-label={t("Challenge expires")}>
                       <span class="cell-muted">
-                        {formatTimestamp(enrollment.challengeExpiresAt)}
+                        <AdminTime value={enrollment.challengeExpiresAt} />
                       </span>
                     </td>
                     <td data-label={t("Enrolled")}>
                       <span class="cell-muted">
-                        {formatTimestamp(enrollment.enrolledAt)}
+                        <AdminTime value={enrollment.enrolledAt} />
                       </span>
                     </td>
                     <td data-label={t("Revoked")}>
                       <span class="cell-muted">
-                        {formatTimestamp(enrollment.revokedAt)}
+                        <AdminTime value={enrollment.revokedAt} />
                       </span>
                     </td>
                     <td data-label={t("Actions")}>

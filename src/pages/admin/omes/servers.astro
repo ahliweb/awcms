@@ -24,6 +24,7 @@
  * beyond the standard `window.confirm` is required here.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminTime from "../../../components/AdminTime.astro";
 import "../../../styles/admin-screens.css";
 import "../../../styles/omes-control-center.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
@@ -124,10 +125,6 @@ const selected: ServerDetail | null =
   screen.state === "allowed" ? screen.data.selected : null;
 const canRegister = screen.state === "allowed" && screen.data.canRegister;
 const canDelete = screen.state === "allowed" && screen.data.canDelete;
-
-function formatTimestamp(value: string | null): string {
-  return value ?? "—";
-}
 
 function linkWith(overrides: Record<string, string | null>): string {
   const params = new URLSearchParams(Astro.url.search);
@@ -347,11 +344,13 @@ const columns = 6 + (canDelete ? 1 : 0);
                     </td>
                     <td data-label={t("Heartbeat")}>
                       <span class="cell-muted">
-                        {formatTimestamp(server.lastHeartbeatAt)}
+                        <AdminTime value={server.lastHeartbeatAt} />
                       </span>
                     </td>
                     <td data-label={t("Registered")}>
-                      <span class="cell-muted">{server.createdAt}</span>
+                      <span class="cell-muted">
+                        <AdminTime value={server.createdAt} />
+                      </span>
                     </td>
                     <td data-label={t("Evidence")}>
                       <a
@@ -479,12 +478,12 @@ const columns = 6 + (canDelete ? 1 : 0);
                         </td>
                         <td data-label={t("Enrolled")}>
                           <span class="cell-muted">
-                            {formatTimestamp(enrollment.enrolledAt)}
+                            <AdminTime value={enrollment.enrolledAt} />
                           </span>
                         </td>
                         <td data-label={t("Revoked")}>
                           <span class="cell-muted">
-                            {formatTimestamp(enrollment.revokedAt)}
+                            <AdminTime value={enrollment.revokedAt} />
                           </span>
                         </td>
                       </tr>

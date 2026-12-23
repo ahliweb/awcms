@@ -365,6 +365,18 @@ test.describe("every admin screen renders", () => {
     expect(boxes, "the sweep measured hardly any checkbox").toBeGreaterThan(50);
   });
 
+  test("the dashboard shows the last login as a date, with its zone", async ({
+    page
+  }) => {
+    await page.goto("/admin");
+    const login = page.locator(".dashboard-card time");
+
+    await expect(login).toHaveText(
+      /^\d{1,2} \p{L}+ \d{4}, \d{2}[.:]\d{2} UTC$/u
+    );
+    await expect(login).toHaveAttribute("datetime", /^\d{4}-.+Z$/);
+  });
+
   for (const route of dynamicRoutes) {
     test(`${route.url} renders with a real id`, async ({ page }) => {
       // Already authenticated as the owner: the `setup` project logged in once

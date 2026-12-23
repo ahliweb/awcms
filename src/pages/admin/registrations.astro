@@ -17,6 +17,7 @@
  * admit anyone.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminTime from "../../components/AdminTime.astro";
 import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
@@ -175,7 +176,9 @@ const columnCount = canApprove || canReject ? 4 : 3;
                   <td data-label={t("Email")}>
                     <code class="cell-code">{entry.loginIdentifierMasked}</code>
                   </td>
-                  <td data-label={t("Requested")}>{entry.requestedAt}</td>
+                  <td data-label={t("Requested")}>
+                    <AdminTime value={entry.requestedAt} />
+                  </td>
                   {columnCount === 4 && (
                     <td data-label={t("Actions")}>
                       <RowActions

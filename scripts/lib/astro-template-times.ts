@@ -4,11 +4,13 @@
  * `tests/astro-template-times.test.ts`.
  *
  * A field is taken for a time by its name. It is raw when it is shown as it is,
- * through `toISOString()`, or through a function of the page that hands it back.
- * Every other function and method is taken for a formatter.
+ * or through a function of the page that hands it back. `toISOString()` is raw
+ * whatever it is called on. Every other function and method is taken for a
+ * formatter.
  *
- * It does not see a time under another name, or one that a page script writes.
- * `tests/e2e/admin-screens-render.e2e.ts` reads what the screens really show.
+ * It does not see a stored text under another name, or a time that a page script
+ * writes. `tests/e2e/admin-screens-render.e2e.ts` reads what the screens really
+ * show.
  */
 import {
   childrenOf,
@@ -19,12 +21,14 @@ import {
   type TemplateNode
 } from "./astro-template-text";
 
-const TIME_FIELD = /(?:At|Until|Timestamp|_at)$/;
+const TIME_FIELD = /(?:At|Until|Timestamp|_at|as_of)$/;
 
 export interface RawTime {
   readonly line: number;
   readonly field: string;
 }
+
+type Values = readonly (TemplateNode | undefined)[] | undefined;
 
 const isFunction = (node: TemplateNode | undefined): boolean =>
   /Function/.test(node?.type ?? "");
@@ -44,73 +48,72 @@ function returnedBy(fn: TemplateNode): TemplateNode[] {
 }
 
 export function findRawTimes(source: string): RawTime[] {
-  const page = parseTemplate(source);
   const found: RawTime[] = [];
 
-  /** The functions of the page, and whether each hands a time back unchanged. */
+  /** The functions of the page, and those that are being read. */
   const functions = new Map<string, TemplateNode>();
-  const handsBack = new Map<TemplateNode, boolean>();
+  const beingRead = new Set<TemplateNode>();
 
-  /** The time that a value shows unchanged. `times`: names that also hold one. */
+  /** The first of these values that is a raw time. `times`: more names of one. */
   const rawTimeIn = (
-    value: TemplateNode | undefined,
-    times: ReadonlySet<string>
+    values: Values,
+    times?: ReadonlySet<string>
   ): string | undefined => {
-    const firstOf = (
-      values: readonly (TemplateNode | undefined)[] = []
-    ): string | undefined => {
-      for (const one of values) {
-        const time = rawTimeIn(one, times);
-        if (time) return time;
+    for (const value of values ?? []) {
+      const time = rawTimeOf(unwrapped(value), times);
+      if (time) return time;
+    }
+    return undefined;
+  };
+
+  const rawTimeOf = (
+    value: TemplateNode | undefined,
+    times?: ReadonlySet<string>
+  ): string | undefined => {
+    switch (value?.type) {
+      case "Identifier": {
+        const name = nameOf(value);
+        return times?.has(name) || TIME_FIELD.test(name) ? name : undefined;
       }
-      return undefined;
-    };
 
-    const shown = unwrapped(value);
-
-    switch (shown?.type) {
-      case "Identifier":
       case "MemberExpression": {
-        const name = nameOf(shown.property ?? shown);
-        const isTime =
-          TIME_FIELD.test(name) || (!shown.property && times.has(name));
-        return isTime ? name : undefined;
+        const name = nameOf(value.property);
+        return TIME_FIELD.test(name) ? name : undefined;
       }
 
       case "ConditionalExpression":
-        return firstOf([shown.consequent, shown.alternate]);
+        return rawTimeIn([value.consequent, value.alternate], times);
 
       case "LogicalExpression":
-        return firstOf(
-          shown.operator === "&&" ? [shown.right] : [shown.left, shown.right]
+        return rawTimeIn(
+          value.operator === "&&" ? [value.right] : [value.left, value.right],
+          times
         );
 
       case "BinaryExpression":
-        return shown.operator === "+"
-          ? firstOf([shown.left, shown.right])
+        return value.operator === "+"
+          ? rawTimeIn([value.left, value.right], times)
           : undefined;
 
       case "TemplateLiteral":
-        return firstOf(shown.expressions);
+        return rawTimeIn(value.expressions, times);
 
       case "CallExpression": {
-        const callee = unwrapped(shown.callee);
+        const callee = unwrapped(value.callee);
 
         if (nameOf(callee?.property) === "toISOString") {
-          return rawTimeIn(callee?.object, times) ?? "toISOString()";
+          return rawTimeIn([callee?.object], times) ?? "toISOString()";
         }
         if (TRANSLATORS.has(nameOf(callee))) {
-          return firstOf(
-            shown.arguments
-              ?.flatMap((argument) => argument.properties ?? [])
-              .map((entry) => entry.value as TemplateNode)
+          const given = value.arguments?.flatMap((one) => one.properties ?? []);
+          return rawTimeIn(
+            given?.map((entry) => entry.value as TemplateNode),
+            times
           );
         }
 
-        const helper = functions.get(nameOf(callee));
-        return helper && isHandedBackBy(helper)
-          ? firstOf(shown.arguments)
-          : undefined;
+        const called = functions.get(nameOf(callee));
+        return called && rawTimeFrom(called, rawTimeIn(value.arguments, times));
       }
 
       default:
@@ -118,20 +121,22 @@ export function findRawTimes(source: string): RawTime[] {
     }
   };
 
-  const isHandedBackBy = (helper: TemplateNode): boolean => {
-    const known = handsBack.get(helper);
-    if (known !== undefined) return known;
+  /** The raw time that a function of the page shows, given this one or none. */
+  const rawTimeFrom = (
+    called: TemplateNode,
+    time: string | undefined
+  ): string | undefined => {
+    if (beingRead.has(called)) return undefined;
 
-    // For a function that calls itself.
-    handsBack.set(helper, false);
-
-    const parameters = new Set(helper.params?.map((name) => nameOf(name)));
-    const result = returnedBy(helper).some((value) =>
-      rawTimeIn(value, parameters)
+    const parameters = new Set(
+      time ? called.params?.map((parameter) => nameOf(parameter)) : []
     );
-    handsBack.set(helper, result);
 
-    return result;
+    beingRead.add(called);
+    const shown = rawTimeIn(returnedBy(called), parameters);
+    beingRead.delete(called);
+
+    return shown && parameters.has(shown) ? time : shown;
   };
 
   const collectFunctions = (node: TemplateNode): void => {
@@ -154,7 +159,7 @@ export function findRawTimes(source: string): RawTime[] {
     }
 
     if (node.type === "JSXExpressionContainer") {
-      const field = rawTimeIn(node, new Set());
+      const field = rawTimeIn([node]);
       const line = source.slice(0, node.start).split("\n").length;
       if (field) found.push({ line, field });
     }
@@ -162,7 +167,7 @@ export function findRawTimes(source: string): RawTime[] {
     childrenOf(node).forEach(readTemplate);
   };
 
-  readTemplate(page);
+  readTemplate(parseTemplate(source));
 
   return found;
 }
