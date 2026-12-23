@@ -245,7 +245,10 @@ describe("/admin/blog permission gates", () => {
     expect(page).toContain("/api/v1/blog/posts/${id}/restore`");
     expect(page).toContain("/api/v1/blog/posts/${id}/purge`");
     expect(page).toContain("/api/v1/blog/posts/${id}/submit-review`");
-    expect(page).toContain("/api/v1/blog/posts/${postId}`");
+    // Delete goes out through the reason panel (Issue #2244).
+    expect(page).toContain(
+      "data-reason-action={`/api/v1/blog/posts/${post.id}`}"
+    );
     expect(page).toContain(
       "/api/v1/blog/posts/${postId}/revisions/${revisionId}/restore`"
     );

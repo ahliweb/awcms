@@ -232,7 +232,10 @@ describe("/admin/blog-pages permission gates", () => {
     expect(page).toContain("/api/v1/blog/pages/${id}/archive`");
     expect(page).toContain("/api/v1/blog/pages/${id}/restore`");
     expect(page).toContain("/api/v1/blog/pages/${id}/purge`");
-    expect(page).toContain("/api/v1/blog/pages/${pageId}`");
+    // Delete goes out through the reason panel (Issue #2244).
+    expect(page).toContain(
+      "data-reason-action={`/api/v1/blog/pages/${entry.id}`}"
+    );
   });
 
   test("the four lifecycle mutations send a key; create, update and delete do not", async () => {

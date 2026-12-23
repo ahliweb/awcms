@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:a3b753e2c9149871dd8899e19d6919b02ecb61afbdc5284a42d67e2b35cf07ad -->
+<!-- i18n-source-hash: sha256:d9499cc59cf2e81060f9b112f1bf265e2211ddfe8e86d5914e5b7983ee120573 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -263,10 +263,10 @@ Tiga bagian bersama menjaga layar System (`/admin/*`) tetap seragam. Pakai sebel
 **`RowActions`** (`src/components/RowActions.astro`, klien `src/lib/ui/row-actions-client.ts`) adalah sel aksi sebuah baris tabel: satu aksi utama dan menu "More".
 
 - Slot `primary`: satu `<button class="btn-secondary admin-row-primary ...">` (atau `<a class="btn btn-secondary admin-row-primary">` untuk tautan). Hilangkan bila tak ada aksi yang jelas utama.
-- Slot default: butir menu, masing-masing `<button type="button" role="menuitem" class="admin-row-menu-item ...">` yang mempertahankan kait `js-*`/`data-*`, sehingga handler `onAction()` berjalan tanpa diubah. Butir navigasi murni (Revisions, Preview) boleh berupa `<a role="menuitem" class="admin-row-menu-item" href="...">`; klien membuat Spasi mengaktifkannya seperti tombol. **Butir destruktif paling akhir**, memakai `admin-row-menu-item--danger` dan tetap berkonfirmasi (`confirmAction()` atau `data-confirm`).
+- Slot default: butir menu, masing-masing `<button type="button" role="menuitem" class="admin-row-menu-item ...">` yang mempertahankan kait `js-*`/`data-*`, sehingga handler `onAction()` berjalan tanpa diubah. Butir navigasi murni (Revisions, Preview) boleh berupa `<a role="menuitem" class="admin-row-menu-item" href="...">`; klien membuat Spasi mengaktifkannya seperti tombol. **Butir destruktif paling akhir**, memakai `admin-row-menu-item--danger` dan tetap berkonfirmasi (`confirmAction()`, `data-confirm`, atau panel alasan lewat `data-reason-*`).
 - `menuId` unik per baris; `label` adalah nama aksesibel terjemahan dan memuat kata "More" (WCAG 2.5.3). Beri `menu={false}` bila tak ada butir menu yang berlaku.
 - Skrip halaman mengimpor `initRowActions` dari klien dan memanggilnya sekali (CSP: hanya skrip ter-bundel yang berjalan). Menu terbuka dengan klik atau Enter/Spasi, berpindah dengan tombol panah, dan menutup dengan Esc atau Tab. Tes e2e membuka `[data-row-menu-trigger]` baris dulu sebelum mengeklik butir menu.
-- **Pakai** untuk baris dengan beberapa tombol polos setara. **Jangan pakai** untuk baris yang aksinya membuka panel alasan per baris (`data-reason-*`) atau form ubah tersembunyi: itu butuh rancangan sendiri. Sapuan Isu #1796 mencatat layar mana yang diubah dan mana yang dikecualikan, beserta alasannya.
+- **Pakai** untuk baris dengan beberapa tombol polos setara. **Jangan pakai** untuk baris yang aksinya membuka form ubah tersembunyi: itu butuh rancangan sendiri. Butir menu boleh membuka dialog, termasuk panel alasan (`/admin/blog`): klien memindahkan fokus ke tombol More sebelum handler butir berjalan, jadi menutup dialog mengembalikan fokus ke sana. Sapuan Isu #1796 mencatat layar mana yang diubah dan mana yang dikecualikan, beserta alasannya.
 
 `tests/admin-row-actions-contract.test.ts` memuat daftar layar yang sudah diubah; tambahkan layarmu ke sana.
 
