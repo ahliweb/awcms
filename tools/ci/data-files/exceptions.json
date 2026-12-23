@@ -1,0 +1,9 @@
+{
+  "exceptions": [
+    {
+      "path": "data/idn-admin-regions/upstream/cahyadsn-wilayah/db/",
+      "files": 4,
+      "reason": "Public data on Indonesian administrative regions: codes and names, areas, population totals per region, and islands. Vendored from cahyadsn/wilayah under the MIT license (ADR-0046). No personal data beyond the upstream author's copyright notice."
+    }
+  ]
+}
