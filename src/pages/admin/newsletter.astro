@@ -286,7 +286,7 @@ const columnCount = canConfigure ? 6 : 5;
                       <>
                         <span class="cell-muted">
                           {formatTimestamp(item.suppressedAt)}
-                        </span>
+                        </span>{" "}
                         <span
                           class="cell-muted"
                           set:text={item.suppressionReason ?? ""}

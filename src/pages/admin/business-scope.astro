@@ -616,8 +616,8 @@ const decidedColumns = canRevokeException ? 7 : 6;
                 <p class="admin-card-hint">
                   {t(
                     "Ids, not pickers: a selectable list of every tenant user is a directory this module gates separately, and"
-                  )}
-                  <a href="/admin/users">{t("the Users screen")}</a>
+                  )}{" "}
+                  <a href="/admin/users">{t("the Users screen")}</a>{" "}
                   {t(
                     "is where that lookup already belongs. Assigning to yourself is refused by the endpoint."
                   )}
@@ -656,8 +656,8 @@ const decidedColumns = canRevokeException ? 7 : 6;
                 <p id="assign-scope-type-hint" class="admin-field-hint">
                   {t(
                     "Only a scope type some module can RESOLVE is accepted \u2014 this base resolves"
-                  )}
-                  <code>{t("office")}</code>
+                  )}{" "}
+                  <code>{t("office")}</code>{" "}
                   {t(
                     "against the office tree. Anything else is refused rather than assumed, which is what keeps an unresolvable scope from reading as unrestricted access."
                   )}

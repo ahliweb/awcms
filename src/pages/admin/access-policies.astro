@@ -146,7 +146,7 @@ const scopeOf = (policy: AbacPolicyRecord): string =>
           {policies.map((policy) => (
             <tr data-policy-id={policy.id}>
               <td data-label={t("Policy code")}>
-                {policy.policyCode}
+                {policy.policyCode}{" "}
                 {policy.description && (
                   <span class="cell-secondary">{policy.description}</span>
                 )}

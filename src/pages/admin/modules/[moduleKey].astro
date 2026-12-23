@@ -96,7 +96,7 @@ function pretty(value: Record<string, unknown>): string {
       modules list and has no sidebar entry of its own, so the shell has nothing
       to derive the middle crumb from. */}
   <Fragment slot="page-description">
-    {t("Per-tenant overrides for")}
+    {t("Per-tenant overrides for") + " "}
     <code>{moduleKey}</code>
     {t(
       ". The module ships defaults in code; this tenant may override them key by key. What the rest of the system reads is the two merged together."
@@ -179,8 +179,8 @@ function pretty(value: Record<string, unknown>): string {
             <p class="admin-card-hint">
               {t(
                 "This is a PATCH, not a replacement. Keys you write here are merged into the override above; keys you leave out are kept as they are."
-              )}
-              <strong>{t("Leaving a key out does not remove it")}</strong>
+              )}{" "}
+              <strong>{t("Leaving a key out does not remove it")}</strong>{" "}
               {t(
                 "\u2014 there is no way to remove an override through the API yet, so to undo one, set it back to the default value shown above."
               )}
