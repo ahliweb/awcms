@@ -132,29 +132,29 @@ describe("sendEdgeCachePurge on the wire", () => {
     expect(received[0]?.key).toBe("t:abc:m:blog_content");
   });
 
-  test("4xx is not retryable, 5xx is", async () => {
-    received = [];
-    respondWith = 403;
+  test("the status says whether the key, the caller or Varnish is at fault (Issue #2248)", async () => {
+    // The job parks one row for the first, and stops for the other two.
+    for (const [status, kind] of [
+      [400, "rejected"],
+      [401, "auth"],
+      [403, "auth"],
+      [500, "unavailable"],
+      [503, "unavailable"]
+    ] as const) {
+      respondWith = status;
 
-    const rejected = await sendEdgeCachePurge("t:abc", {
-      config: configFor(endpoint())
-    });
+      const outcome = await sendEdgeCachePurge("t:abc", {
+        config: configFor(endpoint())
+      });
 
-    expect(rejected).toMatchObject({ ok: false, retryable: false });
-
-    respondWith = 503;
-
-    const unavailable = await sendEdgeCachePurge("t:abc", {
-      config: configFor(endpoint())
-    });
-
-    expect(unavailable).toMatchObject({ ok: false, retryable: true });
+      expect(outcome, `status ${status}`).toMatchObject({ ok: false, kind });
+    }
   });
 
   test("the 500 of a refused ban keeps the purge out of done (Issue #2225)", async () => {
     // The bundled VCL answers 500 when Varnish refuses the ban expression. The
     // job marks a row done only for `ok: true`, and gives up at once only for
-    // `retryable: false`.
+    // `kind: "rejected"`.
     received = [];
     respondWith = 500;
 
@@ -165,7 +165,7 @@ describe("sendEdgeCachePurge on the wire", () => {
     expect(refused).toEqual({
       ok: false,
       detail: "Varnish rejected the purge with status 500.",
-      retryable: true
+      kind: "unavailable"
     });
     expect(received).toHaveLength(1);
   });
@@ -178,7 +178,7 @@ describe("sendEdgeCachePurge on the wire", () => {
       config: configFor(endpoint())
     });
 
-    expect(outcome).toMatchObject({ ok: false, retryable: false });
+    expect(outcome).toMatchObject({ ok: false, kind: "rejected" });
     // Nothing on the wire at all: a regex must never reach the edge.
     expect(received).toHaveLength(0);
   });
@@ -188,7 +188,7 @@ describe("sendEdgeCachePurge on the wire", () => {
       config: { ...configFor(endpoint()), purgeEndpoint: null }
     });
 
-    expect(outcome).toMatchObject({ ok: false, retryable: false });
+    expect(outcome).toMatchObject({ ok: false, kind: "rejected" });
   });
 });
 
@@ -203,5 +203,15 @@ describe("the VCL accepts what the client sends", () => {
     expect(vcl).toMatch(/req\.method\s*==\s*"POST"/);
     // The operator escape hatch stays.
     expect(vcl).toMatch(/req\.method\s*==\s*"BAN"/);
+  });
+
+  test("default.vcl answers 403 for the caller and 400 for the key (Issue #2248)", async () => {
+    // The client sorts failures by these statuses. A 400 for a bad token would
+    // park every waiting row again.
+    const vcl = await Bun.file("infra/varnish/default.vcl").text();
+
+    expect(vcl).toContain('synth(403, "Not allowed")');
+    expect(vcl).toContain('synth(403, "Bad purge token")');
+    expect(vcl).toContain('synth(400, "Bad purge key")');
   });
 });

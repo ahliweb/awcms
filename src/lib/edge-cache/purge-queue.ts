@@ -144,9 +144,10 @@ export async function markEdgeCachePurgeDone(
 /**
  * Hand a claimed row back WITHOUT spending an attempt (Issue #1282).
  *
- * For back-pressure and configuration faults at the CDN (rate limit, rejected
- * credential): nothing is wrong with the row, so it must not walk toward the
- * dead-letter just because the account-wide limit was hit or a token expired.
+ * For back-pressure and configuration faults (a CDN rate limit, a credential
+ * that the CDN or Varnish refuses): nothing is wrong with the row, so it must not
+ * walk toward the dead-letter just because the account-wide limit was hit or a
+ * token does not match.
  * Also for rows claimed behind an unavailable Varnish: they were never sent
  * (Issue #2236). `claim` already counted this attempt, so it is given back here.
  */
@@ -183,10 +184,10 @@ export async function markEdgeCachePurgeFailed(
   errorDetail: string,
   now: Date,
   /**
-   * True for a failure that cannot succeed on retry — a missing endpoint, a
-   * rejected token, an unsafe key. Such a row parks in `failed` immediately
-   * instead of burning five attempts, so the operator sees the real cause
-   * rather than a generic exhausted-retries row.
+   * True for a failure that cannot succeed on retry — a missing endpoint, an
+   * unsafe key. Such a row parks in `failed` immediately instead of burning five
+   * attempts, so the operator sees the real cause rather than a generic
+   * exhausted-retries row.
    */
   terminal = false
 ): Promise<void> {
