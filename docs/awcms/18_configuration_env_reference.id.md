@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:029609b7218f99948f3bf3135d1a8ad295019626a1af5a41e20f64615f4ee870 -->
+<!-- i18n-source-hash: sha256:0eb18e1c70258ddc3acffe432e0e3f98a9281dec753d91f2eeeee5b98545879d -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -442,7 +442,7 @@ dikonfigurasi di sini DAN container Varnish dipasang di depan
 | ------------------------------------------- | ------------- | ----------------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | `EDGE_CACHE_MODE`                           | –             | `off`             | –        | `off` (inert) \| `auto` (TTL menanjak hanya saat origin tertekan — direkomendasikan) \| `on` (selalu iklankan TTL terdeklarasi). Mode TIDAK pernah mengubah APA yang boleh di-cache — itu allow-list fail-closed                                                           |
 | `EDGE_CACHE_PURGE_ENDPOINT`                 | bila aktif    | –                 | –        | Listener Varnish tujuan permintaan `BAN` (invalidasi), mis. `http://varnish:80`. Tanpa ini konten yang diedit tetap tampil sampai TTL habis. Catatan: purge menjangkau **Varnish saja** — lihat §Batas jangkauan purge di `edge-cache-architecture.md`                     |
-| `EDGE_CACHE_PURGE_TOKEN`                    | bila endpoint | –                 | Ya       | Shared secret header `X-Edge-Purge-Token`, wajib sama dengan milik container Varnish. Endpoint TANPA token = temuan CRITICAL `security:readiness`: VCL menolak BAN tak-terautentikasi, tiap invalidasi gagal senyap dan situs menyajikan konten basi sambil terlihat sehat |
+| `EDGE_CACHE_PURGE_TOKEN`                    | bila endpoint | –                 | Ya       | Shared secret header `X-Edge-Purge-Token`, wajib sama dengan milik container Varnish. Endpoint TANPA token = temuan CRITICAL `security:readiness`: VCL menolak BAN tak-terautentikasi, tiap invalidasi mendapat 403 dan situs menyajikan konten basi sambil terlihat sehat |
 | `EDGE_CACHE_MAX_TTL_SECONDS`                | –             | `300`             | –        | Plafon keras TTL tepi yang diiklankan; meng-clamp surface yang mendeklarasikan lebih panjang. Nilai `0` saat cache aktif = tidak ada yang pernah di-cache (dilaporkan validator)                                                                                           |
 | `EDGE_CACHE_STALE_WHILE_REVALIDATE_SECONDS` | –             | `600`             | –        | Lama tepi boleh menyajikan salinan basi sambil revalidasi latar — proteksi utama thundering herd ke database                                                                                                                                                               |
 | `EDGE_CACHE_AUTO_REQUEST_RATE_THRESHOLD`    | –             | `5`               | –        | Ambang request/detik berkelanjutan yang memulai tanjakan TTL mode `auto` (TTL penuh tercapai pada 2× ambang)                                                                                                                                                               |
@@ -456,7 +456,7 @@ dikonfigurasi di sini DAN container Varnish dipasang di depan
 | `EDGE_CACHE_CDN_API_BASE`                   | –             | API Cloudflare v4 | –        | Override basis API opsional; `https://`, atau `http://` hanya di loopback                                                                                                                                                                                                  |
 
 Salah isi yang paling mahal bukan yang memerahkan boot: endpoint tanpa token
-(invalidasi gagal senyap, konten basi tak terbatas) dan `MAX_TTL` yang
+(tiap invalidasi mendapat 403, konten basi tak terbatas) dan `MAX_TTL` yang
 dinaikkan tanpa sadar (satu deklarasi ceroboh mem-pin konten basi di tepi) —
 keduanya diperiksa `config:validate`/`security:readiness`, bukan ditebak.
 

@@ -194,7 +194,7 @@ export type EdgeCacheValidationFinding = {
  *
  * The one **fail** is a purge endpoint with no token: that combination means the
  * app would issue unauthenticated BANs, and the bundled VCL would reject them,
- * so invalidation silently never happens and the site serves stale content
+ * so invalidation never happens and the site serves stale content
  * indefinitely. Silent staleness is far worse than a loud startup error.
  */
 export function validateEdgeCacheConfig(
@@ -231,7 +231,7 @@ export function validateEdgeCacheConfig(
       severity: "fail",
       code: "edge_cache_purge_token_missing",
       message:
-        "EDGE_CACHE_PURGE_ENDPOINT is set without EDGE_CACHE_PURGE_TOKEN — the bundled VCL rejects unauthenticated BAN requests, so every invalidation would fail silently."
+        "EDGE_CACHE_PURGE_ENDPOINT is set without EDGE_CACHE_PURGE_TOKEN — the bundled VCL rejects unauthenticated BAN requests, so every invalidation would be refused."
     });
   }
 

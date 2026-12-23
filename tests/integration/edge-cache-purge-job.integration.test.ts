@@ -1,6 +1,6 @@
 /**
  * `bun run edge-cache:purge` against a real PostgreSQL and a real HTTP server
- * (Issue #2236).
+ * (Issues #2236 and #2248).
  *
  * The defect sat between two halves that are each correct alone. The queue
  * hands a failed row back as `pending`, and the job keeps claiming until
@@ -9,6 +9,9 @@
  * invalidation that was waiting. A test of either half stays green. This one
  * runs the job as its own process, logged in as `awcms_worker`, and reads the
  * rows back.
+ *
+ * A refused token (#2248) emptied the queue in the same way, one attempt per
+ * row, and the job still exited 0.
  *
  * What each test would catch is in its name. Two of them pin behavior that
  * must NOT change with the fix: a rejected request still parks its row at once,
@@ -148,7 +151,7 @@ async function enqueueFour(): Promise<string[]> {
   return ["t:a:m:one", "t:a:m:two", "t:a:m:three", "t:b:m:one"];
 }
 
-suite("edge-cache:purge during an outage (Issue #2236)", () => {
+suite("edge-cache:purge when Varnish takes no purge (#2236, #2248)", () => {
   beforeAll(async () => {
     await setupIntegrationDatabase();
     await resetDatabase();
@@ -266,9 +269,50 @@ suite("edge-cache:purge during an outage (Issue #2236)", () => {
   );
 
   test(
-    "a rejected request still parks its row at once and does not stop the run",
+    "a refused token keeps every row, counts no attempt and fails the run",
     async () => {
-      const varnish = startVarnish((key) => (key === "t:a:m:two" ? 403 : 200));
+      const varnish = startVarnish(() => 403);
+
+      await enqueueFour();
+
+      const run = await runJob(varnish.url);
+      const rows = await queue();
+
+      expect(varnish.keys).toHaveLength(1);
+      expect(statuses(rows)).toEqual(Array(4).fill("pending"));
+      expect(totalAttempts(rows)).toBe(0);
+      expect(run.code).toBe(1);
+      expect(run.summary).toContain("sent=0 failed=0 ");
+      expect(run.summary).toContain("varnishHalt=auth");
+    },
+    TIMEOUT_MS
+  );
+
+  test(
+    "the run after the token is repaired sends every row that was waiting",
+    async () => {
+      let status = 403;
+      const varnish = startVarnish(() => status);
+      const keys = await enqueueFour();
+
+      await runJob(varnish.url);
+      status = 200;
+      varnish.keys.length = 0;
+
+      const run = await runJob(varnish.url);
+
+      expect([...varnish.keys].sort()).toEqual([...keys].sort());
+      expect(statuses(await queue())).toEqual(Array(4).fill("done"));
+      expect(run.code).toBe(0);
+      expect(run.summary).toContain("varnishHalt=none");
+    },
+    TIMEOUT_MS
+  );
+
+  test(
+    "a rejected key still parks its row at once and does not stop the run",
+    async () => {
+      const varnish = startVarnish((key) => (key === "t:a:m:two" ? 400 : 200));
 
       await enqueueFour();
 
