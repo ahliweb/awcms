@@ -184,8 +184,8 @@ const messageColumns = canCancel ? 8 : 7;
   <Fragment slot="page-description">
     {t(
       "The device push outbox. A notification is queued in the same transaction as the thing that caused it; delivery happens afterwards, on the"
-    )}
-    <code>{t("push:dispatch")}</code>
+    )}{" "}
+    <code>{t("push:dispatch")}</code>{" "}
     {t(
       "schedule. A subscription the push service reports as gone is disabled rather than deleted, so it can still answer &quot;why did this user stop getting notifications&quot;."
     )}
@@ -242,14 +242,13 @@ const messageColumns = canCancel ? 8 : 7;
           <p class="state-notice" id="push-notifications-unconfigured">
             {t(
               "Push is enabled but no valid VAPID key pair is configured, so a browser cannot subscribe. Generate one with"
-            )}
-            <code>{t("bun run push:vapid:generate")}</code>
+            )}{" "}
+            <code>{t("bun run push:vapid:generate")}</code>{" "}
             {t(
               "That command runs in the awcms-jobs image ({image}), not in the application container serving this page.",
               { image: "ghcr.io/ahliweb/awcms-jobs" }
-            )}
-            {t("Then set the three")}
-            <code>{t("PUSH_VAPID_*")}</code>
+            )}{" "}
+            {t("Then set the three")} <code>{t("PUSH_VAPID_*")}</code>{" "}
             {t("variables.")}
           </p>
         )}
@@ -429,7 +428,7 @@ const messageColumns = canCancel ? 8 : 7;
           {t("Oldest still waiting:")}{" "}
           <strong data-push-time="oldestPendingAt">
             {formatTimestamp(summary?.oldestPendingAt ?? null)}
-          </strong>
+          </strong>{" "}
           {t("· next retry due:")}{" "}
           <strong data-push-time="nextAttemptAt">
             {formatTimestamp(summary?.nextAttemptAt ?? null)}

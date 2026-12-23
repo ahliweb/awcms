@@ -546,7 +546,7 @@ function eventDetail(event: {
               </a>
             ) : (
               <span class="cell-muted">{t("No older events")}</span>
-            )}
+            )}{" "}
             {cursor !== null && (
               <a href={filterHref(reviewStatus)}>{t("Back to the newest")}</a>
             )}

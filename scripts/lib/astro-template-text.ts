@@ -28,9 +28,10 @@
  */
 import { createRequire } from "node:module";
 
-/** The fields this walk reads, of the ESTree nodes the parser returns. */
-interface TemplateNode {
+/** The fields that are read here, of the ESTree nodes the parser returns. */
+export interface TemplateNode {
   readonly type: string;
+  readonly start: number;
   readonly name?: TemplateNode | string;
   readonly value?: unknown;
   readonly operator?: string;
@@ -67,7 +68,7 @@ const { parse } = createRequire(fromHere.resolve("astro/package.json"))(
 ) as { parse: (source: string) => ParseResult };
 
 /** What a translated text is made with (`src/lib/i18n`). */
-const TRANSLATORS = new Set(["t", "tn", "tx"]);
+export const TRANSLATORS = new Set(["t", "tn", "tx"]);
 
 /** Not template text (`script`, `style`), or not prose (`code`, `kbd`). */
 const SKIPPED_ELEMENTS = new Set(["script", "style", "code", "kbd"]);
@@ -87,28 +88,30 @@ function isNode(value: unknown): value is TemplateNode {
   return typeof (value as TemplateNode | null)?.type === "string";
 }
 
-function childrenOf(node: TemplateNode): TemplateNode[] {
+export function childrenOf(node: TemplateNode): TemplateNode[] {
   return Object.values(node).flat().filter(isNode);
 }
 
 /** `div`, `set:text`, `t`: the name of an element, an attribute or a function. */
-function nameOf(node: TemplateNode | string | undefined): string {
+export function nameOf(node: TemplateNode | string | undefined): string {
   return typeof node === "object" ? nameOf(node.name) : (node ?? "");
 }
 
-function unwrapped(node: TemplateNode | undefined): TemplateNode | undefined {
+export function unwrapped(
+  node: TemplateNode | undefined
+): TemplateNode | undefined {
   return node && TRANSPARENT.has(node.type) && node.expression
     ? unwrapped(node.expression)
     : node;
 }
 
 /**
- * Every untranslated text of a template, values replaced by `{}`.
+ * The syntax tree of a template.
  *
- * Throws when the source does not parse. An unreadable screen has no text to
- * report, and "no text" is exactly what a finished screen looks like.
+ * Throws when the source does not parse. An unreadable screen has nothing to
+ * report, and "nothing" is exactly what a finished screen looks like.
  */
-export function extractTemplateText(source: string): string[] {
+export function parseTemplate(source: string): TemplateNode {
   const { ast, diagnostics } = parse(source);
   const error = diagnostics.find((item) => item.severity === "error");
 
@@ -118,6 +121,11 @@ export function extractTemplateText(source: string): string[] {
     );
   }
 
+  return ast;
+}
+
+/** Every untranslated text of a template, values replaced by `{}`. */
+export function extractTemplateText(source: string): string[] {
   const texts: string[] = [];
 
   const add = (text: string): void => {
@@ -254,7 +262,7 @@ export function extractTemplateText(source: string): string[] {
     }
   };
 
-  walk(ast, true);
+  walk(parseTemplate(source), true);
 
   return texts;
 }

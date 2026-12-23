@@ -302,7 +302,7 @@ const selectedTask = selectedInstanceId
   <Fragment slot="page-description">
     {t(
       "Tasks awaiting a decision, the history behind them, and the delegations that let someone else decide on your behalf. Overdue tasks are escalated by"
-    )}
+    )}{" "}
     <code>{t("workflow:escalations:dispatch")}</code>
     {t("; escalation notifies, it never decides.")}
   </Fragment>
@@ -451,7 +451,7 @@ const selectedTask = selectedInstanceId
                   </td>
                   <td data-label={t("Resource")}>
                     <span class="cell-code">{task.resourceType}</span>
-                    <span class="cell-muted"> · {task.resourceId}</span>
+                    <span class="cell-muted"> · {task.resourceId}</span>{" "}
                     <a
                       class="quick-link"
                       href={linkWith({

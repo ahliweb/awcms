@@ -257,10 +257,10 @@ Three shared pieces keep the System screens (`/admin/*`) from drifting. Use them
 **`RowActions`** (`src/components/RowActions.astro`, client `src/lib/ui/row-actions-client.ts`) is the actions cell of a table row: one primary action and a "More" menu.
 
 - `primary` slot: one `<button class="btn-secondary admin-row-primary ...">` (or `<a class="btn btn-secondary admin-row-primary">` for a link). Omit it when no action is the obvious main one.
-- Default slot: menu items, each `<button type="button" role="menuitem" class="admin-row-menu-item ...">` keeping its `js-*`/`data-*` hooks, so `onAction()` handlers work unchanged. A pure navigation item (Revisions, Preview) may instead be `<a role="menuitem" class="admin-row-menu-item" href="...">`; the client makes Space activate it like a button. **Destructive items go last**, add `admin-row-menu-item--danger` and keep a confirmation (`confirmAction()` or `data-confirm`).
+- Default slot: menu items, each `<button type="button" role="menuitem" class="admin-row-menu-item ...">` keeping its `js-*`/`data-*` hooks, so `onAction()` handlers work unchanged. A pure navigation item (Revisions, Preview) may instead be `<a role="menuitem" class="admin-row-menu-item" href="...">`; the client makes Space activate it like a button. **Destructive items go last**, add `admin-row-menu-item--danger` and keep a confirmation (`confirmAction()`, `data-confirm`, or the reason panel through `data-reason-*`).
 - `menuId` is unique per row; `label` is the translated accessible name and contains the word "More" (WCAG 2.5.3). Pass `menu={false}` when no menu item applies.
 - The page script imports `initRowActions` from the client and calls it once (CSP: only a bundled script runs). The menu opens on click or Enter/Space, moves with the arrow keys, and closes on Esc or Tab. An e2e test opens the row's `[data-row-menu-trigger]` before clicking a menu item.
-- **Use it** for rows that have several equal plain buttons. **Do not use it** for a row whose actions open a per-row reason panel (`data-reason-*`) or a hidden edit form: those need their own design. The sweep of Issue #1796 records which screens were converted and which were left out, and why.
+- **Use it** for rows that have several equal plain buttons. **Do not use it** for a row whose actions open a hidden edit form: that needs its own design. An item may open a dialog, the reason panel included (`/admin/blog`): the client moves focus to the More button before the item's handler runs, so closing the dialog returns there. The sweep of Issue #1796 records which screens were converted and which were left out, and why.
 
 `tests/admin-row-actions-contract.test.ts` lists the converted screens; add yours to it.
 
@@ -720,6 +720,18 @@ The catalogues are **hand-maintained and machine-verified** — the reverse of t
 1. Use `t("The English sentence")` — or `tn()` for a count, `tx()` when the same English word needs two translations by context.
 2. Add the `msgid`/`msgstr` pair to `locales/en.po` **and** `locales/id.po`. There is nothing to extract; the gate below is what tells you if you forgot.
 3. Run `bun run i18n:compile` and commit the regenerated `catalogs/*.generated.ts` alongside the `.po` files.
+4. Write the space that has to stay. The build drops white space that holds a line break next to an element or an expression, so a text and the link on its next line are shown as one word. End the first line with `{" "}` (Issue #2245):
+
+   ```astro
+   <p>
+     {t("Reports are sent once a day, at the hour that is set on")}{" "}
+     <a href="/admin/reporting">{t("Reporting")}</a>.
+   </p>
+   ```
+
+   Directly inside a component, such as `<Fragment slot="page-description">`, the space after an expression is dropped even on one line, and Prettier folds a short `{" "}` back into such a space. There, put it in the expression: `{t("Per-tenant overrides for") + " "}`.
+
+   `tests/astro-template-spacing.test.ts` fails on a place that was missed. It reads texts, links, code and the plain `<span>`s of a cell. The distance around a badge, an icon or a button is the job of the stylesheet, so it does not look there.
 
 **Two gates, deliberately separate** ([ADR-0095](../adr/0095-the-interface-speaks-the-readers-language.md)):
 
