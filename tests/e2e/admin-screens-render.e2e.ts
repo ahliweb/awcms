@@ -399,6 +399,59 @@ test.describe("every admin screen renders", () => {
     expect(pairs, "the sweep measured hardly any button").toBeGreaterThan(20);
   });
 
+  // The sweep cannot see this: "Cancel" stands beside the main button only
+  // while an entry is edited, and CI has no entry. So the kinds of buttons that
+  // share a row somewhere in the admin share one here.
+  test("the words of the buttons in a row stand on one line", async ({
+    page
+  }) => {
+    await page.goto("/admin");
+
+    const uneven = await page.evaluate(() => {
+      const kinds = [
+        ["button", "btn-primary"],
+        ["button", "btn btn-secondary"],
+        ["a", "btn btn-secondary"],
+        ["button", "btn-inline"],
+        ["a", "btn-inline"],
+        ["button", "module-toggle"],
+        ["a", "quick-link"]
+      ] as const;
+
+      const middle = (element: Element) => {
+        const words = document.createRange();
+        words.selectNodeContents(element);
+        const { top, bottom } = words.getBoundingClientRect();
+        return (top + bottom) / 2;
+      };
+
+      return ["admin-form-actions", "row-actions"].flatMap((rowClass) => {
+        const row = document.createElement("div");
+        row.className = rowClass;
+
+        for (const [tag, className] of kinds) {
+          const item = document.createElement(tag);
+          if (item instanceof HTMLAnchorElement) item.href = "#";
+          item.className = className;
+          item.textContent = "Save";
+          row.append(item);
+        }
+        document.querySelector(".admin-main")!.append(row);
+
+        const line = middle(row.firstElementChild!);
+        return [...row.children]
+          .map((item) => ({ item, off: middle(item) - line }))
+          .filter(({ off }) => Math.abs(off) > 1)
+          .map(
+            ({ item, off }) =>
+              `.${rowClass} ${item.localName}.${item.className}: ${off} px`
+          );
+      });
+    });
+
+    expect(uneven, "words above or below those beside them").toEqual([]);
+  });
+
   for (const route of dynamicRoutes) {
     test(`${route.url} renders with a real id`, async ({ page }) => {
       // Already authenticated as the owner: the `setup` project logged in once

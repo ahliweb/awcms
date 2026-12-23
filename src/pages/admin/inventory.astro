@@ -1509,7 +1509,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
                         )}
                       </td>
                       {(data.canUpdateLocation || data.canConfigurePolicy) && (
-                        <td data-label={t("Actions")}>
+                        <td class="stacked-block" data-label={t("Actions")}>
                           <div class="row-actions">
                             {data.canUpdateLocation && (
                               <button

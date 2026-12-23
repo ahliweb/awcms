@@ -220,6 +220,9 @@
 .btn-inline {
   min-height: 32px;
   padding: 2px var(--sp-2);
+  /* In a row of buttons a link is as high as they are, but without this its
+     text stays at the top. */
+  align-content: center;
   background: transparent;
   color: var(--color-primary);
   border: 1px solid transparent;

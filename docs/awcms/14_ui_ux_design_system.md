@@ -266,7 +266,7 @@ Three shared pieces keep the System screens (`/admin/*`) from drifting. Use them
 
 `tests/admin-row-actions-contract.test.ts` lists the converted screens; add yours to it.
 
-**Buttons beside each other** stand in `<div class="admin-form-actions">` in a form or panel, and in `<div class="row-actions">` in a table cell without `RowActions`. Both keep 8 px between them, also when the row wraps. Without such a class the buttons touch, because the build drops the line break between them (Issue #2268). `tests/astro-template-spacing.test.ts` fails on a pair without one.
+**Buttons beside each other** stand in `<div class="admin-form-actions">` in a form or panel, and in `<div class="row-actions">` in a table cell without `RowActions`. Both keep 8 px between them, also when the row wraps. Without such a class the buttons touch, because the build drops the line break between them (Issue #2268). `tests/astro-template-spacing.test.ts` fails on a pair without one. On a phone every button in a table cell except `btn-inline` is as wide as the cell. A cell that holds such a button beside another one gets the class `stacked-block` as well, so that they stand below each other, under the name of the column.
 
 ### Data-page pattern (ADR-0149)
 

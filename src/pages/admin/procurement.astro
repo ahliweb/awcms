@@ -862,7 +862,7 @@ const today = new Date().toISOString().slice(0, 10);
                           ? row.categories.join(", ")
                           : "—"}
                       </td>
-                      <td data-label={t("Actions")}>
+                      <td class="stacked-block" data-label={t("Actions")}>
                         <div class="row-actions">
                           {row.deletedAt === null && (
                             <a
@@ -1060,7 +1060,7 @@ const today = new Date().toISOString().slice(0, 10);
                         </td>
                         {(data.canRevealIdentifier ||
                           data.canUpdateSupplier) && (
-                          <td data-label={t("Actions")}>
+                          <td class="stacked-block" data-label={t("Actions")}>
                             <div class="row-actions">
                               {data.canRevealIdentifier && (
                                 <button

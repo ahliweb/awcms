@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:cf4bf2cb0f1611ae56522004b732350b8ff8263e1ca7f066cadd26011571d6e5 -->
+<!-- i18n-source-hash: sha256:335a7366a3152d6659ed6e7daf886c84abc0e929b454d0f38894e071f83d41ce -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -272,7 +272,7 @@ Tiga bagian bersama menjaga layar System (`/admin/*`) tetap seragam. Pakai sebel
 
 `tests/admin-row-actions-contract.test.ts` memuat daftar layar yang sudah diubah; tambahkan layarmu ke sana.
 
-**Tombol yang bersebelahan** berdiri di dalam `<div class="admin-form-actions">` di formulir atau panel, dan di dalam `<div class="row-actions">` di sel tabel yang tidak memakai `RowActions`. Keduanya memberi jarak 8 px, juga saat barisnya melipat. Tanpa kelas seperti itu tombolnya menempel, karena build membuang ganti baris di antaranya (Issue #2268). `tests/astro-template-spacing.test.ts` gagal bila ada pasangan tanpa kelas itu.
+**Tombol yang bersebelahan** berdiri di dalam `<div class="admin-form-actions">` di formulir atau panel, dan di dalam `<div class="row-actions">` di sel tabel yang tidak memakai `RowActions`. Keduanya memberi jarak 8 px, juga saat barisnya melipat. Tanpa kelas seperti itu tombolnya menempel, karena build membuang ganti baris di antaranya (Issue #2268). `tests/astro-template-spacing.test.ts` gagal bila ada pasangan tanpa kelas itu. Di ponsel, setiap tombol di sel tabel kecuali `btn-inline` selebar selnya. Sel yang memuat tombol seperti itu di samping tombol lain juga diberi kelas `stacked-block`, sehingga keduanya tersusun ke bawah, di bawah nama kolomnya.
 
 ### Pola halaman data (ADR-0149)
 

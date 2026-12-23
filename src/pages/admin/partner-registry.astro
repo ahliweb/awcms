@@ -285,7 +285,7 @@ const canReinstate = screen.state === "allowed" && screen.data.canReinstate;
                       {partner.registeredAt.toISOString().slice(0, 10)}
                     </td>
                     {(canSuspend || canReinstate) && (
-                      <td data-label={t("Reach")}>
+                      <td class="stacked-block" data-label={t("Reach")}>
                         <div class="row-actions">
                           {partner.status === "active" && canSuspend && (
                             <button
