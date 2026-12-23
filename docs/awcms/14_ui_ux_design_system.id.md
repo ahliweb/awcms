@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:098e428f24e91c23d87f3073bf8fc412997c93e97e57a60ff6de7e01726a3127 -->
+<!-- i18n-source-hash: sha256:6a65b12c71b966046b433141b0cb829b3c0441d6dfc916af07c35d993df56448 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -185,6 +185,8 @@ _Kolom:_ Komponen — Catatan penting
 - **`StateNotice`:** denied/error banner bersama; `kind="error"` menutup cabang Error state pattern di layar SSR (lihat §State pattern wajib)
 
 Helper klien non-visual `src/lib/ui/admin-form-client.ts` **ADA dan dipakai bersama oleh `<script>` tiap layar admin** untuk fetch + pesan + anti-double-submit. Permukaan sesungguhnya: `onSubmit`/`onSubmitAll`/`onAction`/`mutateAndReload` (perangkaian), `sendJson`/`sendJsonRequest`/`sendJsonForData` (permintaan), `lockElement` + `messageBox` (umpan balik), dan pembaca field `field`/`inputValue`/`blankToNull`/`checkboxChecked`/`integerValue`/`localDateTimeToInstant`. **Baca daftar ekspornya sebelum menulis kodenya** — `grep -n "^export" src/lib/ui/admin-form-client.ts` — karena revisi terdahulu dokumen ini menyebut pasangan `submitJson`/`showBanner` yang tidak pernah ada, dan beberapa skill masih menyuruh memanggil `postJson`, yang **dihapus 22 Agustus 2026** (PROJECT_STATE D12 — nol pemanggil, dengan docblock yang mengklaim sebaliknya).
+
+**Setiap pesan membawa peran live (Issue #2257).** `messageBox().show()` hanya menulis teks dan menghapus `hidden`, jadi pembaca layar mendengar pesannya hanya lewat elemennya: `role="alert"` untuk galat, `role="status"` untuk sukses atau hasil lain (WCAG 2.2 SC 4.1.3). Axe tidak punya aturan untuk ini; `tests/admin-messages-are-announced.test.ts` menolak pesan yang tidak membawanya. Setiap tombol yang ditekan memotong ucapan pembaca layar, jadi hasil ketikan ("Tidak ada layar yang cocok." di palet, dan padanannya di saringan menu) lewat `typingAnnouncer()` (`src/lib/ui/typing-announcer.ts`), yang menunggu sampai ketikan berhenti satu detik.
 
 Import dari modul ini wajib, bukan sekadar DRY: di bawah `default-src 'self'` Astro meng-inline `<script>` tanpa import lalu CSP memblokirnya diam-diam, sedangkan script yang meng-import dari modul ini dibundel ke `/_astro/*.js` eksternal yang diizinkan `'self'`.
 

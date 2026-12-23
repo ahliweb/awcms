@@ -10,7 +10,8 @@
  * The properties pinned here are the ones the ADR amendment rests on:
  *   - the tools appear only with script (they ship `hidden`);
  *   - the filter shows only links already rendered, opens the folds that hold
- *     a match, and says so when nothing matches;
+ *     a match, and says so when nothing matches (to a screen reader after the
+ *     typing pauses, Issue #2257);
  *   - a CLOSED fold is remembered across a reload, an OPEN one is not stored;
  *   - the fold holding the current page always opens, even when stored closed;
  *   - blocked storage changes nothing but the memory.
@@ -30,17 +31,20 @@ test.describe("admin sidebar tools", () => {
 
     const filter = page.getByRole("searchbox");
     const links = page.locator(".admin-sidebar-links a");
+    const announced = page.locator("#admin-sidebar-status");
     const total = await links.count();
     expect(total).toBeGreaterThan(3);
 
     await filter.fill("zzzz-no-such-screen");
     await expect(page.locator("[data-sidebar-empty]")).toBeVisible();
     await expect(page.locator(".admin-sidebar-links a:visible")).toHaveCount(0);
+    await expect(announced).toHaveText(/\S/);
 
     // Escape clears the filter and brings the whole menu back.
     await filter.press("Escape");
     await expect(filter).toHaveValue("");
     await expect(page.locator("[data-sidebar-empty]")).toBeHidden();
+    await expect(announced).toHaveText("");
     await expect(page.locator(".admin-sidebar-links a:visible")).toHaveCount(
       total
     );

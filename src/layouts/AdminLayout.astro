@@ -651,8 +651,9 @@ const accountInitials =
               and revealed by `lib/ui/admin-sidebar-tools.ts`, so without script
               the menu is exactly the all-open `<details>` menu below. The
               filter only hides links ALREADY RENDERED for this caller; it can
-              never show more than the menu does. The empty message sits in a
-              live region so a screen-reader user hears that nothing matched. */}
+              never show more than the menu does. That nothing matched goes to
+              `#admin-sidebar-status` too, once the typing pauses, so that a
+              screen reader says it (Issue #2257). */}
           <div class="admin-sidebar-tools" data-sidebar-tools hidden>
             <label class="visually-hidden" for="admin-sidebar-filter">
               {t("Filter menu")}
@@ -682,10 +683,16 @@ const accountInitials =
                 {t("Collapse all")}
               </button>
             </div>
-            <div role="status" aria-live="polite">
+            <div>
               <p class="admin-sidebar-filter-empty" data-sidebar-empty hidden>
                 {t("No menu item matches your filter.")}
               </p>
+              <p
+                class="visually-hidden"
+                id="admin-sidebar-status"
+                role="status"
+                aria-live="polite"
+              />
             </div>
           </div>
           <nav aria-label={tx("landmark", "Admin")} data-sidebar-nav>
@@ -929,6 +936,7 @@ const accountInitials =
         <p class="admin-palette-empty" id="admin-palette-empty" hidden>
           {t("No screen matches that.")}
         </p>
+        <p class="visually-hidden" id="admin-palette-status" role="status" />
       </dialog>
     )}
 

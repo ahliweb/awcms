@@ -10,8 +10,11 @@
  * filtered with the rest, activated by `element.click()` after the dialog
  * closes, re-read on every open (no duplicates, a removed element disappears),
  * and never fetched, evaluated or turned into a command.
+ *
+ * Also pins that a query without a match is announced when the typing pauses
+ * (Issue #2257).
  */
-import { afterEach, beforeEach, describe, expect, test } from "bun:test";
+import { afterEach, beforeEach, describe, expect, jest, test } from "bun:test";
 
 import { initAdminCommandPalette } from "../src/lib/ui/admin-command-palette";
 
@@ -127,6 +130,7 @@ type World = {
   input: FakeInput;
   results: FakeNode;
   empty: FakeNode;
+  status: FakeNode;
   openButton: FakeNode;
   body: FakeNode;
   navItems: FakeNode[];
@@ -155,12 +159,14 @@ function build(): World {
   const input = new FakeInput("input");
   const results = new FakeNode("ul");
   const empty = new FakeNode("p");
+  empty.textContent = "No screen matches that.";
+  const status = new FakeNode("p");
   const navItems = [
     nav("Servers", "OMES", "/admin/omes/servers"),
     nav("Jobs", "OMES", "/admin/omes/jobs")
   ];
   results.append(...navItems);
-  dialog.append(input, results, empty);
+  dialog.append(input, results, empty, status);
   const openButton = new FakeNode("button");
   const body = new FakeNode("body");
   body.append(dialog, openButton);
@@ -168,6 +174,7 @@ function build(): World {
     ["admin-palette", dialog],
     ["admin-palette-input", input],
     ["admin-palette-empty", empty],
+    ["admin-palette-status", status],
     ["admin-palette-open", openButton]
   ]);
   const doc = Object.assign(new FakeNode("document"), {
@@ -185,7 +192,7 @@ function build(): World {
     HTMLTextAreaElement: class {},
     HTMLElement: FakeNode
   });
-  return { dialog, input, results, empty, openButton, body, navItems };
+  return { dialog, input, results, empty, status, openButton, body, navItems };
 }
 
 function marked(
@@ -266,6 +273,51 @@ describe("a page with no data-command-palette-item element (backward compatible)
     ).document.getElementById = () => null;
     expect(() => initAdminCommandPalette()).not.toThrow();
     expect(injected(world)).toHaveLength(0);
+  });
+});
+
+describe("a query that no screen matches", () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  test("is announced when the typing pauses, because every key cuts a screen reader off", () => {
+    const world = build();
+    initAdminCommandPalette();
+    open(world);
+
+    for (const value of ["z", "ze", "zeb"]) {
+      type(world, value);
+      expect(world.empty.hidden).toBe(false);
+      jest.advanceTimersByTime(300);
+      expect(world.status.textContent).toBe("");
+    }
+
+    jest.advanceTimersByTime(2000);
+    expect(world.status.textContent).toBe("No screen matches that.");
+  });
+
+  test("is announced again after more typing", () => {
+    const world = build();
+    initAdminCommandPalette();
+    open(world);
+
+    type(world, "zeb");
+    jest.advanceTimersByTime(2000);
+    type(world, "zebra");
+    expect(world.status.textContent).toBe("");
+    jest.advanceTimersByTime(2000);
+    expect(world.status.textContent).toBe("No screen matches that.");
+  });
+
+  test("is not announced when a screen matches before the pause", () => {
+    const world = build();
+    initAdminCommandPalette();
+    open(world);
+
+    type(world, "z");
+    type(world, "jobs");
+    jest.advanceTimersByTime(2000);
+    expect(world.status.textContent).toBe("");
   });
 });
 
