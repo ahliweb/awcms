@@ -120,9 +120,15 @@ describe("a page hands down every message its script reads (Issue #2223)", () =>
 });
 
 /** `i18n:screens:check` does not follow a text that reaches the template under a name. */
-describe("the states of two screens follow the reader's language (Issue #2233)", () => {
+describe("the states of three screens follow the reader's language (Issues #2233, #2261)", () => {
   const screen = (name: string): string =>
     readFileSync(join(ADMIN_PAGES_ROOT, name), "utf8");
+
+  test("/admin shows the label of the tenant's status, not the stored value", () => {
+    expect(screen("index.astro")).toMatch(
+      /\{tenantStatusLabel\(t, dashboard\.tenantActivity\.tenantStatus\)\}/
+    );
+  });
 
   test("/admin/blog offers the label of a status or visibility, not the stored value", () => {
     const choices = [

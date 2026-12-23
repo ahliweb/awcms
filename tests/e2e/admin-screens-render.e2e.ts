@@ -180,6 +180,28 @@ async function checkRenders(
 }
 
 /**
+ * A time reads as a date in the reader's language, with its zone, and not as the
+ * program stores it, "2026-12-23T03:41:44.498Z" (Issue #2261).
+ * `tests/astro-template-times.test.ts` reads the templates; this reads what the
+ * screens really show.
+ *
+ * Returns how many readable times there were, so that the caller can tell a
+ * clean sweep from one that saw no time at all.
+ */
+async function checkTimesAreReadable(page: Page, url: string): Promise<number> {
+  const main = page.locator(".admin-main");
+  const raw = (await main.innerText()).match(
+    /\d{4}-\d\d-\d\d[T ]\d\d:\d\d:\d\d(?:\.\d+)?(?:Z|[+-]\d\d)/g
+  );
+
+  expect
+    .soft(raw ?? [], `${url}: times as the program stores them`)
+    .toEqual([]);
+
+  return main.locator("time[datetime]", { hasText: / UTC$/ }).count();
+}
+
+/**
  * A button looks like the class that names its look, wherever it stands and
  * whatever else it carries. Two rules broke that. `.admin-create-form button`
  * drew "Choose image" and "Dry run" like the submit button beside them (Issue
@@ -324,6 +346,7 @@ test.describe("every admin screen renders", () => {
     test.setTimeout(180_000);
     // Already authenticated as the owner: the `setup` project logged in once
     // and this project reuses that session. See `tests/e2e/auth.setup.ts`.
+    let times = 0;
     let boxes = 0;
 
     for (const route of staticRoutes) {
@@ -333,10 +356,12 @@ test.describe("every admin screen renders", () => {
         route.source,
         route.platformScoped ? "either" : "contents"
       );
+      times += await checkTimesAreReadable(page, route.url);
       await checkButtonsLookLikeTheirClass(page, route.url);
       boxes += await checkBoxesStandBesideTheirWords(page, route.url);
     }
 
+    expect(times, "the sweep saw no readable time").toBeGreaterThan(0);
     expect(boxes, "the sweep measured hardly any checkbox").toBeGreaterThan(50);
   });
 
@@ -395,6 +420,7 @@ test.describe("every admin screen renders", () => {
       ).not.toMatch(/\[[^\]]+\]/);
 
       await checkRenders(page, href, route.source);
+      await checkTimesAreReadable(page, href);
       await checkBoxesStandBesideTheirWords(page, href);
     });
   }
