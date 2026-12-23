@@ -1,13 +1,19 @@
 /**
  * Issue #2245: no word touches the link, the code or the sentence next to it.
+ * Issue #2268: no button touches the button next to it.
  *
- * The scan of the whole tree is the guard; the cases above it pin what counts.
+ * The scans of the whole tree are the guard; the cases above them pin what
+ * counts.
  */
 import { readFileSync } from "node:fs";
 
 import { describe, expect, test } from "bun:test";
 
-import { findTouchingWords } from "../scripts/lib/astro-template-spacing";
+import {
+  findTouchingButtons,
+  findTouchingWords,
+  spacedClasses
+} from "../scripts/lib/astro-template-spacing";
 
 const texts = (source: string): string[] =>
   findTouchingWords(source).map(({ text }) => text);
@@ -220,15 +226,90 @@ describe("what is not a touching word", () => {
   });
 });
 
-test("no template of this repository has one", () => {
-  const found: string[] = [];
+describe("two buttons", () => {
+  const spaced = spacedClasses(`
+    .row, .card .group { display: flex; gap: 4px; }
+    .flex { display: flex; }
+    /* .planned { display: flex; gap: 4px; } */
+  `);
+  const pairs = (source: string): string[] =>
+    findTouchingButtons(source, spaced).map(({ text }) => text);
 
-  for (const file of new Bun.Glob("src/**/*.astro").scanSync()) {
-    for (const { line, text } of findTouchingWords(readFileSync(file, "utf8")))
-      found.push(`${file}:${line} ${text}`);
-  }
+  test("touch when no class around them sets a distance", () => {
+    for (const open of ["div", 'div class="flex"', 'p class="planned"']) {
+      for (const space of ["", '{" "}']) {
+        expect(
+          pairs(`<${open}>
+            <button type="submit">{t("Create lead")}</button>${space}
+            <a class="btn btn-secondary" href="/x">{t("Cancel")}</a>
+          </${open.split(" ")[0]}>`)
+        ).toEqual(["Create lead | Cancel"]);
+      }
+    }
+  });
 
-  // Found one? End the line before it with {" "}. Directly inside a component,
-  // where Prettier folds that into a space that is dropped: {t("…") + " "}.
-  expect(found.sort()).toEqual([]);
+  test("touch when a condition or a fragment stands between them", () => {
+    expect(
+      pairs(`<td>
+        {canReveal && (<button>{t("Reveal")}</button>)}
+        {/* why */}
+        {canRemove && (<button><Icon name="bin" /></button>)}
+        <Fragment>
+          <button>{t("Copy")}</button>
+          <button>{t("Move")}</button>
+        </Fragment>
+      </td>`)
+    ).toEqual(["Reveal | {}", "{} | Copy", "Copy | Move"]);
+  });
+
+  test("do not touch where a class or another element keeps them apart", () => {
+    const [one, two] = ["<button>A</button>", "<button>B</button>"];
+
+    for (const row of [
+      `<div class="wide row">${one}${two}</div>`,
+      `<td class="group"><Fragment>${one}${two}</Fragment></td>`,
+      `<p>${one}<input />${two}</p>`,
+      `<p>{isOpen ? (${one}) : (${two})}</p>`,
+      `<p><a href="/x">x</a>${two}</p>`,
+      `<div class:list={["row", { wide }]}>${one}${two}</div>`,
+      `<RowActions>${one}${two}</RowActions>`,
+      `<Card><Fragment slot="actions">${one}${two}</Fragment></Card>`
+    ]) {
+      expect(pairs(row)).toEqual([]);
+    }
+  });
+});
+
+describe("no template of this repository", () => {
+  const templates = [...new Bun.Glob("src/**/*.astro").scanSync()]
+    .sort()
+    .map((file) => ({ file, source: readFileSync(file, "utf8") }));
+
+  test("has words that touch", () => {
+    // Found one? End the line before it with {" "}. Directly inside a component,
+    // where Prettier folds that into a space that is dropped: {t("…") + " "}.
+    expect(
+      templates.flatMap(({ file, source }) =>
+        findTouchingWords(source).map(
+          ({ line, text }) => `${file}:${line} ${text}`
+        )
+      )
+    ).toEqual([]);
+  });
+
+  test("has buttons that touch", () => {
+    const styles = [...new Bun.Glob("src/styles/*.css").scanSync()]
+      .map((file) => readFileSync(file, "utf8"))
+      .join("\n");
+
+    // Found one? Put the buttons of a form in `admin-form-actions` and those of
+    // a table row in `row-actions`.
+    expect(
+      templates.flatMap(({ file, source }) =>
+        findTouchingButtons(source, spacedClasses(styles + source)).map(
+          ({ line, text }) => `${file}:${line} ${text}`
+        )
+      )
+    ).toEqual([]);
+  });
 });

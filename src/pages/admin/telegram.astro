@@ -397,20 +397,22 @@ const deployment = describeTelegramDeployment();
                   )}
                 </p>
               </div>
-              <button
-                type="button"
-                class="btn js-telegram-confirm"
-                data-binding-id={own.id}
-              >
-                {t("Yes, this is me")}
-              </button>
-              <button
-                type="button"
-                class="btn btn-secondary js-telegram-reject"
-                data-binding-id={own.id}
-              >
-                {t("No, this is not me")}
-              </button>
+              <div class="admin-form-actions">
+                <button
+                  type="button"
+                  class="btn js-telegram-confirm"
+                  data-binding-id={own.id}
+                >
+                  {t("Yes, this is me")}
+                </button>
+                <button
+                  type="button"
+                  class="btn btn-secondary js-telegram-reject"
+                  data-binding-id={own.id}
+                >
+                  {t("No, this is not me")}
+                </button>
+              </div>
             </div>
           )}
 

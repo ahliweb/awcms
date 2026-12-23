@@ -599,34 +599,36 @@ const monthAgoIso = new Date(Date.now() - 29 * DAY_MS)
                         {" → "}
                         {version.effectiveTo ?? t("open-ended")}
                       </td>
-                      <td data-label={t("Actions")}>
-                        <a
-                          class="btn-inline"
-                          href={pageUrl({
-                            profileCode: profileFilter,
-                            status: statusFilter,
-                            version: version.id
-                          })}
-                        >
-                          {t("View")}
-                        </a>
-                        {data.canPublish && version.status === "draft" && (
-                          <button
-                            type="button"
-                            class="module-toggle js-publish-version"
-                            data-version-id={version.id}
-                            data-confirm={t(
-                              "Publish {profile} v{version}? It becomes the rule that documents are computed under from {date}, closes the previous version at that date, and can never be edited or unpublished.",
-                              {
-                                profile: version.profileCode,
-                                version: version.versionNo,
-                                date: version.effectiveFrom
-                              }
-                            )}
+                      <td class="stacked-block" data-label={t("Actions")}>
+                        <div class="row-actions">
+                          <a
+                            class="btn-inline"
+                            href={pageUrl({
+                              profileCode: profileFilter,
+                              status: statusFilter,
+                              version: version.id
+                            })}
                           >
-                            {t("Publish")}
-                          </button>
-                        )}
+                            {t("View")}
+                          </a>
+                          {data.canPublish && version.status === "draft" && (
+                            <button
+                              type="button"
+                              class="module-toggle js-publish-version"
+                              data-version-id={version.id}
+                              data-confirm={t(
+                                "Publish {profile} v{version}? It becomes the rule that documents are computed under from {date}, closes the previous version at that date, and can never be edited or unpublished.",
+                                {
+                                  profile: version.profileCode,
+                                  version: version.versionNo,
+                                  date: version.effectiveFrom
+                                }
+                              )}
+                            >
+                              {t("Publish")}
+                            </button>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}

@@ -266,6 +266,8 @@ Four shared pieces keep the System screens (`/admin/*`) from drifting. Use them 
 
 `tests/admin-row-actions-contract.test.ts` lists the converted screens; add yours to it.
 
+**Buttons beside each other** stand in `<div class="admin-form-actions">` in a form or panel, and in `<div class="row-actions">` in a table cell without `RowActions`. Both keep 8 px between them, also when the row wraps. Without such a class the buttons touch, because the build drops the line break between them (Issue #2268). `tests/astro-template-spacing.test.ts` fails on a pair without one. On a phone every button in a table cell except `btn-inline` is as wide as the cell. A cell that holds such a button beside another one gets the class `stacked-block` as well, so that they stand below each other, under the name of the column.
+
 **`AdminTime`** (`src/components/AdminTime.astro`) shows a stored time. `<AdminTime value={row.createdAt} />` writes "23 Dec 2026, 03:41 UTC" in the reader's language, with the zone in the text and the exact value in `<time datetime>`.
 
 - `none`: the translated words to show when there is no time. The default is a dash.
@@ -403,7 +405,9 @@ its template as the rule issues below land.
 
 A screen is finished when all fourteen are true.
 
-1. **One primary.** At most one `.btn-primary` per card or dialog, rightmost.
+1. **One primary.** At most one `.btn-primary` per card or dialog. The main
+   button comes first (leftmost) among the buttons of a form, and last
+   (rightmost) in a dialog and in the save bar.
 2. **No browser-default buttons.** Every `<button>` carries a button class
    (`.btn-primary`, `.btn-secondary`, `.btn-ghost`, `.btn-danger`,
    `.btn-small`, or an icon button). The label is a verb plus an object.
@@ -475,7 +479,7 @@ on screen before fixing it.
 
 - [ ] Template named (T1-T6) and the frame matches.
 - [ ] No own `<h1>`; the title goes through `AdminLayout`.
-- [ ] At most one `.btn-primary` per card or dialog.
+- [ ] At most one `.btn-primary` per card or dialog, first in a form and last in a dialog.
 - [ ] Every `<button>` has a button class (`grep` for `<button` without `class`).
 - [ ] Every form sits in a form card with a foot action bar.
 - [ ] No `<select multiple>` (`grep -rn "select[^>]*multiple" src/pages/admin`).
@@ -740,7 +744,7 @@ The catalogues are **hand-maintained and machine-verified** — the reverse of t
 
    Directly inside a component, such as `<Fragment slot="page-description">`, the space after an expression is dropped even on one line, and Prettier folds a short `{" "}` back into such a space. There, put it in the expression: `{t("Per-tenant overrides for") + " "}`.
 
-   `tests/astro-template-spacing.test.ts` fails on a place that was missed. It reads texts, links, code and the plain `<span>`s of a cell. The distance around a badge, an icon or a button is the job of the stylesheet, so it does not look there.
+   `tests/astro-template-spacing.test.ts` fails on a place that was missed. It reads texts, links, code and the plain `<span>`s of a cell. The distance around a badge or an icon is the job of the stylesheet, so it does not look there. Two buttons beside each other it does check: they need a class that sets a distance, not a space.
 
 **Two gates, deliberately separate** ([ADR-0095](../adr/0095-the-interface-speaks-the-readers-language.md)):
 

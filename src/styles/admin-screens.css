@@ -261,6 +261,13 @@
   align-items: center;
 }
 
+/* A link in these rows is larger than its words and puts them in its top left
+   corner. A button puts them in its middle. */
+:is(.admin-form-actions, .row-actions) > .btn-inline {
+  align-content: center;
+  text-align: center;
+}
+
 /* ==================================================================== */
 /* Permission chips (roles screen) + granted list                        */
 /* ==================================================================== */

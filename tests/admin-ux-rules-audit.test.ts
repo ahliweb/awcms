@@ -61,6 +61,29 @@ describe("rule 1 one primary", () => {
     const src = `<div class="card"><button class="btn-primary">A</button></div><div class="card"><button class="btn-primary">B</button></div>`;
     expect(checkOnePrimary(F, src)).toHaveLength(0);
   });
+  test("fails when another button of the form stands before it", () => {
+    const save = `<button class="btn btn-primary">Save</button>`;
+    for (const src of [
+      `<form><div><a class="btn btn-secondary" href="/x">Cancel</a>${save}</div></form>`,
+      `<form><p>{isNew && (<button class="btn-inline">Clear</button>)}\n${save}</p></form>`,
+      `<AdminFormCard><Fragment slot="actions"><button class="btn-ghost">Back</button>${save}</Fragment></AdminFormCard>`
+    ]) {
+      expect(checkOnePrimary(F, src)).toHaveLength(1);
+    }
+  });
+  test("passes when it is the first button of its row, or stands in a dialog", () => {
+    const save = `<button class="btn btn-primary">Save</button>`;
+    const cancel = `<button class="btn btn-secondary">Cancel</button>`;
+    for (const src of [
+      `<form><div>${save}${cancel}</div></form>`,
+      `<form><p>${cancel}</p><p>${save}</p></form>`,
+      `<form><p><a href="/x">Help</a>${save}</p></form>`,
+      `<section>${cancel}${save}</section>`,
+      `<dialog><form method="dialog">${cancel}${save}</form></dialog>`
+    ]) {
+      expect(checkOnePrimary(F, src)).toHaveLength(0);
+    }
+  });
 });
 
 describe("rule 2 button classes", () => {
