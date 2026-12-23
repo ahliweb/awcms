@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](20_threat_model_security_architecture.md)
 
-<!-- i18n-source-hash: sha256:13504443b527ad9548c833462c2915c332fcb2a07ed332d813262bf0a32d26d2 -->
+<!-- i18n-source-hash: sha256:34f449275e842e5f3f38e3b5784ae8030f0b09417a2f56d96a9478c685a560af -->
 
 # Bagian 20 — Threat Model dan Arsitektur Keamanan
 
@@ -125,14 +125,14 @@ flowchart LR
 
 ## Automasi keamanan repositori
 
-| Kontrol                                                                   | Lokasi (rencana)                              |
-| ------------------------------------------------------------------------- | --------------------------------------------- |
-| Secret scanning + push protection                                         | GitHub (setelan repo)                         |
-| Dependabot alerts + updates                                               | `.github/dependabot.yml`                      |
-| SAST (OpenGrep) + pindai rahasia per perubahan (gitleaks)                 | `.github/workflows/keamanan.yml`              |
-| Lint + docs-check + typecheck + unit test + Bun-only/no-`.env` gate       | `.github/workflows/ci.yml`                    |
-| Berkas data ditolak dari Git (SQL berisi baris, basis data, tabel, arsip) | `bun run data-files:check`, di rantai `check` |
-| Private vulnerability reporting                                           | `SECURITY.md`                                 |
+| Kontrol                                                             | Lokasi (rencana)                              |
+| ------------------------------------------------------------------- | --------------------------------------------- |
+| Secret scanning + push protection                                   | GitHub (setelan repo)                         |
+| Dependabot alerts + updates                                         | `.github/dependabot.yml`                      |
+| SAST (OpenGrep) + pindai rahasia per perubahan (gitleaks)           | `.github/workflows/keamanan.yml`              |
+| Lint + docs-check + typecheck + unit test + Bun-only/no-`.env` gate | `.github/workflows/ci.yml`                    |
+| Berkas data yang umum ditolak dari Git (batasnya: `SECURITY.md`)    | `bun run data-files:check`, di rantai `check` |
+| Private vulnerability reporting                                     | `SECURITY.md`                                 |
 
 ## Batasan (yang belum tercakup)
 

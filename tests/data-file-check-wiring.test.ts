@@ -3,8 +3,8 @@
  *
  * The check could also live in the security workflow only. This repository is
  * public, though: a file that only CI refuses has already been pushed. The
- * `check` chain is what every contributor runs before a push, and the required
- * "Quality" job runs the same chain.
+ * `check` chain can be run before a push, and the required "Quality" job runs
+ * the same chain.
  *
  * What the check itself accepts and refuses is tested next to it, in
  * `tools/ci/data-files/data-file-check.test.ts`.
