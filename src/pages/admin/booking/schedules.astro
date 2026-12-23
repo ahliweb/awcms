@@ -242,10 +242,10 @@ const messages = {
       </label>
       <input id="schedule-to" type="date" />
 
-      <fieldset class="admin-fieldset">
+      <fieldset class="admin-form-row">
         <legend>{t("Open on")}</legend>
         {DAY_ORDER.map((day) => (
-          <label class="checkbox-label" for={`schedule-day-${day}`}>
+          <label for={`schedule-day-${day}`}>
             <input
               id={`schedule-day-${day}`}
               type="checkbox"

@@ -608,9 +608,6 @@
 }
 
 .term-option {
-  display: flex;
-  gap: var(--space-1, 0.25rem);
-  align-items: center;
   padding: 0.125rem 0;
 }
 
@@ -653,12 +650,6 @@
   font-size: var(--fs-sm);
 }
 
-.checkbox-label {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2, 0.5rem);
-}
-
 /* Structured tax-definition editor (Issue #901) and the procurement document
    line editor (Issue #905, `.line-editor`): the same stacked fieldset rows.
    Fieldsets default to `min-width: min-content`, which would push a 360px
@@ -682,21 +673,12 @@
   max-width: 100%;
 }
 
-/* The follow-up rule editor (Issue #1165): the same stacked fieldsets, plus
-   checkboxes that stay checkbox-sized and a textarea that fits a 360px column. */
+/* The follow-up rule editor (Issue #1165): the same stacked fieldsets, plus a
+   textarea that fits a 360px column. */
 .rule-editor textarea {
   display: block;
   width: 100%;
   max-width: 100%;
-}
-
-.rule-editor .checkbox-label {
-  display: flex;
-}
-
-.rule-editor input[type="checkbox"] {
-  display: inline-block;
-  width: auto;
 }
 
 /* Issue #1221 — the media uploader's two status lines ("Compressing…",
@@ -756,15 +738,6 @@
 #social-publishing-accounts label,
 #social-publishing-accounts span {
   overflow-wrap: anywhere;
-}
-
-#social-publishing-accounts .checkbox-label {
-  flex-wrap: wrap;
-}
-
-#social-publishing-accounts input[type="checkbox"] {
-  flex: none;
-  width: auto;
 }
 
 /* ==================================================================== */

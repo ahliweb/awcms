@@ -414,13 +414,15 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
         </div>
 
         <div class="form-row">
-          <label for="section-enabled">{t("Enabled")}</label>
-          <input
-            id="section-enabled"
-            name="isEnabled"
-            type="checkbox"
-            checked={editing ? editing.isEnabled : true}
-          />
+          <label for="section-enabled">
+            <input
+              id="section-enabled"
+              name="isEnabled"
+              type="checkbox"
+              checked={editing ? editing.isEnabled : true}
+            />
+            {t("Enabled")}
+          </label>
         </div>
 
         <div class="form-row">
