@@ -5874,6 +5874,18 @@ msgstr ""
 msgid "Could not delete the media object. Please try again."
 msgstr ""
 
+msgid "It can be restored from \"{view}\" until it is purged."
+msgstr ""
+
+msgid "Could not delete the post. Please try again."
+msgstr ""
+
+msgid "Could not delete the page. Please try again."
+msgstr ""
+
+msgid "Deleting…"
+msgstr ""
+
 msgid "Pause {name}?"
 msgstr ""
 

@@ -17,9 +17,10 @@
  *   returns focus to the trigger, Tab closes and lets focus move on.
  * - a click outside closes it; a scroll or resize keeps it beside its trigger and closes it only when the trigger leaves the screen.
  *
- * Choosing an item closes the menu WITHOUT moving focus: the item's own handler
- * may open a confirmation dialog, and stealing focus back to the trigger would
- * fight it. The items are ordinary `<button>`s (or, for navigation, `<a>` links with
+ * Choosing an item closes the menu and puts focus on the trigger BEFORE the
+ * item's own handler runs. A dialog opened there gives focus back to the trigger
+ * when it closes; the item itself is hidden by then and cannot take it (Issue
+ * #2244). The items are ordinary `<button>`s (or, for navigation, `<a>` links with
  * `role="menuitem"`; Space activates those too) that keep their `js-*` hooks, so
  * the page's `onAction()` handlers (and their single flight) are untouched.
  *
@@ -181,17 +182,25 @@ export function initRowActions(): void {
       return;
     }
 
-    const item = target.closest<HTMLElement>(ITEM);
-    const owner = item?.closest<HTMLElement>("[data-row-menu]");
-    if (owner) {
-      for (const open of document.querySelectorAll(TRIGGER)) {
-        if (menuFor(open) === owner) closeMenu(open, false);
-      }
-      return;
-    }
-
     closeAll();
   });
+
+  // Captured, to run before the handler of the item.
+  document.addEventListener(
+    "click",
+    (event) => {
+      const target = event.target;
+      if (!(target instanceof Element)) return;
+
+      const owner = target.closest(ITEM)?.closest("[data-row-menu]");
+      if (!owner) return;
+
+      for (const trigger of document.querySelectorAll(TRIGGER)) {
+        if (menuFor(trigger) === owner) closeMenu(trigger, true);
+      }
+    },
+    true
+  );
 
   document.addEventListener("keydown", (event) => {
     const target = event.target;
