@@ -113,11 +113,13 @@ const STATES = [
 
 const PATHS = [...screens.map((screen) => screen.url), ...STATES];
 
-/** Destructive buttons a fresh tenant shows, one per place they can stand. */
-const DESTRUCTIVE_BUTTONS = [
-  { path: "/admin/seo", button: "#redirect-purge-btn" }, // in a form
-  { path: "/admin/site-search", button: "#site-search-rebuild" }, // on the page
-  { path: "/admin/theming", button: "#theming-retire" } // on the page
+/** Buttons a fresh tenant shows, one per look and place they can stand. */
+const HOVERED_BUTTONS = [
+  { path: "/admin/seo", button: "#redirect-purge-btn" }, // destructive, in a form
+  { path: "/admin/site-search", button: "#site-search-rebuild" }, // destructive, on the page
+  { path: "/admin/theming", button: "#theming-retire" }, // destructive, on the page
+  { path: "/admin/site-profile", button: "#profile-add-social" }, // secondary, in a form
+  { path: "/admin/seo", button: "#redirect-validate-btn" } // inline, in a form
 ];
 
 const tenantId = process.env.E2E_TENANT_ID;
@@ -290,9 +292,7 @@ test.describe("admin a11y smoke (axe-core, WCAG 2.0/2.1/2.2 A+AA)", () => {
 
   // Axe measures the colours on screen, so a hover colour is measured only
   // while the pointer is on the control.
-  test("destructive buttons stay readable under the pointer", async ({
-    page
-  }) => {
+  test("buttons stay readable under the pointer", async ({ page }) => {
     test.setTimeout(60_000);
 
     await page.goto("/admin");
@@ -300,7 +300,7 @@ test.describe("admin a11y smoke (axe-core, WCAG 2.0/2.1/2.2 A+AA)", () => {
     for (const theme of THEMES) {
       await setTheme(page, theme);
 
-      for (const { path, button } of DESTRUCTIVE_BUTTONS) {
+      for (const { path, button } of HOVERED_BUTTONS) {
         await page.goto(path);
         await page.locator(button).hover();
         // The colours fade in. A scan halfway measures neither state.
