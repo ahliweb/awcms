@@ -181,20 +181,22 @@ const modes = ["turnstile", "none"] as const;
             class="cell-muted"
             role="status"
           ></p>
-          <button
-            type="button"
-            class="btn btn-secondary"
-            id="website-engagement-token-copy"
-          >
-            {t("Copy token")}
-          </button>
-          <button
-            type="button"
-            class="btn btn-primary"
-            id="website-engagement-token-close"
-          >
-            {t("I have saved it")}
-          </button>
+          <div class="admin-form-actions">
+            <button
+              type="button"
+              class="btn btn-secondary"
+              id="website-engagement-token-copy"
+            >
+              {t("Copy token")}
+            </button>
+            <button
+              type="button"
+              class="btn btn-primary"
+              id="website-engagement-token-close"
+            >
+              {t("I have saved it")}
+            </button>
+          </div>
         </section>
       )}
 
@@ -351,7 +353,7 @@ const modes = ["turnstile", "none"] as const;
                 ))
               )}
             </fieldset>
-            <div>
+            <div class="admin-form-actions">
               <button type="submit" class="btn btn-primary">
                 {t("Save source")}
               </button>
