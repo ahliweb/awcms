@@ -8,6 +8,10 @@
 # Dependency audit is NOT repeated here: `bun run deps:audit:check` already
 # gates every PR inside the `check` chain of `ci.yml` (job "Quality"), with the
 # threshold and exception ledger of `scripts/dependency-audit-check.ts`.
+# Neither is the data file check (DL-140: no SQL with inserted rows, databases,
+# tables or archives in Git): `bun run data-files:check` is in the same chain, so
+# it also runs before a push. This repository is public, and a file that only CI
+# refuses has already left the machine.
 # The job name keeps the standard's wording so the same check name is required
 # in every repository of the portfolio.
 #

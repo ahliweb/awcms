@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](20_threat_model_security_architecture.md)
 
-<!-- i18n-source-hash: sha256:e19098f14bbdb455f8f16594153a73cb8044c2943830314159c71ac68b9a445f -->
+<!-- i18n-source-hash: sha256:13504443b527ad9548c833462c2915c332fcb2a07ed332d813262bf0a32d26d2 -->
 
 # Bagian 20 — Threat Model dan Arsitektur Keamanan
 
@@ -125,13 +125,14 @@ flowchart LR
 
 ## Automasi keamanan repositori
 
-| Kontrol                                                             | Lokasi (rencana)                 |
-| ------------------------------------------------------------------- | -------------------------------- |
-| Secret scanning + push protection                                   | GitHub (setelan repo)            |
-| Dependabot alerts + updates                                         | `.github/dependabot.yml`         |
-| SAST (OpenGrep) + pindai rahasia per perubahan (gitleaks)           | `.github/workflows/keamanan.yml` |
-| Lint + docs-check + typecheck + unit test + Bun-only/no-`.env` gate | `.github/workflows/ci.yml`       |
-| Private vulnerability reporting                                     | `SECURITY.md`                    |
+| Kontrol                                                                   | Lokasi (rencana)                              |
+| ------------------------------------------------------------------------- | --------------------------------------------- |
+| Secret scanning + push protection                                         | GitHub (setelan repo)                         |
+| Dependabot alerts + updates                                               | `.github/dependabot.yml`                      |
+| SAST (OpenGrep) + pindai rahasia per perubahan (gitleaks)                 | `.github/workflows/keamanan.yml`              |
+| Lint + docs-check + typecheck + unit test + Bun-only/no-`.env` gate       | `.github/workflows/ci.yml`                    |
+| Berkas data ditolak dari Git (SQL berisi baris, basis data, tabel, arsip) | `bun run data-files:check`, di rantai `check` |
+| Private vulnerability reporting                                           | `SECURITY.md`                                 |
 
 ## Batasan (yang belum tercakup)
 
