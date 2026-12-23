@@ -161,7 +161,7 @@ function formatWindow(placement: AdPlacementView): string {
     </p>
   )}
 
-  <p class="form-error" id="ad-action-error" hidden></p>
+  <p class="form-error" id="ad-action-error" role="alert" hidden></p>
 
   {canRead && !loadError && (
     <section class="admin-section fade-in-up" aria-labelledby="ads-list-title">
@@ -327,7 +327,7 @@ function formatWindow(placement: AdPlacementView): string {
         {editing ? t("Edit placement") : t("Book a placement")}
       </h2>
 
-      <p class="form-error" id="ad-form-error" hidden />
+      <p class="form-error" id="ad-form-error" role="alert" hidden />
 
       <form id="ad-placement-form" class="admin-form">
         <input type="hidden" id="ad-id" value={editing ? editing.id : ""} />

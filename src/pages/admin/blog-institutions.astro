@@ -179,7 +179,7 @@ const hasFilter = branchFilter !== undefined;
     </p>
   )}
 
-  <p class="form-error" id="institution-action-error" hidden></p>
+  <p class="form-error" id="institution-action-error" role="alert" hidden></p>
 
   {canRead && !loadError && (
     <form
@@ -409,7 +409,7 @@ const hasFilter = branchFilter !== undefined;
         {t("Edit institution")}
       </h2>
 
-      <p class="form-error" id="institution-edit-error" hidden />
+      <p class="form-error" id="institution-edit-error" role="alert" hidden />
 
       <form id="institution-edit-form" class="admin-form">
         <input type="hidden" id="edit-institution-id" value={editing.id} />
@@ -518,7 +518,7 @@ const hasFilter = branchFilter !== undefined;
         {t("Add institution")}
       </h2>
 
-      <p class="form-error" id="institution-create-error" hidden />
+      <p class="form-error" id="institution-create-error" role="alert" hidden />
 
       <form id="institution-create-form" class="admin-form">
         <div class="form-row">
