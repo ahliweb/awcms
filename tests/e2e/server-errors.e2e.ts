@@ -10,10 +10,7 @@
  * This one starts a second copy of the same build with a database address
  * where nothing listens.
  */
-import { existsSync, mkdtempSync, readFileSync } from "node:fs";
-import { createServer, type AddressInfo } from "node:net";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { existsSync, readFileSync } from "node:fs";
 
 import { expect, test } from "./support/e2e-read-wave";
 
@@ -31,15 +28,6 @@ const REQUESTS = [
 let app: Bun.Subprocess | undefined;
 let origin = "";
 let logFile = "";
-
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port } = server.address() as AddressInfo;
-  await new Promise((resolve) => server.close(resolve));
-
-  return port;
-}
 
 async function ask(method: string, path: string) {
   const correlationId = crypto.randomUUID();
@@ -75,14 +63,17 @@ test.describe("a server that lost its database", () => {
   test.skip(!existsSync(ENTRY), "requires a build (`bun run build`)");
 
   test.beforeAll(async () => {
-    const port = await freePort();
+    const probe = Bun.serve({ port: 0, fetch: () => new Response() });
+    const port = String(probe.port);
+    await probe.stop(true);
+
     origin = `http://127.0.0.1:${port}`;
-    logFile = join(mkdtempSync(join(tmpdir(), "awcms-e2e-")), "server.log");
+    logFile = test.info().outputPath("server.log");
     app = Bun.spawn([process.execPath, ENTRY], {
       env: {
         ...process.env,
         HOST: "127.0.0.1",
-        PORT: String(port),
+        PORT: port,
         DATABASE_URL: NO_DATABASE,
         SETUP_DATABASE_URL: NO_DATABASE,
         WORKER_DATABASE_URL: NO_DATABASE
