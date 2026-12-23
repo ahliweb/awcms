@@ -32,6 +32,7 @@ import { getDatabaseClient } from "../../lib/database/client";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { getTranslatorFor } from "../../lib/i18n";
+import { tenantStatusLabel } from "../../lib/i18n/labels/tenant-status";
 import {
   resolvePlatformTenant,
   resolveTenancyMode,
@@ -163,17 +164,6 @@ function statusVariant(status: string): string {
   if (status === "active") return "success";
   if (status === "suspended") return "danger";
   return "neutral";
-}
-
-/** `awcms_tenants.status` (sql/002) — one screen only. */
-const TENANT_STATUS_LABEL: Record<"active" | "inactive" | "suspended", string> =
-  {
-    active: t("Active"),
-    inactive: t("Inactive"),
-    suspended: t("Suspended")
-  };
-function tenantStatusLabel(value: string): string {
-  return (TENANT_STATUS_LABEL as Record<string, string>)[value] ?? value;
 }
 ---
 
@@ -389,7 +379,7 @@ function tenantStatusLabel(value: string): string {
                     data-tone={statusVariant(tenant.status)}
                   >
                     <span class="admin-status-pill-dot" aria-hidden="true" />
-                    {tenantStatusLabel(tenant.status)}
+                    {tenantStatusLabel(t, tenant.status)}
                   </span>
                 </td>
                 <td data-label={t("Created")}>

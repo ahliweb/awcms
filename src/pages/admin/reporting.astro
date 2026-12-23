@@ -59,6 +59,7 @@
  * - triggering an export is `exports.export`, not `exports.configure`.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminTime from "../../components/AdminTime.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -263,16 +264,6 @@ const EXPORT_RUN_STATUS_LABEL: Record<ExportRunRow["status"], string> = {
   failed: t("Failed")
 };
 
-function formatTimestamp(value: Date | string | null): string {
-  if (value === null) return "—";
-  return typeof value === "string" ? value : value.toISOString();
-}
-
-/** `<time datetime>` needs a real ISO string, never the "—" placeholder. */
-function isoTimestamp(value: Date | string): string {
-  return typeof value === "string" ? value : value.toISOString();
-}
-
 /** Seconds since the last successful update, rendered for a human. */
 function formatAge(ageSeconds: number | null): string {
   if (ageSeconds === null) return t("never updated");
@@ -364,7 +355,7 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
           <span class="admin-stat-card-label">{t("Queued")}</span>
           <span class="admin-stat-card-value">{emailHealth.queuedCount}</span>
           <span class="admin-stat-card-caption">
-            {t("Oldest:")} {formatTimestamp(emailHealth.oldestQueuedAt)}
+            {t("Oldest:")} <AdminTime value={emailHealth.oldestQueuedAt} />
           </span>
         </div>
         <div class="admin-stat-card">
@@ -389,7 +380,7 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
             {emailHealth.sentLast24hCount}
           </span>
           <span class="admin-stat-card-caption">
-            {t("Last:")} {formatTimestamp(emailHealth.mostRecentSentAt)}
+            {t("Last:")} <AdminTime value={emailHealth.mostRecentSentAt} />
           </span>
         </div>
         <div class="admin-stat-card">
@@ -482,7 +473,7 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
                       {formatAge(projection.freshness.ageSeconds)}
                     </dd>
                     <dd class="admin-stat-card-caption">
-                      {formatTimestamp(projection.freshness.lastSuccessAt)}
+                      <AdminTime value={projection.freshness.lastSuccessAt} />
                     </dd>
                   </div>
                   <div class="admin-stat-card">
@@ -522,7 +513,7 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
                       {latest.mismatch
                         ? t("mismatch against source")
                         : t("matched source")}{" "}
-                      · {formatTimestamp(latest.executedAt)}
+                      · <AdminTime value={latest.executedAt} />
                     </summary>
                     <table class="data-table data-table--stack">
                       <caption class="sr-only">
@@ -670,15 +661,11 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
                 )}
               </div>
               <div class="admin-timeline-meta">
-                <time datetime={isoTimestamp(run.startedAt)}>
-                  {formatTimestamp(run.startedAt)}
-                </time>
+                <AdminTime value={run.startedAt} seconds />
                 {run.completedAt && (
                   <>
                     {" \u2192 "}
-                    <time datetime={isoTimestamp(run.completedAt)}>
-                      {formatTimestamp(run.completedAt)}
-                    </time>
+                    <AdminTime value={run.completedAt} seconds />
                   </>
                 )}
                 {" \u00b7 "}
@@ -780,7 +767,7 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
                   </td>
                   <td data-label={t("Created")}>
                     <span class="cell-muted">
-                      {formatTimestamp(config.createdAt)}
+                      <AdminTime value={config.createdAt} />
                     </span>
                   </td>
                   {canConfigureExports && (
@@ -966,12 +953,12 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
                   <td data-label={t("Rows")}>{run.rowCount}</td>
                   <td data-label={t("Created")}>
                     <span class="cell-muted">
-                      {formatTimestamp(run.createdAt)}
+                      <AdminTime value={run.createdAt} />
                     </span>
                   </td>
                   <td data-label={t("Expires")}>
                     <span class="cell-muted">
-                      {formatTimestamp(run.expiresAt)}
+                      <AdminTime value={run.expiresAt} />
                     </span>
                   </td>
                   <td data-label={t("Artifact")}>

@@ -32,6 +32,7 @@
  * projection but not the form.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminTime from "../../../components/AdminTime.astro";
 import "../../../styles/admin-screens.css";
 import "../../../styles/omes-control-center.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
@@ -287,7 +288,7 @@ function milestoneCellFor(
                 <span class="admin-status-pill-dot" aria-hidden="true" />
                 {progress.freshness === "stale" ? t("Stale") : t("Fresh")}
               </span>{" "}
-              {t("Observed")}: {progress.observedAt}
+              {t("Observed")}: <AdminTime value={progress.observedAt} />
             </span>
           ) : (
             <span class="admin-status-pill" data-tone="info">

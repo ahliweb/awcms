@@ -129,3 +129,20 @@ export function formatDate(
     ...options
   });
 }
+
+/**
+ * A stored time as the admin shows it: "23 Dec 2026, 03:41 UTC". The zone is
+ * written, because the reader cannot tell it from the time alone.
+ *
+ * Use `AdminTime.astro` where the time stands on its own, and this for one
+ * inside a translated sentence.
+ */
+export function formatUtcDateTime(
+  locale: Locale,
+  value: Date | string,
+  options: Intl.DateTimeFormatOptions = {}
+): string {
+  const text = formatDateTime(locale, value, "UTC", options);
+
+  return text === "—" ? text : `${text} UTC`;
+}

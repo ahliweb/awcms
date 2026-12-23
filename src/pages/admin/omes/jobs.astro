@@ -21,6 +21,7 @@
  *     refused (`409 JOB_NOT_CANCELLABLE`), never silently no-op'd.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminTime from "../../../components/AdminTime.astro";
 import RowActions from "../../../components/RowActions.astro";
 import "../../../styles/admin-screens.css";
 import "../../../styles/omes-control-center.css";
@@ -279,9 +280,15 @@ const columns = 7 + (showActions ? 1 : 0);
                     </td>
                     <td data-label={t("Lease")}>
                       <span class="cell-muted">
-                        {job.leasedBy
-                          ? `${job.leasedBy} · ${job.leasedUntil ?? "—"}`
-                          : "—"}
+                        {job.leasedBy ? (
+                          <>
+                            {job.leasedBy}
+                            {" · "}
+                            <AdminTime value={job.leasedUntil} seconds />
+                          </>
+                        ) : (
+                          "—"
+                        )}
                       </span>
                     </td>
                     <td data-label={t("Retries")}>{job.retryCount}</td>

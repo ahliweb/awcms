@@ -65,6 +65,7 @@
  * is the authority.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminTime from "../../components/AdminTime.astro";
 import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
@@ -135,10 +136,6 @@ const loadError = screen.state === "error";
 const terms: BlogTermView[] =
   screen.state === "allowed" ? screen.data.terms : [];
 const canConfigure = screen.state === "allowed" && screen.data.canConfigure;
-
-function formatTimestamp(value: Date | null): string {
-  return value ? value.toISOString() : "—";
-}
 
 /** Rebuilds the current query string with keys replaced — keeps the filter across links. */
 function linkWith(overrides: Record<string, string | null>): string {
@@ -315,7 +312,7 @@ const hasFilter = typeFilter !== undefined;
                   </td>
                   <td data-label={t("Updated")}>
                     <span class="cell-muted">
-                      {formatTimestamp(entry.updatedAt)}
+                      <AdminTime value={entry.updatedAt} />
                     </span>
                   </td>
                   {showsRowActions && (

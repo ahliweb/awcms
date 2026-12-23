@@ -44,6 +44,7 @@
  * control no browser can legitimately use.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminTime from "../../components/AdminTime.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -220,10 +221,6 @@ function syncStatusLabel(value: string): string {
   return SYNC_STATUS_LABEL[value] ?? value;
 }
 
-function formatTimestamp(value: string | null): string {
-  return value ?? "—";
-}
-
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
   if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
@@ -385,12 +382,12 @@ const queueColumns = canRetryQueue ? 7 : 6;
                   </td>
                   <td data-label={t("Last push")}>
                     <span class="cell-muted">
-                      {formatTimestamp(node.lastPushedAt)}
+                      <AdminTime value={node.lastPushedAt} />
                     </span>
                   </td>
                   <td data-label={t("Last pull")}>
                     <span class="cell-muted">
-                      {formatTimestamp(node.lastPulledAt)}
+                      <AdminTime value={node.lastPulledAt} />
                     </span>
                   </td>
                   <td data-label={t("Pull sequence")}>
@@ -523,7 +520,9 @@ const queueColumns = canRetryQueue ? 7 : 6;
                     )}
                   </td>
                   <td data-label={t("Raised")}>
-                    <span class="cell-muted">{conflict.createdAt}</span>
+                    <span class="cell-muted">
+                      <AdminTime value={conflict.createdAt} />
+                    </span>
                   </td>
                   <td data-label={t("Payload")}>
                     <details>
@@ -661,7 +660,7 @@ const queueColumns = canRetryQueue ? 7 : 6;
                   <td data-label={t("Retries")}>{entry.retryCount}</td>
                   <td data-label={t("Next retry")}>
                     <span class="cell-muted">
-                      {formatTimestamp(entry.nextRetryAt)}
+                      <AdminTime value={entry.nextRetryAt} />
                     </span>
                   </td>
                   <td data-label={t("Last error")}>

@@ -5,7 +5,7 @@ description: Tambah/ubah string UI atau konten multi-bahasa AWCMS yang benar. Gu
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:a89ba34cc2cafe00ceb2eaeb0c8f3ac3abb3d616adb703f4f97d09c1f86660a2 -->
+<!-- i18n-source-hash: sha256:46e4b5b15b884a5296af0fc141d9168656417eb8572803c21189429c81efe00b -->
 
 # AWCMS — i18n (String UI & Konten Multi-bahasa)
 
@@ -103,7 +103,7 @@ literal pada `<td`/`<th` admin mana pun, dan ekshaustivitas helper bersama.
 
 ## Formatter locale-aware
 
-`src/lib/i18n/format.ts` — `formatNumber`/`formatCurrency`/`formatDate`/`formatDateTime`, di atas `Intl` dengan `LOCALE_INTL_TAG` dan timezone dipatok `Asia/Jakarta`. **Jebakan**: gaya currency `Intl.NumberFormat` menyisipkan U+00A0 (spasi tanpa-putus) antara simbol dan angka, bukan spasi biasa — test yang mengasersikan `" "` gagal karena alasan yang tak terlihat di diff.
+`src/lib/i18n/format.ts` — `formatNumber`/`formatCurrency`/`formatDate`/`formatDateTime`, di atas `Intl` dengan `LOCALE_INTL_TAG`. Pemanggil selalu menyebut zona waktunya; waktu tersimpan di layar admin lewat `AdminTime.astro` (doc 14 §Komponen layar System). **Jebakan**: gaya currency `Intl.NumberFormat` menyisipkan U+00A0 (spasi tanpa-putus) antara simbol dan angka, bukan spasi biasa — test yang mengasersikan `" "` gagal karena alasan yang tak terlihat di diff.
 
 ## Menambah locale baru (`ms`/`ar`, dst.)
 

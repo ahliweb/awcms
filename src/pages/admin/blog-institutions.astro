@@ -32,6 +32,7 @@
  * is the authority.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminTime from "../../components/AdminTime.astro";
 import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
@@ -129,10 +130,6 @@ const canUpdate = screen.state === "allowed" && screen.data.canUpdate;
 const canDelete = screen.state === "allowed" && screen.data.canDelete;
 const canRestore = screen.state === "allowed" && screen.data.canRestore;
 const canPurge = screen.state === "allowed" && screen.data.canPurge;
-
-function formatTimestamp(value: Date | null): string {
-  return value ? value.toISOString() : "—";
-}
 
 /** Rebuilds the current query string with keys replaced — keeps the filters across links. */
 function linkWith(overrides: Record<string, string | null>): string {
@@ -332,7 +329,7 @@ const hasFilter = branchFilter !== undefined;
                   </td>
                   <td data-label={t("Updated")}>
                     <span class="cell-muted">
-                      {formatTimestamp(entry.updatedAt)}
+                      <AdminTime value={entry.updatedAt} />
                     </span>
                   </td>
                   {showsRowActions && (

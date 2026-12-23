@@ -41,6 +41,7 @@
  * the authority.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminTime from "../../components/AdminTime.astro";
 import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
@@ -133,13 +134,6 @@ const filledSlots = bySlot.filter((slot) => slot.placements.length > 0).length;
 /** `datetime-local` wants `YYYY-MM-DDTHH:mm`; the column is `timestamptz`. */
 function toLocalInputValue(value: Date | null): string {
   return value ? value.toISOString().slice(0, 16) : "";
-}
-
-function formatWindow(placement: AdPlacementView): string {
-  if (!placement.startsAt && !placement.endsAt) return "—";
-  const from = placement.startsAt ? placement.startsAt.toISOString() : "…";
-  const to = placement.endsAt ? placement.endsAt.toISOString() : "…";
-  return `${from} → ${to}`;
 }
 ---
 
@@ -281,7 +275,17 @@ function formatWindow(placement: AdPlacementView): string {
                       </span>
                     </td>
                     <td data-label={t("Schedule")}>
-                      <span class="cell-muted">{formatWindow(placement)}</span>
+                      <span class="cell-muted">
+                        {placement.startsAt || placement.endsAt ? (
+                          <>
+                            <AdminTime value={placement.startsAt} none="…" />
+                            {" → "}
+                            <AdminTime value={placement.endsAt} none="…" />
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </span>
                     </td>
                     {canConfigure && (
                       <td data-label={t("Actions")}>

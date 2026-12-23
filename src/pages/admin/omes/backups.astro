@@ -39,6 +39,7 @@
  * are sufficient; no platform-scoped gate is added.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminTime from "../../../components/AdminTime.astro";
 import "../../../styles/admin-screens.css";
 import "../../../styles/omes-control-center.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
@@ -362,7 +363,9 @@ const staleCount = backups.filter((backup) => !backup.fresh).length;
                       )}
                     </td>
                     <td data-label={t("Captured")}>
-                      <span class="cell-muted">{backup.capturedAt}</span>
+                      <span class="cell-muted">
+                        <AdminTime value={backup.capturedAt} />
+                      </span>
                     </td>
                     <td data-label={t("Manifest")}>
                       <details>
@@ -490,7 +493,9 @@ const staleCount = backups.filter((backup) => !backup.fresh).length;
                       </span>
                     </td>
                     <td data-label={t("Requested")}>
-                      <span class="cell-muted">{request.createdAt}</span>
+                      <span class="cell-muted">
+                        <AdminTime value={request.createdAt} />
+                      </span>
                     </td>
                     <td data-label={t("Approval")}>
                       {request.workflowInstanceId ? (
