@@ -1905,7 +1905,8 @@
 
 /* As tall as a field, so the words line up with the text in the field or button
    that shares the row. */
-.admin-create-form > label:has(> :is([type="checkbox"], [type="radio"])) {
+.admin-create-form > label:has(> :is([type="checkbox"], [type="radio"])),
+.pipeline-editor-row label:has(> [type="radio"]) {
   padding-block: var(--sp-2);
 }
 
