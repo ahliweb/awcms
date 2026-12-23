@@ -304,6 +304,62 @@ async function checkBoxesStandBesideTheirWords(
   return measured;
 }
 
+/**
+ * Two buttons beside each other, or below each other in a narrow window, stand
+ * apart. The build drops the line break between them, so where nothing laid them
+ * out "Create lead" and "Cancel" stood edge to edge (Issue #2268).
+ *
+ * Shows the hidden panels first, because a row of buttons often waits in one.
+ * That changes the page, so this is the last check on it.
+ *
+ * Returns how many pairs were measured, for the reason given above.
+ */
+async function checkButtonsDoNotTouch(
+  page: Page,
+  url: string
+): Promise<number> {
+  const { measured, touching } = await page.evaluate(() => {
+    for (const panel of document.querySelectorAll(".admin-main [hidden]")) {
+      panel.removeAttribute("hidden");
+    }
+
+    const touching: string[] = [];
+    let measured = 0;
+
+    // The items of a row menu form a list, without a distance on purpose.
+    const anyButton = ":is(button, a[class*=btn]):not(.admin-row-menu-item)";
+
+    for (const button of document.querySelectorAll(
+      `.admin-main ${anyButton}`
+    )) {
+      const next = button.nextElementSibling;
+      if (!next?.matches(anyButton)) continue;
+
+      const [here, there] = [button, next].map((e) =>
+        e.getBoundingClientRect()
+      );
+      // Nothing is painted for a button inside a closed section.
+      if (!here?.width || !there?.width) continue;
+
+      measured += 1;
+      const beside = here.top < there.bottom && here.bottom > there.top;
+      const gap = beside ? there.left - here.right : there.top - here.bottom;
+
+      if (gap < 4) {
+        touching.push(
+          `${button.textContent?.trim()} | ${next.textContent?.trim()}: ${Math.round(gap)} px`
+        );
+      }
+    }
+
+    return { measured, touching };
+  });
+
+  expect.soft(touching, `${url}: buttons touch each other`).toEqual([]);
+
+  return measured;
+}
+
 test.describe("every admin screen renders", () => {
   test.skip(
     !seeded,
@@ -348,6 +404,7 @@ test.describe("every admin screen renders", () => {
     // and this project reuses that session. See `tests/e2e/auth.setup.ts`.
     let times = 0;
     let boxes = 0;
+    let pairs = 0;
 
     for (const route of staticRoutes) {
       await checkRenders(
@@ -359,10 +416,65 @@ test.describe("every admin screen renders", () => {
       times += await checkTimesAreReadable(page, route.url);
       await checkButtonsLookLikeTheirClass(page, route.url);
       boxes += await checkBoxesStandBesideTheirWords(page, route.url);
+      pairs += await checkButtonsDoNotTouch(page, route.url);
     }
 
     expect(times, "the sweep saw no readable time").toBeGreaterThan(0);
     expect(boxes, "the sweep measured hardly any checkbox").toBeGreaterThan(50);
+    expect(pairs, "the sweep measured hardly any button").toBeGreaterThan(20);
+  });
+
+  // The sweep cannot see this: "Cancel" stands beside the main button only
+  // while an entry is edited, and CI has no entry. So the kinds of buttons that
+  // share a row somewhere in the admin share one here.
+  test("the words of the buttons in a row stand on one line", async ({
+    page
+  }) => {
+    await page.goto("/admin");
+
+    const uneven = await page.evaluate(() => {
+      const kinds = [
+        ["button", "btn-primary"],
+        ["button", "btn btn-secondary"],
+        ["a", "btn btn-secondary"],
+        ["button", "btn-inline"],
+        ["a", "btn-inline"],
+        ["button", "module-toggle"],
+        ["a", "quick-link"]
+      ] as const;
+
+      const middle = (element: Element) => {
+        const words = document.createRange();
+        words.selectNodeContents(element);
+        const { top, bottom } = words.getBoundingClientRect();
+        return (top + bottom) / 2;
+      };
+
+      return ["admin-form-actions", "row-actions"].flatMap((rowClass) => {
+        const row = document.createElement("div");
+        row.className = rowClass;
+
+        for (const [tag, className] of kinds) {
+          const item = document.createElement(tag);
+          if (item instanceof HTMLAnchorElement) item.href = "#";
+          item.className = className;
+          item.textContent = "Save";
+          row.append(item);
+        }
+        document.querySelector(".admin-main")!.append(row);
+
+        const line = middle(row.firstElementChild!);
+        return [...row.children]
+          .map((item) => ({ item, off: middle(item) - line }))
+          .filter(({ off }) => Math.abs(off) > 1)
+          .map(
+            ({ item, off }) =>
+              `.${rowClass} ${item.localName}.${item.className}: ${off} px`
+          );
+      });
+    });
+
+    expect(uneven, "words above or below those beside them").toEqual([]);
   });
 
   test("the dashboard shows the last login as a date, with its zone", async ({
@@ -434,6 +546,7 @@ test.describe("every admin screen renders", () => {
       await checkRenders(page, href, route.source);
       await checkTimesAreReadable(page, href);
       await checkBoxesStandBesideTheirWords(page, href);
+      await checkButtonsDoNotTouch(page, href);
     });
   }
 });

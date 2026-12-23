@@ -513,20 +513,22 @@ const messages = {
                     {t("Person")}
                   </label>
                   <select class="field-input" id="crm-lead-owner-select" />
-                  <button
-                    class="btn btn-secondary js-lead-more-owners"
-                    type="button"
-                    hidden
-                  >
-                    {t("Load more")}
-                  </button>
-                  <button
-                    class="btn btn-secondary js-lead-assign-selected"
-                    type="button"
-                    disabled
-                  >
-                    {t("Assign")}
-                  </button>
+                  <div class="admin-form-actions">
+                    <button
+                      class="btn btn-secondary js-lead-more-owners"
+                      type="button"
+                      hidden
+                    >
+                      {t("Load more")}
+                    </button>
+                    <button
+                      class="btn btn-secondary js-lead-assign-selected"
+                      type="button"
+                      disabled
+                    >
+                      {t("Assign")}
+                    </button>
+                  </div>
                 </div>
                 <p
                   class="cell-muted"
