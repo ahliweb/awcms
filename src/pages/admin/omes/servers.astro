@@ -31,7 +31,10 @@ import { loadAdminScreen } from "../../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../../lib/logging/error-log";
 import { decodeKeysetCursor } from "../../../modules/_shared/keyset-pagination";
 import { getTranslatorFor } from "../../../lib/i18n";
-import { omesEnrollmentStatusLabel } from "../../../lib/i18n/labels/omes-enrollment";
+import {
+  omesEnrollmentStatusLabel,
+  omesEnrollmentStatusTone
+} from "../../../lib/i18n/labels/omes-enrollment";
 import { OMES_GUARDS } from "../../../modules/omes-control/domain/permissions";
 import {
   fetchServers,
@@ -458,11 +461,9 @@ const columns = 6 + (canDelete ? 1 : 0);
                         >
                           <span
                             class="admin-status-pill"
-                            data-tone={
-                              enrollment.status === "active"
-                                ? "success"
-                                : "neutral"
-                            }
+                            data-tone={omesEnrollmentStatusTone(
+                              enrollment.status
+                            )}
                           >
                             <span
                               class="admin-status-pill-dot"
@@ -472,9 +473,15 @@ const columns = 6 + (canDelete ? 1 : 0);
                           </span>
                         </td>
                         <td data-label={t("Public key fingerprint (SHA-256)")}>
-                          <span class="cell-code">
-                            {enrollment.publicKeyFingerprint}
-                          </span>
+                          {enrollment.publicKeyFingerprint ? (
+                            <span class="cell-code">
+                              {enrollment.publicKeyFingerprint}
+                            </span>
+                          ) : (
+                            <span class="cell-muted">
+                              {t("not yet presented")}
+                            </span>
+                          )}
                         </td>
                         <td data-label={t("Enrolled")}>
                           <span class="cell-muted">

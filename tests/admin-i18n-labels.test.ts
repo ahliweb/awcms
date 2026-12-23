@@ -40,7 +40,10 @@ import {
   blogTaxonomyHeadings
 } from "../src/lib/i18n/labels/blog-content";
 import { auditSeverityLabel } from "../src/lib/i18n/labels/audit-severity";
-import { omesEnrollmentStatusLabel } from "../src/lib/i18n/labels/omes-enrollment";
+import {
+  omesEnrollmentStatusLabel,
+  omesEnrollmentStatusTone
+} from "../src/lib/i18n/labels/omes-enrollment";
 import { omesOperationStatusLabel } from "../src/lib/i18n/labels/omes-operation";
 import { tenantStatusLabel } from "../src/lib/i18n/labels/tenant-status";
 import { getTranslator } from "../src/lib/i18n";
@@ -221,6 +224,14 @@ describe("shared enum label helpers stay exhaustive (Issue #861)", () => {
     expect(omesEnrollmentStatusLabel(t, "not_a_real_status")).toBe(
       "not_a_real_status"
     );
+  });
+
+  test("omesEnrollmentStatusTone tells the statuses apart, and leaves an unrecognised one neutral", () => {
+    expect(
+      ["pending", "enrolled", "revoked", "expired", "not_a_real_status"].map(
+        omesEnrollmentStatusTone
+      )
+    ).toEqual(["info", "success", "danger", "neutral", "neutral"]);
   });
 
   test("omesOperationStatusLabel translates every known status away from its raw form", () => {
