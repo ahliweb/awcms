@@ -1619,17 +1619,19 @@
   opacity: 0.75;
 }
 
-/* The fill outranks a class, so it leaves out the classes that must not look
-   like the main button. "Purge permanently" on /admin/seo was red text on this
-   blue, 1.07:1, and "Dry run" lost its text under the pointer (#2246, #2258). */
+/* The fill outranks a class, so it leaves out the shared button classes: each
+   has its own look. "Purge permanently" on /admin/seo was red text on this blue,
+   1.07:1, and "Dry run" lost its text under the pointer (#2246, #2258). */
 .admin-create-form
-  button:where(:not(.btn-secondary, .btn-danger, .btn-inline)) {
+  button:where(:not(.btn-primary, .btn-secondary, .btn-danger, .btn-inline)) {
   background: var(--color-primary-strong);
   color: var(--color-primary-contrast);
   border: none;
 }
 .admin-create-form
-  button:where(:not(.btn-secondary, .btn-danger, .btn-inline)):hover {
+  button:where(
+    :not(.btn-primary, .btn-secondary, .btn-danger, .btn-inline)
+  ):hover {
   background: var(--color-primary-hover);
 }
 
@@ -2081,15 +2083,9 @@
   text-decoration: none;
 }
 
-.btn-primary {
-  background: var(--color-primary-strong);
-  color: var(--color-primary-contrast);
-  box-shadow: var(--shadow-xs);
-}
-.btn-primary:hover:not(:disabled) {
-  background: var(--color-primary-hover);
-}
-
+/* The neutral look comes before the others. A button may carry `btn` beside the
+   class that names its look, and of two equal rules the later one wins: after
+   `.btn-primary`, this one drew "Create lead" and "Upload" white (#2264). */
 .btn,
 .btn-secondary {
   background: var(--color-surface);
@@ -2099,6 +2095,16 @@
 .btn:hover:not(:disabled),
 .btn-secondary:hover:not(:disabled) {
   background: var(--color-surface-2);
+}
+
+.btn-primary {
+  background: var(--color-primary-strong);
+  border-color: transparent;
+  color: var(--color-primary-contrast);
+  box-shadow: var(--shadow-xs);
+}
+.btn-primary:hover:not(:disabled) {
+  background: var(--color-primary-hover);
 }
 
 /*

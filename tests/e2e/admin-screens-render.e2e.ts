@@ -180,15 +180,17 @@ async function checkRenders(
 }
 
 /**
- * A form may size a button, but it must not redraw one whose class says how it
- * looks. `.admin-create-form` did, and "Choose image" and "Dry run" looked
- * exactly like the submit button beside them (Issue #2258).
+ * A button looks like the class that names its look, wherever it stands and
+ * whatever else it carries. Two rules broke that. `.admin-create-form button`
+ * drew "Choose image" and "Dry run" like the submit button beside them (Issue
+ * #2258), and `.btn` drew "Create lead" and "Upload" like a secondary button
+ * (Issue #2264).
  *
- * The yardstick is the same class on a button just outside the form, so this
- * holds for any colours and any theme. `.btn-inline--danger` is left out: a
- * form outlines it on purpose (Issue #2246).
+ * The yardstick is a copy without the shared `btn`, just outside the form, so
+ * this holds for any colours and any theme. `.btn-inline--danger` is left out:
+ * a form outlines it on purpose (Issue #2246).
  */
-async function checkButtonsKeepTheirLook(
+async function checkButtonsLookLikeTheirClass(
   page: Page,
   url: string
 ): Promise<void> {
@@ -199,29 +201,26 @@ async function checkButtonsKeepTheirLook(
     };
 
     const buttons = document.querySelectorAll(
-      "form button:is(.btn-secondary, .btn-danger, .btn-inline):not(.btn-inline--danger)"
+      ".btn-primary, form button:is(.btn-secondary, .btn-danger, .btn-inline):not(.btn-inline--danger)"
     );
 
     return [...buttons].flatMap((button) => {
-      const outside = document.createElement("button");
-      outside.className = button.className;
-      button.closest("form")?.after(outside);
-      const [here, there] = [look(button), look(outside)];
-      outside.remove();
+      const alone = button.cloneNode() as Element;
+      alone.classList.remove("btn");
+      (button.closest("form") ?? button).after(alone);
+      const [here, there] = [look(button), look(alone)];
+      alone.remove();
 
       return here === there
         ? []
         : [
-            `"${button.textContent?.trim()}" is ${here}; outside it is ${there}`
+            `"${button.textContent?.trim()}" is ${here}; its class alone is ${there}`
           ];
     });
   });
 
   expect
-    .soft(
-      redrawn,
-      `${url}: a form redraws buttons that have a look of their own`
-    )
+    .soft(redrawn, `${url}: buttons that do not look like their class`)
     .toEqual([]);
 }
 
@@ -261,7 +260,7 @@ test.describe("every admin screen renders", () => {
     ).toEqual(["/admin/partner-registry", "/admin/tenants"]);
   });
 
-  test("every static admin screen renders, and its forms leave classed buttons alone", async ({
+  test("every static admin screen renders, and its buttons look like their class", async ({
     page
   }) => {
     test.setTimeout(180_000);
@@ -275,7 +274,7 @@ test.describe("every admin screen renders", () => {
         route.source,
         route.platformScoped ? "either" : "contents"
       );
-      await checkButtonsKeepTheirLook(page, route.url);
+      await checkButtonsLookLikeTheirClass(page, route.url);
     }
   });
 
