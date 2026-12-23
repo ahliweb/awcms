@@ -199,7 +199,7 @@ async function checkButtonsKeepTheirLook(
     };
 
     const buttons = document.querySelectorAll(
-      "form button:is(.btn-secondary, .btn-inline):not(.btn-inline--danger)"
+      "form button:is(.btn-secondary, .btn-danger, .btn-inline):not(.btn-inline--danger)"
     );
 
     return [...buttons].flatMap((button) => {

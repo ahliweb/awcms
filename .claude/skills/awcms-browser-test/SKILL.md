@@ -249,7 +249,7 @@ real `localStorage["awcms_theme"]` mechanism `theme-init-script.ts` reads, not
 a CSS override or `prefers-color-scheme` emulation), at 360px and desktop, and
 fails on any `critical`/`serious` violation. It does not see screens that need
 an id, content that needs tenant data, or a hover state, except for the
-buttons in `DESTRUCTIVE_BUTTONS` (Issue #2246). It also opens the ADR-0125
+buttons in `HOVERED_BUTTONS` (Issues #2246, #2258). It also opens the ADR-0125
 `ConfirmDialog` (`/admin/offices`' delete button — the seeded head office row
 always exists) and `ReasonPanel` (`/admin/modules`' disable button — a
 non-core module is enabled by default), scans each while open, then

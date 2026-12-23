@@ -5,7 +5,7 @@ description: Tulis/jalankan browser E2E test AWCMS dengan Playwright di atas Bun
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:8e010aa3cb8b28c4d5a05e9b6474752ef3e61a097180a44f7f67930b868e94a9 -->
+<!-- i18n-source-hash: sha256:28bb2188258c924d4cdf24dd231f1387aa9c790e422a466d97b012257c989ae7 -->
 
 # AWCMS — Browser E2E Test (Playwright + Bun)
 
@@ -260,8 +260,8 @@ query string) dalam tema terang MAUPUN gelap
 `theme-init-script.ts`, bukan override CSS atau emulasi
 `prefers-color-scheme`), pada 360px dan desktop, dan gagal pada pelanggaran
 `critical`/`serious` apa pun. Ia tidak melihat layar yang butuh id, isi yang
-butuh data tenant, atau keadaan hover, kecuali tombol di `DESTRUCTIVE_BUTTONS`
-(Issue #2246). Ia juga membuka `ConfirmDialog` ADR-0125
+butuh data tenant, atau keadaan hover, kecuali tombol di `HOVERED_BUTTONS`
+(Issue #2246, #2258). Ia juga membuka `ConfirmDialog` ADR-0125
 (tombol hapus `/admin/offices` — baris head office ter-seed selalu ada) dan
 `ReasonPanel` (tombol nonaktifkan `/admin/modules` — modul non-core aktif
 secara default), memindai masing-masing saat terbuka, lalu MEMBATALKAN —

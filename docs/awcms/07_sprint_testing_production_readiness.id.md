@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](07_sprint_testing_production_readiness.md)
 
-<!-- i18n-source-hash: sha256:a85d095121dc88c649d131dabce3f795dbc6693fd91907018ad981c1b502b6ce -->
+<!-- i18n-source-hash: sha256:8206d0f68200d7d62f69569db95f17fda4acf502bd858e2688b4b8805595e80d -->
 
 # Bagian 7 — Sprint Plan, Testing Checklist, dan Production Readiness
 
@@ -239,7 +239,7 @@ playwright test`, Bun-only), terpisah dari `bun test`
 > ditemukan dari berkasnya, plus keadaan yang hanya dicapai query string —
 > dalam tema terang MAUPUN gelap
 > (mekanisme sungguhan aplikasi `localStorage["awcms_theme"]`, bukan override
-> CSS), pada 360px dan desktop, plus tiga tombol destruktif di bawah penunjuk
+> CSS), pada 360px dan desktop, plus lima tombol di bawah penunjuk
 > dan `ConfirmDialog`/`ReasonPanel` ADR-0125 dibuka lalu dibatalkan. Layar baru
 > ikut dipindai tanpa entri di mana pun (Issue #2246; sebelumnya spec ini
 > memindai delapan layar dari daftar tangan). Yang belum tercakup: layar yang
