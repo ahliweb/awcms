@@ -282,6 +282,63 @@ async function checkBoxesStandBesideTheirWords(
   return measured;
 }
 
+/**
+ * Two buttons beside each other stand apart, and in a form the main one comes
+ * first. The build drops the line break between two buttons, so where nothing
+ * laid them out "Create lead" and "Cancel" stood edge to edge (Issue #2268).
+ *
+ * Shows the hidden panels first, because a row of buttons often waits in one.
+ * That changes the page, so this is the last check on it.
+ *
+ * Returns how many pairs were measured, for the reason given above.
+ */
+async function checkButtonRows(page: Page, url: string): Promise<number> {
+  const { measured, wrong } = await page.evaluate(() => {
+    for (const panel of document.querySelectorAll(".admin-main [hidden]")) {
+      panel.removeAttribute("hidden");
+    }
+
+    const wrong: string[] = [];
+    let measured = 0;
+
+    // The items of a row menu form a list, without a distance on purpose.
+    const anyButton = ":is(button, a[class*=btn]):not(.admin-row-menu-item)";
+
+    for (const button of document.querySelectorAll(
+      `.admin-main ${anyButton}`
+    )) {
+      const next = button.nextElementSibling;
+      if (!next?.matches(anyButton)) continue;
+
+      const [here, there] = [button, next].map((e) =>
+        e.getBoundingClientRect()
+      );
+      // Nothing is painted for a button inside a closed section.
+      if (!here?.width || !there?.width) continue;
+
+      measured += 1;
+      const pair = `"${button.textContent?.trim()}" and "${next.textContent?.trim()}"`;
+      const beside = here.top < there.bottom && here.bottom > there.top;
+      const gap = beside ? there.left - here.right : there.top - here.bottom;
+
+      if (gap < 4) wrong.push(`${pair} are ${Math.round(gap)} px apart`);
+      if (
+        button.closest("form") &&
+        next.matches(".btn-primary") &&
+        !button.matches(".btn-primary")
+      ) {
+        wrong.push(`${pair}: the main button is not the first one`);
+      }
+    }
+
+    return { measured, wrong };
+  });
+
+  expect.soft(wrong, `${url}: rows of buttons`).toEqual([]);
+
+  return measured;
+}
+
 test.describe("every admin screen renders", () => {
   test.skip(
     !seeded,
@@ -325,6 +382,7 @@ test.describe("every admin screen renders", () => {
     // Already authenticated as the owner: the `setup` project logged in once
     // and this project reuses that session. See `tests/e2e/auth.setup.ts`.
     let boxes = 0;
+    let pairs = 0;
 
     for (const route of staticRoutes) {
       await checkRenders(
@@ -335,9 +393,11 @@ test.describe("every admin screen renders", () => {
       );
       await checkButtonsLookLikeTheirClass(page, route.url);
       boxes += await checkBoxesStandBesideTheirWords(page, route.url);
+      pairs += await checkButtonRows(page, route.url);
     }
 
     expect(boxes, "the sweep measured hardly any checkbox").toBeGreaterThan(50);
+    expect(pairs, "the sweep measured hardly any button").toBeGreaterThan(20);
   });
 
   for (const route of dynamicRoutes) {
@@ -396,6 +456,7 @@ test.describe("every admin screen renders", () => {
 
       await checkRenders(page, href, route.source);
       await checkBoxesStandBesideTheirWords(page, href);
+      await checkButtonRows(page, href);
     });
   }
 });
