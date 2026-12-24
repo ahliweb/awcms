@@ -28,6 +28,7 @@ import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../lib/security/request-body-limit";
+import { bodyFieldProblem } from "../../../../modules/_shared/body-fields";
 import { parseRealInstant } from "../../../../modules/_shared/calendar-date";
 
 const IDEMPOTENCY_SCOPE = "data_lifecycle_legal_hold_create";
@@ -77,13 +78,15 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
   });
 };
 
-type CreateLegalHoldBody = {
-  descriptorKey?: string | null;
-  scopeDescription?: unknown;
-  reason?: unknown;
-  authorityReference?: unknown;
-  endsAt?: unknown;
-};
+const CREATE_FIELDS = {
+  descriptorKey: "string",
+  scopeDescription: "string",
+  reason: "string",
+  authorityReference: "string",
+  endsAt: "string"
+} as const;
+
+type CreateLegalHoldBody = Partial<Record<keyof typeof CREATE_FIELDS, unknown>>;
 
 /** `POST /api/v1/data-lifecycle/legal-holds` (ADR-0037) — create a legal hold. High-risk mutation: requires `Idempotency-Key`, permission-gated (`data_lifecycle.legal_hold.create`), reason-required, audited `critical`. */
 export const POST: APIRoute = async ({ request, cookies, locals }) => {
@@ -114,9 +117,8 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
   const authorityReference =
     typeof body.authorityReference === "string" ? body.authorityReference : "";
   const endsAt =
-    typeof body.endsAt === "string" && body.endsAt.length > 0
-      ? parseRealInstant(body.endsAt)
-      : null;
+    typeof body.endsAt === "string" ? parseRealInstant(body.endsAt) : null;
+  const fieldProblem = bodyFieldProblem(body, CREATE_FIELDS);
 
   const requestHash = computeRequestHash(body);
   const sql = getDatabaseClient();
@@ -173,6 +175,11 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
         return jsonResponse(existingIdempotency.responseBody, {
           status: existingIdempotency.responseStatus
         });
+      }
+
+      // After the lookup, so that a repeated request gets its first answer again.
+      if (fieldProblem) {
+        return fail(400, "VALIDATION_ERROR", fieldProblem);
       }
 
       const result = await createLegalHold(

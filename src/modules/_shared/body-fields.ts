@@ -1,0 +1,33 @@
+/**
+ * What is wrong with the fields of a JSON body, as one text: values of the wrong
+ * type, and a field that is not in `fields`. Null when nothing is. A field that
+ * is `null` counts as not sent, and a missing one is for the caller to refuse.
+ *
+ * For a route that reads its body field by field. Without this, a value it
+ * cannot use looks like a field that was not sent: an end date sent as a number
+ * became "no end" (Issue #2305).
+ */
+export function bodyFieldProblem(
+  body: object,
+  fields: Readonly<Record<string, "string" | "boolean">>
+): string | null {
+  const values = body as Record<string, unknown>;
+  const problems: string[] = [];
+
+  for (const [field, type] of Object.entries(fields)) {
+    const value = values[field] ?? null;
+
+    if (value !== null && typeof value !== type) {
+      problems.push(`${field} must be a ${type}.`);
+    }
+  }
+
+  // Only the first one: a body can hold thousands of them.
+  const unknown = Object.keys(values).find(
+    (field) => !Object.hasOwn(fields, field)
+  );
+
+  if (unknown !== undefined) problems.push(`Unknown field: ${unknown}.`);
+
+  return problems.join(" ") || null;
+}

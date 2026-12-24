@@ -21,6 +21,7 @@ import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../../lib/security/request-body-limit";
+import { bodyFieldProblem } from "../../../../../../modules/_shared/body-fields";
 import { parseRealInstant } from "../../../../../../modules/_shared/calendar-date";
 
 const IDEMPOTENCY_SCOPE = "identity_access_business_scope_assignment_create";
@@ -99,20 +100,25 @@ export const GET = defineTenantRoute<ListPrepared>({
   }
 });
 
-type CreateAssignmentBody = {
-  tenantUserId?: unknown;
-  roleId?: unknown;
-  scopeType?: unknown;
-  scopeId?: unknown;
-  effectiveFrom?: unknown;
-  effectiveTo?: unknown;
-  isTemporary?: unknown;
-  reason?: unknown;
-};
+const CREATE_FIELDS = {
+  tenantUserId: "string",
+  roleId: "string",
+  scopeType: "string",
+  scopeId: "string",
+  effectiveFrom: "string",
+  effectiveTo: "string",
+  isTemporary: "boolean",
+  reason: "string"
+} as const;
+
+type CreateAssignmentBody = Partial<
+  Record<keyof typeof CREATE_FIELDS, unknown>
+>;
 
 type CreatePrepared = {
   idempotencyKey: string | null;
   malformed: boolean;
+  fieldProblem: string | null;
   tenantUserId: string;
   roleId: string | null;
   scopeType: string;
@@ -150,17 +156,18 @@ export const POST = defineTenantRoute<CreatePrepared>({
     return {
       idempotencyKey,
       malformed: Boolean(bodyRead.malformed),
+      fieldProblem: bodyFieldProblem(body, CREATE_FIELDS),
       tenantUserId:
         typeof body.tenantUserId === "string" ? body.tenantUserId : "",
       roleId: typeof body.roleId === "string" ? body.roleId : null,
       scopeType: typeof body.scopeType === "string" ? body.scopeType : "",
       scopeId: typeof body.scopeId === "string" ? body.scopeId : "",
       effectiveFrom:
-        typeof body.effectiveFrom === "string" && body.effectiveFrom.length > 0
+        typeof body.effectiveFrom === "string"
           ? parseRealInstant(body.effectiveFrom)
           : new Date(),
       effectiveTo:
-        typeof body.effectiveTo === "string" && body.effectiveTo.length > 0
+        typeof body.effectiveTo === "string"
           ? parseRealInstant(body.effectiveTo)
           : null,
       isTemporary: body.isTemporary === true,
@@ -210,6 +217,11 @@ export const POST = defineTenantRoute<CreatePrepared>({
       return jsonResponse(existingIdempotency.responseBody, {
         status: existingIdempotency.responseStatus
       });
+    }
+
+    // After the lookup, so that a repeated request gets its first answer again.
+    if (prepared.fieldProblem) {
+      return fail(400, "VALIDATION_ERROR", prepared.fieldProblem);
     }
 
     const result = await createBusinessScopeAssignment(

@@ -2279,6 +2279,7 @@ paths:
                 - tenantUserId
                 - scopeType
                 - scopeId
+              additionalProperties: false
               properties:
                 tenantUserId:
                   type: string
@@ -2548,6 +2549,7 @@ paths:
                 - subjectTenantUserId
                 - justification
                 - effectiveTo
+              additionalProperties: false
               properties:
                 ruleKey:
                   type: string
