@@ -10,8 +10,8 @@
  * seeds a tenant + owner via `POST /api/v1/setup/initialize` and hands the
  * credentials through env vars. Skipped (not failed) when they are absent.
  *
- * The single seeded user is the owner, and nobody may be assigned a role by themselves, so the
- * assertion is deliberately non-destructive: assigning a role to the own row
+ * Nobody may be assigned a role by themselves, so the assertion is
+ * deliberately non-destructive: assigning a role to the owner's own row
  * is rejected (409) and the client surfaces the generic error — proving the
  * external CSP-safe script, `sendJson`, and the guarded endpoint all round-trip
  * without deactivating the owner (which would revoke the running session).
@@ -42,8 +42,14 @@ test.describe("admin users write controls (authenticated)", () => {
     const table = page.locator("#users-table");
     await expect(table).toBeVisible();
 
+    // Other specs seed people too, and the list is sorted by login, so the
+    // owner is not always in the first row.
+    const ownRow = table.locator("tr", {
+      has: page.locator(".role-chip", { hasText: /^owner$/ })
+    });
+
     // Deactivate control renders for the active owner (configure gate).
-    await expect(page.locator(".js-user-status").first()).toBeVisible();
+    await expect(ownRow.locator(".js-user-status")).toBeVisible();
 
     // Assign a role to the owner's OWN row → 409 SELF_ASSIGN_DENIED → the
     // client shows the generic error. Nobody may be handed a role by
@@ -64,14 +70,14 @@ test.describe("admin users write controls (authenticated)", () => {
     await expect(page.locator("#roles-table")).toContainText(roleCode);
 
     await page.goto("/admin/users");
-    const assignSelect = page.locator(".js-assign-role-select").first();
+    const assignSelect = ownRow.locator(".js-assign-role-select");
     await expect(assignSelect).toBeVisible();
     await expect(
       assignSelect.locator("option", { hasText: /^owner/ })
     ).toHaveCount(0);
     await assignSelect.selectOption({ label: roleCode });
 
-    const assignButton = page.locator(".js-assign-role").first();
+    const assignButton = ownRow.locator(".js-assign-role");
     await expect(assignButton).toBeVisible();
 
     // WAIT FOR THE PAGE TO BE ABLE TO HEAR THE CLICK.

@@ -191,8 +191,8 @@ Ordering inside the run is not `fullyParallel` alone — see convention 7.
    `{width, height, why}` entry in its `VIEWPORTS` table — one `test()` each,
    same assertion, never an exemption or a larger tolerance. It also loads the
    screens with an id at 320px in both languages, and measures every card of a
-   stacked table (`support/e2e-cards.ts`): its edges, content that is cut off,
-   and short words that are broken. It sees only a table that has a row: when a
+   stacked table (`support/e2e-cards.ts`): its edges, its labels, content that
+   is cut off, and short words that are broken. It sees only a table that has a row: when a
    table is empty in CI, seed a harmless row for it, in the way of
    `support/e2e-erasure-request.ts`.
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](07_sprint_testing_production_readiness.md)
 
-<!-- i18n-source-hash: sha256:22464c6ea5f9f68b19acbf085afbf2c0fe4483ac79e8494f657529d698b00ed7 -->
+<!-- i18n-source-hash: sha256:abcf54fc3d56427863fe6d06d304363e56a72a1df6925c1ba214d1533a552d70 -->
 
 # Bagian 7 — Sprint Plan, Testing Checklist, dan Production Readiness
 
@@ -266,8 +266,8 @@ playwright test`, Bun-only), terpisah dari `bun test`
 > viewport adalah satu `test()` di berkas yang sama dengan asersi yang sama;
 > tak ada layar atau lebar yang dikecualikan. Layar ber-id dimuat pada 320px
 > dalam kedua bahasa (Issue #2272), dan di bawah 768px setiap kartu dari tabel
-> bertumpuk diukur: terhadap kotak di sekelilingnya, isi yang terpotong, dan
-> kata pendek yang terpenggal (Issue #2284).
+> bertumpuk diukur: terhadap kotak di sekelilingnya, label yang tidak tampil,
+> isi yang terpotong, dan kata pendek yang terpenggal (Issue #2284).
 
 > **Kompresi upload media (Issue #1221).** Kompresi gambar di peramban di balik
 > batas default 2 MiB diuji dalam tiga lapis.

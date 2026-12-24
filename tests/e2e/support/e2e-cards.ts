@@ -22,6 +22,8 @@ export type CardReport = {
  * - A card reaches from edge to edge of the box around its table, so that it
  *   stands in line with the rest of the page.
  * - Nothing in it is wider than the card.
+ * - Every cell shows its label. The column headers are hidden, so a cell without
+ *   one shows a value that nobody can place.
  * - No short word in it is broken. The parts of a cell stand beside each other,
  *   and when they squeeze each other a word or the text of a button ends up as
  *   one letter per line, which no measurement of widths reports.
@@ -31,7 +33,7 @@ export function measureCards(page: Page): Promise<CardReport> {
     const wrong = new Set<string>();
     let measured = 0;
 
-    const rows = document.querySelectorAll<HTMLElement>(
+    const rows = document.querySelectorAll<HTMLTableRowElement>(
       ".data-table--stack tbody > tr"
     );
 
@@ -60,6 +62,14 @@ export function measureCards(page: Page): Promise<CardReport> {
         wrong.add(
           `"${text}" needs ${row.scrollWidth}px in a card of ${row.clientWidth}px`
         );
+      }
+
+      for (const cell of row.cells) {
+        const { label } = cell.dataset;
+
+        if (label && getComputedStyle(cell, "::before").content === "none") {
+          wrong.add(`the label "${label}" is not shown`);
+        }
       }
 
       const range = document.createRange();
