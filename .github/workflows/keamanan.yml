@@ -95,6 +95,7 @@ jobs:
 
       # A file that is gone from the last commit can still be read in the commits
       # of the pull request. The log names paths and categories, never content.
+      # Merge commits are not read (SECURITY.md lists what the check cannot see).
       - name: Data file check (commits of the pull request)
         if: github.event_name == 'pull_request'
         env:
