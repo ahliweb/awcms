@@ -23547,6 +23547,7 @@ paths:
                 - tenantUserId
                 - scopeType
                 - scopeId
+              additionalProperties: false
               properties:
                 tenantUserId:
                   type: string
@@ -23564,12 +23565,14 @@ paths:
                 effectiveFrom:
                   type: string
                   format: date-time
+                  nullable: true
                 effectiveTo:
                   type: string
                   format: date-time
                   nullable: true
                 isTemporary:
                   type: boolean
+                  nullable: true
                 reason:
                   type: string
                   nullable: true
@@ -23795,6 +23798,7 @@ paths:
                 - subjectTenantUserId
                 - justification
                 - effectiveTo
+              additionalProperties: false
               properties:
                 ruleKey:
                   type: string
@@ -23815,6 +23819,7 @@ paths:
                 effectiveFrom:
                   type: string
                   format: date-time
+                  nullable: true
                 effectiveTo:
                   type: string
                   format: date-time
