@@ -1,0 +1,20 @@
+/**
+ * Whether `value` is a day that exists, written as `YYYY-MM-DD`. PostgreSQL can
+ * store every such day as a `date`.
+ *
+ * `Date` alone cannot tell. It turns 30 February into 2 March, it knows a year 0
+ * that PostgreSQL refuses, and for a month 13 its `toISOString()` throws.
+ */
+export function isRealDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) {
+    return false;
+  }
+
+  const date = new Date(`${value}T00:00:00Z`);
+
+  return (
+    !value.startsWith("0000") &&
+    !Number.isNaN(date.getTime()) &&
+    date.toISOString().startsWith(value)
+  );
+}
