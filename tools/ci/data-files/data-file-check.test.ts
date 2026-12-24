@@ -384,8 +384,10 @@ describe("command line in a real repository", () => {
   const root = mkdtempSync(join(tmpdir(), "data-file-check-"));
   const script = join(import.meta.dir, "data-file-check.ts");
   const secret = "Nama Rahasia 081200000000";
+  // A CI runner has no git identity, and a merge asks for one even with --no-commit.
+  const identity = ["-c", "user.name=t", "-c", "user.email=t@example.com"];
   const git = (...a: string[]): void => {
-    if (Bun.spawnSync(["git", "-C", root, ...a]).exitCode !== 0)
+    if (Bun.spawnSync(["git", "-C", root, ...identity, ...a]).exitCode !== 0)
       throw new Error(`git ${a[0]} failed`);
   };
   const add = (path: string, content: string | Buffer): void => {
@@ -397,17 +399,7 @@ describe("command line in a real repository", () => {
     const p = Bun.spawnSync(["bun", script, ...args], { cwd: root });
     return { code: p.exitCode, out: p.stdout.toString() + p.stderr.toString() };
   };
-  const commit = (): void =>
-    git(
-      "-c",
-      "user.name=t",
-      "-c",
-      "user.email=t@example.com",
-      "commit",
-      "-q",
-      "-m",
-      "x"
-    );
+  const commit = (): void => git("commit", "-q", "-m", "x");
   beforeEach(() => {
     rmSync(root, { recursive: true, force: true });
     mkdirSync(root);
