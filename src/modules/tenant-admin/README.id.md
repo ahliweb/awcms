@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:750dc02d94b584e8deffbf4613d84aabbf7a3940ed4d96a714f23cc0f86078a6 -->
+<!-- i18n-source-hash: sha256:40f73c0524ea85b5825fc4ddccc54b8e560b072f1da8db6030a3b8dd74bfef2f -->
 
 # Tenant Admin
 
@@ -10,7 +10,7 @@ Tenant root, office hierarchy, tenant settings, dan setup wizard satu-kali.
 
 - `awcms_tenants` — root multi-tenant, unique `tenant_code`, `status` (active/inactive/suspended). **RLS-free** (lihat `application/tenant-settings-directory.ts` — endpoint wajib `WHERE id = <tenantId>` eksplisit).
 - `awcms_offices` — hierarki kantor per tenant, unique `(tenant_id, office_code)` selama belum soft-deleted, RLS tenant isolation, soft delete standar. Parent hierarki dijaga FK **komposit** `(tenant_id, parent_office_id) → (tenant_id, id)` (`sql/020`), bukan FK ke `id` saja — lihat "Kenapa FK-nya komposit" di bawah.
-- `awcms_tenant_settings` — 1:1 per tenant (timezone, feature flag generik), RLS tenant isolation.
+- `awcms_tenant_settings` — 1:1 per tenant (timezone, feature flag generik), RLS tenant isolation. Isian yang menawarkan "hari ini" mengambil tanggalnya dari `fetchTenantToday()`, yang memakai timezone ini.
 - `awcms_setup_state` — singleton (`id boolean PRIMARY KEY DEFAULT true`, tanpa `tenant_id`/RLS), mengunci setup permanen setelah berhasil sekali.
 
 Skema: `sql/002_awcms_tenant_office_schema.sql`, `sql/006_awcms_setup_wizard_schema.sql`.
