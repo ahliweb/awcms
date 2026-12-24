@@ -16,9 +16,10 @@
  * `tests/integration/abac-policy-cache-cross-process.integration.test.ts`); the
  * scaling measurement needs the #1283 harness.
  *
- * The Redis cases need a real Redis: set `AWCMS_TEST_REDIS_URL`
- * (for example `redis://127.0.0.1:6390`); without it they are skipped, never
- * faked.
+ * The Redis case needs a real Redis: set `REDIS_TEST_URL` (for example
+ * `redis://127.0.0.1:6390`); without it the case is skipped, never faked. CI
+ * runs it in the real-Redis step of integration shard 1, which also sets
+ * `REQUIRE_REDIS_TEST=1`: a missing address then fails instead of skipping.
  */
 import { afterAll, describe, expect, test } from "bun:test";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -33,7 +34,7 @@ import {
   WORKER_READY_DEADLINE_MS
 } from "./fixtures/app-coherence/worker-ready";
 
-const REDIS_URL = process.env.AWCMS_TEST_REDIS_URL;
+const REDIS_TEST_URL = process.env.REDIS_TEST_URL;
 const TTL_SECONDS = 2;
 
 async function portFree(port: number): Promise<boolean> {
@@ -47,7 +48,10 @@ async function portFree(port: number): Promise<boolean> {
 
 async function pickPorts(): Promise<{ shared: number; base: number }> {
   for (let attempt = 0; attempt < 50; attempt += 1) {
-    const base = 41000 + Math.floor(Math.random() * 8000) * 1;
+    // Below 32768, where Linux starts to give ports to outgoing connections:
+    // such a port passes the check on 127.0.0.1, but the shared listener, which
+    // uses all addresses, cannot have it.
+    const base = 20000 + Math.floor(Math.random() * 8000);
     const ports = [base, base + 1, base + 2, base + 3];
 
     if ((await Promise.all(ports.map(portFree))).every(Boolean)) {
@@ -161,8 +165,8 @@ describe("tag-link candidate cache across two real processes", () => {
 
 describe("rate limit across two real processes", () => {
   const MAX = 6;
-  const hit = async (f: Fixture, worker: number, key: string) =>
-    (await f.at(worker, `/rate?key=${key}&max=${MAX}&windowMs=60000`))
+  const hit = async (f: Fixture, worker: number, key: string, max = MAX) =>
+    (await f.at(worker, `/rate?key=${key}&max=${max}&windowMs=60000`))
       .allowed as boolean;
 
   test("WITHOUT Redis each process counts alone: the limit is multiplied (control)", async () => {
@@ -179,24 +183,26 @@ describe("rate limit across two real processes", () => {
     expect(allowed).toBe(2 * MAX);
   }, 120_000);
 
-  test.skipIf(!REDIS_URL)(
+  test.skipIf(!REDIS_TEST_URL && process.env.REQUIRE_REDIS_TEST !== "1")(
     "WITH Redis the limit holds across processes",
     async () => {
+      expect(REDIS_TEST_URL).toBeTruthy();
+
       const f = await startFixture({
         REDIS_ENABLED: "true",
-        REDIS_URL: REDIS_URL!
+        REDIS_URL: REDIS_TEST_URL!
       });
       const key = `shared-${crypto.randomUUID()}`;
       let allowed = 0;
 
-      // Warm each process's Redis connection first. The client is built with
+      // Wait until each process is connected to Redis. The client is built with
       // `enableOfflineQueue: false` and the limiter FAILS OPEN while Redis is
       // unreachable (ADR-0066), so the very first call of a fresh process can
       // be admitted without being counted. Observed here as 8 allowed instead
-      // of 6 when not warmed; recorded as a finding in the PR.
-      for (const worker of [1, 2]) await hit(f, worker, `warm-${worker}`);
-
-      await Bun.sleep(300);
+      // of 6 without the wait. Only a process that counts refuses a limit of 0.
+      for (const worker of [1, 2]) {
+        while (await hit(f, worker, `warm-${key}`, 0)) await Bun.sleep(50);
+      }
 
       for (let i = 0; i < MAX; i += 1) {
         if (await hit(f, 1, key)) allowed += 1;

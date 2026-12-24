@@ -14,6 +14,7 @@
  * Pure: a YAML parse of ci.yml, no database.
  */
 import { readFileSync } from "node:fs";
+import { basename } from "node:path";
 
 import { describe, expect, test } from "bun:test";
 import { parse } from "yaml";
@@ -195,6 +196,30 @@ describe("real-Redis suites (Issue #1540)", () => {
     expect(step!.run).toContain("openssl rand");
     expect(step!.run).toContain("::add-mask::");
   });
+
+  // A test that skips without a Redis is green everywhere else. One of them
+  // read its address from a variable that no pipeline sets, so it never ran.
+  // This finds them by a variable that has REDIS and TEST in its name.
+  test("the step runs every test that needs a Redis, with the variables it reads", () => {
+    const needing = [...new Bun.Glob("{tests,tools}/**/*.test.ts").scanSync()]
+      .filter((file) => !import.meta.path.endsWith(file))
+      .map((file) => ({
+        name: basename(file, ".test.ts"),
+        variables: readFileSync(file, "utf8").match(
+          /\b\w*(REDIS\w*TEST|TEST\w*REDIS)\w*\b/g
+        )
+      }))
+      .filter(({ variables }) => variables !== null);
+    const [, selected] = /^\s*bun test (.+) --timeout/m.exec(step!.run!)!;
+
+    expect(needing.map(({ name }) => name).sort()).toEqual(
+      selected!.split(" ").sort()
+    );
+
+    for (const variable of needing.flatMap(({ variables }) => variables)) {
+      expect(step!.run).toContain(`export ${variable}=`);
+    }
+  }, 60_000);
 });
 
 describe("two-process effective-instances Redis case (Issue #1705)", () => {

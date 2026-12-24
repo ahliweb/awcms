@@ -30,8 +30,10 @@ on:
 permissions:
   contents: read
 
+# A newer push to a pull request replaces the older run. A push to `main` always
+# keeps its own run, because a run scans only the commits of its own push.
 concurrency:
-  group: ci-keamanan-${{ github.workflow }}-${{ github.ref }}
+  group: ci-keamanan-${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 env:
@@ -63,39 +65,25 @@ jobs:
           bun-version: "1.4.5"
 
       - name: Gitleaks (pinned version, verified checksum, commit range)
-        env:
-          # Event values through env, never interpolated into the script, so
-          # they cannot inject commands.
-          KEJADIAN: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          SEBELUM: ${{ github.event.before }}
-          SESUDAH: ${{ github.sha }}
         run: |
           set -euo pipefail
+          # The commits of this event, after a check that git can read them all.
+          # Keep this on a line of its own: inside the gitleaks command, a
+          # failure of the script would not end the step.
+          rentang="$(bun tools/ci/secrets/commit-range.ts)"
           tmp="$(mktemp -d)"
           trap 'rm -rf "$tmp"' EXIT
           url="https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
           curl -fsSL --retry 3 -o "$tmp/gitleaks.tgz" "$url"
           echo "${GITLEAKS_SHA256}  $tmp/gitleaks.tgz" | sha256sum -c -
           tar -xzf "$tmp/gitleaks.tgz" -C "$tmp" gitleaks
-          # A commit RANGE, not the whole history: PR = base..head,
-          # push = before..after, otherwise (first push, workflow_dispatch)
-          # the tip commit only.
-          if [ "$KEJADIAN" = "pull_request" ]; then
-            rentang="${PR_BASE}..${PR_HEAD}"
-          elif [ -n "$SEBELUM" ] && ! printf '%s' "$SEBELUM" | grep -Eq '^0+$'; then
-            rentang="${SEBELUM}..${SESUDAH}"
-          else
-            rentang="-1 ${SESUDAH}"
-          fi
           # --redact: secret values are never printed to the log. The repo has
           # no gitleaks config of its own, so the built-in rules apply.
           "$tmp/gitleaks" git --no-banner --redact --verbose --log-opts="$rentang" .
 
       # A file that is gone from the last commit can still be read in the commits
       # of the pull request. The log names paths and categories, never content.
-      # Merge commits are not read (SECURITY.md lists what the check cannot see).
+      # SECURITY.md lists what the check cannot see.
       - name: Data file check (commits of the pull request)
         if: github.event_name == 'pull_request'
         env:
@@ -192,11 +180,11 @@ jobs:
 
   # Pilot Betterleaks (internal cross-portfolio standard DL-122, rule 19). INFORMATIONAL:
   # gitleaks in the job above stays the only gate. This job is deliberately NOT a required
-  # check of the `main` ruleset, and it never exits non-zero because of findings (only on a
-  # tool or integrity error: checksum mismatch, download failure). Active validation is OFF
-  # (`--validation=false`), so no finding is ever sent to a secret provider. Findings are
-  # redacted and reduced to counts and file:line in the job summary. Pin and sha256 live in
-  # tools/ci/secrets/betterleaks-pilot.ts (verified before execution).
+  # check of the `main` ruleset, and it never exits non-zero because of findings (only on an
+  # error: checksum mismatch, download failure, commits that git cannot read). Active
+  # validation is OFF (`--validation=false`), so no finding is ever sent to a secret
+  # provider. Findings are redacted and reduced to counts and file:line in the job summary.
+  # Pin and sha256 live in tools/ci/secrets/betterleaks-pilot.ts (verified before execution).
   pilot-betterleaks:
     name: keamanan / pilot-betterleaks
     runs-on: ubuntu-24.04
@@ -214,20 +202,8 @@ jobs:
           bun-version: "1.4.5"
 
       - name: Betterleaks pilot (pinned, verified checksum, informational)
-        env:
-          KEJADIAN: ${{ github.event_name }}
-          PR_BASE: ${{ github.event.pull_request.base.sha }}
-          PR_HEAD: ${{ github.event.pull_request.head.sha }}
-          SEBELUM: ${{ github.event.before }}
-          SESUDAH: ${{ github.sha }}
         run: |
           set -euo pipefail
-          # Same commit range as the gitleaks step, so the two results are comparable.
-          if [ "$KEJADIAN" = "pull_request" ]; then
-            rentang="${PR_BASE}..${PR_HEAD}"
-          elif [ -n "$SEBELUM" ] && ! printf '%s' "$SEBELUM" | grep -Eq '^0+$'; then
-            rentang="${SEBELUM}..${SESUDAH}"
-          else
-            rentang="-1 ${SESUDAH}"
-          fi
+          # Same commits as the gitleaks step, so the two results are comparable.
+          rentang="$(bun tools/ci/secrets/commit-range.ts)"
           bun tools/ci/secrets/betterleaks-pilot.ts --rentang "$rentang"

@@ -9,7 +9,7 @@
  * That job sees the files as they are now. A file that one commit adds and the
  * next one takes out again is no longer there, but everybody can still read it
  * in the commits of the pull request. The security workflow has those commits,
- * so it reads them too. Merge commits are the exception (see `SECURITY.md`).
+ * so it reads them too.
  *
  * What the check itself accepts and refuses is tested next to it, in
  * `tools/ci/data-files/data-file-check.test.ts`.

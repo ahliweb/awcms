@@ -33,12 +33,15 @@
  *  3. Otherwise (a direct `WORKER_DATABASE_URL`, with or without the global
  *     flag): accept. The flag describes the web role, not this process.
  *
- * A web process never calls this, so web + PgBouncer is unaffected. A
- * PgBouncer on a non-default port behind an unrelated host name that is
- * reached through its own `WORKER_DATABASE_URL` cannot be seen by this
- * guard; that residual case is covered by the runbook and by
- * `database:pgbouncer:verify`. `scripts/validate-env.ts` applies the same
- * rule to an environment (`workerPoolerViolationForEnv`).
+ * A web process never calls this, so web + PgBouncer is unaffected.
+ * `scripts/validate-env.ts` applies the same rule to an environment
+ * (`workerPoolerViolationForEnv`).
+ *
+ * A PgBouncer on another port and host name cannot be seen by this rule, so
+ * {@link assertNoPoolerAnswers} asks the server: PgBouncer refuses a connection
+ * that sends `statement_timeout`, PostgreSQL accepts it. Only a PgBouncer that
+ * is told to accept the parameter escapes (`database:pgbouncer:verify` checks
+ * for that), and possibly another pooler.
  *
  * Why the lock is NOT moved to a direct worker connection for the app-role
  * jobs: two of them (`omnichannel-inbox:sla`, `channel-accounts:oauth-state:sweep`)
@@ -54,7 +57,7 @@
  *
  * Messages name variables only, never a URL, host, or credential.
  */
-import { isClientPooled } from "./pooled-client-registry";
+import { directProbeOf, isClientPooled } from "./pooled-client-registry";
 
 /** Thrown when a worker would run a session advisory lock through PgBouncer. Classified `not_retryable` (a configuration error). */
 export class WorkerPoolerModeError extends Error {
@@ -81,6 +84,38 @@ export function looksLikePoolerUrl(url: string): boolean {
     return looksLikePoolerEndpoint(parsed.hostname, parsed.port);
   } catch {
     return false;
+  }
+}
+
+/**
+ * What to throw for a connection error: PgBouncer's refusal of a startup
+ * parameter becomes a {@link WorkerPoolerModeError}, anything else stays as it
+ * is. PostgreSQL words an unknown parameter differently.
+ */
+export function explainPoolerRefusal(error: unknown): unknown {
+  return error instanceof Error &&
+    error.message.startsWith("unsupported startup parameter")
+    ? new WorkerPoolerModeError(
+        "a connection pooler answered at the job's address"
+      )
+    : error;
+}
+
+/**
+ * Throws {@link WorkerPoolerModeError} when PgBouncer answers at the address of
+ * `sql`. Only a pool that `client.ts` built under `DATABASE_PGBOUNCER=true` has
+ * a probe; its other pools send the parameter on their own first connection.
+ */
+export async function assertNoPoolerAnswers(sql: Bun.SQL): Promise<void> {
+  const probe = directProbeOf(sql)?.();
+
+  try {
+    await probe?.unsafe("SELECT 1");
+  } catch (error) {
+    throw explainPoolerRefusal(error);
+  } finally {
+    // A failing close must not replace the refusal.
+    await probe?.close({ timeout: 1 }).catch(() => undefined);
   }
 }
 
