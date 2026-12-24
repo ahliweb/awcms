@@ -314,8 +314,12 @@ document does not list individual holds. Today: `@astrojs/compiler-rs` (Issue
 - **Security floors** (`^8.5.23`) need no entry, but give their key a version
   condition: `"postcss@<8.5.23": "^8.5.23"`. Without it Bun replaces every request,
   even a newer one, and the floor turns into a hold: `"devalue": "^5.9.4"` kept
-  devalue 5 after Astro had moved on to `^6.0.4` (#2276). The same gate now fails
-  when `bun.lock` installs a package below what one of its users asks for.
+  devalue 5 after Astro had moved on to `^6.0.4` (#2276). Also add the first safe
+  version to `scripts/dependency-minimum-patched.ts`, so that `deps:audit:check`
+  fails if an unsafe copy still gets through.
+- **Nothing else may be held back.** The offline gate also fails when `bun.lock`
+  installs a package below what one of its users asks for. It does not judge peer
+  dependencies, or requests that are no version range (alias, tag, git, URL).
 - **Weekly report** (`deps:freshness`, online): the latest version of a transitive
   entry is read from the npm registry, and when a newer release exists the row says
   "check whether the release condition is met".

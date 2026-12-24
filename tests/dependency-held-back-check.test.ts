@@ -115,10 +115,10 @@ describe("checkTransitiveHolds", () => {
 });
 
 describe("a package that bun.lock installs below what is asked for", () => {
-  const lock = (installed: string, asked: string) => `{
+  const lock = (installed: string, asked: string, group = "dependencies") => `{
   "workspaces": { "": { "name": "awcms" } },
   "packages": {
-    "astro": ["astro@7.5.2", "", { "dependencies": { "devalue": "${asked}" } }, "sha512-x"],
+    "@astrojs/node": ["@astrojs/node@11.2.1", "", { "${group}": { "devalue": "${asked}" } }, "sha512-x"],
     "devalue": ["devalue@${installed}", "", {}, "sha512-y"],
   }
 }`;
@@ -128,9 +128,15 @@ describe("a package that bun.lock installs below what is asked for", () => {
     entries: HeldBackEntry[] = []
   ) => checkTransitiveHolds({ entries, overrides, lockText });
 
-  test("is red and names who asks", () => {
-    expect(problems(lock("5.9.4", "^6.0.4"))).toEqual([
-      expect.stringMatching(/^devalue: .*5\.9\.4.*astro@7\.5\.2.*\^6\.0\.4/)
+  test.each([
+    ["5.9.4", "^6.0.4", "dependencies"],
+    ["5.9.4", "^6.0.4", "optionalDependencies"],
+    ["19.0.0", "^20.1.0 || >=22.0.0", "dependencies"]
+  ])("%s for %s in %s is red", (installed, asked, group) => {
+    expect(problems(lock(installed, asked, group))).toEqual([
+      expect.stringContaining(
+        `devalue: bun.lock installs ${installed} but @astrojs/node@11.2.1 asks for ${asked}`
+      )
     ]);
   });
 
@@ -140,39 +146,52 @@ describe("a package that bun.lock installs below what is asked for", () => {
     ).toHaveLength(1);
   });
 
-  test("is red when this repository asks for it", () => {
-    const own = lock("5.9.4", "^5.8.1").replace(
-      '"name": "awcms"',
-      '"devDependencies": { "devalue": "^6.0.4" }'
-    );
+  test.each(["dependencies", "devDependencies"])(
+    "is red when this repository asks for it in %s",
+    (group) => {
+      const own = lock("5.9.4", "^5.8.1").replace(
+        '"name": "awcms"',
+        `"${group}": { "devalue": "^6.0.4" }`
+      );
 
-    expect(problems(own)).toEqual([
-      expect.stringMatching(/^devalue: .*package\.json.*\^6\.0\.4/)
-    ]);
-  });
+      expect(problems(own)).toEqual([
+        expect.stringContaining("package.json asks for ^6.0.4")
+      ]);
+    }
+  );
 
   test("is judged by the copy that its user gets", () => {
-    const nested = lock("5.9.4", "^6.0.4").replace(
-      '"devalue": [',
-      '"astro/devalue": ["devalue@6.0.4", "", {}, "sha512-z"],\n    "devalue": ['
-    );
+    const withCopy = (key: string, copy: string) =>
+      lock("6.0.4", "^6.0.4").replace(
+        '"devalue": [',
+        `"${key}": ["${copy}", "", {}, "sha512-z"],\n    "devalue": [`
+      );
 
-    expect(problems(nested)).toEqual([]);
+    expect(
+      problems(withCopy("@astrojs/node/devalue", "devalue@5.9.4"))
+    ).toHaveLength(1);
+    expect(
+      problems(withCopy("@astrojs/devalue", "@astrojs/devalue@1.0.0"))
+    ).toEqual([]);
   });
 
-  test("is fine when the hold is registered", () => {
+  test("is fine only at the version that the register holds", () => {
     const hold = { ...entry, packageName: "devalue", heldVersion: "5.9.4" };
 
     expect(
       problems(lock("5.9.4", "^6.0.4"), { devalue: "5.9.4" }, [hold])
     ).toEqual([]);
+    expect(
+      problems(lock("5.9.3", "^6.0.4"), { devalue: "5.9.4" }, [hold])
+    ).toContainEqual(expect.stringContaining("bun.lock installs 5.9.3"));
   });
 
   test.each([
     ["the version that is asked for", "5.9.4", "^5.8.1"],
     ["a newer major", "8.1.0", "^7.0.0"],
-    ["a version between two accepted ones", "21.0.0", "^20.1.0 || >=22.0.0"],
-    ["an alias", "1.15.4", "npm:h3@^1.15.1"]
+    ["a version between two accepted ones", "21.0.0", ">=22.0.0 || ^20.1.0"],
+    ["an alias", "1.15.4", "npm:h3@^1.15.1"],
+    ["a git source", "github:user/repo#abc123", "github:user/repo#v2.0.0"]
   ])("%s is not a hold", (_name, installed, asked) => {
     expect(problems(lock(installed, asked))).toEqual([]);
   });

@@ -23,5 +23,10 @@ export const MINIMUM_PATCHED_VERSIONS: Readonly<Record<string, string>> = {
   "css-what": "8.1.0",
   // Fixed in 4.1.0 (two high and four moderate advisories); `css-select` asked for
   // `^3.2.2` until the override (Issue #2242).
-  domutils: "4.1.0"
+  domutils: "4.1.0",
+  // Their overrides carry a version condition (Issue #2276). These entries fail
+  // the gate if an unsafe copy still gets through.
+  devalue: "5.9.4",
+  postcss: "8.5.23",
+  "source-map-js": "1.2.2"
 };
