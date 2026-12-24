@@ -743,7 +743,12 @@ const themeOptions = [
         {t("No other sessions to show.")}
       </p>
     ) : (
-      <div class="table-scroll">
+      <div
+        class="table-scroll"
+        role="region"
+        tabindex="0"
+        aria-labelledby="account-sessions-heading"
+      >
         <table
           class="admin-table data-table--stack"
           id="account-sessions-table"
