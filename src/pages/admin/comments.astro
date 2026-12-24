@@ -262,9 +262,14 @@ const canBulkModerate = canApprove || canReject;
       )}
 
       {!loadFailed && items.length > 0 && (
-        <div class="table-scroll">
+        <div
+          class="table-scroll"
+          role="region"
+          tabindex="0"
+          aria-labelledby="comments-table-caption"
+        >
           <table class="data-table" data-comments-queue>
-            <caption class="sr-only">
+            <caption class="sr-only" id="comments-table-caption">
               {t("{status} comments awaiting moderation", {
                 status: activeStatus
               })}

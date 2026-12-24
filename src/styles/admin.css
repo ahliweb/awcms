@@ -1428,7 +1428,10 @@
   border-bottom: 1px solid var(--color-border-soft);
 }
 
-.data-table th {
+/* Column headers only. A row header (`<th scope="row">`) keeps the look of the
+   cells beside it, in bold: it holds stored values such as template keys, and
+   capitals make those read as a different key (Issue #2298). */
+.data-table thead th {
   background: var(--color-surface-3);
   color: var(--color-text-faint);
   font-size: var(--fs-2xs);
@@ -2612,7 +2615,7 @@
   vertical-align: top;
 }
 
-.admin-table th {
+.admin-table thead th {
   background: var(--color-surface-3);
   color: var(--color-text-faint);
   font-size: var(--fs-2xs);

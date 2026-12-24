@@ -459,7 +459,12 @@ const messageColumns = canCancel ? 8 : 7;
           </button>
         </form>
 
-        <div class="table-scroll">
+        <div
+          class="table-scroll"
+          role="region"
+          tabindex="0"
+          aria-labelledby="push-messages-title"
+        >
           <table class="admin-table data-table--stack">
             <thead>
               <tr>
@@ -541,7 +546,12 @@ const messageColumns = canCancel ? 8 : 7;
           )}
         </p>
 
-        <div class="table-scroll">
+        <div
+          class="table-scroll"
+          role="region"
+          tabindex="0"
+          aria-labelledby="push-attempts-title"
+        >
           <table class="admin-table data-table--stack">
             <thead>
               <tr>
@@ -596,7 +606,12 @@ const messageColumns = canCancel ? 8 : 7;
           <span class="count-pill">{subscriptions.length}</span>
         </h2>
 
-        <div class="table-scroll">
+        <div
+          class="table-scroll"
+          role="region"
+          tabindex="0"
+          aria-labelledby="push-devices-title"
+        >
           <table class="admin-table data-table--stack">
             <thead>
               <tr>
