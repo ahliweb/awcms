@@ -320,6 +320,7 @@ suite("argon2id outside the login and reset transactions (Issue #1962)", () => {
 
     const tenantId = await bootstrapTenant();
     const originalVerify = Bun.password.verify;
+    const originalMaxAttempts = process.env.AUTH_LOGIN_MAX_ATTEMPTS;
     let peak = 0;
     let saturatedMs = 0;
     let slotMs = 0;
@@ -355,6 +356,11 @@ suite("argon2id outside the login and reset transactions (Issue #1962)", () => {
       }
     })();
 
+    // Five failures in a row lock the account, and then the correct passwords
+    // are refused too (Issue #2285). The wrong ones go first, so that losing
+    // this line fails the test every time and not only now and then.
+    process.env.AUTH_LOGIN_MAX_ATTEMPTS = "100";
+
     try {
       const responses = await Promise.all(
         Array.from({ length: 16 }, (_, i) =>
@@ -370,6 +376,11 @@ suite("argon2id outside the login and reset transactions (Issue #1962)", () => {
       await sampler;
       (Bun.password as { verify: typeof Bun.password.verify }).verify =
         originalVerify;
+      if (originalMaxAttempts === undefined) {
+        delete process.env.AUTH_LOGIN_MAX_ATTEMPTS;
+      } else {
+        process.env.AUTH_LOGIN_MAX_ATTEMPTS = originalMaxAttempts;
+      }
     }
 
     // Before #1962 each of the 16 held a slot for its whole 150 ms verify:
