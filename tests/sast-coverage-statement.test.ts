@@ -64,13 +64,12 @@ describe("keamanan.yml — the required check", () => {
 });
 
 describe("keamanan.yml — the scan itself", () => {
-  test("gitleaks scans the event's commit range, never the whole history", () => {
+  // Which commits it scans is tested in `tools/ci/secrets/commit-range.test.ts`.
+  test("gitleaks is verified before it runs, and prints no secret", () => {
     const gitleaks = step("Gitleaks");
 
-    expect(gitleaks).toContain("--redact");
     expect(gitleaks).toContain("sha256sum -c");
-    expect(gitleaks).toContain('--log-opts="$rentang"');
-    expect(gitleaks).toContain('rentang="${PR_BASE}..${PR_HEAD}"');
+    expect(gitleaks).toContain("--redact");
   });
 
   test("the SAST step runs the pinned script and excludes only `design`", () => {

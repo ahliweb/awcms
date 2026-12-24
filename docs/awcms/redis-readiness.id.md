@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](redis-readiness.md)
 
-<!-- i18n-source-hash: sha256:f8a3fab055e3a2ff8996c9937d49134b718ab580cb0c9247a7a2ea82d0440571 -->
+<!-- i18n-source-hash: sha256:b6a22612f179a099e67aba74118abbb1b0768ce0bc50e0fddea149591ee05394 -->
 
 # Redis Readiness — Kapabilitas Opsional Native Bun
 
@@ -215,15 +215,17 @@ lock, dan serialisasi transaksi tetap menjadi kontrol utama.
   kunci yang melapor `-1` dapat dibatasi dengan `PEXPIRE <kunci> 120000 NX`.
   Kunci itu hanya memuat hitungan jendela lama dan aman dibiarkan atau
   dikedaluwarsakan.
-- Tes: `tests/shared-rate-limit.test.ts` (klien palsu, jalan di CI) dan
-  `tests/shared-rate-limit-redis.test.ts` (Redis nyata; dilewati kecuali
-  `REDIS_TEST_URL` diset secara lokal). Shard 1 job Integration CI menjalankannya, terhadap Redis ber-ACL
+- Tes: `tests/shared-rate-limit.test.ts` (klien palsu, jalan di CI), dan tiga
+  berkas yang kasus Redis-nya dilewati kecuali `REDIS_TEST_URL` diset:
+  `tests/shared-rate-limit-redis.test.ts`, serta untuk satu batas yang
+  dipakai bersama oleh dua proses `tests/rate-limit-effective-instances.test.ts`
+  dan `tests/two-process-coherence.test.ts`. Shard 1 job Integration CI menjalankan ketiganya, terhadap Redis ber-ACL
   yang dinyalakan langkah `docker run` (user `default` mati, `awcms_app` dengan
   `+@read +@write -@dangerous`, kata sandi dibuat per run) dengan
   `REQUIRE_REDIS_TEST=1`, sehingga `REDIS_TEST_URL` yang hilang menggagalkan
   tes, bukan melewatinya. Menjalankan lokal: nyalakan Redis dengan ACL
   `deploy/redis/docker-compose.yml`, `export REDIS_TEST_URL=redis://awcms_app:<kata-sandi>@127.0.0.1:<port>`,
-  lalu `bun test tests/shared-rate-limit-redis.test.ts`.
+  lalu `bun test shared-rate-limit-redis rate-limit-effective-instances two-process-coherence`.
 
 ## 7. Penggunaan yang dilarang tanpa desain baru
 
