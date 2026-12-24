@@ -17,6 +17,7 @@ import {
   isBlogContentVisibility,
   type BlogContentVisibility
 } from "./post-status";
+import { parseRealInstant } from "../../_shared/calendar-date";
 
 export type ValidationError = {
   field: string;
@@ -517,7 +518,7 @@ export function validateScheduleBlogPostInput(
     };
   }
 
-  const scheduledAt = new Date(record.scheduledAt);
+  const scheduledAt = parseRealInstant(record.scheduledAt);
 
   if (Number.isNaN(scheduledAt.getTime())) {
     return {
@@ -556,7 +557,7 @@ export function validateScheduleBlogPostInput(
     };
   }
 
-  const unpublishAt = new Date(record.unpublishAt);
+  const unpublishAt = parseRealInstant(record.unpublishAt);
 
   if (Number.isNaN(unpublishAt.getTime())) {
     return {

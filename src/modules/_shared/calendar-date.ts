@@ -18,3 +18,14 @@ export function isRealDate(value: unknown): value is string {
     date.toISOString().startsWith(value)
   );
 }
+
+/**
+ * `new Date(text)`, except that a day that does not exist gives an invalid date
+ * and not a day of the next month. The day is checked as written: in UTC it can
+ * be another one.
+ */
+export function parseRealInstant(text: string): Date {
+  const day = /^\d{4}-\d{2}-\d{2}/.exec(text)?.[0];
+
+  return new Date(day && !isRealDate(day) ? NaN : text);
+}

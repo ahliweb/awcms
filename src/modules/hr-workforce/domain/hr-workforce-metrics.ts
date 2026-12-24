@@ -33,6 +33,7 @@
  * `docs/awcms/workforce-metrics.md` section 7 first. The API says so in every
  * response (`governance`).
  */
+import { parseRealInstant } from "../../_shared/calendar-date";
 
 /** Bumped when a metric's definition changes (never silently). */
 export const WORKFORCE_METRICS_CONTRACT_VERSION = 1;
@@ -507,7 +508,7 @@ function parseInstant(text: string | null): Date | null {
     return null;
   }
 
-  const date = new Date(text);
+  const date = parseRealInstant(text);
 
   return Number.isNaN(date.getTime()) ? null : date;
 }

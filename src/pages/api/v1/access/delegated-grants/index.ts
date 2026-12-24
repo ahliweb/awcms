@@ -17,6 +17,7 @@ import {
   DELEGATED_ACCESS_MAX_TTL_DAYS,
   validateDelegatedGrantTtl
 } from "../../../../../modules/identity-access/domain/delegated-access";
+import { parseRealInstant } from "../../../../../modules/_shared/calendar-date";
 
 /**
  * `GET`/`POST /api/v1/access/delegated-grants` — ADR-0090, Gelombang 8 PR 8.4
@@ -113,7 +114,7 @@ export const POST = defineTenantRoute<ApprovePrepared>({
       return fail(400, "VALIDATION_ERROR", "expiresAt must be an ISO date.");
     }
 
-    const expiresAt = new Date(body.expiresAt);
+    const expiresAt = parseRealInstant(body.expiresAt);
     if (Number.isNaN(expiresAt.getTime())) {
       return fail(400, "VALIDATION_ERROR", "expiresAt must be an ISO date.");
     }

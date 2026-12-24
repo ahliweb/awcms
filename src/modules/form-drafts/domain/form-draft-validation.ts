@@ -2,6 +2,8 @@
  * Pure validation for the form-drafts endpoints (ported from awcms-micro Issue #484). Same
  * shape/style as `tenant-admin/domain/settings-validation.ts` — no I/O here.
  */
+import { parseRealInstant } from "../../_shared/calendar-date";
+
 export type ValidationError = {
   field: string;
   message: string;
@@ -199,7 +201,7 @@ export function validateCreateFormDraftInput(
   if (record.expiresAt !== undefined) {
     if (
       typeof record.expiresAt !== "string" ||
-      Number.isNaN(Date.parse(record.expiresAt))
+      Number.isNaN(parseRealInstant(record.expiresAt).getTime())
     ) {
       errors.push({
         field: "expiresAt",
@@ -261,7 +263,7 @@ export function validateUpdateFormDraftInput(
     if (
       record.expiresAt !== null &&
       (typeof record.expiresAt !== "string" ||
-        Number.isNaN(Date.parse(record.expiresAt)))
+        Number.isNaN(parseRealInstant(record.expiresAt).getTime()))
     ) {
       errors.push({
         field: "expiresAt",

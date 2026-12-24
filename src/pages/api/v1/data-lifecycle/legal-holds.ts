@@ -28,6 +28,7 @@ import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../lib/security/request-body-limit";
+import { parseRealInstant } from "../../../../modules/_shared/calendar-date";
 
 const IDEMPOTENCY_SCOPE = "data_lifecycle_legal_hold_create";
 
@@ -114,7 +115,7 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
     typeof body.authorityReference === "string" ? body.authorityReference : "";
   const endsAt =
     typeof body.endsAt === "string" && body.endsAt.length > 0
-      ? new Date(body.endsAt)
+      ? parseRealInstant(body.endsAt)
       : null;
 
   const requestHash = computeRequestHash(body);

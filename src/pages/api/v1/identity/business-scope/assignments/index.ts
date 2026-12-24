@@ -21,6 +21,7 @@ import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../../lib/security/request-body-limit";
+import { parseRealInstant } from "../../../../../../modules/_shared/calendar-date";
 
 const IDEMPOTENCY_SCOPE = "identity_access_business_scope_assignment_create";
 
@@ -156,11 +157,11 @@ export const POST = defineTenantRoute<CreatePrepared>({
       scopeId: typeof body.scopeId === "string" ? body.scopeId : "",
       effectiveFrom:
         typeof body.effectiveFrom === "string" && body.effectiveFrom.length > 0
-          ? new Date(body.effectiveFrom)
+          ? parseRealInstant(body.effectiveFrom)
           : new Date(),
       effectiveTo:
         typeof body.effectiveTo === "string" && body.effectiveTo.length > 0
-          ? new Date(body.effectiveTo)
+          ? parseRealInstant(body.effectiveTo)
           : null,
       isTemporary: body.isTemporary === true,
       reason: typeof body.reason === "string" ? body.reason : null,
