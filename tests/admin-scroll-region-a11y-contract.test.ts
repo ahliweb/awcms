@@ -11,6 +11,10 @@
  * The contract for each element carrying the class: `tabindex="0"`,
  * `role="region"` and an accessible name (`aria-label` or `aria-labelledby`).
  * A labelledby target must exist in the same file.
+ *
+ * The last test covers the tables that have no such wrapper at all. A table that
+ * neither stacks nor scrolls widens the whole page on a phone, and the browser
+ * sweep sees that only on a screen that has a row to show (Issue #2280).
  */
 import { readFile } from "node:fs/promises";
 
@@ -81,6 +85,27 @@ function scrollWrapperProblems(tag: string, source: string): string[] {
   return problems;
 }
 
+/**
+ * Tables that stand in no scroll box and do not turn into cards on a phone. The
+ * box has to be the element right around the table.
+ */
+function tablesWithoutAPlace(source: string): string[] {
+  const text = stripAllComments(source);
+
+  return [...text.matchAll(/<table\b[^>]*>/g)]
+    .filter(({ 0: tag, index }) => {
+      const before = text.slice(text.lastIndexOf("<", index - 1), index);
+
+      return (
+        !tag.includes("data-table--stack") &&
+        !/^<div\b[^<]*\b(?:data-table-scroll|table-scroll|admin-table-wrap)\b/.test(
+          before
+        )
+      );
+    })
+    .map(({ 0: tag }) => tag.replace(/\s+/g, " "));
+}
+
 describe("admin scroll regions are focusable, named regions (#907)", () => {
   test("the detector flags the pre-fix markup", () => {
     const old = `<div class="data-table-scroll fade-in-up"><table></table></div>`;
@@ -126,6 +151,39 @@ describe("admin scroll regions are focusable, named regions (#907)", () => {
     }
 
     expect(seen).toBeGreaterThan(90);
+    expect(offenders).toEqual([]);
+  });
+
+  test("the table detector knows the two ways to fit a phone", () => {
+    const table = `<table class="admin-table"></table>`;
+
+    expect(tablesWithoutAPlace(table)).toEqual([`<table class="admin-table">`]);
+    expect(
+      tablesWithoutAPlace(`<div class="table-scroll"></div>${table}`)
+    ).toHaveLength(1);
+    expect(
+      tablesWithoutAPlace(`<div class="table-scroll">
+        ${table}</div>`)
+    ).toEqual([]);
+    expect(
+      tablesWithoutAPlace(`<table class="admin-table data-table--stack">`)
+    ).toEqual([]);
+  });
+
+  test("every admin table stacks on a phone or stands in a scroll box", async () => {
+    const offenders: string[] = [];
+    let seen = 0;
+
+    for await (const path of new Glob("src/pages/admin/**/*.astro").scan(".")) {
+      const source = await readFile(path, "utf8");
+
+      seen += source.split("<table").length - 1;
+      for (const table of tablesWithoutAPlace(source)) {
+        offenders.push(`${path}: ${table}`);
+      }
+    }
+
+    expect(seen).toBeGreaterThan(150);
     expect(offenders).toEqual([]);
   });
 });
