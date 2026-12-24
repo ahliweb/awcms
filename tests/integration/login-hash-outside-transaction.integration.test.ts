@@ -358,12 +358,12 @@ suite("argon2id outside the login and reset transactions (Issue #1962)", () => {
     try {
       const responses = await Promise.all(
         Array.from({ length: 16 }, (_, i) =>
-          login(tenantId, i % 2 === 0 ? OWNER_PASSWORD : WRONG_PASSWORD)
+          login(tenantId, i < 8 ? WRONG_PASSWORD : OWNER_PASSWORD)
         )
       );
 
       for (const [i, response] of responses.entries()) {
-        expect(response.status).toBe(i % 2 === 0 ? 200 : 401);
+        expect(response.status).toBe(i < 8 ? 401 : 200);
       }
     } finally {
       sampling = false;
