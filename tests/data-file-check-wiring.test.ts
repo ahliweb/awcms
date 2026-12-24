@@ -6,6 +6,11 @@
  * `check` chain can be run before a push, and the required "Quality" job runs
  * the same chain.
  *
+ * That job sees the files as they are now. A file that one commit adds and the
+ * next one takes out again is no longer there, but everybody can still read it
+ * in the commits of the pull request. The security workflow has those commits,
+ * so it reads them too.
+ *
  * What the check itself accepts and refuses is tested next to it, in
  * `tools/ci/data-files/data-file-check.test.ts`.
  */
@@ -13,16 +18,52 @@ import { readFileSync } from "node:fs";
 import path from "node:path";
 
 import { expect, test } from "bun:test";
+import { parse as parseYaml } from "yaml";
 
-const { scripts } = JSON.parse(
-  readFileSync(path.resolve(import.meta.dir, "..", "package.json"), "utf8")
-) as { scripts: Record<string, string> };
+const read = (file: string): string =>
+  readFileSync(path.resolve(import.meta.dir, "..", file), "utf8");
+
+const { scripts } = JSON.parse(read("package.json")) as {
+  scripts: Record<string, string>;
+};
+
+interface Step {
+  name?: string;
+  if?: string;
+  uses?: string;
+  run?: string;
+  with?: Record<string, unknown>;
+  env?: Record<string, string>;
+  "continue-on-error"?: unknown;
+}
+
+const CHECK = "bun tools/ci/data-files/data-file-check.ts";
 
 test("the check chain refuses data files", () => {
-  expect(scripts["data-files:check"]).toBe(
-    "bun tools/ci/data-files/data-file-check.ts"
-  );
+  expect(scripts["data-files:check"]).toBe(CHECK);
   expect(
     (scripts.check ?? "").split("&&").map((step) => step.trim())
   ).toContain("bun run data-files:check");
+});
+
+test("a pull request is also checked for data that a later commit took out", () => {
+  const workflow = parseYaml(read(".github/workflows/keamanan.yml")) as {
+    jobs: Record<string, { steps: Step[] }>;
+  };
+  const steps = workflow.jobs.keamanan?.steps ?? [];
+  const step = steps.find(({ run }) => run?.includes(CHECK));
+
+  expect(step?.run?.trim()).toBe(`${CHECK} --range "$PR_BASE..$PR_HEAD"`);
+  expect(step?.if).toBe("github.event_name == 'pull_request'");
+  expect(step?.env).toEqual({
+    PR_BASE: "${{ github.event.pull_request.base.sha }}",
+    PR_HEAD: "${{ github.event.pull_request.head.sha }}"
+  });
+  expect(step?.["continue-on-error"]).toBeUndefined();
+
+  // Without the whole history the commits of the range are missing.
+  const checkout = steps.find(({ uses }) =>
+    uses?.startsWith("actions/checkout@")
+  );
+  expect(checkout?.with?.["fetch-depth"]).toBe(0);
 });

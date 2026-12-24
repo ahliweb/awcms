@@ -8,10 +8,11 @@
 # Dependency audit is NOT repeated here: `bun run deps:audit:check` already
 # gates every PR inside the `check` chain of `ci.yml` (job "Quality"), with the
 # threshold and exception ledger of `scripts/dependency-audit-check.ts`.
-# Neither is the data file check (DL-140: no SQL with inserted rows, databases,
-# tables or archives in Git): `bun run data-files:check` is in the same chain, so
-# it can be run before a push. This repository is public, and a file that only CI
-# refuses has already left the machine.
+# The data file check (DL-140: no SQL with inserted rows, databases, tables or
+# archives in Git) is in that chain too, as `bun run data-files:check`, so that it
+# can be run before a push. This repository is public, and a file that only CI
+# refuses has already left the machine. Here it only adds what that chain cannot
+# see: data that one commit of a pull request adds and a later one takes out.
 # The job name keeps the standard's wording so the same check name is required
 # in every repository of the portfolio.
 #
@@ -91,6 +92,15 @@ jobs:
           # --redact: secret values are never printed to the log. The repo has
           # no gitleaks config of its own, so the built-in rules apply.
           "$tmp/gitleaks" git --no-banner --redact --verbose --log-opts="$rentang" .
+
+      # A file that is gone from the last commit can still be read in the commits
+      # of the pull request. The log names paths and categories, never content.
+      - name: Data file check (commits of the pull request)
+        if: github.event_name == 'pull_request'
+        env:
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+          PR_HEAD: ${{ github.event.pull_request.head.sha }}
+        run: bun tools/ci/data-files/data-file-check.ts --range "$PR_BASE..$PR_HEAD"
 
       # --- L1 layer per ecosystem (internal cross-portfolio standard DL-122): OSV-Scanner, zizmor,
       # actionlint, hadolint, ShellCheck. The ecosystems are detected from `git ls-files` by
