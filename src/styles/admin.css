@@ -1381,14 +1381,18 @@
  * tint that lands on the recessed surface rather than the hover surface — a row
  * should settle under the pointer, not lift.
  */
-.data-table-scroll {
-  /* The containing block for an absolutely-positioned `.visually-hidden` header
-     label: without it the span resolves against `.admin-layout` OUTSIDE this
-     clip and drags the page's scrollWidth with it (see `.admin-table-wrap`
-     below, and /admin/omnichannel-inbox/settings at 768px and 1024px). */
+.data-table-scroll,
+.admin-table-wrap,
+.table-scroll {
+  /* The containing block for an absolutely-positioned, visually hidden header
+     label. Such a label has no offsets of its own, so it stays where the text
+     would be, but the box that clips it is not the box it is resolved against:
+     that is the nearest POSITIONED ancestor. Without this it was `.admin-layout`,
+     outside this clip, and the label dragged the page's scrollWidth with it
+     (/admin/account at 360px, /admin/omnichannel-inbox/settings at 768px and
+     1024px). */
   position: relative;
   overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
@@ -1461,14 +1465,24 @@
 }
 
 /*
- * OPT-IN mobile card/stack pattern. Horizontal scroll (above) is the safe
- * default for every table. A phase-2 page whose table is too wide to scroll
- * comfortably can instead add `data-table--stack` to the <table> AND a
- * `data-label="Column name"` attribute to every <td>: below `--bp-md` each row
- * becomes a card and each cell shows its label. Headers are hidden (the labels
- * replace them). No page here uses it yet; it exists for phase 2 to adopt.
+ * The card/stack pattern for phones, which nearly every admin table uses. Put
+ * `data-table--stack` on the <table> AND a `data-label="Column name"` attribute
+ * on every <td>: below `--bp-md` each row becomes a card and each cell shows its
+ * label. Headers are hidden (the labels replace them). A table without it
+ * scrolls sideways in its box (above).
  */
 @media (max-width: 767.98px) {
+  /* The cards have a frame of their own, so the box around them drops its own,
+     and they line up with the rest of the page (Issue #2284). */
+  :is(.data-table-scroll, .admin-table-wrap, .table-scroll):has(
+    .data-table--stack
+  ) {
+    border: none;
+    background: transparent;
+    box-shadow: none;
+    overflow: visible;
+  }
+
   .data-table--stack,
   .data-table--stack tbody,
   .data-table--stack tr,
@@ -1487,8 +1501,9 @@
     clip: rect(0, 0, 0, 0);
   }
 
+  /* No margin at the sides: it would come on top of the full width. */
   .data-table--stack tr {
-    margin: var(--sp-3);
+    margin: var(--sp-3) 0;
     border: 1px solid var(--color-border);
     border-radius: var(--radius-md);
     background: var(--color-surface);
@@ -1496,12 +1511,19 @@
     overflow: hidden;
   }
 
+  /* The label on the left, the value on the right. Every part of a cell is a
+     flex item, and the card cuts off what sticks out, so a part that does not
+     fit beside the label goes to the next line. Without the wrap the parts
+     squeezed each other to one letter per line or left the card altogether. A
+     word breaks only when it is longer than the card is wide. */
   .data-table--stack td {
     display: flex;
+    flex-wrap: wrap;
     align-items: baseline;
-    justify-content: space-between;
-    gap: var(--sp-3);
+    justify-content: flex-end;
+    gap: var(--sp-1) var(--sp-3);
     text-align: right;
+    overflow-wrap: anywhere;
     border-bottom: 1px solid var(--color-border);
   }
   .data-table--stack td:last-child {
@@ -1509,9 +1531,23 @@
   }
   .data-table--stack td::before {
     content: attr(data-label);
+    margin-right: auto;
     font-weight: var(--fw-semibold);
     color: var(--color-text-muted);
     text-align: left;
+  }
+
+  .data-table--stack .admin-row-actions {
+    flex-wrap: wrap;
+  }
+
+  /* A status label stays on one line in a table that can scroll. A card and a
+     detail list cannot, so there it wraps, with corners that a second line
+     still fits in (Issue #2272). */
+  :is(.admin-detail-list, .data-table--stack) .admin-status-pill {
+    border-radius: var(--radius-lg);
+    text-align: left;
+    white-space: normal;
   }
 }
 
@@ -2562,38 +2598,6 @@
  * shared metrics are declared once for both, so the two names cannot drift into
  * two different tables.
  */
-/* ADR-0120 — the wrapper is a card now, matching `.data-table-scroll`, so the
-   two names produce the same object rather than a bordered table and a bare
-   one. */
-/*
- * `position: relative` — the missing half of the scroll clip.
- *
- * `/admin/account`'s sessions table sat inside this wrapper already and still
- * scrolled the whole PAGE sideways at 360px: its "Actions" header cell holds a
- * bare `<span class="sr-only">`, which is `position: absolute` with no
- * top/left of its own (`tokens.css`). An absolutely-positioned box with no
- * offsets keeps its normal-flow ("static") position, but the position is
- * resolved against its CONTAINING BLOCK — the nearest positioned ancestor —
- * not against whichever element visually clips it. Without a `position` here,
- * that ancestor was `.admin-layout` (`position: relative`, several levels up
- * and outside this wrapper's `overflow-x: auto`), so the span rendered at the
- * table's full unclipped width and dragged `document.documentElement`'s
- * scrollWidth out past the viewport with it — the table itself was already
- * correctly contained and scrollable, only this one escaping child was not.
- * Making the wrapper itself the containing block puts the span back inside
- * the box that actually clips it.
- */
-.admin-table-wrap,
-.table-scroll {
-  position: relative;
-  overflow-x: auto;
-  -webkit-overflow-scrolling: touch;
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  background: var(--color-surface);
-  box-shadow: var(--shadow-xs);
-}
-
 .admin-table {
   width: 100%;
   border-collapse: collapse;

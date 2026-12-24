@@ -189,7 +189,12 @@ Ordering inside the run is not `fullyParallel` alone — see convention 7.
    zoom API, so the equivalent CSS viewport stands in; the HEIGHT matters
    too), **768px** (tablet portrait) and **1024px**. Add a width as a
    `{width, height, why}` entry in its `VIEWPORTS` table — one `test()` each,
-   same assertion, never an exemption or a larger tolerance.
+   same assertion, never an exemption or a larger tolerance. It also loads the
+   screens with an id at 320px in both languages, and measures every card of a
+   stacked table (`support/e2e-cards.ts`): its edges, content that is cut off,
+   and short words that are broken. It sees only a table that has a row: when a
+   table is empty in CI, seed a harmless row for it, in the way of
+   `support/e2e-erasure-request.ts`.
 
    **The sweep reads Indonesian.** A tenant made by
    `POST /api/v1/setup/initialize` starts with `default_locale = 'id'` (the

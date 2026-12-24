@@ -259,7 +259,10 @@ playwright test`, Bun-only), separate from `bun test`
 > Playwright has no zoom API, so the equivalent CSS viewport is used),
 > **768px** (tablet portrait) and **1024px** (the #843 topbar overlap). Each
 > viewport is one `test()` in the same file with the same assertion; no
-> screen or width is exempted.
+> screen or width is exempted. Screens with an id are loaded at 320px in both
+> languages (Issue #2272), and below 768px every card of a stacked table is
+> measured: against the box around it, for content that is cut off, and for
+> short words that are broken (Issue #2284).
 
 > **Media upload compression (Issue #1221).** The browser-side image
 > compression behind the 2 MiB default cap is tested in three layers.

@@ -5,7 +5,7 @@ description: Implementasikan layar/komponen UI AWCMS sesuai design system. Gunak
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:2d8e48fcf50494c51c3afa7096766111da54d7171b8091b6a6dcef774ab17d1a -->
+<!-- i18n-source-hash: sha256:20452bfa467c03efcff903ae64016f8c85e8aec7575d5f1d34df3f1e9e595d21 -->
 
 # AWCMS — UI Screen / Component
 
@@ -53,7 +53,7 @@ Skill ini membangun layar **Astro**: admin SISTEM di bawah `/admin/*` di sini, d
 
 10. **Masking** — data sensitif tampil lewat `MaskedText`; jangan cache PII mentah di IndexedDB.
 11. **POS khusus** — keyboard map F1–F10 (doc 14), cart optimistic dengan rollback, offline outbox + `SyncIndicator` (doc 15).
-12. **Tabel lebar** — bungkus dengan container scroll (`overflow-x: auto`), jangan biarkan tabel memaksa scroll horizontal seluruh halaman (Issue #434) — pola nyata: `<div class="data-table-scroll"><table class="data-table">` seperti dipakai `offices.astro`/`roles.astro`/`users.astro`.
+12. **Tabel lebar** — bungkus dengan container scroll (`overflow-x: auto`), jangan biarkan tabel memaksa scroll horizontal seluruh halaman (Issue #434) — pola nyata: `<div class="data-table-scroll"><table class="data-table data-table--stack">`, dengan `data-label` di setiap sel supaya setiap baris menjadi kartu di ponsel, seperti dipakai `offices.astro`/`roles.astro`/`users.astro`. Sel yang memuat tombol, isian, atau daftar memakai `stacked-block` (Issue #2280).
 13. **Kontrol capability-gated (Issue #693)** — jangan pernah render kontrol interaktif (dropdown, tombol) yang secara visual menyiratkan sebuah aksi/kapabilitas lalu men-`disabled`-kannya di client sebagai satu-satunya penjaga (contoh nyata: `TenantBadge.astro` menggantikan `TenantSwitcher.astro` yang dulu begitu). Kalau kapabilitasnya memang tidak ada untuk siapapun hari ini, jangan render bentuk kontrolnya sama sekali — render badge/teks statis. Kalau kapabilitasnya BISA ada untuk sebagian user, computed data (daftar opsi, izin) harus datang dari server berdasarkan otorisasi nyata, bukan flag/state klien; dan endpoint tujuan aksi tetap harus menolak permintaan dari user yang tidak berwenang meski UI-nya "kebetulan" tidak disembunyikan (defense-in-depth, backend adalah penegak sesungguhnya).
 
 14. **Layar auth/login (doc 14 §Auth screen)** — `src/pages/login.astro` adalah pola kartu auth publik kanonis: brand header (`.auth-mark` + `.auth-wordmark`) + judul/subjudul, field tenant adaptif (readout single-tenant "Signing in to <name>" / `<select>` / manual, dibaca SSR dari tabel root `awcms_tenants`, dibatasi `TENANT_PICKER_LIMIT`), toggle show/hide password di-wire di script bundle (bukan `onclick` inline — CSP), `<select>` bergaya dengan caret CSS (bukan `data:` URI), dan entrance kartu `transform`-saja (`@keyframes auth-card-rise` — bukan `.fade-in-up` yang dari `opacity:0`; lihat doc 14 §Motion, hindari flag kontras axe pada teks utama). Pertahankan kontrak DOM (`#login-form`/`#tenant-id`/`#login-identifier`/`#password`/`#login-submit`/`#login-error`) saat menyentuhnya.

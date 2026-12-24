@@ -4,8 +4,9 @@
 
 fix(admin): tables and detail screens fit a phone.
 
-- `/admin/subject-requests`: both tables show each request as a card below 768px, like other admin tables. The page was about 500px wider than a 320px window, so "Approve and erase" and "Reject" were outside it (Issue #2280).
-- Every table that turns into cards: the cards stood 12px to the right and 12px past their box. They now line up with the rest of the page. On `/admin/account` and `/admin/sidebar-menu` their right edge was cut off (Issue #2284).
-- Screens with a list of details: a long status label goes on to a second line instead of making the page wider. `/admin/omnichannel-inbox/[id]` was 107px too wide (Issue #2272).
+- `/admin/subject-requests`: both tables show each request as a card below 768px, like other admin tables. The page was about 500px wider than a 320px window, so "Approve and erase" and "Reject" were outside it. It scrolled sideways at 768px and 1024px too (Issue #2280).
+- Every table that turns into cards: the cards stood 12px to the right and 12px past their box. They now line up with the rest of the page (Issue #2284).
+- In a card, what does not fit beside the label goes to the next line. Before, it was cut off, on nine screens at 320px: the name of a menu item on `/admin/sidebar-menu`, "This device" on `/admin/account`, the last button of a row on `/admin/users` (Issue #2284).
+- Screens with a list of details: the labels leave room for the values, and a long status label goes on to a second line instead of making the page wider. `/admin/omnichannel-inbox/[id]` was more than 100px too wide (Issue #2272).
 
-Nothing changes in a window of 768px and wider, except that the two tables of `/admin/subject-requests` now stand in the same scroll box as other tables.
+In a window of 768px and wider only `/admin/subject-requests` changes: its two tables now stand in the same scroll box as other tables.

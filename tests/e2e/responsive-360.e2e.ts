@@ -107,7 +107,9 @@
  *
  * Below 768px most admin tables show each row as a card. Every card stood 12px
  * past its table, which the check of the page itself could not see: 12px is
- * less than the margin of the page. See `checkFits`.
+ * less than the margin of the page. And what did not fit a card was cut off, on
+ * nine screens at 320px, which does not make the page wider either.
+ * `measureCards` looks at the cards themselves.
  *
  * And a table that has no row yet is not on the screen at all, so
  * `/admin/subject-requests` passed on an empty tenant while its two decision
@@ -168,6 +170,7 @@ import {
   seedInertAccessPolicy
 } from "./support/e2e-access-policy";
 import { provideTenant } from "./support/e2e-auth";
+import { measureCards } from "./support/e2e-cards";
 import {
   SEEDED_ERASURE_REQUEST_ID,
   seedErasureRequest
@@ -355,56 +358,15 @@ async function findOverflowOffenders(
 }
 
 /**
- * Below 768px each row of a stacked table is a card. A card reaches from edge to
- * edge of the box around its table, so that it stands in line with the rest of
- * the page, and holds everything in it: what does not fit is cut off.
- *
- * Returns how many cards were measured, so that the caller can tell a clean
- * sweep from one that looked at nothing.
+ * Check the cards of one page. Returns how many were measured, so that the
+ * caller can tell a clean sweep from one that looked at nothing.
  */
 async function checkCards(
   page: Page,
   url: string,
   width: number
 ): Promise<number> {
-  const { measured, wrong } = await page.evaluate(() => {
-    const wrong = new Set<string>();
-    let measured = 0;
-
-    const rows = document.querySelectorAll<HTMLElement>(
-      ".data-table--stack tbody > tr"
-    );
-
-    for (const row of rows) {
-      const card = row.getBoundingClientRect();
-      // A wide window shows rows, not cards, and a closed section shows neither.
-      if (getComputedStyle(row).display !== "block" || !card.width) continue;
-
-      measured += 1;
-      const box = row
-        .closest(".data-table-scroll, .table-scroll, .admin-table-wrap, table")!
-        .getBoundingClientRect();
-
-      if (
-        Math.abs(card.left - box.left) > 0.5 ||
-        Math.abs(card.right - box.right) > 0.5
-      ) {
-        wrong.add(
-          `cards from ${card.left} to ${card.right}px in a box from ` +
-            `${box.left} to ${box.right}px`
-        );
-      }
-
-      if (row.scrollWidth > row.clientWidth + 1) {
-        const text = row.innerText.replace(/\s+/g, " ").slice(0, 60);
-        wrong.add(
-          `"${text}" needs ${row.scrollWidth}px in a card of ${row.clientWidth}px`
-        );
-      }
-    }
-
-    return { measured, wrong: [...wrong] };
-  });
+  const { measured, wrong } = await measureCards(page);
 
   expect.soft(wrong, `${url} at ${width}px: cards that do not fit`).toEqual([]);
 
