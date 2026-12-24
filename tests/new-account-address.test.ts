@@ -6,7 +6,8 @@
  * still be corrected, not after the mail has failed in the queue.
  *
  * Password recovery keeps its looser check on purpose: an account that already
- * has such an address must not be locked out of its own link.
+ * has such an address must not be locked out of its own link. It also has to
+ * take every address that a new account may have.
  */
 import { describe, expect, test } from "bun:test";
 
@@ -74,7 +75,10 @@ for (const [name, validate] of [
 }
 
 describe("password recovery", () => {
-  test.each(REFUSED)("still answers for an account with %j", (address) => {
-    expect(isMailableLoginIdentifier(address)).toBe(true);
-  });
+  test.each([...REFUSED, ...ACCEPTED])(
+    "still answers for an account with %j",
+    (address) => {
+      expect(isMailableLoginIdentifier(address)).toBe(true);
+    }
+  );
 });

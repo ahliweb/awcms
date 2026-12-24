@@ -27,7 +27,7 @@
  * this one. `tests/invitation-domain.test.ts` pins the current behaviour so
  * that changing it has to be deliberate.
  */
-import { isMailableLoginIdentifier } from "./password-reset-policy";
+import { isNewAccountAddress } from "./new-account-address";
 import { normalizeOwnDisplayName } from "../../_shared/display-name-normalizer";
 
 export type ValidationError = {
@@ -159,7 +159,7 @@ export function validateCreateInvitationInput(
       field: "loginIdentifier",
       message: `loginIdentifier must be at most ${MAX_IDENTIFIER_LENGTH} characters.`
     });
-  } else if (!isMailableLoginIdentifier(record.loginIdentifier)) {
+  } else if (!isNewAccountAddress(record.loginIdentifier.trim())) {
     errors.push({
       field: "loginIdentifier",
       message: "loginIdentifier must be an email address."

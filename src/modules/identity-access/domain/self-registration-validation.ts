@@ -16,12 +16,13 @@
  *
  * Enforced here rather than only at approval time, because the whole flow
  * depends on reaching the applicant by email: an approval that cannot deliver
- * a password-reset link produces an account nobody can ever sign into. Reuses
- * `isMailableLoginIdentifier` — the same predicate the password-reset request
- * path uses — so the two cannot drift into disagreeing about what an address is.
+ * a password-reset link produces an account nobody can ever sign into.
+ * `isNewAccountAddress` is stricter than the check of the password-reset request
+ * path (`isMailableLoginIdentifier`) and never looser, so every address that is
+ * accepted here can be sent a reset link later (Issue #2260).
  */
 import { normalizeOwnDisplayName } from "../../_shared/display-name-normalizer";
-import { isMailableLoginIdentifier } from "./password-reset-policy";
+import { isNewAccountAddress } from "./new-account-address";
 
 export type ValidationError = {
   field: string;
@@ -78,7 +79,7 @@ export function validateRegistrationInput(
       field: "loginIdentifier",
       message: `loginIdentifier must be at most ${MAX_IDENTIFIER_LENGTH} characters.`
     });
-  } else if (!isMailableLoginIdentifier(record.loginIdentifier)) {
+  } else if (!isNewAccountAddress(record.loginIdentifier.trim())) {
     errors.push({
       field: "loginIdentifier",
       message: "loginIdentifier must be an email address."
