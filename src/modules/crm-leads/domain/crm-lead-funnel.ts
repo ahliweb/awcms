@@ -6,6 +6,7 @@
  * revision, business-zone day, transition kind and target category. It holds
  * counts only, never a lead, a person, a reason or an actor.
  */
+import { isRealDate } from "../../_shared/calendar-date";
 
 /**
  * The version of the definition of every figure (which transitions are counted,
@@ -47,19 +48,11 @@ export type FunnelQuery = {
 
 type FieldError = { field: string; message: string };
 
-const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const MS_PER_DAY = 86_400_000;
 
 function parseDay(value: string): number | null {
-  if (!DAY.test(value)) return null;
-
-  const time = Date.parse(`${value}T00:00:00.000Z`);
-
-  if (Number.isNaN(time)) return null;
-
-  // Reject 2026-02-31 style dates the parser would roll over.
-  return new Date(time).toISOString().slice(0, 10) === value ? time : null;
+  return isRealDate(value) ? Date.parse(`${value}T00:00:00.000Z`) : null;
 }
 
 function formatDay(time: number): string {

@@ -10,6 +10,7 @@
  * JSON number has already been through a float; it is refused (400) rather than
  * silently reinterpreted.
  */
+import { isRealDate } from "../../_shared/calendar-date";
 import {
   CommissionDecimalError,
   isRoundingMode,
@@ -27,7 +28,6 @@ export type ValidationError = { field: string; message: string };
 export type Validated<T> =
   { valid: true; value: T } | { valid: false; errors: ValidationError[] };
 
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const KEY_PATTERN = /^[a-z][a-z0-9_.-]{0,62}$/;
 const CURRENCY_PATTERN = /^[A-Z]{3}$/;
 
@@ -70,16 +70,12 @@ function finish<T>(errors: ValidationError[], value: T): Validated<T> {
 }
 
 export function isCalendarDate(value: string): boolean {
-  if (!DATE_PATTERN.test(value)) {
-    return false;
-  }
-
   const year = Number(value.slice(0, 4));
 
   return (
+    isRealDate(value) &&
     year >= HR_COMMISSION_LIMITS.minYear &&
-    year <= HR_COMMISSION_LIMITS.maxYear &&
-    new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value
+    year <= HR_COMMISSION_LIMITS.maxYear
   );
 }
 
