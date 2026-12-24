@@ -805,7 +805,7 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 951        |
+| `(root)`      | 952        |
 | `e2e`         | 43         |
 | `integration` | 369        |
 | `unit`        | 2          |
