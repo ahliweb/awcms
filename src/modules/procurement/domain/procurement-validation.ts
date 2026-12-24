@@ -16,6 +16,7 @@
  *    detector runs here so the answer is a 400, not a 500 from inside the
  *    transaction.
  */
+import { isRealDate } from "../../_shared/calendar-date";
 import { findSecretShapedValues } from "../../_shared/redaction";
 import {
   DEFAULT_CURRENCY_CODE,
@@ -62,7 +63,6 @@ const UNIT_CODE_PATTERN = /^[a-z][a-z0-9_.-]{0,31}$/;
 // cannot be mistaken for a credential by the event-payload guard.
 const OPAQUE_ID_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_.:-]*$/;
 const CURRENCY_PATTERN = /^[A-Z]{3}$/;
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 
 // --- Exact decimals -----------------------------------------------------------
 
@@ -703,20 +703,13 @@ function validateDocumentFields(
   let documentDate: string | null = null;
 
   if (body.documentDate !== undefined && body.documentDate !== null) {
-    const text = body.documentDate;
-
-    if (
-      typeof text !== "string" ||
-      !DATE_PATTERN.test(text) ||
-      Number.isNaN(new Date(`${text}T00:00:00Z`).getTime()) ||
-      new Date(`${text}T00:00:00Z`).toISOString().slice(0, 10) !== text
-    ) {
+    if (isRealDate(body.documentDate)) {
+      documentDate = body.documentDate;
+    } else {
       errors.push({
         field: "documentDate",
         message: "documentDate must be a calendar date, YYYY-MM-DD."
       });
-    } else {
-      documentDate = text;
     }
   }
 

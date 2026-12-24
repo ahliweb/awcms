@@ -5,6 +5,7 @@
  * and cannot drift into different spellings of the same 409.
  */
 import { fail, jsonResponse } from "../../_shared/api-response";
+import { isRealDate } from "../../_shared/calendar-date";
 import {
   computeRequestHash,
   findIdempotencyRecord,
@@ -26,7 +27,6 @@ import type { PostingFailure } from "./procurement-posting";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const LABEL_PATTERN = /^[a-z0-9][a-z0-9_.-]{0,63}$/;
 
 /** The `Idempotency-Key` header, or the 400 that names it. Checked in `prepare`. */
@@ -186,11 +186,7 @@ export function readDateRange(
     ["from", from],
     ["to", to]
   ] as const) {
-    if (
-      value !== null &&
-      (!DATE_PATTERN.test(value) ||
-        new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) !== value)
-    ) {
+    if (value !== null && !isRealDate(value)) {
       return badQuery(field, "must be a calendar date, YYYY-MM-DD.");
     }
   }
