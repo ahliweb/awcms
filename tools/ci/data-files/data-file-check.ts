@@ -3,13 +3,20 @@
  * Fails when git tracks a data file: SQL with inserted rows, a database or its backup, a table, or an archive
  * (internal cross-portfolio standard DL-140). Secret scanners do not look for these.
  *
- *   bun tools/ci/data-files/data-file-check.ts        run in the repository root
+ *   bun tools/ci/data-files/data-file-check.ts                       run in the repository root
+ *   bun tools/ci/data-files/data-file-check.ts --range main..HEAD    also find data that these commits add and take out again
  *
  * Reads tracked files only and prints paths and categories, never content.
  * Files that belong in git are listed with a reason in tools/ci/data-files/exceptions.json.
  * Exit codes: 0 pass, 1 a data file without an exception or a stale exception, 2 tool error (fails closed).
  */
-import { existsSync, readFileSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  openSync,
+  readFileSync,
+  readSync
+} from "node:fs";
 
 export type Category = "sql-rows" | "database" | "table" | "archive";
 export interface Finding {
@@ -29,14 +36,28 @@ export const MIGRATION_ROW_LIMIT = 100;
 const EXTENSIONS: ReadonlyArray<[Category, RegExp]> = [
   [
     "database",
-    /\.(dump|pgdump|bak|backup|sqlite3?|db3?|mdb|accdb|rdb|frm|ibd|myd|myi)$/i
+    /\.(dump|dmp|pgdump|bak|backup|sqlite3?|db3?|duckdb|mdb|accdb|mdf|ndf|ldf|rdb|frm|ibd|myd|myi)$/i
   ],
+  ["database", /\.(sqlite3?|db3?|duckdb)[-.](wal|shm|journal)$/i],
   ["table", /\.(csv|tsv|xls|xlsx|xlsm|xlsb|ods|dbf|parquet)$/i],
-  ["archive", /\.(zip|tar|tgz|gz|tbz2|bz2|txz|xz|zst|7z|rar)$/i]
+  ["archive", /\.(zip|tar|tgz|gz|tbz2?|tz2|bz2|txz|xz|lz4?|lzma|zst|7z|rar)$/i]
 ];
-const MIGRATION_FOLDER = /(^|\/)([^/]*migrations?[^/]*|sqlscripts|sql)\//i;
-const DUMP_HEADER =
-  /^(--|#).*(SQL dump|MariaDB dump|database dump|database cluster dump|dumped from|dumping data for)\b/im;
+/** Also `people.sql.txt` and `people.sql.old`. In git, `.sql.md` is documentation and `.sql.go` is generated code. */
+const SQL_NAME = /\.(sql|psql|pgsql|mysql)(\.(?!(md|go)$)\w+)?$/i;
+/** First bytes in hex: "SQLite format 3" and "PGDMP"; gzip, zip, bzip2, xz, zstd, 7z and rar. */
+const DATABASE_HEAD = /^(53514c69746520666f726d61742033|5047444d50)/;
+const ARCHIVE_HEAD =
+  /^(1f8b|504b0304|425a68|fd377a585a|28b52ffd|377abcaf|52617221)/;
+const MIGRATION_FOLDER = /(^|\/)([^/]*migrations?|sqlscripts|sql)\//i;
+const COPY_FOLDER = /(^|\/)[^/]*(backup|cadangan|dump|ekspor|export)[^/]*\//i;
+const DUMP_TITLE =
+  "(SQL dump|MariaDB dump|database dump|database cluster dump|dumped from|dumping data for)\\b";
+const DUMP_HEADER = new RegExp(`^(--|#).*${DUMP_TITLE}`, "im");
+/** In a file with another name `#` starts a heading or a comment. The second form is a dump of SQLite. */
+const DUMP_IN_OTHER_FILE = new RegExp(
+  `^--.*${DUMP_TITLE}|^PRAGMA foreign_keys=OFF;`,
+  "im"
+);
 const COPY_ROWS = /^[ \t]*COPY[ \t]+[^;\n]+[ \t]FROM[ \t]+stdin\b/im;
 const LFS_POINTER = "version https://git-lfs.github.com/spec/";
 
@@ -44,71 +65,148 @@ const LFS_POINTER = "version https://git-lfs.github.com/spec/";
 const CONSTANT =
   /^(NULL|TRUE|FALSE|DEFAULT|CURRENT_\w+|LOCALTIME|LOCALTIMESTAMP|SYSDATE)$/i;
 
+/** Start of a statement that writes rows. After INSERT these words belong to a trigger, a policy or a grant. */
+const WRITE =
+  /(INSERT|UPSERT)\b(?!\s*([,;)]|(ON|OF|TO|WITH|AS|OR\s+(UPDATE|DELETE|TRUNCATE))\b))|MERGE\b|REPLACE\s+INTO\b/iy;
+const END_OF_SELECT_LIST =
+  /^(FROM|WHERE|UNION|EXCEPT|INTERSECT|MINUS|GROUP|HAVING|ORDER|LIMIT|OFFSET|FETCH|INTO|ON|RETURNING)$/i;
+const TYPE_CAST =
+  /::\s*("[^"]*"|\w+)(\.("[^"]*"|\w+))*(\s+(varying|precision|with(out)?\s+time\s+zone))?/iy;
+
 /**
- * Rows that INSERT and REPLACE statements write as literal values. A row with a placeholder (`$1`, `?`, `:name`) or a
- * variable (`NEW.id`) belongs to a query template or a function body and does not count.
+ * Rows that INSERT, REPLACE and MERGE statements write as literal values: a list after VALUES, also in a subquery, or a
+ * select list without a column. A row with a placeholder (`$1`, `?`, `:name`) or a variable (`NEW.id`) belongs to a query
+ * template or a function body and does not count.
  */
 export function countInsertedRows(sql: string): number {
-  let rows = 0;
   // Statements are read one by one, so that a quote that was read wrong cannot hide the rows after it. A backslash
   // before a quote escapes it in MySQL and is plain text elsewhere, so both readings are tried and the fuller one counts.
-  for (const statement of sql.split(/^(?=[ \t]*(?:INSERT|REPLACE\s+INTO)\b)/im))
-    rows += Math.max(countRows(statement, true), countRows(statement, false));
+  const parts = sql.split(
+    /^(?=[ \t]*(?:INSERT|UPSERT|MERGE|REPLACE\s+INTO)\b)/im
+  );
+  let rows = 0;
+  parts.forEach((part, i) => {
+    rows += Math.max(
+      ...[true, false].map((escapes) =>
+        countRows(part, escapes, i < parts.length - 1)
+      )
+    );
+  });
   return rows;
 }
 
-function countRows(sql: string, backslashEscapes: boolean): number {
-  let rows = 0,
-    depth = 0,
-    inserting = false,
-    inValues = false,
-    literal = false;
+/** The statement itself, or one pair of brackets in it. */
+interface Level {
+  kind: "" | "values" | "row" | "select";
+  /** The row or the select list has no column, variable or parameter so far. */
+  constant: boolean;
+  /** A value was just read. A word that follows is its alias. */
+  operand: boolean;
+}
+
+function countRows(
+  sql: string,
+  backslashEscapes: boolean,
+  insertFollows: boolean
+): number {
+  const level = (kind: Level["kind"]): Level => ({
+    kind,
+    constant: true,
+    operand: false
+  });
+  let stack = [level("")],
+    firstWord = "",
+    writes = false,
+    found = 0,
+    rows = 0;
+  const list = (): Level | undefined =>
+    stack.findLast((l) => l.kind === "row" || l.kind === "select");
+  const notConstant = (): void => {
+    const l = list();
+    if (l) l.constant = false;
+  };
+  const endSelect = (l: Level): void => {
+    if (l.kind !== "select") return;
+    if (l.constant && l.operand) found++;
+    l.kind = "";
+  };
   for (let i = 0; i < sql.length; i++) {
-    const c = sql[i]!;
+    const c = sql[i]!,
+      at = stack.at(-1)!;
     if (c === "-" && sql[i + 1] === "-") i = endOf(sql, "\n", i);
     else if (c === "/" && sql[i + 1] === "*") i = endOf(sql, "*/", i + 2);
     else if (c === "'" || c === '"' || c === "`") {
       // A doubled quote closes and reopens the literal, so it needs no special case.
       for (i++; i < sql.length && sql[i] !== c; i++)
         if (backslashEscapes && sql[i] === "\\") i++;
-    } else if (c === "(") {
-      if (depth++ === 0) literal = inValues;
-    } else if (c === ")") {
-      depth = Math.max(0, depth - 1);
-      if (depth === 0 && literal) {
-        rows++;
-        literal = false;
-      }
-    } else if (c === ";") {
-      inserting = inValues = literal = false;
-      depth = 0;
-    } else if (/\d/.test(c)) i += matchAt(/[\w.]+/y, sql, i).length - 1;
-    else if (/[A-Za-z_]/.test(c)) {
-      const word = matchAt(/\w+/y, sql, i);
+      at.operand = true;
+    } else if (/\d/.test(c)) {
+      i += matchAt(/[\w.]+/y, sql, i).length - 1;
+      at.operand = true;
+    } else if (/[A-Za-z_]/.test(c)) {
+      const word = matchAt(/\w+/y, sql, i),
+        write = matchAt(WRITE, sql, i),
+        inside = list();
       i += word.length - 1;
       const next = matchAt(/\s*\S\w*/y, sql, i + 1).trim();
-      if (depth > 0) {
-        if (depth === 1 && !CONSTANT.test(word) && !/^['"([]/.test(next))
-          literal = false;
+      firstWord ||= word.toUpperCase();
+      const constant = CONSTANT.test(word),
+        beforeValue = /^['"([]/.test(next); // a function or a type
+      if (inside?.kind === "row") {
+        if (inside === at && !constant && !beforeValue) notConstant();
       } else if (
-        /^INSERT$/i.test(word) ||
-        (/^REPLACE$/i.test(word) && /^INTO$/i.test(next))
+        write ||
+        /^SELECT$/i.test(word) ||
+        (/^VALUES?$/i.test(word) && !inside)
       ) {
-        inserting = true;
-        inValues = false;
-      } else {
-        inValues = inserting && !inValues && /^VALUES?$/i.test(word);
-        if (/^(ON|SELECT)$/i.test(word)) inserting = false;
+        endSelect(at);
+        writes ||= write !== "";
+        Object.assign(
+          at,
+          level(write ? "" : /^SELECT$/i.test(word) ? "select" : "values")
+        );
+      } else if (at.kind === "values") {
+        if (!/^ROW$/i.test(word)) at.kind = "";
+      } else if (at.kind === "select" && END_OF_SELECT_LIST.test(word)) {
+        const fromTable = /^FROM$/i.test(word) && !/^DUAL$/i.test(next);
+        if (fromTable) at.constant = false;
+        endSelect(at);
+        if (fromTable) notConstant(); // the list around this subquery
+      } else if (inside && !at.operand && !(beforeValue && !constant)) {
+        if (!constant) notConstant();
+        at.operand = true;
       }
-    } else if (literal && "$:?@%{".includes(c)) {
-      const typeCast = matchAt(/::[\w ]+/y, sql, i),
-        dollarQuote = matchAt(/\$([A-Za-z_]\w*)?\$/y, sql, i);
-      if (typeCast) i += typeCast.length - 1;
-      else if (dollarQuote) i = endOf(sql, dollarQuote, i + dollarQuote.length);
-      else literal = false;
+    } else if (c === "(") stack.push(level(at.kind === "values" ? "row" : ""));
+    else if (c === ")") {
+      endSelect(at);
+      if (at.kind === "row" && at.constant) found++;
+      if (stack.length > 1) stack.pop();
+      stack.at(-1)!.operand = true;
+    } else if (c === ";") {
+      stack.forEach(endSelect);
+      if (writes) rows += found;
+      stack = [level("")];
+      firstWord = "";
+      writes = false;
+      found = 0;
+    } else if (c === ",") at.operand = false;
+    else if (c === "]") at.operand = true;
+    else if (!/[\s[]/.test(c)) {
+      const typeCast = matchAt(TYPE_CAST, sql, i),
+        dollarQuote = at.operand ? "" : matchAt(/\$([A-Za-z_]\w*)?\$/y, sql, i);
+      if (list() && typeCast) i += typeCast.length - 1;
+      else if (list() && dollarQuote) {
+        i = endOf(sql, dollarQuote, i + dollarQuote.length);
+        at.operand = true;
+      } else {
+        if ("$:?@%{".includes(c) || (c === "*" && !at.operand)) notConstant();
+        if (at.kind === "values") at.kind = "";
+        at.operand = false;
+      }
     }
   }
-  return rows;
+  stack.forEach(endSelect);
+  return rows + (writes || (insertFollows && firstWord === "WITH") ? found : 0);
 }
 
 const matchAt = (sticky: RegExp, text: string, at: number): string => {
@@ -125,19 +223,46 @@ const endOf = (text: string, mark: string, from: number): number => {
 export function sqlHasData(path: string, sql: string): boolean {
   if (sql.startsWith(LFS_POINTER) || COPY_ROWS.test(sql)) return true;
   const limit =
-    MIGRATION_FOLDER.test(path) && !DUMP_HEADER.test(sql)
+    MIGRATION_FOLDER.test(path) &&
+    !COPY_FOLDER.test(path) &&
+    !DUMP_HEADER.test(sql)
       ? MIGRATION_ROW_LIMIT
       : 0;
   return countInsertedRows(sql) > limit;
 }
 
+/** SQL Server tools write UTF-16, often without a byte order mark. In UTF-16 plain SQL has a zero in every second byte. */
+function decodeSql(bytes: Uint8Array): string {
+  const sample = bytes.subarray(0, 4096),
+    zeros: [number, number] = [0, 0],
+    mark = Buffer.from(sample.subarray(0, 2)).toString("hex");
+  sample.forEach((byte, i) => {
+    if (byte === 0) zeros[(i % 2) as 0 | 1]++;
+  });
+  const littleEndian = mark === "fffe" || zeros[1] > sample.length / 4,
+    bigEndian = mark === "feff" || zeros[0] > sample.length / 4;
+  return new TextDecoder(
+    littleEndian ? "utf-16le" : bigEndian ? "utf-16be" : "utf-8"
+  ).decode(bytes);
+}
+
+/** `read` returns the first bytes of the file, or all of it without a number. */
 export function categoryOf(
   path: string,
-  read: () => string
+  read: (bytes?: number) => Uint8Array
 ): Category | undefined {
-  if (/\.sql$/i.test(path))
-    return sqlHasData(path, read()) ? "sql-rows" : undefined;
-  return EXTENSIONS.find(([, extension]) => extension.test(path))?.[0];
+  const named = EXTENSIONS.find(([, extension]) => extension.test(path))?.[0];
+  if (named) return named;
+  const head = Buffer.from(read(1024)),
+    hex = head.toString("hex", 0, 16),
+    isSql = SQL_NAME.test(path);
+  if (DATABASE_HEAD.test(hex)) return "database";
+  // Documents and packages are archives too, so other extensions are left alone.
+  if (ARCHIVE_HEAD.test(hex) && (isSql || !/\.[^./]+$/.test(path)))
+    return "archive";
+  if (!isSql && !DUMP_IN_OTHER_FILE.test(head.toString("latin1")))
+    return undefined;
+  return sqlHasData(path, decodeSql(read())) ? "sql-rows" : undefined;
 }
 
 export function parseExceptions(text: string): Exception[] {
@@ -171,13 +296,18 @@ export function parseExceptions(text: string): Exception[] {
   });
 }
 
+const covers = (e: Exception, f: Finding): boolean =>
+  e.path.endsWith("/") ? f.path.startsWith(e.path) : f.path === e.path;
+const uncovered = (
+  found: readonly Finding[],
+  exceptions: readonly Exception[]
+): Finding[] => found.filter((f) => !exceptions.some((e) => covers(e, f)));
+
 /** `open`: findings without an exception. `stale`: exceptions that cover nothing, or a folder whose file count changed. */
 export function judge(
   found: readonly Finding[],
   exceptions: readonly Exception[]
 ): { open: Finding[]; stale: string[] } {
-  const covers = (e: Exception, f: Finding): boolean =>
-    e.path.endsWith("/") ? f.path.startsWith(e.path) : f.path === e.path;
   const stale: string[] = [];
   for (const e of exceptions) {
     const n = found.filter((f) => covers(e, f)).length;
@@ -186,49 +316,130 @@ export function judge(
         `${e.path}: covers ${n} data file(s), the exception says ${e.files ?? 1}`
       );
   }
-  return {
-    open: found.filter((f) => !exceptions.some((e) => covers(e, f))),
-    stale
-  };
+  return { open: uncovered(found, exceptions), stale };
 }
 
-function readSql(path: string): string {
-  const bytes = readFileSync(path);
-  const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe; // SQL Server Management Studio writes scripts as UTF-16
-  return new TextDecoder(utf16 ? "utf-16le" : "utf-8").decode(bytes);
+function git(args: string[], stdin = ""): Buffer {
+  const { exitCode, stdout } = Bun.spawnSync(["git", ...args], {
+    stdin: Buffer.from(stdin)
+  });
+  if (exitCode !== 0) throw new Error(`git ${args.join(" ")} failed`);
+  return stdout;
 }
 
-function main(): number {
-  const listed = Bun.spawnSync(["git", "ls-files", "-z"]);
-  if (listed.exitCode !== 0)
-    throw new Error("git ls-files failed; run this in a git repository");
-  const found: Finding[] = [];
-  for (const path of listed.stdout.toString().split("\0")) {
-    if (!path) continue;
-    const category = categoryOf(path, () => readSql(path));
+/** Tracked files with their blob. Links and submodules have no content of their own. */
+function trackedFiles(): Map<string, string> {
+  const entries = git(["ls-files", "-s", "-z"])
+    .toString()
+    .split("\0")
+    .flatMap((line) => /^100\d+ (\w+) \d\t(.*)$/s.exec(line) ?? []);
+  const files = new Map<string, string>();
+  for (let i = 0; i < entries.length; i += 3)
+    files.set(entries[i + 2]!, entries[i + 1]!);
+  return files;
+}
+
+function readFile(path: string, bytes?: number): Uint8Array {
+  if (bytes === undefined) return readFileSync(path);
+  const file = openSync(path, "r"),
+    buffer = new Uint8Array(bytes);
+  try {
+    return buffer.subarray(0, readSync(file, buffer, 0, bytes, 0));
+  } finally {
+    closeSync(file);
+  }
+}
+
+/** Data files that the commits of `range` wrote and that are gone or changed now. After a merge the history still has them. */
+function replacedFiles(range: string, tracked: Map<string, string>): Finding[] {
+  const log = git([
+    "log",
+    "--format=",
+    "--raw",
+    "-z",
+    "--no-abbrev",
+    "--no-renames",
+    "--diff-filter=AM",
+    range,
+    "--"
+  ])
+    .toString()
+    .split("\0");
+  const written: { path: string; blob: string }[] = [];
+  for (let i = 0; i + 1 < log.length; i += 2) {
+    const [, mode, , blob] = log[i]!.trim().split(" ");
+    if (mode?.startsWith("100") && tracked.get(log[i + 1]!) !== blob)
+      written.push({ path: log[i + 1]!, blob: blob! });
+  }
+  const contents = readBlobs([...new Set(written.map((w) => w.blob))]);
+  const found = new Map<string, Finding>();
+  for (const { path, blob } of written) {
+    const content = contents.get(blob)!,
+      category = categoryOf(path, (bytes) => content.subarray(0, bytes));
+    if (category) found.set(path, { path, category });
+  }
+  return [...found.values()];
+}
+
+function readBlobs(ids: string[]): Map<string, Uint8Array> {
+  const out = git(["cat-file", "--batch"], ids.map((id) => `${id}\n`).join(""));
+  const blobs = new Map<string, Uint8Array>();
+  for (let start = 0; start < out.length;) {
+    const headerEnd = out.indexOf("\n", start),
+      [id, , size] = out.toString("latin1", start, headerEnd).split(" ");
+    if (!size) throw new Error(`git has no object ${id}`);
+    start = headerEnd + 1 + Number(size) + 1;
+    blobs.set(id!, out.subarray(headerEnd + 1, start - 1));
+  }
+  return blobs;
+}
+
+function main(args: string[]): number {
+  const [option, range] = args;
+  if (args.length && (args.length !== 2 || option !== "--range" || !range))
+    throw new Error("usage: data-file-check.ts [--range <from>..<to>]");
+  const tracked = trackedFiles(),
+    found: Finding[] = [];
+  for (const path of tracked.keys()) {
+    const category = categoryOf(path, (bytes) => readFile(path, bytes));
     if (category) found.push({ path, category });
   }
   const exceptions = existsSync(EXCEPTIONS_PATH)
     ? parseExceptions(readFileSync(EXCEPTIONS_PATH, "utf8"))
     : [];
   const { open, stale } = judge(found, exceptions);
-  for (const f of open.slice(0, 200))
-    console.log(`  ${f.path} [${f.category}]`);
-  if (open.length > 200) console.log(`  ... and ${open.length - 200} more`);
+  const replaced = range
+    ? uncovered(replacedFiles(range, tracked), [
+        ...exceptions,
+        ...open.map((f) => ({ ...f, reason: "listed" }))
+      ])
+    : [];
+  const lines = [
+    ...open.map((f) => `${f.path} [${f.category}]`),
+    ...replaced.map(
+      (f) => `${f.path} [${f.category}], only in the history of ${range}`
+    )
+  ];
+  for (const line of lines.slice(0, 200)) console.log(`  ${line}`);
+  if (lines.length > 200) console.log(`  ... and ${lines.length - 200} more`);
   for (const s of stale) console.log(`  stale exception: ${s}`);
   console.log(
-    `data-file-check: ${found.length} data file(s), ${found.length - open.length} covered by an exception, ${open.length} open, ${stale.length} stale exception(s)`
+    `data-file-check: ${found.length} data file(s), ${found.length - open.length} covered by an exception, ${open.length} open, ${replaced.length} only in the history, ${stale.length} stale exception(s)`
   );
-  if (!open.length && !stale.length) return 0;
+  if (!lines.length && !stale.length) return 0;
   console.log(
     `FAILED: remove the file from git, or list it with a reason in ${EXCEPTIONS_PATH}. Data that is already in the history needs the incident procedure.`
   );
+  if (replaced.length)
+    console.log(
+      "A file that a later commit took out stays readable in the history after a merge. Continue on a new branch without that commit."
+    );
   return 1;
 }
 
 if (import.meta.main) {
   try {
-    process.exitCode = main();
+    process.exitCode = main(process.argv.slice(2));
   } catch (error) {
     console.error(
       `data-file-check: ${error instanceof Error ? error.message : String(error)}`

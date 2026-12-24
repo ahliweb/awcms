@@ -172,9 +172,7 @@ always killed).
 
 ## Not covered
 
-`keamanan.yml` (gitleaks + OpenGrep SAST, [ADR-0173](../adr/0173-static-analysis-runs-on-opengrep-with-a-pinned-copied-rule-set-and-a-shrink-only-baseline-and-codeql-is-retired.md); a full scan exceeds the
-60-second limit for CI on the owner's workstation, so it runs on GitHub-hosted
-runners; the same workflow carries an informational Betterleaks pilot job, `keamanan / pilot-betterleaks`, which is not a required check and never blocks a merge), the GitGuardian app, and `release.yml` (tag-triggered) have no
+`keamanan.yml` (gitleaks, data files in the commits of a pull request, and OpenGrep SAST, [ADR-0173](../adr/0173-static-analysis-runs-on-opengrep-with-a-pinned-copied-rule-set-and-a-shrink-only-baseline-and-codeql-is-retired.md); the same workflow carries an informational Betterleaks pilot job, `keamanan / pilot-betterleaks`, which is not a required check and never blocks a merge), the GitGuardian app, and `release.yml` (tag-triggered) have no
 local equivalent in `ci:local`. A green `ci:local` is
 necessary, not sufficient: GitHub's required checks still decide the merge.
 
