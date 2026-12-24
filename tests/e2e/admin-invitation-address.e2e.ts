@@ -4,7 +4,8 @@
  * refuses, and says what is wrong with it (Issue #2260).
  *
  * `<input type="email">` alone takes "name.@example.test" and "name@example".
- * The request then came back with "Please try again", which does not help.
+ * The server refuses them, and this screen's text for a refusal does not say
+ * what is wrong.
  *
  * Read wave: the browser stops the form, so nothing leaves the page. The
  * fixture fails the test if a request does.
@@ -23,9 +24,6 @@ test("the address field of an invitation stops an address that mail cannot reach
   await address.fill("first.last+test@sub-domain.example.test");
   expect(await isValid()).toBe(true);
 
-  // The browser shows this text under its own message.
-  await expect(address).toHaveAttribute("title", /\S/);
-
   for (const refused of [
     "name.@example.test",
     "name..x@example.test",
@@ -42,4 +40,7 @@ test("the address field of an invitation stops an address that mail cannot reach
   await page.locator("#create-invitation-name").fill("New Colleague");
   await page.locator("#create-invitation-submit").click();
   await expect(address).toBeFocused();
+
+  // The browser shows this text under its own message.
+  await expect(address).toHaveAttribute("title", /\S/);
 });
