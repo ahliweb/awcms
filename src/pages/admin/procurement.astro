@@ -107,6 +107,7 @@ import {
   type SupplierIdentifierType,
   type SupplierStatus
 } from "../../modules/procurement/domain/procurement-types";
+import { fetchTenantToday } from "../../modules/tenant-admin/application/tenant-settings-directory";
 
 const ssr = Astro.locals.ssrContext!;
 const locale = Astro.locals.locale;
@@ -349,6 +350,7 @@ const screen = await loadAdminScreen({
     let document: DocumentDetail | null = null;
     let pickerSuppliers: Supplier[] = [];
     let pickerComplete = true;
+    let today = "";
     let threshold: string | null = null;
     let receiving: ReceivingSummaryRow[] = [];
     let supplierReport: SupplierActivity[] = [];
@@ -402,6 +404,10 @@ const screen = await loadAdminScreen({
         );
         documents = page.documents;
         documentsNext = page.nextCursor;
+
+        if (canCreateDocument) {
+          today = await fetchTenantToday(tx, ssr.tenantId);
+        }
 
         if (canCreateDocument && maySuppliers) {
           let next: KeysetCursor | undefined;
@@ -485,6 +491,7 @@ const screen = await loadAdminScreen({
       document,
       pickerSuppliers,
       pickerComplete,
+      today,
       threshold,
       receiving,
       supplierReport,
@@ -576,7 +583,6 @@ const supplier_ = data?.supplier ?? null;
 const detailMissing =
   (view === "documents" && documentId !== "" && document_ === null) ||
   (view === "suppliers" && supplierId !== "" && supplier_ === null);
-const today = new Date().toISOString().slice(0, 10);
 ---
 
 <AdminLayout
@@ -1355,7 +1361,7 @@ const today = new Date().toISOString().slice(0, 10);
                     id="document-date"
                     name="documentDate"
                     type="date"
-                    value={today}
+                    value={data.today}
                   />
                 </label>
                 <label for="document-currency">

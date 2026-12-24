@@ -103,6 +103,15 @@ export function zonedPartsFormatter(zone: string): Intl.DateTimeFormat {
   return formatter;
 }
 
+/** The date, `YYYY-MM-DD`, that a calendar in `zone` shows at `instant`. */
+export function dateInZone(instant: Date, zone: string): string {
+  const parts = zonedPartsFormatter(zone).formatToParts(instant);
+  const read = (type: string) =>
+    parts.find((part) => part.type === type)!.value;
+
+  return `${read("year")}-${read("month")}-${read("day")}`;
+}
+
 /** Test-only: how many formatters are cached. */
 export function zonedFormatterCacheSizeForTests(): number {
   return cache.size;
