@@ -23,8 +23,8 @@ export type Problem = { message: string };
  * commit, not just at tag-push time). The pattern used to live here as a
  * private `/^v(\d+\.\d+\.\d+)$/`, which admitted `v01.2.3` — SemVer §2 forbids
  * leading zeros exactly because `01.2.3` and `1.2.3` read as one release under
- * two names, and this repo already carries a same-commit tag pair (`3.0.0` +
- * `v3.0.0`) showing what that looks like.
+ * two names, and this repo once had a same-commit tag pair (`3.0.0` + `v3.0.0`)
+ * showing what that looks like.
  */
 export { parseVersionFromTag } from "./semver";
 

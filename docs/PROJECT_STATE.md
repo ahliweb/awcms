@@ -4366,6 +4366,14 @@ busy)` clause, gated on the permanently-zero counter, could never print.
   Turnstile off in production, the `edge-cache:purge` crontab absence, and the
   Varnish/s-maxage/asset-budget items below.
 
+- **CHANGED 24 December 2026 — ten tags from before the rebuild are gone.** The maintainer
+  had them removed from GitHub, with the seven releases that used them: `3.0.0`, `3.1.0`,
+  `4.3.1`, `4.5.0`, `v3.0.0`, `v4.0.0`, `v4.1.1`, `v4.2.0`, `v4.3.0`, `v4.6.0`. For the four
+  names without a `v`, this replaces the decision of 22 August below. `2.9.9` and `2.12.0`
+  stay, and are all that is left in `LEGACY_UNPREFIXED_TAGS`. Do not put the others back: a
+  clone from before that day still has them, so remove them there with `git tag -d` and do
+  not run `git push --tags` from it.
+
 - **SETTLED 22 August 2026 — the six pre-model git tags stay, exempted.** The maintainer
   chose option 1 below. Nothing changes in the repository: the six names remain in
   `LEGACY_UNPREFIXED_TAGS`, `bun run version:check` keeps holding every tag cut since
