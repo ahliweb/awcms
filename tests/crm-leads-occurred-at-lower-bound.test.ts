@@ -33,6 +33,9 @@ const UUID = "123e4567-e89b-12d3-a456-426614174000";
 /** The message `Reader.instant` builds from `EARLIEST_BUSINESS_DATE`. */
 const REFUSAL = `occurredAt cannot be before ${EARLIEST_BUSINESS_DATE}.`;
 
+/** The year 0 no longer gets as far as the bound: `parseRealInstant` (#2293). */
+const NOT_A_TIME = "occurredAt must be an ISO-8601 instant with a zone.";
+
 function occurredAtErrors(outcome: {
   valid: boolean;
   errors?: { field: string; message: string }[];
@@ -119,7 +122,7 @@ const CASES: {
 describe("occurredAt is bounded below by EARLIEST_BUSINESS_DATE", () => {
   for (const { name, run } of CASES) {
     test(`${name} refuses year 0`, () => {
-      expect(occurredAtErrors(run(YEAR_ZERO))).toEqual([REFUSAL]);
+      expect(occurredAtErrors(run(YEAR_ZERO))).toEqual([NOT_A_TIME]);
     });
 
     test(`${name} refuses a negative year`, () => {

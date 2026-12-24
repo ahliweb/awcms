@@ -33,6 +33,7 @@ import {
   type Validated,
   type ValidationError
 } from "./hr-commission-validation";
+import { parseRealInstant } from "../../_shared/calendar-date";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -356,7 +357,7 @@ export function validateAccrueBody(
     currencyCode: body.currencyCode,
     occurredAt:
       typeof body.occurredAt === "string"
-        ? new Date(body.occurredAt)
+        ? parseRealInstant(body.occurredAt)
         : (undefined as unknown as Date),
     occurredOn: body.occurredOn
   } as CommissionAccrualRequest;

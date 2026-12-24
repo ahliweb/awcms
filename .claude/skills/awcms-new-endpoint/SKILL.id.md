@@ -5,7 +5,7 @@ description: Tambah atau ubah endpoint REST AWCMS di /api/v1 dengan benar. Gunak
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:a55a2c9eca8b3f042da0fea6a63883273b2d80d22700fbdd5c5484bb5551ac04 -->
+<!-- i18n-source-hash: sha256:a03339480c37b79d4d7badb6ae30864aace27d71d779f3a7e79b7eb47c68afa4 -->
 
 # AWCMS — New / Changed API Endpoint
 
@@ -78,6 +78,11 @@ ACCESS_DENIED`, tidak ada yang dibebankan rate limiter) untuk rute administratif
    **Rute publik tenant-scoped** (tanpa sesi/header — mis. halaman blog publik, RSS, sitemap) resolve tenant lewat segmen path `tenantCode` (`/<prefix>/{tenantCode}/...`), **bukan** subdomain — lihat ADR-0009 (`docs/adr/0009-public-tenant-scoped-routes.md`) untuk alasan lengkap (subdomain butuh wildcard DNS/TLS, bertentangan dengan topologi LAN-first default). Contoh nyata sudah ada di base ini: rute publik `blog_content` (`src/pages/blog/[tenantCode]/**`, Issue #540) adalah konsumen pertama, `site_search` dan route discovery `seo_distribution` menyusul. Sebagian rute discovery `seo_distribution` sudah host-resolved (bukan path) — ikuti modulnya, jangan generalisasi satu pola ke semuanya.
 4. Cek akses dengan `awcms-abac-guard` (default deny).
 5. Validasi semua input (UUID, enum, length, numeric range, unknown field).
+   Periksa tanggal dengan `isRealDate()`. Baca waktu dengan
+   `parseRealInstant()`, setelah memastikan teksnya ISO 8601 dengan zona (kedua
+   fungsi ada di `src/modules/_shared/calendar-date.ts`). `new Date()` saja
+   membaca 30 Februari sebagai 2 Maret, dan waktu tanpa zona menurut zona server
+   (Issue #2293).
    Baca body lewat `readJsonBody`/`readTextBody`/`readFormBody`
    (`src/lib/security/request-body-limit.ts`, Issue #686) —
    **jangan pernah** panggil `request.json()`/`.text()`/`.formData()`

@@ -1,4 +1,5 @@
 import { isAbsoluteHttpUrl } from "./seo-validation";
+import { parseRealInstant } from "../../_shared/calendar-date";
 
 /**
  * Ads (Issue #542 §Advertisement Management + §Security Requirements:
@@ -156,7 +157,7 @@ function parseOptionalDate(
     return null;
   }
 
-  const parsed = new Date(value);
+  const parsed = parseRealInstant(value);
 
   if (Number.isNaN(parsed.getTime())) {
     errors.push({

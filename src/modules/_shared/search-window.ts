@@ -24,6 +24,7 @@
  *
  * A list WITHOUT `q` is untouched: it is an index scan that stops after one page.
  */
+import { parseRealInstant } from "./calendar-date";
 
 /** Statement budget of a search query, in milliseconds. */
 export const SEARCH_STATEMENT_TIMEOUT_MS = 3000;
@@ -54,7 +55,7 @@ function parseInstant(raw: string | null): Date | null | undefined {
   if (text === "") return null;
   if (!ISO_INSTANT.test(text)) return undefined;
 
-  const instant = new Date(text);
+  const instant = parseRealInstant(text);
 
   return Number.isNaN(instant.getTime()) ? undefined : instant;
 }

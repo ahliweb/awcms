@@ -19,6 +19,7 @@ import {
   type ShiftKind,
   type TimeOffKind
 } from "./hr-shift-types";
+import { parseRealInstant } from "../../_shared/calendar-date";
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -145,7 +146,7 @@ export function parseInstant(value: unknown): Date | null {
     return null;
   }
 
-  const date = new Date(value);
+  const date = parseRealInstant(value);
   const ms = date.getTime();
 
   return Number.isFinite(ms) && ms % MINUTE_MS === 0 ? date : null;

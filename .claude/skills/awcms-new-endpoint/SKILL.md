@@ -75,6 +75,10 @@ export const GET = defineTenantRoute({
    **Public tenant-scoped routes** (no session/header — e.g. public blog pages, RSS, sitemap) resolve the tenant through the `tenantCode` path segment (`/<prefix>/{tenantCode}/...`), **not** a subdomain — see ADR-0009 (`docs/adr/0009-public-tenant-scoped-routes.md`) for the full reasoning (subdomains need wildcard DNS/TLS, which conflicts with the default LAN-first topology). Real examples already exist in this base: the `blog_content` public routes (`src/pages/blog/[tenantCode]/**`, Issue #540) are the first consumer, with `site_search` and the `seo_distribution` discovery routes following. Some `seo_distribution` discovery routes are already host-resolved (not path) — follow the module, do not generalise one pattern to everything.
 4. Check access with `awcms-abac-guard` (default deny).
 5. Validate every input (UUID, enum, length, numeric range, unknown field).
+   Check a date with `isRealDate()`. Read a time with `parseRealInstant()`,
+   after checking that the text is ISO 8601 with a zone (both functions are in
+   `src/modules/_shared/calendar-date.ts`). `new Date()` alone reads 30 February
+   as 2 March, and a time without a zone in the zone of the server (Issue #2293).
    Read the body through `readJsonBody`/`readTextBody`/`readFormBody`
    (`src/lib/security/request-body-limit.ts`, Issue #686) —
    **never** call `request.json()`/`.text()`/`.formData()`

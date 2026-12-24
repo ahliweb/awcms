@@ -1,4 +1,5 @@
 import type { AccessAction } from "./access-control";
+import { parseRealInstant } from "../../_shared/calendar-date";
 
 /**
  * Pure rules for machine credentials (ADR-0049). No I/O — every function here
@@ -503,7 +504,7 @@ export function validateIssueMachineCredentialInput(
       message: "expiresAt must be an ISO-8601 timestamp string."
     });
   } else {
-    const parsed = new Date(expiresAtRaw);
+    const parsed = parseRealInstant(expiresAtRaw);
     if (Number.isNaN(parsed.getTime())) {
       errors.push({
         field: "expiresAt",
