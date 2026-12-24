@@ -1053,7 +1053,7 @@ Gated on `identity_access.abac_policies.read`. 404 when the policy does not exis
 - **operationId**: `accessUpdateAbacPolicy`
 - **Security**: bearerAuth + tenantHeader
 
-Validates the condition DSL fail-closed before any write. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
+Validates the condition DSL fail-closed before any write. A policy from GET cannot be sent back as it is, because its `id`, `isDslManaged`, `createdAt` and `updatedAt` are refused. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
 
 **Request body** (required): [`AbacDslPolicyWriteRequest`](#schema-abacdslpolicywriterequest)
 
@@ -20194,7 +20194,7 @@ A bounded, deterministic condition AST (Issue #179). A node is either a composit
 | `dslVersion`   | integer                                                      | no       | no       | Defaults to the current DSL version (1). A value newer than supported is rejected.    |
 | `priority`     | integer                                                      | no       | no       | Lower evaluates first (deterministic). Defaults to 100.                               |
 | `conditions`   | [`AbacDslPolicyConditions`](#schema-abacdslpolicyconditions) | yes      | no       |                                                                                       |
-| `isActive`     | boolean                                                      | no       | no       | On create only — author enabled immediately. Defaults to false (author, then enable). |
+| `isActive`     | boolean                                                      | no       | yes      | On create only — author enabled immediately. Defaults to false (author, then enable). |
 
 **Example**
 
