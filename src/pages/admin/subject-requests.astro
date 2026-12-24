@@ -321,76 +321,86 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
             </p>
           </div>
         ) : (
-          <table class="admin-table">
-            <thead>
-              <tr>
-                <th scope="col">{t("Subject")}</th>
-                <th scope="col">{t("Requested by")}</th>
-                <th scope="col">{t("Requested at")}</th>
-                <th scope="col">{t("Ground")}</th>
-                <th scope="col">{t("What approving writes")}</th>
-                {canDecide && <th scope="col">{t("Decision")}</th>}
-              </tr>
-            </thead>
-            <tbody>
-              {pending.map((request) => (
-                <tr data-request-id={request.id}>
-                  <td data-label={t("Subject")}>
-                    {request.subjectTenantUserId}
-                  </td>
-                  <td data-label={t("Requested by")}>
-                    {request.requestedBy ?? t("Retention sweep (automatic)")}
-                  </td>
-                  <td data-label={t("Requested at")}>
-                    <AdminTime value={request.requestedAt} />
-                  </td>
-                  <td data-label={t("Ground")}>{request.reason}</td>
-                  <td data-label={t("What approving writes")}>
-                    <details>
-                      <summary>
-                        {previewByScope[request.scope].length} {t("table(s)")}
-                      </summary>
-                      <p class="admin-card-hint">
-                        {t(
-                          "Only rows that ARE the person's are written; rows they merely created or edited are left alone."
-                        )}
-                      </p>
-                      <ul>
-                        {previewByScope[request.scope].map((row) => (
-                          <li>
-                            <code>{row.tableName}</code> —{" "}
-                            {ERASURE_VERB[row.erasure]}
-                          </li>
-                        ))}
-                      </ul>
-                    </details>
-                  </td>
-                  {canDecide && (
-                    <td>
-                      <div class="row-actions">
-                        <button
-                          type="button"
-                          class="js-decide-request btn-inline btn-inline--danger"
-                          data-request-id={request.id}
-                          data-decision="approve"
-                        >
-                          {t("Approve and erase")}
-                        </button>
-                        <button
-                          type="button"
-                          class="js-decide-request btn-inline btn-inline--danger"
-                          data-request-id={request.id}
-                          data-decision="reject"
-                        >
-                          {t("Reject")}
-                        </button>
-                      </div>
-                    </td>
-                  )}
+          <div
+            class="data-table-scroll"
+            role="region"
+            tabindex="0"
+            aria-labelledby="subject-pending-heading"
+          >
+            <table class="data-table data-table--stack">
+              <thead>
+                <tr>
+                  <th scope="col">{t("Subject")}</th>
+                  <th scope="col">{t("Requested by")}</th>
+                  <th scope="col">{t("Requested at")}</th>
+                  <th scope="col">{t("Ground")}</th>
+                  <th scope="col">{t("What approving writes")}</th>
+                  {canDecide && <th scope="col">{t("Decision")}</th>}
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {pending.map((request) => (
+                  <tr data-request-id={request.id}>
+                    <td data-label={t("Subject")}>
+                      {request.subjectTenantUserId}
+                    </td>
+                    <td data-label={t("Requested by")}>
+                      {request.requestedBy ?? t("Retention sweep (automatic)")}
+                    </td>
+                    <td data-label={t("Requested at")}>
+                      <AdminTime value={request.requestedAt} />
+                    </td>
+                    <td data-label={t("Ground")}>{request.reason}</td>
+                    <td
+                      class="stacked-block"
+                      data-label={t("What approving writes")}
+                    >
+                      <details>
+                        <summary>
+                          {previewByScope[request.scope].length} {t("table(s)")}
+                        </summary>
+                        <p class="admin-card-hint">
+                          {t(
+                            "Only rows that ARE the person's are written; rows they merely created or edited are left alone."
+                          )}
+                        </p>
+                        <ul>
+                          {previewByScope[request.scope].map((row) => (
+                            <li>
+                              <code>{row.tableName}</code> —{" "}
+                              {ERASURE_VERB[row.erasure]}
+                            </li>
+                          ))}
+                        </ul>
+                      </details>
+                    </td>
+                    {canDecide && (
+                      <td class="stacked-block" data-label={t("Decision")}>
+                        <div class="row-actions">
+                          <button
+                            type="button"
+                            class="js-decide-request btn-inline btn-inline--danger"
+                            data-request-id={request.id}
+                            data-decision="approve"
+                          >
+                            {t("Approve and erase")}
+                          </button>
+                          <button
+                            type="button"
+                            class="js-decide-request btn-inline btn-inline--danger"
+                            data-request-id={request.id}
+                            data-decision="reject"
+                          >
+                            {t("Reject")}
+                          </button>
+                        </div>
+                      </td>
+                    )}
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
 
         {!canDecide && pending.length > 0 && (
@@ -412,49 +422,61 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
             </p>
           </div>
         ) : (
-          <table class="admin-table">
-            <thead>
-              <tr>
-                <th scope="col">{t("Type")}</th>
-                <th scope="col">{t("Subject")}</th>
-                <th scope="col">{t("Status")}</th>
-                <th scope="col">{t("Requested by")}</th>
-                <th scope="col">{t("Decided by")}</th>
-                <th scope="col">{t("Rows")}</th>
-              </tr>
-            </thead>
-            <tbody>
-              {requests.map((request) => (
+          <div
+            class="data-table-scroll"
+            role="region"
+            tabindex="0"
+            aria-labelledby="subject-log-heading"
+          >
+            <table class="data-table data-table--stack">
+              <thead>
                 <tr>
-                  <td
-                    data-label={t("Type")}
-                    data-request-type={request.requestType}
-                  >
-                    {REQUEST_TYPE_LABEL[request.requestType]}
-                  </td>
-                  <td data-label={t("Subject")}>
-                    {request.subjectTenantUserId}
-                  </td>
-                  <td data-label={t("Status")} data-status={request.status}>
-                    <span
-                      class="admin-status-pill"
-                      data-tone={REQUEST_STATUS_TONE[request.status]}
-                    >
-                      <span class="admin-status-pill-dot" aria-hidden="true" />
-                      {REQUEST_STATUS_LABEL[request.status]}
-                    </span>
-                  </td>
-                  <td data-label={t("Requested by")}>
-                    {request.requestedBy ?? t("Retention sweep (automatic)")}
-                  </td>
-                  <td data-label={t("Decided by")}>
-                    {request.decidedBy ?? "—"}
-                  </td>
-                  <td data-label={t("Rows")}>{request.rowsAffected ?? "—"}</td>
+                  <th scope="col">{t("Type")}</th>
+                  <th scope="col">{t("Subject")}</th>
+                  <th scope="col">{t("Status")}</th>
+                  <th scope="col">{t("Requested by")}</th>
+                  <th scope="col">{t("Decided by")}</th>
+                  <th scope="col">{t("Rows")}</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {requests.map((request) => (
+                  <tr>
+                    <td
+                      data-label={t("Type")}
+                      data-request-type={request.requestType}
+                    >
+                      {REQUEST_TYPE_LABEL[request.requestType]}
+                    </td>
+                    <td data-label={t("Subject")}>
+                      {request.subjectTenantUserId}
+                    </td>
+                    <td data-label={t("Status")} data-status={request.status}>
+                      <span
+                        class="admin-status-pill"
+                        data-tone={REQUEST_STATUS_TONE[request.status]}
+                      >
+                        <span
+                          class="admin-status-pill-dot"
+                          aria-hidden="true"
+                        />
+                        {REQUEST_STATUS_LABEL[request.status]}
+                      </span>
+                    </td>
+                    <td data-label={t("Requested by")}>
+                      {request.requestedBy ?? t("Retention sweep (automatic)")}
+                    </td>
+                    <td data-label={t("Decided by")}>
+                      {request.decidedBy ?? "—"}
+                    </td>
+                    <td data-label={t("Rows")}>
+                      {request.rowsAffected ?? "—"}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </>

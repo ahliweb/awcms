@@ -23,6 +23,8 @@
 import { readdirSync } from "node:fs";
 import path from "node:path";
 
+import type { Page } from "@playwright/test";
+
 import { requiresPlatformScope } from "./admin-screen-authorize";
 
 const HERE = path.dirname(new URL(import.meta.url).pathname);
@@ -73,4 +75,47 @@ export function discoverAdminRoutes(
   }
 
   return routes.sort((a, b) => a.url.localeCompare(b.url));
+}
+
+/**
+ * The address of a detail screen, with a real id in it: the first one that the
+ * listing screen links to, or `undefined` when it links to none.
+ *
+ * Deriving beats inventing: a made-up id would answer 404 and prove nothing
+ * about the screen. The listing is everything before the FIRST dynamic segment,
+ * so a nested screen such as `/admin/crm-leads/[id]/edit` takes its id from
+ * `/admin/crm-leads`, exactly like `/admin/crm-leads/[id]` does. Only the
+ * segment right after the listing is taken from the link: a deeper link must
+ * not leak its tail.
+ *
+ * A caller must fail on `undefined`, not skip. A silent skip is how a dead
+ * screen stays dead: the run goes green and nobody learns that the only detail
+ * page of the section was never requested.
+ */
+export async function findDetailAddress(
+  page: Page,
+  route: AdminRoute,
+  routes: readonly AdminRoute[]
+): Promise<string | undefined> {
+  const listingUrl = route.url.slice(0, route.url.search(/\/\[[^\]]+\]/));
+  const idOf = (href: string) =>
+    href.slice(listingUrl.length + 1).split(/[/?#]/)[0]!;
+
+  // A listing also links its static siblings (`/new`, `/deleted`, `/settings`).
+  // Those are known routes, never an id.
+  const staticChildren = new Set(
+    routes
+      .filter((r) => !r.dynamic && r.url.startsWith(`${listingUrl}/`))
+      .map((r) => idOf(r.url))
+  );
+
+  await page.goto(listingUrl);
+  const hrefs = await page
+    .locator(`a[href^="${listingUrl}/"]`)
+    .evaluateAll((links) => links.map((a) => a.getAttribute("href") ?? ""));
+  const id = hrefs
+    .map(idOf)
+    .find((segment) => segment !== "" && !staticChildren.has(segment));
+
+  return id && route.url.replace(/\[[^\]]+\]/, id);
 }

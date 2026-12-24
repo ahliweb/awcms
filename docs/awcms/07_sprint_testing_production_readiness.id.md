@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](07_sprint_testing_production_readiness.md)
 
-<!-- i18n-source-hash: sha256:310011c24e8a1fc8acf3de2c4eece3bb7a1d570d6ca381099e4d6801a642f1aa -->
+<!-- i18n-source-hash: sha256:abcf54fc3d56427863fe6d06d304363e56a72a1df6925c1ba214d1533a552d70 -->
 
 # Bagian 7 — Sprint Plan, Testing Checklist, dan Production Readiness
 
@@ -264,7 +264,10 @@ playwright test`, Bun-only), terpisah dari `bun test`
 > Playwright tak punya API zoom, jadi viewport CSS yang setara dipakai),
 > **768px** (tablet potret) dan **1024px** (tumpang-tindih topbar #843). Tiap
 > viewport adalah satu `test()` di berkas yang sama dengan asersi yang sama;
-> tak ada layar atau lebar yang dikecualikan.
+> tak ada layar atau lebar yang dikecualikan. Layar ber-id dimuat pada 320px
+> dalam kedua bahasa (Issue #2272), dan di bawah 768px setiap kartu dari tabel
+> bertumpuk diukur: terhadap kotak di sekelilingnya, label yang tidak tampil,
+> isi yang terpotong, dan kata pendek yang terpenggal (Issue #2284).
 
 > **Kompresi upload media (Issue #1221).** Kompresi gambar di peramban di balik
 > batas default 2 MiB diuji dalam tiga lapis.

@@ -11,6 +11,10 @@
  * The contract for each element carrying the class: `tabindex="0"`,
  * `role="region"` and an accessible name (`aria-label` or `aria-labelledby`).
  * A labelledby target must exist in the same file.
+ *
+ * The second group covers what widens a page on a phone without such a wrapper.
+ * The browser sweep sees that only on a screen that has a row or an item to show
+ * (Issues #2280 and #2272).
  */
 import { readFile } from "node:fs/promises";
 
@@ -45,8 +49,8 @@ function stripAllComments(source: string): string {
   return stripComments(text);
 }
 
-/** Opening tags whose class list contains the `data-table-scroll` token. */
-function scrollWrapperTags(source: string): string[] {
+/** Opening tags whose class list contains the given token. */
+function tagsWithClass(source: string, token: string): string[] {
   const tags: string[] = [];
 
   for (const match of stripAllComments(source).matchAll(
@@ -54,7 +58,7 @@ function scrollWrapperTags(source: string): string[] {
   )) {
     const classAttr = /\bclass="([^"]*)"/.exec(match[0]);
 
-    if (classAttr?.[1]?.split(/\s+/).includes("data-table-scroll")) {
+    if (classAttr?.[1]?.split(/\s+/).includes(token)) {
       tags.push(match[0]);
     }
   }
@@ -81,10 +85,31 @@ function scrollWrapperProblems(tag: string, source: string): string[] {
   return problems;
 }
 
+/**
+ * Tables that stand in no scroll box and do not turn into cards on a phone. The
+ * box has to be the element right around the table.
+ */
+function tablesWithoutAPlace(source: string): string[] {
+  const text = stripAllComments(source);
+
+  return [...text.matchAll(/<table\b[^>]*>/g)]
+    .filter(({ 0: tag, index }) => {
+      const before = text.slice(text.lastIndexOf("<", index - 1), index);
+
+      return (
+        !tag.includes("data-table--stack") &&
+        !/^<div\b[^<]*\b(?:data-table-scroll|table-scroll|admin-table-wrap)\b/.test(
+          before
+        )
+      );
+    })
+    .map(({ 0: tag }) => tag.replace(/\s+/g, " "));
+}
+
 describe("admin scroll regions are focusable, named regions (#907)", () => {
   test("the detector flags the pre-fix markup", () => {
     const old = `<div class="data-table-scroll fade-in-up"><table></table></div>`;
-    const [tag] = scrollWrapperTags(old);
+    const [tag] = tagsWithClass(old, "data-table-scroll");
 
     expect(tag).toBeDefined();
     expect(scrollWrapperProblems(tag as string, old)).toEqual([
@@ -104,7 +129,7 @@ describe("admin scroll regions are focusable, named regions (#907)", () => {
         tabindex="0"
         aria-label={t("Rows")}
       ></div>`;
-    const tags = scrollWrapperTags(ok);
+    const tags = tagsWithClass(ok, "data-table-scroll");
 
     expect(tags).toHaveLength(2);
     for (const tag of tags) expect(scrollWrapperProblems(tag, ok)).toEqual([]);
@@ -117,7 +142,7 @@ describe("admin scroll regions are focusable, named regions (#907)", () => {
     for await (const path of new Glob("src/**/*.{astro,ts,tsx}").scan(".")) {
       const source = await readFile(path, "utf8");
 
-      for (const tag of scrollWrapperTags(source)) {
+      for (const tag of tagsWithClass(source, "data-table-scroll")) {
         seen += 1;
         for (const problem of scrollWrapperProblems(tag, source)) {
           offenders.push(`${path}: ${problem}`);
@@ -126,6 +151,61 @@ describe("admin scroll regions are focusable, named regions (#907)", () => {
     }
 
     expect(seen).toBeGreaterThan(90);
+    expect(offenders).toEqual([]);
+  });
+});
+
+describe("admin tables and lists fit a phone (#2280, #2272)", () => {
+  test("the table detector knows the two ways to fit a phone", () => {
+    const table = `<table class="admin-table"></table>`;
+
+    expect(tablesWithoutAPlace(table)).toEqual([`<table class="admin-table">`]);
+    expect(
+      tablesWithoutAPlace(`<div class="table-scroll"></div>${table}`)
+    ).toHaveLength(1);
+    expect(
+      tablesWithoutAPlace(`<div class="table-scroll">
+        ${table}</div>`)
+    ).toEqual([]);
+    expect(
+      tablesWithoutAPlace(`<table class="admin-table data-table--stack">`)
+    ).toEqual([]);
+  });
+
+  test("every admin table stacks on a phone or stands in a scroll box", async () => {
+    const offenders: string[] = [];
+    let seen = 0;
+
+    for await (const path of new Glob("src/pages/admin/**/*.astro").scan(".")) {
+      const source = await readFile(path, "utf8");
+
+      seen += source.split("<table").length - 1;
+      for (const table of tablesWithoutAPlace(source)) {
+        offenders.push(`${path}: ${table}`);
+      }
+    }
+
+    expect(seen).toBeGreaterThan(150);
+    expect(offenders).toEqual([]);
+  });
+
+  // `.admin-detail-list` has two columns, for a label and its value. The items
+  // of any other list stand beside each other in it, and the second note of a
+  // conversation had a column of 0px at 320px.
+  test("only a <dl> takes the columns of a detail list", async () => {
+    const offenders: string[] = [];
+    let seen = 0;
+
+    for await (const path of new Glob("src/pages/admin/**/*.astro").scan(".")) {
+      const source = await readFile(path, "utf8");
+
+      for (const tag of tagsWithClass(source, "admin-detail-list")) {
+        seen += 1;
+        if (!tag.startsWith("<dl")) offenders.push(`${path}: ${tag}`);
+      }
+    }
+
+    expect(seen).toBeGreaterThan(20);
     expect(offenders).toEqual([]);
   });
 });
