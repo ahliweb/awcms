@@ -274,6 +274,50 @@ describe("validateAbacPolicyInput", () => {
     }
   });
 
+  // A policy used to be stored without such a field: one without `moduleKey`
+  // applies to every module (Issue #2307).
+  test.each([
+    [{ modulekey: "sales" }, "Unknown field: modulekey."],
+    [{ isActive: "true" }, "isActive must be a boolean."],
+    [{ isActive: 1 }, "isActive must be a boolean."],
+    [{ description: 7 }, "description must be a string or null."],
+    [{ moduleKey: 7 }, "moduleKey must be a string or null."]
+  ])("rejects %j", (fields, message) => {
+    const result = validateAbacPolicyInput({
+      policyCode: "odd-field",
+      effect: "deny",
+      conditions: validConditions,
+      ...fields
+    });
+    expect(result).toEqual({ valid: false, errors: [message] });
+  });
+
+  test("names only the first unknown field", () => {
+    const result = validateAbacPolicyInput({
+      policyCode: "odd-field",
+      effect: "deny",
+      conditions: validConditions,
+      a: 1,
+      b: 1
+    });
+    expect(result).toEqual({ valid: false, errors: ["Unknown field: a."] });
+  });
+
+  test("accepts null for the fields that may stay empty", () => {
+    const result = validateAbacPolicyInput({
+      policyCode: "empty-fields",
+      effect: "deny",
+      description: null,
+      moduleKey: null,
+      activityCode: null,
+      action: null,
+      resourceType: null,
+      isActive: null,
+      conditions: validConditions
+    });
+    expect(result.valid).toBe(true);
+  });
+
   test("rejects an invalid effect", () => {
     const result = validateAbacPolicyInput({
       policyCode: "bad-effect",
