@@ -154,6 +154,9 @@ describe("validateCreateRule", () => {
       fields(validateCreateRule({ ...base, effectiveFrom: "2026-02-30" }))
     ).toContain("effectiveFrom");
     expect(
+      fields(validateCreateRule({ ...base, effectiveFrom: "2026-13-01" }))
+    ).toContain("effectiveFrom");
+    expect(
       fields(validateCreateRule({ ...base, effectiveFrom: undefined }))
     ).toContain("effectiveFrom");
     expect(
