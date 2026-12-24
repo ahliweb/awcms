@@ -11,7 +11,9 @@
  * The contract for each element carrying one of the three class names:
  * `tabindex="0"`, `role="region"` and an accessible name (`aria-label` or
  * `aria-labelledby`). A labelledby target must exist in the same file. Until
- * Issue #2299 only `.data-table-scroll` was looked at.
+ * Issue #2299 only `.data-table-scroll` was looked at. A fourth name would
+ * escape again, so `tests/e2e/admin-screens-render.e2e.ts` finds the wrapper of a
+ * table by what it does.
  *
  * The second group covers what widens a page on a phone without such a wrapper.
  * The browser sweep sees that only on a screen that has a row or an item to show

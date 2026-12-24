@@ -309,6 +309,77 @@ async function checkBoxesStandBesideTheirWords(
 }
 
 /**
+ * Somebody without a mouse scrolls a wide table from the box around it. So Tab
+ * stops at that box, it says what it holds, and it shows a ring (Issue #907).
+ *
+ * `tests/admin-scroll-region-a11y-contract.test.ts` finds the boxes by the name
+ * of their class, and eight had a name it did not know (Issue #2299). Here a box
+ * is found by what it does: a table is in it, and it scrolls sideways.
+ *
+ * Returns how many boxes were looked at, for the reason given above.
+ */
+async function checkTableBoxesTakeTheFocus(
+  page: Page,
+  url: string
+): Promise<number> {
+  // The browser draws the ring for somebody who uses the keyboard.
+  await page.keyboard.press("Tab");
+
+  const { measured, wrong } = await page.evaluate(() => {
+    const boxes = new Set<HTMLElement>();
+
+    for (const table of document.querySelectorAll(".admin-main table")) {
+      let box = table.parentElement!;
+
+      while (
+        !box.matches(".admin-main") &&
+        !/auto|scroll/.test(getComputedStyle(box).overflowX)
+      ) {
+        box = box.parentElement!;
+      }
+
+      // A closed section shows neither the table nor its box.
+      if (!box.matches(".admin-main") && box.checkVisibility()) {
+        boxes.add(box);
+      }
+    }
+
+    const wrong = [...boxes].flatMap((box) => {
+      const heading = box.getAttribute("aria-labelledby");
+      const name = heading
+        ? document.getElementById(heading)?.textContent
+        : box.getAttribute("aria-label");
+
+      box.focus();
+      const { outlineStyle, outlineWidth } = getComputedStyle(box);
+
+      const problems = [
+        box.tabIndex === 0 ? "" : "Tab does not stop at it",
+        box.getAttribute("role") === "region" ? "" : "it is not a region",
+        name?.trim() ? "" : "it has no name",
+        outlineStyle !== "none" && parseFloat(outlineWidth) >= 2
+          ? ""
+          : "it shows no ring"
+      ].filter(Boolean);
+
+      return problems.length > 0
+        ? [
+            `<${box.localName} class="${box.className}">: ${problems.join(", ")}`
+          ]
+        : [];
+    });
+
+    return { measured: boxes.size, wrong };
+  });
+
+  expect
+    .soft(wrong, `${url}: table boxes that the keyboard cannot use`)
+    .toEqual([]);
+
+  return measured;
+}
+
+/**
  * Two buttons beside each other, or below each other in a narrow window, stand
  * apart. The build drops the line break between them, so where nothing laid them
  * out "Create lead" and "Cancel" stood edge to edge (Issue #2268).
@@ -400,7 +471,7 @@ test.describe("every admin screen renders", () => {
     ).toEqual(["/admin/partner-registry", "/admin/tenants"]);
   });
 
-  test("every static admin screen renders, with its buttons and checkboxes in shape", async ({
+  test("every static admin screen renders, with its controls and tables in shape", async ({
     page
   }) => {
     test.setTimeout(180_000);
@@ -408,6 +479,7 @@ test.describe("every admin screen renders", () => {
     // and this project reuses that session. See `tests/e2e/auth.setup.ts`.
     let times = 0;
     let boxes = 0;
+    let tables = 0;
     let pairs = 0;
 
     for (const route of staticRoutes) {
@@ -420,11 +492,13 @@ test.describe("every admin screen renders", () => {
       times += await checkTimesAreReadable(page, route.url);
       await checkButtonsLookLikeTheirClass(page, route.url);
       boxes += await checkBoxesStandBesideTheirWords(page, route.url);
+      tables += await checkTableBoxesTakeTheFocus(page, route.url);
       pairs += await checkButtonsDoNotTouch(page, route.url);
     }
 
     expect(times, "the sweep saw no readable time").toBeGreaterThan(0);
     expect(boxes, "the sweep measured hardly any checkbox").toBeGreaterThan(50);
+    expect(tables, "the sweep looked at hardly any table").toBeGreaterThan(30);
     expect(pairs, "the sweep measured hardly any button").toBeGreaterThan(20);
   });
 
@@ -514,6 +588,7 @@ test.describe("every admin screen renders", () => {
       await checkRenders(page, href!, route.source);
       await checkTimesAreReadable(page, href!);
       await checkBoxesStandBesideTheirWords(page, href!);
+      await checkTableBoxesTakeTheFocus(page, href!);
       await checkButtonsDoNotTouch(page, href!);
     });
   }
