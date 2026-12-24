@@ -64,6 +64,8 @@ describe("parseSearchTimeRange", () => {
       "01/07/2026",
       "2026-13-01",
       "2026-07-32",
+      "2026-06-31",
+      "2026-06-31T00:00:00Z",
       "1782864000"
     ]) {
       expect(parseSearchTimeRange(bad, null, true)).toEqual({
