@@ -195,6 +195,31 @@ describe("real-Redis suites (Issue #1540)", () => {
     expect(step!.run).toContain("openssl rand");
     expect(step!.run).toContain("::add-mask::");
   });
+
+  // A test that skips without a Redis is green everywhere else. One of them
+  // read its address from a variable that no pipeline sets, so it never ran.
+  test("every test that needs a Redis runs there, with the variables it reads", () => {
+    const needing = [...new Bun.Glob("**/*.test.ts").scanSync("tests")].flatMap(
+      (file) =>
+        [
+          ...readFileSync(`tests/${file}`, "utf8").matchAll(
+            /process\.env\.(?=\w*TEST)(\w*REDIS\w*)/g
+          )
+        ].map((match) => ({
+          name: file.replace(".test.ts", ""),
+          variable: match[1]
+        }))
+    );
+    const command = /^\s*bun test .+$/m.exec(step!.run!)![0].split(" ");
+
+    expect(needing.length).toBeGreaterThan(2);
+    expect(
+      needing.filter(
+        ({ name, variable }) =>
+          !command.includes(name) || !step!.run!.includes(`export ${variable}=`)
+      )
+    ).toEqual([]);
+  }, 60_000);
 });
 
 describe("two-process effective-instances Redis case (Issue #1705)", () => {
