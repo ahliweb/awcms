@@ -8,10 +8,15 @@ import {
   getSetupDatabaseClient,
   getWorkerDatabaseClient
 } from "../src/lib/database/client";
-import { markClientPooled } from "../src/lib/database/pooled-client-registry";
+import {
+  directProbeOf,
+  markClientPooled,
+  setDirectProbe
+} from "../src/lib/database/pooled-client-registry";
 import { validateEnv } from "../scripts/validate-env";
 import {
   WorkerPoolerModeError,
+  assertNoPoolerAnswers,
   assertWorkerConnectionNotPooled,
   looksLikePoolerUrl,
   workerPoolerViolation
@@ -487,6 +492,38 @@ describe("a pooler at an address the guard does not know (Issue #1973)", () => {
         }
       );
     });
+  });
+
+  test("only a pool built under DATABASE_PGBOUNCER=true opens the extra connection", async () => {
+    for (const flag of ["true", undefined])
+      await withEnv(
+        {
+          DATABASE_PGBOUNCER: flag,
+          DATABASE_URL: DIRECT,
+          WORKER_DATABASE_URL: DIRECT
+        },
+        () => {
+          const probe = directProbeOf(getWorkerDatabaseClient());
+
+          expect(probe !== undefined).toBe(flag === "true");
+        }
+      );
+  });
+
+  test("a connection that fails to close does not hide the refusal", async () => {
+    const sql = client(DIRECT);
+    const refused = {
+      unsafe: () =>
+        Promise.reject(
+          new Error("unsupported startup parameter: statement_timeout")
+        ),
+      close: () => Promise.reject(new Error("close failed"))
+    };
+
+    setDirectProbe(sql, () => refused as unknown as Bun.SQL);
+    await expect(assertNoPoolerAnswers(sql)).rejects.toThrow(
+      WorkerPoolerModeError
+    );
   });
 
   test("a query without a lock still goes through PgBouncer", async () => {

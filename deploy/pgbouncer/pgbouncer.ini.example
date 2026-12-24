@@ -39,9 +39,10 @@
 ; session-level state (plain SET, advisory session locks, LISTEN, WITH HOLD
 ; cursors) to application code while this profile is on.
 ;
-; default_pool_size is PER (database, user) pair. This app uses up to three
-; roles (awcms_app, awcms_worker, awcms_setup), so PgBouncer may hold
-; default_pool_size x 3 backend connections (plus reserve_pool_size when set).
+; default_pool_size is PER (database, user) pair. Two roles of this app can come
+; through here (awcms_app and awcms_setup; awcms_worker must not), so PgBouncer
+; may hold default_pool_size x 2 backend connections (plus reserve_pool_size
+; when set).
 ; `bun run database:capacity:check` counts the distinct pairs for you.
 ;
 ; auth_type = scram-sha-256 (Issue #682, epic #679, platform-hardening —

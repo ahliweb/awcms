@@ -103,8 +103,8 @@ export function explainPoolerRefusal(error: unknown): unknown {
 
 /**
  * Throws {@link WorkerPoolerModeError} when PgBouncer answers at the address of
- * `sql`. Only a pool that was built under `DATABASE_PGBOUNCER=true` has a probe;
- * any other sends the parameter on its own first connection.
+ * `sql`. Only a pool that `client.ts` built under `DATABASE_PGBOUNCER=true` has
+ * a probe; its other pools send the parameter on their own first connection.
  */
 export async function assertNoPoolerAnswers(sql: Bun.SQL): Promise<void> {
   const probe = directProbeOf(sql)?.();
@@ -114,7 +114,8 @@ export async function assertNoPoolerAnswers(sql: Bun.SQL): Promise<void> {
   } catch (error) {
     throw explainPoolerRefusal(error);
   } finally {
-    await probe?.close({ timeout: 1 });
+    // A failing close must not replace the refusal.
+    await probe?.close({ timeout: 1 }).catch(() => undefined);
   }
 }
 
