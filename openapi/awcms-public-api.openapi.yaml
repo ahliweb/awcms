@@ -23565,12 +23565,14 @@ paths:
                 effectiveFrom:
                   type: string
                   format: date-time
+                  nullable: true
                 effectiveTo:
                   type: string
                   format: date-time
                   nullable: true
                 isTemporary:
                   type: boolean
+                  nullable: true
                 reason:
                   type: string
                   nullable: true
@@ -23817,6 +23819,7 @@ paths:
                 effectiveFrom:
                   type: string
                   format: date-time
+                  nullable: true
                 effectiveTo:
                   type: string
                   format: date-time

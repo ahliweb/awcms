@@ -29,6 +29,13 @@ test.each([
   expect(problem(json)).toBe(message);
 });
 
+test.each(["null", "[]", '["until"]', '"until"', "7", "true"])(
+  "refuses %s, which is not an object",
+  (json) => {
+    expect(problem(json)).toBe("Request body must be a JSON object.");
+  }
+);
+
 test("names every field of the wrong type, but only the first unknown one", () => {
   expect(problem('{"a":1,"until":1,"b":1,"temporary":1}')).toBe(
     "until must be a string. temporary must be a boolean. Unknown field: a."

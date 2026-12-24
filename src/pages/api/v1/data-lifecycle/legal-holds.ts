@@ -177,7 +177,7 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
         });
       }
 
-      // After the lookup, so that a repeated request gets its first answer again.
+      // After the lookup: a key that has an answer gets that answer, or a 409.
       if (fieldProblem) {
         return fail(400, "VALIDATION_ERROR", fieldProblem);
       }

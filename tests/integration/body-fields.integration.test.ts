@@ -42,11 +42,14 @@ const ROUTES: Record<string, [string, APIRoute]> = {
   hold: ["/api/v1/data-lifecycle/legal-holds", createHold]
 };
 
+const NOW = new Date().toISOString();
 const IN_A_WEEK = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
 const IN_2099 = "2099-12-31T00:00:00.000Z";
 const IN_2099_AS_NUMBER = Date.parse(IN_2099);
 
-type Reply = { data: { assignment: { effectiveTo: string | null } } };
+// `data` holds one entry: what was created.
+type Reply = { data: Record<string, object> };
+const created = (reply: Reply) => Object.values(reply.data)[0]!;
 
 const suite = integrationEnabled ? describe : describe.skip;
 
@@ -54,15 +57,21 @@ suite("the fields of a body", () => {
   let owner: Record<string, string>;
   let colleague: Record<string, string>;
   let valid: Record<string, object>;
+  let optional: Record<string, object>;
 
-  const post = (name: string, fields: object, caller = owner) => {
+  const post = (
+    name: string,
+    fields: object,
+    caller = owner,
+    key = crypto.randomUUID()
+  ) => {
     const [path, handler] = ROUTES[name]!;
 
     return invoke<Reply>(handler, {
       method: "POST",
       path,
       routePattern: path,
-      headers: { ...caller, "idempotency-key": crypto.randomUUID() },
+      headers: { ...caller, "idempotency-key": key },
       body: { ...valid[name], ...fields },
       locals: { correlationId: crypto.randomUUID() }
     });
@@ -125,6 +134,11 @@ suite("the fields of a body", () => {
       SELECT ${tenantId}, id FROM identity RETURNING id
     `) as { id: string }[];
 
+    const [role] = (await getHandlerAdminSql()`
+      INSERT INTO awcms_roles (tenant_id, role_code, role_name)
+      VALUES (${tenantId}, 'stand-in', 'Stand-in') RETURNING id
+    `) as { id: string }[];
+
     owner = { ...tenant, authorization: `Bearer ${login.body.data.token}` };
     colleague = { ...tenant, authorization: `Bearer ${COLLEAGUE_TOKEN}` };
     valid = {
@@ -144,6 +158,17 @@ suite("the fields of a body", () => {
         reason: "A dispute with a supplier",
         authorityReference: "Letter 1"
       }
+    };
+    optional = {
+      assignment: {
+        roleId: role!.id,
+        effectiveFrom: NOW,
+        effectiveTo: IN_2099,
+        isTemporary: true,
+        reason: "Stands in for a colleague"
+      },
+      exception: { scopeType: "office", scopeId: officeId, effectiveFrom: NOW },
+      hold: { descriptorKey: "logging.audit_events", endsAt: IN_2099 }
     };
   });
 
@@ -178,7 +203,11 @@ suite("the fields of a body", () => {
     ["assignment", { reason: 7 }, "reason must be a string."],
     ["exception", { effectiveFrom: 0 }, "effectiveFrom must be a string."],
     ["exception", { effectiveFrom: "" }, "effectiveFrom must be a valid date."],
-    ["exception", { scopeType: 7, scopeId: 7 }, "scopeType must be a string."],
+    [
+      "exception",
+      { scopeType: 7, scopeId: 7 },
+      "scopeType must be a string. scopeId must be a string."
+    ],
     ["exception", { startsAt: IN_2099 }, "Unknown field: startsAt."],
     ["hold", { endsAt: IN_2099_AS_NUMBER }, "endsAt must be a string."],
     ["hold", { endsAt: "" }, "endsAt must be a valid date when provided."],
@@ -201,34 +230,42 @@ suite("the fields of a body", () => {
     }
   );
 
-  test("null means the same as leaving the field out", async () => {
-    const assignment = await post("assignment", {
-      roleId: null,
-      effectiveFrom: null,
-      effectiveTo: null,
-      isTemporary: null,
-      reason: null
-    });
-    const exception = await post("exception", {
-      scopeType: null,
-      scopeId: null,
-      effectiveFrom: null
-    });
-    const hold = await post("hold", { descriptorKey: null, endsAt: null });
+  test.each(["assignment", "exception", "hold"])(
+    "%s looks up the key before it looks at the fields",
+    async (name) => {
+      const key = crypto.randomUUID();
+      const first = await post(name, {}, owner, key);
+      const second = await post(name, { effectiveUntil: 7 }, owner, key);
 
-    expect(assignment.status).toBe(200);
-    expect(assignment.body.data.assignment.effectiveTo).toBeNull();
-    expect(exception.status).toBe(200);
-    expect(hold.status).toBe(200);
-  });
+      expect(first.status).toBe(200);
+      expect(second.status).toBe(409);
+    }
+  );
 
-  test("a real end is kept", async () => {
-    const { body, status } = await post("assignment", {
-      effectiveTo: IN_2099,
-      isTemporary: true
-    });
+  test.each(["assignment", "exception", "hold"])(
+    "%s keeps every field that it takes",
+    async (name) => {
+      const { body, status } = await post(name, optional[name]!);
+
+      expect(status).toBe(200);
+      expect(created(body)).toMatchObject(optional[name]!);
+    }
+  );
+
+  test.each<[string, object]>([
+    [
+      "assignment",
+      { roleId: null, effectiveTo: null, isTemporary: false, reason: null }
+    ],
+    ["exception", { scopeType: null, scopeId: null }],
+    ["hold", { descriptorKey: null, endsAt: null }]
+  ])("%s reads null as not sent", async (name, kept) => {
+    const nothing = Object.fromEntries(
+      Object.keys(optional[name]!).map((field) => [field, null])
+    );
+    const { body, status } = await post(name, nothing);
 
     expect(status).toBe(200);
-    expect(body.data.assignment.effectiveTo).toBe(IN_2099);
+    expect(created(body)).toMatchObject(kept);
   });
 });
