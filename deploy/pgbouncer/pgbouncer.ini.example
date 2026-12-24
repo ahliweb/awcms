@@ -29,7 +29,8 @@
 ;     (`SET LOCAL statement_timeout`). For queries outside a transaction set a
 ;     role default: ALTER ROLE awcms_app SET statement_timeout = '15s';
 ; Do NOT work around that with `ignore_startup_parameters = statement_timeout`:
-; the timeout would then be silently dropped.
+; the timeout would then be silently dropped, and a scheduled job that reaches
+; this PgBouncer by mistake would no longer be refused.
 ;
 ; RLS: every tenant query runs inside `withTenant`'s transaction with
 ; `SET LOCAL app.current_tenant_id`, which PgBouncer keeps on ONE backend for

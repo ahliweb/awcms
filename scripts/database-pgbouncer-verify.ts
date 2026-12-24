@@ -18,6 +18,9 @@
  *      pooling, so it fails closed (`failed`, `not_retryable`) before touching
  *      the database. Exercised with the verified pooled pool standing in
  *      for a worker that fell back to the web connection.
+ *   7. PgBouncer refuses a connection that is opened as direct. That is what
+ *      stops a worker that reaches PgBouncer at an address `runJob` does not
+ *      know; `ignore_startup_parameters = statement_timeout` would let it in.
  *
  * Environment (all required, nothing is printed back):
  *   DATABASE_PGBOUNCER=true            the mode under test
@@ -30,11 +33,13 @@
  * `docs/awcms/database-pooling.md` §7 and `deploy/pgbouncer/`.
  */
 import {
+  buildDedicatedRoleClient,
   getDatabaseClient,
   readConfiguredUrl
 } from "../src/lib/database/client";
 import { withTenantOrThrow } from "../src/lib/database/tenant-context";
 import { markClientPooled } from "../src/lib/database/pooled-client-registry";
+import { isPoolerRefusal } from "../src/lib/database/worker-pooler-guard";
 import { runJob } from "../src/lib/jobs/job-runner";
 import { safeErrorDetail } from "../src/lib/logging/error-sanitizer";
 
@@ -184,6 +189,23 @@ async function main(): Promise<number> {
         refused.retryClassification === "not_retryable" &&
         !handlerRan,
       `status=${refused.status} classification=${refused.retryClassification}`
+    );
+
+    const direct = buildDedicatedRoleClient(readConfiguredUrl("DATABASE_URL")!);
+    const answer = await direct.reserve().then(
+      (connection) => {
+        connection.release();
+        return "accepted; remove statement_timeout from ignore_startup_parameters";
+      },
+      (error: unknown) =>
+        isPoolerRefusal(error) ? "refused" : safeErrorDetail(error)
+    );
+
+    await direct.close({ timeout: 1 });
+    check(
+      "PgBouncer refuses a worker connection at any address",
+      answer === "refused",
+      answer
     );
   } catch (error) {
     check("verification ran to completion", false, safeErrorDetail(error));

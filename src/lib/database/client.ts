@@ -110,9 +110,10 @@ export function parseJobPoolCap(raw: string | undefined): number | undefined {
  * - `max` — pool size, from `DATABASE_POOL_MAX` (doc 16 §Connection pooling),
  *   optionally overridden per kind (`resolvePoolMaxForKind` above, Issue
  *   #743) via `DATABASE_POOL_MAX_WORKER`/`DATABASE_POOL_MAX_SETUP`.
- * - `prepare` — disabled when `DATABASE_PGBOUNCER=true`, since automatic
- *   prepared statements are unsafe/ineffective behind PgBouncer transaction
- *   mode (doc 16, `docs/awcms/database-pooling.md`).
+ * - `prepare` — disabled on a connection through PgBouncer
+ *   (`DATABASE_PGBOUNCER=true`), since automatic prepared statements are
+ *   unsafe/ineffective behind PgBouncer transaction mode (doc 16,
+ *   `docs/awcms/database-pooling.md`).
  * - `connection.statement_timeout` — sets the session-level
  *   `statement_timeout` GUC on every new pooled connection. NOTE: per
  *   `node_modules/bun-types/sql.d.ts`, `onconnect` on `Bun.SQL.Options` is
@@ -149,20 +150,30 @@ export function resolveStatementTimeoutMs(
     : DEFAULT_STATEMENT_TIMEOUT_MS;
 }
 
-function buildClient(databaseUrl: string, kind: ClientKind): Bun.SQL {
+/**
+ * `pooled` says that this connection goes through PgBouncer. A connection with
+ * a direct address of its own is NOT pooled, whatever `DATABASE_PGBOUNCER`
+ * says: it is then opened as without PgBouncer, and a PgBouncer that listens
+ * there after all refuses it instead of splitting a job's session lock over
+ * two backends (Issue #1973, `worker-pooler-guard.ts`).
+ */
+function buildClient(
+  databaseUrl: string,
+  kind: ClientKind,
+  pooled: boolean
+): Bun.SQL {
   const poolMax = resolvePoolMaxForKind(kind);
-  const usePgBouncer = isPgBouncerMode();
 
   // Issue #1286: PgBouncer rejects an unknown startup parameter
   // ("unsupported startup parameter: statement_timeout", verified against
-  // PgBouncer 1.25), so under `DATABASE_PGBOUNCER=true` the timeout is NOT sent
+  // PgBouncer 1.25 and 1.26), so on a pooled connection the timeout is NOT sent
   // at connect time. `withTenant` applies it per transaction instead
   // (`SET LOCAL statement_timeout`), and the runbook recommends a role-level
   // `ALTER ROLE ... SET statement_timeout` for queries outside a transaction.
   return new Bun.SQL(databaseUrl, {
     max: poolMax,
-    prepare: !usePgBouncer,
-    ...(usePgBouncer
+    prepare: !pooled,
+    ...(pooled
       ? {}
       : { connection: { statement_timeout: resolveStatementTimeoutMs() } }),
     onconnect: (err) => {
@@ -270,7 +281,8 @@ function getNamedDatabaseClient(kind: ClientKind): Bun.SQL {
     );
   }
 
-  const client = buildClient(databaseUrl, kind);
+  const pooled = isPgBouncerMode() && !(kind === "worker" && ownUrl);
+  const client = buildClient(databaseUrl, kind, pooled);
 
   // Issue #1973: a worker without its own URL falls back to the web
   // connection, which under `DATABASE_PGBOUNCER=true` is pooled. Record that so
@@ -282,9 +294,7 @@ function getNamedDatabaseClient(kind: ClientKind): Bun.SQL {
   // `channel-accounts:oauth-state:sweep`) and take their lock on it. Under
   // `DATABASE_PGBOUNCER=true` it is pooled by definition, wherever the pooler
   // listens (the host/port heuristic cannot see a non-default endpoint).
-  if (isPgBouncerMode() && (kind === "app" || (kind === "worker" && !ownUrl))) {
-    markClientPooled(client);
-  }
+  if (pooled && kind !== "setup") markClientPooled(client);
 
   sharedClients.set(kind, client);
   return client;
@@ -349,7 +359,7 @@ export function getJobAppDatabaseClient(directUrl?: string): Bun.SQL {
     return getNamedDatabaseClient("app");
   }
 
-  directAppClient ??= buildClient(trimmed, "app");
+  directAppClient ??= buildClient(trimmed, "app", false);
 
   return directAppClient;
 }
@@ -372,7 +382,7 @@ export function getSetupDatabaseClient(): Bun.SQL {
  * `social-publishing-dispatch-client.ts` (Issue #1146).
  */
 export function buildDedicatedRoleClient(databaseUrl: string): Bun.SQL {
-  return buildClient(databaseUrl, "worker");
+  return buildClient(databaseUrl, "worker", false);
 }
 
 /**

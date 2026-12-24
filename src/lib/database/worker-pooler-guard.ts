@@ -34,11 +34,13 @@
  *     flag): accept. The flag describes the web role, not this process.
  *
  * A web process never calls this, so web + PgBouncer is unaffected. A
- * PgBouncer on a non-default port behind an unrelated host name that is
- * reached through its own `WORKER_DATABASE_URL` cannot be seen by this
- * guard; that residual case is covered by the runbook and by
- * `database:pgbouncer:verify`. `scripts/validate-env.ts` applies the same
- * rule to an environment (`workerPoolerViolationForEnv`).
+ * PgBouncer on another port and host name cannot be seen by this rule, so
+ * PgBouncer refuses it itself: `client.ts` opens such a connection as direct,
+ * with `statement_timeout` at connect time, which PgBouncer does not accept
+ * ({@link isPoolerRefusal}). Only a pooler that is told to ignore the parameter
+ * lets it in; `database:pgbouncer:verify` checks for that.
+ * `scripts/validate-env.ts` applies the same rule to an environment
+ * (`workerPoolerViolationForEnv`); it opens no connection.
  *
  * Why the lock is NOT moved to a direct worker connection for the app-role
  * jobs: two of them (`omnichannel-inbox:sla`, `channel-accounts:oauth-state:sweep`)
@@ -82,6 +84,14 @@ export function looksLikePoolerUrl(url: string): boolean {
   } catch {
     return false;
   }
+}
+
+/** `true` when PgBouncer refused a connection because it was opened as direct. PostgreSQL words an unknown parameter differently. */
+export function isPoolerRefusal(error: unknown): boolean {
+  return (
+    error instanceof Error &&
+    error.message.startsWith("unsupported startup parameter")
+  );
 }
 
 /** The endpoint a `Bun.SQL` client connects to, or `null` when it cannot be read. */
