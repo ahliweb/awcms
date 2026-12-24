@@ -337,15 +337,17 @@
 /* Table polish (composes admin.css .data-table / .data-table--stack)    */
 /* ==================================================================== */
 
-/* Numeric/id cells in a monospace so codes line up + scan cleanly. */
-.data-table td .cell-code {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+/* Numeric/id cells are as dark as the rest of the row, so codes scan cleanly.
+   Their monospace font comes from `.cell-code` in admin.css. */
+.data-table tbody .cell-code {
   color: var(--color-text);
 }
 
-.data-table td .cell-muted {
+/* The second text of a cell is lighter than the first, also in a row header,
+   which is bold. */
+.data-table tbody :is(.cell-muted, .admin-card-hint) {
   color: var(--color-text-muted);
+  font-weight: var(--fw-normal);
 }
 
 /* Rejected-dataset failure reason (Issue #768) — escaped text, never HTML. */

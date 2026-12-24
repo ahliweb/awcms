@@ -341,9 +341,14 @@ const ICON_MODULES =
       <section class="dashboard-card dashboard-card--wide fade-in-up">
         <header class="card-header">
           <span class="card-icon" set:html={ICON_MODULES} />
-          <h2>{t("Module Usage")}</h2>
+          <h2 id="dashboard-modules-heading">{t("Module Usage")}</h2>
         </header>
-        <div class="table-scroll">
+        <div
+          class="table-scroll"
+          role="region"
+          tabindex="0"
+          aria-labelledby="dashboard-modules-heading"
+        >
           <table class="data-table--stack">
             <thead>
               <tr>
