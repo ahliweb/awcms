@@ -8,7 +8,7 @@ Tenant root, office hierarchy, tenant settings, and the one-time setup wizard.
 
 - `awcms_tenants` — multi-tenant root, unique `tenant_code`, `status` (active/inactive/suspended). **RLS-free** (see `application/tenant-settings-directory.ts` — endpoints must carry an explicit `WHERE id = <tenantId>`).
 - `awcms_offices` — per-tenant office hierarchy, unique `(tenant_id, office_code)` while not soft-deleted, RLS tenant isolation, standard soft delete. The hierarchy parent is guarded by a **composite** FK `(tenant_id, parent_office_id) → (tenant_id, id)` (`sql/020`), not an FK to `id` alone — see "Why the FK is composite" below.
-- `awcms_tenant_settings` — 1:1 per tenant (timezone, generic feature flags), RLS tenant isolation.
+- `awcms_tenant_settings` — 1:1 per tenant (timezone, generic feature flags), RLS tenant isolation. A field that offers "today" takes the date from `fetchTenantToday()`, which uses this timezone.
 - `awcms_setup_state` — singleton (`id boolean PRIMARY KEY DEFAULT true`, no `tenant_id`/RLS), permanently locking setup after one success.
 
 Schema: `sql/002_awcms_tenant_office_schema.sql`, `sql/006_awcms_setup_wizard_schema.sql`.

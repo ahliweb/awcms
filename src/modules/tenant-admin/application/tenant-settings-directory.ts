@@ -1,3 +1,11 @@
+import {
+  canonicalTimeZone,
+  dateInZone
+} from "../../../lib/time/zoned-formatter";
+
+/** The default of the `timezone` column. */
+const DEFAULT_TIME_ZONE = "Asia/Jakarta";
+
 export type TenantSettingsView = {
   tenantId: string;
   tenantName: string;
@@ -43,9 +51,28 @@ export async function fetchTenantSettings(
     legalName: tenant.legal_name,
     defaultLocale: tenant.default_locale,
     defaultTheme: tenant.default_theme,
-    timezone: settings?.timezone ?? "Asia/Jakarta",
+    timezone: settings?.timezone ?? DEFAULT_TIME_ZONE,
     featureFlags: settings?.feature_flags ?? {}
   };
+}
+
+/**
+ * Today's date, `YYYY-MM-DD`, in the tenant's time zone, for a field that
+ * offers "today". The UTC date is still yesterday in Jakarta until 07:00.
+ */
+export async function fetchTenantToday(
+  tx: Bun.SQL,
+  tenantId: string,
+  now = new Date()
+): Promise<string> {
+  const rows = (await tx`
+    SELECT timezone FROM awcms_tenant_settings WHERE tenant_id = ${tenantId}
+  `) as { timezone: string }[];
+
+  // The settings API stores any text as the time zone, so it can be unknown.
+  const zone = canonicalTimeZone(rows[0]?.timezone) ?? DEFAULT_TIME_ZONE;
+
+  return dateInZone(now, zone);
 }
 
 export type UpdateTenantSettingsFields = {
