@@ -34424,9 +34424,11 @@ paths:
               type: object
               required:
                 - redirects
+              additionalProperties: false
               properties:
                 dryRun:
                   type: boolean
+                  nullable: true
                   default: false
                 redirects:
                   type: array
@@ -42864,6 +42866,7 @@ components:
         - policyCode
         - effect
         - conditions
+      additionalProperties: false
       properties:
         policyCode:
           type: string
@@ -42899,6 +42902,7 @@ components:
           $ref: "#/components/schemas/AbacDslPolicyConditions"
         isActive:
           type: boolean
+          nullable: true
           description: On create only — author enabled immediately. Defaults to false (author, then enable).
     AbacPolicy:
       type: object

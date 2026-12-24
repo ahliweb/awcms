@@ -20192,7 +20192,7 @@ A bounded, deterministic condition AST (Issue #179). A node is either a composit
 | `dslVersion`   | integer                                                      | no       | no       | Defaults to the current DSL version (1). A value newer than supported is rejected.    |
 | `priority`     | integer                                                      | no       | no       | Lower evaluates first (deterministic). Defaults to 100.                               |
 | `conditions`   | [`AbacDslPolicyConditions`](#schema-abacdslpolicyconditions) | yes      | no       |                                                                                       |
-| `isActive`     | boolean                                                      | no       | no       | On create only — author enabled immediately. Defaults to false (author, then enable). |
+| `isActive`     | boolean                                                      | no       | yes      | On create only — author enabled immediately. Defaults to false (author, then enable). |
 
 **Example**
 
