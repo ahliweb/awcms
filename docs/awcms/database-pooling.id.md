@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](database-pooling.md)
 
-<!-- i18n-source-hash: sha256:7d9493b5359ac3340728dc9fd2c19e0fdc19f4c563116b162425bc3f9a8cb1dc -->
+<!-- i18n-source-hash: sha256:18bdb44dee74ad846af0edab5a5ef2253e5ad796c24638b78b708bd22a85a7f0 -->
 
 # Database Connection Pooling and Backpressure
 
