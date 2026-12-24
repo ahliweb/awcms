@@ -97,6 +97,25 @@ suite("the fields of a body", () => {
     });
   };
 
+  const replace = (id: string, body: object) =>
+    invoke(replacePolicy as APIRoute, {
+      method: "PUT",
+      path: `/api/v1/access/policies/${id}`,
+      routePattern: "/api/v1/access/policies/[id]",
+      params: { id },
+      headers: owner,
+      body,
+      locals: { correlationId: crypto.randomUUID() }
+    });
+
+  const policyRow = async (id: string) => {
+    const [row] = await getHandlerAdminSql()`
+      SELECT to_jsonb(p) AS policy FROM awcms_abac_policies p WHERE id = ${id}
+    `;
+
+    return row.policy;
+  };
+
   const stored = async (name: string) => {
     const [row] = await getHandlerAdminSql().unsafe(
       `SELECT count(*)::int AS rows FROM ${ROUTES[name]![2]}`
@@ -281,18 +300,20 @@ suite("the fields of a body", () => {
     const { id } = created((await post("policy", policy)).body) as {
       id: string;
     };
-    const response = await invoke(replacePolicy as APIRoute, {
-      method: "PUT",
-      path: `/api/v1/access/policies/${id}`,
-      routePattern: "/api/v1/access/policies/[id]",
-      params: { id },
-      headers: owner,
-      body: { ...policy, ...fields },
-      locals: { correlationId: crypto.randomUUID() }
-    });
+    const before = await policyRow(id);
+    const response = await replace(id, { ...policy, ...fields });
 
     expect(response.status).toBe(400);
     expect(JSON.stringify(response.body)).toContain(message);
+    expect(await policyRow(id)).toEqual(before);
+  });
+
+  test("a policy cannot be sent back as the API returned it", async () => {
+    const record = created((await post("policy", {})).body) as { id: string };
+    const response = await replace(record.id, record);
+
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(response.body)).toContain("Unknown field: id.");
   });
 
   test.each(["assignment", "exception", "hold", "import", "policy"])(
@@ -316,6 +337,24 @@ suite("the fields of a body", () => {
       expect(second.status).toBe(409);
     }
   );
+
+  test("an import that was done keeps its answer, and is not done again", async () => {
+    const key = crypto.randomUUID();
+    const rules = valid.import!();
+    const first = await post("import", rules, owner, key);
+    const before = await stored("import");
+    const again = await post(
+      "import",
+      { ...rules, dryRun: "true" },
+      owner,
+      key
+    );
+
+    expect(first.status).toBe(200);
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual(first.body);
+    expect(await stored("import")).toBe(before);
+  });
 
   test.each(["assignment", "exception", "hold", "policy"])(
     "%s keeps every field that it takes",

@@ -1053,7 +1053,7 @@ Gated on `identity_access.abac_policies.read`. 404 when the policy does not exis
 - **operationId**: `accessUpdateAbacPolicy`
 - **Security**: bearerAuth + tenantHeader
 
-Validates the condition DSL fail-closed before any write. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
+Validates the condition DSL fail-closed before any write. A policy from GET cannot be sent back as it is, because its `id`, `isDslManaged`, `createdAt` and `updatedAt` are refused. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
 
 **Request body** (required): [`AbacDslPolicyWriteRequest`](#schema-abacdslpolicywriterequest)
 
