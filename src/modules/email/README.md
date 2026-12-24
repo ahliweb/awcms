@@ -140,6 +140,12 @@ rewrite a queued row's recipient, subject, variables, template or category
   resolves the locale, filters caller variables through the category
   allowlist (unlisted variables are silently dropped, never substituted),
   then substitutes `{{key}}` tokens — HTML-escaped for `htmlBody` only.
+- The subject is rendered when a mail is queued and is stored on its row; the
+  body is rendered when the mail is sent, in the tenant's default language. A
+  sender passes that language to the enqueue function
+  (`application/tenant-mail-locale.ts`), because the function's own default is
+  English. The announcement endpoint and the newsletter confirmation pass the
+  `locale` of the request instead, so only their subject follows it.
 - Validation (`domain/email-template-validation.ts`) enforces the
   `templateKey` format + known category, an `en` entry on each localized
   text, 2-letter locale codes, and rejects `htmlBodyTemplate` containing

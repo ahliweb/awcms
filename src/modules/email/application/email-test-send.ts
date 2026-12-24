@@ -51,6 +51,7 @@ import {
   upgradeTestRecipientHash
 } from "./email-test-recipients-directory";
 import { fetchSuppressedRecipientHashes } from "./suppression-directory";
+import { fetchTenantMailLocale } from "./tenant-mail-locale";
 
 const EMAIL_PATTERN = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -211,15 +212,11 @@ export async function enqueueEmailTestSend(
 ): Promise<{ messageId: string; status: "queued" | "suppressed" }> {
   const { tenantId, recipient, sender } = input;
   // The subject line is stored on the row (the dispatcher prefers it), in the
-  // tenant's default locale like the body the dispatcher renders for it.
-  // `awcms_tenants` has no RLS; a missing row falls back to English.
-  const localeRows = (await tx`
-    SELECT default_locale FROM awcms_tenants WHERE id = ${tenantId}
-  `) as { default_locale: string }[];
+  // same language as the body the dispatcher renders for it.
   const subject =
     resolveLocaleVariant(
       EMAIL_TEST_SEND_TEMPLATE.subjectTemplate,
-      localeRows[0]?.default_locale ?? "en"
+      await fetchTenantMailLocale(tx, tenantId)
     ) ?? "Test email";
   // The queue row carries the KEYED hash, so the dispatcher's equality re-check
   // cannot see a suppression that is still on the legacy or an older key's form.
