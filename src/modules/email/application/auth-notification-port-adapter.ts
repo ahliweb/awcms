@@ -19,12 +19,20 @@
  *   `auth.password_reset` template's declared variables (`email-template-categories.ts`)
  *   are therefore satisfied by `resetUrl` + `expiresInMinutes` from the caller
  *   plus `userName` from the resolver.
+ *
+ * ## Locale
+ *
+ * Both operations render the subject here, at enqueue, in the language the
+ * dispatcher will render the body in (`tenant-mail-locale.ts`). The defaults of
+ * the two functions they call are English, so leaving the locale out puts an
+ * English subject above another language's text (Issue #2255).
  */
 import { enqueueAnnouncement } from "./announcement-directory";
 import { enqueueDirectAddressEmail } from "./direct-address-notification";
 import { isEmailRecipientRingAvailable } from "../domain/email-recipient-hash";
 import { logRecipientRingUnavailable } from "./recipient-ring-guard";
 import { SECURITY_MAIL_GRANT } from "./security-mail-grant";
+import { fetchTenantMailLocale } from "./tenant-mail-locale";
 import type {
   AuthAddressNotificationRequest,
   AuthNotificationPort,
@@ -53,7 +61,7 @@ export function createEmailAuthNotificationAdapter(): AuthNotificationPort {
         request.variables,
         { type: "users", userIds: [request.recipientTenantUserId] },
         request.correlationId ?? crypto.randomUUID(),
-        undefined,
+        await fetchTenantMailLocale(tx, request.tenantId),
         undefined,
         // The internal auth port is the sender of security mail (Issue #1161
         // audit H-1): only `identity_access` reaches it, never a request body.
@@ -87,7 +95,7 @@ export function createEmailAuthNotificationAdapter(): AuthNotificationPort {
         request.recipientAddress,
         request.variables,
         request.correlationId ?? crypto.randomUUID(),
-        undefined,
+        await fetchTenantMailLocale(tx, request.tenantId),
         SECURITY_MAIL_GRANT
       );
     }
