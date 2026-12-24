@@ -83,6 +83,7 @@ import {
   type Treatment
 } from "../../modules/tax/domain/tax-types";
 import { isValidIsoDate } from "../../modules/tax/domain/tax-version-resolution";
+import { fetchTenantToday } from "../../modules/tenant-admin/application/tenant-settings-directory";
 
 const ssr = Astro.locals.ssrContext!;
 const locale = Astro.locals.locale;
@@ -257,6 +258,7 @@ const screen = await loadAdminScreen({
     let snapshotsNext: string | null = null;
     let snapshotDetail: SnapshotView | null = null;
     let report: ReconciliationReport | null = null;
+    let today = "";
 
     if (view === "rules") {
       const cursor = cursorParam ? decodeKeysetCursor(cursorParam) : null;
@@ -297,6 +299,8 @@ const screen = await loadAdminScreen({
       }
     }
 
+    if (view === "report") today = await fetchTenantToday(tx, ssr.tenantId);
+
     if (view === "report" && reportPeriodValid) {
       report = await fetchReconciliationReport(
         tx,
@@ -318,7 +322,8 @@ const screen = await loadAdminScreen({
       snapshots,
       snapshotsNext,
       snapshotDetail,
-      report
+      report,
+      today
     };
   },
   onError: (error) => {
@@ -383,10 +388,9 @@ function pageUrl(overrides: Record<string, string | null>): string {
   return `/admin/tax?${params.toString()}`;
 }
 
-const todayIso = new Date().toISOString().slice(0, 10);
-const monthAgoIso = new Date(Date.now() - 29 * DAY_MS)
-  .toISOString()
-  .slice(0, 10);
+const today = data?.today ?? "";
+const monthAgo =
+  today && new Date(Date.parse(today) - 29 * DAY_MS).toISOString().slice(0, 10);
 ---
 
 <AdminLayout
@@ -1193,7 +1197,7 @@ const monthAgoIso = new Date(Date.now() - 29 * DAY_MS)
                 id="report-from"
                 name="from"
                 type="date"
-                value={reportFrom || monthAgoIso}
+                value={reportFrom || monthAgo}
                 required
               />
             </label>
@@ -1203,7 +1207,7 @@ const monthAgoIso = new Date(Date.now() - 29 * DAY_MS)
                 id="report-to"
                 name="to"
                 type="date"
-                value={reportTo || todayIso}
+                value={reportTo || today}
                 required
               />
             </label>
