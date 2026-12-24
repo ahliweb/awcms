@@ -1,5 +1,6 @@
 /**
- * dependency-held-back-check.ts — `bun run deps:held-back:check` (Issue #1367).
+ * dependency-held-back-check.ts — `bun run deps:held-back:check` (Issues #1367,
+ * #2276).
  *
  * OFFLINE gate (part of `bun run check`; no network, unlike the weekly
  * `deps:freshness` report) that keeps `package.json` `overrides` and the
@@ -9,12 +10,16 @@
  * 1. Every `overrides` entry that pins an EXACT version (`0.5.2`) must have a
  *    register entry with `transitive: true` and the same `heldVersion`. An exact
  *    pin is a deliberate hold; without an entry it has no reason, owner or
- *    release condition and nobody notices when it stops being needed. Range
- *    overrides (`^8.5.23`, `>=`) are security floors and are NOT holds.
+ *    release condition and nobody notices when it stops being needed.
  * 2. Every `transitive` register entry must have a matching exact `overrides`
  *    pin AND `bun.lock` must resolve that package to the held version —
  *    otherwise the register claims a hold the install does not honour.
  * 3. A transitive entry must record a `releaseCondition`.
+ * 4. No other package may be installed BELOW what one of its users asks for.
+ *    Only an override does that: Bun replaces every request with it. The floor
+ *    `"devalue": "^5.9.4"` kept devalue 5 after Astro had moved on to `^6.0.4`,
+ *    and nothing reported it. With a version condition on the key,
+ *    `"devalue@<5.9.4": "^5.9.4"`, only the requests that are too old change.
  *
  * Whether a NEWER release exists is the online report's job
  * (`deps:freshness`), not this gate's.
@@ -22,7 +27,9 @@
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
+import { compareVersions } from "./dependency-audit-check";
 import { HELD_BACK, type HeldBackEntry } from "./dependency-held-back";
+import { parseJsonc, resolveDependencyKey } from "./dependency-license-check";
 
 const EXACT_VERSION =
   /^\d+\.\d+\.\d+(?:-[0-9A-Za-z.-]+)?(?:\+[0-9A-Za-z.-]+)?$/;
@@ -49,6 +56,60 @@ export function resolvedVersionFromLock(
   return pattern.exec(lockText)?.[1] ?? null;
 }
 
+type Requests = Partial<
+  Record<
+    "dependencies" | "devDependencies" | "optionalDependencies",
+    Record<string, string>
+  >
+>;
+
+/** `installed` is lower than everything `range` accepts: 5.9.4 for `^6.0.4`. */
+function isBelow(installed: string, range: string): boolean {
+  return (
+    !Bun.semver.satisfies(installed, range) &&
+    range
+      .split("||")
+      .every((part) => compareVersions(installed, part.replace(/^\D+/, "")) < 0)
+  );
+}
+
+/** Every request in `bun.lock` that got a version lower than it accepts. */
+function requestsHeldBack(lockText: string) {
+  const { workspaces = {}, packages } = parseJsonc(lockText) as {
+    workspaces?: Record<string, Requests>;
+    packages: Record<string, unknown[]>;
+  };
+  const keys = new Set(Object.keys(packages));
+  const users = [
+    ...Object.values(workspaces).map((own) => ({
+      key: "",
+      user: "package.json",
+      own
+    })),
+    ...Object.entries(packages).map(([key, entry]) => ({
+      key,
+      user: String(entry[0]),
+      own: entry.find((part) => typeof part === "object") as
+        Requests | undefined
+    }))
+  ];
+
+  return users.flatMap(({ key, user, own }) =>
+    Object.entries({
+      ...own?.devDependencies,
+      ...own?.optionalDependencies,
+      ...own?.dependencies
+    }).flatMap(([name, range]) => {
+      const copy = resolveDependencyKey(key, name, keys);
+      const installed = copy && String(packages[copy]?.[0]).split("@").at(-1);
+
+      return installed && isBelow(installed, range)
+        ? [{ name, installed, user, range }]
+        : [];
+    })
+  );
+}
+
 export function checkTransitiveHolds(input: {
   entries: readonly HeldBackEntry[];
   overrides: Record<string, string>;
@@ -73,6 +134,16 @@ export function checkTransitiveHolds(input: {
     } else if (entry.heldVersion !== spec) {
       problems.push(
         `${name}: overrides pins ${spec} but the register holds ${entry.heldVersion} — they must be the same version`
+      );
+    }
+  }
+
+  for (const { name, installed, user, range } of requestsHeldBack(
+    input.lockText
+  )) {
+    if (!transitive.some((entry) => entry.packageName === name)) {
+      problems.push(
+        `${name}: bun.lock installs ${installed} but ${user} asks for ${range} — an override holds it back. A security floor belongs on the unsafe versions only: "${name}@<1.2.3": "^1.2.3", where 1.2.3 is the first safe one. A hold on purpose needs a \`transitive: true\` entry in scripts/dependency-held-back.ts`
       );
     }
   }

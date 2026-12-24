@@ -310,8 +310,12 @@ document does not list individual holds. Today: `@astrojs/compiler-rs` (Issue
 - **Offline gate** (`bun run deps:held-back:check`, part of `bun run check`): every
   `overrides` entry with an _exact_ version must have a matching transitive entry;
   every transitive entry must match an exact `overrides` pin and the version
-  `bun.lock` resolves. Range overrides (`^8.5.23`) are security floors, not holds,
-  and are ignored. A mismatch is red with a message naming the package.
+  `bun.lock` resolves. A mismatch is red with a message naming the package.
+- **Security floors** (`^8.5.23`) need no entry, but give their key a version
+  condition: `"postcss@<8.5.23": "^8.5.23"`. Without it Bun replaces every request,
+  even a newer one, and the floor turns into a hold: `"devalue": "^5.9.4"` kept
+  devalue 5 after Astro had moved on to `^6.0.4` (#2276). The same gate now fails
+  when `bun.lock` installs a package below what one of its users asks for.
 - **Weekly report** (`deps:freshness`, online): the latest version of a transitive
   entry is read from the npm registry, and when a newer release exists the row says
   "check whether the release condition is met".

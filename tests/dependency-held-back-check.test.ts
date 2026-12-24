@@ -1,6 +1,7 @@
 /**
  * The offline gate that ties exact-version `overrides` to the held-back
- * register (Issue #1367).
+ * register (Issue #1367), and that finds a package installed below what its
+ * users ask for (Issue #2276).
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -50,7 +51,7 @@ describe("isExactVersion / resolvedVersionFromLock", () => {
 describe("checkTransitiveHolds", () => {
   const overrides = { "@astrojs/compiler-rs": "0.5.2", postcss: "^8.5.23" };
 
-  test("a matching transitive entry passes; range overrides are ignored", () => {
+  test("a matching transitive entry passes; a range override needs no entry", () => {
     expect(
       checkTransitiveHolds({ entries: [entry], overrides, lockText: LOCK })
     ).toEqual([]);
@@ -110,6 +111,70 @@ describe("checkTransitiveHolds", () => {
         lockText: LOCK
       }).join("\n")
     ).toContain("releaseCondition");
+  });
+});
+
+describe("a package that bun.lock installs below what is asked for", () => {
+  const lock = (installed: string, asked: string) => `{
+  "workspaces": { "": { "name": "awcms" } },
+  "packages": {
+    "astro": ["astro@7.5.2", "", { "dependencies": { "devalue": "${asked}" } }, "sha512-x"],
+    "devalue": ["devalue@${installed}", "", {}, "sha512-y"],
+  }
+}`;
+  const problems = (
+    lockText: string,
+    overrides: Record<string, string> = { devalue: "^5.9.4" },
+    entries: HeldBackEntry[] = []
+  ) => checkTransitiveHolds({ entries, overrides, lockText });
+
+  test("is red and names who asks", () => {
+    expect(problems(lock("5.9.4", "^6.0.4"))).toEqual([
+      expect.stringMatching(/^devalue: .*5\.9\.4.*astro@7\.5\.2.*\^6\.0\.4/)
+    ]);
+  });
+
+  test("is red when the version condition of the override is too wide", () => {
+    expect(
+      problems(lock("5.9.4", "^6.0.4"), { "devalue@<7.0.0": "^5.9.4" })
+    ).toHaveLength(1);
+  });
+
+  test("is red when this repository asks for it", () => {
+    const own = lock("5.9.4", "^5.8.1").replace(
+      '"name": "awcms"',
+      '"devDependencies": { "devalue": "^6.0.4" }'
+    );
+
+    expect(problems(own)).toEqual([
+      expect.stringMatching(/^devalue: .*package\.json.*\^6\.0\.4/)
+    ]);
+  });
+
+  test("is judged by the copy that its user gets", () => {
+    const nested = lock("5.9.4", "^6.0.4").replace(
+      '"devalue": [',
+      '"astro/devalue": ["devalue@6.0.4", "", {}, "sha512-z"],\n    "devalue": ['
+    );
+
+    expect(problems(nested)).toEqual([]);
+  });
+
+  test("is fine when the hold is registered", () => {
+    const hold = { ...entry, packageName: "devalue", heldVersion: "5.9.4" };
+
+    expect(
+      problems(lock("5.9.4", "^6.0.4"), { devalue: "5.9.4" }, [hold])
+    ).toEqual([]);
+  });
+
+  test.each([
+    ["the version that is asked for", "5.9.4", "^5.8.1"],
+    ["a newer major", "8.1.0", "^7.0.0"],
+    ["a version between two accepted ones", "21.0.0", "^20.1.0 || >=22.0.0"],
+    ["an alias", "1.15.4", "npm:h3@^1.15.1"]
+  ])("%s is not a hold", (_name, installed, asked) => {
+    expect(problems(lock(installed, asked))).toEqual([]);
   });
 });
 

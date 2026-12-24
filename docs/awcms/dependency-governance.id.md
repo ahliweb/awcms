@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](dependency-governance.md)
 
-<!-- i18n-source-hash: sha256:e5a640643ad03677eefc31659809e651e3f7b3f7ddd8382d338c3f870da245e6 -->
+<!-- i18n-source-hash: sha256:6ea039b517b9e9a923b35e046f4d28ca86ac35d5d2363c69b7d1ed0c7b6f8d99 -->
 
 # Tata kelola dependensi — audit kesegaran dan upgrade atomik
 
@@ -323,8 +323,13 @@ tunggal: dokumen ini tidak mendaftar tiap tahanan. Saat ini: `@astrojs/compiler-
 - **Gerbang offline** (`bun run deps:held-back:check`, bagian dari `bun run check`):
   setiap `overrides` berversi _persis_ wajib punya entri transitif yang cocok;
   setiap entri transitif wajib cocok dengan pin `overrides` persis dan versi yang
-  di-resolve `bun.lock`. Override rentang (`^8.5.23`) adalah lantai keamanan, bukan
-  tahanan, dan diabaikan. Ketidakcocokan = merah dengan pesan yang menyebut paketnya.
+  di-resolve `bun.lock`. Ketidakcocokan = merah dengan pesan yang menyebut paketnya.
+- **Lantai keamanan** (`^8.5.23`) tidak butuh entri, tetapi beri kuncinya syarat
+  versi: `"postcss@<8.5.23": "^8.5.23"`. Tanpa itu Bun mengganti semua permintaan,
+  juga yang lebih baru, dan lantainya berubah menjadi tahanan: `"devalue": "^5.9.4"`
+  menahan devalue 5 setelah Astro beralih ke `^6.0.4` (#2276). Gerbang yang sama kini
+  gagal bila `bun.lock` memasang paket di bawah versi yang diminta salah satu
+  pemakainya.
 - **Laporan mingguan** (`deps:freshness`, online): versi terbaru entri transitif
   dibaca dari registry npm, dan bila ada rilis lebih baru baris itu berkata
   "periksa apakah syarat pelepasan terpenuhi".
