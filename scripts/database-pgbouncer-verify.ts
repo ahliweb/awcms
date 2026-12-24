@@ -18,6 +18,9 @@
  *      pooling, so it fails closed (`failed`, `not_retryable`) before touching
  *      the database. Exercised with the verified pooled pool standing in
  *      for a worker that fell back to the web connection.
+ *   7. PgBouncer refuses a connection that sends `statement_timeout`. That is
+ *      how `runJob` recognises a PgBouncer at an address it does not know;
+ *      `ignore_startup_parameters` or `track_extra_parameters` can undo it.
  *
  * Environment (all required, nothing is printed back):
  *   DATABASE_PGBOUNCER=true            the mode under test
@@ -35,6 +38,10 @@ import {
 } from "../src/lib/database/client";
 import { withTenantOrThrow } from "../src/lib/database/tenant-context";
 import { markClientPooled } from "../src/lib/database/pooled-client-registry";
+import {
+  WorkerPoolerModeError,
+  assertNoPoolerAnswers
+} from "../src/lib/database/worker-pooler-guard";
 import { runJob } from "../src/lib/jobs/job-runner";
 import { safeErrorDetail } from "../src/lib/logging/error-sanitizer";
 
@@ -184,6 +191,21 @@ async function main(): Promise<number> {
         refused.retryClassification === "not_retryable" &&
         !handlerRan,
       `status=${refused.status} classification=${refused.retryClassification}`
+    );
+
+    const answer = await assertNoPoolerAnswers(app).then(
+      () =>
+        "not refused; remove statement_timeout from ignore_startup_parameters and track_extra_parameters",
+      (error: unknown) =>
+        error instanceof WorkerPoolerModeError
+          ? "refused"
+          : safeErrorDetail(error)
+    );
+
+    check(
+      "runJob recognises this PgBouncer at any address",
+      answer === "refused",
+      answer
     );
   } catch (error) {
     check("verification ran to completion", false, safeErrorDetail(error));

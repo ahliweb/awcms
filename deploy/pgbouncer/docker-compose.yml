@@ -42,6 +42,9 @@ services:
       timeout: 3s
       retries: 5
     read_only: true
+    # PgBouncer also opens a unix socket here and stops when it cannot.
+    tmpfs:
+      - /tmp
     cap_drop:
       - ALL
     security_opt:
