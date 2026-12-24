@@ -2039,6 +2039,23 @@ suite("procurement HTTP surface (Issue #888)", () => {
 
   // --- reporting ----------------------------------------------------------------------
 
+  test("every report refuses a date that does not exist", async () => {
+    if (!handlerReady) return;
+
+    for (const [handler, path] of [
+      [reportReceiving, "/api/v1/procurement/reports/receiving"],
+      [reportSuppliers, "/api/v1/procurement/reports/suppliers"],
+      [reconcile, "/api/v1/procurement/documents/reconciliation"]
+    ] as const) {
+      for (const date of ["2026-02-30", "2026-13-01", "0000-01-01"]) {
+        const refused = await call(handler, { path, query: `from=${date}` });
+
+        expect(refused.status, `${path} from=${date}`).toBe(400);
+        expect(refused.body.error!.message).toStartWith("from: ");
+      }
+    }
+  });
+
   test("the live reports and the audit trail agree with what was finalised", async () => {
     if (!handlerReady) return;
     await received(supplier, main, [line("rp1", 2, "10")]);

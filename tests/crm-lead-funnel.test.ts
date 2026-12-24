@@ -52,6 +52,7 @@ describe("validateFunnelQuery", () => {
 
   test.each([
     ["an impossible date", "from=2026-02-31"],
+    ["the year 0", "from=0000-01-01&to=0000-01-02"],
     ["a date in another shape", "from=16-12-2026"],
     ["a window that ends before it starts", "from=2026-12-16&to=2026-12-15"],
     ["a pipeline that is not a uuid", "pipelineId=1"],

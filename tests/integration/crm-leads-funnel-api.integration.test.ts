@@ -252,6 +252,7 @@ suite("crm_leads funnel report endpoint (#1681)", () => {
 
     for (const query of [
       "from=2026-02-31",
+      "from=0000-01-01&to=0000-01-02",
       "from=2026-12-16&to=2026-12-01",
       "from=2026-01-01&to=2026-12-31",
       "pipelineId=not-a-uuid",

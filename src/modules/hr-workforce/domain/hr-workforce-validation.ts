@@ -7,6 +7,7 @@
  * personal field (`name`, `nik`, `npwp`, a photo): the employment REFERENCES a
  * `profile_identity` party and never carries a copy of it.
  */
+import { isRealDate } from "../../_shared/calendar-date";
 import {
   isEmploymentStatus,
   isEmploymentType,
@@ -21,7 +22,6 @@ export type Validated<T> =
 
 const UUID_PATTERN =
   /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
 const EMPLOYEE_NO_PATTERN = /^[A-Za-z0-9][A-Za-z0-9_./-]{0,63}$/;
 const WORKFLOW_KEY_PATTERN = /^[a-z][a-z0-9_.-]{0,99}$/;
 
@@ -91,18 +91,14 @@ function uuidField(
 
 /** A real calendar date, `YYYY-MM-DD`. */
 export function isCalendarDate(value: string): boolean {
-  if (!DATE_PATTERN.test(value)) {
-    return false;
-  }
-
   const year = Number(value.slice(0, 4));
 
   // A bounded range: `date` accepts far more than any employment can mean, and
   // an absurd year would otherwise reach the database and the `infinity` logic.
   return (
+    isRealDate(value) &&
     year >= HR_WORKFORCE_LIMITS.minYear &&
-    year <= HR_WORKFORCE_LIMITS.maxYear &&
-    new Date(`${value}T00:00:00Z`).toISOString().slice(0, 10) === value
+    year <= HR_WORKFORCE_LIMITS.maxYear
   );
 }
 
