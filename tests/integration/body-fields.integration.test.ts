@@ -1,8 +1,8 @@
 /**
  * A field of another type, an empty date, and a field that the route does not
- * take get a 400 that names the field (Issue #2305). These routes read their body
- * themselves and used to go on without such a field: a role whose end was sent as
- * a number was given without an end.
+ * take get a 400 that names the field (Issues #2305 and #2307). These routes used
+ * to go on without such a field: a role whose end was sent as a number was given
+ * without an end, and an import with `"dryRun": "true"` was a real one.
  *
  * Gated on `DATABASE_URL` (harness section Gating).
  */
@@ -20,27 +20,47 @@ import {
   teardownHandlerDatabase
 } from "./harness";
 import { hashSessionToken } from "../../src/lib/auth/session-token";
+import { PUT as replacePolicy } from "../../src/pages/api/v1/access/policies/[id]";
+import { POST as createPolicy } from "../../src/pages/api/v1/access/policies/index";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
 import { POST as createHold } from "../../src/pages/api/v1/data-lifecycle/legal-holds";
 import { POST as createAssignment } from "../../src/pages/api/v1/identity/business-scope/assignments/index";
 import { POST as createException } from "../../src/pages/api/v1/identity/business-scope/exceptions/index";
+import { POST as importRedirects } from "../../src/pages/api/v1/seo/redirects/import";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
 
 // Built at runtime: GitGuardian scans every committed literal.
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
 const COLLEAGUE_TOKEN = randomBytes(24).toString("hex");
 
-const ROUTES: Record<string, [string, APIRoute]> = {
-  assignment: [
-    "/api/v1/identity/business-scope/assignments",
-    createAssignment as APIRoute
-  ],
-  exception: [
-    "/api/v1/identity/business-scope/exceptions",
-    createException as APIRoute
-  ],
-  hold: ["/api/v1/data-lifecycle/legal-holds", createHold]
-};
+const ROUTES: Record<string, [path: string, handler: APIRoute, table: string]> =
+  {
+    assignment: [
+      "/api/v1/identity/business-scope/assignments",
+      createAssignment as APIRoute,
+      "awcms_business_scope_assignments"
+    ],
+    exception: [
+      "/api/v1/identity/business-scope/exceptions",
+      createException as APIRoute,
+      "awcms_sod_conflict_exceptions"
+    ],
+    hold: [
+      "/api/v1/data-lifecycle/legal-holds",
+      createHold,
+      "awcms_data_lifecycle_legal_holds"
+    ],
+    import: [
+      "/api/v1/seo/redirects/import",
+      importRedirects,
+      "awcms_seo_redirects"
+    ],
+    policy: [
+      "/api/v1/access/policies",
+      createPolicy as APIRoute,
+      "awcms_abac_policies"
+    ]
+  };
 
 const NOW = new Date().toISOString();
 const IN_A_WEEK = new Date(Date.now() + 7 * 24 * 60 * 60 * 1000).toISOString();
@@ -56,7 +76,7 @@ const suite = integrationEnabled ? describe : describe.skip;
 suite("the fields of a body", () => {
   let owner: Record<string, string>;
   let colleague: Record<string, string>;
-  let valid: Record<string, object>;
+  let valid: Record<string, () => object>;
   let optional: Record<string, object>;
 
   const post = (
@@ -72,9 +92,36 @@ suite("the fields of a body", () => {
       path,
       routePattern: path,
       headers: { ...caller, "idempotency-key": key },
-      body: { ...valid[name], ...fields },
+      body: { ...valid[name]!(), ...fields },
       locals: { correlationId: crypto.randomUUID() }
     });
+  };
+
+  const replace = (id: string, body: object) =>
+    invoke(replacePolicy as APIRoute, {
+      method: "PUT",
+      path: `/api/v1/access/policies/${id}`,
+      routePattern: "/api/v1/access/policies/[id]",
+      params: { id },
+      headers: owner,
+      body,
+      locals: { correlationId: crypto.randomUUID() }
+    });
+
+  const policyRow = async (id: string) => {
+    const [row] = await getHandlerAdminSql()`
+      SELECT to_jsonb(p) AS policy FROM awcms_abac_policies p WHERE id = ${id}
+    `;
+
+    return row.policy;
+  };
+
+  const stored = async (name: string) => {
+    const [row] = await getHandlerAdminSql().unsafe(
+      `SELECT count(*)::int AS rows FROM ${ROUTES[name]![2]}`
+    );
+
+    return row.rows as number;
   };
 
   beforeAll(async () => {
@@ -142,22 +189,31 @@ suite("the fields of a body", () => {
     owner = { ...tenant, authorization: `Bearer ${login.body.data.token}` };
     colleague = { ...tenant, authorization: `Bearer ${COLLEAGUE_TOKEN}` };
     valid = {
-      assignment: {
+      assignment: () => ({
         tenantUserId: second!.id,
         scopeType: "office",
         scopeId: officeId
-      },
-      exception: {
+      }),
+      exception: () => ({
         ruleKey: "data_lifecycle.legal_hold_maker_checker",
         subjectTenantUserId: second!.id,
         justification: "Nobody else is available this week.",
         effectiveTo: IN_A_WEEK
-      },
-      hold: {
+      }),
+      hold: () => ({
         scopeDescription: "All records",
         reason: "A dispute with a supplier",
         authorityReference: "Letter 1"
-      }
+      }),
+      // Two with the same path or the same code would collide.
+      import: () => ({
+        redirects: [{ sourcePath: `/${crypto.randomUUID()}`, target: "/new" }]
+      }),
+      policy: () => ({
+        policyCode: crypto.randomUUID(),
+        effect: "deny",
+        conditions: { attr: "resource.status", op: "eq", value: "closed" }
+      })
     };
     optional = {
       assignment: {
@@ -168,7 +224,15 @@ suite("the fields of a body", () => {
         reason: "Stands in for a colleague"
       },
       exception: { scopeType: "office", scopeId: officeId, effectiveFrom: NOW },
-      hold: { descriptorKey: "logging.audit_events", endsAt: IN_2099 }
+      hold: { descriptorKey: "logging.audit_events", endsAt: IN_2099 },
+      policy: {
+        description: "Closed invoices stay as they are",
+        moduleKey: "sales",
+        activityCode: "invoice",
+        action: "update",
+        resourceType: "invoice",
+        isActive: true
+      }
     };
   });
 
@@ -212,15 +276,47 @@ suite("the fields of a body", () => {
     ["hold", { endsAt: IN_2099_AS_NUMBER }, "endsAt must be a string."],
     ["hold", { endsAt: "" }, "endsAt must be a valid date when provided."],
     ["hold", { expiresAt: IN_2099 }, "Unknown field: expiresAt."],
-    ["hold", { descriptorKey: 7 }, "descriptorKey must be a string."]
+    ["hold", { descriptorKey: 7 }, "descriptorKey must be a string."],
+    ["import", { dryRun: "true" }, "dryRun must be a boolean."],
+    ["import", { dryrun: true }, "Unknown field: dryrun."],
+    ["policy", { isActive: "true" }, "isActive must be a boolean."],
+    ["policy", { modulekey: "sales" }, "Unknown field: modulekey."],
+    ["policy", { description: 7 }, "description must be a string or null."]
   ])("%s refuses %j", async (name, fields, message) => {
+    const before = await stored(name);
     const response = await post(name, fields);
 
     expect(response.status).toBe(400);
     expect(JSON.stringify(response.body)).toContain(message);
+    expect(await stored(name)).toBe(before);
   });
 
-  test.each(["assignment", "exception", "hold"])(
+  test.each<[object, string]>([
+    [{ isActive: "true" }, "isActive must be a boolean."],
+    [{ moduleKey: undefined, modulekey: "sales" }, "Unknown field: modulekey."],
+    [{ description: 7 }, "description must be a string or null."]
+  ])("a policy is not replaced with %j", async (fields, message) => {
+    const policy = { ...valid.policy!(), ...optional.policy };
+    const { id } = created((await post("policy", policy)).body) as {
+      id: string;
+    };
+    const before = await policyRow(id);
+    const response = await replace(id, { ...policy, ...fields });
+
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(response.body)).toContain(message);
+    expect(await policyRow(id)).toEqual(before);
+  });
+
+  test("a policy cannot be sent back as the API returned it", async () => {
+    const record = created((await post("policy", {})).body) as { id: string };
+    const response = await replace(record.id, record);
+
+    expect(response.status).toBe(400);
+    expect(JSON.stringify(response.body)).toContain("Unknown field: id.");
+  });
+
+  test.each(["assignment", "exception", "hold", "import", "policy"])(
     "%s does not tell a caller without the permission which field is wrong",
     async (name) => {
       const response = await post(name, { effectiveUntil: 7 }, colleague);
@@ -230,7 +326,7 @@ suite("the fields of a body", () => {
     }
   );
 
-  test.each(["assignment", "exception", "hold"])(
+  test.each(["assignment", "exception", "hold", "import"])(
     "%s looks up the key before it looks at the fields",
     async (name) => {
       const key = crypto.randomUUID();
@@ -242,7 +338,25 @@ suite("the fields of a body", () => {
     }
   );
 
-  test.each(["assignment", "exception", "hold"])(
+  test("an import that was done keeps its answer, and is not done again", async () => {
+    const key = crypto.randomUUID();
+    const rules = valid.import!();
+    const first = await post("import", rules, owner, key);
+    const before = await stored("import");
+    const again = await post(
+      "import",
+      { ...rules, dryRun: "true" },
+      owner,
+      key
+    );
+
+    expect(first.status).toBe(200);
+    expect(again.status).toBe(200);
+    expect(again.body).toEqual(first.body);
+    expect(await stored("import")).toBe(before);
+  });
+
+  test.each(["assignment", "exception", "hold", "policy"])(
     "%s keeps every field that it takes",
     async (name) => {
       const { body, status } = await post(name, optional[name]!);
@@ -258,7 +372,8 @@ suite("the fields of a body", () => {
       { roleId: null, effectiveTo: null, isTemporary: false, reason: null }
     ],
     ["exception", { scopeType: null, scopeId: null }],
-    ["hold", { descriptorKey: null, endsAt: null }]
+    ["hold", { descriptorKey: null, endsAt: null }],
+    ["policy", { description: null, moduleKey: null, isActive: false }]
   ])("%s reads null as not sent", async (name, kept) => {
     const nothing = Object.fromEntries(
       Object.keys(optional[name]!).map((field) => [field, null])
@@ -267,5 +382,18 @@ suite("the fields of a body", () => {
 
     expect(status).toBe(200);
     expect(created(body)).toMatchObject(kept);
+  });
+
+  test.each<[object, number]>([
+    [{ dryRun: true }, 0],
+    [{ dryRun: false }, 1],
+    [{ dryRun: null }, 1],
+    [{}, 1]
+  ])("import with %j stores %i rules", async (fields, rules) => {
+    const before = await stored("import");
+    const { status } = await post("import", fields);
+
+    expect(status).toBe(200);
+    expect((await stored("import")) - before).toBe(rules);
   });
 });

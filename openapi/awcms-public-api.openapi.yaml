@@ -992,7 +992,7 @@ paths:
       tags:
         - Identity & Access
       summary: Replace a dynamic ABAC (DSL) policy (high-risk; audit-logged; only valid DSL is stored).
-      description: Validates the condition DSL fail-closed before any write. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
+      description: Validates the condition DSL fail-closed before any write. A policy from GET cannot be sent back as it is, because its `id`, `isDslManaged`, `createdAt` and `updatedAt` are refused. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
       requestBody:
         required: true
         content:
@@ -34439,9 +34439,11 @@ paths:
               type: object
               required:
                 - redirects
+              additionalProperties: false
               properties:
                 dryRun:
                   type: boolean
+                  nullable: true
                   default: false
                 redirects:
                   type: array
@@ -42879,6 +42881,7 @@ components:
         - policyCode
         - effect
         - conditions
+      additionalProperties: false
       properties:
         policyCode:
           type: string
@@ -42914,6 +42917,7 @@ components:
           $ref: "#/components/schemas/AbacDslPolicyConditions"
         isActive:
           type: boolean
+          nullable: true
           description: On create only — author enabled immediately. Defaults to false (author, then enable).
     AbacPolicy:
       type: object
