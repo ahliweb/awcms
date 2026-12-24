@@ -15,13 +15,12 @@
  * does not force-push a corrected tag over a published one. The cheapest
  * failure was reachable only at the most expensive moment.
  *
- * The tag namespace shows what that costs. Six tags do not match the model —
- * `2.9.9`, `2.12.0`, `3.0.0`, `3.1.0`, `4.3.1`, `4.5.0` — and `3.0.0` sits on
- * commit `b23d3308` beside `v3.0.0`, the same release under two names. All six
- * predate the rebuild (ADR-0024), and every one of the 15 tags cut since
- * (`v5.1.0`, 2026-07-16 onward) conforms. So the model has in fact been
- * followed perfectly for a year — this gate is what turns that from a streak
- * into an invariant.
+ * The tag namespace showed what that costs. When this gate was written, six tags
+ * did not match the model, and `3.0.0` sat on commit `b23d3308` beside `v3.0.0`,
+ * the same release under two names. All six predate the rebuild (ADR-0024), and
+ * every one of the 15 tags cut since (`v5.1.0`, 2026-07-16 onward) conforms. So
+ * the model has in fact been followed perfectly for a year — this gate is what
+ * turns that from a streak into an invariant. Two of the six are left.
  *
  * ## What is deliberately NOT checked
  *
@@ -65,14 +64,7 @@ export type Problem = { rule: string; message: string };
  * It is closed. Nothing may be added — a new non-conforming tag is the defect
  * this gate exists to report.
  */
-export const LEGACY_UNPREFIXED_TAGS: readonly string[] = [
-  "2.9.9",
-  "2.12.0",
-  "3.0.0",
-  "3.1.0",
-  "4.3.1",
-  "4.5.0"
-];
+export const LEGACY_UNPREFIXED_TAGS: readonly string[] = ["2.9.9", "2.12.0"];
 
 /** Frontmatter bump levels a changeset may declare for this single-package repo. */
 const VALID_BUMPS = new Set(["major", "minor", "patch"]);
@@ -230,7 +222,8 @@ export function checkTagNamespace(tags: readonly string[]): TagCheckResult {
       message:
         `Tag "${tag}" does not match the vX.Y.Z model. Release tags are ` +
         `created as \`git tag -a v<version> -m "v<version>"\`; see ` +
-        `docs/awcms/release-process.md §Cutting a release.`
+        `docs/awcms/release-process.md §Cutting a release. If GitHub no longer ` +
+        `has it, remove it here too: \`git tag -d ${tag}\`.`
     });
   }
 

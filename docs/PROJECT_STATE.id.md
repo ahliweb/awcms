@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:d8aa2aae88b9a5fbeabe8d5f545946e9f78b1601ff8be1083ec95f40454acf80 -->
+<!-- i18n-source-hash: sha256:0d774f7fcd06bc3baa81ad9cc36a8bb6ad3812d85867266d2c850d98efe05099 -->
 
 # AWCMS — Project State & Continuation
 
@@ -4541,6 +4541,14 @@ offsetSuffix)` bersama. **Salinannya dua puluh SATU, bukan dua puluh**: tiga lag
   `/admin/blog` dan layout-nya. Dikecualikan karena sudah terlacak:
   `SYNC_HMAC_ALLOW_LEGACY` (GHSA-c972-3q5p-g3h4), MFA/SSO/Turnstile mati di produksi,
   ketiadaan crontab `edge-cache:purge`, dan item Varnish/s-maxage/asset-budget di bawah.
+
+- **DIUBAH 24 Desember 2026 — sepuluh tag dari masa sebelum rebuild sudah dihapus.**
+  Pemelihara menghapusnya dari GitHub, bersama tujuh rilis yang memakainya: `3.0.0`,
+  `3.1.0`, `4.3.1`, `4.5.0`, `v3.0.0`, `v4.0.0`, `v4.1.1`, `v4.2.0`, `v4.3.0`, `v4.6.0`. Untuk keempat nama
+  tanpa `v`, ini menggantikan keputusan 22 Agustus di bawah. `2.9.9` dan `2.12.0` tetap
+  ada, dan hanya keduanya yang tersisa di `LEGACY_UNPREFIXED_TAGS`. Jangan mengembalikan
+  yang lain: clone yang dibuat sebelum hari itu masih menyimpannya, jadi hapus di sana
+  dengan `git tag -d` dan jangan menjalankan `git push --tags` darinya.
 
 - **DIPUTUSKAN 22 Agustus 2026 — enam tag git pra-model TETAP ADA, dikecualikan.**
   Pemelihara memilih opsi 1 di bawah. Tidak ada yang berubah di repositori: keenam nama

@@ -5,9 +5,9 @@
  * Every case below is a defect SHAPE this repo can actually produce, not an
  * invented one:
  *
- *   - the six unprefixed tags that really are in this repo's history, and the
- *     seventh that must not be able to join them;
- *   - `3.0.0` and `v3.0.0` on one commit — the same release under two names;
+ *   - the two unprefixed tags left from before the rebuild, and a third that
+ *     must not be able to join them;
+ *   - a removed tag that an old clone still has, and could push back;
  *   - `v1.2.3-rc.1`, which `release.yml`'s trigger glob `v*.*.*` DOES match,
  *     so only `release:verify` stands between it and a signed publish;
  *   - a CHANGELOG whose newest section lags `package.json`, the drift that
@@ -193,20 +193,25 @@ describe("checkChangelog", () => {
 // ---------------------------------------------------------------------------
 
 describe("checkTagNamespace", () => {
-  test("the six pre-rebuild tags are exempt, and they are exactly these", () => {
+  test("the two pre-rebuild tags are exempt, and they are exactly these", () => {
     const result = checkTagNamespace(LEGACY_UNPREFIXED_TAGS);
     expect(result.problems).toEqual([]);
-    expect(LEGACY_UNPREFIXED_TAGS).toEqual([
-      "2.9.9",
-      "2.12.0",
+    expect(LEGACY_UNPREFIXED_TAGS).toEqual(["2.9.9", "2.12.0"]);
+  });
+
+  test("a removed tag that an old clone still has is rejected, with the way out", () => {
+    const { problems } = checkTagNamespace([
       "3.0.0",
       "3.1.0",
       "4.3.1",
       "4.5.0"
     ]);
+
+    expect(problems).toHaveLength(4);
+    expect(problems[0]!.message).toContain("`git tag -d 3.0.0`");
   });
 
-  test("a SEVENTH unprefixed tag is rejected — the exemption list is closed", () => {
+  test("a THIRD unprefixed tag is rejected — the exemption list is closed", () => {
     const result = checkTagNamespace([...LEGACY_UNPREFIXED_TAGS, "9.2.0"]);
     expect(result.problems).toHaveLength(1);
     expect(result.problems[0]!.rule).toBe("tag-namespace");
