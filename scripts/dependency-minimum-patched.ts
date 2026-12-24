@@ -10,8 +10,9 @@
  *
  * Maintained by hand. Add an entry when an advisory is fixed in a release, and
  * remove it when the package is dropped from the lockfile. The usual repair for a
- * failing entry is an `overrides` range in `package.json` (`>=<minimum>`), not an
- * edit here. A package absent from the lockfile is fine.
+ * failing entry is an `overrides` entry in `package.json` that replaces only the
+ * unsafe versions (`"name@<1.2.3": "^1.2.3"`), not an edit here. A package absent
+ * from the lockfile is fine.
  */
 export const MINIMUM_PATCHED_VERSIONS: Readonly<Record<string, string>> = {
   // Fixed in 0.13.3; `@astrojs/markdown-satteri` asked for `^0.13.2` and kept a
@@ -22,5 +23,10 @@ export const MINIMUM_PATCHED_VERSIONS: Readonly<Record<string, string>> = {
   "css-what": "8.1.0",
   // Fixed in 4.1.0 (two high and four moderate advisories); `css-select` asked for
   // `^3.2.2` until the override (Issue #2242).
-  domutils: "4.1.0"
+  domutils: "4.1.0",
+  // Their overrides carry a version condition (Issue #2276). These entries fail
+  // the gate if an unsafe copy still gets through.
+  devalue: "5.9.4",
+  postcss: "8.5.23",
+  "source-map-js": "1.2.2"
 };
