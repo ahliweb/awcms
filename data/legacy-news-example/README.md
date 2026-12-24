@@ -27,7 +27,8 @@ bun run blog:legacy:rubrik-redirects --emit     # write import payload chunks
 
 The script only builds the payload. `--emit` writes its chunks
 (`legacy-rubrik-redirects.N.json`) beside this file; they are gitignored.
-Loading them is `POST /api/v1/seo/redirects/import` (`dryRun` by default).
+Loading them is `POST /api/v1/seo/redirects/import`. Every chunk says
+`dryRun: true`, so it writes nothing until that is set to `false`.
 
 Rules for the map ([ADR-0113](../../docs/adr/0113-a-legacy-rubrik-pair-flattens-to-its-rubrik.md)):
 a dead listing URL goes to its first segment's archive when that segment

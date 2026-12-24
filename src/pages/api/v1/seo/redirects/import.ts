@@ -17,6 +17,7 @@ import {
   resolveAuthInputs
 } from "../../../../../modules/identity-access/application/access-guard";
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
+import { bodyFieldProblem } from "../../../../../modules/_shared/body-fields";
 import {
   computeRequestHash,
   findIdempotencyRecord,
@@ -72,9 +73,12 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
   const bodyRead = await readJsonBody(request);
   if (bodyRead.tooLarge) return bodyTooLargeResponse(bodyRead.limitBytes);
 
-  const body = (bodyRead.value ?? {}) as Record<string, unknown>;
-  const dryRun = body.dryRun === true;
-  const items = body.redirects;
+  const { redirects: items, ...flags } = (bodyRead.value ?? {}) as Record<
+    string,
+    unknown
+  >;
+  const dryRun = flags.dryRun === true;
+  const fieldProblem = bodyFieldProblem(flags, { dryRun: "boolean" });
 
   const requestHash = computeRequestHash({ dryRun, items });
   const sql = getDatabaseClient();
@@ -142,6 +146,11 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
           status: existing.responseStatus
         });
       }
+    }
+
+    // After the lookup: a key that has an answer gets that answer, or a 409.
+    if (fieldProblem) {
+      return fail(400, "VALIDATION_ERROR", fieldProblem);
     }
 
     const allowedHosts = await resolveTenantAllowedHosts(tx, tenantId);
