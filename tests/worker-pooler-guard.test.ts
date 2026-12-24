@@ -1,9 +1,11 @@
 import { describe, expect, test } from "bun:test";
 
 import {
+  buildDedicatedRoleClient,
   closeDatabaseClients,
   getDatabaseClient,
   getJobAppDatabaseClient,
+  getSetupDatabaseClient,
   getWorkerDatabaseClient
 } from "../src/lib/database/client";
 import { markClientPooled } from "../src/lib/database/pooled-client-registry";
@@ -35,6 +37,7 @@ async function withEnv<T>(
   const names = [
     "DATABASE_URL",
     "WORKER_DATABASE_URL",
+    "SETUP_DATABASE_URL",
     "APP_DIRECT_DATABASE_URL",
     "DATABASE_PGBOUNCER"
   ];
@@ -362,5 +365,164 @@ describe("app-role jobs get a direct connection (Issue #2102)", () => {
       );
       expect(code).not.toMatch(/\bgetDatabaseClient\b/);
     }
+  });
+});
+
+describe("a pooler at an address the guard does not know (Issue #1973)", () => {
+  /**
+   * A server that ends every connection at its first packet, on a port that
+   * says nothing. `poolerUrl` answers as PgBouncer 1.26.1 does to a parameter
+   * it does not track; `startingUrl` as a database that is still starting.
+   * `asked` holds the parameter names that each connection sent.
+   */
+  async function withServer(
+    run: (server: {
+      poolerUrl: string;
+      startingUrl: string;
+      asked: string[][];
+    }) => Promise<void>
+  ): Promise<void> {
+    const asked: string[][] = [];
+    const listen = (tracked: string[]) =>
+      Bun.listen({
+        hostname: "127.0.0.1",
+        port: 0,
+        socket: {
+          data(socket, packet) {
+            // After the length and the protocol version: name, value, name, ...
+            const names = packet
+              .subarray(8)
+              .toString("latin1")
+              .split("\0")
+              .filter((text, i) => i % 2 === 0 && text !== "");
+            const unknown = names.find(
+              (name) => !tracked.includes(name.toLowerCase())
+            );
+
+            asked.push(names);
+            const fields = Buffer.from(
+              unknown
+                ? `SFATAL\0C08P01\0Munsupported startup parameter: ${unknown}\0\0`
+                : "SFATAL\0C57P03\0Mthe database system is starting up\0\0"
+            );
+            const head = Buffer.from("E\0\0\0\0");
+
+            head.writeInt32BE(fields.length + 4, 1);
+            socket.end(Buffer.concat([head, fields]));
+          }
+        }
+      });
+    // What PgBouncer lets through without `ignore_startup_parameters`.
+    const known = [
+      "user",
+      "database",
+      "client_encoding",
+      "datestyle",
+      "timezone",
+      "standard_conforming_strings"
+    ];
+    const pooler = listen(known);
+    const starting = listen([...known, "statement_timeout"]);
+    const url = (port: number) => `postgres://u:pw@127.0.0.1:${port}/awcms`;
+
+    try {
+      await run({
+        poolerUrl: url(pooler.port),
+        startingUrl: url(starting.port),
+        asked
+      });
+    } finally {
+      pooler.stop(true);
+      starting.stop(true);
+    }
+  }
+
+  test("the pooler itself refuses a worker, because the worker connects as direct", async () => {
+    await withServer(async ({ poolerUrl, asked }) => {
+      await withEnv(
+        {
+          DATABASE_PGBOUNCER: "true",
+          DATABASE_URL: POOLED,
+          WORKER_DATABASE_URL: poolerUrl
+        },
+        async () => {
+          let ran = false;
+          const result = await runJob(
+            {
+              name: "test:pooler-elsewhere",
+              description: "Must not run.",
+              handler: async () => {
+                ran = true;
+              }
+            },
+            { sql: getWorkerDatabaseClient() }
+          );
+
+          expect(asked[0]).toContain("statement_timeout");
+          expect(ran).toBe(false);
+          expect(result.status).toBe("failed");
+          expect(result.retryClassification).toBe("not_retryable");
+          expect(result.detail).toContain("PgBouncer transaction pooling");
+        }
+      );
+    });
+  });
+
+  test("so are the direct connection of an app-role job and a dedicated role", async () => {
+    await withServer(async ({ poolerUrl }) => {
+      await withEnv(
+        { DATABASE_PGBOUNCER: "true", DATABASE_URL: POOLED },
+        async () => {
+          for (const open of [
+            getJobAppDatabaseClient,
+            buildDedicatedRoleClient
+          ]) {
+            const sql = open(poolerUrl);
+
+            await expect(acquireAdvisoryLock(sql, "test")).rejects.toThrow(
+              WorkerPoolerModeError
+            );
+            await sql.close({ timeout: 0 });
+          }
+        }
+      );
+    });
+  });
+
+  test("the connections that belong behind PgBouncer do not send the parameter", async () => {
+    for (const [vars, open] of [
+      [["DATABASE_URL"], getDatabaseClient],
+      [["DATABASE_URL"], getWorkerDatabaseClient],
+      [["DATABASE_URL", "SETUP_DATABASE_URL"], getSetupDatabaseClient]
+    ] as const)
+      await withServer(async ({ poolerUrl, asked }) => {
+        const urls = Object.fromEntries(vars.map((name) => [name, poolerUrl]));
+
+        await withEnv({ DATABASE_PGBOUNCER: "true", ...urls }, async () => {
+          await expect(open()`SELECT 1`.execute()).rejects.toThrow("starting");
+        });
+        expect(asked.flat()).not.toContain("statement_timeout");
+      });
+  });
+
+  test("a database that is still starting is not taken for a pooler", async () => {
+    await withServer(async ({ startingUrl }) => {
+      await withEnv(
+        {
+          DATABASE_PGBOUNCER: "true",
+          DATABASE_URL: POOLED,
+          WORKER_DATABASE_URL: startingUrl
+        },
+        async () => {
+          const error = await acquireAdvisoryLock(
+            getWorkerDatabaseClient(),
+            "test"
+          ).catch((caught: unknown) => caught);
+
+          expect(error).not.toBeInstanceOf(WorkerPoolerModeError);
+          expect(classifyError(error)).toBe("retryable");
+        }
+      );
+    });
   });
 });
