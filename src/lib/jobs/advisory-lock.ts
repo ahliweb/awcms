@@ -104,9 +104,9 @@
 import { createHash } from "node:crypto";
 
 import {
-  WorkerPoolerModeError,
+  assertNoPoolerAnswers,
   assertWorkerConnectionNotPooled,
-  isPoolerRefusal
+  explainPoolerRefusal
 } from "../database/worker-pooler-guard";
 
 /** Distinct from `scripts/db-migrate.ts`'s own single-bigint lock key (975_202_601_372) — different key space entirely (two-int4 vs one-bigint), so no collision is even possible. */
@@ -161,16 +161,10 @@ export async function acquireAdvisoryLock(
   // only correct on a direct PostgreSQL connection. Throws
   // `WorkerPoolerModeError`, which `classifyError` maps to `not_retryable`.
   assertWorkerConnectionNotPooled(sql);
+  await assertNoPoolerAnswers(sql);
 
   const reserved = await sql.reserve().catch((error: unknown) => {
-    // A pooler at an address that the check above does not know.
-    if (isPoolerRefusal(error)) {
-      throw new WorkerPoolerModeError(
-        "a connection pooler answered at the job's address and refused the connection"
-      );
-    }
-
-    throw error;
+    throw explainPoolerRefusal(error);
   });
   const lockKey = hashJobNameToInt32(jobName);
 

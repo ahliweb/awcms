@@ -437,38 +437,38 @@ describe("a pooler at an address the guard does not know (Issue #1973)", () => {
     }
   }
 
-  test("the pooler itself refuses a worker, because the worker connects as direct", async () => {
-    await withServer(async ({ poolerUrl, asked }) => {
-      await withEnv(
-        {
-          DATABASE_PGBOUNCER: "true",
-          DATABASE_URL: POOLED,
-          WORKER_DATABASE_URL: poolerUrl
-        },
-        async () => {
-          let ran = false;
-          const result = await runJob(
-            {
-              name: "test:pooler-elsewhere",
-              description: "Must not run.",
-              handler: async () => {
-                ran = true;
-              }
-            },
-            { sql: getWorkerDatabaseClient() }
-          );
+  test("a job that takes a lock is refused, with and without DATABASE_PGBOUNCER", async () => {
+    for (const flag of ["true", undefined])
+      await withServer(async ({ poolerUrl }) => {
+        await withEnv(
+          {
+            DATABASE_PGBOUNCER: flag,
+            DATABASE_URL: POOLED,
+            WORKER_DATABASE_URL: poolerUrl
+          },
+          async () => {
+            let ran = false;
+            const result = await runJob(
+              {
+                name: "test:pooler-elsewhere",
+                description: "Must not run.",
+                handler: async () => {
+                  ran = true;
+                }
+              },
+              { sql: getWorkerDatabaseClient() }
+            );
 
-          expect(asked[0]).toContain("statement_timeout");
-          expect(ran).toBe(false);
-          expect(result.status).toBe("failed");
-          expect(result.retryClassification).toBe("not_retryable");
-          expect(result.detail).toContain("PgBouncer transaction pooling");
-        }
-      );
-    });
+            expect(ran).toBe(false);
+            expect(result.status).toBe("failed");
+            expect(result.retryClassification).toBe("not_retryable");
+            expect(result.detail).toContain("PgBouncer transaction pooling");
+          }
+        );
+      });
   });
 
-  test("so are the direct connection of an app-role job and a dedicated role", async () => {
+  test("so are an app-role job and a job with a role of its own", async () => {
     await withServer(async ({ poolerUrl }) => {
       await withEnv(
         { DATABASE_PGBOUNCER: "true", DATABASE_URL: POOLED },
@@ -489,20 +489,25 @@ describe("a pooler at an address the guard does not know (Issue #1973)", () => {
     });
   });
 
-  test("the connections that belong behind PgBouncer do not send the parameter", async () => {
-    for (const [vars, open] of [
-      [["DATABASE_URL"], getDatabaseClient],
-      [["DATABASE_URL"], getWorkerDatabaseClient],
-      [["DATABASE_URL", "SETUP_DATABASE_URL"], getSetupDatabaseClient]
-    ] as const)
-      await withServer(async ({ poolerUrl, asked }) => {
-        const urls = Object.fromEntries(vars.map((name) => [name, poolerUrl]));
-
-        await withEnv({ DATABASE_PGBOUNCER: "true", ...urls }, async () => {
-          await expect(open()`SELECT 1`.execute()).rejects.toThrow("starting");
-        });
-        expect(asked.flat()).not.toContain("statement_timeout");
-      });
+  test("a query without a lock still goes through PgBouncer", async () => {
+    await withServer(async ({ poolerUrl, asked }) => {
+      await withEnv(
+        {
+          DATABASE_PGBOUNCER: "true",
+          DATABASE_URL: poolerUrl,
+          WORKER_DATABASE_URL: poolerUrl
+        },
+        async () => {
+          for (const sql of [
+            getDatabaseClient(),
+            getWorkerDatabaseClient(),
+            getSetupDatabaseClient()
+          ])
+            await expect(sql`SELECT 1`.execute()).rejects.toThrow("starting");
+        }
+      );
+      expect(asked.flat()).not.toContain("statement_timeout");
+    });
   });
 
   test("a database that is still starting is not taken for a pooler", async () => {

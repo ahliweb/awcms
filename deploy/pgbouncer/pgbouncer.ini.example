@@ -29,8 +29,9 @@
 ;     (`SET LOCAL statement_timeout`). For queries outside a transaction set a
 ;     role default: ALTER ROLE awcms_app SET statement_timeout = '15s';
 ; Do NOT work around that with `ignore_startup_parameters = statement_timeout`:
-; the timeout would then be silently dropped, and a scheduled job that reaches
-; this PgBouncer by mistake would no longer be refused.
+; the timeout would then be silently dropped. That line, and
+; `track_extra_parameters = statement_timeout`, would also keep a scheduled job
+; from noticing that it reached PgBouncer by mistake.
 ;
 ; RLS: every tenant query runs inside `withTenant`'s transaction with
 ; `SET LOCAL app.current_tenant_id`, which PgBouncer keeps on ONE backend for
@@ -53,9 +54,9 @@
 ;   psql -tAc "SELECT rolpassword FROM pg_authid WHERE rolname = 'awcms_app'" \
 ;     | xargs -I{} echo '"awcms_app" "{}"' >> /etc/pgbouncer/userlist.txt
 ;
-; (repeat per role you route through this PgBouncer — e.g.
-; `awcms_worker`/`awcms_setup` from sql/045 if those connect via
-; PgBouncer too). `pg_authid` is superuser-only to read — run this as the
+; (repeat per role you route through this PgBouncer, e.g. `awcms_setup`; not
+; `awcms_worker`, because scheduled jobs must connect to PostgreSQL
+; directly). `pg_authid` is superuser-only to read — run this as the
 ; same privileged role `bun run db:migrate` already uses, never as the
 ; least-privilege app role. `userlist.txt` itself is a secret (never
 ; committed) — see docker-compose.yml's pgbouncer service comment for how
