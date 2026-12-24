@@ -39,6 +39,7 @@ import {
   type InteractionType,
   type SubmissionKind
 } from "./website-engagement-constants";
+import { parseRealInstant } from "../../_shared/calendar-date";
 
 export type FieldError = { field: string; message: string };
 
@@ -568,7 +569,9 @@ export function validateSubmissionRequest(
 
   if (body.occurredAt !== undefined && body.occurredAt !== null) {
     const parsed =
-      typeof body.occurredAt === "string" ? new Date(body.occurredAt) : null;
+      typeof body.occurredAt === "string"
+        ? parseRealInstant(body.occurredAt)
+        : null;
 
     if (
       !parsed ||

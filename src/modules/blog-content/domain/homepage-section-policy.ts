@@ -19,6 +19,8 @@
  * and dropped for the same reason — no existing public page-detail
  * visibility-tested query exists yet to reuse.
  */
+import { parseRealInstant } from "../../_shared/calendar-date";
+
 export type HomepageSectionType =
   | "headline"
   | "latest_posts"
@@ -302,7 +304,7 @@ function parseOptionalDate(
     return null;
   }
 
-  const parsed = new Date(value);
+  const parsed = parseRealInstant(value);
 
   if (Number.isNaN(parsed.getTime())) {
     errors.push({

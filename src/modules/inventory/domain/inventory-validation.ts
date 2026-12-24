@@ -36,6 +36,7 @@ import {
   type PostableOrOpeningType,
   RESERVED_SOURCE_TYPES
 } from "./inventory-types";
+import { parseRealInstant } from "../../_shared/calendar-date";
 
 export type ValidationError = { field: string; message: string };
 
@@ -226,7 +227,7 @@ function occurredAt(
     return null;
   }
 
-  const parsed = typeof value === "string" ? new Date(value) : null;
+  const parsed = typeof value === "string" ? parseRealInstant(value) : null;
 
   if (
     parsed === null ||

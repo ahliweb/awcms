@@ -1,4 +1,5 @@
 import { MAX_REASON_LENGTH } from "./reason-bounds";
+import { parseRealInstant } from "../../_shared/calendar-date";
 /**
  * Delegation/substitute-assignment domain logic (Issue #747). Pure
  * functions — `application/workflow-delegation-directory.ts` owns all
@@ -163,7 +164,7 @@ export function validateCreateDelegationRequestBody(
   if (record.effectiveFrom !== undefined) {
     if (
       typeof record.effectiveFrom !== "string" ||
-      Number.isNaN(Date.parse(record.effectiveFrom))
+      Number.isNaN(parseRealInstant(record.effectiveFrom).getTime())
     ) {
       errors.push({
         field: "effectiveFrom",
@@ -177,7 +178,7 @@ export function validateCreateDelegationRequestBody(
   if (record.effectiveTo !== undefined) {
     if (
       typeof record.effectiveTo !== "string" ||
-      Number.isNaN(Date.parse(record.effectiveTo))
+      Number.isNaN(parseRealInstant(record.effectiveTo).getTime())
     ) {
       errors.push({
         field: "effectiveTo",

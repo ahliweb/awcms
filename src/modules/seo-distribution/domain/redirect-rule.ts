@@ -13,6 +13,7 @@ import {
   validateRedirectTarget,
   type RedirectTargetType
 } from "./redirect-target";
+import { parseRealInstant } from "../../_shared/calendar-date";
 
 export type { RedirectTargetType };
 
@@ -175,7 +176,7 @@ function validateDate(
     errors.push({ field, message: "Must be an ISO-8601 date string or null." });
     return null;
   }
-  const parsed = new Date(value);
+  const parsed = parseRealInstant(value);
   if (Number.isNaN(parsed.getTime())) {
     errors.push({ field, message: "Must be a valid ISO-8601 date string." });
     return null;

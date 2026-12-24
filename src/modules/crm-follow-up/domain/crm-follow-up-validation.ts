@@ -24,6 +24,7 @@ import {
 } from "./crm-follow-up-constants";
 import type { RuleDefinition, TriggerFacts } from "./rule-definition";
 import { canonicalZone } from "./working-calendar";
+import { parseRealInstant } from "../../_shared/calendar-date";
 
 export type FieldError = { field: string; message: string };
 export type Validated<T> =
@@ -204,7 +205,7 @@ class Reader {
 
     const parsed =
       typeof value === "string" && value.length <= 40
-        ? new Date(value)
+        ? parseRealInstant(value)
         : new Date(Number.NaN);
 
     if (Number.isNaN(parsed.getTime())) {

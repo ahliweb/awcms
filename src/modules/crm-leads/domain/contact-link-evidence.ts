@@ -25,6 +25,7 @@ import {
   type FieldError,
   type Validated
 } from "./crm-leads-validation";
+import { parseRealInstant } from "../../_shared/calendar-date";
 
 /** ADR-0148 section 6: the deterministic methods, and no others. */
 export const CONTACT_LINK_METHODS = [
@@ -150,7 +151,7 @@ export function validateRecordContactLink(
   if (typeof raw.occurredAt !== "string") {
     errors.push({ field: "occurredAt", message: "occurredAt is required." });
   } else {
-    const parsed = new Date(raw.occurredAt);
+    const parsed = parseRealInstant(raw.occurredAt);
 
     if (
       Number.isNaN(parsed.getTime()) ||
