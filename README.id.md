@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:e87572c4d9b0f29bb8b06928224708266129f39dabc67dece090fefa03c27f04 -->
+<!-- i18n-source-hash: sha256:ccc4d236ed04c07530f84f1febb940a992b2051368a61a965338031ee722f10e -->
 
 [![CI](https://img.shields.io/github/actions/workflow/status/ahliweb/awcms/ci.yml?branch=main&label=CI&logo=github)](https://github.com/ahliweb/awcms/actions/workflows/ci.yml) [![Security](https://img.shields.io/github/actions/workflow/status/ahliweb/awcms/keamanan.yml?branch=main&label=security&logo=github)](https://github.com/ahliweb/awcms/actions/workflows/keamanan.yml) [![License](https://img.shields.io/badge/License-MIT-blue)](LICENSE) [![runtime](https://img.shields.io/badge/runtime-Bun-blue?logo=bun&logoColor=white)](https://bun.sh)
 
@@ -193,7 +193,7 @@ Riwayat perubahan lengkap ada di [`CHANGELOG.md`](CHANGELOG.md); status issue/PR
 
 ## Versioning
 
-**Semantic Versioning** + **[Changesets](.changeset/README.md)**; riwayat lengkap di [`CHANGELOG.md`](CHANGELOG.md). Setiap PR yang mengubah perilaku wajib menyertakan changeset (ditegakkan `bun run changesets:policy:check` di CI). Versi rilis saat ini `6.4.0`.
+**Semantic Versioning** + **[Changesets](.changeset/README.md)**; riwayat lengkap di [`CHANGELOG.md`](CHANGELOG.md). Setiap PR yang mengubah perilaku wajib menyertakan changeset (ditegakkan `bun run changesets:policy:check` di CI). Versi saat ini ada di [`package.json`](package.json).
 
 **Kebijakan penomoran versi (penting, baca sebelum membandingkan versi):**
 
