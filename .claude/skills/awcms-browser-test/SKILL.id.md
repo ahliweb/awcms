@@ -5,7 +5,7 @@ description: Tulis/jalankan browser E2E test AWCMS dengan Playwright di atas Bun
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:28bb2188258c924d4cdf24dd231f1387aa9c790e422a466d97b012257c989ae7 -->
+<!-- i18n-source-hash: sha256:de62a56823e177edacf55edb02e27d3188b8a64da15e3ed940c3ab654db1793b -->
 
 # AWCMS — Browser E2E Test (Playwright + Bun)
 
@@ -195,7 +195,11 @@ test:e2e` (atau `bunx playwright test`) diam-diam menjalankan proses
    juga penting), **768px** (tablet potret) dan **1024px**. Tambahkan lebar
    sebagai entri `{width, height, why}` di tabel `VIEWPORTS`-nya — satu
    `test()` masing-masing, asersi yang sama, tanpa pengecualian atau toleransi
-   lebih besar.
+   lebih besar. Sapuan juga memuat layar ber-id pada 320px dalam kedua bahasa,
+   dan mengukur setiap kartu dari tabel bertumpuk (`support/e2e-cards.ts`):
+   tepinya, labelnya, isi yang terpotong, dan kata pendek yang terpenggal. Yang terlihat
+   hanya tabel yang punya baris: bila sebuah tabel kosong di CI, beri baris
+   contoh yang tidak berbahaya, dengan cara `support/e2e-erasure-request.ts`.
 
    **Sapuan membaca bahasa Indonesia.** Tenant yang dibuat
    `POST /api/v1/setup/initialize` mulai dengan `default_locale = 'id'`

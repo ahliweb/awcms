@@ -1,5 +1,6 @@
 /**
- * Seed a tenant user whose role holds either NOTHING or every read.
+ * Seed a tenant user whose role holds NOTHING, every read, or every read and
+ * the right to decide an erasure request.
  *
  * ## Why this is seeded rather than invited
  *
@@ -14,7 +15,7 @@
  * counter onto the principal, and an identity with no principal counts no
  * failed logins. Every identity writer links, so this one does too.
  *
- * ## Two grants, two mechanical rules
+ * ## The first two grants, two mechanical rules
  *
  * `none` gives an EMPTY role — not "read-only", nothing at all — so every
  * permission-gated screen owes the same answer and one rule covers all of them:
@@ -33,6 +34,10 @@
  * permissioned user should see. Those expectations differ per screen, so they
  * are per-screen knowledge rather than one rule — stated here so the gap is
  * visible rather than assumed closed.
+ *
+ * `erasure-checker` exists for one such screen. `/admin/subject-requests` shows
+ * its two decision buttons to nobody who may also REQUEST an erasure (ADR-0094),
+ * so the seeded owner, who may do both, never sees them (Issue #2280).
  */
 import { hashPassword } from "../../../src/lib/auth/password";
 import { linkIdentityToPrincipal } from "../../../src/modules/identity-access/application/principal-store";
@@ -55,8 +60,31 @@ export type RestrictedUser = {
  * block. That matters: 10 of the 47 screens declare an ARRAY of authorize
  * triples rather than one, so a source extractor would have quietly
  * under-granted for those and then blamed the screens for denying.
+ *
+ * `erasure-checker` — `read`, plus `data_lifecycle.subject_erasure.approve`.
  */
-export type RestrictedGrant = "none" | "read";
+export type RestrictedGrant = "none" | "read" | "erasure-checker";
+
+const ACCOUNTS: Record<
+  RestrictedGrant,
+  { loginIdentifier: string; roleCode: string; roleName: string }
+> = {
+  none: {
+    loginIdentifier: "e2e-restricted@example.com",
+    roleCode: "e2e_restricted",
+    roleName: "E2E Restricted"
+  },
+  read: {
+    loginIdentifier: "e2e-readonly@example.com",
+    roleCode: "e2e_readonly",
+    roleName: "E2E Read Only"
+  },
+  "erasure-checker": {
+    loginIdentifier: "e2e-erasure-checker@example.com",
+    roleCode: "e2e_erasure_checker",
+    roleName: "E2E Erasure Checker"
+  }
+};
 
 /**
  * Create (or return, if it already exists) the restricted user for `tenantId`.
@@ -69,9 +97,7 @@ export async function seedRestrictedUser(
   databaseUrl: string,
   tenantId: string,
   grant: RestrictedGrant = "none",
-  loginIdentifier = grant === "read"
-    ? "e2e-readonly@example.com"
-    : "e2e-restricted@example.com",
+  loginIdentifier = ACCOUNTS[grant].loginIdentifier,
   password = "E2eRestricted!Passw0rd"
 ): Promise<RestrictedUser> {
   const sql = new Bun.SQL(databaseUrl, { max: 1 });
@@ -127,22 +153,32 @@ export async function seedRestrictedUser(
         INSERT INTO awcms_roles (tenant_id, role_code, role_name, is_system)
         VALUES (
           ${tenantId},
-          ${grant === "read" ? "e2e_readonly" : "e2e_restricted"},
-          ${grant === "read" ? "E2E Read Only" : "E2E Restricted"},
+          ${ACCOUNTS[grant].roleCode},
+          ${ACCOUNTS[grant].roleName},
           false
         )
         RETURNING id
       `) as { id: string }[];
 
-      if (grant === "read") {
-        // Every TENANT-scoped read, and nothing else. The `scope` filter is the
-        // same one the owner bootstrap uses and for the same reason (ADR-0053):
-        // without it a future PLATFORM permission would be handed to an
-        // ordinary tenant role the moment it is declared.
+      if (grant !== "none") {
+        // Every TENANT-scoped read, and nothing else but the one permission of
+        // the checker. The `scope` filter is the same one the owner bootstrap
+        // uses and for the same reason (ADR-0053): without it a future PLATFORM
+        // permission would be handed to an ordinary tenant role the moment it is
+        // declared.
         await tx`
           INSERT INTO awcms_role_permissions (tenant_id, role_id, permission_id)
           SELECT ${tenantId}, ${role[0]!.id}, id FROM awcms_permissions
-          WHERE scope = 'tenant' AND action = 'read'
+          WHERE scope = 'tenant'
+            AND (
+              action = 'read'
+              OR (
+                ${grant === "erasure-checker"}
+                AND module_key = 'data_lifecycle'
+                AND activity_code = 'subject_erasure'
+                AND action = 'approve'
+              )
+            )
         `;
       }
 
