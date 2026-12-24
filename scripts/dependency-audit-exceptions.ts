@@ -41,7 +41,8 @@
  * silently ignores both npm's nested `overrides` object and yarn's
  * `"parent/child"` `resolutions` key — neither produced a nested entry in
  * `bun.lock`. So a transitive consumer that cannot take the fixed version must
- * be overridden itself, as `read-yaml-file` was.
+ * be overridden itself, as `read-yaml-file` was. A version condition on the key,
+ * `"name@<1.2.3"`, does work (tested with Bun 1.4.0 and 1.4.5, Issue #2276).
  */
 export type AuditException = {
   /** Package the advisory is filed against, exactly as `bun audit` names it. */

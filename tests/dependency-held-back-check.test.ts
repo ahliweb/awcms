@@ -1,6 +1,7 @@
 /**
  * The offline gate that ties exact-version `overrides` to the held-back
- * register (Issue #1367).
+ * register (Issue #1367), and that finds a package installed below what its
+ * users ask for (Issue #2276).
  */
 import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
@@ -50,7 +51,7 @@ describe("isExactVersion / resolvedVersionFromLock", () => {
 describe("checkTransitiveHolds", () => {
   const overrides = { "@astrojs/compiler-rs": "0.5.2", postcss: "^8.5.23" };
 
-  test("a matching transitive entry passes; range overrides are ignored", () => {
+  test("a matching transitive entry passes; a range override needs no entry", () => {
     expect(
       checkTransitiveHolds({ entries: [entry], overrides, lockText: LOCK })
     ).toEqual([]);
@@ -110,6 +111,89 @@ describe("checkTransitiveHolds", () => {
         lockText: LOCK
       }).join("\n")
     ).toContain("releaseCondition");
+  });
+});
+
+describe("a package that bun.lock installs below what is asked for", () => {
+  const lock = (installed: string, asked: string, group = "dependencies") => `{
+  "workspaces": { "": { "name": "awcms" } },
+  "packages": {
+    "@astrojs/node": ["@astrojs/node@11.2.1", "", { "${group}": { "devalue": "${asked}" } }, "sha512-x"],
+    "devalue": ["devalue@${installed}", "", {}, "sha512-y"],
+  }
+}`;
+  const problems = (
+    lockText: string,
+    overrides: Record<string, string> = { devalue: "^5.9.4" },
+    entries: HeldBackEntry[] = []
+  ) => checkTransitiveHolds({ entries, overrides, lockText });
+
+  test.each([
+    ["5.9.4", "^6.0.4", "dependencies"],
+    ["5.9.4", "^6.0.4", "optionalDependencies"],
+    ["19.0.0", "^20.1.0 || >=22.0.0", "dependencies"]
+  ])("%s for %s in %s is red", (installed, asked, group) => {
+    expect(problems(lock(installed, asked, group))).toEqual([
+      expect.stringContaining(
+        `devalue: bun.lock installs ${installed} but @astrojs/node@11.2.1 asks for ${asked}`
+      )
+    ]);
+  });
+
+  test("is red when the version condition of the override is too wide", () => {
+    expect(
+      problems(lock("5.9.4", "^6.0.4"), { "devalue@<7.0.0": "^5.9.4" })
+    ).toHaveLength(1);
+  });
+
+  test.each(["dependencies", "devDependencies"])(
+    "is red when this repository asks for it in %s",
+    (group) => {
+      const own = lock("5.9.4", "^5.8.1").replace(
+        '"name": "awcms"',
+        `"${group}": { "devalue": "^6.0.4" }`
+      );
+
+      expect(problems(own)).toEqual([
+        expect.stringContaining("package.json asks for ^6.0.4")
+      ]);
+    }
+  );
+
+  test("is judged by the copy that its user gets", () => {
+    const withCopy = (key: string, copy: string) =>
+      lock("6.0.4", "^6.0.4").replace(
+        '"devalue": [',
+        `"${key}": ["${copy}", "", {}, "sha512-z"],\n    "devalue": [`
+      );
+
+    expect(
+      problems(withCopy("@astrojs/node/devalue", "devalue@5.9.4"))
+    ).toHaveLength(1);
+    expect(
+      problems(withCopy("@astrojs/devalue", "@astrojs/devalue@1.0.0"))
+    ).toEqual([]);
+  });
+
+  test("is fine only at the version that the register holds", () => {
+    const hold = { ...entry, packageName: "devalue", heldVersion: "5.9.4" };
+
+    expect(
+      problems(lock("5.9.4", "^6.0.4"), { devalue: "5.9.4" }, [hold])
+    ).toEqual([]);
+    expect(
+      problems(lock("5.9.3", "^6.0.4"), { devalue: "5.9.4" }, [hold])
+    ).toContainEqual(expect.stringContaining("bun.lock installs 5.9.3"));
+  });
+
+  test.each([
+    ["the version that is asked for", "5.9.4", "^5.8.1"],
+    ["a newer major", "8.1.0", "^7.0.0"],
+    ["a version between two accepted ones", "21.0.0", ">=22.0.0 || ^20.1.0"],
+    ["an alias", "1.15.4", "npm:h3@^1.15.1"],
+    ["a git source", "github:user/repo#abc123", "github:user/repo#v2.0.0"]
+  ])("%s is not a hold", (_name, installed, asked) => {
+    expect(problems(lock(installed, asked))).toEqual([]);
   });
 });
 

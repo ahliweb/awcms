@@ -224,10 +224,8 @@ export function findBelowMinimum(
     )
     .map(
       (copy) =>
-        `${copy.name}@${copy.version} di bun.lock berada di bawah versi minimum yang sudah ditambal (${minimums[copy.name]}). ` +
-        "Tutup dengan `overrides` di package.json (`>=" +
-        minimums[copy.name] +
-        "`), lalu `bun install`."
+        `${copy.name}@${copy.version} in bun.lock is below the minimum patched version (${minimums[copy.name]}). ` +
+        `Add "${copy.name}@<${minimums[copy.name]}": "^${minimums[copy.name]}" to \`overrides\` in package.json, then run \`bun install\`.`
     );
 }
 
