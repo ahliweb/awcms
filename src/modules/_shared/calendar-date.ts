@@ -20,9 +20,12 @@ export function isRealDate(value: unknown): value is string {
 }
 
 /**
- * `new Date(text)`, except that a day that does not exist gives an invalid date
- * and not a day of the next month. The day is checked as written: in UTC it can
- * be another one.
+ * `new Date(text)`, except that a text whose leading `YYYY-MM-DD` is no real
+ * date gives an invalid date, not a day of the next month. The day is checked as
+ * written: in UTC it can be another one.
+ *
+ * Other spellings, such as `30 Feb 2027`, are not checked. A caller that must
+ * refuse them checks the shape of the text first.
  */
 export function parseRealInstant(text: string): Date {
   const day = /^\d{4}-\d{2}-\d{2}/.exec(text)?.[0];

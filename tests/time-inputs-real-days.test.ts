@@ -1,6 +1,7 @@
 /**
- * Every validator that reads a time refuses a day that does not exist (Issue
- * #2293). `new Date()` alone reads 30 February as 2 March, without an error.
+ * These validators read a time that an API client sends, and refuse a day that
+ * does not exist (Issue #2293). `new Date()` alone reads 30 February as 2 March,
+ * without an error.
  */
 import { expect, test } from "bun:test";
 

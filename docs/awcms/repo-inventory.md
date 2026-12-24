@@ -13,7 +13,7 @@
 | Tables with `FORCE` RLS             | 278   |
 | RLS-free tables (global, by design) | 22    |
 | Test files                          | 1368  |
-| Route files                         | 751   |
+| Route files                         | 966   |
 | ADR                                 | 400   |
 
 ### Modules
@@ -815,8 +815,8 @@
 | Surface         | Files |
 | --------------- | ----- |
 | `/api/v1/**`    | 608   |
-| `/admin/**`     | 111   |
-| publik / anonim | 32    |
+| `/admin/**`     | 314   |
+| publik / anonim | 44    |
 
 <!-- END GENERATED: repo-inventory -->
 

@@ -41,6 +41,7 @@ test.each([
   ["a day that month does not have", "2026-02-30T01:00:00Z"],
   ["such a day that is a real one in UTC", "2026-02-29T00:30:00+07:00"],
   ["such a day without a time", "2026-02-30"],
+  ["such a day after a space", " 2026-02-30T01:00:00Z"],
   ["the year 0", "0000-01-01T00:00:00Z"],
   ["an hour 25", "2026-02-28T25:00:00Z"],
   ["a text that is no time", "tomorrow"],
