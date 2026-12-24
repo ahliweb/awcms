@@ -5600,42 +5600,14 @@ A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller co
 
 **Parameters**
 
-- **`status`**
-  - In: query
-  - Required: no
-  - Type: enum(`pending`, `delivered`, `dead_letter`, `skipped`)
-- **`consumerName`**
-  - In: query
-  - Required: no
-  - Type: string
-- **`eventType`**
-  - In: query
-  - Required: no
-  - Type: string
-- **`q`**
-  - In: query
-  - Required: no
-  - Type: string
-  - Description: Case-insensitive substring search over `consumerName`, `eventType` and `status` (never error text or payload). At most 100 characters; `%`, `_` and `\\` match themselves, not as wildcards. Longer text, or text containing a NUL byte, is a 400. A `q` REQUIRES `from`: the text match cannot use an index, so it reads every row in its time range, and a request that does not state where the range starts is a 400.
-- **`from`**
-  - In: query
-  - Required: no
-  - Type: string (date-time)
-  - Description: Inclusive lower bound on `recordedAt`: an ISO 8601 date, or a date-time with a time zone. Required when `q` is given; otherwise an optional filter. A value that is not a date, or is after `to`, is a 400.
-- **`to`**
-  - In: query
-  - Required: no
-  - Type: string (date-time)
-  - Description: Inclusive upper bound on `recordedAt`, in the same format as `from`. Optional.
-- **`cursor`**
-  - In: query
-  - Required: no
-  - Type: string
-  - Description: An opaque cursor from a previous response's `nextCursor` (older) or `prevCursor` (newer). A cursor that does not decode is a 400, never a silent restart from the newest page.
-- **`limit`**
-  - In: query
-  - Required: no
-  - Type: integer
+| Name           | In    | Required | Type                                                   | Description                                                                                                                                                                                                                                        |
+| -------------- | ----- | -------- | ------------------------------------------------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `status`       | query | no       | enum(`pending`, `delivered`, `dead_letter`, `skipped`) |                                                                                                                                                                                                                                                    |
+| `consumerName` | query | no       | string                                                 |                                                                                                                                                                                                                                                    |
+| `eventType`    | query | no       | string                                                 |                                                                                                                                                                                                                                                    |
+| `q`            | query | no       | string                                                 | Case-insensitive substring search over `consumerName`, `eventType` and `status` (never error text or payload). At most 100 characters; `%`, `_` and `\\` match themselves, not as wildcards. Longer text, or text containing a NUL byte, is a 400. |
+| `cursor`       | query | no       | string                                                 | An opaque cursor from a previous response's `nextCursor` (older) or `prevCursor` (newer). A cursor that does not decode is a 400, never a silent restart from the newest page.                                                                     |
+| `limit`        | query | no       | integer                                                |                                                                                                                                                                                                                                                    |
 
 **Responses**
 
@@ -5706,14 +5678,42 @@ A tenant-wide operator surface (Issue #1820 L6, ADR-0183 section 5). A caller co
 
 **Parameters**
 
-| Name            | In    | Required | Type          | Description                                                                                                                                                                                                                                                      |
-| --------------- | ----- | -------- | ------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `eventType`     | query | no       | string        |                                                                                                                                                                                                                                                                  |
-| `aggregateType` | query | no       | string        |                                                                                                                                                                                                                                                                  |
-| `aggregateId`   | query | no       | string (uuid) |                                                                                                                                                                                                                                                                  |
-| `q`             | query | no       | string        | Case-insensitive substring search over `eventType`, `aggregateType`, `aggregateId` and `producerModule` (never the payload). At most 100 characters; `%`, `_` and `\\` match themselves, not as wildcards. Longer text, or text containing a NUL byte, is a 400. |
-| `cursor`        | query | no       | string        | An opaque cursor from a previous response's `nextCursor` (older) or `prevCursor` (newer). A cursor that does not decode is a 400, never a silent restart from the newest page.                                                                                   |
-| `limit`         | query | no       | integer       |                                                                                                                                                                                                                                                                  |
+- **`eventType`**
+  - In: query
+  - Required: no
+  - Type: string
+- **`aggregateType`**
+  - In: query
+  - Required: no
+  - Type: string
+- **`aggregateId`**
+  - In: query
+  - Required: no
+  - Type: string (uuid)
+- **`q`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: Case-insensitive substring search over `eventType`, `aggregateType`, `aggregateId` and `producerModule` (never the payload). At most 100 characters; `%`, `_` and `\\` match themselves, not as wildcards. Longer text, or text containing a NUL byte, is a 400. A `q` REQUIRES `from`: the text match cannot use an index, so it reads every row in its time range, and a request that does not state where the range starts is a 400.
+- **`from`**
+  - In: query
+  - Required: no
+  - Type: string (date-time)
+  - Description: Inclusive lower bound on `recordedAt`: an ISO 8601 date, or a date-time with a time zone. Required when `q` is given; otherwise an optional filter. A value that is not a date, or is after `to`, is a 400.
+- **`to`**
+  - In: query
+  - Required: no
+  - Type: string (date-time)
+  - Description: Inclusive upper bound on `recordedAt`, in the same format as `from`. Optional.
+- **`cursor`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: An opaque cursor from a previous response's `nextCursor` (older) or `prevCursor` (newer). A cursor that does not decode is a 400, never a silent restart from the newest page.
+- **`limit`**
+  - In: query
+  - Required: no
+  - Type: integer
 
 **Responses**
 
@@ -6778,13 +6778,14 @@ Gated by blog_content.menus.configure.
 - **operationId**: `blogListPages`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by blog_content.pages.read. Optional ?status= filter, ?limit= bounded.
+Gated by blog_content.pages.read. Optional ?status= and ?pageType= filters, ?limit= bounded.
 
 **Parameters**
 
 | Name               | In     | Required | Type                                                          | Description |
 | ------------------ | ------ | -------- | ------------------------------------------------------------- | ----------- |
 | `status`           | query  | no       | enum(`draft`, `review`, `scheduled`, `published`, `archived`) |             |
+| `pageType`         | query  | no       | enum(`standard`, `landing`, `legal`, `system`)                |             |
 | `limit`            | query  | no       | integer                                                       |             |
 | `X-Correlation-ID` | header | no       | string                                                        |             |
 
@@ -7378,13 +7379,14 @@ Gated by blog_content.posts.restore. High-risk, requires Idempotency-Key.
 - **operationId**: `blogListPostRevisions`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by blog_content.revisions.read. Newest first.
+Gated by blog_content.revisions.read. Newest first. ?limit= bounded.
 
 **Parameters**
 
-| Name               | In     | Required | Type   | Description |
-| ------------------ | ------ | -------- | ------ | ----------- |
-| `X-Correlation-ID` | header | no       | string |             |
+| Name               | In     | Required | Type    | Description |
+| ------------------ | ------ | -------- | ------- | ----------- |
+| `limit`            | query  | no       | integer |             |
+| `X-Correlation-ID` | header | no       | string  |             |
 
 **Responses**
 
@@ -7509,7 +7511,7 @@ Gated by blog_content.search.read. May return content of any status per the call
 | Name               | In     | Required | Type                                                          | Description |
 | ------------------ | ------ | -------- | ------------------------------------------------------------- | ----------- |
 | `q`                | query  | yes      | string                                                        |             |
-| `resourceType`     | query  | no       | enum(`post`, `page`)                                          |             |
+| `type`             | query  | no       | enum(`post`, `page`)                                          |             |
 | `status`           | query  | no       | enum(`draft`, `review`, `scheduled`, `published`, `archived`) |             |
 | `cursor`           | query  | no       | string                                                        |             |
 | `limit`            | query  | no       | integer                                                       |             |
