@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](redis-readiness.md)
 
-<!-- i18n-source-hash: sha256:f37344a47d4b54cc48662079d2cc3aa3ad38453c883014eaa98ab7083b3d0c45 -->
+<!-- i18n-source-hash: sha256:b6a22612f179a099e67aba74118abbb1b0768ce0bc50e0fddea149591ee05394 -->
 
 # Redis Readiness — Kapabilitas Opsional Native Bun
 
@@ -216,8 +216,8 @@ lock, dan serialisasi transaksi tetap menjadi kontrol utama.
   Kunci itu hanya memuat hitungan jendela lama dan aman dibiarkan atau
   dikedaluwarsakan.
 - Tes: `tests/shared-rate-limit.test.ts` (klien palsu, jalan di CI), dan tiga
-  berkas yang memerlukan Redis nyata dan dilewati kecuali `REDIS_TEST_URL`
-  diset: `tests/shared-rate-limit-redis.test.ts`, serta untuk satu batas yang
+  berkas yang kasus Redis-nya dilewati kecuali `REDIS_TEST_URL` diset:
+  `tests/shared-rate-limit-redis.test.ts`, serta untuk satu batas yang
   dipakai bersama oleh dua proses `tests/rate-limit-effective-instances.test.ts`
   dan `tests/two-process-coherence.test.ts`. Shard 1 job Integration CI menjalankan ketiganya, terhadap Redis ber-ACL
   yang dinyalakan langkah `docker run` (user `default` mati, `awcms_app` dengan

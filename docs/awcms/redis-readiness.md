@@ -212,7 +212,7 @@ controls.
   `PEXPIRE <key> 120000 NX`. Such keys hold only an old window's count and are
   safe to leave or expire.
 - Tests: `tests/shared-rate-limit.test.ts` (fake client, runs in CI), and three
-  files that need a real Redis and are skipped unless `REDIS_TEST_URL` is set:
+  files whose Redis cases are skipped unless `REDIS_TEST_URL` is set:
   `tests/shared-rate-limit-redis.test.ts`, and for one limit shared by two
   processes `tests/rate-limit-effective-instances.test.ts` and
   `tests/two-process-coherence.test.ts`. CI shard 1 of the Integration job runs these three, against an

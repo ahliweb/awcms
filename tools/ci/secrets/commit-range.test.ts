@@ -52,9 +52,11 @@ const dir = mkdtempSync(join(tmpdir(), "commit-range-"));
 const bin = join(dir, "bin");
 const repo = join(dir, "repo");
 const eventFile = join(dir, "event.json");
+// Nothing else from the environment: inside a git hook, `GIT_DIR` would send the
+// commits below to the real repository.
 const baseEnv = {
-  ...process.env,
   PATH: `${bin}:${process.env.PATH}`,
+  TMPDIR: dir,
   GIT_CONFIG_GLOBAL: "/dev/null",
   GIT_CONFIG_SYSTEM: "/dev/null"
 };
@@ -74,8 +76,8 @@ function git(...args: string[]): string {
 }
 
 /** Commits one file, named after what the scanner should find in it. */
-function commit(name: string): string {
-  writeFileSync(join(repo, name), `content of ${name}\n`);
+function commit(name: string, rest = ""): string {
+  writeFileSync(join(repo, name), `content of ${name}\n${rest}`);
   git("add", name);
   git("commit", "-qm", name);
 
@@ -103,8 +105,8 @@ function run(step: Step, { sha, payload }: GitHubEvent) {
   return {
     passed: result.exitCode === 0,
     scannerStarted: output.includes("scanner started"),
-    scanned: ["old", "feature", "other", "in-merge"].filter((file) =>
-      output.includes(`+content of ${file}\n`)
+    scanned: ["old", "feature", "other", "in-merge", "with-nul"].filter(
+      (file) => output.includes(`+content of ${file}\n`)
     ),
     output
   };
@@ -114,6 +116,8 @@ let feature: string;
 let base: string;
 let head: string;
 let merged: string;
+let octopus: string;
+let withNul: string;
 
 beforeAll(() => {
   mkdirSync(bin);
@@ -149,6 +153,16 @@ beforeAll(() => {
   git("switch", "-q", "main");
   git("merge", "-q", "--no-ff", "-m", "merged", "topic");
   merged = git("rev-parse", "HEAD");
+  for (const name of ["one", "two"]) {
+    git("switch", "-qc", name, merged);
+    commit(name);
+  }
+  git("switch", "-qc", "octopus", merged);
+  git("merge", "-q", "--no-ff", "-m", "octopus", "one", "two");
+  octopus = git("rev-parse", "HEAD");
+  git("switch", "-qc", "nul", merged);
+  withNul = commit("with-nul", "\0");
+  git("switch", "-q", "main");
 });
 
 afterAll(() => rmSync(dir, { recursive: true, force: true }));
@@ -166,6 +180,10 @@ describe.each([
   ["gitleaks, the required check", stepOf("keamanan", "gitleaks_")],
   ["the pilot scanner", stepOf("pilot-betterleaks", "betterleaks-pilot.ts")]
 ])("%s", (_, step) => {
+  test("the step has no setting that could hide its failure", () => {
+    expect(Object.keys(step)).toEqual(["name", "run"]);
+  });
+
   test("a pull request: its own commits, and what its merge commits add", () => {
     expect(run(step, pullRequest(base, head))).toMatchObject({
       passed: true,
@@ -191,6 +209,20 @@ describe.each([
     expect(run(step, push("0".repeat(40), feature))).toMatchObject({
       passed: true,
       scanned: ["feature"]
+    });
+  });
+
+  test("a file that git takes for binary, here because of one NUL byte", () => {
+    expect(run(step, push(merged, withNul))).toMatchObject({
+      passed: true,
+      scanned: ["with-nul"]
+    });
+  });
+
+  test("a merge of three branches ends the step, because git does not show it", () => {
+    expect(run(step, push(merged, octopus))).toMatchObject({
+      passed: false,
+      scannerStarted: false
     });
   });
 

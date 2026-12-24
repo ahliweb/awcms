@@ -180,11 +180,11 @@ jobs:
 
   # Pilot Betterleaks (internal cross-portfolio standard DL-122, rule 19). INFORMATIONAL:
   # gitleaks in the job above stays the only gate. This job is deliberately NOT a required
-  # check of the `main` ruleset, and it never exits non-zero because of findings (only on a
-  # tool or integrity error: checksum mismatch, download failure). Active validation is OFF
-  # (`--validation=false`), so no finding is ever sent to a secret provider. Findings are
-  # redacted and reduced to counts and file:line in the job summary. Pin and sha256 live in
-  # tools/ci/secrets/betterleaks-pilot.ts (verified before execution).
+  # check of the `main` ruleset, and it never exits non-zero because of findings (only on an
+  # error: checksum mismatch, download failure, commits that git cannot read). Active
+  # validation is OFF (`--validation=false`), so no finding is ever sent to a secret
+  # provider. Findings are redacted and reduced to counts and file:line in the job summary.
+  # Pin and sha256 live in tools/ci/secrets/betterleaks-pilot.ts (verified before execution).
   pilot-betterleaks:
     name: keamanan / pilot-betterleaks
     runs-on: ubuntu-24.04

@@ -390,10 +390,11 @@ jobs:
         run: bun test tests/integration/ --shard=${{ matrix.shard }}/5 --timeout 60000
 
       - name: Real-Redis rate-limit suites (ACL-restricted Redis, shard 1 only)
-        # Issue #1540. These tests skip unless `REDIS_TEST_URL` is set, and
-        # `check` has no Redis — so without this step they would never run in
-        # any pipeline (`tests/ci-integration-shards.test.ts` fails when a test
-        # that needs a Redis is missing here). Runs ONCE (shard 1), not
+        # Issue #1540. The Redis cases of these files skip unless
+        # `REDIS_TEST_URL` is set, and `check` has no Redis — so without this
+        # step they would never run in any pipeline
+        # (`tests/ci-integration-shards.test.ts` fails when such a file is
+        # missing here). Runs ONCE (shard 1), not
         # per shard, so a Redis service is not started five times; a `docker
         # run` step rather than a `services:` entry because the ACL file must
         # be mounted and a service container cannot take a file or arguments.
