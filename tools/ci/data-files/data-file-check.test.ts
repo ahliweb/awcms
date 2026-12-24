@@ -509,6 +509,149 @@ describe("command line in a real repository", () => {
     );
     expect(run("--range", "main..HEAD").code).toBe(0);
   });
+  test("with --range it finds data that only a merge commit added, and not what main brought and took out", () => {
+    commit();
+    git("switch", "-q", "-c", "work");
+    add("a.txt", "1");
+    commit();
+    git("switch", "-q", "main");
+    add("public.csv", "1");
+    commit();
+    git("switch", "-q", "work");
+    git("merge", "-q", "--no-commit", "main");
+    add("people.csv", secret);
+    commit();
+    git("rm", "-q", "people.csv");
+    commit();
+    git("switch", "-q", "main");
+    git("rm", "-q", "public.csv");
+    commit();
+    git("switch", "-q", "work");
+    git("merge", "-q", "--no-commit", "main");
+    commit();
+    const r = run("--range", "main..HEAD");
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("people.csv [table]");
+    expect(r.out).not.toContain("public.csv");
+  });
+  test("with --range it skips links and submodules that were taken out again", () => {
+    commit();
+    git("switch", "-q", "-c", "work");
+    symlinkSync("/nonexistent/people", join(root, "people.csv"));
+    git("add", "people.csv");
+    git(
+      "update-index",
+      "--add",
+      "--cacheinfo",
+      `160000,${"1".repeat(40)},vendor/library`
+    );
+    commit();
+    git("rm", "-q", "--cached", "people.csv", "vendor/library");
+    commit();
+    expect(run("--range", "main..HEAD").code).toBe(0);
+  });
+  test("with --range it finds data that took the place of a link", () => {
+    symlinkSync("/nonexistent/people", join(root, "people.csv"));
+    git("add", "people.csv");
+    commit();
+    git("switch", "-q", "-c", "work");
+    rmSync(join(root, "people.csv"));
+    add("people.csv", secret);
+    commit();
+    git("rm", "-q", "people.csv");
+    commit();
+    expect(run("--range", "main..HEAD").out).toContain("people.csv [table]");
+  });
+  test("with --range a folder exception covers a renamed file, but not one that was taken out again", () => {
+    const except = (files: number): void =>
+      add(
+        "tools/ci/data-files/exceptions.json",
+        JSON.stringify({
+          exceptions: [{ path: "data/", files, reason: "Synthetic fixtures." }]
+        })
+      );
+    add("data/a.csv", "1");
+    add("data/b.csv", "2");
+    except(2);
+    commit();
+    git("switch", "-q", "-c", "work");
+    add("data/c.csv", "3");
+    except(3);
+    commit();
+    git("mv", "data/c.csv", "data/d.csv");
+    commit();
+    expect(run("--range", "main..HEAD").code).toBe(0);
+    add("data/people.csv", secret);
+    commit();
+    git("rm", "-q", "data/people.csv");
+    commit();
+    expect(run().code).toBe(0);
+    const r = run("--range", "main..HEAD");
+    expect(r.code).toBe(1);
+    expect(r.out).toContain("data/people.csv [table]");
+    expect(r.out).not.toContain("data/c.csv");
+  });
+  test("with --range it reads more files than fit in one group", () => {
+    commit();
+    git("switch", "-q", "-c", "work");
+    mkdirSync(join(root, "sql"));
+    // Git lists them by name: the files with rows are the first of each group.
+    for (let i = 1000; i <= 2000; i++)
+      writeFileSync(
+        join(root, "sql", `${i}.sql`),
+        `CREATE TABLE a${i} (id int);${i % 500 ? "" : "\nCOPY a FROM stdin;\n1\n\\.\n"}`
+      );
+    git("add", "sql");
+    commit();
+    git("rm", "-q", "-r", "sql");
+    commit();
+    expect(
+      run("--range", "main..HEAD").out.match(/sql\/\d+\.sql \[sql-rows\]/g)
+    ).toEqual([
+      "sql/1000.sql [sql-rows]",
+      "sql/1500.sql [sql-rows]",
+      "sql/2000.sql [sql-rows]"
+    ]);
+  });
+  test("reads the version in git as well when the copy on disk differs", () => {
+    commit();
+    git("switch", "-q", "-c", "work");
+    add("restore.sql", `INSERT INTO members VALUES (1, '${secret}');`);
+    commit();
+    writeFileSync(join(root, "restore.sql"), "CREATE TABLE members (id int);");
+    for (const args of [[], ["--range", "main..HEAD"]])
+      expect(run(...args)).toEqual({
+        code: 1,
+        out: expect.stringContaining("restore.sql [sql-rows]")
+      });
+    git("add", "restore.sql");
+    expect(run().code).toBe(0);
+    expect(run("--range", "main..HEAD").out).toContain(
+      "restore.sql [sql-rows], only in the history"
+    );
+    writeFileSync(
+      join(root, "restore.sql"),
+      "INSERT INTO members VALUES (1, 'x');"
+    );
+    expect(run().out).toContain("restore.sql [sql-rows]");
+  });
+  test("reads the version in git when the file is not on disk", () => {
+    add("schema.sql", "CREATE TABLE members (id int);");
+    add("folder.sql", "CREATE TABLE members (id int);");
+    for (const path of ["schema.sql", "folder.sql"]) rmSync(join(root, path));
+    mkdirSync(join(root, "folder.sql"));
+    expect(run()).toEqual({
+      code: 0,
+      out: expect.stringContaining("0 data file(s)")
+    });
+    add("restore.sql", `INSERT INTO members VALUES (1, '${secret}');`);
+    git("update-index", "--skip-worktree", "restore.sql"); // what a sparse checkout does
+    rmSync(join(root, "restore.sql"));
+    expect(run()).toEqual({
+      code: 1,
+      out: expect.stringContaining("restore.sql [sql-rows]")
+    });
+  });
   test("fails closed on a range or an option that it cannot read", () => {
     commit();
     expect(run("--range", "missing..HEAD").code).toBe(2);
