@@ -1,16 +1,17 @@
 /**
  * Every scrollable table wrapper is a keyboard-reachable, named region (#907).
  *
- * `.data-table-scroll` is `overflow-x: auto`. A scroll container that cannot
+ * The wrapper is `overflow-x: auto`. A scroll container that cannot
  * take focus cannot be scrolled with the keyboard, so a wide table on a narrow
  * viewport hides its right-hand columns from keyboard users (WCAG 2.1.1; axe
  * `scrollable-region-focusable`). The e2e read wave runs on an EMPTY tenant, where
  * the table never overflows, so the violation never showed up in CI — this
  * source-level gate is the one that catches it.
  *
- * The contract for each element carrying the class: `tabindex="0"`,
- * `role="region"` and an accessible name (`aria-label` or `aria-labelledby`).
- * A labelledby target must exist in the same file.
+ * The contract for each element carrying one of the three class names:
+ * `tabindex="0"`, `role="region"` and an accessible name (`aria-label` or
+ * `aria-labelledby`). A labelledby target must exist in the same file. Until
+ * Issue #2299 only `.data-table-scroll` was looked at.
  *
  * The second group covers what widens a page on a phone without such a wrapper.
  * The browser sweep sees that only on a screen that has a row or an item to show
@@ -22,6 +23,9 @@ import { Glob } from "bun";
 import { describe, expect, test } from "bun:test";
 
 import { stripComments } from "../scripts/lib/source-text";
+
+/** The names of the box around a wide table. `admin.css` has one rule for them. */
+const SCROLL_BOXES = ["data-table-scroll", "admin-table-wrap", "table-scroll"];
 
 /** Drop HTML comments, then JS comments through the shared scanner, so a commented-out wrapper cannot satisfy or fail the check. */
 function stripAllComments(source: string): string {
@@ -98,9 +102,7 @@ function tablesWithoutAPlace(source: string): string[] {
 
       return (
         !tag.includes("data-table--stack") &&
-        !/^<div\b[^<]*\b(?:data-table-scroll|table-scroll|admin-table-wrap)\b/.test(
-          before
-        )
+        !SCROLL_BOXES.some((name) => tagsWithClass(before, name).length > 0)
       );
     })
     .map(({ 0: tag }) => tag.replace(/\s+/g, " "));
@@ -135,22 +137,28 @@ describe("admin scroll regions are focusable, named regions (#907)", () => {
     for (const tag of tags) expect(scrollWrapperProblems(tag, ok)).toEqual([]);
   });
 
-  test("every .data-table-scroll in src/ satisfies the contract", async () => {
+  test("every scroll box in src/ satisfies the contract", async () => {
     const offenders: string[] = [];
-    let seen = 0;
+    const seen = SCROLL_BOXES.map(() => 0);
 
     for await (const path of new Glob("src/**/*.{astro,ts,tsx}").scan(".")) {
       const source = await readFile(path, "utf8");
 
-      for (const tag of tagsWithClass(source, "data-table-scroll")) {
-        seen += 1;
-        for (const problem of scrollWrapperProblems(tag, source)) {
-          offenders.push(`${path}: ${problem}`);
+      for (const [index, name] of SCROLL_BOXES.entries()) {
+        if (!source.includes(name)) continue;
+
+        for (const tag of tagsWithClass(source, name)) {
+          seen[index]! += 1;
+          for (const problem of scrollWrapperProblems(tag, source)) {
+            offenders.push(`${path}: .${name}: ${problem}`);
+          }
         }
       }
     }
 
-    expect(seen).toBeGreaterThan(90);
+    expect(seen[0]).toBeGreaterThan(90);
+    // A name that no screen uses any more has to leave the list.
+    expect(seen).not.toContain(0);
     expect(offenders).toEqual([]);
   });
 });
@@ -207,5 +215,27 @@ describe("admin tables and lists fit a phone (#2280, #2272)", () => {
 
     expect(seen).toBeGreaterThan(20);
     expect(offenders).toEqual([]);
+  });
+});
+
+describe("a row header shows its value as it is stored (#2298)", () => {
+  // A key such as `system.ops_alert` was shown as `SYSTEM.OPS_ALERT`, small and
+  // pale, because the rules for column headers named every <th>.
+  test("only the headers of columns are set in capitals", async () => {
+    const css = (await readFile("src/styles/admin.css", "utf8")).replace(
+      /\/\*[\s\S]*?\*\//g,
+      ""
+    );
+    const inCapitals = [
+      ...css.matchAll(/([^{}]+)\{[^{}]*text-transform:\s*uppercase/g)
+    ]
+      .flatMap(([, selectors]) => selectors!.split(","))
+      .map((selector) => selector.trim())
+      .filter((selector) => /\bth\b/.test(selector));
+
+    expect(inCapitals).toEqual([
+      ".data-table thead th",
+      ".admin-table thead th"
+    ]);
   });
 });
