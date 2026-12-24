@@ -1,4 +1,4 @@
-import { markClientPooled } from "./pooled-client-registry";
+import { markClientPooled, setDirectProbe } from "./pooled-client-registry";
 import { log } from "../logging/logger";
 
 export type ClientKind = "app" | "worker" | "setup";
@@ -155,16 +155,17 @@ function buildClient(databaseUrl: string, kind: ClientKind): Bun.SQL {
 
   // Issue #1286: PgBouncer rejects an unknown startup parameter
   // ("unsupported startup parameter: statement_timeout", verified against
-  // PgBouncer 1.25), so under `DATABASE_PGBOUNCER=true` the timeout is NOT sent
+  // PgBouncer 1.25 and 1.26), so under `DATABASE_PGBOUNCER=true` it is NOT sent
   // at connect time. `withTenant` applies it per transaction instead
   // (`SET LOCAL statement_timeout`), and the runbook recommends a role-level
   // `ALTER ROLE ... SET statement_timeout` for queries outside a transaction.
-  return new Bun.SQL(databaseUrl, {
+  const asDirect = {
+    connection: { statement_timeout: resolveStatementTimeoutMs() }
+  };
+  const client = new Bun.SQL(databaseUrl, {
     max: poolMax,
     prepare: !usePgBouncer,
-    ...(usePgBouncer
-      ? {}
-      : { connection: { statement_timeout: resolveStatementTimeoutMs() } }),
+    ...(usePgBouncer ? {} : asDirect),
     onconnect: (err) => {
       if (err) {
         log("error", "database.connection.failed", {
@@ -175,6 +176,17 @@ function buildClient(databaseUrl: string, kind: ClientKind): Bun.SQL {
       }
     }
   });
+
+  // Issue #1973: the same refusal tells a job that takes a lock whether
+  // PgBouncer listens at an address that says nothing.
+  if (usePgBouncer) {
+    setDirectProbe(
+      client,
+      () => new Bun.SQL(databaseUrl, { max: 1, ...asDirect })
+    );
+  }
+
+  return client;
 }
 
 /**

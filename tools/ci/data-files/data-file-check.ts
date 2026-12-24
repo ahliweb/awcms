@@ -6,13 +6,14 @@
  *   bun tools/ci/data-files/data-file-check.ts                       run in the repository root
  *   bun tools/ci/data-files/data-file-check.ts --range main..HEAD    also find data that these commits add and take out again
  *
- * Reads tracked files only and prints paths and categories, never content.
+ * Reads tracked files only, on disk and in git where the two differ. Prints paths and categories, never content.
  * Files that belong in git are listed with a reason in tools/ci/data-files/exceptions.json.
  * Exit codes: 0 pass, 1 a data file without an exception or a stale exception, 2 tool error (fails closed).
  */
 import {
   closeSync,
   existsSync,
+  lstatSync,
   openSync,
   readFileSync,
   readSync
@@ -298,10 +299,6 @@ export function parseExceptions(text: string): Exception[] {
 
 const covers = (e: Exception, f: Finding): boolean =>
   e.path.endsWith("/") ? f.path.startsWith(e.path) : f.path === e.path;
-const uncovered = (
-  found: readonly Finding[],
-  exceptions: readonly Exception[]
-): Finding[] => found.filter((f) => !exceptions.some((e) => covers(e, f)));
 
 /** `open`: findings without an exception. `stale`: exceptions that cover nothing, or a folder whose file count changed. */
 export function judge(
@@ -316,7 +313,10 @@ export function judge(
         `${e.path}: covers ${n} data file(s), the exception says ${e.files ?? 1}`
       );
   }
-  return { open: uncovered(found, exceptions), stale };
+  return {
+    open: found.filter((f) => !exceptions.some((e) => covers(e, f))),
+    stale
+  };
 }
 
 function git(args: string[], stdin = ""): Buffer {
@@ -350,35 +350,96 @@ function readFile(path: string, bytes?: number): Uint8Array {
   }
 }
 
-/** Data files that the commits of `range` wrote and that are gone or changed now. After a merge the history still has them. */
-function replacedFiles(range: string, tracked: Map<string, string>): Finding[] {
+interface Version {
+  path: string;
+  blob: string;
+}
+
+/** Tracked data files. A file that is changed or missing on disk is also read as git has it, because a commit has that version. */
+function trackedData(tracked: Map<string, string>): Finding[] {
+  // Unlike `diff-files`, `diff` compares content, so a copied checkout with new file times is not read twice.
+  const changed = new Set(
+    git(["--no-optional-locks", "diff", "--name-only", "-z"])
+      .toString()
+      .split("\0")
+  );
+  const found: Finding[] = [],
+    unlikeDisk: Version[] = [];
+  for (const [path, blob] of tracked) {
+    const onDisk =
+      lstatSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
+    const category = onDisk
+      ? categoryOf(path, (bytes) => readFile(path, bytes))
+      : undefined;
+    if (category) found.push({ path, category });
+    else if (!onDisk || changed.has(path)) unlikeDisk.push({ path, blob });
+  }
+  return [...found, ...dataInGit(unlikeDisk)];
+}
+
+/**
+ * Data files that the commits of `range` wrote and that are gone or changed now. After a merge the history still has them.
+ * A file in `current` was already judged, with its exception. That holds for its older versions and for its older name.
+ */
+function replacedFiles(
+  range: string,
+  tracked: Map<string, string>,
+  current: readonly Finding[]
+): Finding[] {
+  // `-c` shows of a merge commit only what differs from every parent. The rest came with a commit that is read itself.
   const log = git([
     "log",
+    "-c",
     "--format=",
     "--raw",
     "-z",
     "--no-abbrev",
     "--no-renames",
-    "--diff-filter=AM",
+    "--diff-filter=d",
     range,
     "--"
   ])
     .toString()
     .split("\0");
-  const written: { path: string; blob: string }[] = [];
+  const names = new Set(current.map((f) => f.path)),
+    blobs = new Set(current.map((f) => tracked.get(f.path)));
+  const written = new Map<string, Version>();
   for (let i = 0; i + 1 < log.length; i += 2) {
-    const [, mode, , blob] = log[i]!.trim().split(" ");
-    if (mode?.startsWith("100") && tracked.get(log[i + 1]!) !== blob)
-      written.push({ path: log[i + 1]!, blob: blob! });
+    // One colon, one mode and one blob for each parent, then the mode and the blob of the commit.
+    const fields = log[i]!.trim().split(" "),
+      path = log[i + 1]!,
+      parents = fields[0]!.lastIndexOf(":") + 1,
+      blob = fields[2 * parents + 1]!;
+    if (parents < 1 || fields.length !== 2 * parents + 3)
+      throw new Error("git log answered in an unknown form");
+    if (
+      fields[parents]!.startsWith("100") &&
+      tracked.get(path) !== blob &&
+      !names.has(path) &&
+      !blobs.has(blob)
+    )
+      written.set(`${blob} ${path}`, { path, blob });
   }
-  const contents = readBlobs([...new Set(written.map((w) => w.blob))]);
-  const found = new Map<string, Finding>();
-  for (const { path, blob } of written) {
-    const content = contents.get(blob)!,
-      category = categoryOf(path, (bytes) => content.subarray(0, bytes));
-    if (category) found.set(path, { path, category });
+  return [
+    ...new Map(
+      dataInGit([...written.values()]).map((f) => [f.path, f])
+    ).values()
+  ];
+}
+
+/** Reads in groups: the history of a large merge can hold gigabytes, and Bun misreads an answer above 2 GB. */
+function dataInGit(files: readonly Version[]): Finding[] {
+  const found: Finding[] = [];
+  for (let i = 0; i < files.length; i += 500) {
+    const group = files.slice(i, i + 500),
+      contents = readBlobs([...new Set(group.map((f) => f.blob))]);
+    for (const { path, blob } of group) {
+      const content = contents.get(blob)!,
+        category = categoryOf(path, (bytes) => content.subarray(0, bytes));
+      if (category) found.push({ path, category });
+    }
   }
-  return [...found.values()];
+  return found;
 }
 
 function readBlobs(ids: string[]): Map<string, Uint8Array> {
@@ -399,21 +460,12 @@ function main(args: string[]): number {
   if (args.length && (args.length !== 2 || option !== "--range" || !range))
     throw new Error("usage: data-file-check.ts [--range <from>..<to>]");
   const tracked = trackedFiles(),
-    found: Finding[] = [];
-  for (const path of tracked.keys()) {
-    const category = categoryOf(path, (bytes) => readFile(path, bytes));
-    if (category) found.push({ path, category });
-  }
+    found = trackedData(tracked);
   const exceptions = existsSync(EXCEPTIONS_PATH)
     ? parseExceptions(readFileSync(EXCEPTIONS_PATH, "utf8"))
     : [];
   const { open, stale } = judge(found, exceptions);
-  const replaced = range
-    ? uncovered(replacedFiles(range, tracked), [
-        ...exceptions,
-        ...open.map((f) => ({ ...f, reason: "listed" }))
-      ])
-    : [];
+  const replaced = range ? replacedFiles(range, tracked, found) : [];
   const lines = [
     ...open.map((f) => `${f.path} [${f.category}]`),
     ...replaced.map(
