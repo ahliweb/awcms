@@ -78,6 +78,13 @@ const PLATFORM_ROUTES: readonly { route: string; reason: string }[] = [
       "envelope for /api/*)."
   },
   {
+    route: "/500",
+    reason:
+      "What Astro renders when any route throws (Issue #2283), so it answers for " +
+      "all modules at once. A module owning it could be disabled, and every " +
+      "failure would read as a 404 again."
+  },
+  {
     route: "/index",
     reason:
       "The deployment domain's front door (ADR-0083), which is the platform's " +
