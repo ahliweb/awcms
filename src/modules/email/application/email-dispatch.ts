@@ -84,14 +84,13 @@ import {
 } from "../domain/mailketing-v2-contract";
 import { createMailketingV2Provider } from "../infrastructure/mailketing-v2-provider";
 import { fetchSuppressionIndex } from "./suppression-index";
+import { fetchTenantMailLocale } from "./tenant-mail-locale";
 import {
   renderEmailTemplate,
   type EmailTemplateSource
 } from "../domain/email-template-render";
 import type { EmailProvider } from "../domain/email-provider-contract";
 import { resolveEmailProvider } from "../infrastructure/email-provider-resolver";
-
-const DEFAULT_RENDER_LOCALE = "en";
 
 const MODULE_KEY = "email";
 const CIRCUIT_BREAKER_KEY = "email-mailketing";
@@ -474,18 +473,6 @@ async function expireOverdueSenderRows(
   );
 }
 
-/** `awcms_tenants` has no RLS (it's the root table, not tenant-scoped data — same reasoning `object-sync-dispatch.ts` relies on) — queried directly, no `withTenant` needed. Falls back to `DEFAULT_RENDER_LOCALE` if the tenant row is somehow missing (defensive; should never happen for an active tenant). */
-async function fetchTenantDefaultLocale(
-  sql: Bun.SQL,
-  tenantId: string
-): Promise<string> {
-  const rows = (await sql`
-    SELECT default_locale FROM awcms_tenants WHERE id = ${tenantId}
-  `) as { default_locale: string }[];
-
-  return rows[0]?.default_locale ?? DEFAULT_RENDER_LOCALE;
-}
-
 /**
  * `ON CONFLICT DO NOTHING` on `awcms_email_delivery_attempts_unique_attempt`
  * (`UNIQUE (message_id, attempt_no)`, `sql/014`) — required by the expired-
@@ -848,7 +835,7 @@ export async function dispatchEmailQueue(
   /** Loaded once per pass, on first need, for every lane alike. */
   async function prepareRendering(): Promise<void> {
     if (renderLocale === null) {
-      renderLocale = await fetchTenantDefaultLocale(sql, tenantId);
+      renderLocale = await fetchTenantMailLocale(sql, tenantId);
       loadTemplate = createTemplateLoader(sql, tenantId);
     }
   }

@@ -28,13 +28,12 @@
 import { enqueueAnnouncement } from "./announcement-directory";
 import { isEmailRecipientRingAvailable } from "../domain/email-recipient-hash";
 import { logRecipientRingUnavailable } from "./recipient-ring-guard";
+import { fetchTenantMailLocale } from "./tenant-mail-locale";
 import type {
   WorkflowNotificationOutcome,
   WorkflowNotificationPort,
   WorkflowNotificationRequest
 } from "../../_shared/ports/workflow-notification-port";
-
-const DEFAULT_RENDER_LOCALE = "en";
 
 export function createEmailWorkflowNotificationAdapter(): WorkflowNotificationPort {
   return {
@@ -50,11 +49,6 @@ export function createEmailWorkflowNotificationAdapter(): WorkflowNotificationPo
         return { queued: 0 };
       }
 
-      // `awcms_tenants` has no RLS (the root table), as in `email-dispatch.ts`.
-      const locales = (await tx`
-        SELECT default_locale FROM awcms_tenants WHERE id = ${request.tenantId}
-      `) as { default_locale: string }[];
-
       const result = await enqueueAnnouncement(
         tx,
         request.tenantId,
@@ -62,7 +56,7 @@ export function createEmailWorkflowNotificationAdapter(): WorkflowNotificationPo
         request.variables,
         { type: "users", userIds: request.recipientTenantUserIds },
         request.correlationId ?? crypto.randomUUID(),
-        locales[0]?.default_locale ?? DEFAULT_RENDER_LOCALE
+        await fetchTenantMailLocale(tx, request.tenantId)
       );
 
       // `null` = no active template for this tenant: nothing was queued.
