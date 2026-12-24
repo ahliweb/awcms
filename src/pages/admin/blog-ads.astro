@@ -41,6 +41,7 @@
  * the authority.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminTime from "../../components/AdminTime.astro";
 import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
@@ -129,18 +130,6 @@ const bySlot = AD_PLACEMENT_KEYS.map((key) => ({
 }));
 
 const filledSlots = bySlot.filter((slot) => slot.placements.length > 0).length;
-
-/** `datetime-local` wants `YYYY-MM-DDTHH:mm`; the column is `timestamptz`. */
-function toLocalInputValue(value: Date | null): string {
-  return value ? value.toISOString().slice(0, 16) : "";
-}
-
-function formatWindow(placement: AdPlacementView): string {
-  if (!placement.startsAt && !placement.endsAt) return "—";
-  const from = placement.startsAt ? placement.startsAt.toISOString() : "…";
-  const to = placement.endsAt ? placement.endsAt.toISOString() : "…";
-  return `${from} → ${to}`;
-}
 ---
 
 <AdminLayout
@@ -281,7 +270,17 @@ function formatWindow(placement: AdPlacementView): string {
                       </span>
                     </td>
                     <td data-label={t("Schedule")}>
-                      <span class="cell-muted">{formatWindow(placement)}</span>
+                      <span class="cell-muted">
+                        {placement.startsAt || placement.endsAt ? (
+                          <>
+                            <AdminTime value={placement.startsAt} none="…" />
+                            {" → "}
+                            <AdminTime value={placement.endsAt} none="…" />
+                          </>
+                        ) : (
+                          "—"
+                        )}
+                      </span>
                     </td>
                     {canConfigure && (
                       <td data-label={t("Actions")}>
@@ -545,7 +544,7 @@ function formatWindow(placement: AdPlacementView): string {
             id="ad-starts-at"
             name="startsAt"
             type="datetime-local"
-            value={toLocalInputValue(editing?.startsAt ?? null)}
+            data-instant={editing?.startsAt?.toISOString()}
           />
         </div>
 
@@ -555,7 +554,7 @@ function formatWindow(placement: AdPlacementView): string {
             id="ad-ends-at"
             name="endsAt"
             type="datetime-local"
-            value={toLocalInputValue(editing?.endsAt ?? null)}
+            data-instant={editing?.endsAt?.toISOString()}
           />
           <p class="form-hint">
             {t(
@@ -564,7 +563,7 @@ function formatWindow(placement: AdPlacementView): string {
           </p>
         </div>
 
-        <div class="form-actions">
+        <div class="admin-form-actions">
           <button class="btn-primary" type="submit">
             {editing ? t("Save placement") : t("Create placement")}
           </button>
@@ -654,7 +653,8 @@ function formatWindow(placement: AdPlacementView): string {
     mutateAndReload,
     onAction,
     onSubmit,
-    sendJson
+    sendJson,
+    showStoredDateTimes
   } from "../../lib/ui/admin-form-client";
   import { confirmAction } from "../../lib/ui/confirm-dialog-client";
   import { wireMediaPickers } from "../../lib/ui/media-picker-client";
@@ -664,6 +664,7 @@ function formatWindow(placement: AdPlacementView): string {
 
   const BASE = "/api/v1/news-portal/ad-placements";
 
+  showStoredDateTimes();
   wireMediaPickers("No image attached.");
 
   onAction(".ad-delete-btn", async (button) => {

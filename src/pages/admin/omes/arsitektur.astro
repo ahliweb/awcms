@@ -49,6 +49,7 @@
  * the full reasoning.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminTime from "../../../components/AdminTime.astro";
 import "../../../styles/admin-screens.css";
 import "../../../styles/omes-control-center.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
@@ -151,7 +152,9 @@ const totalCapabilities =
             </div>
             <div>
               <dt>{t("Vendored at")}</dt>
-              <dd class="cell-muted">{snapshot.provenance.vendoredAt}</dd>
+              <dd class="cell-muted">
+                <AdminTime value={snapshot.provenance.vendoredAt} />
+              </dd>
             </div>
           </dl>
         </section>

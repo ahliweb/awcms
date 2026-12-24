@@ -1509,42 +1509,44 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
                         )}
                       </td>
                       {(data.canUpdateLocation || data.canConfigurePolicy) && (
-                        <td data-label={t("Actions")}>
-                          {data.canUpdateLocation && (
-                            <button
-                              type="button"
-                              class="module-toggle js-save-location-details"
-                              data-location-id={location.id}
-                            >
-                              {t("Save details")}
-                            </button>
-                          )}
-                          {data.canUpdateLocation &&
-                            location.status === "active" && (
+                        <td class="stacked-block" data-label={t("Actions")}>
+                          <div class="row-actions">
+                            {data.canUpdateLocation && (
                               <button
                                 type="button"
-                                class="btn-inline btn-inline--danger js-location-status"
+                                class="module-toggle js-save-location-details"
                                 data-location-id={location.id}
-                                data-confirm={t(
-                                  "Deactivate {code}? Nothing can be posted to it until it is reactivated. Its history and balances stay.",
-                                  { code: location.code }
-                                )}
-                                data-next-status="inactive"
                               >
-                                {t("Deactivate")}
+                                {t("Save details")}
                               </button>
                             )}
-                          {data.canUpdateLocation &&
-                            location.status === "inactive" && (
-                              <button
-                                type="button"
-                                class="module-toggle js-location-status"
-                                data-location-id={location.id}
-                                data-next-status="active"
-                              >
-                                {t("Reactivate")}
-                              </button>
-                            )}
+                            {data.canUpdateLocation &&
+                              location.status === "active" && (
+                                <button
+                                  type="button"
+                                  class="btn-inline btn-inline--danger js-location-status"
+                                  data-location-id={location.id}
+                                  data-confirm={t(
+                                    "Deactivate {code}? Nothing can be posted to it until it is reactivated. Its history and balances stay.",
+                                    { code: location.code }
+                                  )}
+                                  data-next-status="inactive"
+                                >
+                                  {t("Deactivate")}
+                                </button>
+                              )}
+                            {data.canUpdateLocation &&
+                              location.status === "inactive" && (
+                                <button
+                                  type="button"
+                                  class="module-toggle js-location-status"
+                                  data-location-id={location.id}
+                                  data-next-status="active"
+                                >
+                                  {t("Reactivate")}
+                                </button>
+                              )}
+                          </div>
                         </td>
                       )}
                     </tr>

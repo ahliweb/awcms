@@ -1729,8 +1729,17 @@ export const READER_BUDGET_BYTES = 39_000;
  * 290 B over the effective budget (468,236 B against 467,946 B). Issue #2223
  * landed first and took 199 B off the surface, which leaves 91 B over; 91 B
  * plus the usual 140 B margin. The gate re-measures the combined bundle.
+ *
+ * **Raised for Issue #2278** (saving an ad or a homepage section no longer moves
+ * its schedule): +343 B (440,647 -> 440,990). Only the browser knows the
+ * reader's timezone, so a stored time has to be shown by a script:
+ * `showStoredDateTimes()` is new, and `localDateTimeToInstant()` gives an
+ * untouched control its stored time back, both in
+ * `src/lib/ui/admin-form-client.ts`. Measured on the branch with #2274 merged,
+ * the APP surface is 468,380 B, 203 B over the effective budget of 468,177 B;
+ * 203 B plus the usual 140 B margin. The gate re-measures the combined bundle.
  */
-export const APP_BUDGET_BYTES = 440_647;
+export const APP_BUDGET_BYTES = 440_990;
 
 /**
  * Largest file at baseline 16,800 B (2026-08-05) + 25% was 21,000 B.

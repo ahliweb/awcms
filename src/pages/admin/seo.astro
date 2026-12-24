@@ -58,6 +58,7 @@
  * time.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminTime from "../../components/AdminTime.astro";
 import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
@@ -1240,7 +1241,9 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
                   </td>
                   <td data-label={t("Hits")}>{row.hitCount}</td>
                   <td data-label={t("Last seen")}>
-                    <span class="cell-muted">{row.lastSeenAt}</span>
+                    <span class="cell-muted">
+                      <AdminTime value={row.lastSeenAt} />
+                    </span>
                   </td>
                   <td data-label={t("Status")}>
                     <span

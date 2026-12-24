@@ -53,6 +53,7 @@
  * is the authority.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminTime from "../../components/AdminTime.astro";
 import RowActions from "../../components/RowActions.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
@@ -237,10 +238,6 @@ const canConfigureWidgets =
 const canConfigureTheme =
   screen.state === "allowed" && screen.data.canConfigureTheme;
 
-function formatTimestamp(value: Date | null): string {
-  return value ? value.toISOString() : "—";
-}
-
 function linkWith(overrides: Record<string, string | null>): string {
   const params = new URLSearchParams(Astro.url.search);
   for (const [key, value] of Object.entries(overrides)) {
@@ -410,7 +407,7 @@ const editingWidget =
                   </td>
                   <td data-label={t("Updated")}>
                     <span class="cell-muted">
-                      {formatTimestamp(entry.updatedAt)}
+                      <AdminTime value={entry.updatedAt} />
                     </span>
                   </td>
                   {canConfigureTemplates && (
@@ -605,7 +602,7 @@ const editingWidget =
                   </td>
                   <td data-label={t("Updated")}>
                     <span class="cell-muted">
-                      {formatTimestamp(entry.updatedAt)}
+                      <AdminTime value={entry.updatedAt} />
                     </span>
                   </td>
                   {canConfigureMenus && (

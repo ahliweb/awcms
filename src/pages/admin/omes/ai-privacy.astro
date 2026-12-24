@@ -41,6 +41,7 @@
  * sent at ingest time.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminTime from "../../../components/AdminTime.astro";
 import "../../../styles/admin-screens.css";
 import "../../../styles/omes-control-center.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
@@ -158,10 +159,6 @@ function canRenderApprove(row: AiPrivacyPostureSummary): boolean {
     return false;
   }
   return decision.reasonCodes.length > 0;
-}
-
-function formatTimestamp(value: string | null): string {
-  return value ?? "—";
 }
 ---
 
@@ -302,52 +299,54 @@ function formatTimestamp(value: string | null): string {
                     </td>
                     <td data-label={t("Last verified")}>
                       <span class="cell-muted">
-                        {formatTimestamp(row.lastVerifiedAt)}
+                        <AdminTime value={row.lastVerifiedAt} />
                       </span>
                     </td>
                     <td data-label={t("Actions")}>
-                      {canApprovePermission && canRenderApprove(row) ? (
-                        <>
-                          <button
-                            type="button"
-                            class="btn-inline js-egress-decide"
-                            data-approve="true"
-                            data-server-id={row.serverId}
-                            data-policy-version={
-                              row.latestDecision!.policyVersion
-                            }
-                            data-classification={
-                              row.latestDecision!.classification
-                            }
-                            data-destination={row.latestDecision!.destination}
-                            data-reason-code={
-                              row.latestDecision!.reasonCodes[0]
-                            }
-                          >
-                            {t("Approve")}
-                          </button>
-                          <button
-                            type="button"
-                            class="btn-inline btn-inline--danger js-egress-decide"
-                            data-approve="false"
-                            data-server-id={row.serverId}
-                            data-policy-version={
-                              row.latestDecision!.policyVersion
-                            }
-                            data-classification={
-                              row.latestDecision!.classification
-                            }
-                            data-destination={row.latestDecision!.destination}
-                            data-reason-code={
-                              row.latestDecision!.reasonCodes[0]
-                            }
-                          >
-                            {t("Deny")}
-                          </button>
-                        </>
-                      ) : (
-                        <span class="cell-muted">—</span>
-                      )}
+                      <div class="row-actions">
+                        {canApprovePermission && canRenderApprove(row) ? (
+                          <>
+                            <button
+                              type="button"
+                              class="btn-inline js-egress-decide"
+                              data-approve="true"
+                              data-server-id={row.serverId}
+                              data-policy-version={
+                                row.latestDecision!.policyVersion
+                              }
+                              data-classification={
+                                row.latestDecision!.classification
+                              }
+                              data-destination={row.latestDecision!.destination}
+                              data-reason-code={
+                                row.latestDecision!.reasonCodes[0]
+                              }
+                            >
+                              {t("Approve")}
+                            </button>
+                            <button
+                              type="button"
+                              class="btn-inline btn-inline--danger js-egress-decide"
+                              data-approve="false"
+                              data-server-id={row.serverId}
+                              data-policy-version={
+                                row.latestDecision!.policyVersion
+                              }
+                              data-classification={
+                                row.latestDecision!.classification
+                              }
+                              data-destination={row.latestDecision!.destination}
+                              data-reason-code={
+                                row.latestDecision!.reasonCodes[0]
+                              }
+                            >
+                              {t("Deny")}
+                            </button>
+                          </>
+                        ) : (
+                          <span class="cell-muted">—</span>
+                        )}
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -448,7 +447,7 @@ function formatTimestamp(value: string | null): string {
                     </td>
                     <td data-label={t("Decided")}>
                       <span class="cell-muted">
-                        {formatTimestamp(approval.decidedAt)}
+                        <AdminTime value={approval.decidedAt} />
                       </span>
                     </td>
                   </tr>

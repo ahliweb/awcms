@@ -32,6 +32,7 @@
  * so it works for whoever can see the page.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminTime from "../../components/AdminTime.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -171,11 +172,6 @@ const TRANSPORT_LABEL: Record<"web_push" | "fcm", string> = {
   web_push: t("Web Push"),
   fcm: t("FCM")
 };
-
-function formatTimestamp(value: Date | string | null): string {
-  if (value === null) return "—";
-  return typeof value === "string" ? value : value.toISOString();
-}
 
 const messageColumns = canCancel ? 8 : 7;
 ---
@@ -427,11 +423,11 @@ const messageColumns = canCancel ? 8 : 7;
         <p class="admin-card-hint">
           {t("Oldest still waiting:")}{" "}
           <strong data-push-time="oldestPendingAt">
-            {formatTimestamp(summary?.oldestPendingAt ?? null)}
+            <AdminTime value={summary?.oldestPendingAt ?? null} seconds />
           </strong>{" "}
           {t("· next retry due:")}{" "}
           <strong data-push-time="nextAttemptAt">
-            {formatTimestamp(summary?.nextAttemptAt ?? null)}
+            <AdminTime value={summary?.nextAttemptAt ?? null} seconds />
           </strong>
         </p>
       </section>
@@ -506,7 +502,7 @@ const messageColumns = canCancel ? 8 : 7;
                     {message.lastError ?? "—"}
                   </td>
                   <td data-label={t("Queued")}>
-                    {formatTimestamp(message.createdAt)}
+                    <AdminTime value={message.createdAt} />
                   </td>
                   {canCancel && (
                     <td data-label={t("Action")}>
@@ -567,7 +563,7 @@ const messageColumns = canCancel ? 8 : 7;
               {attempts.map((attempt) => (
                 <tr>
                   <td data-label={t("When")}>
-                    {formatTimestamp(attempt.createdAt)}
+                    <AdminTime value={attempt.createdAt} />
                   </td>
                   <td data-label={t("Attempt")}>{attempt.attemptNo}</td>
                   <td data-label={t("Outcome")} data-outcome={attempt.outcome}>
@@ -645,10 +641,10 @@ const messageColumns = canCancel ? 8 : 7;
                     {subscription.disabledReason ?? "—"}
                   </td>
                   <td data-label={t("Last delivered")}>
-                    {formatTimestamp(subscription.lastSuccessAt)}
+                    <AdminTime value={subscription.lastSuccessAt} />
                   </td>
                   <td data-label={t("Registered")}>
-                    {formatTimestamp(subscription.createdAt)}
+                    <AdminTime value={subscription.createdAt} />
                   </td>
                 </tr>
               ))}
@@ -671,7 +667,8 @@ const messageColumns = canCancel ? 8 : 7;
     holdForNavigation,
     messageBox,
     onAction,
-    sendJson
+    sendJson,
+    utcDateTime
   } from "../../lib/ui/admin-form-client";
   import {
     disablePushOnThisDevice,
@@ -929,7 +926,7 @@ const messageColumns = canCancel ? 8 : 7;
             ? summary.oldestPendingAt
             : summary.nextAttemptAt;
 
-        cell.textContent = value ?? "—";
+        cell.textContent = value ? utcDateTime(value) : "—";
       }
     });
 

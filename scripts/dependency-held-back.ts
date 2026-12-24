@@ -53,7 +53,8 @@ export type HeldBackEntry = {
    * (online report only). The offline gate `bun run deps:held-back:check`
    * requires every EXACT-version override to have such an entry and vice versa
    * (`scripts/dependency-held-back-check.ts`). Range overrides (`^x.y.z`) are
-   * security floors, not holds, and do not belong here.
+   * security floors and do not belong here. The gate fails when one of them keeps
+   * a package below what its users ask for.
    */
   transitive?: true;
   /**

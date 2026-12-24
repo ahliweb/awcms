@@ -55,6 +55,7 @@
  * the authority.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminTime from "../../components/AdminTime.astro";
 import RowActions from "../../components/RowActions.astro";
 import CheckboxChoiceList from "../../components/CheckboxChoiceList.astro";
 import "../../styles/admin-screens.css";
@@ -164,18 +165,6 @@ function configSlugs(section: HomepageSectionView | null): string[] {
     : [];
 }
 
-/** `datetime-local` wants `YYYY-MM-DDTHH:mm`; the column is `timestamptz`. */
-function toLocalInputValue(value: Date | null): string {
-  return value ? value.toISOString().slice(0, 16) : "";
-}
-
-function formatWindow(section: HomepageSectionView): string {
-  if (!section.startsAt && !section.endsAt) return "—";
-  const from = section.startsAt ? section.startsAt.toISOString() : "…";
-  const to = section.endsAt ? section.endsAt.toISOString() : "…";
-  return `${from} → ${to}`;
-}
-
 const selectedSlugs = configSlugs(editing);
 const columnCount = 6 + (canConfigure ? 1 : 0);
 ---
@@ -283,7 +272,17 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
                     </span>
                   </td>
                   <td data-label={t("Schedule")}>
-                    <span class="cell-muted">{formatWindow(section)}</span>
+                    <span class="cell-muted">
+                      {section.startsAt || section.endsAt ? (
+                        <>
+                          <AdminTime value={section.startsAt} none="…" />
+                          {" → "}
+                          <AdminTime value={section.endsAt} none="…" />
+                        </>
+                      ) : (
+                        "—"
+                      )}
+                    </span>
                   </td>
                   {canConfigure && (
                     <td data-label={t("Actions")}>
@@ -431,7 +430,7 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
             id="section-starts-at"
             name="startsAt"
             type="datetime-local"
-            value={toLocalInputValue(editing?.startsAt ?? null)}
+            data-instant={editing?.startsAt?.toISOString()}
           />
         </div>
 
@@ -441,7 +440,7 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
             id="section-ends-at"
             name="endsAt"
             type="datetime-local"
-            value={toLocalInputValue(editing?.endsAt ?? null)}
+            data-instant={editing?.endsAt?.toISOString()}
           />
           <p class="form-hint">
             {t(
@@ -597,7 +596,7 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
           </div>
         </fieldset>
 
-        <div class="form-actions">
+        <div class="admin-form-actions">
           <button class="btn-primary" type="submit">
             {editing ? t("Save section") : t("Create section")}
           </button>
@@ -700,11 +699,13 @@ const columnCount = 6 + (canConfigure ? 1 : 0);
     mutateAndReload,
     onAction,
     onSubmit,
-    sendJson
+    sendJson,
+    showStoredDateTimes
   } from "../../lib/ui/admin-form-client";
   import { confirmAction } from "../../lib/ui/confirm-dialog-client";
   import { initChoiceLists } from "../../lib/ui/checkbox-choice-list-client";
 
+  showStoredDateTimes();
   initChoiceLists();
 
   const actionError = messageBox("homepage-action-error");

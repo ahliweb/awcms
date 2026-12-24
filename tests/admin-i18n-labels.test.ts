@@ -40,8 +40,12 @@ import {
   blogTaxonomyHeadings
 } from "../src/lib/i18n/labels/blog-content";
 import { auditSeverityLabel } from "../src/lib/i18n/labels/audit-severity";
-import { omesEnrollmentStatusLabel } from "../src/lib/i18n/labels/omes-enrollment";
+import {
+  omesEnrollmentStatusLabel,
+  omesEnrollmentStatusTone
+} from "../src/lib/i18n/labels/omes-enrollment";
 import { omesOperationStatusLabel } from "../src/lib/i18n/labels/omes-operation";
+import { tenantStatusLabel } from "../src/lib/i18n/labels/tenant-status";
 import { getTranslator } from "../src/lib/i18n";
 import {
   BLOG_CONTENT_STATUSES,
@@ -120,9 +124,15 @@ describe("a page hands down every message its script reads (Issue #2223)", () =>
 });
 
 /** `i18n:screens:check` does not follow a text that reaches the template under a name. */
-describe("the states of two screens follow the reader's language (Issue #2233)", () => {
+describe("the states of three screens follow the reader's language (Issues #2233, #2261)", () => {
   const screen = (name: string): string =>
     readFileSync(join(ADMIN_PAGES_ROOT, name), "utf8");
+
+  test("/admin shows the label of the tenant's status, not the stored value", () => {
+    expect(screen("index.astro")).toMatch(
+      /\{tenantStatusLabel\(t, dashboard\.tenantActivity\.tenantStatus\)\}/
+    );
+  });
 
   test("/admin/blog offers the label of a status or visibility, not the stored value", () => {
     const choices = [
@@ -216,6 +226,14 @@ describe("shared enum label helpers stay exhaustive (Issue #861)", () => {
     );
   });
 
+  test("omesEnrollmentStatusTone tells the statuses apart, and leaves an unrecognised one neutral", () => {
+    expect(
+      ["pending", "enrolled", "revoked", "expired", "not_a_real_status"].map(
+        omesEnrollmentStatusTone
+      )
+    ).toEqual(["info", "success", "danger", "neutral", "neutral"]);
+  });
+
   test("omesOperationStatusLabel translates every known status away from its raw form", () => {
     for (const status of [
       "requested",
@@ -233,5 +251,12 @@ describe("shared enum label helpers stay exhaustive (Issue #861)", () => {
     expect(omesOperationStatusLabel(t, "not_a_real_status")).toBe(
       "not_a_real_status"
     );
+  });
+
+  test("tenantStatusLabel translates every known status, and only those", () => {
+    for (const status of ["active", "inactive", "suspended"] as const) {
+      expect(tenantStatusLabel(t, status)).not.toBe(status);
+    }
+    expect(tenantStatusLabel(t, "not_a_real_status")).toBe("not_a_real_status");
   });
 });

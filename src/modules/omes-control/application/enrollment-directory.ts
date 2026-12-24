@@ -67,9 +67,7 @@ function toSummary(row: EnrollmentRow): EnrollmentSummary {
     hostname: row.hostname,
     workerId: row.worker_id,
     status: row.status,
-    publicKeyFingerprint: row.public_key
-      ? fingerprintPublicKey(row.public_key)
-      : null,
+    publicKeyFingerprint: fingerprintPublicKey(row.public_key),
     challengeExpiresAt: row.challenge_expires_at?.toISOString() ?? null,
     enrolledAt: row.enrolled_at?.toISOString() ?? null,
     revokedAt: row.revoked_at?.toISOString() ?? null,

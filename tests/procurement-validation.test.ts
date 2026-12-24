@@ -249,6 +249,9 @@ describe("document validation", () => {
       errorsOf(validateCreateDocument(receive({ documentDate: "2026-02-31" })))
     ).toContain("documentDate");
     expect(
+      errorsOf(validateCreateDocument(receive({ documentDate: "0000-01-01" })))
+    ).toContain("documentDate");
+    expect(
       validateCreateDocument(receive({ documentDate: "2026-02-28" })).valid
     ).toBe(true);
     expect(

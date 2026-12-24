@@ -499,38 +499,43 @@ function eventDetail(event: {
                       <td data-label={t("Received")}>
                         {formatUtcMinute(event.receivedAt)}
                       </td>
-                      <td data-label={t("Review")}>
-                        <span
-                          class="admin-status-pill"
-                          data-tone={reviewStatusTone(event.reviewStatus)}
-                        >
-                          <span
-                            class="admin-status-pill-dot"
-                            aria-hidden="true"
-                          />
-                          {reviewStatusLabel(t, event.reviewStatus)}
-                        </span>
-                        {event.reviewable && (
-                          <>
-                            {" "}
-                            <button
-                              type="button"
-                              class="btn btn-secondary js-email-event-review"
-                              data-event-id={event.id}
-                              data-decision="confirm"
+                      <td class="stacked-block" data-label={t("Review")}>
+                        <div class="row-actions">
+                          {/* On a phone the row stretches its items; inside
+                              this one the status stays as wide as its words. */}
+                          <div>
+                            <span
+                              class="admin-status-pill"
+                              data-tone={reviewStatusTone(event.reviewStatus)}
                             >
-                              {t("Confirm into suppression")}
-                            </button>{" "}
-                            <button
-                              type="button"
-                              class="btn btn-secondary js-email-event-review"
-                              data-event-id={event.id}
-                              data-decision="dismiss"
-                            >
-                              {t("Dismiss")}
-                            </button>
-                          </>
-                        )}
+                              <span
+                                class="admin-status-pill-dot"
+                                aria-hidden="true"
+                              />
+                              {reviewStatusLabel(t, event.reviewStatus)}
+                            </span>
+                          </div>
+                          {event.reviewable && (
+                            <>
+                              <button
+                                type="button"
+                                class="btn btn-secondary js-email-event-review"
+                                data-event-id={event.id}
+                                data-decision="confirm"
+                              >
+                                {t("Confirm into suppression")}
+                              </button>
+                              <button
+                                type="button"
+                                class="btn btn-secondary js-email-event-review"
+                                data-event-id={event.id}
+                                data-decision="dismiss"
+                              >
+                                {t("Dismiss")}
+                              </button>
+                            </>
+                          )}
+                        </div>
                       </td>
                     </tr>
                   ))}

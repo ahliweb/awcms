@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:b612e74a3ea0ac084f1677ef8b02dcace095a83b57fc58f4b556bb9535a9d765 -->
+<!-- i18n-source-hash: sha256:8f3decdf811467ba066996a54ac8860bb5ad61dfd2c2cc32bf25a3b94b137137 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -250,9 +250,9 @@ fill gelap save bar memakai ulang
 `--color-sidebar-bg`/`--color-sidebar-surface` alih-alih warna baru, karena
 perannya sama seperti topbar/sidebar: "chrome gelap di atas kanvas terang".
 
-### Komponen layar System: AdminFormCard, RowActions, petunjuk bidang (Isu #1725, #1726, #1728, #1796)
+### Komponen layar System: AdminFormCard, RowActions, AdminTime, petunjuk bidang (Isu #1725, #1726, #1728, #1796, #2261)
 
-Tiga bagian bersama menjaga layar System (`/admin/*`) tetap seragam. Pakai sebelum menulis markup sendiri.
+Empat bagian bersama menjaga layar System (`/admin/*`) tetap seragam. Pakai sebelum menulis markup sendiri.
 
 **`AdminFormCard`** (`src/components/AdminFormCard.astro`) menampilkan form buat/ubah sebagai kartu berjudul.
 
@@ -271,6 +271,16 @@ Tiga bagian bersama menjaga layar System (`/admin/*`) tetap seragam. Pakai sebel
 - **Pakai** untuk baris dengan beberapa tombol polos setara. **Jangan pakai** untuk baris yang aksinya membuka form ubah tersembunyi: itu butuh rancangan sendiri. Butir menu boleh membuka dialog, termasuk panel alasan (`/admin/blog`): klien memindahkan fokus ke tombol More sebelum handler butir berjalan, jadi menutup dialog mengembalikan fokus ke sana. Sapuan Isu #1796 mencatat layar mana yang diubah dan mana yang dikecualikan, beserta alasannya.
 
 `tests/admin-row-actions-contract.test.ts` memuat daftar layar yang sudah diubah; tambahkan layarmu ke sana.
+
+**Tombol yang bersebelahan** berdiri di dalam `<div class="admin-form-actions">` di formulir atau panel, dan di dalam `<div class="row-actions">` di sel tabel yang tidak memakai `RowActions`. Keduanya memberi jarak 8 px, juga saat barisnya melipat. Tanpa kelas seperti itu tombolnya menempel, karena build membuang ganti baris di antaranya (Issue #2268). `tests/astro-template-spacing.test.ts` gagal bila ada pasangan tanpa kelas itu. Di ponsel, setiap tombol di sel tabel kecuali `btn-inline` selebar selnya. Sel yang memuat tombol seperti itu di samping tombol lain juga diberi kelas `stacked-block`, sehingga keduanya tersusun ke bawah, di bawah nama kolomnya.
+
+**`AdminTime`** (`src/components/AdminTime.astro`) menampilkan waktu tersimpan. `<AdminTime value={row.createdAt} />` menulis "23 Des 2026, 03.41 UTC" dalam bahasa pembaca, dengan zona di dalam teksnya dan nilai persisnya di `<time datetime>`.
+
+- `none`: kata terjemahan yang tampil bila waktunya tidak ada. Bawaannya tanda pisah.
+- `seconds`: untuk daftar kejadian, yang beberapa di antaranya bisa jatuh dalam satu menit.
+- Di dalam kalimat terjemahan, pakai `formatUtcDateTime()` dari `src/lib/i18n`. Skrip halaman yang menggambar ulang sebuah daftar memakai `utcDateTime()` dari `src/lib/ui/admin-form-client.ts`, yang menulis kata yang sama dengan `seconds`.
+- Jangan pernah menampilkan nilai tersimpannya (`2026-12-23T03:41:44.498Z`), baik langsung maupun lewat fungsi milik halaman. `tests/astro-template-times.test.ts` gagal bila sebuah templat atau skrip halaman melakukannya.
+- Kontrol `datetime-local` menampilkan jam setempat pembaca, dan hanya peramban yang tahu zona waktunya. Untuk waktu tersimpan, taruh nilainya di `data-instant`, jangan di `value`, lalu panggil `showStoredDateTimes()` di skrip halaman. `localDateTimeToInstant()` membaca kontrolnya. `tests/admin-schedule-fields.test.ts` gagal bila sebuah templat mengisi kontrol itu sendiri.
 
 ### Pola halaman data (ADR-0149)
 
@@ -405,8 +415,9 @@ sebagai komponen bersama; kesesuaian setiap layar dengan templatnya adalah
 
 Sebuah layar selesai bila keempat belas butir ini benar.
 
-1. **Satu primer.** Paling banyak satu `.btn-primary` per kartu atau dialog,
-   paling kanan.
+1. **Satu primer.** Paling banyak satu `.btn-primary` per kartu atau dialog.
+   Tombol utama berdiri paling awal (paling kiri) di antara tombol sebuah
+   formulir, dan paling akhir (paling kanan) di dialog dan di bilah simpan.
 2. **Tidak ada tombol bawaan browser.** Setiap `<button>` membawa kelas tombol
    (`.btn-primary`, `.btn-secondary`, `.btn-ghost`, `.btn-danger`,
    `.btn-small`, atau tombol ikon). Label berupa kata kerja plus objek.
@@ -480,7 +491,7 @@ temuan di layar sebelum memperbaikinya.
 
 - [ ] Templat disebut (T1-T6) dan kerangkanya cocok.
 - [ ] Tidak ada `<h1>` sendiri; judul lewat `AdminLayout`.
-- [ ] Paling banyak satu `.btn-primary` per kartu atau dialog.
+- [ ] Paling banyak satu `.btn-primary` per kartu atau dialog, paling awal di formulir dan paling akhir di dialog.
 - [ ] Setiap `<button>` berkelas tombol (`grep` `<button` tanpa `class`).
 - [ ] Setiap formulir berada dalam kartu formulir dengan bilah aksi kaki.
 - [ ] Tidak ada `<select multiple>` (`grep -rn "select[^>]*multiple" src/pages/admin`).
@@ -723,7 +734,7 @@ i18n memakai **dua lapisan terpisah** sesuai sumber teksnya:
 - **Cookie, bukan localStorage**: berbeda dari toggle tema (CSS murni, bisa "diperbaiki" di klien sebelum paint), locale mengubah teks yang sudah di-render SSR — server harus tahu locale **sebelum** merender, dan hanya cookie yang ikut terkirim bersama request.
 - **Language switcher** (`LanguageSwitcher.astro`) menampilkan **ikon bendera** per bahasa + nama asli bahasa itu sendiri, bukan diterjemahkan ke locale aktif (mis. 🇬🇧 English, 🇮🇩 Bahasa Indonesia); memilih men-set cookie lalu reload penuh (bukan swap instan seperti tema).
 - **Pesan error, dan celah yang masih terbuka.** Tidak ada `src/lib/i18n/error-messages.ts` dan tidak ada peta `{code: pesan}` yang di-inject — revisi terdahulu dokumen ini menjelaskan keduanya seolah ada. Yang sebenarnya dilakukan layar adalah memetakan `errorCode` ke teks **per layar**, inline (`blog-ads.astro`, `blog-homepage.astro`), yang berarti kode yang sama bisa berbunyi berbeda di dua layar dan kode baru mudah terlewat. Katalognya memang modul server, jadi kode klien betul-betul tidak bisa mencapainya; pola yang berjalan hari ini adalah pola yang dipakai `AdminLayout` untuk script-nya sendiri — kirim string yang sudah diterjemahkan sebagai atribut `data-*`. Peta terpusat layak dibangun; jangan menuliskannya seolah sudah dibangun.
-- **Format lokal**: angka/mata uang (IDR + pemisah ribuan sesuai locale) dan tanggal (`Asia/Jakarta`, `Intl.DateTimeFormat`/`NumberFormat`) sadar-locale — `src/lib/i18n/format.ts`.
+- **Format lokal**: angka/mata uang (IDR + pemisah ribuan sesuai locale) dan tanggal (`Intl.DateTimeFormat`/`NumberFormat`) sadar-locale — `src/lib/i18n/format.ts`. Pemanggil selalu menyebut zona waktunya; waktu tersimpan di layar admin lewat `AdminTime` (§Komponen layar System).
 
 ### Kompilasi, cakupan, dan dua gerbangnya
 
@@ -745,7 +756,7 @@ Katalognya **dirawat tangan dan diverifikasi mesin** — kebalikan dari pipeline
 
    Langsung di dalam sebuah komponen, misalnya `<Fragment slot="page-description">`, spasi sesudah ekspresi dibuang walau sebaris, dan Prettier melipat `{" "}` yang pendek kembali menjadi spasi seperti itu. Di sana, taruh spasinya di dalam ekspresi: `{t("Per-tenant overrides for") + " "}`.
 
-   `tests/astro-template-spacing.test.ts` gagal bila ada tempat yang terlewat. Yang dibacanya: teks, tautan, kode, dan `<span>` polos di dalam sel. Jarak di sekitar lencana, ikon, atau tombol adalah urusan stylesheet, jadi tempat itu tidak diperiksanya.
+   `tests/astro-template-spacing.test.ts` gagal bila ada tempat yang terlewat. Yang dibacanya: teks, tautan, kode, dan `<span>` polos di dalam sel. Jarak di sekitar lencana atau ikon adalah urusan stylesheet, jadi tempat itu tidak diperiksanya. Dua tombol yang bersebelahan diperiksa: keduanya butuh kelas yang memberi jarak, bukan sebuah spasi.
 
 **Dua gerbang, sengaja dipisah** ([ADR-0095](../adr/0095-the-interface-speaks-the-readers-language.id.md)):
 

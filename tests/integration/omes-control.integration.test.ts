@@ -826,6 +826,56 @@ suite("omes_control owner/operator API (real PostgreSQL)", () => {
       );
     });
 
+    test("the server detail opens while an enrollment has no public key (Issue #2279)", async () => {
+      const serverRowId = await seedServer(
+        TENANT_A,
+        "srv-a-no-key",
+        "a-no-key.example.test"
+      );
+      const issue = () =>
+        withTenantOrThrow(getRuntimeSql(), TENANT_A, (tx) =>
+          issueEnrollmentChallengeForServer(
+            tx,
+            TENANT_A,
+            serverRowId,
+            new Date()
+          )
+        );
+
+      // The second token makes the first one expire without a key.
+      await issue();
+      const issued = await issue();
+      expect(issued.outcome).toBe("issued");
+      if (issued.outcome !== "issued") return;
+
+      const states = async () => {
+        const detail = await withTenantOrThrow(
+          getRuntimeSql(),
+          TENANT_A,
+          (tx) => fetchServerDetail(tx, TENANT_A, serverRowId, new Date())
+        );
+
+        return detail?.enrollments.map(({ status, publicKeyFingerprint }) => ({
+          status,
+          publicKeyFingerprint
+        }));
+      };
+
+      expect(await states()).toEqual([
+        { status: "pending", publicKeyFingerprint: null },
+        { status: "expired", publicKeyFingerprint: null }
+      ]);
+
+      await withTenantOrThrow(getRuntimeSql(), TENANT_A, (tx) =>
+        revokeEnrollment(tx, TENANT_A, serverRowId, issued.workerId, new Date())
+      );
+
+      expect(await states()).toEqual([
+        { status: "revoked", publicKeyFingerprint: null },
+        { status: "expired", publicKeyFingerprint: null }
+      ]);
+    });
+
     test("an issued challenge is single-use at the management layer: reusing the same worker_id's pending row is superseded, never leaving two live raw secrets outstanding", async () => {
       // This is the same guarantee tests/integration/omes-control.integration.test.ts's
       // pre-existing "enrollment challenge issuance" describe block proves

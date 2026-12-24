@@ -71,6 +71,7 @@
  *   `tests/single-flight-source-contract.test.ts` fails when a page script
  *   binds `submit` or a mutating `click` outside these helpers.
  */
+import { LOCALE_INTL_TAG, type Locale } from "../i18n/locales";
 import { confirmAction } from "./confirm-dialog-client";
 
 /**
@@ -514,6 +515,26 @@ export function blankToNull(value: string): string | null {
 }
 
 /**
+ * Fills every `datetime-local` control that holds a stored time, in the
+ * reader's own timezone. Only the browser knows that timezone, so the page puts
+ * the stored time in `data-instant` and leaves `value` out: two forms once
+ * filled the control on the server, in UTC, and every save moved the schedule
+ * by the reader's offset (Issue #2278).
+ */
+export function showStoredDateTimes(): void {
+  for (const control of document.querySelectorAll<HTMLInputElement>(
+    "input[data-instant]"
+  )) {
+    const time = new Date(control.dataset.instant!);
+    const offset = time.getTimezoneOffset() * 60_000;
+
+    control.defaultValue = new Date(time.getTime() - offset)
+      .toISOString()
+      .slice(0, 16);
+  }
+}
+
+/**
  * A `datetime-local` control's value as an ABSOLUTE instant, or `null` when it
  * is blank or unparseable.
  *
@@ -528,13 +549,38 @@ export function blankToNull(value: string): string | null {
  * known, so every screen with a schedule field must go through here.
  */
 export function localDateTimeToInstant(id: string): string | null {
-  const raw = inputValue(id);
+  const control = document.getElementById(id) as HTMLInputElement | null;
 
-  if (!raw) return null;
+  if (!control) return null;
 
-  const parsed = new Date(raw);
+  // Nobody touched it, so the stored time stays exactly as it is. The control
+  // shows whole minutes, and in the hour that a clock change repeats it cannot
+  // tell which of the two is meant.
+  if (control.value === control.defaultValue) {
+    return control.dataset.instant ?? null;
+  }
+
+  const parsed = new Date(control.value);
 
   return Number.isNaN(parsed.getTime()) ? null : parsed.toISOString();
+}
+
+/**
+ * A stored time for a text that a page script writes, in the words that
+ * `AdminTime.astro` uses with `seconds`: "23 Dec 2026, 03:41:44 UTC".
+ *
+ * It does not call `formatUtcDateTime()`, which would bring its options and its
+ * cache into every admin page for this one line. `tests/admin-time.test.ts`
+ * holds the two to the same words.
+ */
+export function utcDateTime(value: string): string {
+  const language = document.documentElement.lang as Locale;
+
+  return new Date(value).toLocaleString(LOCALE_INTL_TAG[language], {
+    dateStyle: "medium",
+    timeStyle: "long",
+    timeZone: "UTC"
+  });
 }
 
 /**

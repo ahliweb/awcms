@@ -24,13 +24,17 @@
  * beyond the standard `window.confirm` is required here.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminTime from "../../../components/AdminTime.astro";
 import "../../../styles/admin-screens.css";
 import "../../../styles/omes-control-center.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../../lib/logging/error-log";
 import { decodeKeysetCursor } from "../../../modules/_shared/keyset-pagination";
 import { getTranslatorFor } from "../../../lib/i18n";
-import { omesEnrollmentStatusLabel } from "../../../lib/i18n/labels/omes-enrollment";
+import {
+  omesEnrollmentStatusLabel,
+  omesEnrollmentStatusTone
+} from "../../../lib/i18n/labels/omes-enrollment";
 import { OMES_GUARDS } from "../../../modules/omes-control/domain/permissions";
 import {
   fetchServers,
@@ -124,10 +128,6 @@ const selected: ServerDetail | null =
   screen.state === "allowed" ? screen.data.selected : null;
 const canRegister = screen.state === "allowed" && screen.data.canRegister;
 const canDelete = screen.state === "allowed" && screen.data.canDelete;
-
-function formatTimestamp(value: string | null): string {
-  return value ?? "—";
-}
 
 function linkWith(overrides: Record<string, string | null>): string {
   const params = new URLSearchParams(Astro.url.search);
@@ -347,11 +347,13 @@ const columns = 6 + (canDelete ? 1 : 0);
                     </td>
                     <td data-label={t("Heartbeat")}>
                       <span class="cell-muted">
-                        {formatTimestamp(server.lastHeartbeatAt)}
+                        <AdminTime value={server.lastHeartbeatAt} />
                       </span>
                     </td>
                     <td data-label={t("Registered")}>
-                      <span class="cell-muted">{server.createdAt}</span>
+                      <span class="cell-muted">
+                        <AdminTime value={server.createdAt} />
+                      </span>
                     </td>
                     <td data-label={t("Evidence")}>
                       <a
@@ -459,11 +461,9 @@ const columns = 6 + (canDelete ? 1 : 0);
                         >
                           <span
                             class="admin-status-pill"
-                            data-tone={
-                              enrollment.status === "active"
-                                ? "success"
-                                : "neutral"
-                            }
+                            data-tone={omesEnrollmentStatusTone(
+                              enrollment.status
+                            )}
                           >
                             <span
                               class="admin-status-pill-dot"
@@ -473,18 +473,24 @@ const columns = 6 + (canDelete ? 1 : 0);
                           </span>
                         </td>
                         <td data-label={t("Public key fingerprint (SHA-256)")}>
-                          <span class="cell-code">
-                            {enrollment.publicKeyFingerprint}
-                          </span>
+                          {enrollment.publicKeyFingerprint ? (
+                            <span class="cell-code">
+                              {enrollment.publicKeyFingerprint}
+                            </span>
+                          ) : (
+                            <span class="cell-muted">
+                              {t("not yet presented")}
+                            </span>
+                          )}
                         </td>
                         <td data-label={t("Enrolled")}>
                           <span class="cell-muted">
-                            {formatTimestamp(enrollment.enrolledAt)}
+                            <AdminTime value={enrollment.enrolledAt} />
                           </span>
                         </td>
                         <td data-label={t("Revoked")}>
                           <span class="cell-muted">
-                            {formatTimestamp(enrollment.revokedAt)}
+                            <AdminTime value={enrollment.revokedAt} />
                           </span>
                         </td>
                       </tr>

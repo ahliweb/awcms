@@ -123,14 +123,14 @@ flowchart LR
 
 ## Repository security automation
 
-| Control                                                             | Location (planned)                               |
-| ------------------------------------------------------------------- | ------------------------------------------------ |
-| Secret scanning + push protection                                   | GitHub (repo settings)                           |
-| Dependabot alerts + updates                                         | `.github/dependabot.yml`                         |
-| SAST (OpenGrep) + secret scan of each change (gitleaks)             | `.github/workflows/keamanan.yml`                 |
-| Lint + docs-check + typecheck + unit test + Bun-only/no-`.env` gate | `.github/workflows/ci.yml`                       |
-| The usual data files refused in Git (limits: `SECURITY.md`)         | `bun run data-files:check`, in the `check` chain |
-| Private vulnerability reporting                                     | `SECURITY.md`                                    |
+| Control                                                             | Location (planned)                                                                     |
+| ------------------------------------------------------------------- | -------------------------------------------------------------------------------------- |
+| Secret scanning + push protection                                   | GitHub (repo settings)                                                                 |
+| Dependabot alerts + updates                                         | `.github/dependabot.yml`                                                               |
+| SAST (OpenGrep) + secret scan of each change (gitleaks)             | `.github/workflows/keamanan.yml`                                                       |
+| Lint + docs-check + typecheck + unit test + Bun-only/no-`.env` gate | `.github/workflows/ci.yml`                                                             |
+| The usual data files refused in Git (limits: `SECURITY.md`)         | `bun run data-files:check` in the `check` chain; the commits of a PR in `keamanan.yml` |
+| Private vulnerability reporting                                     | `SECURITY.md`                                                                          |
 
 ## Limitations (what is not covered yet)
 

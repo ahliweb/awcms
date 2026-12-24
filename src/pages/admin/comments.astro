@@ -29,6 +29,7 @@
  * screen to be the one place it gets interpreted.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminTime from "../../components/AdminTime.astro";
 import "../../styles/admin-screens.css";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
@@ -143,11 +144,6 @@ const canRestore = screen.state === "allowed" && screen.data.canRestore;
 // `commerce.astro`'s predicate-parity pattern per the matrix) — the UI check is
 // a rendering convenience only; the endpoint re-checks on every call.
 const canBulkModerate = canApprove || canReject;
-
-function formatTimestamp(value: string): string {
-  const parsed = new Date(value);
-  return Number.isNaN(parsed.getTime()) ? value : parsed.toISOString();
-}
 ---
 
 <AdminLayout title={t("Moderation queue")}>
@@ -335,9 +331,7 @@ function formatTimestamp(value: string): string {
                   </td>
                   <td>{item.reportCount}</td>
                   <td>
-                    <time datetime={item.createdAt}>
-                      {formatTimestamp(item.createdAt)}
-                    </time>
+                    <AdminTime value={item.createdAt} />
                   </td>
                   <td class="cell-actions">
                     {canApprove && item.status !== "approved" && (

@@ -39,6 +39,7 @@
  * `tests/admin-form-drafts-page-contract.test.ts`.
  */
 import AdminLayout from "../../layouts/AdminLayout.astro";
+import AdminTime from "../../components/AdminTime.astro";
 import DataEmptyState from "../../components/admin/DataEmptyState.astro";
 import DataListToolbar from "../../components/admin/DataListToolbar.astro";
 import KeysetPager from "../../components/admin/KeysetPager.astro";
@@ -325,7 +326,9 @@ const summary = filtered
                     </span>
                   </td>
                   <td data-label={t("Updated")}>
-                    <span class="cell-muted">{draft.updatedAt}</span>
+                    <span class="cell-muted">
+                      <AdminTime value={draft.updatedAt} />
+                    </span>
                     {/* Read-only payload inspection. Collapsed by default so
                           a wide list stays scannable, and never editable —
                           editing a payload is the owning wizard's job. */}

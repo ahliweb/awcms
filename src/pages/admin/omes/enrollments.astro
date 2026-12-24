@@ -90,13 +90,17 @@
  * gate is added.
  */
 import AdminLayout from "../../../layouts/AdminLayout.astro";
+import AdminTime from "../../../components/AdminTime.astro";
 import "../../../styles/admin-screens.css";
 import "../../../styles/omes-control-center.css";
 import { loadAdminScreen } from "../../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../../lib/logging/error-log";
 import { decodeKeysetCursor } from "../../../modules/_shared/keyset-pagination";
 import { getTranslatorFor } from "../../../lib/i18n";
-import { omesEnrollmentStatusLabel } from "../../../lib/i18n/labels/omes-enrollment";
+import {
+  omesEnrollmentStatusLabel,
+  omesEnrollmentStatusTone
+} from "../../../lib/i18n/labels/omes-enrollment";
 import { OMES_GUARDS } from "../../../modules/omes-control/domain/permissions";
 import { fetchServers } from "../../../modules/omes-control/application/server-directory";
 import {
@@ -112,12 +116,6 @@ function readParam(name: string): string {
 }
 
 const STATUS_OPTIONS = ["pending", "enrolled", "revoked", "expired"] as const;
-const STATUS_VARIANT: Record<string, string> = {
-  pending: "info",
-  enrolled: "success",
-  revoked: "danger",
-  expired: "neutral"
-};
 const REVOCABLE_STATUSES = new Set(["pending", "enrolled"]);
 /** Mirrors enrollment-management.ts's own ELIGIBLE_STATUSES for issuance. */
 const ELIGIBLE_FOR_ISSUANCE_STATUS = "offline";
@@ -174,10 +172,6 @@ const nextCursor: string | null =
   screen.state === "allowed" ? screen.data.nextCursor : null;
 const eligibleServers =
   screen.state === "allowed" ? screen.data.eligibleServers : [];
-
-function formatTimestamp(value: string | null): string {
-  return value ?? "—";
-}
 
 function linkWith(overrides: Record<string, string | null>): string {
   const params = new URLSearchParams(Astro.url.search);
@@ -280,7 +274,9 @@ function linkWith(overrides: Record<string, string | null>): string {
                       </span>
                     </td>
                     <td data-label={t("Registered")}>
-                      <span class="cell-muted">{server.createdAt}</span>
+                      <span class="cell-muted">
+                        <AdminTime value={server.createdAt} />
+                      </span>
                     </td>
                     <td data-label={t("Actions")}>
                       <button
@@ -389,9 +385,7 @@ function linkWith(overrides: Record<string, string | null>): string {
                     >
                       <span
                         class="admin-status-pill"
-                        data-tone={
-                          STATUS_VARIANT[enrollment.status] ?? "neutral"
-                        }
+                        data-tone={omesEnrollmentStatusTone(enrollment.status)}
                       >
                         <span
                           class="admin-status-pill-dot"
@@ -411,17 +405,17 @@ function linkWith(overrides: Record<string, string | null>): string {
                     </td>
                     <td data-label={t("Challenge expires")}>
                       <span class="cell-muted">
-                        {formatTimestamp(enrollment.challengeExpiresAt)}
+                        <AdminTime value={enrollment.challengeExpiresAt} />
                       </span>
                     </td>
                     <td data-label={t("Enrolled")}>
                       <span class="cell-muted">
-                        {formatTimestamp(enrollment.enrolledAt)}
+                        <AdminTime value={enrollment.enrolledAt} />
                       </span>
                     </td>
                     <td data-label={t("Revoked")}>
                       <span class="cell-muted">
-                        {formatTimestamp(enrollment.revokedAt)}
+                        <AdminTime value={enrollment.revokedAt} />
                       </span>
                     </td>
                     <td data-label={t("Actions")}>
@@ -470,7 +464,8 @@ function linkWith(overrides: Record<string, string | null>): string {
     messageBox,
     mutateAndReload,
     onAction,
-    sendJsonForData
+    sendJsonForData,
+    utcDateTime
   } from "../../../lib/ui/admin-form-client";
   import { confirmAction } from "../../../lib/ui/confirm-dialog-client";
 
@@ -508,7 +503,7 @@ function linkWith(overrides: Record<string, string | null>): string {
 
     if (result.ok && result.data?.enrollmentChallenge) {
       tokenBox.show(
-        `Token (worker ${result.data.workerId}, expires ${result.data.expiresAt}) — copy now, reload after: ${result.data.enrollmentChallenge}`
+        `Token (worker ${result.data.workerId}, expires ${utcDateTime(result.data.expiresAt)}) — copy now, reload after: ${result.data.enrollmentChallenge}`
       );
       unlock();
       return;

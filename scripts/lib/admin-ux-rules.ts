@@ -329,18 +329,31 @@ const isContainer = (t: Tag): boolean =>
 
 // -------------------------------------------------------------------- rules
 
-/** Rule 1. Counts `.btn-primary` per nearest form / dialog / card. */
+const isButton = (t: Tag): boolean =>
+  t.name === "button" || (t.name === "a" && /\bbtn\b/.test(classText(t.attrs)));
+
+/**
+ * Rule 1. One `.btn-primary` per nearest form / dialog / card, and in a form no
+ * other button stands before it in its row.
+ */
 export function checkOnePrimary(file: string, source: string): Finding[] {
   const tpl = templateOnly(source);
   const findings: Finding[] = [];
   const counts = new Map<number, number>();
+  const lastChildOf = new Map<Tag | undefined, Tag>();
+
   for (const t of withAncestors(scanTags(tpl))) {
+    const parent = t.ancestors.at(-1);
+    const before = lastChildOf.get(parent);
+    lastChildOf.set(parent, t);
+
     if (
       (t.name !== "button" && t.name !== "a") ||
       !/btn-primary/.test(t.attrs)
     ) {
       continue;
     }
+
     const owner = [...t.ancestors].reverse().find(isContainer);
     const key = owner ? owner.offset : -1;
     const n = (counts.get(key) ?? 0) + 1;
@@ -351,6 +364,18 @@ export function checkOnePrimary(file: string, source: string): Finding[] {
         file,
         line: t.line,
         message: "second .btn-primary in the same card, form or dialog"
+      });
+    } else if (
+      before &&
+      isButton(before) &&
+      t.ancestors.some(({ name }) => /^(?:form|AdminFormCard)$/.test(name)) &&
+      !t.ancestors.some(({ name }) => name === "dialog")
+    ) {
+      findings.push({
+        rule: 1,
+        file,
+        line: t.line,
+        message: ".btn-primary after another button of the form"
       });
     }
   }
