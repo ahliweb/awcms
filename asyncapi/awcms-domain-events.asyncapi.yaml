@@ -294,7 +294,10 @@ channels:
     description: >-
       The provider accepted the WhatsApp message (ADR-0133, Issue #963). Producer:
       `whatsapp-delivery/application/whatsapp-dispatch.ts`, in the finalise
-      transaction after the provider call returned. Same payload shape as
+      transaction after the provider call returned. Since Issue #2324 also
+      `whatsapp-meta-directory.ts`, when a signed Meta status shows that an
+      `at_most_once` message with an unknown outcome did arrive: it can then
+      FOLLOW a `message.failed` of the same message. Same payload shape as
       `message.queued` with `status` sent (including `senderAccountId` for a
       tenant-owned sender). "Accepted" by the provider is never "delivered".
   awcms.whatsapp.message.failed:
@@ -306,12 +309,15 @@ channels:
       A WhatsApp message reached a terminal failure (ADR-0133, Issue #963): a non-
       retryable provider rejection, exhausted retries, or a template that is no
       longer registered. Producer: `whatsapp-delivery/application/whatsapp-
-      dispatch.ts`. Same payload shape as `message.queued` with `status` failed
+      dispatch.ts` and, for an abandoned `at_most_once` send past its expiry,
+      `whatsapp-queue-purge.ts`. Same payload shape as `message.queued` with `status` failed
       and a coarse `failureCode` (including `senderAccountId` for a tenant-owned
       sender). Since Issue #1141 `failureCode` may be `sender_unavailable`: the
       row's sender was revoked, disabled, disconnected, unapproved or has no
       adapter, and the message was NOT sent through any other sender, number or
-      provider.
+      provider. `outcome_unknown` means the person MAY have the message (Issue
+      #2324): do not send it again without asking someone. For this code only, a
+      `message.sent` of the same message can follow.
   awcms.whatsapp.message.expired:
     address: awcms.whatsapp.message.expired
     messages:
@@ -367,12 +373,14 @@ channels:
       whatsapp-meta-directory.ts`'s `applyMetaWebhookActions`, in the webhook's
       tenant transaction. Reconciled ONLY against a row of the sender the
       callback token resolved to, under that provider message id (and that
-      recipient when Meta names it); forward-only, so a repeated or late status
+      recipient when Meta names it), or, for an `at_most_once` message with an
+      unknown outcome, under the row's own id (Issue #2324); forward-only, so a repeated or late status
       emits nothing. Payload: `messageId`, `templateKey`, `senderAccountId`,
       `providerStatus` (delivered | read | failed; `sent` only when no earlier
       status was recorded) and, for `failed`, a coarse `failureCode`
       (`meta_<code>`). Never a phone number, a body or provider text. The queue
-      `status` of the message is unchanged (`sent`).
+      `status` of the message is `sent`: unchanged, or set by this webhook in the
+      Issue #2324 case, which then also emits `message.sent`.
   awcms.booking.reservation.created:
     address: awcms.booking.reservation.created
     messages:

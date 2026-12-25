@@ -1,3 +1,8 @@
+import type { OutcomeKind } from "../../../lib/integration/provider-outcome";
+
+/** Issue #2324: the provider may have the message, and it is not sent again. */
+export const OUTCOME_UNKNOWN_FAILURE_CODE = "outcome_unknown";
+
 /**
  * Provider-neutral WhatsApp contract (Issue #963, ADR-0133 section 2/5). Pure
  * types. `WhatsappProvider` is the adapter port (`send`, `healthCheck`); the
@@ -24,6 +29,13 @@ export type WhatsappSendRequest = {
   /** Propagated to provider requests and logs. Never a dedupe key. */
   correlationId?: string;
   /**
+   * The queue row's own id, for an `at_most_once` message (Issue #2324). An adapter whose provider hands an
+   * opaque value back in its status reports sends it along, so a report can be
+   * matched even when the answer to this request was lost. It says nothing
+   * about the person.
+   */
+  messageId?: string;
+  /**
    * Issue #1143, Meta only. Set by the DISPATCHER (never a caller) when the row
    * has no provider template and it verified, immediately before the send,
    * that the recipient's 24-hour customer-service window with THIS sender is
@@ -39,6 +51,10 @@ export type WhatsappSendRequest = {
  * - `recipientInvalid`: the provider says this number cannot receive WhatsApp.
  *   Not an error to chase and not an outage: the dispatcher suppresses the
  *   number (`hard_failure`) so nothing else is queued to it.
+ * - `outcome`: what the failure proves about the provider having the message
+ *   (`provider-outcome.ts`, Issue #2324). For a template with
+ *   `deliveryPolicy: "at_most_once"` the dispatcher repeats a send only when
+ *   this is `not_sent` or `confirmed_failed`; a missing value counts as unknown.
  * - `failureCode`: a coarse, non-sensitive code the dispatcher stores and emits.
  */
 export type WhatsappSendResult =
@@ -48,6 +64,7 @@ export type WhatsappSendResult =
       error: string;
       retryable: boolean;
       failureCode: string;
+      outcome?: OutcomeKind;
       recipientInvalid?: boolean;
       /**
        * The circuit breaker refused the call (open, or its single half-open

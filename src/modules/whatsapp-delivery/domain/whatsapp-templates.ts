@@ -28,6 +28,21 @@ export const WHATSAPP_PURPOSES: readonly WhatsappPurpose[] = [
   "marketing"
 ];
 
+/**
+ * What happens when a send MAY have reached the provider and nobody knows
+ * (Issue #2324, ADR-0133 section 5.5).
+ *
+ * - `at_least_once` (default): it is repeated. The person may get it twice.
+ * - `at_most_once`: it is never repeated. The row ends `failed` with
+ *   `outcome_unknown`, and a status webhook can still settle it as `sent`.
+ */
+export type WhatsappDeliveryPolicy = "at_most_once" | "at_least_once";
+
+export const WHATSAPP_DELIVERY_POLICIES: readonly WhatsappDeliveryPolicy[] = [
+  "at_most_once",
+  "at_least_once"
+];
+
 export type WhatsappTemplateDefinition = {
   /** `<module>.<name>`, lower-case snake segments. */
   key: string;
@@ -46,6 +61,14 @@ export type WhatsappTemplateDefinition = {
    * `transactional`/`marketing` (ADR-0133 section 10, Q4).
    */
   providerTemplate?: { name: string; language: string };
+  /** Omitted: `at_least_once`. Copied to the row at enqueue. */
+  deliveryPolicy?: WhatsappDeliveryPolicy;
+  /**
+   * Variables that keep their line breaks and may be as long as the body
+   * (a reply a person typed). Not together with `providerTemplate`: a template
+   * parameter is a single line.
+   */
+  multilineVariables?: readonly string[];
 };
 
 const KEY_PATTERN = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
@@ -108,6 +131,32 @@ export function registerWhatsappTemplate(
         `Template "${definition.key}" marks "${secret}" secret but does not allow it.`
       );
     }
+  }
+
+  if (
+    definition.deliveryPolicy !== undefined &&
+    !WHATSAPP_DELIVERY_POLICIES.includes(definition.deliveryPolicy)
+  ) {
+    throw new WhatsappTemplateRegistrationError(
+      `Template "${definition.key}" has an unknown delivery policy.`
+    );
+  }
+
+  for (const name of definition.multilineVariables ?? []) {
+    if (!definition.variables.includes(name)) {
+      throw new WhatsappTemplateRegistrationError(
+        `Template "${definition.key}" marks "${name}" multi-line but does not allow it.`
+      );
+    }
+  }
+
+  if (
+    definition.providerTemplate &&
+    (definition.multilineVariables ?? []).length > 0
+  ) {
+    throw new WhatsappTemplateRegistrationError(
+      `Template "${definition.key}" has a provider template, whose parameters are single lines: it cannot have multi-line variables.`
+    );
   }
 
   // A security template carries a time-bound code: the code must be a secret
@@ -191,18 +240,26 @@ export function resetWhatsappTemplatesForTests(): void {
   registerBuiltInTemplates();
 }
 
-function sanitizeValue(value: unknown): string {
+/**
+ * Control characters can split a message or smuggle formatting into a provider
+ * request, so they become a space. A multi-line variable keeps its line breaks,
+ * and only those. Nothing is cut here: a text that is too long is reported by
+ * the renderer (`tooLong`), so nobody receives half a message.
+ */
+function sanitizeValue(value: unknown, multiline: boolean): string {
   if (typeof value !== "string") {
     return "";
   }
 
-  // Control characters can split a message or smuggle formatting into a
-  // provider request; whitespace is collapsed to a single line.
-  // eslint-disable-next-line no-control-regex
-  return value
-    .replace(/[\u0000-\u001f\u007f]+/g, " ")
-    .trim()
-    .slice(0, MAX_VARIABLE_LENGTH);
+  return (
+    multiline
+      ? value
+          .replace(/\r\n?/g, "\n")
+          // eslint-disable-next-line no-control-regex
+          .replace(/[\u0000-\u0009\u000b-\u001f\u007f]+/g, " ")
+      : // eslint-disable-next-line no-control-regex
+        value.replace(/[\u0000-\u001f\u007f]+/g, " ")
+  ).trim();
 }
 
 export type RenderedWhatsappMessage = {
@@ -213,6 +270,11 @@ export type RenderedWhatsappMessage = {
   droppedVariables: string[];
   /** Allow-listed values in the template's declared order, for template parameters. */
   parameters: string[];
+  /**
+   * What is over its limit: variable names, or `body` for the whole text. Not
+   * empty means the message must be refused, never sent shortened.
+   */
+  tooLong: string[];
   containsSecret: boolean;
 };
 
@@ -223,10 +285,19 @@ export function renderWhatsappTemplate(
   const allowed = new Set(template.variables);
   const variables: Record<string, string> = {};
   const droppedVariables: string[] = [];
+  const multiline = new Set(template.multilineVariables ?? []);
+  const tooLong: string[] = [];
 
   for (const [name, value] of Object.entries(supplied ?? {})) {
     if (allowed.has(name)) {
-      variables[name] = sanitizeValue(value);
+      const text = sanitizeValue(value, multiline.has(name));
+      const limit = multiline.has(name) ? MAX_BODY_LENGTH : MAX_VARIABLE_LENGTH;
+
+      if (text.length > limit) {
+        tooLong.push(name);
+      }
+
+      variables[name] = text;
     } else {
       droppedVariables.push(name);
     }
@@ -237,10 +308,15 @@ export function renderWhatsappTemplate(
     (_match, name: string) => (allowed.has(name) ? (variables[name] ?? "") : "")
   );
 
+  if (body.length > MAX_BODY_LENGTH) {
+    tooLong.push("body");
+  }
+
   return {
     body,
     variables,
     droppedVariables,
+    tooLong,
     parameters: template.variables.map((name) => variables[name] ?? ""),
     containsSecret:
       template.purpose === "security" ||

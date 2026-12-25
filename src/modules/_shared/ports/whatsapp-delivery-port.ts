@@ -58,6 +58,17 @@
  * StarSender). The verified sender identity (phone number id and WABA id) is
  * snapshotted on the row; no input field changed.
  *
+ * ## Port version 1.4.0: nothing is cut (Issue #2324)
+ *
+ * ADDITIVE: one new refusal reason, `TEXT_TOO_LONG`. A variable over 1,000
+ * characters used to be cut without a word and sent; now nothing is queued. A
+ * template declares `multilineVariables` for a text that keeps its line breaks
+ * (up to 4,096 characters), and `deliveryPolicy: "at_most_once"` for a message
+ * that must not arrive twice. Such a message can end `failed` with the failure
+ * code `outcome_unknown`: the person MAY have it. Do not enqueue it again
+ * without asking someone. A later status from Meta can still change that row
+ * to `sent`.
+ *
  * - The sender is `senderAccountId`, else the prospective default of the
  *   message's business scope, else the deployment sender, and is SNAPSHOTTED on
  *   the queue row. It is never a token, a phone number id or a device id: the
@@ -159,7 +170,12 @@ export type EnqueueWhatsappRefusalReason =
    * through a tenant-owned Meta number while the recipient's 24-hour
    * customer-service window with THAT number is closed. Nothing is queued.
    */
-  | "OUTSIDE_SERVICE_WINDOW";
+  | "OUTSIDE_SERVICE_WINDOW"
+  /**
+   * Port 1.4.0 (Issue #2324). A variable or the whole text is over its limit.
+   * Nothing is queued and nothing is cut.
+   */
+  | "TEXT_TOO_LONG";
 
 export type EnqueueWhatsappResult =
   | { status: "queued"; messageId: string }

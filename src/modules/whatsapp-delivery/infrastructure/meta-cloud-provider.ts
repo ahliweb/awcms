@@ -22,7 +22,9 @@ import type {
 } from "../domain/whatsapp-provider-contract";
 import {
   defaultWhatsappHttpClient,
+  httpFailureOutcome,
   scrubProviderText,
+  transportOutcome,
   type WhatsappHttpClient
 } from "./whatsapp-http-client";
 
@@ -139,6 +141,11 @@ export function createMetaCloudWhatsappProvider(
               type: "text",
               text: { preview_url: false, body: request.body }
             };
+        // Meta returns this value in every status webhook of the message
+        // (Issue #2324), so a row whose answer was lost can still be settled.
+        const requestBody = request.messageId
+          ? { ...payload, biz_opaque_callback_data: request.messageId }
+          : payload;
         const attemptedAt = now();
         const response = await http(url, {
           method: "POST",
@@ -146,8 +153,12 @@ export function createMetaCloudWhatsappProvider(
             Authorization: `Bearer ${options.accessToken}`,
             "Content-Type": "application/json"
           },
-          body: JSON.stringify(payload),
-          timeoutMs: options.timeoutMs
+          body: JSON.stringify(requestBody),
+          timeoutMs: options.timeoutMs,
+          // No redirect is followed: the token stays with this host, and a
+          // failure on a second host could not prove that the first one did
+          // not take the message (Issue #2324).
+          maxRedirects: 0
         });
 
         if (!response.ok) {
@@ -157,7 +168,8 @@ export function createMetaCloudWhatsappProvider(
             ok: false,
             error: scrubProviderText(response.reason),
             retryable: true,
-            failureCode: "network_error"
+            failureCode: "network_error",
+            outcome: transportOutcome(response.reason)
           };
         }
 
@@ -197,7 +209,13 @@ export function createMetaCloudWhatsappProvider(
             error: message || `Meta answered HTTP ${response.status}.`,
             retryable: true,
             failureCode:
-              response.status >= 500 ? "provider_error" : "rate_limited"
+              response.status >= 500 ? "provider_error" : "rate_limited",
+            // A 5xx proves nothing: Meta may have the message. A rate limit is
+            // a refusal before any work, whichever status carries its code.
+            outcome:
+              response.status >= 500
+                ? httpFailureOutcome(response.status)
+                : httpFailureOutcome(429)
           };
         }
 
@@ -220,7 +238,8 @@ export function createMetaCloudWhatsappProvider(
             ok: false,
             error: "Meta rejected the configured credentials.",
             retryable: false,
-            failureCode: "unauthorized"
+            failureCode: "unauthorized",
+            outcome: httpFailureOutcome(401)
           };
         }
 
@@ -229,7 +248,8 @@ export function createMetaCloudWhatsappProvider(
           error:
             message || `Meta rejected the message (HTTP ${response.status}).`,
           retryable: false,
-          failureCode: "rejected"
+          failureCode: "rejected",
+          outcome: httpFailureOutcome(response.status)
         };
       } finally {
         permit.release();

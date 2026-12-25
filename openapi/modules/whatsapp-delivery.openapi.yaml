@@ -649,7 +649,11 @@ paths:
         at all. Statuses reconcile only rows of the
         bound sender with that provider message id (and that recipient, when
         Meta names it), forward-only (sent, delivered, read; failed only before
-        delivery); inbound messages open the 24-hour customer-service window of
+        delivery); a message whose template says `at_most_once` and whose
+        outcome is unknown is also found by its own id, which Meta hands back
+        (`biz_opaque_callback_data`, recipient required): such a row changes
+        from `failed` (`outcome_unknown`) or `sending` to `sent`, audited;
+        inbound messages open the 24-hour customer-service window of
         (that number, the keyed hash of the sender's number, or of their
         business-scoped user id when Meta sends no number) and NOTHING of their
         content is read or stored; template status, messaging-limit and account
@@ -1214,6 +1218,10 @@ components:
         failureCode:
           type: string
           nullable: true
+          description: >-
+            A coarse code. `outcome_unknown`: the person MAY have the message; it
+            was not sent again, and a later Meta status can still turn it into
+            `sent`. Do not send it again without asking someone.
         lastError:
           type: string
           nullable: true

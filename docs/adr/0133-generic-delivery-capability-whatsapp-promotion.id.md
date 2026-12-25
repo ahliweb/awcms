@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0133-generic-delivery-capability-whatsapp-promotion.md)
 
-<!-- i18n-source-hash: sha256:8f856d37edf38e7a3b7f92cbe0fd5f4302c1576bf64025cb6f6c1efceafd81bf -->
+<!-- i18n-source-hash: sha256:bfca4cea57cf639b29e71668d7fb4987266eca552312589f30159741c1bad48e -->
 
 # ADR-0133 — Pengiriman WhatsApp dipromosikan menjadi kapabilitas upstream generik (`whatsapp_delivery`); Telegram dan orkestrasi ditunda
 
@@ -233,3 +233,16 @@ Izin sementara: `whatsapp_delivery.messages.read|cancel`, `whatsapp_delivery.sup
 - **Antrean WhatsApp per domain** (milik booking, milik hr). Ditolak: ini persis hasil yang hendak dicegah issue; §3 menjadikannya aturan mengikat.
 - **Kredensial provider dari tenant.** Ditolak karena alasan di ADR-0074 §5.
 - **Consent disimpulkan dari keanggotaan segmen atau audiens kampanye.** Ditolak: §4.
+
+## Adendum 2026-12-26: template boleh memilih paling banyak satu kali, dan teks tidak dipotong (Issue #2324)
+
+Adendum ini mengubah §5.4 dan §5.5. Keputusan pemilik, dialog pilihan baku, 26 Desember 2026: "Setujui arah di issue (Disarankan)" (amandemen yang mengikuti cakupan dan kriteria penerimaan issue disetujui).
+
+1. **§5.5 "at-least-once ke provider diakui" menjadi nilai bawaan, bukan satu-satunya pilihan.** Template boleh menyatakan `deliveryPolicy: "at_most_once"`; baris menyimpan pilihan yang berlaku saat enqueue. Alasannya: pengingat yang berulang mengganggu, sedangkan balasan percakapan yang berulang adalah kesalahan yang dilihat orang. Template yang tidak menyatakan apa pun tidak berubah, termasuk kode sekali pakai.
+2. **§5.4 "`retryable` untuk timeout/429/5xx" hanya berlaku untuk `at_least_once`.** Untuk `at_most_once`, pengulangan butuh bukti bahwa penyedia tidak memegang pesan itu (`not_sent` atau `confirmed_failed` dari `src/lib/integration/provider-outcome.ts`). Batas waktu habis, koneksi putus, 5xx, dan jawaban yang tidak terklasifikasi berakhir `failed` dengan `outcome_unknown`.
+3. **Dispatcher meng-commit `send_started_at` sebelum memanggil** (`sql/1002`). Crash sesudahnya berakhir `outcome_unknown`; crash sebelumnya adalah pengulangan biasa. Tidak ada nilai status baru: StarSender sudah mengakhiri kiriman semacam ini sebagai `failed` dengan kode itu (Issue #1142).
+4. **Status Meta bertanda tangan dapat menyelesaikan baris seperti itu lewat id baris itu sendiri**, yang dikembalikan sebagai `biz_opaque_callback_data`. Id itu bukan rahasia, jadi hanya berlaku untuk pengirim, tenant, dan penerima yang sama serta baris yang kirimannya sudah dimulai; ia tidak pernah mengganti id pesan penyedia yang sudah diketahui, dan diaudit. Ini penulisan antrean pertama yang dilakukan webhook. Yang tidak terbukti dari dokumentasi Meta: contoh permintaan kirim yang memuat field itu, dan apakah status `failed` mengembalikannya. Field ini hanya dikirim untuk pesan `at_most_once`, jadi tidak ada hal lain yang bergantung padanya.
+5. **Teks yang melebihi batas ditolak (`TEXT_TOO_LONG`), tidak pernah dipotong.** `multilineVariables` membuat satu variabel mempertahankan ganti baris dan boleh memakai seluruh 4.096 karakter.
+6. **Panggilan Meta dan Fonnte tidak lagi mengikuti redirect**, seperti StarSender sejak awal: token akses tetap di host yang dituju, dan kegagalan di host kedua tidak membuktikan apa pun tentang host pertama.
+
+Ditolak: status baru `uncertain` (setiap pembaca antrean harus mengenalnya, untuk keadaan yang sudah punya kode); paling banyak satu kali untuk semua template (pengingat atau kode yang hilang lebih buruk daripada yang kedua); menyelesaikan baris `at_least_once` yang menunggu pengulangan (itu mengubah cara kode diulang, yang dikecualikan issue).

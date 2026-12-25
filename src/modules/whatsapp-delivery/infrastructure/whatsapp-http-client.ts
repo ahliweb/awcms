@@ -9,6 +9,10 @@
  * read, which is the `withTimeout` bound ADR-0133 section 5.3 asks for.
  */
 import { ssrfSafeFetch } from "../../../lib/auth/ssrf-guard";
+import {
+  classifyProviderCall,
+  type OutcomeKind
+} from "../../../lib/integration/provider-outcome";
 
 export type WhatsappHttpRequest = {
   method: "POST";
@@ -60,6 +64,37 @@ export const defaultWhatsappHttpClient: WhatsappHttpClient = async (
     body: await result.response.text()
   };
 };
+
+/** Why the guard refused or could not start the request: it never left this host. */
+const NEVER_LEFT_THIS_HOST: ReadonlySet<string> = new Set([
+  "dns_resolution_failed",
+  "blocked_address",
+  "scheme_not_allowed",
+  "credentials_in_url"
+]);
+
+/**
+ * What a transport failure proves (Issue #2324). Only a reason that shows the
+ * request never left is `not_sent`; a time-out, a reset, an oversized answer or
+ * a reason this list does not know is `unknown`.
+ */
+export function transportOutcome(reason: string): OutcomeKind {
+  const detail = reason.slice(reason.lastIndexOf(":") + 1).trim();
+
+  return classifyProviderCall(
+    NEVER_LEFT_THIS_HOST.has(detail)
+      ? { kind: "not_sent_proven", cause: "dns_failure" }
+      : {
+          kind: "transport_error_after_send_possible",
+          cause: "connection_reset"
+        }
+  ).kind;
+}
+
+/** What a non-2xx answer proves (Issue #2324). */
+export function httpFailureOutcome(status: number): OutcomeKind {
+  return classifyProviderCall({ kind: "http", status }).kind;
+}
 
 /**
  * Provider replies can echo the recipient. Error text is stored, logged and
