@@ -27,6 +27,7 @@ import {
 } from "../scripts/extension-points-check";
 import {
   validateEmailCategoryDeclarations,
+  validateWhatsappInboundHandlerDeclarations,
   validateWhatsappTemplateDeclarations
 } from "../src/modules/_shared/extension-point-declarations";
 import type { ModuleDescriptor } from "../src/modules/_shared/module-contract";
@@ -325,6 +326,45 @@ describe("declaration validation", () => {
     });
 
     expect(validateWhatsappTemplateDeclarations([soft])).toEqual([]);
+  });
+});
+
+describe("handlers of inbound WhatsApp content (#2323)", () => {
+  const handle = async () => {};
+  const issuesOf = (
+    handlers: unknown[],
+    over: Partial<ModuleDescriptor> = {}
+  ) =>
+    validateWhatsappInboundHandlerDeclarations([
+      {
+        ...listModules()[0]!,
+        key: "it_inbox",
+        dependencies: ["whatsapp_delivery"],
+        whatsappInboundHandlers: handlers as never,
+        ...over
+      }
+    ]).map((issue) => issue.message);
+  const good = { key: "it_inbox.store", description: "Stores.", handle };
+
+  test("a complete declaration passes, and the platform itself declares none", () => {
+    expect(issuesOf([good])).toEqual([]);
+    expect(
+      listModules().filter((module) => module.whatsappInboundHandlers?.length)
+    ).toEqual([]);
+  });
+
+  test.each([
+    ["a key without the module's prefix", { ...good, key: "other.store" }],
+    ["a key in another form", { ...good, key: "it_inbox.Store" }],
+    ["no description", { ...good, description: " " }],
+    ["no function", { ...good, handle: "store" }]
+  ])("%s is refused", (_what, handler) => {
+    expect(issuesOf([handler])).toHaveLength(1);
+  });
+
+  test("the same key twice, and a module that does not name whatsapp_delivery, are refused", () => {
+    expect(issuesOf([good, good])).toHaveLength(1);
+    expect(issuesOf([good], { dependencies: [] })).toHaveLength(1);
   });
 });
 

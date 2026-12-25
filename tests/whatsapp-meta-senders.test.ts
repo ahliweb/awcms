@@ -860,3 +860,73 @@ describe("security:readiness pins the worker's purge-only DELETE (review L-2)", 
     }
   });
 });
+
+describe("what a module of the app is given of the messages (#2323)", () => {
+  const now = new Date("2026-11-11T12:00:00Z");
+  const messagesOf = (messages: unknown, contacts?: unknown) =>
+    parseMetaWebhook(
+      {
+        object: "whatsapp_business_account",
+        entry: [
+          {
+            id: "222",
+            changes: [
+              {
+                field: "messages",
+                value: {
+                  metadata: { phone_number_id: "111" },
+                  contacts,
+                  messages
+                }
+              }
+            ]
+          }
+        ]
+      },
+      { wabaId: "222", phoneNumberId: "111" },
+      now
+    ).messages;
+
+  test("a message this module leaves out is handed over too, with null for what is not known", () => {
+    const notice = {
+      from: "6281234567890",
+      id: "wamid.a",
+      timestamp: "1700000000",
+      type: "system"
+    };
+    const unknown = { from_user_id: "new-form-1", id: 7, type: 8 };
+
+    expect(messagesOf([notice, unknown, "x"])).toEqual([
+      {
+        providerMessageId: "wamid.a",
+        sender: { kind: "phone", e164: "+6281234567890" },
+        at: new Date(1_700_000_000_000),
+        type: "system",
+        raw: notice,
+        contacts: []
+      },
+      {
+        providerMessageId: null,
+        sender: null,
+        at: null,
+        type: null,
+        raw: unknown,
+        contacts: []
+      },
+      {
+        providerMessageId: null,
+        sender: null,
+        at: null,
+        type: null,
+        raw: "x",
+        contacts: []
+      }
+    ]);
+  });
+
+  test("a time in the future is the time of arrival, as for the window", () => {
+    expect(
+      messagesOf([{ from: "6281234567890", timestamp: "4000000000" }])[0]!.at
+    ).toEqual(now);
+  });
+});
