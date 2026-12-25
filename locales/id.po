@@ -9607,6 +9607,9 @@ msgstr "Nomor WhatsApp"
 msgid "Professional account"
 msgstr "Akun profesional"
 
+msgid "Business account"
+msgstr "Akun bisnis"
+
 msgid "Creator account"
 msgstr "Akun kreator"
 

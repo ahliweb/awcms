@@ -37,7 +37,10 @@
  *
  * Adding a phase-gated row changes no existing cell, so it does not bump
  * {@link PROVIDER_MATRIX_VERSION}: a grant verified against version 1 was
- * verified against cells that are still exactly what they were.
+ * verified against cells that are still exactly what they were. The same holds
+ * for a cell that no grant could exist on and that stays refused for every kind
+ * that existed before (TikTok conversation cells, Issue #2334): a new version
+ * would refuse every grant of every provider until each is recorded again.
  */
 import type { ChannelAuthMode } from "./channel-accounts-constants";
 
@@ -164,11 +167,17 @@ export const PROVIDER_MATRIX: Readonly<Record<string, ProviderMatrixRow>> = {
     cells: cells(C, C, N, U, C, C, N, N, N)
   },
   tiktok: {
-    docLabel: "TikTok (Content Posting)",
+    docLabel: "TikTok creator / Business account",
     registrable: true,
     authModes: ["oauth2"],
-    kinds: { creator_account: {} },
-    cells: cells(C, N, N, U, U, U, N, R, N)
+    kinds: {
+      // Content Posting only: no messaging or comment scope exists for it.
+      creator_account: { denied: ["reply", "dm", "inbound", "comments"] },
+      // A Verified Business Account, or one with Advanced Access (Issue #2334).
+      // Publishing through it is another API, which is not admitted here.
+      business_account: { denied: ["publish"] }
+    },
+    cells: cells(C, R, R, R, R, U, N, R, N)
   },
   youtube: {
     docLabel: "YouTube channel",
