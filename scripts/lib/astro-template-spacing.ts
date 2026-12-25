@@ -1,7 +1,7 @@
 /**
- * Words that touch the word beside them on the screen (Issue #2245), and buttons
- * that touch the button beside them (Issue #2268). Used by
- * `tests/astro-template-spacing.test.ts`.
+ * Words that touch the word beside them on the screen (Issue #2245), buttons that
+ * touch the button beside them (Issue #2268), and badges that touch anything beside
+ * them (Issue #2252). Used by `tests/astro-template-spacing.test.ts`.
  *
  * Astro 7 compresses a template by the rules of JSX (`compressHTML: "jsx"`, its
  * default): white space that holds a line break is dropped next to an element or
@@ -16,7 +16,9 @@
  * icons, and a template cannot tell.
  *
  * Two buttons need more than a space: a class of the element around them has to lay
- * its children out with a `gap`, so there the stylesheet is asked.
+ * its children out with a `gap`, so there the stylesheet is asked. For a badge a
+ * space is enough, and in some elements the stylesheet gives it a margin. That
+ * margin does not reach a text without an element of its own, which needs the space.
  */
 import {
   childrenOf,
@@ -46,6 +48,8 @@ const WORD_ELEMENTS = new Set([
 /** The classes of a `<span>` that only colour or set the words in it. */
 const WORD_CLASS = /^(?:cell-[\w-]+|admin-muted)$/;
 
+const BADGE = "admin-status-pill";
+
 /** Where nothing but a space keeps two values apart. */
 const RUNNING_TEXT = new Set(["a", "dd", "dt", "label", "p", "td", "th"]);
 
@@ -68,8 +72,8 @@ interface End {
   readonly isValue?: boolean;
   /** The element that the text stands in, when it is one that holds words. */
   readonly tag?: string;
-  /** The text is the label of a button. */
-  readonly isButton?: boolean;
+  /** The part is a box of its own. The text of a button is its label. */
+  readonly box?: "badge" | "button" | "span";
 }
 
 /** Two parts that follow each other. */
@@ -80,8 +84,11 @@ interface Pair {
   readonly space: "none" | "dropped" | "kept";
   /** The name of the element or component that they stand in. */
   readonly parent: string;
-  /** The element or component that lays them out; it skips a plain `<Fragment>`. */
-  readonly box: TemplateNode | undefined;
+  /**
+   * The element or component that lays them out, and those around it. A plain
+   * `<Fragment>` is not one of them.
+   */
+  readonly boxes: readonly TemplateNode[];
   readonly line: number;
 }
 
@@ -205,10 +212,15 @@ function endsOf(node: TemplateNode | undefined, side: Side): End[] {
       if (isButton(part)) {
         // An icon has no text, and its button is still a button.
         const [label = VALUE] = endsOf(inner, "first");
-        return [{ text: label.text, isButton: true }];
+        return [{ text: label.text, box: "button" }];
       }
-      if (!holdsWords(part)) return [];
+      if (classesOf(part).includes(BADGE)) {
+        return [{ text: "badge", box: "badge" }];
+      }
       const tag = nameOf(part.openingElement?.name);
+      if (!holdsWords(part)) {
+        return tag === "span" ? [{ text: "<span>", box: "span" }] : [];
+      }
       return (inner ? endsOf(inner, side) : [VALUE]).map((end) => ({
         ...end,
         tag
@@ -221,7 +233,7 @@ function endsOf(node: TemplateNode | undefined, side: Side): End[] {
 
 function touches(before: End, after: End, parent: string): boolean {
   const ends = [before, after];
-  if (ends.some((end) => end.isButton)) return false;
+  if (ends.some((end) => end.box)) return false;
 
   const isWritten = ({ tag, isValue }: End): boolean => !tag && !isValue;
   // A value may belong to the text before it: `v{number}`.
@@ -241,7 +253,7 @@ function forEachPair(source: string, visit: (pair: Pair) => void): void {
   const readRow = (
     row: readonly TemplateNode[],
     parent: string,
-    box: TemplateNode | undefined,
+    boxes: readonly TemplateNode[],
     isSlot: boolean
   ): void => {
     let before: End[] = [];
@@ -281,7 +293,7 @@ function forEachPair(source: string, visit: (pair: Pair) => void): void {
         after: endsOf(node, "first"),
         space,
         parent,
-        box,
+        boxes,
         line: source.slice(0, node.start + lead.length).split("\n").length
       });
 
@@ -294,19 +306,20 @@ function forEachPair(source: string, visit: (pair: Pair) => void): void {
   const walk = (
     node: TemplateNode,
     parent: string,
-    outer: TemplateNode | undefined
+    outer: readonly TemplateNode[]
   ): void => {
     const isElement = node.type === "JSXElement";
     const here = isElement ? nameOf(node.openingElement?.name) : parent;
     // `<Card>`, `<Fragment>`, `<Ui.Card>` (which has no name of its own).
     const isComponent = isElement && !/^[a-z]/.test(here);
-    const box = isElement && !isPlainFragment(node) ? node : outer;
+    const boxes =
+      isElement && !isPlainFragment(node) ? [node, ...outer] : outer;
 
-    readRow(node.children ?? [], here, box, isComponent);
-    for (const child of childrenOf(node)) walk(child, here, box);
+    readRow(node.children ?? [], here, boxes, isComponent);
+    for (const child of childrenOf(node)) walk(child, here, boxes);
   };
 
-  walk(parseTemplate(source), "", undefined);
+  walk(parseTemplate(source), "", []);
 }
 
 /** Every pair of words that lost the space between them. */
@@ -331,7 +344,10 @@ export function findTouchingWords(source: string): Touching[] {
   return found;
 }
 
-/** The classes that keep the children of an element apart, whatever they are. */
+/**
+ * The classes that keep the children of an element apart, whatever they are, and
+ * the items of a list that do so: `log li` for `.log li`.
+ */
 export function spacedClasses(css: string): Set<string> {
   const rules = css
     .replace(/\/\*[\s\S]*?\*\//g, "")
@@ -343,8 +359,8 @@ export function spacedClasses(css: string): Set<string> {
     if (!isLaidOut || !/(?:^|[;\s])gap:/.test(body)) continue;
 
     for (const selector of selectors.split(",")) {
-      const name = /\.([\w-]+)\s*$/.exec(selector)?.[1];
-      if (name) found.add(name);
+      const name = /\.([\w-]+(?:\s+li)?)\s*$/.exec(selector)?.[1];
+      if (name) found.add(name.replace(/\s+/, " "));
     }
   }
 
@@ -353,16 +369,21 @@ export function spacedClasses(css: string): Set<string> {
 
 /** A component lays out its own slots, and a class that is worked out is unknown. */
 function isSpaced(
-  box: TemplateNode | undefined,
+  [box, around]: readonly TemplateNode[],
   spaced: ReadonlySet<string>
 ): boolean {
   if (!box) return false;
-  if (!/^[a-z]/.test(nameOf(box.openingElement?.name))) return true;
+  const tag = nameOf(box.openingElement?.name);
+  if (!/^[a-z]/.test(tag)) return true;
 
   const written = attributeOf(box, "class") ?? attributeOf(box, "class:list");
-  return written !== undefined && typeof written.value !== "string"
-    ? true
-    : classesOf(box).some((name) => spaced.has(name));
+  if (written !== undefined && typeof written.value !== "string") return true;
+
+  return (
+    classesOf(box).some((name) => spaced.has(name)) ||
+    (around !== undefined &&
+      classesOf(around).some((name) => spaced.has(`${name} ${tag}`)))
+  );
 }
 
 /** Every pair of buttons that no class keeps apart. */
@@ -372,12 +393,57 @@ export function findTouchingButtons(
 ): Touching[] {
   const found: Touching[] = [];
 
-  forEachPair(source, ({ before, after, box, line }) => {
-    const left = before.find((end) => end.isButton);
-    const right = after.find((end) => end.isButton);
-    if (!left || !right || isSpaced(box, spaced)) return;
+  forEachPair(source, ({ before, after, boxes, line }) => {
+    const left = before.find((end) => end.box === "button");
+    const right = after.find((end) => end.box === "button");
+    if (!left || !right || isSpaced(boxes, spaced)) return;
 
     found.push({ line, text: `${left.text} | ${right.text}` });
+  });
+
+  return found;
+}
+
+/** The tags and classes in which the stylesheet gives a badge a margin. */
+export function badgeRows(css: string): Set<string> {
+  const [, rows] =
+    /:is\(([^()]*)\)\s*>\s*:is\(\s*\.admin-status-pill/.exec(css) ?? [];
+
+  return new Set(rows?.split(",").map((row) => row.trim()));
+}
+
+/** Every badge that no space, no class and no margin keeps apart. */
+export function findTouchingBadges(
+  source: string,
+  spaced: ReadonlySet<string>,
+  rows: ReadonlySet<string>
+): Touching[] {
+  const found: Touching[] = [];
+
+  forEachPair(source, ({ before, after, space, boxes, line }) => {
+    if (space === "kept" || isSpaced(boxes, spaced)) return;
+
+    const [row] = boxes;
+    const hasMargin =
+      row !== undefined &&
+      [
+        nameOf(row.openingElement?.name),
+        ...classesOf(row).map((name) => `.${name}`)
+      ].some((name) => rows.has(name));
+
+    for (const left of before) {
+      const right = after.find(
+        (end) =>
+          [left, end].some(({ box }) => box === "badge") &&
+          !JOINS_AFTER.test(left.text) &&
+          !JOINS_BEFORE.test(end.text) &&
+          !(hasMargin && [left, end].every(({ tag, box }) => tag ?? box))
+      );
+      if (!right) continue;
+
+      found.push({ line, text: `${left.text} | ${right.text}` });
+      return;
+    }
   });
 
   return found;

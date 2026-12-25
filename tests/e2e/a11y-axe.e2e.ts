@@ -28,7 +28,8 @@
  * text on a blue button, 1.07:1.
  *
  * Two things are still not scanned: detail screens, which need an id, and
- * whatever appears only once the tenant has data.
+ * whatever appears only once the tenant has data. `auth.setup.ts` places one
+ * legal hold, whose two disclosure lines were too small (Issue #2262).
  *
  * Error messages are scanned although nothing fails here: the sweep shows the
  * hidden message boxes first. Before Issue #2241 it did not, and error text at
