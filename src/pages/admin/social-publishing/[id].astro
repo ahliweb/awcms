@@ -64,7 +64,7 @@ import { asUuid } from "../../../modules/social-publishing/application/route-sup
 import { loadPublicationDetail } from "../../../modules/social-publishing/application/screen-loaders";
 
 const ssr = Astro.locals.ssrContext!;
-const { t, tn } = getTranslatorFor(Astro.locals.locale);
+const { t, tn, tx } = getTranslatorFor(Astro.locals.locale);
 const LIST_PATH = "/admin/social-publishing";
 const publicationId = asUuid(Astro.params.id);
 const refusedNotice = parseRefusedNotice(Astro.url.searchParams.get("refused"));
@@ -391,7 +391,7 @@ const messages = {
           <dd class="social-caption" id="social-publication-caption">
             {publication.caption}
           </dd>
-          <dt>{t("Link")}</dt>
+          <dt>{tx("noun", "Link")}</dt>
           <dd id="social-publication-link">
             {isHttps(publication.linkUrl) ? (
               <a
