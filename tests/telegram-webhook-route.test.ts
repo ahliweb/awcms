@@ -69,8 +69,13 @@ beforeEach(() => {
   delete process.env.DATABASE_URL;
 });
 
+// In place. A new object would cut `process.env` off from the runtime, and a
+// test file that runs later could no longer set `TZ`.
 afterEach(() => {
-  process.env = { ...saved };
+  for (const name of Object.keys(process.env)) {
+    if (!(name in saved)) delete process.env[name];
+  }
+  Object.assign(process.env, saved);
 });
 
 describe("the webhook refuses cheaply and in order", () => {
