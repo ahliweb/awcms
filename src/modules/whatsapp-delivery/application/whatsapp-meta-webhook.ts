@@ -16,8 +16,11 @@
  *   4. Statuses reconcile only rows of the bound sender with that provider
  *      message id (and, when Meta names it, that recipient); inbound messages
  *      open the 24-hour window of (bound sender, recipient hash) and nothing
- *      else (no content is read or stored); template, limit and account events
- *      update the bound WABA's records only.
+ *      else; template, limit and account events update the bound WABA's records
+ *      only.
+ *   5. The messages are handed to the modules of the app that declared a
+ *      handler (none by default). This module reads and stores no content. A
+ *      handler that fails undoes the whole webhook, so that Meta repeats it.
  *
  * It runs in the work class `background_sync`: a full webhook takes seconds, and
  * the slots of `interactive` belong to people waiting for a screen (#2323).
@@ -48,6 +51,10 @@ import {
   recordWebhookReceipt,
   type ApplyMetaWebhookResult
 } from "./whatsapp-meta-directory";
+import {
+  runWhatsappInboundHandlers,
+  type DeclaredWhatsappInboundHandler
+} from "./whatsapp-inbound-handlers";
 
 export type MetaWebhookOutcome =
   | { kind: "refused"; reason: VerifyMetaWebhookRefusal }
@@ -60,6 +67,9 @@ export type MetaWebhookOutcome =
         ignored: number;
         unreadableSenders: number;
         malformed: boolean;
+        handlersRun: number;
+        /** Of modules this tenant switched off: they were not given the messages, and will not be. */
+        handlersSkipped: number;
       };
     };
 
@@ -139,6 +149,7 @@ export async function handleMetaWebhook(
     verifier: ChannelWebhookVerifierPort;
     ring: Extract<RecipientKeyRing, { ok: true }>;
     now?: Date;
+    inboundHandlers?: readonly DeclaredWhatsappInboundHandler[];
   }
 ): Promise<MetaWebhookOutcome> {
   const now = deps.now ?? new Date();
@@ -164,8 +175,12 @@ export async function handleMetaWebhook(
       // Decoded only AFTER the signature over the raw bytes held.
       const parsed = readSignedBody(bytes, verdict.binding, now);
 
-      if (parsed && parsed.actions.length > META_WEBHOOK_MAX_ACTIONS) {
-        return { kind: "too-many-updates", updates: parsed.actions.length };
+      const updates = parsed
+        ? Math.max(parsed.actions.length, parsed.messages.length)
+        : 0;
+
+      if (updates > META_WEBHOOK_MAX_ACTIONS) {
+        return { kind: "too-many-updates", updates };
       }
 
       const fresh = await recordWebhookReceipt(
@@ -190,7 +205,9 @@ export async function handleMetaWebhook(
             ignored: 0,
             unreadableSenders: 0,
             duplicate: !fresh,
-            malformed: !parsed
+            malformed: !parsed,
+            handlersRun: 0,
+            handlersSkipped: 0
           }
         };
       }
@@ -203,11 +220,23 @@ export async function handleMetaWebhook(
         deps.ring,
         now
       );
+      // Last, so that the rows above are always locked in the same order.
+      const handled = await runWhatsappInboundHandlers(
+        tx,
+        deps.inboundHandlers ?? [],
+        {
+          tenantId: token.tenantId,
+          accountId: verdict.binding.accountId,
+          phoneNumberId: verdict.binding.phoneNumberId,
+          messages: parsed.messages
+        }
+      );
 
       return {
         kind: "accepted",
         result: {
           ...applied,
+          ...handled,
           duplicate: false,
           malformed: false,
           bindingMismatches: parsed.bindingMismatches,

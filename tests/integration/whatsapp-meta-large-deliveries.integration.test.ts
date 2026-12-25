@@ -43,6 +43,13 @@ import { type LogEntry, setLogSink } from "../../src/lib/logging/logger";
 import { resetRateLimitForTests } from "../../src/lib/security/rate-limit";
 import { defaultSecretStore } from "../../src/modules/channel-accounts/application/secret-store";
 import { createMetaWebhookSubscription } from "../../src/modules/channel-accounts/application/webhook-subscription-directory";
+import { listModules } from "../../src/modules";
+import { installExtensionPointSource } from "../../src/modules/_shared/extension-point-source";
+import {
+  defineModule,
+  type ModuleDescriptor
+} from "../../src/modules/_shared/module-contract";
+import type { ModuleWhatsappInboundHandler } from "../../src/modules/_shared/whatsapp-inbound-contract";
 import { parseChannelCallbackToken } from "../../src/modules/_shared/channel-webhook-token";
 import {
   buildRecipientHashes,
@@ -1032,6 +1039,342 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
       ).toBe(200);
       expect(await withProviderStatus(world, "read")).toBe(1);
     });
+  });
+
+  describe("content for a module of the app", () => {
+    const TABLE = "it2323_inbox";
+    const SECRET = "my address is 12 Elm Street";
+    type Handle = ModuleWhatsappInboundHandler["handle"];
+    type Input = Parameters<Handle>[1];
+
+    beforeAll(async () => {
+      await admin().unsafe(`
+        CREATE TABLE IF NOT EXISTS ${TABLE}
+          (tenant_id uuid NOT NULL, message_id text PRIMARY KEY, body text);
+        GRANT SELECT, INSERT ON ${TABLE} TO awcms_app;
+      `);
+    });
+
+    afterAll(async () => {
+      await admin().unsafe(`DROP TABLE IF EXISTS ${TABLE}`);
+    });
+
+    // Awaited here: a query that is only returned from a hook never starts.
+    beforeEach(async () => {
+      await admin().unsafe(`TRUNCATE ${TABLE}`);
+    });
+
+    afterEach(() => installExtensionPointSource(listModules));
+
+    const moduleWith = (key: string, handle: Handle): ModuleDescriptor =>
+      defineModule({
+        key,
+        name: key,
+        version: "0.0.1",
+        status: "active",
+        description: "Takes inbound WhatsApp content (test).",
+        dependencies: ["whatsapp_delivery"],
+        whatsappInboundHandlers: [
+          { key: `${key}.inbox`, description: "Test inbox.", handle }
+        ]
+      });
+    const install = (...modules: ModuleDescriptor[]) =>
+      installExtensionPointSource(() => [...listModules(), ...modules]);
+
+    /** What a module would do: one row per message, a message seen before is skipped. */
+    const store: Handle = async (tx, input) => {
+      for (const message of input.messages) {
+        const raw = message.raw as { text?: { body?: string } };
+
+        await tx`
+          INSERT INTO it2323_inbox (tenant_id, message_id, body)
+          VALUES (${input.tenantId}, ${message.providerMessageId},
+                  ${raw.text?.body ?? null})
+          ON CONFLICT DO NOTHING
+        `;
+      }
+    };
+    const stored = async () =>
+      (
+        (await admin()`
+          SELECT tenant_id, message_id, body FROM it2323_inbox
+          ORDER BY message_id
+        `) as { tenant_id: string; message_id: string; body: string }[]
+      ).map((row) => [row.tenant_id, row.message_id, row.body]);
+    const saying = (text: string, i = 1) =>
+      delivery(world, [
+        messagesChange(world, { messages: [inboundText(i, text)] })
+      ]);
+    const nothingHappened = async () => {
+      expect(await stored()).toEqual([]);
+      expect(await receipts(world)).toBe(0);
+      expect(await windows(world)).toBe(0);
+    };
+
+    test("it gets each new webhook once, in the same transaction, with what is known about the sender", async () => {
+      const given: Input[] = [];
+
+      install(
+        moduleWith("it_inbox", async (tx, input) => {
+          given.push(input);
+          await store(tx, input);
+        })
+      );
+
+      const contacts = [{ profile: { name: "Sari" }, wa_id: phoneDigits(1) }];
+      const body = delivery(world, [
+        messagesChange(world, {
+          contacts,
+          messages: [
+            inboundText(1, SECRET),
+            {
+              ...inboundText(2, "hi"),
+              from: undefined,
+              from_user_id: "ID.13491208655302741918"
+            }
+          ]
+        })
+      ]);
+
+      expect(await post(world, body)).toBe(200);
+      // Meta sends it again: the receipt knows the body.
+      expect(await post(world, body)).toBe(200);
+      expect(given).toHaveLength(1);
+      expect(given[0]).toMatchObject({
+        tenantId: world.tenantId,
+        accountId: world.numberId,
+        phoneNumberId: world.phoneNumberId,
+        messages: [
+          {
+            providerMessageId: "wamid.in.1",
+            sender: { kind: "phone", e164: `+${phoneDigits(1)}` },
+            type: "text",
+            raw: { text: { body: SECRET } },
+            contacts
+          },
+          { sender: { kind: "user_id", userId: "ID.13491208655302741918" } }
+        ]
+      });
+      expect(given[0]!.messages[0]!.at).toBeInstanceOf(Date);
+      expect(await stored()).toEqual([
+        [world.tenantId, "wamid.in.1", SECRET],
+        [world.tenantId, "wamid.in.2", "hi"]
+      ]);
+      expect(await windows(world)).toBe(2);
+      expect(JSON.stringify(logged)).not.toContain(SECRET);
+    });
+
+    test("it is not asked about a webhook without messages, or about another number's", async () => {
+      let asked = 0;
+
+      install(
+        moduleWith("it_inbox", async () => {
+          asked += 1;
+        })
+      );
+      await seedSentMessages(world, 1);
+
+      for (const change of [
+        messagesChange(world, {
+          statuses: [{ id: "wamid.0", status: "read" }]
+        }),
+        messagesChange(world, {
+          metadata: { phone_number_id: "1234567" },
+          messages: [inboundText(1, SECRET)]
+        })
+      ]) {
+        expect(await post(world, delivery(world, [change]))).toBe(200);
+      }
+
+      expect(asked).toBe(0);
+    });
+
+    test("when it fails nothing at all is kept, the log names it without the content, and Meta's repeat is taken", async () => {
+      let broken = true;
+
+      install(
+        moduleWith("it_inbox", async (tx, input) => {
+          await store(tx, input);
+          if (broken) throw new Error(`cannot store: ${SECRET}`);
+        })
+      );
+
+      const body = saying(SECRET);
+
+      expect(await post(world, body)).toBe(503);
+      await nothingHappened();
+      expect(entriesOf("whatsapp.meta_webhook.handler_failed")).toMatchObject([
+        {
+          level: "error",
+          tenantId: world.tenantId,
+          subscriptionId: subscriptionId(world),
+          handler: "it_inbox.inbox",
+          error: "Error"
+        }
+      ]);
+      expect(entriesOf("whatsapp.meta_webhook.failed")).toEqual([]);
+      expect(JSON.stringify(logged)).not.toContain(SECRET);
+
+      broken = false;
+      expect(await post(world, body)).toBe(200);
+      expect(await stored()).toHaveLength(1);
+      expect(await windows(world)).toBe(1);
+    });
+
+    // PostgreSQL gives up the whole transaction on the first failed statement.
+    // A module that hides that failure must not turn it into a success.
+    test("a failed statement it hides is a failure all the same", async () => {
+      install(
+        moduleWith("it_inbox", async (tx) => {
+          await tx`SELECT 1 / 0`.catch(() => {});
+        })
+      );
+
+      expect(await post(world, saying(SECRET))).toBe(503);
+      await nothingHappened();
+      expect(entriesOf("whatsapp.meta_webhook.handler_failed")).toMatchObject([
+        { handler: "it_inbox.inbox", sqlState: "25P02" }
+      ]);
+    });
+
+    test("one failing module undoes the other's work too", async () => {
+      let stores = 0;
+
+      install(
+        moduleWith("it_first", async (tx, input) => {
+          await store(tx, input);
+          stores += 1;
+        }),
+        moduleWith("it_second", async () => {
+          throw new TypeError("no");
+        })
+      );
+
+      expect(await post(world, saying(SECRET))).toBe(503);
+      expect(stores).toBe(1);
+      await nothingHappened();
+    });
+
+    test("one module cannot change what the next one is given", async () => {
+      install(
+        moduleWith("it_first", async (_tx, input) => {
+          (input.messages[0]!.raw as { text: unknown }).text = null;
+        }),
+        moduleWith("it_second", store)
+      );
+
+      expect(await post(world, saying(SECRET))).toBe(200);
+      expect((await stored()).map((row) => row[2])).toEqual([SECRET]);
+    });
+
+    test("a tenant that switched the module off gives it nothing, and the log counts that", async () => {
+      install(moduleWith("it_inbox", store));
+      await admin()`
+        INSERT INTO awcms_modules (module_key, module_name)
+        VALUES ('it_inbox', 'it_inbox')
+        ON CONFLICT DO NOTHING
+      `;
+      await admin()`
+        INSERT INTO awcms_tenant_modules (tenant_id, module_key, enabled)
+        VALUES (${world.tenantId}, 'it_inbox', false)
+      `;
+
+      expect(await post(world, saying(SECRET))).toBe(200);
+      expect(await stored()).toEqual([]);
+      expect(await windows(world)).toBe(1);
+      expect(entriesOf("whatsapp.meta_webhook.accepted")).toMatchObject([
+        { handlersRun: 0, handlersSkipped: 1 }
+      ]);
+    });
+
+    test("too many messages are refused whole, also when none of them can be read", async () => {
+      const body = delivery(world, [
+        messagesChange(world, {
+          messages: Array.from({ length: 5_001 }, () => 0)
+        })
+      ]);
+
+      expect(await post(world, body)).toBe(413);
+      expect(await receipts(world)).toBe(0);
+    });
+
+    test("a handler that takes too long is a failure, though it finished", async () => {
+      install(
+        moduleWith("it_inbox", async (tx, input) => {
+          await store(tx, input);
+          await Bun.sleep(2_100);
+        })
+      );
+
+      expect(await post(world, saying(SECRET))).toBe(503);
+      await nothingHappened();
+      expect(entriesOf("whatsapp.meta_webhook.handler_failed")).toMatchObject([
+        { handler: "it_inbox.inbox", error: "HandlerBudgetExceeded" }
+      ]);
+    });
+
+    test("a slow statement is stopped by the database", async () => {
+      install(
+        moduleWith("it_inbox", async (tx) => {
+          await tx`SELECT pg_sleep(20)`;
+        })
+      );
+
+      const began = Date.now();
+
+      expect(await post(world, saying(SECRET))).toBe(503);
+      expect(Date.now() - began).toBeLessThan(10_000);
+      expect(entriesOf("whatsapp.meta_webhook.handler_failed")).toMatchObject([
+        { handler: "it_inbox.inbox", sqlState: "57014" }
+      ]);
+    });
+
+    // All of Meta's webhooks come from a few addresses. The allowance of an
+    // address is for callers nobody could verify, and these were verified.
+    test("its failures do not use up what other tenants need", async () => {
+      const other = await seedWorld("wa-large-b");
+      const from = { address: nextAddress() };
+
+      install(
+        moduleWith("it_inbox", async (_tx, input) => {
+          if (input.tenantId === world.tenantId) throw new Error("broken");
+        })
+      );
+
+      const answers = new Set<number>();
+
+      for (let i = 0; i <= ADDRESS_ALLOWANCE; i += 1) {
+        answers.add(await post(world, saying(`${SECRET} ${i}`), from));
+      }
+
+      expect([...answers]).toEqual([503]);
+      expect(
+        await post(
+          other,
+          delivery(other, [
+            messagesChange(other, { messages: [inboundText(1)] })
+          ]),
+          from
+        )
+      ).toBe(200);
+    }, 60_000);
+
+    test("a handler that waits for a lock is stopped, and nothing is kept", async () => {
+      install(moduleWith("it_inbox", store));
+
+      await admin().begin(async (tx) => {
+        await tx.unsafe(`LOCK TABLE ${TABLE} IN ACCESS EXCLUSIVE MODE`);
+        const began = Date.now();
+
+        expect(await post(world, saying(SECRET))).toBe(503);
+        expect(Date.now() - began).toBeLessThan(8_000);
+      });
+
+      await nothingHappened();
+      expect(entriesOf("whatsapp.meta_webhook.handler_failed")).toMatchObject([
+        { handler: "it_inbox.inbox", sqlState: "55P03" }
+      ]);
+    }, 30_000);
   });
 
   test("a notice from WhatsApp itself is not a message and opens no window", async () => {
