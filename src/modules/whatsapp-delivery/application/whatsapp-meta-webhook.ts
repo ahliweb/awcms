@@ -58,6 +58,7 @@ export type MetaWebhookOutcome =
       result: ApplyMetaWebhookResult & {
         bindingMismatches: number;
         ignored: number;
+        unreadableSenders: number;
         malformed: boolean;
       };
     };
@@ -79,7 +80,7 @@ export async function handleMetaHandshake(
         token: token.raw,
         verifyToken
       }),
-    { workClass: "interactive" }
+    { workClass: "background_sync" }
   );
 }
 
@@ -187,6 +188,7 @@ export async function handleMetaWebhook(
             signalsUpdated: 0,
             bindingMismatches: 0,
             ignored: 0,
+            unreadableSenders: 0,
             duplicate: !fresh,
             malformed: !parsed
           }
@@ -209,7 +211,8 @@ export async function handleMetaWebhook(
           duplicate: false,
           malformed: false,
           bindingMismatches: parsed.bindingMismatches,
-          ignored: parsed.ignored
+          ignored: parsed.ignored,
+          unreadableSenders: parsed.unreadableSenders
         }
       };
     },

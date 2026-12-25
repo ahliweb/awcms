@@ -386,6 +386,8 @@ export type ParsedMetaWebhook = {
   bindingMismatches: number;
   /** What was malformed, of an unhandled kind or stale. Every part of the webhook is an action, a mismatch or counted here; nothing goes missing silently (#2323). */
   ignored: number;
+  /** Of `ignored`: messages somebody wrote, but whose sender has no form known here. Meta may have changed it. */
+  unreadableSenders: number;
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -450,6 +452,7 @@ export function parseMetaWebhook(
   const result: ParsedMetaWebhook = {
     actions: [],
     bindingMismatches: 0,
+    unreadableSenders: 0,
     ignored: 0
   };
   const root = asRecord(payload);
@@ -571,6 +574,9 @@ export function parseMetaWebhook(
             // under the person's OLD number: nobody wrote, so no window opens.
             if (!message || message.type === "system" || !from || !at) {
               result.ignored += 1;
+              if (message && message.type !== "system" && !from) {
+                result.unreadableSenders += 1;
+              }
               continue;
             }
 

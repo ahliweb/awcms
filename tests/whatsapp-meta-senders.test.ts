@@ -336,7 +336,7 @@ describe("the webhook payload is read within the token's binding", () => {
   test("a payload that is not a WhatsApp business account object is ignored", () => {
     expect(
       parseMetaWebhook({ object: "page", entry: [] }, binding, now)
-    ).toEqual({ actions: [], bindingMismatches: 0, ignored: 1 });
+    ).toMatchObject({ actions: [], bindingMismatches: 0, ignored: 1 });
   });
 
   // #1267 audit M3: `entry.time` orders template, limit and account events.
@@ -528,7 +528,7 @@ describe("nothing leaves the webhook parser uncounted (#2323)", () => {
       ])
     ]
   ])("%s is counted once as ignored", (_what, entry) => {
-    expect(parse(entry)).toEqual({
+    expect(parse(entry)).toMatchObject({
       actions: [],
       bindingMismatches: 0,
       ignored: 1
@@ -550,7 +550,11 @@ describe("nothing leaves the webhook parser uncounted (#2323)", () => {
       { id: "999" }
     ]);
 
-    expect(parsed).toEqual({ actions: [], bindingMismatches: 3, ignored: 0 });
+    expect(parsed).toMatchObject({
+      actions: [],
+      bindingMismatches: 3,
+      ignored: 0
+    });
   });
 });
 
@@ -610,8 +614,24 @@ describe("a sender without a phone number (#2323)", () => {
     expect(parseMessage({ from_user_id: id })).toEqual({
       actions: [],
       bindingMismatches: 0,
-      ignored: 1
+      ignored: 1,
+      unreadableSenders: 1
     });
+  });
+
+  test("other things left out are not counted as unreadable senders", () => {
+    const from = "6281234567890";
+
+    for (const message of [
+      { from, type: "system" },
+      { type: "system" },
+      { from, timestamp: "soon" }
+    ]) {
+      expect(parseMessage(message)).toMatchObject({
+        ignored: 1,
+        unreadableSenders: 0
+      });
+    }
   });
 });
 

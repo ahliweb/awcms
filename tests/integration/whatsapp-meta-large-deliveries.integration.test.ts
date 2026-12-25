@@ -43,11 +43,15 @@ import { type LogEntry, setLogSink } from "../../src/lib/logging/logger";
 import { resetRateLimitForTests } from "../../src/lib/security/rate-limit";
 import { defaultSecretStore } from "../../src/modules/channel-accounts/application/secret-store";
 import { createMetaWebhookSubscription } from "../../src/modules/channel-accounts/application/webhook-subscription-directory";
+import { parseChannelCallbackToken } from "../../src/modules/_shared/channel-webhook-token";
 import {
   buildRecipientHashes,
   parseRecipientHashKeys
 } from "../../src/modules/whatsapp-delivery/domain/whatsapp-recipient";
-import { POST as metaWebhook } from "../../src/pages/api/v1/whatsapp/webhooks/meta/[token]";
+import {
+  GET as metaHandshake,
+  POST as metaWebhook
+} from "../../src/pages/api/v1/whatsapp/webhooks/meta/[token]";
 
 const KIB = 1024;
 const MIB = 1024 * KIB;
@@ -275,6 +279,9 @@ const post = async (world: World, body: string, over: Sending = {}) =>
 const forgedToken = (world: World) =>
   `${world.subscriptionToken.slice(0, world.subscriptionToken.lastIndexOf(".") + 1)}${"C".repeat(43)}`;
 
+const subscriptionId = (world: World) =>
+  parseChannelCallbackToken(world.subscriptionToken)!.subscriptionId;
+
 async function counted(query: Promise<unknown>): Promise<number> {
   return ((await query) as { n: number }[])[0]!.n;
 }
@@ -357,6 +364,22 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
       expect(await windows(world)).toBe(400);
     }, 60_000);
 
+    test("as many updates as one request may hold are all looked at", async () => {
+      const body = delivery(world, [
+        messagesChange(world, {
+          statuses: Array.from({ length: 5_000 }, (_, i) => ({
+            id: `wamid.unknown.${i}`,
+            status: "read"
+          }))
+        })
+      ]);
+
+      expect(await post(world, body)).toBe(200);
+      expect(entriesOf("whatsapp.meta_webhook.accepted")).toMatchObject([
+        { statusesUnmatched: 5_000 }
+      ]);
+    }, 60_000);
+
     test("more updates than one request may hold are refused whole, and a repeat is not taken for a duplicate", async () => {
       const body = delivery(world, [
         messagesChange(world, {
@@ -406,6 +429,7 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
       expect(refusals.map((entry) => entry.level)).toEqual(["warning"]);
       expect(refusals[0]).toMatchObject({
         tenantId: world.tenantId,
+        subscriptionId: subscriptionId(world),
         reason: "BODY_TOO_LARGE"
       });
     });
@@ -499,6 +523,22 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
       expect(await post(world, body, { address: shared })).toBe(429);
     }, 30_000);
 
+    test("does not get a new allowance for every address of one IPv6 network", async () => {
+      const body = deliveryOfSize(world, 2 * KIB);
+
+      for (let i = 0; i < ADDRESS_ALLOWANCE; i += 1) {
+        await post(world, body, {
+          token: forgedToken(world),
+          address: `2001:db8:0:1::${(i + 1).toString(16)}`
+        });
+      }
+
+      expect(await post(world, body, { address: "2001:db8:0:1::ffff" })).toBe(
+        429
+      );
+      expect(await post(world, body, { address: "2001:db8:0:2::1" })).toBe(200);
+    }, 30_000);
+
     test("who knows the token gets only so many large bodies read, then none", async () => {
       const from = nextAddress();
       const body = deliveryOfSize(world, 200 * KIB);
@@ -526,7 +566,11 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
           (entry) => entry.reason === "TOO_MANY_LARGE_BODIES"
         )
       ).toMatchObject([
-        { level: "warning", tenantId: world.tenantId },
+        {
+          level: "warning",
+          tenantId: world.tenantId,
+          subscriptionId: subscriptionId(world)
+        },
         { level: "warning", tenantId: world.tenantId }
       ]);
 
@@ -585,14 +629,23 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
           process.env.CHANNEL_ACCOUNTS_ENABLED = enabled;
         }
 
+        // A tenant may have several numbers, each with its own callback URL.
+        // Named only once the token proved to be theirs: until then the caller
+        // chose the ids.
+        const named =
+          reason === "TOKEN_INVALID" || reason === "DISABLED"
+            ? undefined
+            : subscriptionId(world);
+
         expect(
           entriesOf("whatsapp.meta_webhook.refused").map((entry) => [
             entry.level,
-            entry.reason
+            entry.reason,
+            entry.subscriptionId
           ])
         ).toEqual([
-          ["warning", reason],
-          ["warning", reason]
+          ["warning", reason, named],
+          ["warning", reason, named]
         ]);
         expect(await receipts(world)).toBe(0);
       }
@@ -678,7 +731,7 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
         ).toBe(200);
         expect(await windows(world)).toBe(0);
       },
-      30_000
+      60_000
     );
   });
 
@@ -718,6 +771,22 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
       try {
         expect(await post(world, deliveryOfSize(world, 2 * KIB))).toBe(200);
         expect(await post(world, deliveryOfSize(world, 200 * KIB))).toBe(200);
+
+        // Nor does Meta's handshake, which anybody can send as well.
+        const url = new URL("https://large.example/");
+
+        url.searchParams.set("hub.mode", "subscribe");
+        url.searchParams.set("hub.challenge", "1158201444");
+        url.searchParams.set("hub.verify_token", world.subscriptionToken);
+
+        const handshake = await metaHandshake({
+          request: new Request(url),
+          params: { token: world.subscriptionToken },
+          clientAddress: nextAddress(),
+          url
+        } as never);
+
+        expect(handshake.status).toBe(200);
       } finally {
         taken.forEach((slot) => slot.release());
         resetWorkClassGatesForTests();
@@ -806,6 +875,7 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
         server.listen(0, "127.0.0.1", resolve)
       );
 
+      let answer = "";
       const end = await new Promise<string>((resolve) => {
         const socket = net.connect(
           (server.address() as AddressInfo).port,
@@ -821,6 +891,7 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
 
         socket.on("data", (data) => {
           received += data.toString("latin1");
+          answer ||= /^HTTP\/1\.1 (\d{3})/.exec(received)?.[1] ?? "";
 
           if (received.includes("second")) settle("used again");
         });
@@ -835,7 +906,7 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
       server.closeAllConnections();
       server.close();
 
-      return { given, end };
+      return { given, end, answer };
     }
 
     test("a body that was refused before its end closes it, and its rest is not taken for requests", async () => {
@@ -858,7 +929,7 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
             bytes
           ),
           head
-        ).toEqual({ given: ["POST /first"], end: "closed" });
+        ).toEqual({ given: ["POST /first"], end: "closed", answer: "401" });
       }
     }, 30_000);
 
@@ -871,7 +942,11 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
           `Content-Length: ${body.length}\r\nX-Hub-Signature-256: ${sign(world.appSecret, body)}`,
           Buffer.from(body)
         )
-      ).toEqual({ given: ["POST /first", "GET /second"], end: "used again" });
+      ).toEqual({
+        given: ["POST /first", "GET /second"],
+        end: "used again",
+        answer: "200"
+      });
       expect(await windows(world)).toBe(1);
     }, 30_000);
   });
@@ -928,6 +1003,11 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
         )
       ).toBe(200);
       expect(await windows(world)).toBe(0);
+      // Meta gets a success and never repeats them: a new form of the id has
+      // to be seen in the log.
+      expect(entriesOf("whatsapp.meta_webhook.accepted")).toMatchObject([
+        { level: "warning", unreadableSenders: 4 }
+      ]);
     });
 
     test("a status that names its recipient only by user id still reaches its message", async () => {

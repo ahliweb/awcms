@@ -17,6 +17,7 @@ import {
 } from "../../../../../../lib/security/request-body-limit";
 import {
   checkSharedRateLimit,
+  rateLimitKeyForIp,
   refundSharedRateLimit,
   resolveClientIp
 } from "../../../../../../lib/security/rate-limit";
@@ -189,6 +190,10 @@ const BODY_DEADLINE_MS = 30_000;
  * addresses. The price: they can use the allowance up, and then this tenant's
  * large webhooks are delayed until its callback URL is rotated (the log says
  * `TOO_MANY_LARGE_BODIES`). Small webhooks and other tenants go on.
+ *
+ * It counts per minute, not at once: across the edge of a minute 60 bodies can
+ * be on their way. A webhook answered `503` keeps its charge too, or the
+ * holder of a token could have any number of bodies read while no slot is free.
  */
 const LARGE_BUCKET = { maxAttempts: 30, windowMs: 60_000 } as const;
 const largeBucketKey = (tenant: string) =>
@@ -214,7 +219,7 @@ export const POST: APIRoute = async ({ request, params, clientAddress }) => {
   const response = await receive(
     body,
     request.headers.get(SIGNATURE_HEADER),
-    resolveClientIp(request, clientAddress),
+    rateLimitKeyForIp(resolveClientIp(request, clientAddress)),
     parseChannelCallbackToken(params.token)
   );
 
@@ -272,20 +277,28 @@ async function receive(
       ...fields
     });
   const refuseUnverified = async (reason: VerifyMetaWebhookRefusal) => {
-    logRefusal(reason);
+    const tokenMatched = TOKEN_MATCHED_REFUSALS.has(reason);
+
+    logRefusal(reason, tokenMatched ? named : {});
 
     // #1267 audit M1: once the TOKEN matched, the refusal is that tenant's own
     // (a wrong or stale app secret, a revoked subscription, a broken binding).
     // Charging it to the address bucket let one misconfigured tenant 429 every
     // other tenant's genuine deliveries from the same Meta address; it is
     // charged to the tenant's own denial bucket instead.
-    if (TOKEN_MATCHED_REFUSALS.has(reason)) await refundAddress();
+    if (tokenMatched) await refundAddress();
 
     return denied(tenant, client);
   };
 
   if (!token) return denied(tenant, client);
 
+  // Which callback URL a log line is about. Written only once the token
+  // matched: until then the caller chose these ids.
+  const named = {
+    tenantId: token.tenantId,
+    subscriptionId: token.subscriptionId
+  };
   const ring = parseRecipientHashKeys();
 
   if (!ring.ok) {
@@ -322,7 +335,7 @@ async function receive(
       );
 
       if (!large.allowed) {
-        logRefusal("TOO_MANY_LARGE_BODIES", { tenantId: token.tenantId });
+        logRefusal("TOO_MANY_LARGE_BODIES", named);
 
         return refuse(429, "RATE_LIMITED", "Too many requests.", {
           "retry-after": String(large.retryAfterSec)
@@ -333,13 +346,13 @@ async function receive(
     }
 
     if (read.outcome === "over-limit") {
-      logRefusal("BODY_TOO_LARGE", { tenantId: token.tenantId });
+      logRefusal("BODY_TOO_LARGE", named);
 
       return bodyTooLargeResponse(LARGE_BODY_BYTES);
     }
 
     if (read.outcome === "incomplete") {
-      logRefusal("BODY_INCOMPLETE");
+      logRefusal("BODY_INCOMPLETE", largeChargedAt === null ? {} : named);
 
       return refuse(408, "REQUEST_TIMEOUT", "The body did not arrive in time.");
     }
@@ -361,7 +374,7 @@ async function receive(
       // Meta signed it and will repeat it, but it can never be applied.
       log("error", "whatsapp.meta_webhook.too_many_updates", {
         moduleKey: WHATSAPP_MODULE_KEY,
-        tenantId: token.tenantId,
+        ...named,
         updates: outcome.updates
       });
 
@@ -387,11 +400,14 @@ async function receive(
     }
 
     log(
-      outcome.result.malformed ? "warning" : "info",
+      // Meta got a success and repeats neither: somebody has to see it here.
+      outcome.result.malformed || outcome.result.unreadableSenders > 0
+        ? "warning"
+        : "info",
       "whatsapp.meta_webhook.accepted",
       {
         moduleKey: WHATSAPP_MODULE_KEY,
-        tenantId: token.tenantId,
+        ...named,
         duplicate: outcome.result.duplicate,
         malformed: outcome.result.malformed,
         statusesApplied: outcome.result.statusesApplied,
@@ -400,7 +416,8 @@ async function receive(
         templatesUpdated: outcome.result.templatesUpdated,
         signalsUpdated: outcome.result.signalsUpdated,
         bindingMismatches: outcome.result.bindingMismatches,
-        ignored: outcome.result.ignored
+        ignored: outcome.result.ignored,
+        unreadableSenders: outcome.result.unreadableSenders
       }
     );
 
@@ -434,7 +451,7 @@ export const GET: APIRoute = async ({
 }) => {
   if (!isWhatsappEnabled()) return refuse(404, "NOT_FOUND", "Not found.");
 
-  const client = resolveClientIp(request, clientAddress);
+  const client = rateLimitKeyForIp(resolveClientIp(request, clientAddress));
   const token = parseChannelCallbackToken(params.token);
   const tenant = bucketTenant(token);
   // The charge instant: a refund must land in the window it was charged in.

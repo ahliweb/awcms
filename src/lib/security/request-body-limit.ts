@@ -66,7 +66,8 @@ export async function readCappedText(
 /**
  * Bytes collected in ONE growing buffer, not as a list of the pieces that
  * arrive: the sender chooses the size of the pieces, and a list of tiny ones
- * costs many times the memory of the bytes in them (Issue #2323).
+ * costs many times the memory of the bytes in them (Issue #2323). The buffer
+ * doubles, but not beyond `most`, the length the reader accepts.
  */
 function collectBytes() {
   let buffer = new Uint8Array(0);
@@ -74,11 +75,13 @@ function collectBytes() {
 
   return {
     length: () => length,
-    append(piece: Uint8Array): void {
+    append(piece: Uint8Array, most: number): void {
       const needed = length + piece.byteLength;
 
       if (needed > buffer.byteLength) {
-        const grown = new Uint8Array(Math.max(needed, buffer.byteLength * 2));
+        const grown = new Uint8Array(
+          Math.max(needed, Math.min(buffer.byteLength * 2, most))
+        );
 
         grown.set(buffer.subarray(0, length));
         buffer = grown;
@@ -131,7 +134,7 @@ export async function readCappedBytes(
       return { tooLarge: true };
     }
 
-    collected.append(value);
+    collected.append(value, limitBytes);
   }
 
   return { tooLarge: false, bytes: collected.bytes() };
@@ -193,7 +196,7 @@ export function openStagedBody(
 
         if (piece === null) cutShort = true;
         else if (piece.done) break;
-        else collected.append(piece.value);
+        else collected.append(piece.value, limitBytes);
       }
 
       if (cutShort) return { outcome: "incomplete" };
