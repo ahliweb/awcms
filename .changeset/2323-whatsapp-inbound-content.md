@@ -1,5 +1,5 @@
 ---
-"awcms": patch
+"awcms": minor
 ---
 
 feat(whatsapp): a module of the app can take the content of inbound WhatsApp messages (#2323)

@@ -16,9 +16,9 @@ export type WhatsappInboundSender =
 
 /**
  * One message. The first four fields are checked, and `null` when Meta's value
- * has no form known here: then no reply window was opened for it either.
- * `raw` and `contacts` are Meta's own objects, NOT checked: read them as
- * untrusted input.
+ * has no form known here. Without a `sender` or `at` no reply window was opened,
+ * nor for a `system` notice. `raw` and `contacts` are whatever Meta sent, NOT
+ * checked (`raw` may even be `null`): read them as untrusted input.
  */
 export type WhatsappInboundMessage = {
   /** Meta's `wamid`. */
@@ -60,8 +60,14 @@ export type ModuleWhatsappInboundHandler = {
    * - use only the given `tx`, and only its own tables;
    * - skip a message it has already stored (`ON CONFLICT DO NOTHING` on the
    *   tenant and `providerMessageId`): Meta may put one message in two webhooks;
-   * - await everything it starts, and call no provider and nothing else slow:
-   *   all handlers of a webhook together have `WHATSAPP_INBOUND_BUDGET_MS`;
+   * - never fail because of ONE message: skip or store as unreadable what it
+   *   cannot use (no id, another form, a NUL character PostgreSQL refuses).
+   *   Meta repeats the same webhook, so it would fail for seven days and then
+   *   be lost, with everything else in it;
+   * - write all messages with ONE statement. A webhook may bring 1,000, and all
+   *   handlers together have `WHATSAPP_INBOUND_BUDGET_MS`. That limit also stops
+   *   a single slow statement; the total is checked only after each handler;
+   * - await everything it starts, and call no provider and nothing else slow;
    * - keep the content out of logs, error messages, events and the audit trail;
    * - declare `subjectData` and `dataLifecycle` for the table it stores in.
    *

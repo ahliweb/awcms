@@ -447,6 +447,9 @@ async function receive(
 
     // A module of the app could not take the messages. Nothing was kept.
     if (error instanceof WhatsappInboundHandlerError) {
+      // Handlers run only after the signature held. One tenant's broken module
+      // must not use up the allowance of an address that sends for all.
+      await refundAddress();
       log("error", "whatsapp.meta_webhook.handler_failed", {
         moduleKey: WHATSAPP_MODULE_KEY,
         ...named,

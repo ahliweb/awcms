@@ -1238,14 +1238,20 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
     });
 
     test("one failing module undoes the other's work too", async () => {
+      let stores = 0;
+
       install(
-        moduleWith("it_first", store),
+        moduleWith("it_first", async (tx, input) => {
+          await store(tx, input);
+          stores += 1;
+        }),
         moduleWith("it_second", async () => {
           throw new TypeError("no");
         })
       );
 
       expect(await post(world, saying(SECRET))).toBe(503);
+      expect(stores).toBe(1);
       await nothingHappened();
     });
 
@@ -1306,6 +1312,52 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
         { handler: "it_inbox.inbox", error: "HandlerBudgetExceeded" }
       ]);
     });
+
+    test("a slow statement is stopped by the database", async () => {
+      install(
+        moduleWith("it_inbox", async (tx) => {
+          await tx`SELECT pg_sleep(20)`;
+        })
+      );
+
+      const began = Date.now();
+
+      expect(await post(world, saying(SECRET))).toBe(503);
+      expect(Date.now() - began).toBeLessThan(10_000);
+      expect(entriesOf("whatsapp.meta_webhook.handler_failed")).toMatchObject([
+        { handler: "it_inbox.inbox", sqlState: "57014" }
+      ]);
+    });
+
+    // All of Meta's webhooks come from a few addresses. The allowance of an
+    // address is for callers nobody could verify, and these were verified.
+    test("its failures do not use up what other tenants need", async () => {
+      const other = await seedWorld("wa-large-b");
+      const from = { address: nextAddress() };
+
+      install(
+        moduleWith("it_inbox", async (_tx, input) => {
+          if (input.tenantId === world.tenantId) throw new Error("broken");
+        })
+      );
+
+      const answers = new Set<number>();
+
+      for (let i = 0; i <= ADDRESS_ALLOWANCE; i += 1) {
+        answers.add(await post(world, saying(`${SECRET} ${i}`), from));
+      }
+
+      expect([...answers]).toEqual([503]);
+      expect(
+        await post(
+          other,
+          delivery(other, [
+            messagesChange(other, { messages: [inboundText(1)] })
+          ]),
+          from
+        )
+      ).toBe(200);
+    }, 60_000);
 
     test("a handler that waits for a lock is stopped, and nothing is kept", async () => {
       install(moduleWith("it_inbox", store));

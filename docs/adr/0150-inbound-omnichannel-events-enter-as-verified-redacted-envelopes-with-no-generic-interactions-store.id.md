@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0150-inbound-omnichannel-events-enter-as-verified-redacted-envelopes-with-no-generic-interactions-store.md)
 
-<!-- i18n-source-hash: sha256:62399bc4331f4ab408782060d53fff29ef67fcf165427ec7d6e45bf4425d43fb -->
+<!-- i18n-source-hash: sha256:2e5b1ef1d6cb4f11e675a0703a7706034c906b4d9f561f3c48939cfe128c24fb -->
 
 # ADR-0150 — Event masuk omnichannel masuk sebagai envelope terverifikasi dan teredaksi; tidak ada store interaksi generik yang diadmisi
 
@@ -208,7 +208,7 @@ Modul dari aplikasi yang dibangun di atas repo ini tidak bisa mendapatkan apa ya
 - **Tidak dalam event dan tidak sebagai `content_ref`.** Sebuah modul mendeklarasikan handler di deskriptornya sendiri (ADR-0164). Adapter memanggilnya sekali untuk setiap webhook terverifikasi yang baru, di dalam transaksi yang mencatat webhook itu, dengan pesan-pesan ke nomor yang terikat. Di repo ini tidak ada yang dideklarasikan.
 - **Tidak ada yang menyimpan kontennya di hulu (N6).** Konten tidak ada di tabel, domain event, baris log, atau jejak audit. `channel.interaction.received` tidak berubah (N4). Penyimpanan, retensi, dan hak orangnya adalah urusan modul itu, yang mendeklarasikannya untuk tabelnya sendiri.
 - **Seluruhnya atau tidak sama sekali.** Bila handler gagal, seluruh webhook dibatalkan dan dijawab `503`, supaya provider mengulangnya. Harganya, handler yang terus gagal juga menahan status dan jendela balas tenant itu, dan setelah tujuh hari Meta berhenti mengulang.
-- **Dibatasi.** Semua handler untuk satu webhook bersama-sama mendapat dua detik. Handler tidak dihentikan dari luar, karena handler yang hidup lebih lama dari transaksinya bisa menulis ke transaksi tenant lain; basis data menghentikan pernyataan yang lambat, dan waktunya diperiksa setelah setiap handler. Karena itu handler yang menunggu sesuatu selain basis data tidak dihentikan, dan itulah sebabnya kontraknya melarangnya.
+- **Dibatasi.** Semua handler untuk satu webhook bersama-sama mendapat dua detik. Handler tidak dihentikan dari luar, karena handler yang hidup lebih lama dari transaksinya bisa menulis ke transaksi tenant lain; basis data menghentikan satu pernyataan pada dua detik, dan jumlahnya diperiksa setelah setiap handler. Karena itu handler yang menjalankan banyak pernyataan pendek, atau menunggu sesuatu selain basis data, baru ketahuan setelah ia selesai. Kontraknya meminta satu pernyataan dan melarang menunggu hal lain.
 - **Bukan untuk:** mengubah persetujuan (N8) atau mengantrekan pesan dari dalam handler.
 
 Ditolak: `content_ref`, rekomendasi di Q4, karena sesuatu di hulu harus menyimpan kontennya sampai diambil (melanggar N6). Konten di dalam event, karena outbox event menyimpannya (melanggar N4 dan N6). Tetap menyimpan status dan jendela ketika handler gagal, karena webhook diterapkan seluruhnya atau tidak sama sekali (addendum 25 Desember).

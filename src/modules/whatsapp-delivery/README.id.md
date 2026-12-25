@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:e13b15f0c8bf3fcb469804523b7ea52e30479e0340ce9678015d76ee23379240 -->
+<!-- i18n-source-hash: sha256:334ba59911a41af739a6849afa5f07305da33a6d562c2954877c456bbd2e0d76 -->
 
 # `whatsapp_delivery`
 
@@ -333,7 +333,8 @@ Apa yang diterima handler, yang wajib dilakukan, dan yang dilarang tertulis di t
 
 - Handler dipanggil sekali untuk setiap webhook baru yang berisi pesan, di transaksi webhook itu sendiri, setelah tanda tangannya diverifikasi.
 - Handler menerima setiap pesan ke nomor yang terikat, juga yang tidak membuka jendela balas, seperti pemberitahuan `system` atau pengirim dengan bentuk yang tidak dikenal. Bagian yang diperiksa modul ini bertipe; `raw` dan `contacts` adalah objek asli Meta dan merupakan **masukan tidak tepercaya**.
-- Handler menyimpan secara idempoten berdasarkan `providerMessageId`. Resi mengenali webhook yang sama, bukan pesan yang sama di webhook lain.
+- Handler menyimpan secara idempoten berdasarkan `providerMessageId`, dengan satu pernyataan untuk semua pesan. Resi mengenali webhook yang sama, bukan pesan yang sama di webhook lain.
+- Handler tidak pernah gagal karena satu pesan. Yang tidak bisa dipakainya (tanpa id, bentuk lain, karakter NUL) dilewati atau disimpan sebagai tidak terbaca: Meta mengulang webhook yang sama, jadi ia akan gagal selama tujuh hari lalu hilang bersama isi webhook lainnya.
 - Bila handler melempar galat, menyembunyikan pernyataan yang gagal, atau memakan lebih dari dua detik, seluruh webhook dibatalkan dan Meta mengulangnya sampai tujuh hari. Cari `whatsapp.meta_webhook.handler_failed` di log: ia menyebut handlernya, tidak pernah isinya. Sampai handler diperbaiki, status dan jendela balas tenant itu di webhook yang sama ikut menunggu.
 - Tenant yang menonaktifkan modul itu tidak memberinya apa pun, dan pesan-pesan itu tidak dikirim lagi kemudian. `handlersSkipped` di `whatsapp.meta_webhook.accepted` menghitungnya.
 

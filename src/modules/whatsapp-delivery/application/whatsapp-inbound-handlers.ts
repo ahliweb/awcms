@@ -51,7 +51,10 @@ export class WhatsappInboundHandlerError extends Error {
         ? error.name
         : "unknown";
     this.sqlState =
-      error instanceof Bun.SQL.PostgresError ? (error.errno ?? null) : null;
+      error instanceof Bun.SQL.PostgresError &&
+      /^[0-9A-Z]{5}$/.test(error.errno ?? "")
+        ? (error.errno ?? null)
+        : null;
   }
 }
 

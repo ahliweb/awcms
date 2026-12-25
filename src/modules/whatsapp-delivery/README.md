@@ -331,7 +331,8 @@ What a handler gets, must do and must not do is written at the type, `src/module
 
 - It is called once per new webhook with messages, in the webhook's own transaction, after the signature was verified.
 - It gets every message to the bound number, also one for which no reply window was opened, such as a `system` notice or a sender in an unknown form. The parts this module checks are typed; `raw` and `contacts` are Meta's own objects and are **untrusted input**.
-- It stores idempotently on `providerMessageId`. The receipt recognises the same webhook, not the same message in another one.
+- It stores idempotently on `providerMessageId`, with one statement for all messages. The receipt recognises the same webhook, not the same message in another one.
+- It never fails because of one message. What it cannot use (no id, another form, a NUL character) it skips or stores as unreadable: Meta repeats the same webhook, so it would fail for seven days and then be lost with everything else in it.
 - If it throws, hides a failed statement or takes more than two seconds, the whole webhook is undone and Meta repeats it for up to seven days. Look for `whatsapp.meta_webhook.handler_failed` in the log: it names the handler, never the content. Until the handler is repaired, that tenant's statuses and reply windows in the same webhooks wait too.
 - A tenant that switched the module off gives it nothing, and those messages are not sent again later. `handlersSkipped` in `whatsapp.meta_webhook.accepted` counts it.
 
