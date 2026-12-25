@@ -47,7 +47,7 @@ import { linkIdentityToPrincipal } from "./principal-store";
 import { generateUnusablePasswordHash } from "../../../lib/auth/password";
 import { createPersonProfileForIdentity } from "../../profile-identity/application/person-profile";
 import type { AuthNotificationPort } from "../../_shared/ports/auth-notification-port";
-import { isMailableLoginIdentifier } from "../domain/password-reset-policy";
+import { isNewAccountAddress } from "../domain/new-account-address";
 import { grantRolePolicy } from "./access-policy-writer";
 import {
   assertRolesWithinGranterBounds,
@@ -91,7 +91,7 @@ export async function submitRegistrationRequest(
   // Re-checked here even though the validator already rejects it: this function
   // is also reachable from tests and any future caller, and an unmailable
   // identifier would produce an approved account that can never be claimed.
-  if (!isMailableLoginIdentifier(input.loginIdentifier)) {
+  if (!isNewAccountAddress(input.loginIdentifier)) {
     return { outcome: "not_mailable" };
   }
 

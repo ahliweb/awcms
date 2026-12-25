@@ -803,6 +803,9 @@ msgstr ""
 msgid "Aggregate type"
 msgstr ""
 
+msgid "A dot may only stand between other characters, and the part after the @ must contain one, as in name@example.com."
+msgstr ""
+
 msgid "A group is a subject: it can hold role grants, and everyone in it holds them too. Granting a group a role is done from the role assignment surface — this screen manages who is in which group."
 msgstr ""
 

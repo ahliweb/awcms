@@ -805,6 +805,9 @@ msgstr "Hanya hitungan agregat — apa yang direncanakan, diarsipkan, atau diber
 msgid "Aggregate type"
 msgstr "Tipe agregat"
 
+msgid "A dot may only stand between other characters, and the part after the @ must contain one, as in name@example.com."
+msgstr "Titik hanya boleh berada di antara karakter lain, dan bagian setelah @ harus memuat titik, seperti nama@contoh.com."
+
 msgid "A group is a subject: it can hold role grants, and everyone in it holds them too. Granting a group a role is done from the role assignment surface — this screen manages who is in which group."
 msgstr "Grup adalah subjek: ia bisa memegang pemberian peran, dan semua anggotanya ikut memegangnya. Memberikan peran kepada grup dilakukan dari permukaan penetapan peran — layar ini mengelola siapa berada di grup mana."
 
