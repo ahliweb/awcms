@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0150-inbound-omnichannel-events-enter-as-verified-redacted-envelopes-with-no-generic-interactions-store.md)
 
-<!-- i18n-source-hash: sha256:99687e62b53191706269261bab37312f91c27c25a4555c0578a299a36c02105f -->
+<!-- i18n-source-hash: sha256:2e5b1ef1d6cb4f11e675a0703a7706034c906b4d9f561f3c48939cfe128c24fb -->
 
 # ADR-0150 — Event masuk omnichannel masuk sebagai envelope terverifikasi dan teredaksi; tidak ada store interaksi generik yang diadmisi
 
@@ -172,7 +172,7 @@ N10. Setiap tabel baru menyertakan deskriptor `subjectData` dan `data_lifecycle`
 - **Q1.** Bolehkah callback **kelas status** tak-terautentikasi (misalnya status pengiriman sebuah gateway) pernah diterima di bawah §6, atau setiap provider tanpa autentikasi yang dapat diverifikasi cukup ditunda? Rekomendasi: tunda, dan izinkan bentuk §6 hanya per provider lewat amendemen ADR bernama.
 - **Q2.** Apakah pustaka bersama `src/lib/webhooks/` dapat diterima (direkomendasikan), atau tiap adapter menyimpan guard-nya sendiri sampai ada dua?
 - **Q3.** Retensi buku tanda terima: rekomendasi 30 hari (cukup untuk jendela retry provider dan rekonsiliasi), dipurge oleh worker data-lifecycle. Apakah kebijakan menuntut batas lain?
-- **Q4.** Apakah isi pesan ikut dalam event sama sekali, atau hanya `content_ref` yang ditebus konsumer? Rekomendasi: `content_ref` untuk event kelas `content`, agar retensi tetap keputusan hilir; biayanya satu fetch terotorisasi tambahan.
+- **Q4.** Apakah isi pesan ikut dalam event sama sekali, atau hanya `content_ref` yang ditebus konsumer? Rekomendasi: `content_ref` untuk event kelas `content`, agar retensi tetap keputusan hilir; biayanya satu fetch terotorisasi tambahan. _Dijawab untuk WhatsApp: addendum 26 Desember 2026._
 - **Q5.** Haruskah buku tanda terima berada di `channel_accounts` (direkomendasikan, berbagi model akun dan langganan) atau di modul kecil terpisah?
 - **Q6.** Apakah pemilik setuju bot Telegram pelanggan berupa satu langganan terverifikasi per bot (direkomendasikan), yang berarti secret per bot di `channel_secret` alih-alih `TELEGRAM_WEBHOOK_SECRET` deployment?
 
@@ -200,3 +200,15 @@ Adapter WhatsApp memotong webhook setelah 500 pembaruan lalu menjawab `200`, men
 - **Batas maksimum yang didokumentasikan provider dibaca, tetapi tidak untuk semua pemanggil.** Tanda tangan baru bisa diperiksa setelah seluruh body tiba, jadi banyaknya yang dibaca ditentukan sebelum asal-usulnya diketahui. Pemanggil mendapat batas biasa, dan lebih dari itu hanya setelah token menunjuk langganan yang hidup, dalam jatah per tenant dan dalam batas waktu. Untuk body besar ini berarti satu pencarian langganan tambahan, di belakang bucket per alamat yang sama. N1 dibaca seperti yang selalu dilakukan adapter ini: mencari langganan dan secret-nya adalah bagian dari verifikasi.
 - **Pengirim adalah siapa pun yang disebut provider.** Business-scoped user id dari Meta menggantikan nomor telepon yang tidak ada. Hanya hash berkuncinya yang disimpan. Hubungan antara id seperti itu dan sebuah nomor tidak disimpan, juga tidak ketika satu webhook menyebut keduanya (N7, I7).
 - **Tidak berubah.** Tidak ada konten yang dibaca atau disimpan (N6), tidak ada yang mengubah persetujuan (N8), dan Q4 masih terbuka: titik sambung yang memungkinkan sebuah modul mengambil isi pesan, yang diminta di Issue #2323, bukan bagian dari ini dan butuh keputusan tersendiri.
+
+## Addendum 2026-12-26 — isi pesan diserahkan sekali, di memori (Issue #2323, menjawab Q4 untuk WhatsApp)
+
+Modul dari aplikasi yang dibangun di atas repo ini tidak bisa mendapatkan apa yang ditulis pelanggan, karena adapter WhatsApp tidak membaca konten dan Q4 masih terbuka. Pemilik memilih jawabannya pada 26 Desember 2026. Jawaban ini hanya untuk adapter WhatsApp; untuk kanal lain Q4 tetap terbuka.
+
+- **Tidak dalam event dan tidak sebagai `content_ref`.** Sebuah modul mendeklarasikan handler di deskriptornya sendiri (ADR-0164). Adapter memanggilnya sekali untuk setiap webhook terverifikasi yang baru, di dalam transaksi yang mencatat webhook itu, dengan pesan-pesan ke nomor yang terikat. Di repo ini tidak ada yang dideklarasikan.
+- **Tidak ada yang menyimpan kontennya di hulu (N6).** Konten tidak ada di tabel, domain event, baris log, atau jejak audit. `channel.interaction.received` tidak berubah (N4). Penyimpanan, retensi, dan hak orangnya adalah urusan modul itu, yang mendeklarasikannya untuk tabelnya sendiri.
+- **Seluruhnya atau tidak sama sekali.** Bila handler gagal, seluruh webhook dibatalkan dan dijawab `503`, supaya provider mengulangnya. Harganya, handler yang terus gagal juga menahan status dan jendela balas tenant itu, dan setelah tujuh hari Meta berhenti mengulang.
+- **Dibatasi.** Semua handler untuk satu webhook bersama-sama mendapat dua detik. Handler tidak dihentikan dari luar, karena handler yang hidup lebih lama dari transaksinya bisa menulis ke transaksi tenant lain; basis data menghentikan satu pernyataan pada dua detik, dan jumlahnya diperiksa setelah setiap handler. Karena itu handler yang menjalankan banyak pernyataan pendek, atau menunggu sesuatu selain basis data, baru ketahuan setelah ia selesai. Kontraknya meminta satu pernyataan dan melarang menunggu hal lain.
+- **Bukan untuk:** mengubah persetujuan (N8) atau mengantrekan pesan dari dalam handler.
+
+Ditolak: `content_ref`, rekomendasi di Q4, karena sesuatu di hulu harus menyimpan kontennya sampai diambil (melanggar N6). Konten di dalam event, karena outbox event menyimpannya (melanggar N4 dan N6). Tetap menyimpan status dan jendela ketika handler gagal, karena webhook diterapkan seluruhnya atau tidak sama sekali (addendum 25 Desember).

@@ -447,6 +447,7 @@ describe("the contract version records the addition", () => {
     // registry gate requires an exportable descriptor to classify its columns.
     // 4.24.0 (Issue #1485 O2) adds the required `DomainEventForHandler.eventSequence`;
     // nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.24.0");
+    // 4.25.0 (Issue #2323) adds `ModuleDescriptor.whatsappInboundHandlers`; likewise nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.25.0");
   });
 });

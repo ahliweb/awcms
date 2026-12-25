@@ -222,6 +222,52 @@ const CHALLENGE_RESERVED_FIELDS = [
   "challengeToken"
 ];
 
+export function validateWhatsappInboundHandlerDeclarations(
+  modules: readonly ModuleDescriptor[]
+): ExtensionPointIssue[] {
+  const issues: ExtensionPointIssue[] = [];
+  const seen = new Set<string>();
+
+  for (const module of modules) {
+    const declared = module.whatsappInboundHandlers ?? [];
+    const report = (message: string) =>
+      issues.push({ moduleKey: module.key, message });
+
+    if (
+      declared.length > 0 &&
+      !dependsOnOrConsumes(module, "whatsapp_delivery", true)
+    ) {
+      report(
+        `declares whatsappInboundHandlers but neither lists "whatsapp_delivery" in dependencies nor consumes its capability.`
+      );
+    }
+
+    for (const handler of declared) {
+      const label = `WhatsApp inbound handler "${handler.key}"`;
+
+      if (
+        !WHATSAPP_KEY_PATTERN.test(handler.key) ||
+        !handler.key.startsWith(`${module.key}.`)
+      ) {
+        report(
+          `${label} must be "${module.key}.<name>" in lower-case snake case.`
+        );
+      }
+
+      if (seen.has(handler.key)) report(`${label} is declared twice.`);
+      seen.add(handler.key);
+
+      if (!handler.description?.trim()) report(`${label} needs a description.`);
+
+      if (typeof handler.handle !== "function") {
+        report(`${label} must implement handle().`);
+      }
+    }
+  }
+
+  return issues;
+}
+
 /**
  * Public-form challenge providers (Issue #1353): unique snake_case keys across
  * the composed registry, the three contract functions present, and refusal
