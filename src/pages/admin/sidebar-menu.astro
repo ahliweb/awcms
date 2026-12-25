@@ -34,7 +34,7 @@ import {
 } from "../../modules/module-management/domain/sidebar-menu";
 
 const ssr = Astro.locals.ssrContext;
-const { t } = getTranslatorFor(Astro.locals.locale);
+const { t, tx } = getTranslatorFor(Astro.locals.locale);
 
 if (!ssr) {
   throw new Error(
@@ -110,7 +110,7 @@ const typeOptions = [
     <h1 id="sidebar-menu-heading">{t("Sidebar menu")}</h1>
     <p class="admin-section-lead">
       {t(
-        "Rearrange this tenant&rsquo;s admin sidebar. The list of links comes from the installed modules and cannot be added to here &mdash; you can reorder, rename, move between sections, or hide an entry."
+        "Rearrange this tenant's admin sidebar. The list of links comes from the installed modules and cannot be added to here — you can reorder, rename, move between sections, or hide an entry."
       )}
     </p>
 
@@ -145,7 +145,7 @@ const typeOptions = [
           <table class="admin-table data-table--stack">
             <thead>
               <tr>
-                <th scope="col">{t("Link")}</th>
+                <th scope="col">{tx("noun", "Link")}</th>
                 <th scope="col">{t("Owner")}</th>
                 <th scope="col">{t("Section")}</th>
                 <th scope="col">{t("Position")}</th>
@@ -159,7 +159,7 @@ const typeOptions = [
 
                 return (
                   <tr data-entry-key={entry.entryKey}>
-                    <td data-label={t("Link")}>
+                    <td data-label={tx("noun", "Link")}>
                       <code>{entry.path}</code>{" "}
                       <span class="admin-muted">
                         {resolveSidebarLabel(entry.defaultLabel)}
