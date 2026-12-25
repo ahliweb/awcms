@@ -50,6 +50,14 @@ import {
   resetMetricsPortForTests,
   setMetricsPort
 } from "../../src/lib/observability/metrics-port";
+import { crmLeadsModule } from "../../src/modules/crm-leads/module";
+import {
+  loadColumnTypes,
+  loadUniqueColumns,
+  runSubjectErasure
+} from "../../src/modules/data-lifecycle/application/subject-data-executor";
+import { resolveSubject } from "../../src/modules/data-lifecycle/application/subject-request-service";
+import { buildSubjectPlan } from "../../src/modules/data-lifecycle/domain/subject-data-plan";
 import { issueMachineCredential } from "../../src/modules/identity-access/application/machine-credential-directory";
 import { POST as revealContact } from "../../src/pages/api/v1/crm-leads/leads/[id]/contact-points/[contactPointId]/reveal";
 import {
@@ -386,7 +394,8 @@ suite("crm_leads contact reveal (Issue #2336)", () => {
           survivorLeadId: survivor.id,
           absorbedLeadId: absorbed.id,
           survivorVersion: survivor.version,
-          absorbedVersion: absorbed.version
+          absorbedVersion: absorbed.version,
+          note: "the same person"
         },
         token: world.owner.token
       });
@@ -449,40 +458,53 @@ suite("crm_leads contact reveal (Issue #2336)", () => {
       expect(await attemptsOf(revealer)).toBe(1);
     });
 
-    test("leads.read held only for one office limits the reveal to that office", async () => {
+    test("either key held only for one office limits the reveal to that office", async () => {
       const inside = await makeLead(world.pipe.a);
       const outside = await makeLead(world.pipe.b);
-      const mixed = await newPerson({ tenantWideKeys: [REVEAL] });
-      const role = (await admin()`
-        INSERT INTO awcms_roles (tenant_id, role_code, role_name)
-        VALUES (${world.tenantId}, 'reveal-scoped-reader', 'Scoped reader')
-        RETURNING id
-      `) as { id: string }[];
 
-      await admin()`
-        INSERT INTO awcms_role_permissions (tenant_id, role_id, permission_id)
-        SELECT ${world.tenantId}, ${role[0]!.id}, id FROM awcms_permissions
-        WHERE module_key = 'crm_leads' AND activity_code = 'leads'
-          AND action = 'read'
-      `;
-      await admin()`
-        INSERT INTO awcms_access_policies
-          (tenant_id, subject_type, tenant_user_id, role_id, scope_type, scope_id)
-        VALUES (${world.tenantId}, 'tenant_user', ${mixed.tenantUserId},
-                ${role[0]!.id}, 'office', ${world.office.a})
-      `;
+      for (const [wide, activity, action] of [
+        [REVEAL, "leads", "read"],
+        [READ, "contact_points", "reveal"]
+      ] as const) {
+        const mixed = await newPerson({ tenantWideKeys: [wide] });
+        const role = (await admin()`
+          INSERT INTO awcms_roles (tenant_id, role_code, role_name)
+          VALUES (${world.tenantId}, ${`one-office-${action}`}, 'One office')
+          RETURNING id
+        `) as { id: string }[];
 
-      const seen = await reveal(mixed.token, inside.id, inside.points[0]!);
-      const refused = await reveal(mixed.token, outside.id, outside.points[0]!);
-      const unknown = await reveal(
-        mixed.token,
-        crypto.randomUUID(),
-        crypto.randomUUID()
-      );
+        await admin()`
+          INSERT INTO awcms_role_permissions (tenant_id, role_id, permission_id)
+          SELECT ${world.tenantId}, ${role[0]!.id}, id FROM awcms_permissions
+          WHERE module_key = 'crm_leads' AND activity_code = ${activity}
+            AND action = ${action}
+        `;
+        await admin()`
+          INSERT INTO awcms_access_policies
+            (tenant_id, subject_type, tenant_user_id, role_id, scope_type,
+             scope_id)
+          VALUES (${world.tenantId}, 'tenant_user', ${mixed.tenantUserId},
+                  ${role[0]!.id}, 'office', ${world.office.a})
+        `;
 
-      expect(seen.status, JSON.stringify(seen.body)).toBe(200);
-      expect(refused.status).toBe(404);
-      expect(shape(refused)).toEqual(shape(unknown));
+        const seen = await reveal(mixed.token, inside.id, inside.points[0]!);
+        const refused = await reveal(
+          mixed.token,
+          outside.id,
+          outside.points[0]!
+        );
+        const unknown = await reveal(
+          mixed.token,
+          crypto.randomUUID(),
+          crypto.randomUUID()
+        );
+
+        expect(seen.status, `${action}: ${JSON.stringify(seen.body)}`).toBe(
+          200
+        );
+        expect(refused.status, action).toBe(404);
+        expect(shape(refused)).toEqual(shape(unknown));
+      }
     });
 
     test("a machine credential is refused by the guard, before anything is counted", async () => {
@@ -498,7 +520,9 @@ suite("crm_leads contact reveal (Issue #2336)", () => {
             {
               name: "reveal machine",
               tenantUserId: person.tenantUserId,
-              allowedPermissionKeys: [READ],
+              allowedPermissionKeys: ["crm_leads.leads.create"],
+              allowedWriteActions: ["create"],
+              allowedIpCidrs: ["127.0.0.1/32"],
               expiresAt: new Date(Date.now() + 60 * 60 * 1000)
             },
             new Date()
@@ -690,6 +714,13 @@ suite("crm_leads contact reveal (Issue #2336)", () => {
       expect(await trace(confined, wide.id, wide.points[0]!)).toEqual(
         confinedUnknown
       );
+
+      // Both decisions looked the lead up, whatever the first one said.
+      expect(
+        confinedUnknown.filter((text) =>
+          text.includes("SELECT p.scope_type, p.scope_id")
+        )
+      ).toHaveLength(2);
 
       const deleted = await makeLead(world.pipe.wide);
       const revoked = await makeLead(world.pipe.wide);
@@ -1005,6 +1036,64 @@ suite("crm_leads contact reveal (Issue #2336)", () => {
       }
 
       expect(refusal).toContain("row-level security");
+    });
+
+    test("the erasure of the person empties both columns and keeps the row, and asking again still works", async () => {
+      await fillBudget(person, 5);
+      await admin()`
+        UPDATE awcms_crm_lead_contact_reveal_budgets
+        SET refusal_audited_at = now()
+        WHERE tenant_user_id = ${person.tenantUserId}
+      `;
+
+      const { skippedColumns } = await withTenantOrThrow(
+        getHandlerDatabaseClient(),
+        world.tenantId,
+        async (tx) => {
+          const descriptors = (crmLeadsModule.subjectData ?? []).filter(
+            (entry) =>
+              entry.tableName === "awcms_crm_lead_contact_reveal_budgets"
+          );
+          const resolution = await resolveSubject(
+            tx,
+            world.tenantId,
+            person.tenantUserId
+          );
+
+          expect(descriptors).toHaveLength(1);
+          if (!resolution.resolved) throw new Error("subject did not resolve");
+
+          const plan = buildSubjectPlan(descriptors, {
+            ...resolution.subject,
+            tenantId: world.tenantId
+          });
+          const tables = plan.entries.map((entry) => entry.tableName);
+
+          return runSubjectErasure(
+            tx,
+            world.tenantId,
+            plan,
+            await loadColumnTypes(tx, tables),
+            await loadUniqueColumns(tx, tables),
+            { revokedByTenantUserId: world.owner.tenantUserId }
+          );
+        }
+      );
+      const rows = (await admin()`
+        SELECT attempted_at, refusal_audited_at
+        FROM awcms_crm_lead_contact_reveal_budgets
+        WHERE tenant_user_id = ${person.tenantUserId}
+      `) as Record<string, unknown>[];
+
+      expect(skippedColumns).toEqual([]);
+      expect(rows).toEqual([{ attempted_at: null, refusal_audited_at: null }]);
+
+      const lead = await makeLead(world.pipe.wide);
+
+      expect(
+        (await reveal(person.token, lead.id, lead.points[0]!)).status
+      ).toBe(200);
+      expect(await attemptsOf(person)).toBe(1);
     });
 
     test("more than 30 attempts cannot be stored, whoever writes them", async () => {

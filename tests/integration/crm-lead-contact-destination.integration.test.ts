@@ -223,7 +223,8 @@ suite("crm_lead port: the destination of a send (Issue #2336, AC4)", () => {
         survivorLeadId: survivor.id,
         absorbedLeadId: absorbed.id,
         survivorVersion: survivor.version,
-        absorbedVersion: absorbed.version
+        absorbedVersion: absorbed.version,
+        note: "the same person"
       },
       token: world.owner.token
     });

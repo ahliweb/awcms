@@ -18545,6 +18545,34 @@ Other open leads of THIS tenant sharing an exact keyed hash with one of this lea
 | 404    | Resource not found.                                                                                   | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
 
+### `POST /api/v1/crm-leads/leads/{id}/contact-points/{contactPointId}/reveal` — One contact value of one lead in clear
+
+- **operationId**: `revealCrmLeadContactPoint`
+- **Security**: bearerAuth + tenantHeader
+
+Issue #2336, ADR-0153 (addendum of 26 December 2026). Answers ONE stored contact value of ONE lead in clear, so that a signed-in person can call or write to them; every other operation of this module keeps the masked form. No request body. Requires `crm_leads.contact_points.reveal` AND `crm_leads.leads.read` for this lead, each in the lead's business scope (ADR-0181). A machine credential is refused with `403 ACCESS_DENIED`. LIMIT: 30 attempts per person in 60 minutes, counted in the database; the next one is `429 RATE_LIMITED` with `Retry-After`, and the first refusal of a person in an hour is audited. Every request that is past the permission, the deployment switch, the keys and the shape of the ids is an attempt, a `404` and a `500 DECRYPTION_FAILED` included; at the limit an unknown id is answered `429` too. ONE `404` for an unknown id, a lead outside the caller's scope, a deleted or anonymised lead, a revoked or erased contact point and a contact point of another lead. A merged and a converted lead are answered. Each answered value is audited at warning (`crm_leads.contact_point.reveal`) with the ids and the kind, never the value; if that row cannot be written, nothing is answered. No replay key is accepted: a stored answer would keep the value out of reach of an erasure, so asking twice is two attempts. The tenant switch does not apply. `Cache-Control: no-store`. A module that SENDS a message uses the port `CrmLeadPort.resolveContactDestination`, not this operation.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                            |
+| ------------------ | ------ | -------- | ------------- | ------------------------------------------------------ |
+| `X-Correlation-ID` | header | no       | string        |                                                        |
+| `id`               | path   | yes      | string (uuid) | The lead.                                              |
+| `contactPointId`   | path   | yes      | string (uuid) | A contact point of that lead, as listed with the lead. |
+
+**Responses**
+
+| Status | Description                                                                                                                   | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The contact value in clear.                                                                                                   | object                                 |
+| 400    | Validation error.                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                | [`ApiError`](#standard-error-envelope) |
+| 500    | `DECRYPTION_FAILED`: the stored value cannot be read with the configured keys. The attempt is counted; nothing was disclosed. | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                         | [`ApiError`](#standard-error-envelope) |
+
 ### `POST /api/v1/crm-leads/leads/{id}/conversions` — Record an authority-confirmed conversion
 
 - **operationId**: `confirmCrmLeadConversion`

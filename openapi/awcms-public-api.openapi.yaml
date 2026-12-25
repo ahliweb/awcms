@@ -14904,6 +14904,82 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+  /api/v1/crm-leads/leads/{id}/contact-points/{contactPointId}/reveal:
+    post:
+      operationId: revealCrmLeadContactPoint
+      tags:
+        - CRM Leads
+      summary: One contact value of one lead in clear
+      description: "Issue #2336, ADR-0153 (addendum of 26 December 2026). Answers ONE stored contact value of ONE lead in clear, so that a signed-in person can call or write to them; every other operation of this module keeps the masked form. No request body. Requires `crm_leads.contact_points.reveal` AND `crm_leads.leads.read` for this lead, each in the lead's business scope (ADR-0181). A machine credential is refused with `403 ACCESS_DENIED`. LIMIT: 30 attempts per person in 60 minutes, counted in the database; the next one is `429 RATE_LIMITED` with `Retry-After`, and the first refusal of a person in an hour is audited. Every request that is past the permission, the deployment switch, the keys and the shape of the ids is an attempt, a `404` and a `500 DECRYPTION_FAILED` included; at the limit an unknown id is answered `429` too. ONE `404` for an unknown id, a lead outside the caller's scope, a deleted or anonymised lead, a revoked or erased contact point and a contact point of another lead. A merged and a converted lead are answered. Each answered value is audited at warning (`crm_leads.contact_point.reveal`) with the ids and the kind, never the value; if that row cannot be written, nothing is answered. No replay key is accepted: a stored answer would keep the value out of reach of an erasure, so asking twice is two attempts. The tenant switch does not apply. `Cache-Control: no-store`. A module that SENDS a message uses the port `CrmLeadPort.resolveContactDestination`, not this operation."
+      parameters:
+        - $ref: "#/components/parameters/CorrelationId"
+        - name: id
+          in: path
+          required: true
+          description: The lead.
+          schema:
+            type: string
+            format: uuid
+        - name: contactPointId
+          in: path
+          required: true
+          description: A contact point of that lead, as listed with the lead.
+          schema:
+            type: string
+            format: uuid
+      responses:
+        "200":
+          description: The contact value in clear.
+          content:
+            application/json:
+              schema:
+                type: object
+                required:
+                  - success
+                  - data
+                properties:
+                  success:
+                    type: boolean
+                    enum:
+                      - true
+                  data:
+                    $ref: "#/components/schemas/CrmLeadContactReveal"
+                  meta:
+                    type: object
+              example:
+                success: true
+                data:
+                  contactPointId: 0b5d1c7e-1a2f-4f6b-8c3d-5e9a7b1c2d40
+                  leadId: 3f6c2f0e-6b1d-4c53-9d0a-2f6a1f0b7a11
+                  kind: email
+                  platform: null
+                  value: alice@example.com
+                meta: {}
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "401":
+          $ref: "#/components/responses/Unauthorized"
+        "403":
+          $ref: "#/components/responses/Forbidden"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          description: "`DECRYPTION_FAILED`: the stored value cannot be read with the configured keys. The attempt is counted; nothing was disclosed."
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
+        "503":
+          description: "`CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`."
+          headers:
+            Retry-After:
+              $ref: "#/components/headers/RetryAfter"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ApiError"
   /api/v1/crm-leads/leads/{id}/conversions:
     post:
       operationId: confirmCrmLeadConversion
@@ -48070,6 +48146,36 @@ components:
         displayName:
           type: string
           nullable: true
+    CrmLeadContactReveal:
+      type: object
+      additionalProperties: false
+      required:
+        - contactPointId
+        - leadId
+        - kind
+        - platform
+        - value
+      properties:
+        contactPointId:
+          type: string
+          format: uuid
+        leadId:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+            - email
+            - phone
+            - platform_id
+        platform:
+          type:
+            - string
+            - "null"
+          description: For a `platform_id` only.
+        value:
+          type: string
+          description: The stored value in clear. Personal data; do not store or log it.
     CrmLeadDetail:
       allOf:
         - $ref: "#/components/schemas/CrmLead"

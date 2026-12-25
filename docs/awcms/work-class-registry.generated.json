@@ -832,6 +832,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-leads/leads/[id]/contact-points/[contactPointId]/reveal.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-leads/leads/[id]/conversions.ts",
       "workClass": "interactive",
       "source": "factory"

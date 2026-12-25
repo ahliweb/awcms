@@ -96,7 +96,7 @@ describe("contact reveal: the route", () => {
 
   test("order: switch, keys, id shape, attempt, then BOTH decisions and the lookup, and only then the value and its audit row", () => {
     const steps = [
-      "disabledResponse()",
+      "mutationRefusal(auth)",
       "requireRings()",
       "badId(",
       "takeRevealSlot(",
@@ -104,7 +104,7 @@ describe("contact reveal: the route", () => {
       "CRM_LEADS_GUARDS.revealContactPoints,\n      leadId",
       "readRevealableContact(",
       "decryptFieldToString(",
-      "crm_leads.contact_point.reveal"
+      '"crm_leads.contact_point.reveal"'
     ];
     const handler = route.slice(route.indexOf("handler:"));
     const positions = steps.map((step) => handler.indexOf(step));

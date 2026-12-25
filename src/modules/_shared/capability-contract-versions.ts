@@ -198,7 +198,10 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // 1.2.0 (Issue #1485 O2, ADR-0187 slice S3) ADDS `listActiveContactLinks`
     // (one read-only keyset page of the active links), so the consent sweep of
     // `crm_follow_up` reads no lead table itself.
-    crm_lead: "1.2.0",
+    // 1.3.0 (Issue #2336, ADR-0153 addendum of 26 December 2026) ADDS
+    // `resolveContactDestination`: the one answer of this port that carries a
+    // contact value, for a product module that sends a message.
+    crm_lead: "1.3.0",
     // lead_consent_reference is provided by the base `crm_leads` module (Issue
     // #1676, ADR-0153 N3, owner decision of 6 December 2026), port
     // `_shared/ports/lead-consent-reference-port.ts`: the consent authority
