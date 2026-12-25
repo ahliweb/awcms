@@ -477,12 +477,16 @@ suite("whatsapp_delivery: erase one recipient, keep the ban (#2341)", () => {
 
         // What was delivered, when and with which template stays countable, and
         // the retention clock of a finished message does not start again.
-        expect(await message(sent)).toMatchObject({
+        const after = await message(sent);
+        expect(after).toMatchObject({
           status: "sent",
-          sent_at: before.sent_at,
-          updated_at: before.updated_at,
           template_key: "erasure.plain"
         });
+        // Not in `toMatchObject`: there any two dates are equal.
+        expect([after.sent_at, after.updated_at]).toEqual([
+          before.sent_at,
+          before.updated_at
+        ]);
         expect(await message(failed)).toMatchObject({
           status: "failed",
           failure_code: "rejected"
