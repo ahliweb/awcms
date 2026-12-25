@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](database-pooling.md)
 
-<!-- i18n-source-hash: sha256:18bdb44dee74ad846af0edab5a5ef2253e5ad796c24638b78b708bd22a85a7f0 -->
+<!-- i18n-source-hash: sha256:fc833800f6e3d0033c586e3b54125934b94ad07137edc1173c51eac711ecbf4b -->
 
 # Database Connection Pooling and Backpressure
 
@@ -249,6 +249,11 @@ belum ada implementasinya di AWCMS):
 - `background_sync`: endpoint sync push/pull/status, object dispatch,
   conflict resolution (pola sama seperti base `awcms-mini`).
 - `reporting`: endpoint laporan keuangan/inventori dan audit log.
+
+Sudah dibangun sejak Issue #2323: webhook Meta
+(`POST /api/v1/whatsapp/webhooks/meta/{token}`) berjalan di `background_sync`.
+Satu webhook penuh makan beberapa detik dan Meta mengulang yang ditolak,
+sedangkan orang menunggu layarnya.
 
 Semua endpoint lain diharapkan tetap default `"interactive"`.
 

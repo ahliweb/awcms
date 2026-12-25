@@ -170,8 +170,11 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // `ChannelPublisherVerificationPort` and
     // `ChannelPublisherVerificationCredentialPort` (a Telegram channel's
     // administrator rights are verified before it can publish). Additive: new
-    // interfaces, no signature changed.
-    channel_account: "1.5.0",
+    // interfaces, no signature changed. `1.6.0` (Issue #2323) ADDS the exported
+    // `ChannelWebhookTokenPort` (is the token of a Meta webhook good, asked
+    // before a large body is read). Additive: a new interface, no signature
+    // changed.
+    channel_account: "1.6.0",
     // social_publishing is provided by the base `social_publishing` module
     // (Issue #1145, ADR-0157), port `_shared/ports/social-publishing-port.ts`,
     // which `blog_content` already consumed (optional) while the provider was a

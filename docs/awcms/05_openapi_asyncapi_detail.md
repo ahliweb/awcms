@@ -119,6 +119,7 @@ The default list/detail response does not show soft-deleted records. Detail of a
 | `WORKFLOW_APPROVAL_REQUIRED` |  409 | Approval needed                                                                                     |
 | `STOCK_NOT_AVAILABLE`        |  409 | Not enough stock                                                                                    |
 | `SYNC_CONFLICT`              |  409 | Sync conflict                                                                                       |
+| `REQUEST_TIMEOUT`            |  408 | The request body did not arrive in time                                                             |
 | `PAYLOAD_TOO_LARGE`          |  413 | Request body exceeds the size limit                                                                 |
 | `DATABASE_BUSY`              |  503 | Pool/DB busy                                                                                        |
 | `AUTH_BUSY`                  |  503 | Password-hashing gate full; answered before any password is checked (`Retry-After: 2`)              |

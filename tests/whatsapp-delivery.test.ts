@@ -19,7 +19,7 @@
  */
 import { installExtensionPointSource } from "../src/modules/_shared/extension-point-source";
 import { beforeEach, describe, expect, test } from "bun:test";
-import { createHash } from "node:crypto";
+import { createHash, createHmac } from "node:crypto";
 import { readFileSync } from "node:fs";
 
 import {
@@ -39,6 +39,7 @@ import {
 import { decideEligibility } from "../src/modules/whatsapp-delivery/domain/whatsapp-eligibility";
 import {
   buildRecipientHashes,
+  buildUserIdHashes,
   hashRecipient,
   maskRecipient,
   normalizePhoneNumber,
@@ -187,6 +188,31 @@ describe("the recipient hash is KEYED (audit F1)", () => {
 
     expect(hash).not.toBe(unkeyed);
     expect(hash).not.toContain("81234567");
+  });
+
+  test("a number's hash is the documented one, so that stored rows are still found", () => {
+    const mac = createHmac("sha256", Buffer.from(KEY_A, "base64"))
+      .update(`${TENANT}\u0000whatsapp:recipient\u0000${NUMBER}`)
+      .digest("hex");
+
+    expect(hashRecipient(TENANT, NUMBER, okRing(`k1:${KEY_A}`).keys[0]!)).toBe(
+      `k1:${mac}`
+    );
+  });
+
+  test("a user id is hashed like a number and never shares a hash with one (#2323)", () => {
+    const ring = okRing(`k2:${KEY_B},k1:${KEY_A}`);
+    const other = "22222222-2222-4222-8222-222222222222";
+    const asNumber = buildRecipientHashes(TENANT, NUMBER, ring);
+    // The same text on purpose: only what it stands for differs.
+    const asUserId = buildUserIdHashes(TENANT, NUMBER, ring);
+
+    expect(asUserId.primary).toMatch(/^k2:[0-9a-f]{64}$/);
+    expect(asUserId.all).toHaveLength(2);
+    expect(new Set([...asNumber.all, ...asUserId.all]).size).toBe(4);
+    expect(buildUserIdHashes(other, NUMBER, ring).primary).not.toBe(
+      asUserId.primary
+    );
   });
 
   test("the first key writes, every key is read, and a rotated ring still finds old rows", () => {
