@@ -3238,12 +3238,14 @@ html {
 
 /*
  * The bar hides the lower edge of the window in the same way as the top bar
- * hides the upper one. Here the fields of the form keep the distance: as
- * padding of `html` it also scrolled the page while the focus went through the
- * sidebar. 112px is more than a bar of two rows. The bar has to follow its form.
+ * hides the upper one. The distance is only there while the form has the focus:
+ * without that condition the page also moved while the focus went through the
+ * sidebar. A margin on the fields is not enough, because the browser brings the
+ * caret of a textarea into sight and not its box. 112px is more than a bar of
+ * two rows. The bar has to follow its form.
  */
-form:has(~ .save-bar) * {
-  scroll-margin-bottom: 112px;
+html:has(form:focus-within ~ .save-bar) {
+  scroll-padding-bottom: 112px;
 }
 
 .save-bar-status {
