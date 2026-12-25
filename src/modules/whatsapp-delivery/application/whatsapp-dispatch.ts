@@ -1829,11 +1829,14 @@ export async function dispatchWhatsappQueue(
 
     // Without proof that the provider does not have it, an `at_most_once`
     // message is not sent again (Issue #2324). A missing `outcome` is no proof.
+    // A failure that is not retried anyway keeps its own code, unless the
+    // adapter says that it does not know either.
     if (
-      retryable &&
       atMostOnce &&
-      sendResult.outcome !== "not_sent" &&
-      sendResult.outcome !== "confirmed_failed"
+      (sendResult.outcome === "unknown" ||
+        (retryable &&
+          sendResult.outcome !== "not_sent" &&
+          sendResult.outcome !== "confirmed_failed"))
     ) {
       await failOutcomeUnknown(retryCount + 1);
 

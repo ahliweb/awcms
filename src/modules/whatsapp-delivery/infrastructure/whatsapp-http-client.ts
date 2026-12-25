@@ -69,7 +69,6 @@ export const defaultWhatsappHttpClient: WhatsappHttpClient = async (
 const NEVER_LEFT_THIS_HOST: ReadonlySet<string> = new Set([
   "dns_resolution_failed",
   "blocked_address",
-  "invalid_url",
   "scheme_not_allowed",
   "credentials_in_url"
 ]);

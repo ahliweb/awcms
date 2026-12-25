@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0133-generic-delivery-capability-whatsapp-promotion.md)
 
-<!-- i18n-source-hash: sha256:938ee54a6115886edc4db5ab6de50938394debe1b3eb0eea9f65714613646a54 -->
+<!-- i18n-source-hash: sha256:bfca4cea57cf639b29e71668d7fb4987266eca552312589f30159741c1bad48e -->
 
 # ADR-0133 — Pengiriman WhatsApp dipromosikan menjadi kapabilitas upstream generik (`whatsapp_delivery`); Telegram dan orkestrasi ditunda
 
@@ -236,7 +236,7 @@ Izin sementara: `whatsapp_delivery.messages.read|cancel`, `whatsapp_delivery.sup
 
 ## Adendum 2026-12-26: template boleh memilih paling banyak satu kali, dan teks tidak dipotong (Issue #2324)
 
-Adendum ini mengubah §5.4 dan §5.5. Pemilik menyetujui arah di issue pada 26 Desember 2026.
+Adendum ini mengubah §5.4 dan §5.5. Keputusan pemilik, dialog pilihan baku, 26 Desember 2026: "Setujui arah di issue (Disarankan)" (amandemen yang mengikuti cakupan dan kriteria penerimaan issue disetujui).
 
 1. **§5.5 "at-least-once ke provider diakui" menjadi nilai bawaan, bukan satu-satunya pilihan.** Template boleh menyatakan `deliveryPolicy: "at_most_once"`; baris menyimpan pilihan yang berlaku saat enqueue. Alasannya: pengingat yang berulang mengganggu, sedangkan balasan percakapan yang berulang adalah kesalahan yang dilihat orang. Template yang tidak menyatakan apa pun tidak berubah, termasuk kode sekali pakai.
 2. **§5.4 "`retryable` untuk timeout/429/5xx" hanya berlaku untuk `at_least_once`.** Untuk `at_most_once`, pengulangan butuh bukti bahwa penyedia tidak memegang pesan itu (`not_sent` atau `confirmed_failed` dari `src/lib/integration/provider-outcome.ts`). Batas waktu habis, koneksi putus, 5xx, dan jawaban yang tidak terklasifikasi berakhir `failed` dengan `outcome_unknown`.

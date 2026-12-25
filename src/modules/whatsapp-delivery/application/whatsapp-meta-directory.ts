@@ -648,9 +648,7 @@ async function auditWebhookChange(
 function lockKey(action: MetaWebhookAction): string {
   switch (action.kind) {
     case "status":
-      // One row can be named by two provider message ids (a repeated send), so
-      // its own id decides where it is in the order.
-      return `1 ${action.messageId ?? action.providerMessageId}`;
+      return `1 ${action.providerMessageId}`;
     case "inbound":
       return `2 ${"fromDigits" in action ? action.fromDigits : action.fromUserId}`;
     case "template":

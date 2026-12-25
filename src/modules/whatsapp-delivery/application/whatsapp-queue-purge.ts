@@ -69,6 +69,8 @@ export type PurgeWhatsappQueueResult = {
   purgedMessages: number;
   /** Non-terminal rows past their expiry that were marked `expired` (secrets cleared). */
   expiredMessages: number;
+  /** Issue #2324: abandoned `at_most_once` sends past their expiry, ended `failed` with `outcome_unknown`. */
+  outcomeUnknownMessages: number;
   /** Issue #1143: 24-hour service windows closed for more than a day. */
   purgedServiceWindows: number;
   /** Issue #1143: webhook body hashes older than Meta's retry period plus a day. */
@@ -115,6 +117,7 @@ export async function purgeWhatsappQueue(
         purgedAttempts: 0,
         purgedMessages: 0,
         expiredMessages: 0,
+        outcomeUnknownMessages: 0,
         purgedServiceWindows: 0,
         purgedWebhookReceipts: 0
       };
@@ -194,6 +197,7 @@ export async function purgeWhatsappQueue(
       result.expiredMessages = ended.filter(
         (row) => row.status === "expired"
       ).length;
+      result.outcomeUnknownMessages = ended.length - result.expiredMessages;
 
       if (
         !(await legalHoldGuard.isDescriptorHeld(
@@ -298,6 +302,7 @@ export async function purgeWhatsappQueue(
         result.purgedAttempts +
         result.purgedMessages +
         result.expiredMessages +
+        result.outcomeUnknownMessages +
         result.purgedServiceWindows +
         result.purgedWebhookReceipts;
 
@@ -313,6 +318,7 @@ export async function purgeWhatsappQueue(
             purgedAttempts: result.purgedAttempts,
             purgedMessages: result.purgedMessages,
             expiredMessages: result.expiredMessages,
+            outcomeUnknownMessages: result.outcomeUnknownMessages,
             purgedServiceWindows: result.purgedServiceWindows,
             purgedWebhookReceipts: result.purgedWebhookReceipts,
             messageCutoffIso: messageCutoff.toISOString(),

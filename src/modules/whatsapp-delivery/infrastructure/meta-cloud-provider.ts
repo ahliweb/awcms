@@ -248,7 +248,8 @@ export function createMetaCloudWhatsappProvider(
           error:
             message || `Meta rejected the message (HTTP ${response.status}).`,
           retryable: false,
-          failureCode: "rejected"
+          failureCode: "rejected",
+          outcome: httpFailureOutcome(response.status)
         };
       } finally {
         permit.release();

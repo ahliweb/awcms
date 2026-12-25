@@ -535,6 +535,40 @@ suite("whatsapp_delivery: an uncertain send through Meta (#2324)", () => {
       }
     );
 
+    workerTest("the code around the call throws after it began", async () => {
+      const id = await queueOne("at_most_once");
+      const meta = fakeMeta(() => {
+        throw new Error("lost in our own code");
+      });
+
+      await dispatch(TENANT_A, meta.http);
+      await dispatch(TENANT_A, meta.http, 60);
+
+      expect(meta.received).toHaveLength(1);
+      expect(await row(id)).toMatchObject({
+        status: "failed",
+        failure_code: "outcome_unknown"
+      });
+    });
+
+    workerTest(
+      "an answer that is neither yes nor a clear no (HTTP 409) is unknown, a clear no is not",
+      async () => {
+        for (const [status, code] of [
+          [409, "outcome_unknown"],
+          [400, "rejected"]
+        ] as const) {
+          const id = await queueOne("at_most_once");
+
+          await dispatch(
+            TENANT_A,
+            fakeMeta(() => ({ ok: true, status, body: "{}" })).http
+          );
+          expect((await row(id)).failure_code).toBe(code);
+        }
+      }
+    );
+
     workerTest(
       "a possibly sent message is not called expired, refused or waiting",
       async () => {
@@ -608,7 +642,10 @@ suite("whatsapp_delivery: an uncertain send through Meta (#2324)", () => {
           legalHoldGuardPortAdapter
         );
 
-        expect(purged.expiredMessages).toBe(0);
+        expect(purged).toMatchObject({
+          expiredMessages: 0,
+          outcomeUnknownMessages: 1
+        });
         expect(await row(id)).toMatchObject({
           status: "failed",
           failure_code: "outcome_unknown"
@@ -762,6 +799,99 @@ suite("whatsapp_delivery: an uncertain send through Meta (#2324)", () => {
           provider_message_id: "wamid.T1",
           provider_status: "read"
         });
+      }
+    );
+
+    workerTest(
+      "two statuses of one unknown message in one webhook are both applied",
+      async () => {
+        const token = await subscribe(TENANT_A, actorA, a1, SECRET);
+        const id = await queueOne("at_most_once");
+
+        await dispatch(TENANT_A, fakeMeta(() => LOST).http);
+
+        const body = statusPayload(
+          a1.wabaId!,
+          a1.phoneNumberId,
+          ["sent", "delivered"].map((status) => ({
+            id: "wamid.PAIR",
+            status,
+            biz_opaque_callback_data: id
+          }))
+        );
+        const outcome = await deliver(token, body, sign(SECRET, body));
+
+        expect(outcome).toMatchObject({
+          kind: "accepted",
+          result: { statusesApplied: 2, statusesUnmatched: 0 }
+        });
+        expect(await row(id)).toMatchObject({
+          status: "sent",
+          provider_status: "delivered"
+        });
+      }
+    );
+
+    workerTest("a failed status means that Meta had the message", async () => {
+      const token = await subscribe(TENANT_A, actorA, a1, SECRET);
+      const id = await queueOne("at_most_once");
+
+      await dispatch(TENANT_A, fakeMeta(() => LOST).http);
+      await deliverStatus(a1, token, {
+        id: "wamid.FAILED",
+        status: "failed",
+        biz_opaque_callback_data: id
+      });
+
+      expect(await row(id)).toMatchObject({
+        status: "sent",
+        provider_status: "failed",
+        failure_code: null
+      });
+    });
+
+    workerTest(
+      "a message sent without a provider id gets it; one that waits after a refusal is not settled",
+      async () => {
+        const token = await subscribe(TENANT_A, actorA, a1, SECRET);
+        const noId = await queueOne("at_most_once");
+
+        await dispatch(
+          TENANT_A,
+          fakeMeta(() => ({ ok: true, status: 200, body: "{}" })).http
+        );
+        expect(await row(noId)).toMatchObject({
+          status: "sent",
+          provider_message_id: null
+        });
+
+        const waiting = await queueOne("at_most_once");
+
+        await dispatch(
+          TENANT_A,
+          fakeMeta(() => ({ ok: true, status: 429, body: "{}" })).http
+        );
+
+        for (const [id, applied] of [
+          [noId, 1],
+          [waiting, 0]
+        ] as const) {
+          expect(
+            (
+              await deliverStatus(a1, token, {
+                id: `wamid.${id}`,
+                status: "delivered",
+                biz_opaque_callback_data: id
+              })
+            ).statusesApplied
+          ).toBe(applied);
+        }
+
+        expect((await row(noId)).provider_message_id).toBe(`wamid.${noId}`);
+        expect((await row(waiting)).status).toBe("retry_wait");
+        expect(
+          (await eventTypes(noId)).filter((type) => type.endsWith(".sent"))
+        ).toHaveLength(1);
       }
     );
 
@@ -976,12 +1106,13 @@ suite("whatsapp_delivery: an uncertain send through Meta (#2324)", () => {
     }
 
     /** Refused by the guard (23514) or the missing column grant (42501), not by a typo. */
-    async function refused(write: Promise<unknown>): Promise<void> {
+    async function refused(
+      code: "23514" | "42501",
+      write: Promise<unknown>
+    ): Promise<void> {
       const error = await assertRejected(write, "the dispatcher's write");
 
-      expect(["23514", "42501"]).toContain(
-        (error as unknown as { errno: string }).errno
-      );
+      expect((error as unknown as { errno: string }).errno).toBe(code);
     }
 
     workerTest(
@@ -990,6 +1121,7 @@ suite("whatsapp_delivery: an uncertain send through Meta (#2324)", () => {
         const id = await queueOne("at_most_once");
 
         await refused(
+          "23514",
           asWorker(
             (tx) => tx`
               UPDATE awcms_whatsapp_messages SET send_started_at = now()
@@ -998,6 +1130,7 @@ suite("whatsapp_delivery: an uncertain send through Meta (#2324)", () => {
         );
         await claimAndDie(id, true);
         await refused(
+          "23514",
           asWorker(
             (tx) => tx`
               UPDATE awcms_whatsapp_messages SET send_started_at = NULL
@@ -1005,6 +1138,7 @@ suite("whatsapp_delivery: an uncertain send through Meta (#2324)", () => {
           )
         );
         await refused(
+          "42501",
           asWorker(
             (tx) => tx`
               UPDATE awcms_whatsapp_messages SET delivery_policy = 'at_least_once'

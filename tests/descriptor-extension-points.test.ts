@@ -302,6 +302,47 @@ describe("declaration validation", () => {
     expect(messages[1]).toContain("secret variable");
   });
 
+  test("a WhatsApp template's delivery policy and multi-line variables are checked (#2324)", () => {
+    const template = {
+      key: "fixture_mod.reply",
+      version: 1,
+      purpose: "transactional" as const,
+      body: "{{text}}",
+      variables: ["text"]
+    };
+    const issues = (whatsappTemplates: (typeof template)[]) =>
+      validateWhatsappTemplateDeclarations([
+        fixture({ whatsappTemplates })
+      ]).map((issue) => issue.message);
+
+    expect(
+      issues([
+        {
+          ...template,
+          deliveryPolicy: "at_most_once",
+          multilineVariables: ["text"]
+        } as typeof template
+      ])
+    ).toEqual([]);
+
+    for (const [over, text] of [
+      [{ deliveryPolicy: "exactly_once" }, "unknown delivery policy"],
+      [{ multilineVariables: ["other"] }, "does not allow it"],
+      [
+        {
+          multilineVariables: ["text"],
+          providerTemplate: { name: "x", language: "id" }
+        },
+        "cannot have multi-line variables"
+      ]
+    ] as const) {
+      const found = issues([{ ...template, ...over } as typeof template]);
+
+      expect(found).toHaveLength(1);
+      expect(found[0]).toContain(text);
+    }
+  });
+
   test("a soft capability edge is enough for WhatsApp, never for e-mail", () => {
     const soft = fixture({
       dependencies: [],

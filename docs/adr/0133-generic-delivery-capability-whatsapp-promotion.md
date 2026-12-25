@@ -234,7 +234,7 @@ Provisional permissions: `whatsapp_delivery.messages.read|cancel`, `whatsapp_del
 
 ## Addendum 2026-12-26: a template may choose at-most-once, and no text is cut (Issue #2324)
 
-This addendum amends sections 5.4 and 5.5. The owner approved the direction of the issue on 26 December 2026.
+This addendum amends sections 5.4 and 5.5. Owner decision, standard dialog, 26 December 2026: "Setujui arah di issue (Disarankan)" (amendments that follow the issue's scope and acceptance criteria are approved).
 
 1. **Section 5.5 "at-least-once to the provider is acknowledged" becomes the default, not the only choice.** A template may declare `deliveryPolicy: "at_most_once"`; the row keeps the choice made at enqueue. Reason: a repeated reminder is a nuisance, a repeated reply in a conversation is a mistake a person sees. Templates that say nothing are unchanged, one-time codes included.
 2. **Section 5.4 "`retryable` for timeout/429/5xx" holds for `at_least_once` only.** For `at_most_once` a repeat needs proof that the provider does not have the message (`not_sent` or `confirmed_failed` of `src/lib/integration/provider-outcome.ts`). A time-out, a lost connection, a 5xx and an answer nobody classified end `failed` with `outcome_unknown`.
