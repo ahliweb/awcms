@@ -523,6 +523,46 @@ suite("whatsapp_delivery: erase one recipient, keep the ban (#2341)", () => {
       expect(JSON.stringify(audit[0])).not.toContain(MASK_TAIL);
     });
 
+    test("a suppression that a failed send writes while the erasure waits for its message is masked too", async () => {
+      const id = await queued();
+      const [hash] = hashesOf(TENANT_A, PHONE);
+      let erasure: Promise<unknown> | undefined;
+
+      await getAdminSql().begin(async (tx) => {
+        await tx`SELECT id FROM awcms_whatsapp_messages WHERE id = ${id} FOR UPDATE`;
+        const [{ pid }] = (await tx`SELECT pg_backend_pid() AS pid`) as [
+          { pid: number }
+        ];
+
+        erasure = erase();
+
+        for (let waited = false; !waited;) {
+          await Bun.sleep(20);
+          const [row] = (await getAdminSql()`
+            SELECT count(*)::int AS n FROM pg_stat_activity
+            WHERE ${pid} = ANY(pg_blocking_pids(pid))
+          `) as { n: number }[];
+
+          waited = row!.n > 0;
+        }
+
+        await tx`
+          INSERT INTO awcms_whatsapp_suppressions
+            (tenant_id, recipient_hash, recipient_masked, reason)
+          VALUES (${TENANT_A}, ${hash!}, ${`+*********${MASK_TAIL}`},
+                  'hard_failure')
+        `;
+      });
+      await erasure;
+
+      expect(await rows("awcms_whatsapp_suppressions")).toEqual([
+        expect.objectContaining({
+          recipient_hash: hash,
+          recipient_masked: "[erased]"
+        })
+      ]);
+    });
+
     test("a suppressed number stays refused, and the row that refuses it no longer shows the number", async () => {
       await inTenant(TENANT_A, (tx) =>
         createSuppression(tx, TENANT_A, null, {

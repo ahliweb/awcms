@@ -56,7 +56,6 @@ import {
 } from "../domain/whatsapp-recipient";
 import { emitWhatsappMessageEvent } from "./whatsapp-event-emit";
 
-/** The same text the data-subject executor writes. */
 export const RECIPIENT_ERASED_FAILURE_CODE = "recipient_erased";
 
 /** Lists travel as one comma-joined text; neither a number nor a hash has a comma. */
@@ -106,6 +105,23 @@ async function isHeld(
   return false;
 }
 
+async function maskSuppressions(
+  tx: Bun.SQL,
+  tenantId: string,
+  hashes: string
+): Promise<number> {
+  const rows = (await tx`
+    UPDATE awcms_whatsapp_suppressions
+    SET recipient_masked = ${ERASED_RECIPIENT}
+    WHERE tenant_id = ${tenantId}
+      AND recipient_hash = ANY(string_to_array(${hashes}, ','))
+      AND recipient_masked <> ${ERASED_RECIPIENT}
+    RETURNING id
+  `) as unknown[];
+
+  return rows.length;
+}
+
 async function clearAttempts(
   tx: Bun.SQL,
   tenantId: string,
@@ -147,14 +163,7 @@ async function eraseTarget(
     RETURNING id
   `) as unknown[];
 
-  const suppressions = (await tx`
-    UPDATE awcms_whatsapp_suppressions
-    SET recipient_masked = ${ERASED_RECIPIENT}
-    WHERE tenant_id = ${tenantId}
-      AND recipient_hash = ANY(string_to_array(${ownHashes}, ','))
-      AND recipient_masked <> ${ERASED_RECIPIENT}
-    RETURNING id
-  `) as unknown[];
+  let suppressions = await maskSuppressions(tx, tenantId, ownHashes);
 
   const reached = (await tx`
     SELECT id FROM awcms_whatsapp_messages
@@ -209,7 +218,9 @@ async function eraseTarget(
               m.sender_account_id, m.correlation_id
   `) as EndedRow[];
 
+  // Again, for what a send wrote while this waited for its message.
   attempts += await clearAttempts(tx, tenantId, ids);
+  suppressions += await maskSuppressions(tx, tenantId, ownHashes);
 
   // The runtime role may not delete a window (sql/393): it is closed and
   // unlinked, and the queue purge deletes it on its next run.
@@ -250,7 +261,7 @@ async function eraseTarget(
     outcomeUnknown: uncertain.length,
     attempts,
     consents: consents.length,
-    suppressions: suppressions.length,
+    suppressions,
     serviceWindows: windows.length
   };
 }

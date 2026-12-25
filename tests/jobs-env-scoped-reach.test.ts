@@ -357,14 +357,22 @@ describe("the explicit exceptions are each still true", () => {
   });
 
   test("a module's eraser is run by one file only, and a skipped edge is used by nothing else in its descriptor", () => {
-    const callers = [
-      ...new Bun.Glob("{src,scripts}/**/*.{ts,astro}").scanSync()
-    ]
-      .filter((file) => !file.includes(".generated."))
-      .filter((file) =>
-        /\beraser\??\.(run\??\.)?(erase|blockedBy)\b/.test(strippedSource(file))
-      );
-    expect(callers).toEqual([SUBJECT_ERASER_RUNNER]);
+    const files = [
+      ...new Bun.Glob("{src,scripts}/**/*.{ts,tsx,mts,astro}").scanSync()
+    ].filter((file) => !file.includes(".generated."));
+    const matching = (pattern: RegExp) =>
+      files.filter((file) => pattern.test(strippedSource(file))).sort();
+
+    expect(matching(/\beraser\??\.(run\??\.)?(erase|blockedBy)\b/)).toEqual([
+      SUBJECT_ERASER_RUNNER
+    ]);
+    // Whoever takes an eraser out of a descriptor could run it under another
+    // name. A new file here must not run one, or must be the runner above.
+    expect(matching(/\.eraser\b/)).toEqual([
+      "scripts/subject-data-registry-check.ts",
+      SUBJECT_ERASER_RUNNER,
+      "src/modules/data-lifecycle/domain/subject-data-plan.ts"
+    ]);
 
     for (const { from, to, reason } of SUBJECT_ERASER_EDGES) {
       expect(reason.length).toBeGreaterThan(20);

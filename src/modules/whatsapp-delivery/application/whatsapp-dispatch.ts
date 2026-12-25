@@ -605,8 +605,8 @@ export function sanitizeProviderError(
 
 /**
  * With the message locked: a row that was erased during the call (Issue #2341)
- * gets no provider text back. Not bound to the lease: the call was made, also
- * when a status webhook ended the row first.
+ * gets no provider text back. Not bound to the lease: the attempt is over,
+ * also when a status webhook ended the row first.
  */
 async function recordDeliveryAttempt(
   sql: Bun.SQL,
