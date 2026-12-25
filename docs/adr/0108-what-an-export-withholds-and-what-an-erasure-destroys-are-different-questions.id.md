@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0108-what-an-export-withholds-and-what-an-erasure-destroys-are-different-questions.md)
 
-<!-- i18n-source-hash: sha256:bbbf08f0bb8775722467f2c6e4d58e0c513c4f5489778a39cc593320a226938f -->
+<!-- i18n-source-hash: sha256:0a501d01b57fded3e96cde3ad114ef74033deda4040746f04181db8c4ea7b799 -->
 
 # ADR-0108 — Apa yang DITAHAN sebuah ekspor dan apa yang DIHANCURKAN sebuah penghapusan adalah dua pertanyaan berbeda
 
@@ -77,3 +77,17 @@ Ia `anonymize` dan tidak menamai apa pun, dan rasionalnya sendiri menjelaskan se
 - **Menganonimkan setiap kolom teks dari tabel `anonymize`.** Ditolak. `awcms_tenant_auth_policies.allowed_email_domains` adalah kebijakan TENANT, bukan data subjek — aturan pukul rata akan menghancurkan konfigurasi tenant saat seseorang dihapus. Modul pemiliknya yang memutuskan apa yang pribadi (ADR-0013 §6); tugas mesin adalah melakukan yang diperintahkan dan menolak tidak diperintahkan apa pun.
 - **Mendeklarasikan keunikan di deskriptor.** Ditolak — lihat di atas. Diturunkan lebih baik daripada dideklarasikan di mana pun database sudah tahu.
 - **Menghapus barisnya alih-alih menganonimkan.** Ditolak dengan alasan yang sudah dicatat kosakatanya: id-id ini adalah target FK dari audit event, log keputusan, dan catatan penghapusan itu sendiri.
+
+## Adendum 2026-12-26: modul boleh menambah yang tidak dapat dikerjakan penghapusan generik (Issue #2341)
+
+Eksekutor menimpa kolom yang dideklarasikan pada baris yang memuat salah satu id orang tersebut. Untuk WhatsApp itu tidak cukup. Pesan ke nomor tanpa profil tidak memuat id, pesan yang menunggu akan tetap dikirim ke `[erased]`, dan baris persetujuan harus diperlakukan menurut statusnya.
+
+1. **`SubjectDataDescriptor.eraser`** (kontrak modul 4.27.0, `_shared/subject-data-eraser-contract.ts`) bersifat opsional dan hanya boleh dipakai dengan `erasure: "anonymize"`. Ia MENAMBAH penghapusan generik tabelnya, yang tetap berjalan, sehingga `anonymizedColumns` tetap benar dan tetap digerbangi.
+2. **Setiap eraser berjalan sebelum setiap penulisan generik**, di transaksi persetujuan, sebagai role runtime. Ia mungkin membutuhkan nomor telepon yang akan ditimpa penghapusan generik profil.
+3. **Ia hanya menulis tabel modulnya sendiri** dan menyebutnya di `alsoWrites`. `subject-data:registry:check` menolak tabel modul lain dan tabel yang tidak boleh di-UPDATE role runtime. Orang yang menyetujui melihat tabel-tabel ini di pratinjau.
+4. **`blockedBy` ditanyakan sebelum permintaan diklaim.** Penahanan hukum dijawab `409 ERASURE_BLOCKED` dan permintaan tetap menunggu. `runSubjectErasure` menanyakannya lagi dan menolak berjalan.
+5. **Yang tidak terjangkau dilaporkan** sebagai kode tetap di `skippedColumns`, misalnya `whatsapp_delivery.recipient_hash_keys_unavailable`. Galat eraser diringkas menjadi nama dan SQLSTATE, karena PostgreSQL mengutip baris yang gagal.
+
+ADR-0018 dan ADR-0040 memilih deskriptor tanpa fungsi, untuk data yang dapat diolah mesin generik. Ini kasus yang lain: tindakannya bergantung pada keadaan baris dan pada hash berkunci yang hanya dapat dihitung modul pemiliknya. Deskriptor dengan fungsi sudah ada presedennya di `domainEventConsumers` dan `whatsappInboundHandlers`; seperti keduanya, ia memuat implementasinya saat dipanggil.
+
+Ditolak: memanggil `whatsapp_delivery` dari `data_lifecycle` (mesin harus mengenal modul satu per satu); bahasa deklaratif untuk syarat (hanya satu pemakai, dan hash tetap dibutuhkan); membiarkan eraser mengganti penulisan generik (kolom yang ditambah kemudian tidak akan dihapus siapa pun).

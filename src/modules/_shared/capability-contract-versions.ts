@@ -147,7 +147,8 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // only for a tenant-owned Meta Cloud API sender. No signature changed.
     // `1.4.0` (Issue #2324) ADDS the refusal `TEXT_TOO_LONG`: a value over its
     // limit used to be cut without a word. No signature changed.
-    whatsapp_delivery: "1.4.0",
+    // `1.5.0` (Issue #2341) ADDS the method `eraseRecipient`. No signature changed.
+    whatsapp_delivery: "1.5.0",
     // channel_account is provided by the base `channel_accounts` module (Issue
     // #1141, ADR-0148 capability C1) and consumed, optionally, by
     // `whatsapp_delivery`. `1.0.0` was the first assigned number. `1.1.0` ADDS

@@ -20,7 +20,7 @@
  * Pure, so the choice is testable without a database.
  */
 import type { SubjectDataDescriptor } from "../../_shared/module-contract";
-import { buildSubjectPlan, erasureTargets } from "./subject-data-plan";
+import { buildSubjectPlan, erasureWrites } from "./subject-data-plan";
 
 export const SUBJECT_REQUEST_SCOPES = ["full", "account_class"] as const;
 export type SubjectRequestScopeKey = (typeof SUBJECT_REQUEST_SCOPES)[number];
@@ -67,7 +67,7 @@ export type ErasurePreviewRow = {
  * The answer does not depend on WHO the subject is (the plan's targets come from
  * the descriptors, and the ids only fill in the predicate), so placeholder ids
  * are enough and no database is read. The real run is
- * `buildSubjectPlan` + `erasureTargets` over the same descriptors, so the preview
+ * `buildSubjectPlan` + `erasureWrites` over the same descriptors, so the preview
  * cannot describe a different set than the executor receives.
  */
 export function erasurePreviewForScope(
@@ -82,7 +82,7 @@ export function erasurePreviewForScope(
     profileId: placeholder
   });
 
-  return erasureTargets(plan).map((entry) => ({
+  return erasureWrites(plan).map((entry) => ({
     key: entry.key,
     tableName: entry.tableName,
     erasure: entry.erasure as ErasurePreviewRow["erasure"]

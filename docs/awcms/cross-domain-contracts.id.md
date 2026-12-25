@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](cross-domain-contracts.md)
 
-<!-- i18n-source-hash: sha256:6178598d3b061c669840d06a2a3f5f5e24333e1e64bee904499ad404c08277fc -->
+<!-- i18n-source-hash: sha256:881d38461ec38967f381892cf794ca13c909224b87709c30a63220ff47fee8a9 -->
 
 # Kontrak lintas-domain — capability port, event provisional, dan idempotensi consumer
 
@@ -485,6 +485,15 @@ tanpa pemberitahuan. Template juga boleh menyatakan `deliveryPolicy:
 `outcome_unknown`, dan status Meta yang datang kemudian masih dapat mengubah baris
 itu menjadi `sent`. Tidak ada field atau signature port yang berubah.
 `whatsapp_delivery` didaftarkan pada `1.4.0`.
+
+**Versi 1.5.0 (Issue #2341) bersifat aditif.** `eraseRecipient(tx, { tenantId,
+phone, legalHoldGuard })` mengosongkan setiap pesan ke satu nomor dan membatalkan
+yang masih menunggu, tetapi mempertahankan larangan bagi orang yang meminta
+berhenti. Jawabannya `erased` beserta hitungan, atau `invalid_phone`,
+`misconfigured`, atau `held`, dan dalam ketiga hal itu tidak ada yang ditulis. Ia
+hanya berjalan sebagai role aplikasi, tidak memeriksa akses, dan menulis baris
+auditnya sendiri. Pesan kini dapat berakhir `cancelled` dengan kode kegagalan
+`recipient_erased`. `whatsapp_delivery` didaftarkan pada `1.5.0`.
 
 ### 5.1 Port pengiriman Telegram (live, #965)
 

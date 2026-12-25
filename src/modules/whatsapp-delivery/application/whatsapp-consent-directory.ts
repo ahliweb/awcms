@@ -236,8 +236,10 @@ export async function cancelWaitingMessagesForRecipient(
   const rows = (await tx`
     UPDATE awcms_whatsapp_messages
     SET status = 'cancelled', next_attempt_at = NULL, failure_code = ${failureCode},
-        body = CASE WHEN contains_secret THEN '' ELSE body END,
-        variables = CASE WHEN contains_secret THEN '{}'::jsonb ELSE variables END,
+        body = CASE WHEN contains_secret OR clear_content_at_end
+                        THEN '' ELSE body END,
+        variables = CASE WHEN contains_secret OR clear_content_at_end
+                        THEN '{}'::jsonb ELSE variables END,
         updated_at = now()
     WHERE tenant_id = ${tenantId}
       AND recipient_hash = ANY(string_to_array(${list}, ','))

@@ -17584,7 +17584,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), or, for a retention proposal, by the person it is about (SOD_SUBJECT_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+          description: The decision was attempted by the requester (SOD_MAKER_IS_CHECKER), or, for a retention proposal, by the person it is about (SOD_SUBJECT_IS_CHECKER), the request is no longer pending (REQUEST_NOT_PENDING), an approved retention proposal is no longer due (SUBJECT_NOT_DUE), data of the person is under a legal hold, so nothing was erased and the request stays pending (ERASURE_BLOCKED), or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
           content:
             application/json:
               schema:
@@ -60141,7 +60141,7 @@ components:
         failureCode:
           type: string
           nullable: true
-          description: "A coarse code. `outcome_unknown`: the person MAY have the message; it was not sent again, and a later Meta status can still turn it into `sent`. Do not send it again without asking someone."
+          description: "A coarse code. `outcome_unknown`: the person MAY have the message; it was not sent again, and a later Meta status can still turn it into `sent`. Do not send it again without asking someone. `recipient_erased`: it was cancelled because the person was erased."
         lastError:
           type: string
           nullable: true

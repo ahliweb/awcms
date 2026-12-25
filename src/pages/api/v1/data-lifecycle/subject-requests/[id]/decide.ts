@@ -14,10 +14,13 @@ import { recordAuditEvent } from "../../../../../../modules/logging/application/
 import { listModules } from "../../../../../../modules";
 import {
   buildSubjectPlan,
-  erasureTargets
+  erasureTargets,
+  erasureWrites,
+  type SubjectPlan
 } from "../../../../../../modules/data-lifecycle/domain/subject-data-plan";
 import { collectSubjectDataDescriptors } from "../../../../../../modules/data-lifecycle/domain/subject-data-registry";
 import {
+  findSubjectErasureBlock,
   loadColumnTypes,
   loadUniqueColumns,
   runSubjectErasure
@@ -191,7 +194,7 @@ export const POST = defineTenantRoute<Prepared>({
       tenantId,
       requestId
     );
-    let resolution: SubjectResolution | null = null;
+    let plan: SubjectPlan | null = null;
 
     // Issue #1834 (review round 2, F-3): a sweep proposal has no maker, so the
     // "checker is not maker" rule cannot stop the person it is about from
@@ -212,7 +215,7 @@ export const POST = defineTenantRoute<Prepared>({
     }
 
     if (pending && prepared.decision === "approve") {
-      resolution = await resolveSubject(
+      const resolution: SubjectResolution = await resolveSubject(
         tx,
         tenantId,
         pending.subjectTenantUserId
@@ -243,6 +246,31 @@ export const POST = defineTenantRoute<Prepared>({
           409,
           "SUBJECT_NOT_DUE",
           "The account is no longer due for retention anonymisation (it was reactivated, is the last administrator, is under a legal hold, or has not been inactive for 90 days). Reject this request."
+        );
+      }
+
+      // `scope` decides which descriptors reach the executor: the whole plan for
+      // a person's own request, only the "Identitas & akun" class for a
+      // retention proposal (Issue #1834). The claim below re-reads it, and a
+      // different answer rolls everything back.
+      plan = buildSubjectPlan(
+        descriptorsForScope(
+          collectSubjectDataDescriptors(listModules()),
+          pending.scope
+        ),
+        resolution.subject
+      );
+
+      // Issue #2341: a legal hold on data this person has wins. The whole
+      // request waits, because a half erasure would remove the number that
+      // finds the rest.
+      const block = await findSubjectErasureBlock(tx, plan);
+
+      if (block !== null) {
+        return fail(
+          409,
+          "ERASURE_BLOCKED",
+          "Data of this person is under a legal hold. Nothing was erased and the request stays pending; approve it again after the hold is released."
         );
       }
     }
@@ -298,7 +326,7 @@ export const POST = defineTenantRoute<Prepared>({
     let tablesUnanswered = 0;
 
     if (prepared.decision === "approve") {
-      if (!resolution?.resolved || claim.request.scope !== pending?.scope) {
+      if (!plan || claim.request.scope !== pending?.scope) {
         // Not reachable: the pre-read above refused an unresolvable subject, and
         // the claim only matches a request the pre-read saw pending, whose scope
         // it re-reads. If either assumption ever breaks, fail closed by throwing,
@@ -309,17 +337,6 @@ export const POST = defineTenantRoute<Prepared>({
         );
       }
 
-      // `scope` decides which descriptors reach the executor: the whole plan for
-      // a person's own request, only the "Identitas & akun" class for a
-      // retention proposal (Issue #1834). It is read from the claimed row, the
-      // one the decision was written to.
-      const plan = buildSubjectPlan(
-        descriptorsForScope(
-          collectSubjectDataDescriptors(listModules()),
-          claim.request.scope
-        ),
-        resolution.subject
-      );
       const targets = erasureTargets(plan);
       const tables = targets.map((entry) => entry.tableName);
       const columnTypes = await loadColumnTypes(tx, tables);
@@ -378,7 +395,7 @@ export const POST = defineTenantRoute<Prepared>({
       }
 
       await recordErasureOutcome(tx, tenantId, requestId, {
-        tablesAnswered: targets.length,
+        tablesAnswered: erasureWrites(plan).length,
         tablesUnanswered,
         rowsAffected
       });

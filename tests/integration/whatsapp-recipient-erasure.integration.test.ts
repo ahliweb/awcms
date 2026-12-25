@@ -40,11 +40,11 @@ import {
   releaseLegalHold
 } from "../../src/modules/data-lifecycle/application/legal-hold-service";
 import {
+  findSubjectErasureBlock,
   loadColumnTypes,
   loadUniqueColumns,
   runSubjectErasure
 } from "../../src/modules/data-lifecycle/application/subject-data-executor";
-import * as executor from "../../src/modules/data-lifecycle/application/subject-data-executor";
 import { resolveSubject } from "../../src/modules/data-lifecycle/application/subject-request-service";
 import {
   buildSubjectPlan,
@@ -525,12 +525,12 @@ suite("whatsapp_delivery: erase one recipient, keep the ban (#2341)", () => {
           reason: "manual"
         })
       );
+      const refused = { status: "suppressed", reason: "opt_out" } as const;
+      expect(await enqueue()).toEqual(refused);
+
       await erase();
 
-      expect(await enqueue()).toEqual({
-        status: "suppressed",
-        reason: "manual"
-      });
+      expect(await enqueue()).toEqual(refused);
 
       const [row] = await rows("awcms_whatsapp_suppressions");
       expect(row).toMatchObject({
@@ -550,7 +550,7 @@ suite("whatsapp_delivery: erase one recipient, keep the ban (#2341)", () => {
 
       expect(
         await enqueue({ templateKey: "erasure.promo" }, TENANT_A, ROTATED_ENV)
-      ).toEqual({ status: "refused", reason: "CONSENT_REQUIRED" });
+      ).toEqual({ status: "suppressed", reason: "opt_out" });
       expect(
         await inTenant(TENANT_A, (tx) =>
           grantMarketingConsent(tx, TENANT_A, operator.tenantUserId, {
@@ -672,7 +672,7 @@ suite("whatsapp_delivery: erase one recipient, keep the ban (#2341)", () => {
         expect(await message(id)).toEqual(before);
         await inTenant(TENANT_A, (tx) =>
           releaseLegalHold(tx, TENANT_A, operator.tenantUserId, holdId, {
-            reason: "The matter is closed and the data may go."
+            releaseReason: "The matter is closed and the data may go."
           })
         );
       }
@@ -867,11 +867,7 @@ suite("whatsapp_delivery: erase one recipient, keep the ban (#2341)", () => {
 
       const block = (tenantUserId: string, scope?: SubjectRequestScopeKey) =>
         inTenant(TENANT_A, async (tx) =>
-          executor.findSubjectErasureBlock(
-            tx,
-            TENANT_A,
-            await planFor(tx, tenantUserId, scope)
-          )
+          findSubjectErasureBlock(tx, await planFor(tx, tenantUserId, scope))
         );
 
       expect(await block(person.tenantUserId)).toBe(
