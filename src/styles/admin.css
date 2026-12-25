@@ -163,8 +163,18 @@
  * lalu berubah diam-diam saat topbar tumbuh. Satu custom property berarti
  * topbar, sidebar, scrim, dan sticky panel editor tidak bisa lagi berselisih.
  */
-.admin-shell {
+/*
+ * The bar covers the top of the window, and the browser does not know that. A
+ * control behind it counted as visible, so the page did not scroll when the
+ * focus went there (Issue #2313, WCAG 2.4.11). `html` is what scrolls, so the
+ * padding only works here, and the height has to be known here too.
+ */
+html {
   --admin-topbar-h: 58px;
+  scroll-padding-top: calc(var(--admin-topbar-h) + var(--sp-2));
+}
+
+.admin-shell {
   --admin-sidebar-w: 244px;
   display: flex;
   flex-direction: column;
@@ -3226,6 +3236,18 @@
   border-radius: var(--radius-md) var(--radius-md) 0 0;
 }
 
+/*
+ * The bar hides the lower edge of the window in the same way as the top bar
+ * hides the upper one. The distance is only there while the form has the focus:
+ * without that condition the page also moved while the focus went through the
+ * sidebar. A margin on the fields is not enough, because the browser brings the
+ * caret of a textarea into sight and not its box. 112px is more than a bar of
+ * two rows. The bar has to follow its form.
+ */
+html:has(form:focus-within ~ .save-bar) {
+  scroll-padding-bottom: 112px;
+}
+
 .save-bar-status {
   font-size: var(--fs-sm);
   color: var(--color-sidebar-text);
@@ -3588,55 +3610,6 @@
 }
 .admin-kv-value[data-tone="muted"] {
   color: var(--color-text-muted);
-}
-
-/* ---- Section nav (settings-style left rail) ------------------------- */
-.admin-section-layout {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--sp-5);
-  align-items: start;
-}
-
-@media (min-width: 900px) {
-  .admin-section-layout {
-    grid-template-columns: 212px minmax(0, 1fr);
-  }
-
-  .admin-section-nav {
-    position: sticky;
-    top: calc(var(--admin-topbar-h) + var(--sp-4));
-  }
-}
-
-.admin-section-nav {
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.admin-section-nav a {
-  display: block;
-  padding: var(--sp-2) 11px;
-  border-radius: var(--radius-md);
-  color: var(--color-text-muted);
-  text-decoration: none;
-  font-size: var(--fs-sm);
-}
-
-.admin-section-nav a:hover {
-  background: var(--color-surface-2);
-  color: var(--color-text);
-  text-decoration: none;
-}
-
-.admin-section-nav a[aria-current="page"] {
-  background: var(--color-primary-soft);
-  color: var(--color-primary-on-soft);
-  font-weight: var(--fw-semibold);
 }
 
 /* ---- Settings rows (label + hint on the left, control on the right) - */
