@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](cross-domain-contracts.md)
 
-<!-- i18n-source-hash: sha256:eb4825ae11337266b4fb2f76420f257f3213eeabfe871037bb5d735060a4dc84 -->
+<!-- i18n-source-hash: sha256:6178598d3b061c669840d06a2a3f5f5e24333e1e64bee904499ad404c08277fc -->
 
 # Kontrak lintas-domain — capability port, event provisional, dan idempotensi consumer
 
@@ -475,6 +475,16 @@ berubah. `whatsapp_delivery` didaftarkan pada `1.3.0`, dan `channel_account` pad
 `1.2.0` (alasan penolakan `CONTAINER_BINDING_INVALID`, identitas container
 opsional dari pengirim yang di-resolve, dan `ChannelWebhookVerifierPort` yang
 diekspor untuk webhook Meta bertanda tangan).
+
+**Versi 1.4.0 (Issue #2324) bersifat aditif.** Alasan penolakan mendapat
+`TEXT_TOO_LONG`: variabel di atas 1.000 karakter (4.096 untuk variabel yang
+didaftarkan template di `multilineVariables`), atau teks utuh di atas 4.096,
+ditolak dan tidak ada yang diantrekan. Sebelumnya teks itu dipotong dan dikirim
+tanpa pemberitahuan. Template juga boleh menyatakan `deliveryPolicy:
+"at_most_once"`; pesannya dapat berakhir `failed` dengan kode kegagalan
+`outcome_unknown`, dan status Meta yang datang kemudian masih dapat mengubah baris
+itu menjadi `sent`. Tidak ada field atau signature port yang berubah.
+`whatsapp_delivery` didaftarkan pada `1.4.0`.
 
 ### 5.1 Port pengiriman Telegram (live, #965)
 

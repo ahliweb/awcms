@@ -1737,6 +1737,7 @@ suite("whatsapp_delivery against PostgreSQL", () => {
           purgedAttempts: 0,
           purgedMessages: 0,
           expiredMessages: 0,
+          outcomeUnknownMessages: 0,
           purgedServiceWindows: 0,
           purgedWebhookReceipts: 0
         });
@@ -1746,6 +1747,7 @@ suite("whatsapp_delivery against PostgreSQL", () => {
           purgedAttempts: 1,
           purgedMessages: 1,
           expiredMessages: 0,
+          outcomeUnknownMessages: 0,
           purgedServiceWindows: 0,
           purgedWebhookReceipts: 0
         });

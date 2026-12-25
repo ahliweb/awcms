@@ -2724,6 +2724,7 @@ export const WORKER_COLUMN_GRANTS: Record<
   // a signed webhook as awcms_app), the recipient, template, purpose and sender
   // columns are not writable by the worker; the values it may write are bounded
   // by the awcms_whatsapp_messages_worker_guard trigger (pinned below).
+  // sql/1002 (Issue #2324) adds `send_started_at`; `delivery_policy` is not writable.
   awcms_whatsapp_messages: {
     UPDATE: [
       "status",
@@ -2731,6 +2732,7 @@ export const WORKER_COLUMN_GRANTS: Record<
       "retry_count",
       "updated_at",
       "sent_at",
+      "send_started_at",
       "provider_name",
       "provider_message_id",
       "body",
@@ -3735,7 +3737,7 @@ export const WHATSAPP_META_AUDIT_TRIGGERS: readonly PinnedTrigger[] = [
     trigger: "awcms_whatsapp_messages_worker_guard",
     fn: "awcms_whatsapp_messages_worker_guard",
     events: "update",
-    body: "BEGIN IF current_user <> 'awcms_worker' THEN RETURN NEW; END IF; IF OLD.status IN ('sent', 'failed', 'expired', 'cancelled') THEN RAISE EXCEPTION 'the WhatsApp dispatcher does not change a terminal message' USING ERRCODE = '23514'; END IF; IF NEW.status IS DISTINCT FROM OLD.status AND NOT ( (NEW.status = 'sending' AND OLD.status IN ('queued', 'retry_wait')) OR (NEW.status IN ('retry_wait', 'sent', 'failed') AND OLD.status = 'sending') OR (NEW.status = 'cancelled' AND OLD.status IN ('queued', 'retry_wait', 'sending')) OR (NEW.status = 'expired' AND OLD.status IN ('queued', 'retry_wait', 'sending')) ) THEN RAISE EXCEPTION 'the WhatsApp dispatcher made a status change the queue does not allow' USING ERRCODE = '23514'; END IF; IF NEW.body IS DISTINCT FROM OLD.body AND NOT (NEW.body = '' AND OLD.contains_secret) THEN RAISE EXCEPTION 'the WhatsApp dispatcher may only clear the body of a secret message' USING ERRCODE = '23514'; END IF; IF NEW.variables IS DISTINCT FROM OLD.variables AND NOT (NEW.variables = '{}'::jsonb AND OLD.contains_secret) THEN RAISE EXCEPTION 'the WhatsApp dispatcher may only clear the variables of a secret message' USING ERRCODE = '23514'; END IF; IF (NEW.provider_name IS DISTINCT FROM OLD.provider_name OR NEW.provider_message_id IS DISTINCT FROM OLD.provider_message_id OR NEW.sent_at IS DISTINCT FROM OLD.sent_at) AND NOT (NEW.status = 'sent' AND OLD.status = 'sending') THEN RAISE EXCEPTION 'the WhatsApp dispatcher records a provider acceptance only when it marks a message sent' USING ERRCODE = '23514'; END IF; IF NEW.retry_count < OLD.retry_count THEN RAISE EXCEPTION 'the WhatsApp retry count never goes down' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+    body: "BEGIN IF current_user <> 'awcms_worker' THEN RETURN NEW; END IF; IF OLD.status IN ('sent', 'failed', 'expired', 'cancelled') THEN RAISE EXCEPTION 'the WhatsApp dispatcher does not change a terminal message' USING ERRCODE = '23514'; END IF; IF NEW.status IS DISTINCT FROM OLD.status AND NOT ( (NEW.status = 'sending' AND OLD.status IN ('queued', 'retry_wait')) OR (NEW.status IN ('retry_wait', 'sent', 'failed') AND OLD.status = 'sending') OR (NEW.status = 'cancelled' AND OLD.status IN ('queued', 'retry_wait', 'sending')) OR (NEW.status = 'expired' AND OLD.status IN ('queued', 'retry_wait', 'sending')) ) THEN RAISE EXCEPTION 'the WhatsApp dispatcher made a status change the queue does not allow' USING ERRCODE = '23514'; END IF; IF NEW.body IS DISTINCT FROM OLD.body AND NOT (NEW.body = '' AND OLD.contains_secret) THEN RAISE EXCEPTION 'the WhatsApp dispatcher may only clear the body of a secret message' USING ERRCODE = '23514'; END IF; IF NEW.variables IS DISTINCT FROM OLD.variables AND NOT (NEW.variables = '{}'::jsonb AND OLD.contains_secret) THEN RAISE EXCEPTION 'the WhatsApp dispatcher may only clear the variables of a secret message' USING ERRCODE = '23514'; END IF; IF (NEW.provider_name IS DISTINCT FROM OLD.provider_name OR NEW.provider_message_id IS DISTINCT FROM OLD.provider_message_id OR NEW.sent_at IS DISTINCT FROM OLD.sent_at) AND NOT (NEW.status = 'sent' AND OLD.status = 'sending') THEN RAISE EXCEPTION 'the WhatsApp dispatcher records a provider acceptance only when it marks a message sent' USING ERRCODE = '23514'; END IF; IF NEW.send_started_at IS DISTINCT FROM OLD.send_started_at AND NOT ( (OLD.send_started_at IS NULL AND OLD.status = 'sending' AND NEW.status = 'sending') OR (NEW.send_started_at IS NULL AND OLD.status IN ('queued', 'retry_wait') AND NEW.status = 'sending') ) THEN RAISE EXCEPTION 'the start of a WhatsApp send is marked once per claim and never removed while it is being sent' USING ERRCODE = '23514'; END IF; IF NEW.retry_count < OLD.retry_count THEN RAISE EXCEPTION 'the WhatsApp retry count never goes down' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
   },
   {
     table: "awcms_whatsapp_webhook_receipts",
@@ -3755,7 +3757,7 @@ export const WHATSAPP_META_AUDIT_TRIGGERS: readonly PinnedTrigger[] = [
     trigger: "awcms_whatsapp_messages_worker_insert_guard",
     fn: "awcms_whatsapp_messages_worker_insert_guard",
     events: "insert",
-    body: "BEGIN IF current_user <> 'awcms_worker' THEN RETURN NEW; END IF; IF NEW.status <> 'queued' OR NEW.provider_name IS NOT NULL OR NEW.provider_message_id IS NOT NULL OR NEW.sent_at IS NOT NULL OR NEW.provider_status IS NOT NULL OR NEW.provider_status_rank <> 0 OR NEW.failure_code IS NOT NULL OR NEW.last_error IS NOT NULL OR NEW.retry_count <> 0 THEN RAISE EXCEPTION 'the WhatsApp dispatcher role may only enqueue a fresh queued message' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+    body: "BEGIN IF current_user <> 'awcms_worker' THEN RETURN NEW; END IF; IF NEW.status <> 'queued' OR NEW.provider_name IS NOT NULL OR NEW.provider_message_id IS NOT NULL OR NEW.sent_at IS NOT NULL OR NEW.provider_status IS NOT NULL OR NEW.provider_status_rank <> 0 OR NEW.failure_code IS NOT NULL OR NEW.last_error IS NOT NULL OR NEW.send_started_at IS NOT NULL OR NEW.retry_count <> 0 THEN RAISE EXCEPTION 'the WhatsApp dispatcher role may only enqueue a fresh queued message' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
   }
 ];
 
