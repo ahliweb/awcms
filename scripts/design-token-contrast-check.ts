@@ -124,8 +124,7 @@ const PAIRS: readonly Pair[] = [
     fg: "color-text-muted",
     bg: "color-surface-3",
     min: AA_NORMAL,
-    renderedBy:
-      "admin.css .admin-table-foot, .admin-form-card-footer, .admin-form-card-aside"
+    renderedBy: "admin.css .admin-form-card-footer, .admin-form-card-aside"
   },
   // `--color-text-faint` on `--color-surface-3` is the pair that caught the
   // fourth occurrence: it passed on `--color-surface` and failed here, and
@@ -267,13 +266,13 @@ const PAIRS: readonly Pair[] = [
     bg: "color-surface",
     min: AA_NORMAL,
     renderedBy:
-      "admin.css .btn-danger (outlined), .admin-error, .form-error, .reason-panel-error, .admin-stat-card-delta[data-tone='negative'], admin/index.astro .dd-alert"
+      "admin.css .btn-danger (outlined), .admin-error, .form-error, .reason-panel-error, admin/index.astro .dd-alert"
   },
   {
     fg: "color-success",
     bg: "color-surface",
     min: AA_NORMAL,
-    renderedBy: "admin.css .admin-stat-card-delta[data-tone='positive']"
+    renderedBy: "admin.css and admin/index.astro .kpi--success"
   },
   {
     fg: "color-danger-on-soft",

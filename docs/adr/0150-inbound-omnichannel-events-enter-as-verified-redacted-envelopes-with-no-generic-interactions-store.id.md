@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0150-inbound-omnichannel-events-enter-as-verified-redacted-envelopes-with-no-generic-interactions-store.md)
 
-<!-- i18n-source-hash: sha256:85adde08e9f73e0a246f50d94e0e6fa17a1dec87ae0c1a624ffca915da25e0f5 -->
+<!-- i18n-source-hash: sha256:99687e62b53191706269261bab37312f91c27c25a4555c0578a299a36c02105f -->
 
 # ADR-0150 — Event masuk omnichannel masuk sebagai envelope terverifikasi dan teredaksi; tidak ada store interaksi generik yang diadmisi
 
