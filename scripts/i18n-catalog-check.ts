@@ -2,7 +2,7 @@
 /**
  * `bun run i18n:catalog:check` — ADR-0095 §"Keputusan 4".
  *
- * Five questions, all mechanical, all pure (source text only — no database, no
+ * Six questions, all mechanical, all pure (source text only — no database, no
  * network):
  *
  * 1. **Are the generated catalogs FRESH?** Recompile every `.po` and compare
@@ -18,6 +18,8 @@
  *    may only SHRINK.
  * 5. **Does every translation carry the SAME `{placeholders}` as its msgid?**
  *    The one translation defect a machine can see, and it is silent both ways.
+ * 6. **Does a text carry an HTML code such as `&rsquo;`?** A template escapes
+ *    what it prints, so the reader sees the code and not the character.
  *
  * ## What this gate deliberately does NOT check
  *
@@ -394,6 +396,34 @@ function checkPlaceholderParity(locale: Locale, failures: Failure[]): void {
     }
 }
 
+/** `&mdash;`, `&#8212;` or `&#x2014;`. No HTML name has only one letter. */
+const HTML_CODE = /&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]+);/gi;
+
+/** The HTML codes in an entry, in the source text as well as its translation. */
+export function htmlCodesIn(entry: {
+  readonly msgid: string;
+  readonly msgidPlural: string | null;
+  readonly msgstr: readonly string[];
+}): string[] {
+  return [entry.msgid, entry.msgidPlural ?? "", ...entry.msgstr].flatMap(
+    (text) => text.match(HTML_CODE) ?? []
+  );
+}
+
+function checkForHtmlCodes(locale: Locale, failures: Failure[]): void {
+  for (const source of loadLocaleSources(locale))
+    for (const entry of source.parsed.entries) {
+      const codes = [...new Set(htmlCodesIn(entry))];
+
+      if (codes.length === 0) continue;
+
+      failures.push({
+        kind: "HTML code in a text",
+        detail: `${source.label} line ${entry.line}: "${entry.msgid.slice(0, 60)}" carries ${codes.join(", ")}. The reader sees the code. Write the character itself.`
+      });
+    }
+}
+
 function main(): void {
   const failures: Failure[] = [];
   const declaredKeysByLocale = new Map<Locale, Set<string>>();
@@ -454,6 +484,9 @@ function main(): void {
 
     // 5. Placeholder parity — the one translation defect a machine can see.
     checkPlaceholderParity(locale, failures);
+
+    // 6. HTML codes, which a template prints as they are.
+    checkForHtmlCodes(locale, failures);
   }
 
   // 2. Every msgid the code uses is declared by EVERY catalog. Checking all

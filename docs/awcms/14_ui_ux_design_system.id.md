@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:b2d3d98067a40e5acbf3b3c2338628c68db8d59db22c6954db0bd6884da8f73f -->
+<!-- i18n-source-hash: sha256:346b92f3bbc7e822551341e5c75c1be18cc331bf08c53b80f69acfd5017ebf92 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -764,7 +764,7 @@ Katalognya **dirawat tangan dan diverifikasi mesin** — kebalikan dari pipeline
 
 **Dua gerbang, sengaja dipisah** ([ADR-0095](../adr/0095-the-interface-speaks-the-readers-language.id.md)):
 
-- `bun run i18n:catalog:check` — **konsistensi.** Mengompilasi ulang setiap `.po` dan membandingkan byte (sehingga `.generated.ts` tak bisa melenceng dari sumbernya); memastikan setiap msgid yang diminta kode sudah dideklarasikan; mencocokkan `nplurals` tiap katalog dengan tabel jamak di kode; memeriksa paritas placeholder antara msgid dan msgstr; dan melaporkan jumlah `id` yang belum diterjemahkan terhadap ledger yang **hanya boleh mengecil**.
+- `bun run i18n:catalog:check` — **konsistensi.** Mengompilasi ulang setiap `.po` dan membandingkan byte (sehingga `.generated.ts` tak bisa melenceng dari sumbernya); memastikan setiap msgid yang diminta kode sudah dideklarasikan; mencocokkan `nplurals` tiap katalog dengan tabel jamak di kode; memeriksa paritas placeholder antara msgid dan msgstr; menolak teks yang berisi kode HTML seperti `&rsquo;`, karena pembaca akan melihat kode itu; dan melaporkan jumlah `id` yang belum diterjemahkan terhadap ledger yang **hanya boleh mengecil**.
 - `bun run i18n:screens:check` — **cakupan.** Mencari layar admin yang masih merender teks Inggris literal, terhadap ledger-nya sendiri berisi nama-nama layar yang juga hanya boleh mengecil. Layar baru tak bisa bergabung ke daftar yang tidak pernah bertambah. Gerbang ini membaca pohon sintaks templat dengan parser yang dipakai build, jadi sebuah teks dihitung di mana pun letaknya: di antara dua tag, di dalam ekspresi (`{on ? "Disable" : "Enable"}`), atau sesudahnya (Issue #2233). Gerbang ini juga menghitung teks yang ditulis skrip browser (Issue #2223): skrip tidak bisa menerjemahkan, jadi kalimat yang ditulis di sana berbahasa Inggris bagi semua pembaca. Jumlahnya dicatat per berkas di `scripts/lib/i18n-script-text-ledger.ts` dan juga hanya boleh mengecil; berkas yang tidak terdaftar di sana tidak boleh menulis satu pun. Cara keluar dari daftar itu: render kalimatnya dengan `t()` ke atribut `data-msg-*`, lalu baca dari sana.
 
 Menyatukan keduanya akan menghasilkan gerbang yang hijau sementara semua jawabannya salah; header kedua skrip itu menjelaskannya panjang lebar.

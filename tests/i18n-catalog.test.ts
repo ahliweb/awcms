@@ -27,6 +27,7 @@ import { formatCurrency, formatNumber } from "../src/lib/i18n/format";
 import { getTranslator } from "../src/lib/i18n";
 import {
   decodeSourceLiteral,
+  htmlCodesIn,
   placeholderMismatches,
   stripComments
 } from "../scripts/i18n-catalog-check";
@@ -332,6 +333,13 @@ describe("compiled catalogs", () => {
     expect(getTranslator("id").t("Dashboard")).toBe("Dasbor");
   });
 
+  test("a link is not the same word as to link", () => {
+    const { t, tx } = getTranslator("id");
+
+    expect(t("Link")).toBe("Tautkan");
+    expect(tx("noun", "Link")).toBe("Tautan");
+  });
+
   test("English resolves to the source text", () => {
     expect(getTranslator("en").t("Log out")).toBe("Log out");
   });
@@ -470,6 +478,28 @@ describe("placeholder parity between a msgid and its translation", () => {
 
     expect(found).toHaveLength(1);
     expect(found[0]!.form).toBe(1);
+  });
+});
+
+describe("HTML codes in a text", () => {
+  const entry = (msgid: string, msgstr = "", msgidPlural?: string) => ({
+    msgid,
+    msgidPlural: msgidPlural ?? null,
+    msgstr: [msgstr]
+  });
+
+  test("are found in the source text, its plural and the translation", () => {
+    expect(
+      htmlCodesIn(
+        entry("The tenant&rsquo;s link", "Tautan &#8212; tenant", "&#x2014;")
+      )
+    ).toEqual(["&rsquo;", "&#x2014;", "&#8212;"]);
+  });
+
+  test("are not mistaken for an ordinary ampersand", () => {
+    for (const text of ["Terms & conditions", "Q&A; more", "?a=1&b=2;"]) {
+      expect(htmlCodesIn(entry(text, text))).toEqual([]);
+    }
   });
 });
 
