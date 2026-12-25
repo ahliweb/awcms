@@ -6,7 +6,8 @@
  * no I/O, reads no environment, holds no credentials and never calls a
  * provider. Domains keep their own port and outbox (ADR-0006) and may — in a
  * separate, opt-in change — ask this module "given what I observed, what am I
- * allowed to do next?". No live adapter calls it today.
+ * allowed to do next?". The WhatsApp adapters use
+ * `classifyProviderCall` (Issue #2324); nothing calls `decideRouting` yet.
  *
  * Two functions:
  *  - `classifyProviderCall` turns raw evidence (HTTP status, semantic body

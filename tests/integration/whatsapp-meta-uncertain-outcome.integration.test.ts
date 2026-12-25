@@ -15,6 +15,9 @@ import {
   expect,
   test
 } from "bun:test";
+
+import { legalHoldGuardPortAdapter } from "../../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
+import { purgeWhatsappQueue } from "../../src/modules/whatsapp-delivery/application/whatsapp-queue-purge";
 import { createHmac } from "node:crypto";
 
 import {
@@ -485,7 +488,7 @@ suite("whatsapp_delivery: an uncertain send through Meta (#2324)", () => {
   async function eventTypes(id: string): Promise<string[]> {
     const rows = (await getAdminSql()`
       SELECT event_type FROM awcms_domain_events
-      WHERE aggregate_id = ${id} ORDER BY created_at, id
+      WHERE aggregate_id = ${id} ORDER BY occurred_at, id
     `) as { event_type: string }[];
 
     return rows.map((r) => r.event_type);
@@ -529,6 +532,88 @@ suite("whatsapp_delivery: an uncertain send through Meta (#2324)", () => {
           status: "failed",
           failure_code: "outcome_unknown"
         });
+      }
+    );
+
+    workerTest(
+      "a possibly sent message is not called expired, refused or waiting",
+      async () => {
+        const holds: [string, (id: string) => Promise<unknown>][] = [
+          [
+            "expired",
+            (id) => getAdminSql()`
+              UPDATE awcms_whatsapp_messages
+              SET expires_at = now() - interval '1 minute' WHERE id = ${id}`
+          ],
+          [
+            "out of attempts",
+            (id) => getAdminSql()`
+              UPDATE awcms_whatsapp_messages SET retry_count = 99
+              WHERE id = ${id}`
+          ]
+        ];
+
+        for (const [name, hold] of holds) {
+          const id = await queueOne("at_most_once");
+
+          await claimAndDie(id, true);
+          await hold(id);
+
+          const meta = fakeMeta();
+
+          await dispatch(TENANT_A, meta.http);
+          expect([name, meta.received.length]).toEqual([name, 0]);
+          expect(await row(id)).toMatchObject({
+            status: "failed",
+            failure_code: "outcome_unknown"
+          });
+        }
+      }
+    );
+
+    workerTest("two passes that hold one row call Meta once", async () => {
+      const id = await queueOne("at_most_once");
+      const meta: ReturnType<typeof fakeMeta> = fakeMeta(async (n) => {
+        // While the first call is open its lease runs out and a second pass
+        // claims the row.
+        if (n === 1) {
+          await getAdminSql()`
+            UPDATE awcms_whatsapp_messages
+            SET next_attempt_at = now() - interval '1 minute' WHERE id = ${id}`;
+          await dispatch(TENANT_A, meta.http);
+        }
+
+        return taken(n);
+      });
+
+      await dispatch(TENANT_A, meta.http);
+
+      expect(meta.received).toHaveLength(1);
+      expect((await row(id)).failure_code).toBe("outcome_unknown");
+    });
+
+    workerTest(
+      "the cleanup job calls a possibly sent message unknown, not expired",
+      async () => {
+        const id = await queueOne("at_most_once");
+
+        await claimAndDie(id, true);
+        await getAdminSql()`
+          UPDATE awcms_whatsapp_messages
+          SET expires_at = now() - interval '1 minute' WHERE id = ${id}`;
+
+        const purged = await purgeWhatsappQueue(
+          getWorkerRoleSql(),
+          TENANT_A,
+          legalHoldGuardPortAdapter
+        );
+
+        expect(purged.expiredMessages).toBe(0);
+        expect(await row(id)).toMatchObject({
+          status: "failed",
+          failure_code: "outcome_unknown"
+        });
+        expect(await eventTypes(id)).toContain("awcms.whatsapp.message.failed");
       }
     );
 
@@ -661,22 +746,81 @@ suite("whatsapp_delivery: an uncertain send through Meta (#2324)", () => {
     );
 
     workerTest(
-      "a pending retry of a message Meta already has is stopped",
+      "a status with the id the dispatcher wrote a moment before is applied",
+      async () => {
+        const token = await subscribe(TENANT_A, actorA, a1, SECRET);
+        const id = await queueOne("at_most_once");
+
+        await dispatch(TENANT_A, fakeMeta().http);
+        await deliverStatus(a1, token, {
+          id: "wamid.T1",
+          status: "read",
+          biz_opaque_callback_data: id
+        });
+
+        expect(await row(id)).toMatchObject({
+          provider_message_id: "wamid.T1",
+          provider_status: "read"
+        });
+      }
+    );
+
+    workerTest(
+      "an at_least_once message carries no callback value and is not settled by one",
       async () => {
         const token = await subscribe(TENANT_A, actorA, a1, SECRET);
         const id = await queueOne("at_least_once");
         const meta = fakeMeta(() => LOST);
 
         await dispatch(TENANT_A, meta.http);
-        await deliverStatus(a1, token, {
-          id: "wamid.LATE2",
-          status: "sent",
-          biz_opaque_callback_data: id
-        });
-        await dispatch(TENANT_A, meta.http, 60);
+        expect(callbackOf(meta)).toBeUndefined();
 
-        expect(meta.received).toHaveLength(1);
-        expect((await row(id)).status).toBe("sent");
+        expect(
+          (
+            await deliverStatus(a1, token, {
+              id: "wamid.LATE2",
+              status: "sent",
+              biz_opaque_callback_data: id
+            })
+          ).statusesUnmatched
+        ).toBe(1);
+        expect((await row(id)).status).toBe("retry_wait");
+      }
+    );
+
+    workerTest(
+      "a refused message, and a status that names no recipient, are not settled",
+      async () => {
+        const token = await subscribe(TENANT_A, actorA, a1, SECRET);
+        const refused = await queueOne("at_most_once");
+
+        await dispatch(
+          TENANT_A,
+          fakeMeta(() => ({ ok: true, status: 400, body: "{}" })).http
+        );
+        expect((await row(refused)).status).toBe("failed");
+        expect((await row(refused)).failure_code).not.toBe("outcome_unknown");
+
+        const unknown = await queueOne("at_most_once");
+
+        await dispatch(TENANT_A, fakeMeta(() => LOST).http);
+
+        for (const [id, recipient] of [
+          [refused, PHONE_DIGITS],
+          [unknown, undefined]
+        ] as const) {
+          expect(
+            (
+              await deliverStatus(a1, token, {
+                id: `wamid.${id}`,
+                status: "sent",
+                recipient_id: recipient,
+                biz_opaque_callback_data: id
+              })
+            ).statusesUnmatched
+          ).toBe(1);
+          expect((await row(id)).status).toBe("failed");
+        }
       }
     );
 

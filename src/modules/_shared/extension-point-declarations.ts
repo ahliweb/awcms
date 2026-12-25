@@ -195,6 +195,36 @@ export function validateWhatsappTemplateDeclarations(
       }
 
       if (
+        template.deliveryPolicy !== undefined &&
+        template.deliveryPolicy !== "at_most_once" &&
+        template.deliveryPolicy !== "at_least_once"
+      ) {
+        issues.push({
+          moduleKey: module.key,
+          message: `${label} has an unknown delivery policy.`
+        });
+      }
+
+      for (const name of template.multilineVariables ?? []) {
+        if (!template.variables.includes(name)) {
+          issues.push({
+            moduleKey: module.key,
+            message: `${label} marks "${name}" multi-line but does not allow it.`
+          });
+        }
+      }
+
+      if (
+        template.providerTemplate &&
+        (template.multilineVariables ?? []).length > 0
+      ) {
+        issues.push({
+          moduleKey: module.key,
+          message: `${label} has a provider template and cannot have multi-line variables.`
+        });
+      }
+
+      if (
         template.purpose === "security" &&
         (template.secretVariables ?? []).length === 0
       ) {

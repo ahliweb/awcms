@@ -16,9 +16,19 @@
  * 3. FINALISE — one short transaction per row: `sent`, `retry_wait` with
  *    backoff, or a terminal state. Every attempt is recorded.
  *
- * At-least-once to the provider is accepted (ADR-0133 section 5.5): a crash in
- * the window after the provider accepted but before FINALISE can resend, and the
- * recorded provider message id lets reconciliation detect it.
+ * What happens when a send MAY have reached the provider is the template's
+ * choice, copied to the row (`delivery_policy`, Issue #2324, ADR-0133 section
+ * 5.5):
+ *
+ * - `at_least_once` (default): the send is repeated, after a time-out as well as
+ *   after a crash between the provider's acceptance and FINALISE. The person may
+ *   get the message twice.
+ * - `at_most_once`: it is not. `send_started_at` is committed before the call,
+ *   a repeat needs proof that nothing was sent, and everything else ends
+ *   `failed` with `outcome_unknown`.
+ *
+ *   A Meta status webhook that names the row's id can still settle it as `sent`
+ *   (`whatsapp-meta-directory.ts`).
  *
  * ## Two re-checks that happen at dispatch, not only at enqueue
  *
@@ -108,7 +118,10 @@ import {
   WHATSAPP_MESSAGE_FAILED_EVENT_TYPE,
   WHATSAPP_MESSAGE_SENT_EVENT_TYPE
 } from "../domain/whatsapp-events";
-import type { WhatsappProvider } from "../domain/whatsapp-provider-contract";
+import {
+  OUTCOME_UNKNOWN_FAILURE_CODE,
+  type WhatsappProvider
+} from "../domain/whatsapp-provider-contract";
 import { evaluateWhatsappRetry } from "../domain/whatsapp-retry";
 import {
   SENDER_UNAVAILABLE_FAILURE_CODE,
@@ -116,7 +129,10 @@ import {
   classifySenderUnavailable,
   senderScopeAllows
 } from "../domain/whatsapp-sender";
-import { getWhatsappTemplate } from "../domain/whatsapp-templates";
+import {
+  getWhatsappTemplate,
+  type WhatsappDeliveryPolicy
+} from "../domain/whatsapp-templates";
 import { loadChannelAccountPort } from "../infrastructure/channel-account-port-loader";
 import { resolveWhatsappProvider } from "../infrastructure/whatsapp-provider-resolver";
 import {
@@ -163,6 +179,8 @@ const BOUNDED_HOLD_REASONS: ReadonlySet<string> = new Set([
 ]);
 /** Issue #1143: after the provider answered "rate limited", the rest of THAT sender's lane waits this long (not counted as an attempt). */
 const RATE_LIMIT_HOLD_MS = 60_000;
+const OUTCOME_UNKNOWN_ERROR =
+  "The provider may have received this message; it was not sent again, to avoid a duplicate.";
 /** Most lanes one pass serves; the oldest-waiting come first, so a lane past this limit is served by the next pass, not starved. */
 const MAX_LANES_PER_PASS = 64;
 
@@ -187,6 +205,8 @@ type ClaimedRow = {
   /** Issue #1143: the verified identity snapshotted at enqueue (NULL on rows queued before `sql/365`). */
   sender_external_id: string | null;
   sender_container_external_id: string | null;
+  /** Issue #2324. */
+  delivery_policy: WhatsappDeliveryPolicy;
 };
 
 export type DispatchWhatsappQueueOptions = {
@@ -427,6 +447,10 @@ async function claimEligibleMessages(
             -- so a poison pill reaches the retry cap instead of looping.
             retry_count = t.retry_count
               + CASE WHEN t.status = 'sending' THEN 1 ELSE 0 END,
+            -- A waiting row's earlier attempt is known to have failed; a
+            -- re-claimed one keeps the mark that it may have been sent (#2324).
+            send_started_at = CASE WHEN t.status = 'sending'
+              THEN t.send_started_at END,
             updated_at = now()
         FROM due
         WHERE t.id = due.id
@@ -436,7 +460,7 @@ async function claimEligibleMessages(
                   t.recipient, t.recipient_hash, t.recipient_masked, t.body,
                   t.variables, t.contains_secret, t.expires_at, t.retry_count,
                   t.created_at, t.sender_external_id,
-                  t.sender_container_external_id
+                  t.sender_container_external_id, t.delivery_policy
       `;
 
       // `UPDATE ... RETURNING` does not preserve the CTE's ORDER BY, so the
@@ -496,7 +520,7 @@ async function renewLease(
   tenantId: string,
   messageId: string,
   at: Date
-): Promise<Date | null> {
+): Promise<{ until: Date; sendStarted: boolean } | null> {
   const until = new Date(
     at.getTime() + WHATSAPP_DISPATCH_LEASE_MINUTES * 60_000
   );
@@ -508,12 +532,42 @@ async function renewLease(
       SET next_attempt_at = ${until}, updated_at = now()
       WHERE tenant_id = ${tenantId} AND id = ${messageId}
         AND status = 'sending' AND next_attempt_at > ${at}
+      RETURNING send_started_at
+    `,
+    { workClass: "background_sync" }
+  );
+
+  const row = (rows as { send_started_at: Date | string | null }[])[0];
+
+  return row ? { until, sendStarted: row.send_started_at !== null } : null;
+}
+
+/**
+ * Commits "the provider is about to be called" on a row this pass owns (Issue
+ * #2324), so a worker that dies during the call leaves proof that the message
+ * may be out. `false`: the row is no longer this pass's, and must not be sent.
+ */
+async function markSendStarted(
+  sql: Bun.SQL,
+  tenantId: string,
+  messageId: string,
+  leaseUntil: Date
+): Promise<boolean> {
+  const rows = await withTenantOrThrow(
+    sql,
+    tenantId,
+    (tx) => tx`
+      UPDATE awcms_whatsapp_messages
+      SET send_started_at = now(), updated_at = now()
+      WHERE tenant_id = ${tenantId} AND id = ${messageId}
+        AND status = 'sending' AND next_attempt_at = ${leaseUntil}
+        AND send_started_at IS NULL
       RETURNING id
     `,
     { workClass: "background_sync" }
   );
 
-  return (rows as unknown[]).length > 0 ? until : null;
+  return (rows as unknown[]).length > 0;
 }
 
 /**
@@ -634,8 +688,8 @@ async function finalizeTerminal(
   failureCode: string,
   errorMessage: string,
   leaseUntil: Date
-): Promise<void> {
-  await withTenantOrThrow(
+): Promise<boolean> {
+  return withTenantOrThrow(
     sql,
     tenantId,
     async (tx) => {
@@ -674,6 +728,8 @@ async function finalizeTerminal(
           }
         );
       }
+
+      return updated.length > 0;
     },
     { workClass: "background_sync" }
   );
@@ -734,6 +790,13 @@ type LaneState = {
   rateLimited: boolean;
   /** Issue #1143. The WABA's restriction, read once per revalidation window (`undefined` = not read yet). */
   restriction: string | null | undefined;
+};
+
+/** What the caller must know about a row if processing it throws midway. */
+type OwnedRow = {
+  lease: Date | null;
+  /** Issue #2324: an `at_most_once` row whose provider call has begun. */
+  mayHaveBeenSent: boolean;
 };
 
 type RowGate =
@@ -962,7 +1025,7 @@ export async function dispatchWhatsappQueue(
     });
 
     for (const entry of claimed.rows) {
-      const owned: { lease: Date | null } = { lease: null };
+      const owned: OwnedRow = { lease: null, mayHaveBeenSent: false };
 
       try {
         await processRow(entry, owned, lane, summary);
@@ -987,8 +1050,12 @@ export async function dispatchWhatsappQueue(
               entry,
               "failed",
               Number(entry.retry_count) + 1,
-              "dispatch_error",
-              "Dispatcher error while processing this message.",
+              owned.mayHaveBeenSent
+                ? OUTCOME_UNKNOWN_FAILURE_CODE
+                : "dispatch_error",
+              owned.mayHaveBeenSent
+                ? OUTCOME_UNKNOWN_ERROR
+                : "Dispatcher error while processing this message.",
               owned.lease
             );
           } catch {
@@ -1290,7 +1357,7 @@ export async function dispatchWhatsappQueue(
    */
   async function processRow(
     entry: ClaimedRow,
-    owned: { lease: Date | null },
+    owned: OwnedRow,
     lane: LaneState,
     summary: WhatsappSenderPassSummary
   ): Promise<void> {
@@ -1299,9 +1366,9 @@ export async function dispatchWhatsappQueue(
     const messageCorrelationId = entry.correlation_id ?? correlationId;
 
     // 0. Renew and VERIFY the lease before anything else (audit F2).
-    const leaseUntil = await renewLease(sql, tenantId, entry.id, clock());
+    const lease = await renewLease(sql, tenantId, entry.id, clock());
 
-    if (!leaseUntil) {
+    if (!lease) {
       log("warning", "whatsapp.dispatch.lease_lost", {
         correlationId: messageCorrelationId,
         tenantId,
@@ -1312,6 +1379,8 @@ export async function dispatchWhatsappQueue(
 
       return;
     }
+
+    const leaseUntil = lease.until;
 
     owned.lease = leaseUntil;
 
@@ -1331,6 +1400,41 @@ export async function dispatchWhatsappQueue(
         text,
         leaseUntil
       );
+
+    const atMostOnce = entry.delivery_policy === "at_most_once";
+    const failOutcomeUnknown = async (count: number) => {
+      const ended = await terminal(
+        "failed",
+        count,
+        OUTCOME_UNKNOWN_FAILURE_CODE,
+        OUTCOME_UNKNOWN_ERROR
+      );
+
+      // A status webhook settled it in the meantime: it arrived.
+      if (!ended) return;
+
+      log("warning", "whatsapp.dispatch.outcome_unknown", {
+        correlationId: messageCorrelationId,
+        tenantId,
+        moduleKey: MODULE_KEY,
+        templateKey: entry.template_key,
+        ...(lane.senderAccountId
+          ? { senderAccountId: lane.senderAccountId }
+          : {})
+      });
+      result.failed += 1;
+      summary.failed += 1;
+    };
+
+    // 0b. An earlier pass died while it was sending this row (Issue #2324).
+    //     Before every other check: a hold, a retry, an expiry or a refusal
+    //     would each call it unsent. Read with the lease, not with the claim,
+    //     so a pass that overlapped with this one is seen too.
+    if (atMostOnce && lease.sendStarted) {
+      await failOutcomeUnknown(retryCount);
+
+      return;
+    }
 
     // 1. Poison pill: a row that keeps being re-claimed past the cap is failed.
     if (retryCount > maxRetries) {
@@ -1570,6 +1674,17 @@ export async function dispatchWhatsappQueue(
       serviceWindowOpen = meta.mode === "session";
     }
 
+    // 4c. From here on the message may be out (Issue #2324).
+    if (atMostOnce) {
+      if (!(await markSendStarted(sql, tenantId, entry.id, leaseUntil))) {
+        result.leaseLost += 1;
+
+        return;
+      }
+
+      owned.mayHaveBeenSent = true;
+    }
+
     // 5. SEND — outside any transaction.
     const sendResult = await provider.send({
       to: entry.recipient,
@@ -1581,6 +1696,7 @@ export async function dispatchWhatsappQueue(
         : {}),
       parameters: template.variables.map((name) => variables[name] ?? ""),
       correlationId: messageCorrelationId,
+      ...(atMostOnce ? { messageId: entry.id } : {}),
       ...(serviceWindowOpen ? { serviceWindowOpen: true } : {})
     });
 
@@ -1710,6 +1826,20 @@ export async function dispatchWhatsappQueue(
       sendResult.retryable ||
       (sendResult.failureCode === "unauthorized" &&
         lane.senderAccountId !== null);
+
+    // Without proof that the provider does not have it, an `at_most_once`
+    // message is not sent again (Issue #2324). A missing `outcome` is no proof.
+    if (
+      retryable &&
+      atMostOnce &&
+      sendResult.outcome !== "not_sent" &&
+      sendResult.outcome !== "confirmed_failed"
+    ) {
+      await failOutcomeUnknown(retryCount + 1);
+
+      return;
+    }
+
     const retry = retryable
       ? evaluateWhatsappRetry(retryCount, maxRetries, now)
       : { eligible: false as const };

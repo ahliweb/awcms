@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:334ba59911a41af739a6849afa5f07305da33a6d562c2954877c456bbd2e0d76 -->
+<!-- i18n-source-hash: sha256:dddf88b4b5ad1d2b76b7c2a80addce62e27c984b028b5fcfb5268394d1483a38 -->
 
 # `whatsapp_delivery`
 
@@ -21,7 +21,7 @@ ADR-0074 sudah menjadikan `push_delivery` outbox kedua, sehingga batasan di issu
 `_shared/ports/whatsapp-delivery-port.ts`, adapter `whatsappDeliveryPortAdapter` di `application/whatsapp-enqueue.ts`:
 
 - `enqueue(tx, input)` adalah **satu INSERT di transaksi pemanggil** (sehingga booking yang di-rollback tidak mengirim pengingat). Tidak ada `send`: provider dipanggil hanya oleh dispatcher, di luar transaksi. Pemanggil tidak pernah tahu jawaban provider secara sinkron.
-- Penolakan dan penekanan **dikembalikan**, tidak dilempar: `refused` (`CONSENT_REQUIRED`, `CONSENT_SCOPE_REQUIRED`, `BUSINESS_SCOPE_UNRESOLVED`, `TEMPLATE_UNKNOWN`, `DISABLED`, `RATE_LIMITED`, ditambah `RECIPIENT_INVALID`, `RECIPIENT_UNRESOLVED`, `EXPIRY_REQUIRED`) dan `suppressed` (`hard_failure`, `opt_out`). Kunci idempotensi wajib dan unik per tenant; pengulangan dijawab `duplicate`.
+- Penolakan dan penekanan **dikembalikan**, tidak dilempar: `refused` (`CONSENT_REQUIRED`, `CONSENT_SCOPE_REQUIRED`, `BUSINESS_SCOPE_UNRESOLVED`, `TEMPLATE_UNKNOWN`, `DISABLED`, `RATE_LIMITED`, ditambah `RECIPIENT_INVALID`, `RECIPIENT_UNRESOLVED`, `EXPIRY_REQUIRED`, `TEXT_TOO_LONG`) dan `suppressed` (`hard_failure`, `opt_out`). Kunci idempotensi wajib dan unik per tenant; pengulangan dijawab `duplicate`.
 - `getStatusByCorrelation` membaca kembali status lewat id rekaman milik pemanggil sendiri (penerima disamarkan, tidak pernah nomornya); `cancelByCorrelation` membatalkan pesan yang masih menunggu dan tidak berbuat apa-apa setelah terkirim.
 - Port **tidak melakukan pemeriksaan akses dan tidak menulis baris audit**: konsumen mengotorisasi dan mengaudit aksi bisnisnya sendiri.
 
@@ -68,7 +68,7 @@ Purge lebih dulu mengedaluwarsakan baris non-terminal yang basi (mengosongkan OT
 ## Catatan keamanan dan batas yang diketahui (audit PR #975)
 
 - **Hash penerima berkunci.** `HMAC-SHA256(key, tenantId 0x00 "whatsapp:recipient" 0x00 e164)` di bawah ring rahasia `WHATSAPP_RECIPIENT_HASH_KEYS` (pasangan `keyId:base64`, yang pertama menulis, semuanya dibaca, id kunci disimpan di dalam nilai sebagai `k1:<hex>`; bentuk ADR-0137 bagian 2). Hash yang hanya digarami dengan id tenant dapat dibalik dalam sekitar satu milidetik (ruang nomor kecil dan mask membocorkan empat digit terakhir), dan baris persetujuan serta penekanan tidak menyimpan plaintext, sehingga ini tidak akan pernah bisa dimigrasikan kemudian. Tanpa ring yang dapat dipakai, enqueue, persetujuan, dan penekanan **menolak** dan dispatcher tidak mengklaim apa pun (gagal-tertutup); `config:validate` mewajibkan ring saat `WHATSAPP_ENABLED=true`. **Id kunci tidak boleh dihentikan selama masih ada baris persetujuan atau penekanan, atau backup yang dapat dipulihkan, yang membawanya**: baris itu tidak dapat di-hash ulang. Rotasi adalah "tambahkan kunci baru di depan"; sengaja tidak ada job hash ulang.
-- **Satu pemilik per baris.** Lease klaim disesuaikan dengan seluruh batch (`limit` kali batas waktu provider), lease diperbarui dan diverifikasi tepat sebelum tiap baris, dan finalisasi mencocokkan nilai lease persis yang ditulis oleh pass ini, sehingga lease yang kedaluwarsa di tengah batch dilewati, bukan dikirim dua kali. Klaim ulang atas baris `sending` yang kedaluwarsa dihitung sebagai percobaan, baris yang melewati batas retry digagalkan, dan lemparan saat memproses satu baris hanya menggagalkan baris itu. Sisa risiko: at-least-once ke provider tetap ada (crash setelah provider menerima dan sebelum finalisasi dapat mengirim ulang).
+- **Satu pemilik per baris.** Lease klaim disesuaikan dengan seluruh batch (`limit` kali batas waktu provider), lease diperbarui dan diverifikasi tepat sebelum tiap baris, dan finalisasi mencocokkan nilai lease persis yang ditulis oleh pass ini, sehingga lease yang kedaluwarsa di tengah batch dilewati, bukan dikirim dua kali. Klaim ulang atas baris `sending` yang kedaluwarsa dihitung sebagai percobaan, baris yang melewati batas retry digagalkan, dan lemparan saat memproses satu baris hanya menggagalkan baris itu. Sisa risiko: at-least-once ke provider tetap menjadi bawaan (crash setelah provider menerima dan sebelum finalisasi dapat mengirim ulang); template dapat memilih `at_most_once` (Issue #2324, di bawah).
 - **Opt-out dilindungi.** Memberi persetujuan ulang di atas baris yang dicabut ditolak kecuali permintaan menyatakan `reinstateWithdrawn`, membawa `evidenceRef`, bukan `source: "import"`, dan pemanggil memegang `consents.restore` yang berisiko tinggi sebagai ganti `consents.create`. Pencabutan tetap ada di `withdrawal_history`, dan pemulihan diaudit dengan severity warning serta dipancarkan sebagai event.
 - **Kedaluwarsa tidak bergantung pada dispatcher.** `whatsapp:queue:purge` menandai setiap baris non-terminal yang melewati `expires_at` sebagai `expired` dan mengosongkan OTP, untuk setiap tenant, terlepas dari flag, breaker, dan keadaan tenant.
 - **Teks provider disunting sebelum disimpan.** Baris yang membawa rahasia tidak menyimpan detail provider (`Provider reported <code>.`); baris lain dibuang nilai persis body dan variabelnya sendiri. Adapter Fonnte tidak punya sinyal "penerima tidak valid" terstruktur, sehingga tidak pernah membuat penekanan hard-failure dari teks bebas; kode numerik Meta tetap mempertahankan vonis itu.
@@ -76,6 +76,28 @@ Purge lebih dulu mengedaluwarsakan baris non-terminal yang basi (mengosongkan OT
 - **Pengulangan idempoten mengabaikan payload.** `enqueue` kedua dengan `(tenant, idempotencyKey)` yang sama mengembalikan `duplicate` apa pun templat, variabel, atau penerimanya; pemanggil yang memakai ulang kunci untuk pesan lain kehilangannya secara diam-diam. Kunci harus diturunkan dari id rekaman pemanggil sendiri.
 - **Opt-out versus pesan yang sedang berjalan.** Pencabutan membatalkan baris `queued` dan `retry_wait` dan dispatcher memeriksa ulang persetujuan sebelum setiap pengiriman, tetapi baris yang sudah `sending` sedang dalam panggilan provider dan tidak dapat ditarik; jendela itu dibatasi oleh batas waktu provider.
 - **Erasure belum diimplementasikan.** Deskriptor `subjectData` menyatakan `anonymize` untuk keempat tabel, tetapi belum ada jalur eksekutor yang diuji untuknya; erasure subjek data untuk penerima WhatsApp adalah item terbuka (dan mengosongkan `recipient_hash` menghapus penekanan, sehingga tidak boleh dijalankan pada nomor yang ditekan tanpa keputusan).
+
+## Pesan yang tidak boleh tiba dua kali, dan teks yang harus tiba utuh (Issue #2324)
+
+Template menyatakan keduanya di deskriptornya; nilai bawaannya sama dengan perilaku semua template sebelumnya.
+
+**`deliveryPolicy`** menentukan apa yang terjadi bila kiriman MUNGKIN sudah sampai ke penyedia dan tidak ada yang tahu pasti (batas waktu habis, koneksi putus, HTTP 5xx, worker mati di tengah panggilan). Nilainya disalin ke baris saat enqueue.
+
+| Nilai                    | Hasil tidak diketahui                                                                 | Dipakai untuk                                |
+| ------------------------ | ------------------------------------------------------------------------------------- | -------------------------------------------- |
+| `at_least_once` (bawaan) | kiriman diulang; orang itu bisa menerima pesan dua kali                               | pengingat, kode                              |
+| `at_most_once`           | tidak pernah diulang: baris berakhir `failed` dengan kode kegagalan `outcome_unknown` | balasan yang diketik orang, pesan percakapan |
+
+Untuk `at_most_once`:
+
+- `send_started_at` di-commit tepat sebelum penyedia dipanggil. Baris bertanda yang ditinggalkan worker mati tidak dikirim lagi; baris tanpa tanda dikirim seperti biasa.
+- Hanya kegagalan yang membuktikan penyedia tidak memegang pesan itu yang diulang: HTTP 429, nama host yang tidak ter-resolve. Adapter melaporkannya sebagai `outcome`; `outcome` yang kosong dihitung tidak diketahui.
+- **`outcome_unknown` berarti "orang itu mungkin sudah menerimanya".** Pemanggil tidak boleh mengantrekan teks itu lagi atas inisiatif sendiri; tanyakan ke orang.
+- Nomor Meta milik tenant masih dapat mengetahuinya: id baris ikut dikirim sebagai `biz_opaque_callback_data`, dan status bertanda tangan yang mengembalikannya mengubah baris menjadi `sent` (diaudit sebagai `whatsapp_meta_webhook.message_settled`, dengan event `message.sent`). Status itu wajib untuk nomor, tenant, dan penerima yang sama, dan kiriman baris itu wajib sudah dimulai. **Untuk pengirim deployment, Fonnte, dan StarSender, `outcome_unknown` bersifat final.**
+
+Dokumentasi Meta (dibaca 26 Desember 2026) menyebut field ini di changelog Cloud API ("free-form messages", maksimal 512 karakter) dan di webhook status, tetapi tidak menampilkan contoh permintaan kirim yang memuatnya dan tidak menyebut apakah status `failed` mengembalikannya. Karena itu field ini hanya dikirim untuk pesan `at_most_once`. Kirim satu pesan lewat nomor uji sebelum template semacam itu pertama kali dipakai, dan mulai ulang `whatsapp:dispatch` dengan versi ini lebih dulu: dispatcher lama mengabaikan kebijakan ini.
+
+**Panjang teks.** Tidak ada yang dipotong. Satu variabel boleh 1.000 karakter dan teks utuh 4.096; lebih dari itu ditolak saat enqueue sebagai `TEXT_TOO_LONG` dan tidak ada yang diantrekan. **`multilineVariables`** menyebut variabel yang mempertahankan ganti baris dan boleh memakai seluruh 4.096 karakter. Ini tidak dapat digabung dengan `providerTemplate`, yang parameternya satu baris di sini.
 
 ## Perutean pengirim (Issue #1141)
 

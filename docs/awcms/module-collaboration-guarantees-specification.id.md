@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](module-collaboration-guarantees-specification.md)
 
-<!-- i18n-source-hash: sha256:1cf80d4c075ee9ad74780ae2dbecb0b913f46ac88aae554a75dee321a047b509 -->
+<!-- i18n-source-hash: sha256:e55f4e4ee3c6cfe87216e41f5ef816365c6ae97b1997563e6550ee35a016238b -->
 
 # Jaminan batas transaksi dan event untuk kolaborasi modul — spesifikasi
 
@@ -49,7 +49,7 @@ _Kolom:_ # — Pernyataan — Bukti
   - Pernyataan: Satu-satunya seam broker adalah port tanpa adapter terdaftar; hasil publish-nya punya dua hasil, `published` dan `failed`, tanpa hasil "unknown". Berkas itu menyatakan jalur claim/call/finalize di luar transaksi BELUM diimplementasikan.
   - Bukti: `infrastructure/broker-adapter-port.ts:1-45`
 - **B11**
-  - Pernyataan: Outbox berbasis provider memakai bentuk lain, tiga fase (claim, panggil di luar transaksi, finalize), dan kebijakan hasil-tak-diketahui berbeda per modul: social publishing menyetel `needs_reconciliation` (atau mencoba ulang dengan kunci sama bila adapter men-dedupe kunci itu), Telegram menandai `uncertain` dan tidak mengulang, WhatsApp mengembalikan `outcome_unknown` dan tidak mengulang, email mengirim ulang setelah lease kedaluwarsa dan mencatat "possible duplicate".
+  - Pernyataan: Outbox berbasis provider memakai bentuk lain, tiga fase (claim, panggil di luar transaksi, finalize), dan kebijakan hasil-tak-diketahui berbeda per modul: social publishing menyetel `needs_reconciliation` (atau mencoba ulang dengan kunci sama bila adapter men-dedupe kunci itu), Telegram menandai `uncertain` dan tidak mengulang, WhatsApp mengulang kiriman kecuali template menyatakan `deliveryPolicy: "at_most_once"` (atau adapternya StarSender); dalam hal itu baris berakhir `failed` dengan `outcome_unknown`, email mengirim ulang setelah lease kedaluwarsa dan mencatat "possible duplicate".
   - Bukti: `social-publish-dispatch.ts:46-58,491,715`; `telegram-engagement/application/dispatch.ts:26-32`; `whatsapp-delivery/domain/starsender-contract.ts:44-70`; `email/application/email-dispatch.ts:96-100`
 - **B12**
   - Pernyataan: Tes runtime yang ada: validasi registry dan deklarasi, aritmetika retry, validasi envelope, predikat purge retensi, paritas registry/AsyncAPI, dan SATU berkas integrasi berisi dua tes (fan-out ke tiga consumer; redelivery yang disimulasikan dengan mengembalikan baris ke `pending`). Menurut daftar berkas dan grep, tak ada tes yang menjalankan rollback producer, crash di tengah handler, urutan pada key sama, dead letter di dalam key, replay ujung ke ujung, dua dispatcher serentak, atau isolasi kegagalan lintas tenant. Tes modul lain yang memanggil `appendDomainEvent` tidak dibaca penuh.

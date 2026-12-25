@@ -359,16 +359,69 @@ describe("the template registry enforces purpose and the variable allow-list", (
     expect(rendered.body).toBe("Hi Sari, see .");
   });
 
-  test("values lose control characters and are length-bounded", () => {
+  test("values lose control characters; one that is too long is reported, not cut (#2324)", () => {
+    const message = `line1\n\r\u0000line2${"x".repeat(5000)}`;
     const rendered = renderWhatsappTemplate(
       getWhatsappTemplate("system.notice")!,
-      {
-        message: `line1\n\r\u0000line2${"x".repeat(5000)}`
-      }
+      { message }
     );
 
     expect(rendered.body).not.toMatch(/[\u0000-\u001f]/);
-    expect(rendered.body.length).toBeLessThanOrEqual(1000);
+    expect(rendered.body.length).toBe(message.length - 2);
+    expect(rendered.tooLong).toEqual(["message", "body"]);
+    expect(
+      renderWhatsappTemplate(getWhatsappTemplate("system.notice")!, {
+        message: "x".repeat(1000)
+      }).tooLong
+    ).toEqual([]);
+  });
+
+  test("a multi-line variable keeps its line breaks and nothing else (#2324)", () => {
+    registerWhatsappTemplate({
+      key: "fixture.reply",
+      version: 1,
+      purpose: "transactional",
+      body: "{{text}}",
+      variables: ["text", "name"],
+      multilineVariables: ["text"]
+    });
+
+    const render = (text: string, name = "") =>
+      renderWhatsappTemplate(getWhatsappTemplate("fixture.reply")!, {
+        text,
+        name
+      });
+
+    expect(render("a\r\nb\rc\n\nd\te\u0000\u001b[31mf\u007f").body).toBe(
+      "a\nb\nc\n\nd e [31mf"
+    );
+    expect(render("a", "x\ny").variables.name).toBe("x y");
+    expect(render("x".repeat(4096)).tooLong).toEqual([]);
+    expect(render("x".repeat(4097)).tooLong).toEqual(["text", "body"]);
+  });
+
+  test("multi-line variables and the delivery policy are checked at registration (#2324)", () => {
+    const base = {
+      key: "fixture.bad",
+      version: 1,
+      purpose: "transactional" as const,
+      body: "{{text}}",
+      variables: ["text"]
+    };
+
+    for (const bad of [
+      { ...base, multilineVariables: ["other"] },
+      {
+        ...base,
+        multilineVariables: ["text"],
+        providerTemplate: { name: "x", language: "id" }
+      },
+      { ...base, deliveryPolicy: "exactly_once" as "at_most_once" }
+    ]) {
+      expect(() => registerWhatsappTemplate(bad)).toThrow(
+        WhatsappTemplateRegistrationError
+      );
+    }
   });
 
   test("a security template must declare a secret variable", () => {
@@ -790,6 +843,52 @@ describe("Meta Cloud adapter", () => {
     ...REQUEST,
     providerTemplate: { name: "order_paid", language: "id" }
   };
+
+  test("says what each failure proves, and follows no redirect (#2324)", async () => {
+    const answers = [
+      [{ ok: false, reason: "refused: request_failed" }, "unknown"],
+      [{ ok: false, reason: "refused: response_too_large" }, "unknown"],
+      [{ ok: false, reason: "refused: too_many_redirects" }, "unknown"],
+      [{ ok: false, reason: "something new" }, "unknown"],
+      [{ ok: false, reason: "refused: dns_resolution_failed" }, "not_sent"],
+      [{ ok: true, status: 500, body: "{}" }, "unknown"],
+      [{ ok: true, status: 503, body: "{}" }, "unknown"],
+      [{ ok: true, status: 429, body: "{}" }, "not_sent"],
+      [{ ok: true, status: 401, body: "{}" }, "confirmed_failed"]
+    ] as const;
+
+    for (const [answer, outcome] of answers) {
+      resetProviderCircuitBreakersForTests();
+
+      const { http } = fakeHttp(async (_url, init) => {
+        expect(init.maxRedirects).toBe(0);
+
+        return answer;
+      });
+
+      expect(await build(http).send(approved)).toMatchObject({
+        ok: false,
+        outcome
+      });
+    }
+  });
+
+  test("sends the row id as Meta's callback value, and none without it (#2324)", async () => {
+    const { http, calls } = fakeHttp(async () => ({
+      ok: true,
+      status: 200,
+      body: "{}"
+    }));
+    const messageId = "11111111-1111-4111-8111-111111111111";
+
+    await build(http).send({ ...approved, messageId });
+    await build(http).send(approved);
+
+    expect(JSON.parse(calls[0]!.body).biz_opaque_callback_data).toBe(messageId);
+    expect(JSON.parse(calls[1]!.body)).not.toHaveProperty(
+      "biz_opaque_callback_data"
+    );
+  });
 
   test("sends a template message with ordered parameters", async () => {
     const { http, calls } = fakeHttp(async () => ({

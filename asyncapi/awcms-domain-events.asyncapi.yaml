@@ -294,7 +294,10 @@ channels:
     description: >-
       The provider accepted the WhatsApp message (ADR-0133, Issue #963). Producer:
       `whatsapp-delivery/application/whatsapp-dispatch.ts`, in the finalise
-      transaction after the provider call returned. Same payload shape as
+      transaction after the provider call returned. Since Issue #2324 also
+      `whatsapp-meta-directory.ts`, when a signed Meta status shows that an
+      `at_most_once` message with an unknown outcome did arrive: it can then
+      FOLLOW a `message.failed` of the same message. Same payload shape as
       `message.queued` with `status` sent (including `senderAccountId` for a
       tenant-owned sender). "Accepted" by the provider is never "delivered".
   awcms.whatsapp.message.failed:
@@ -311,7 +314,9 @@ channels:
       sender). Since Issue #1141 `failureCode` may be `sender_unavailable`: the
       row's sender was revoked, disabled, disconnected, unapproved or has no
       adapter, and the message was NOT sent through any other sender, number or
-      provider.
+      provider. `outcome_unknown` means the person MAY have the message (Issue
+      #2324): do not send it again without asking someone. For this code only, a
+      `message.sent` of the same message can follow.
   awcms.whatsapp.message.expired:
     address: awcms.whatsapp.message.expired
     messages:

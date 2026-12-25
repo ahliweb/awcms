@@ -448,6 +448,7 @@ describe("the contract version records the addition", () => {
     // 4.24.0 (Issue #1485 O2) adds the required `DomainEventForHandler.eventSequence`;
     // nothing here.
     // 4.25.0 (Issue #2323) adds `ModuleDescriptor.whatsappInboundHandlers`; likewise nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.25.0");
+    // 4.26.0 (Issue #2324) adds two optional fields to `whatsappTemplates`; likewise nothing here.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.26.0");
   });
 });

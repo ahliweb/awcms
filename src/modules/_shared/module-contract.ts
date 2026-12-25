@@ -580,6 +580,16 @@ export type ModuleWhatsappTemplate = {
   variables: readonly string[];
   secretVariables?: readonly string[];
   providerTemplate?: { name: string; language: string };
+  /**
+   * Issue #2324. `at_most_once`: a message the provider MAY have taken is never
+   * sent again. Omitted: `at_least_once`, it is repeated.
+   */
+  deliveryPolicy?: "at_most_once" | "at_least_once";
+  /**
+   * Issue #2324. Variables that keep their line breaks and may be up to 4,096
+   * characters. Not together with `providerTemplate`.
+   */
+  multilineVariables?: readonly string[];
 };
 
 /**
@@ -1904,6 +1914,11 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.26.0` (Issue #2324, ADR-0133 addendum): added the optional
+ * `ModuleWhatsappTemplate.deliveryPolicy` and `.multilineVariables` fields.
+ * MINOR: omitting them means what every existing template meant (a send with an
+ * unknown outcome is repeated; every variable is one line).
+ *
  * `4.25.0` (Issue #2323, ADR-0150 addendum) — added the optional
  * `ModuleDescriptor.whatsappInboundHandlers` field plus the
  * `ModuleWhatsappInboundHandler` family (`whatsapp-inbound-contract.ts`).
@@ -2040,7 +2055,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.25.0";
+export const MODULE_CONTRACT_VERSION = "4.26.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;
