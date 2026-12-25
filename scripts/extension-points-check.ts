@@ -31,6 +31,7 @@ import {
   validateEmailCategoryDeclarations,
   validatePublicFormChallengeFormDeclarations,
   validatePublicFormChallengeProviderDeclarations,
+  validateWhatsappInboundHandlerDeclarations,
   validateWhatsappTemplateDeclarations
 } from "../src/modules/_shared/extension-point-declarations";
 import type { ModuleDescriptor } from "../src/modules/_shared/module-contract";
@@ -928,6 +929,7 @@ function main(): void {
       BASE_EMAIL_TEMPLATE_CATEGORIES
     ),
     ...validateWhatsappTemplateDeclarations(modules),
+    ...validateWhatsappInboundHandlerDeclarations(modules),
     ...validatePublicFormChallengeProviderDeclarations(modules),
     ...validatePublicFormChallengeFormDeclarations(modules)
   ]) {

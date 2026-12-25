@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:ecba4b28fef4d8863c1707b9b2c8acab5f88edf0bbeb309b172dccb1ad76e900 -->
+<!-- i18n-source-hash: sha256:e13b15f0c8bf3fcb469804523b7ea52e30479e0340ce9678015d76ee23379240 -->
 
 # `whatsapp_delivery`
 
@@ -313,13 +313,38 @@ Pengirim deployment (`WHATSAPP_PROVIDER=meta`, `WHATSAPP_META_ACCESS_TOKEN`, `WH
 - **LOW-2, preflight memakai aturan binding dispatcher sendiri.** Preflight tidak lagi menurunkan "punya parent WABA hidup" dengan JOIN tiruan: untuk tiap nomor Meta yang connected ia bertanya ke port sender (`resolveWhatsappSender`, kapabilitas `dm`, putusan lane yang diambil dispatcher) dan mengklasifikasikan jawabannya dengan `classifySenderUnavailable` milik dispatcher. Parent revoked/disabled, parent yang scope bisnisnya tidak memuat scope nomor (`CONTAINER_BINDING_INVALID`), atau kapabilitas yang hilang menjadi temuan `number_unusable` **terminal**; yang degraded atau pending dilaporkan sebagai **hold** (baris menunggu; tidak dihitung terblokir). Temuan "nomor tanpa parent WABA" dipertahankan. Preflight butuh control plane channel-accounts menyala di lingkungannya, seperti dispatcher: bila mati, setiap nomor terbaca hold (`CHANNEL_ACCOUNTS_DISABLED`), sama seperti dispatcher.
 - **LOW-3, dedupe receipt atomik.** `recordWebhookReceipt` mengambil `pg_advisory_xact_lock(hashtextextended(tenant, hash body))` sebelum `NOT EXISTS`, sehingga body bertanda tangan yang sama yang tiba serentak di dua subscription satu tenant diterapkan sekali (yang kedua menunggu yang pertama commit lalu melihat receipt-nya). Indeks unik `(tenant_id, payload_sha256)` **tidak** dipilih: tabel dipurge dengan jam 8 hari, data yang ada perlu didedupe dulu, dan kunci itu mencapai hasil yang sama tanpa constraint yang tidak dibutuhkan hitungan jendela replay.
 
+### Isi pesan masuk untuk modul aplikasi (Issue #2323)
+
+Modul ini tidak membaca dan tidak menyimpan isi pesan. Modul yang menginginkannya mendeklarasikan handler, dan tidak ada berkas hulu yang perlu diubah (ADR-0164, addendum ADR-0150 tanggal 26 Desember 2026):
+
+```ts
+// module.ts of the module that wants the messages
+dependencies: ["whatsapp_delivery"],
+whatsappInboundHandlers: [
+  {
+    key: "helpdesk.inbox",
+    description: "Stores what customers write in the helpdesk inbox.",
+    handle: storeInboundMessages // (tx, input) => Promise<void>
+  }
+]
+```
+
+Apa yang diterima handler, yang wajib dilakukan, dan yang dilarang tertulis di tipenya, `src/modules/_shared/whatsapp-inbound-contract.ts`. Ringkasnya:
+
+- Handler dipanggil sekali untuk setiap webhook baru yang berisi pesan, di transaksi webhook itu sendiri, setelah tanda tangannya diverifikasi.
+- Handler menerima setiap pesan ke nomor yang terikat, juga yang tidak membuka jendela balas, seperti pemberitahuan `system` atau pengirim dengan bentuk yang tidak dikenal. Bagian yang diperiksa modul ini bertipe; `raw` dan `contacts` adalah objek asli Meta dan merupakan **masukan tidak tepercaya**.
+- Handler menyimpan secara idempoten berdasarkan `providerMessageId`. Resi mengenali webhook yang sama, bukan pesan yang sama di webhook lain.
+- Bila handler melempar galat, menyembunyikan pernyataan yang gagal, atau memakan lebih dari dua detik, seluruh webhook dibatalkan dan Meta mengulangnya sampai tujuh hari. Cari `whatsapp.meta_webhook.handler_failed` di log: ia menyebut handlernya, tidak pernah isinya. Sampai handler diperbaiki, status dan jendela balas tenant itu di webhook yang sama ikut menunggu.
+- Tenant yang menonaktifkan modul itu tidak memberinya apa pun, dan pesan-pesan itu tidak dikirim lagi kemudian. `handlersSkipped` di `whatsapp.meta_webhook.accepted` menghitungnya.
+
+`bun run extension-points:check` memeriksa deklarasinya.
+
 ### Belum dikerjakan di sini (langkah manusia dan tindak lanjut)
 
 - **Bukti bisnis adalah langkah manusia dan TIDAK disediakan perubahan ini:** aplikasi Meta, verifikasi bisnis, dan kepemilikan WABA untuk tenant uji (issue tetap terbuka sampai dibuktikan). Setiap id, token, dan secret dalam tes adalah fixture.
 - Belum ada layar admin untuk langganan webhook, persetujuan template, atau pembersihan pembatasan (API lengkap; tercantum di `NOT_YET_SCREENED`).
 - Tidak ada sinkronisasi dari API template Meta (operator mencatat keadaan awal; webhook menjaganya mutakhir) dan tidak ada penanganan `template_category_update` (template yang dikategorikan ulang mempertahankan kategori tercatat sampai dicatat lagi).
-- "STOP" yang masuk **tidak** diubah menjadi opt-out di sini: konten masuk sengaja tidak dibaca. Opt-out tetap berupa penarikan persetujuan eksplisit.
-- Belum ada titik sambung untuk modul yang menginginkan isi pesan masuk (Issue #2323, langkah 5). Itu akan menjawab pertanyaan terbuka Q4 di ADR-0150, dan menjadi keputusan tersendiri.
+- "STOP" yang masuk **tidak** diubah menjadi opt-out di sini: modul ini sengaja tidak membaca konten masuk. Opt-out tetap berupa penarikan persetujuan eksplisit.
 - **Keputusan terbuka (fail-closed sampai diputuskan):** apakah template `FLAGGED` boleh dikirim; saat ini ditolak.
 
 ## Bukan bagian fase ini

@@ -12,6 +12,7 @@
  * itself rejects an unapproved template).
  */
 import type { WhatsappPurpose } from "../../_shared/ports/whatsapp-delivery-port";
+import type { WhatsappInboundMessage } from "../../_shared/whatsapp-inbound-contract";
 
 // ---------------------------------------------------------------------------
 // Templates (approved per WABA)
@@ -332,7 +333,8 @@ export function parseMessagingLimitTier(
  * updates per request; the rest is room for a change of theirs. A webhook with
  * more is refused WHOLE by its caller, so that Meta repeats it: Meta never
  * repeats one that was answered 200, so an action dropped here would be lost
- * (#2323). That is why the parser itself cuts nothing.
+ * (#2323). That is why the parser drops no action; of the messages for the
+ * modules it collects one more than this, which is refused just the same.
  */
 export const META_WEBHOOK_MAX_ACTIONS = 5_000;
 
@@ -388,6 +390,8 @@ export type ParsedMetaWebhook = {
   ignored: number;
   /** Of `ignored`: messages somebody wrote, but whose sender has no form known here. Meta may have changed it. */
   unreadableSenders: number;
+  /** Every message to the bound number, also one that is `ignored`: for the modules that take content (#2323). */
+  messages: WhatsappInboundMessage[];
 };
 
 function asRecord(value: unknown): Record<string, unknown> | null {
@@ -441,8 +445,8 @@ function unixSeconds(value: unknown): Date | null {
  * never applied to "whichever row matches": tenant and account come from the
  * token, the payload only selects WITHIN that binding.
  *
- * Inbound message CONTENT is never read: only its sender (for the window), its
- * timestamp and its type.
+ * Inbound message CONTENT is never read here: only the sender (for the window),
+ * the id, the timestamp and the type. It is passed on untouched in `messages`.
  */
 export function parseMetaWebhook(
   payload: unknown,
@@ -453,7 +457,8 @@ export function parseMetaWebhook(
     actions: [],
     bindingMismatches: 0,
     unreadableSenders: 0,
-    ignored: 0
+    ignored: 0,
+    messages: []
   };
   const root = asRecord(payload);
 
@@ -568,7 +573,30 @@ export function parseMetaWebhook(
             : itemsOf(messages)) {
             const message = asRecord(rawMessage);
             const from = message && inboundSender(message);
-            const at = unixSeconds(message?.timestamp);
+            const statedAt = unixSeconds(message?.timestamp);
+            // A timestamp in the future would extend the window; it is clamped
+            // to the moment the verified webhook arrived.
+            const at =
+              statedAt && statedAt.getTime() > now.getTime() ? now : statedAt;
+
+            // One too many is enough for the caller to refuse the webhook.
+            if (result.messages.length <= META_WEBHOOK_MAX_ACTIONS) {
+              result.messages.push({
+                providerMessageId:
+                  typeof message?.id === "string" && WAMID.test(message.id)
+                    ? message.id
+                    : null,
+                sender: !from
+                  ? null
+                  : "fromDigits" in from
+                    ? { kind: "phone", e164: `+${from.fromDigits}` }
+                    : { kind: "user_id", userId: from.fromUserId },
+                at,
+                type: typeof message?.type === "string" ? message.type : null,
+                raw: rawMessage,
+                contacts: Array.isArray(value.contacts) ? value.contacts : []
+              });
+            }
 
             // `system` is WhatsApp's own notice (a changed number or user id)
             // under the person's OLD number: nobody wrote, so no window opens.
@@ -580,13 +608,7 @@ export function parseMetaWebhook(
               continue;
             }
 
-            // A timestamp in the future would extend the window; it is clamped
-            // to the moment the verified webhook arrived.
-            result.actions.push({
-              kind: "inbound",
-              ...from,
-              at: at.getTime() > now.getTime() ? now : at
-            });
+            result.actions.push({ kind: "inbound", ...from, at });
           }
 
           break;

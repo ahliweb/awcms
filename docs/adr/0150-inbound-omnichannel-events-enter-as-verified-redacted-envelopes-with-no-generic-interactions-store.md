@@ -170,7 +170,7 @@ N10. Every new table ships `subjectData` and `data_lifecycle` descriptors; OpenA
 - **Q1.** May unauthenticated **status-class** callbacks (for example a gateway's delivery status) ever be accepted under §6, or is every provider without verifiable authentication simply deferred? Recommendation: defer, and allow the §6 shape only per provider by a named ADR amendment.
 - **Q2.** Is a shared library `src/lib/webhooks/` acceptable (recommended), or should each adapter keep its own guard until two exist?
 - **Q3.** Receipt-ledger retention: recommendation 30 days (enough for provider retry windows and reconciliation), purged by the data-lifecycle worker. Is a different ceiling required by policy?
-- **Q4.** Do message bodies travel in the event at all, or only a `content_ref` the consumer redeems? Recommendation: `content_ref` for `content`-class events, so retention stays a downstream decision; the cost is one extra authorised fetch.
+- **Q4.** Do message bodies travel in the event at all, or only a `content_ref` the consumer redeems? Recommendation: `content_ref` for `content`-class events, so retention stays a downstream decision; the cost is one extra authorised fetch. _Answered for WhatsApp: addendum of 26 December 2026._
 - **Q5.** Should the receipt ledger live in `channel_accounts` (recommended, shares the account and subscription model) or in a separate tiny module?
 - **Q6.** Is the owner content with Telegram customer bots being one verified subscription per bot (recommended), which means a per-bot secret in `channel_secret` rather than the deployment `TELEGRAM_WEBHOOK_SECRET`?
 
@@ -198,3 +198,15 @@ The WhatsApp adapter cut a webhook after 500 updates and answered `200`, refused
 - **The provider's documented maximum is read, but not for everybody.** A signature can be checked only once the whole body is here, so how much to read is decided before provenance is known. A caller gets the ordinary limit, and more only once the token has named a live subscription, within an allowance per tenant and within a deadline. For a large body this is one more lookup of the subscription, behind the same per-address bucket. N1 is read as this adapter has always read it: looking up the subscription and its secret is part of the verification.
 - **A sender is whoever the provider names.** Meta's business-scoped user id stands in for a missing phone number. Only its keyed hash is kept. No link between such an id and a number is stored, not even when one webhook names both (N7, I7).
 - **Unchanged.** No content is read or stored (N6), nothing changes consent (N8), and Q4 is still open: a connection point through which a module could take the content of a message, asked for in Issue #2323, is not part of this and needs a decision of its own.
+
+## Addendum 2026-12-26 — message content is handed over once, in memory (Issue #2323, answers Q4 for WhatsApp)
+
+A module of an app built on this repository could not get at what customers write, because the WhatsApp adapter reads no content and Q4 was open. The owner chose the answer on 26 December 2026. It covers the WhatsApp adapter only; Q4 stays open for other channels.
+
+- **Neither in an event nor as a `content_ref`.** A module declares a handler in its own descriptor (ADR-0164). The adapter calls it once per new verified webhook, inside the transaction that records the webhook, with the messages to the bound number. None is declared here.
+- **Nothing upstream keeps the content (N6).** It is not in a table, a domain event, a log line or the audit trail. `channel.interaction.received` is unchanged (N4). Storing, retention and the rights of the person are the module's, which declares them for its own table.
+- **All or nothing.** When a handler fails, the whole webhook is undone and answered `503`, so that the provider repeats it. The price is that a handler that keeps failing also holds back that tenant's statuses and reply windows, and after seven days Meta stops repeating.
+- **Bounded.** All handlers of a webhook together have two seconds. A handler is not stopped from outside, because one that outlives its transaction could write into another tenant's; the database stops a slow statement, and the time is checked after each handler. A handler that waits for something other than the database is therefore not stopped, which is why its contract forbids it.
+- **Not for this purpose:** changing a consent (N8) or queuing a message from the handler.
+
+Rejected: `content_ref`, the recommendation in Q4, because something upstream would have to store the content until it is fetched (against N6). The content in the event, because the event outbox stores it (against N4 and N6). Keeping statuses and windows when a handler fails, because a webhook is applied whole or not at all (addendum of 25 December).

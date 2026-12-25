@@ -5,6 +5,7 @@
  */
 
 import type { ModuleDomainEventConsumer } from "./domain-event-consumer-contract";
+import type { ModuleWhatsappInboundHandler } from "./whatsapp-inbound-contract";
 import type {
   ModulePublicFormChallengeForm,
   ModulePublicFormChallengeProvider
@@ -770,6 +771,14 @@ export type ModuleDescriptor = {
    * `dependencies` or in `capabilities.consumes`.
    */
   whatsappTemplates?: ModuleWhatsappTemplate[];
+  /**
+   * Handlers that take the CONTENT of inbound WhatsApp messages (Issue #2323,
+   * ADR-0150 addendum). The Meta webhook calls them in its own transaction; the
+   * platform declares none. A declaring module must list `whatsapp_delivery` in
+   * `dependencies` or in `capabilities.consumes`. What a handler must and must
+   * not do: `ModuleWhatsappInboundHandler`.
+   */
+  whatsappInboundHandlers?: ModuleWhatsappInboundHandler[];
   /**
    * Public-form challenge (captcha) providers this module OWNS (Issue #1353,
    * ADR-0164's model). `enforcePublicFormCaptcha`
@@ -1895,6 +1904,12 @@ export type SubjectDataDescriptor = {
  * quantity (the first user is `booking`: unit-nights and seconds booked) through
  * the same `cursor_table` engine instead of a second one.
  *
+ * `4.25.0` (Issue #2323, ADR-0150 addendum) — added the optional
+ * `ModuleDescriptor.whatsappInboundHandlers` field plus the
+ * `ModuleWhatsappInboundHandler` family (`whatsapp-inbound-contract.ts`).
+ * MINOR: purely additive; omitting it means "this module takes no inbound
+ * WhatsApp content", which every existing module meant.
+ *
  * `4.24.0` (Issue #1485 O2, ADR-0187) — `DomainEventForHandler`
  * (`_shared/domain-event-consumer-contract.ts`, the event a descriptor-declared
  * consumer's `handle` receives) gained the REQUIRED field `eventSequence`: the
@@ -2025,7 +2040,7 @@ export type SubjectDataDescriptor = {
  * join (the registry gate requires `retain_under_obligation`); the first users
  * are `awcms_hr_employment_terms` and `awcms_hr_shift_assignments`.
  */
-export const MODULE_CONTRACT_VERSION = "4.24.0";
+export const MODULE_CONTRACT_VERSION = "4.25.0";
 
 export function defineModule(descriptor: ModuleDescriptor): ModuleDescriptor {
   return descriptor;

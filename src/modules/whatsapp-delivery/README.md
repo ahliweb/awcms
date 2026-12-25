@@ -311,13 +311,38 @@ The deployment sender (`WHATSAPP_PROVIDER=meta`, `WHATSAPP_META_ACCESS_TOKEN`, `
 - **LOW-2, the preflight uses the dispatcher's own binding rule.** The preflight no longer re-derives "has a live WABA parent" with a look-alike JOIN: for each connected Meta number it asks the sender port (`resolveWhatsappSender`, capability `dm`, the lane verdict the dispatcher takes) and classifies the answer with the dispatcher's `classifySenderUnavailable`. A revoked or disabled parent, a parent whose business scope does not contain the number's (`CONTAINER_BINDING_INVALID`) or a missing capability is a `number_unusable` **terminal** finding; a degraded or pending one is reported as a **hold** (rows wait; they are not counted as blocked). The "number without a WABA parent" finding is kept. The preflight needs the channel-accounts control plane enabled in its environment, like the dispatcher: with it off every number reads as a hold (`CHANNEL_ACCOUNTS_DISABLED`), which is what the dispatcher does.
 - **LOW-3, the receipt dedupe is atomic.** `recordWebhookReceipt` takes `pg_advisory_xact_lock(hashtextextended(tenant, body hash))` before its `NOT EXISTS`, so the same signed body arriving at two subscriptions of one tenant at once is applied once (the second waits for the first to commit, then sees its receipt). A unique `(tenant_id, payload_sha256)` index was **not** chosen: the table is purged on an 8-day clock, existing data would need de-duplication first, and the lock achieves the same without a constraint the replay-window arithmetic does not need.
 
+### Inbound content for a module of the app (Issue #2323)
+
+This module reads and stores no message content. A module that wants it declares a handler, and no upstream file has to change (ADR-0164, ADR-0150 addendum of 26 December 2026):
+
+```ts
+// module.ts of the module that wants the messages
+dependencies: ["whatsapp_delivery"],
+whatsappInboundHandlers: [
+  {
+    key: "helpdesk.inbox",
+    description: "Stores what customers write in the helpdesk inbox.",
+    handle: storeInboundMessages // (tx, input) => Promise<void>
+  }
+]
+```
+
+What a handler gets, must do and must not do is written at the type, `src/modules/_shared/whatsapp-inbound-contract.ts`. In short:
+
+- It is called once per new webhook with messages, in the webhook's own transaction, after the signature was verified.
+- It gets every message to the bound number, also one for which no reply window was opened, such as a `system` notice or a sender in an unknown form. The parts this module checks are typed; `raw` and `contacts` are Meta's own objects and are **untrusted input**.
+- It stores idempotently on `providerMessageId`. The receipt recognises the same webhook, not the same message in another one.
+- If it throws, hides a failed statement or takes more than two seconds, the whole webhook is undone and Meta repeats it for up to seven days. Look for `whatsapp.meta_webhook.handler_failed` in the log: it names the handler, never the content. Until the handler is repaired, that tenant's statuses and reply windows in the same webhooks wait too.
+- A tenant that switched the module off gives it nothing, and those messages are not sent again later. `handlersSkipped` in `whatsapp.meta_webhook.accepted` counts it.
+
+`bun run extension-points:check` checks the declaration.
+
 ### Not done here (human steps and follow-ups)
 
 - **Business evidence is a human step and is NOT provided by this change:** a Meta app, business verification and WABA ownership for a test tenant (the issue stays open until they are evidenced). Every id, token and secret in the tests is a fixture.
 - No admin screen yet for the webhook subscription, the template approvals or clearing a restriction (API complete; listed in `NOT_YET_SCREENED`).
 - No sync from Meta's template API (an operator records the initial state; webhooks keep it current) and no `template_category_update` handling (a re-categorised template keeps its recorded category until recorded again).
-- An inbound "STOP" is **not** turned into an opt-out here: inbound content is deliberately not read. The opt-out stays an explicit consent withdrawal.
-- No connection point yet for a module that wants the content of an inbound message (Issue #2323, step 5). It would answer the open question Q4 of ADR-0150, which is a decision of its own.
+- An inbound "STOP" is **not** turned into an opt-out here: this module deliberately reads no inbound content. The opt-out stays an explicit consent withdrawal.
 - **Open decision (fail closed until decided):** whether a `FLAGGED` template may be sent; it is refused today.
 
 ## Not in this phase

@@ -13,6 +13,7 @@ import {
 import { computeMetaSignature } from "../src/modules/channel-accounts/application/webhook-subscription-directory";
 import { validateCreateWebhookSubscription } from "../src/modules/channel-accounts/domain/channel-accounts-validation";
 import {
+  META_WEBHOOK_MAX_ACTIONS,
   META_ENTRY_MAX_AGE_MS,
   classifyMetaAccountUpdate,
   decideMetaSend,
@@ -330,7 +331,7 @@ describe("the webhook payload is read within the token's binding", () => {
     expect(parsed.actions).toEqual([
       { kind: "inbound", fromDigits: "6281234567890", at: now }
     ]);
-    expect(JSON.stringify(parsed)).not.toContain("secret words");
+    expect(JSON.stringify(parsed.actions)).not.toContain("secret words");
   });
 
   test("a payload that is not a WhatsApp business account object is ignored", () => {
@@ -611,7 +612,7 @@ describe("a sender without a phone number (#2323)", () => {
     ["a line break at the end", "ID.13491208\n"],
     ["an object in place of text", { id: "ID.13491208655302741918" }]
   ])("a user id with %s is ignored", (_what, id) => {
-    expect(parseMessage({ from_user_id: id })).toEqual({
+    expect(parseMessage({ from_user_id: id })).toMatchObject({
       actions: [],
       bindingMismatches: 0,
       ignored: 1,
@@ -922,6 +923,12 @@ describe("what a module of the app is given of the messages (#2323)", () => {
         contacts: []
       }
     ]);
+  });
+
+  test("one message more than a webhook may have is enough to refuse it, so no more are collected", () => {
+    expect(messagesOf(Array.from({ length: 6_000 }, () => 0))).toHaveLength(
+      META_WEBHOOK_MAX_ACTIONS + 1
+    );
   });
 
   test("a time in the future is the time of arrival, as for the window", () => {

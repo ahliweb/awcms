@@ -1281,6 +1281,32 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
       ]);
     });
 
+    test("too many messages are refused whole, also when none of them can be read", async () => {
+      const body = delivery(world, [
+        messagesChange(world, {
+          messages: Array.from({ length: 5_001 }, () => 0)
+        })
+      ]);
+
+      expect(await post(world, body)).toBe(413);
+      expect(await receipts(world)).toBe(0);
+    });
+
+    test("a handler that takes too long is a failure, though it finished", async () => {
+      install(
+        moduleWith("it_inbox", async (tx, input) => {
+          await store(tx, input);
+          await Bun.sleep(2_100);
+        })
+      );
+
+      expect(await post(world, saying(SECRET))).toBe(503);
+      await nothingHappened();
+      expect(entriesOf("whatsapp.meta_webhook.handler_failed")).toMatchObject([
+        { handler: "it_inbox.inbox", error: "HandlerBudgetExceeded" }
+      ]);
+    });
+
     test("a handler that waits for a lock is stopped, and nothing is kept", async () => {
       install(moduleWith("it_inbox", store));
 

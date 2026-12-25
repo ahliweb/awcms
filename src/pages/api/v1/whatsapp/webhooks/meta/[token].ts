@@ -26,6 +26,11 @@ import {
   handleMetaWebhook,
   refuseMetaWebhookToken
 } from "../../../../../../modules/whatsapp-delivery/application/whatsapp-meta-webhook";
+import { requireExtensionPointModules } from "../../../../../../modules/_shared/extension-point-source";
+import {
+  declaredWhatsappInboundHandlers,
+  WhatsappInboundHandlerError
+} from "../../../../../../modules/whatsapp-delivery/application/whatsapp-inbound-handlers";
 import { isWhatsappEnabled } from "../../../../../../modules/whatsapp-delivery/domain/whatsapp-config";
 import { WHATSAPP_MODULE_KEY } from "../../../../../../modules/whatsapp-delivery/domain/whatsapp-events";
 import { parseRecipientHashKeys } from "../../../../../../modules/whatsapp-delivery/domain/whatsapp-recipient";
@@ -67,7 +72,8 @@ import { loadChannelWebhookVerifier } from "../../../../../../modules/whatsapp-d
  *    counted against a smaller per-(tenant, address) denial bucket (`429` when
  *    exhausted).
  * 5. **Processing**, same transaction: read within the binding, dedupe by body
- *    hash, reconcile forward-only. ALL of it, or nothing: Meta never repeats
+ *    hash, reconcile forward-only, hand the messages to the modules that
+ *    declared a handler. ALL of it, or nothing: Meta never repeats
  *    what was answered `200`, so a webhook with more updates than one
  *    transaction applies is refused whole (`413`). Answered `200` with `{}`
  *    (Meta needs no body); a server fault is `503` so Meta retries.
@@ -361,7 +367,13 @@ async function receive(
       sql,
       token,
       { rawBody: read.bytes, signatureHeader },
-      { verifier, ring }
+      {
+        verifier,
+        ring,
+        inboundHandlers: declaredWhatsappInboundHandlers(
+          requireExtensionPointModules("The Meta webhook")
+        )
+      }
     );
 
     if (outcome.kind === "refused") return refuseUnverified(outcome.reason);
@@ -417,7 +429,9 @@ async function receive(
         signalsUpdated: outcome.result.signalsUpdated,
         bindingMismatches: outcome.result.bindingMismatches,
         ignored: outcome.result.ignored,
-        unreadableSenders: outcome.result.unreadableSenders
+        unreadableSenders: outcome.result.unreadableSenders,
+        handlersRun: outcome.result.handlersRun,
+        handlersSkipped: outcome.result.handlersSkipped
       }
     );
 
@@ -428,6 +442,21 @@ async function receive(
     if (error instanceof DatabaseBusyError) {
       return refuse(503, "SERVICE_UNAVAILABLE", "Try again later.", {
         "retry-after": String(error.retryAfterSeconds)
+      });
+    }
+
+    // A module of the app could not take the messages. Nothing was kept.
+    if (error instanceof WhatsappInboundHandlerError) {
+      log("error", "whatsapp.meta_webhook.handler_failed", {
+        moduleKey: WHATSAPP_MODULE_KEY,
+        ...named,
+        handler: error.handlerKey,
+        error: error.errorName,
+        sqlState: error.sqlState
+      });
+
+      return refuse(503, "SERVICE_UNAVAILABLE", "Try again later.", {
+        "retry-after": "5"
       });
     }
 
