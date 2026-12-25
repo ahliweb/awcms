@@ -142,6 +142,7 @@ import {
 } from "../infrastructure/whatsapp-sender-providers";
 import { senderAllowance } from "./whatsapp-sender-directory";
 import {
+  ERASED_RECIPIENT,
   buildRecipientHashes,
   parseRecipientHashKeys,
   type RecipientKeyRing
@@ -603,14 +604,14 @@ export function sanitizeProviderError(
 }
 
 /**
- * Only under this pass's lease, and with the message locked: a row that was
- * erased during the call (Issue #2341) gets no provider text back.
+ * With the message locked: a row that was erased during the call (Issue #2341)
+ * gets no provider text back. Not bound to the lease: the call was made, also
+ * when a status webhook ended the row first.
  */
 async function recordDeliveryAttempt(
   sql: Bun.SQL,
   tenantId: string,
   messageId: string,
-  leaseUntil: Date,
   attemptNo: number,
   outcome: "success" | "failure",
   providerName: string,
@@ -628,7 +629,7 @@ async function recordDeliveryAttempt(
              ${snippet}, ${errorMessage}
       FROM awcms_whatsapp_messages
       WHERE tenant_id = ${tenantId} AND id = ${messageId}
-        AND status = 'sending' AND next_attempt_at = ${leaseUntil}
+        AND recipient <> ${ERASED_RECIPIENT}
       FOR UPDATE
       ON CONFLICT ON CONSTRAINT awcms_whatsapp_delivery_attempts_unique_attempt
       DO NOTHING
@@ -1627,7 +1628,6 @@ export async function dispatchWhatsappQueue(
         sql,
         tenantId,
         entry.id,
-        leaseUntil,
         attemptNo,
         "failure",
         providerName,
@@ -1742,7 +1742,6 @@ export async function dispatchWhatsappQueue(
         sql,
         tenantId,
         entry.id,
-        leaseUntil,
         attemptNo,
         "success",
         providerName,
@@ -1785,7 +1784,6 @@ export async function dispatchWhatsappQueue(
       sql,
       tenantId,
       entry.id,
-      leaseUntil,
       attemptNo,
       "failure",
       providerName,
@@ -1821,14 +1819,14 @@ export async function dispatchWhatsappQueue(
         async (tx) => {
           // Not for a recipient erased during the call (Issue #2341): the
           // masked number would come back.
-          const owned = (await tx`
+          const known = (await tx`
             SELECT id FROM awcms_whatsapp_messages
             WHERE tenant_id = ${tenantId} AND id = ${entry.id}
-              AND status = 'sending' AND next_attempt_at = ${leaseUntil}
+              AND recipient <> ${ERASED_RECIPIENT}
             FOR UPDATE
           `) as unknown[];
 
-          if (owned.length === 0) return;
+          if (known.length === 0) return;
 
           await recordHardFailureSuppression(
             tx,

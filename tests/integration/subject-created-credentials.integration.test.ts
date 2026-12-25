@@ -664,6 +664,16 @@ suite(
         recipient: "+6281234567890",
         name: "Name of patient"
       });
+      const attempts = (await admin`
+        SELECT actor_tenant_user_id AS actor, attributes
+        FROM awcms_audit_events
+        WHERE tenant_id = ${tenantId} AND action = 'subject_erasure.blocked'
+      `) as { actor: string; attributes: Record<string, unknown> }[];
+      expect(attempts).toHaveLength(1);
+      expect(attempts[0]!.actor).toBe(checker.tenantUserId);
+      expect(attempts[0]!.attributes).toMatchObject({
+        blockedBy: "whatsapp_delivery.legal_hold"
+      });
 
       await inTenant((tx) =>
         releaseLegalHold(tx, tenantId, owner.tenantUserId, created.hold.id, {

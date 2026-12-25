@@ -28,6 +28,7 @@
  */
 import { beforeAll, describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
+import path from "node:path";
 import { builtinModules } from "node:module";
 
 import { collectEnvReads } from "../scripts/env-contract-coverage-check";
@@ -51,6 +52,8 @@ import {
   OPERATOR_ONLY_TARGETS,
   READER_FILE_EXCUSES,
   REACHES_WITHOUT_READING,
+  SUBJECT_ERASER_EDGES,
+  SUBJECT_ERASER_RUNNER,
   UNTRACEABLE_EXECUTION_SITES,
   UNTRACEABLE_IMPORT_SITES,
   WEB_ONLY,
@@ -86,9 +89,14 @@ let reads: Map<string, string[]>;
 beforeAll(async () => {
   reads = await collectEnvReads();
   for (const target of universe) {
+    const entry = resolveTargetEntry(target, packageScripts) as string;
+    const full = traceImports(entry);
+
     traces.set(
       target,
-      traceImports(resolveTargetEntry(target, packageScripts) as string)
+      full.files.includes(SUBJECT_ERASER_RUNNER)
+        ? full
+        : traceImports(entry, undefined, { skipEdges: SUBJECT_ERASER_EDGES })
     );
   }
 }, 60000);
@@ -345,6 +353,33 @@ describe("the explicit exceptions are each still true", () => {
           ).toBe(false);
         }
       }
+    }
+  });
+
+  test("a module's eraser is run by one file only, and a skipped edge is used by nothing else in its descriptor", () => {
+    const callers = [
+      ...new Bun.Glob("{src,scripts}/**/*.{ts,astro}").scanSync()
+    ]
+      .filter((file) => !file.includes(".generated."))
+      .filter((file) =>
+        /\beraser\??\.(run\??\.)?(erase|blockedBy)\b/.test(strippedSource(file))
+      );
+    expect(callers).toEqual([SUBJECT_ERASER_RUNNER]);
+
+    for (const { from, to, reason } of SUBJECT_ERASER_EDGES) {
+      expect(reason.length).toBeGreaterThan(20);
+
+      const source = strippedSource(from);
+      const name = path.basename(to, ".ts");
+      const outside = source.replace(/^( *)eraser: \{$[\s\S]*?^\1\}/gm, "");
+
+      expect(source, `${from} no longer imports ${name}`).toContain(
+        `/${name}"`
+      );
+      expect(
+        outside,
+        `${from} imports ${name} outside an eraser`
+      ).not.toContain(`/${name}"`);
     }
   });
 

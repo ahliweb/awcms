@@ -469,10 +469,11 @@ suite("whatsapp_delivery: erase one recipient, keep the ban (#2341)", () => {
             recipient_hash: "[erased]",
             recipient_masked: "[erased]",
             body: "[erased]",
-            variables: {},
             last_error: null,
             provider_message_id: null
           });
+          // Not in `toMatchObject`: there `{}` matches any object.
+          expect((await message(id)).variables).toEqual({});
         }
 
         // What was delivered, when and with which template stays countable, and
@@ -889,11 +890,50 @@ suite("whatsapp_delivery: erase one recipient, keep the ban (#2341)", () => {
       expect(await rows("awcms_profile_identifiers")).toEqual(before);
     });
 
+    test("a hold on everything also protects a person with only a consent or a suppression", async () => {
+      const person = await seedPerson("person", [
+        { type: "whatsapp", value: PHONE }
+      ]);
+      const actor = person.tenantUserId;
+      const block = () =>
+        inTenant(TENANT_A, async (tx) =>
+          findSubjectErasureBlock(tx, await planFor(tx, actor))
+        );
+
+      await hold(null, actor);
+      expect(await block()).toBeNull();
+
+      await inTenant(TENANT_A, (tx) =>
+        createSuppression(tx, TENANT_A, actor, {
+          phone: PHONE,
+          reason: "manual"
+        })
+      );
+      expect(await block()).toBe("whatsapp_delivery.legal_hold");
+
+      await getAdminSql()`DELETE FROM awcms_whatsapp_suppressions`;
+      expect(await block()).toBeNull();
+
+      await inTenant(TENANT_A, (tx) =>
+        grantMarketingConsent(tx, TENANT_A, actor, {
+          phone: PHONE,
+          source: "admin"
+        })
+      );
+      expect(await block()).toBe("whatsapp_delivery.legal_hold");
+    });
+
     test("without a key ring the approval still erases the messages and names what it could not reach", async () => {
       const person = await seedPerson("person", [
         { type: "whatsapp", value: PHONE }
       ]);
       const id = await queued();
+      await inTenant(TENANT_A, (tx) =>
+        createSuppression(tx, TENANT_A, person.tenantUserId, {
+          phone: OTHER_PHONE,
+          reason: "manual"
+        })
+      );
       delete process.env.WHATSAPP_RECIPIENT_HASH_KEYS;
 
       const result = await eraseSubject(person.tenantUserId);
@@ -902,6 +942,17 @@ suite("whatsapp_delivery: erase one recipient, keep the ban (#2341)", () => {
       expect(result.skippedColumns).toEqual([
         "whatsapp_delivery.recipient_hash_keys_unavailable"
       ]);
+    });
+
+    test("without a key ring and without anything stored under a key, nothing is reported as missed", async () => {
+      const person = await seedPerson("person", [
+        { type: "whatsapp", value: PHONE }
+      ]);
+      delete process.env.WHATSAPP_RECIPIENT_HASH_KEYS;
+
+      expect((await eraseSubject(person.tenantUserId)).skippedColumns).toEqual(
+        []
+      );
     });
 
     test("a retention proposal of the account class leaves WhatsApp alone", async () => {
@@ -921,14 +972,19 @@ suite("whatsapp_delivery: erase one recipient, keep the ban (#2341)", () => {
 
   describe("a template that empties its content at the end", () => {
     const templateKey = "erasure.cleared";
-    const EMPTY = { body: "", variables: {} };
+    const expectEmpty = async (id: string) => {
+      const { body, variables } = await message(id);
+
+      expect({ body, variables }).toEqual({ body: "", variables: {} });
+    };
 
     workerTest("sent", async () => {
       const id = await queued({ templateKey });
       expect(await message(id)).toMatchObject({ body: "Reminder for Sari" });
       await dispatch(fakeProvider(() => ACCEPTED));
 
-      expect(await message(id)).toMatchObject({ status: "sent", ...EMPTY });
+      expect(await message(id)).toMatchObject({ status: "sent" });
+      await expectEmpty(id);
     });
 
     workerTest("failed, with no provider text kept", async () => {
@@ -939,9 +995,9 @@ suite("whatsapp_delivery: erase one recipient, keep the ban (#2341)", () => {
 
       expect(await message(id)).toMatchObject({
         status: "failed",
-        last_error: "Provider reported rejected.",
-        ...EMPTY
+        last_error: "Provider reported rejected."
       });
+      await expectEmpty(id);
       expect((await rows("awcms_whatsapp_delivery_attempts"))[0]).toMatchObject(
         {
           provider_response_snippet: null,
@@ -961,9 +1017,9 @@ suite("whatsapp_delivery: erase one recipient, keep the ban (#2341)", () => {
       );
 
       expect(await message(id)).toMatchObject({
-        status: "cancelled",
-        ...EMPTY
+        status: "cancelled"
       });
+      await expectEmpty(id);
     });
 
     test("cancelled by a suppression", async () => {
@@ -976,9 +1032,9 @@ suite("whatsapp_delivery: erase one recipient, keep the ban (#2341)", () => {
       );
 
       expect(await message(id)).toMatchObject({
-        status: "cancelled",
-        ...EMPTY
+        status: "cancelled"
       });
+      await expectEmpty(id);
     });
 
     workerTest("expired", async () => {
@@ -993,7 +1049,8 @@ suite("whatsapp_delivery: erase one recipient, keep the ban (#2341)", () => {
         { now: new Date(Date.now() + 120_000) }
       );
 
-      expect(await message(id)).toMatchObject({ status: "expired", ...EMPTY });
+      expect(await message(id)).toMatchObject({ status: "expired" });
+      await expectEmpty(id);
     });
 
     workerTest(

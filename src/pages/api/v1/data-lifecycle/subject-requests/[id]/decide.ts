@@ -267,6 +267,25 @@ export const POST = defineTenantRoute<Prepared>({
       const block = await findSubjectErasureBlock(tx, plan);
 
       if (block !== null) {
+        // The deadline of a request can pass during a hold: this shows that
+        // somebody tried. It commits with the refusal.
+        await recordAuditEvent(tx, {
+          tenantId,
+          actorTenantUserId: auth.context.tenantUserId,
+          moduleKey: "data_lifecycle",
+          action: "subject_erasure.blocked",
+          resourceType: "subject_request",
+          resourceId: requestId,
+          severity: "warning",
+          message:
+            "Erasure not executed: data of this person is under a legal hold",
+          attributes: {
+            subjectTenantUserId: pending.subjectTenantUserId,
+            blockedBy: block
+          },
+          correlationId: locals.correlationId ?? undefined
+        });
+
         return fail(
           409,
           "ERASURE_BLOCKED",
