@@ -369,6 +369,12 @@ chunked bodies/bodies without a `Content-Length`. The planned tiers:
 import, `sync/push`/`sync/objects` batches). The hard ceiling is 10 MiB — no
 tier may exceed it. An oversized body is always `413 PAYLOAD_TOO_LARGE`.
 
+One route reads its body in two stages (`openStagedBody`, Issue #2323): the
+Meta webhook `POST /api/v1/whatsapp/webhooks/meta/{token}` takes 128 KiB from
+any caller and up to 3 MiB once the callback token is good, and gives the whole
+body 30 seconds to arrive. A reverse proxy in front must let 3 MB through on
+that path.
+
 ### Sync & node
 
 | Var                       | Required | Default | Sensitive | Purpose                                                                                                        |

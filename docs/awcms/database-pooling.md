@@ -247,6 +247,11 @@ target, not implemented in AWCMS yet):
   conflict resolution (the same pattern as the `awcms-mini` base).
 - `reporting`: financial/inventory report and audit log endpoints.
 
+Built since Issue #2323: the Meta webhook
+(`POST /api/v1/whatsapp/webhooks/meta/{token}`) runs in `background_sync`. One
+full webhook takes seconds, and Meta repeats a refused one, whereas a person
+waits for a screen.
+
 All other endpoints are expected to stay on the default `"interactive"`.
 
 Type note: the `withTenant<T>` signature is generic, but in practice every

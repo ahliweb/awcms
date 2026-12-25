@@ -404,7 +404,7 @@ export const whatsappDeliveryModule = defineModule({
       exportable: false,
       erasure: "retain_under_obligation",
       rationale:
-        "Issue #1143. The last time a number wrote to one of the tenant's Meta senders, keyed by the keyed recipient hash only (no number, no content). Nothing joins it to a profile, and it is deleted two days after the 24-hour window closed by the module's own purge, which bounds it far more tightly than an erasure request could.",
+        "Issue #1143. The last time somebody wrote to one of the tenant's Meta senders, under a keyed hash of their number or, when Meta gives no number, of its business-scoped user id (Issue #2323); neither of the two and no content is stored. Nothing joins it to a profile, and it is deleted two days after the 24-hour window closed by the module's own purge, which bounds it far more tightly than an erasure request could.",
       redactedColumns: ["recipient_hash"]
     },
     {

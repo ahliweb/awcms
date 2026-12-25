@@ -7,15 +7,20 @@
  *   1. `channel_accounts` verifies the request (token hash, active HMAC
  *      subscription, live Meta number with a live WABA container,
  *      `X-Hub-Signature-256` over the exact bytes). Any refusal is one answer.
- *   2. The body hash is recorded per subscription; a body seen before (a
+ *   2. The payload is read WITHIN the binding: entries of another WABA and
+ *      `messages` changes of another phone number id are dropped. A webhook with
+ *      more updates than `META_WEBHOOK_MAX_ACTIONS` ends here, with nothing
+ *      recorded or applied, so that Meta's repeat of it is not a duplicate.
+ *   3. The body hash is recorded per subscription; a body seen before (a
  *      replay, or Meta retrying a delivery it thinks failed) changes nothing.
- *   3. The payload is read WITHIN the binding: entries of another WABA and
- *      `messages` changes of another phone number id are dropped.
  *   4. Statuses reconcile only rows of the bound sender with that provider
  *      message id (and, when Meta names it, that recipient); inbound messages
  *      open the 24-hour window of (bound sender, recipient hash) and nothing
  *      else (no content is read or stored); template, limit and account events
  *      update the bound WABA's records only.
+ *
+ * It runs in the work class `background_sync`: a full webhook takes seconds, and
+ * the slots of `interactive` belong to people waiting for a screen (#2323).
  *
  * No provider call, no queue write, no consent change: an inbound "STOP" is not
  * interpreted here (see the README's open items). Nothing is sent from this
@@ -25,11 +30,18 @@ import { createHash } from "node:crypto";
 
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import type {
+  ChannelWebhookTokenPort,
   ChannelWebhookVerifierPort,
+  MetaWebhookTokenRefusal,
+  VerifiedMetaWebhookBinding,
   VerifyMetaWebhookRefusal
 } from "../../_shared/ports/channel-account-port";
 import type { ParsedChannelCallbackToken } from "../../_shared/channel-webhook-token";
-import { parseMetaWebhook } from "../domain/meta-cloud-policy";
+import {
+  META_WEBHOOK_MAX_ACTIONS,
+  parseMetaWebhook,
+  type ParsedMetaWebhook
+} from "../domain/meta-cloud-policy";
 import type { RecipientKeyRing } from "../domain/whatsapp-recipient";
 import {
   applyMetaWebhookActions,
@@ -39,11 +51,14 @@ import {
 
 export type MetaWebhookOutcome =
   | { kind: "refused"; reason: VerifyMetaWebhookRefusal }
+  /** Genuine, but more than one transaction may apply: nothing of it was applied or recorded. */
+  | { kind: "too-many-updates"; updates: number }
   | {
       kind: "accepted";
       result: ApplyMetaWebhookResult & {
         bindingMismatches: number;
         ignored: number;
+        unreadableSenders: number;
         malformed: boolean;
       };
     };
@@ -65,7 +80,53 @@ export async function handleMetaHandshake(
         token: token.raw,
         verifyToken
       }),
-    { workClass: "interactive" }
+    { workClass: "background_sync" }
+  );
+}
+
+/**
+ * What the route asks BEFORE it reads a body larger than it takes from anybody
+ * (Issue #2323): is the token good? A transaction of its own, so that no
+ * database slot waits for the rest of the body to arrive.
+ */
+export async function refuseMetaWebhookToken(
+  sql: Bun.SQL,
+  token: ParsedChannelCallbackToken,
+  verifier: ChannelWebhookTokenPort
+): Promise<MetaWebhookTokenRefusal | null> {
+  return withTenantOrThrow(
+    sql,
+    token.tenantId,
+    (tx) =>
+      verifier.refuseMetaWebhookToken(tx, {
+        tenantId: token.tenantId,
+        subscriptionId: token.subscriptionId,
+        token: token.raw
+      }),
+    { workClass: "background_sync" }
+  );
+}
+
+/** The signed bytes read within the binding, or `null` when they are not UTF-8 JSON (never replaced characters). */
+function readSignedBody(
+  bytes: Uint8Array,
+  binding: VerifiedMetaWebhookBinding,
+  now: Date
+): ParsedMetaWebhook | null {
+  let payload: unknown;
+
+  try {
+    payload = JSON.parse(
+      new TextDecoder("utf-8", { fatal: true }).decode(bytes)
+    );
+  } catch {
+    return null;
+  }
+
+  return parseMetaWebhook(
+    payload,
+    { wabaId: binding.wabaId, phoneNumberId: binding.phoneNumberId },
+    now
   );
 }
 
@@ -100,15 +161,13 @@ export async function handleMetaWebhook(
 
       if (!verdict.ok) return { kind: "refused", reason: verdict.reason };
 
-      const empty = {
-        statusesApplied: 0,
-        statusesUnmatched: 0,
-        windowsOpened: 0,
-        templatesUpdated: 0,
-        signalsUpdated: 0,
-        bindingMismatches: 0,
-        ignored: 0
-      };
+      // Decoded only AFTER the signature over the raw bytes held.
+      const parsed = readSignedBody(bytes, verdict.binding, now);
+
+      if (parsed && parsed.actions.length > META_WEBHOOK_MAX_ACTIONS) {
+        return { kind: "too-many-updates", updates: parsed.actions.length };
+      }
+
       const fresh = await recordWebhookReceipt(
         tx,
         token.tenantId,
@@ -116,38 +175,26 @@ export async function handleMetaWebhook(
         createHash("sha256").update(bytes).digest("hex")
       );
 
-      if (!fresh) {
+      // Seen before, or signed by Meta but not UTF-8 JSON: nothing to apply.
+      // Answered 200, so that Meta does not repeat it for a week.
+      if (!fresh || !parsed) {
         return {
           kind: "accepted",
-          result: { ...empty, duplicate: true, malformed: false }
+          result: {
+            statusesApplied: 0,
+            statusesUnmatched: 0,
+            windowsOpened: 0,
+            templatesUpdated: 0,
+            signalsUpdated: 0,
+            bindingMismatches: 0,
+            ignored: 0,
+            unreadableSenders: 0,
+            duplicate: !fresh,
+            malformed: !parsed
+          }
         };
       }
 
-      let payload: unknown;
-
-      try {
-        // Decoded only AFTER the signature over the raw bytes held; invalid
-        // UTF-8 is malformed, never replaced characters.
-        payload = JSON.parse(
-          new TextDecoder("utf-8", { fatal: true }).decode(bytes)
-        );
-      } catch {
-        // Signed by Meta but not UTF-8 JSON: nothing to apply. Answered 200 so the
-        // provider does not retry it for a week.
-        return {
-          kind: "accepted",
-          result: { ...empty, duplicate: false, malformed: true }
-        };
-      }
-
-      const parsed = parseMetaWebhook(
-        payload,
-        {
-          wabaId: verdict.binding.wabaId,
-          phoneNumberId: verdict.binding.phoneNumberId
-        },
-        now
-      );
       const applied = await applyMetaWebhookActions(
         tx,
         token.tenantId,
@@ -164,10 +211,11 @@ export async function handleMetaWebhook(
           duplicate: false,
           malformed: false,
           bindingMismatches: parsed.bindingMismatches,
-          ignored: parsed.ignored
+          ignored: parsed.ignored,
+          unreadableSenders: parsed.unreadableSenders
         }
       };
     },
-    { workClass: "interactive" }
+    { workClass: "background_sync" }
   );
 }
