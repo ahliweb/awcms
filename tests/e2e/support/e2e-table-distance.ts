@@ -36,8 +36,8 @@ export function measureTableDistances(
 
     for (const box of boxes) {
       const here = box.getBoundingClientRect();
-      // Nothing is painted in a closed section.
-      if (!here.width) continue;
+      // Nothing is painted in a closed section, or by a table without a row.
+      if (!here.height) continue;
 
       for (const isBelow of [false, true]) {
         // The neighbor may stand outside the section that ends with the table.
