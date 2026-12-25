@@ -189,3 +189,12 @@ N10. Every new table ships `subjectData` and `data_lifecycle` descriptors; OpenA
 2. The shared verification library and the envelope schema (OpenAPI callback, AsyncAPI `channel.interaction.received`) with fixtures.
 3. #1164: the first connector (WhatsApp Cloud API and the Meta family share signature and challenge), then #1155/#1156 (Telegram customer bots), #1153 (website events).
 4. Downstream consumption (`awcms-one` #458, #460) after a subtree merge-commit sync.
+
+## Addendum 2026-12-25 — a verified webhook is taken whole or refused whole (Issue #2323)
+
+The WhatsApp adapter cut a webhook after 500 updates and answered `200`, refused every body above 128 KiB, and ignored people for whom Meta sends no phone number. A provider never repeats what was answered with a success, so what had been cut was lost, and nothing said so. The rules below are what the adapter now does. They hold for every inbound connector.
+
+- **Whole or not at all.** A verified webhook is applied in one transaction, or it is refused with nothing applied and nothing recorded, so that the provider's repeat is not taken for a duplicate. An adapter never cuts one. What it leaves out on purpose (another account's entry, an unknown kind) is counted in the log.
+- **The provider's documented maximum is read, but not for everybody.** N1 stands: before provenance is verified there is no work an unverified caller can multiply. Provenance of a signed body needs the whole body, so a caller gets the ordinary limit, and more only once the token has named a live subscription, within an allowance per tenant and within a deadline. For a large body this costs one more database read ahead of the signature check, behind the same per-address bucket.
+- **A sender is whoever the provider names.** Meta's business-scoped user id stands in for a missing phone number. Only its keyed hash is kept. No link between such an id and a number is stored, not even when one webhook names both (N7, I7).
+- **Unchanged.** No content is read or stored (N6), nothing changes consent (N8), and Q4 is still open: a connection point through which a module could take the content of a message, asked for in Issue #2323, is not part of this and needs a decision of its own.

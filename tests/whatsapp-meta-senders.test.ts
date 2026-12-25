@@ -491,6 +491,7 @@ describe("nothing leaves the webhook parser uncounted (#2323)", () => {
 
   test.each([
     ["an entry list that is not a list", { id: "222" }],
+    ["an empty entry list", []],
     ["an entry that is not an object", ["x"]],
     ["a change list that is not a list", inBoundEntry({ field: "messages" })],
     ["a missing change list", [{ id: "222" }]],
@@ -532,6 +533,24 @@ describe("nothing leaves the webhook parser uncounted (#2323)", () => {
       bindingMismatches: 0,
       ignored: 1
     });
+  });
+
+  test("an unreadable list beside a good one is counted, and the good one is read", () => {
+    const parsed = parse(
+      inBoundEntry([ofTheNumber({ statuses: "x", messages: messages(2) })])
+    );
+
+    expect(parsed.actions).toHaveLength(2);
+    expect(parsed.ignored).toBe(1);
+  });
+
+  test("an entry of another WABA counts what it held", () => {
+    const parsed = parse([
+      { id: "999", changes: [ofTheNumber({}), ofTheNumber({})] },
+      { id: "999" }
+    ]);
+
+    expect(parsed).toEqual({ actions: [], bindingMismatches: 3, ignored: 0 });
   });
 });
 

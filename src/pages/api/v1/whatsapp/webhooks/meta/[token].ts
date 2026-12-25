@@ -1,14 +1,19 @@
 import type { APIRoute } from "astro";
 
 import { fail } from "../../../../../../modules/_shared/api-response";
-import { parseChannelCallbackToken } from "../../../../../../modules/_shared/channel-webhook-token";
+import {
+  parseChannelCallbackToken,
+  type ParsedChannelCallbackToken
+} from "../../../../../../modules/_shared/channel-webhook-token";
 import type { VerifyMetaWebhookRefusal } from "../../../../../../modules/_shared/ports/channel-account-port";
 import { getDatabaseClient } from "../../../../../../lib/database/client";
+import { DatabaseBusyError } from "../../../../../../lib/database/tenant-context";
 import { log } from "../../../../../../lib/logging/logger";
 import {
   BODY_SIZE_TIER_BYTES,
   bodyTooLargeResponse,
-  readCappedBytes
+  openStagedBody,
+  type StagedBody
 } from "../../../../../../lib/security/request-body-limit";
 import {
   checkSharedRateLimit,
@@ -17,7 +22,8 @@ import {
 } from "../../../../../../lib/security/rate-limit";
 import {
   handleMetaHandshake,
-  handleMetaWebhook
+  handleMetaWebhook,
+  refuseMetaWebhookToken
 } from "../../../../../../modules/whatsapp-delivery/application/whatsapp-meta-webhook";
 import { isWhatsappEnabled } from "../../../../../../modules/whatsapp-delivery/domain/whatsapp-config";
 import { WHATSAPP_MODULE_KEY } from "../../../../../../modules/whatsapp-delivery/domain/whatsapp-events";
@@ -48,16 +54,22 @@ import { loadChannelWebhookVerifier } from "../../../../../../modules/whatsapp-d
  *    spends another tenant's allowance. Over either: `429` with `retry-after` —
  *    Meta retries a non-200, so a status or an inbound message is DELAYED,
  *    never dropped.
- * 3. **The body**, capped (`128 KiB`), read as the raw bytes Meta signed: the
- *    HMAC is computed over these bytes, and they are decoded only afterwards.
+ * 3. **The body**, in two stages (Issue #2323), read as the raw bytes Meta
+ *    signed. Anybody gets `128 KiB` of it read. Meta sends up to 3 MB, but the
+ *    rest is read only for a token that names a live, signed subscription, and
+ *    only while that tenant has large bodies left this minute. The whole body
+ *    has to arrive within 30 seconds (`408`). An answer given before it has
+ *    arrived closes the connection.
  * 4. **Verification** in the token's tenant transaction. Every refusal (bad
  *    token, unknown or revoked subscription, number without a live WABA,
  *    missing app secret, wrong or missing signature) is the same `401`, and is
  *    counted against a smaller per-(tenant, address) denial bucket (`429` when
  *    exhausted).
- * 5. **Processing**, same transaction: dedupe by body hash, read within the
- *    binding, reconcile forward-only. Answered `200` with `{}` (Meta needs no
- *    body); a server fault is `503` so Meta retries.
+ * 5. **Processing**, same transaction: read within the binding, dedupe by body
+ *    hash, reconcile forward-only. ALL of it, or nothing: Meta never repeats
+ *    what was answered `200`, so a webhook with more updates than one
+ *    transaction applies is refused whole (`413`). Answered `200` with `{}`
+ *    (Meta needs no body); a server fault is `503` so Meta retries.
  *
  * `GET` is Meta's subscription handshake: `hub.mode=subscribe`,
  * `hub.verify_token` (which must equal the callback token itself) and
@@ -162,6 +174,26 @@ const ipBucketKey = (client: string) =>
  */
 const UNVERIFIED_BUCKET_DEPS = { onBackendError: "local" as const };
 
+/** Meta's documented maximum of a webhook ("up to 3 MB"), read as 3 MiB. */
+const LARGE_BODY_BYTES = 3 * 1024 * 1024;
+
+/** For the whole body, small or large. A sender who is slow on purpose would otherwise decide how long it stays in memory. */
+const BODY_DEADLINE_MS = 30_000;
+
+/**
+ * Bodies above the first stage, charged when the token is good and BEFORE the
+ * rest is read, and handed back once the webhook turned out to be verified and
+ * new. The token is not as secret as the app secret: it stands in the callback
+ * URL, which a proxy may log. Counted per TENANT and not per address, so that
+ * whoever learned one token cannot fill the server's memory from many
+ * addresses. The price: they can use the allowance up, and then this tenant's
+ * large webhooks are delayed until its callback URL is rotated (the log says
+ * `TOO_MANY_LARGE_BODIES`). Small webhooks and other tenants go on.
+ */
+const LARGE_BUCKET = { maxAttempts: 30, windowMs: 60_000 } as const;
+const largeBucketKey = (tenant: string) =>
+  `whatsapp-meta-webhook-large:${tenant}`;
+
 /**
  * Refusals that come AFTER the callback token matched its stored hash (the
  * verifier checks the token first). Only `DISABLED` and `TOKEN_INVALID` are
@@ -178,8 +210,25 @@ const TOKEN_MATCHED_REFUSALS: ReadonlySet<VerifyMetaWebhookRefusal> = new Set([
 export const POST: APIRoute = async ({ request, params, clientAddress }) => {
   if (!isWhatsappEnabled()) return refuse(404, "NOT_FOUND", "Not found.");
 
-  const client = resolveClientIp(request, clientAddress);
-  const token = parseChannelCallbackToken(params.token);
+  const body = openStagedBody(request, BODY_DEADLINE_MS);
+  const response = await receive(
+    body,
+    request.headers.get(SIGNATURE_HEADER),
+    resolveClientIp(request, clientAddress),
+    parseChannelCallbackToken(params.token)
+  );
+
+  if (await body.discard()) response.headers.set("connection", "close");
+
+  return response;
+};
+
+async function receive(
+  body: StagedBody,
+  signatureHeader: string | null,
+  client: string,
+  token: ParsedChannelCallbackToken | null
+): Promise<Response> {
   const tenant = bucketTenant(token);
   // The charge instant: a refund must land in the window it was charged in.
   const chargedAt = Date.now();
@@ -204,13 +253,40 @@ export const POST: APIRoute = async ({ request, params, clientAddress }) => {
     });
   }
 
-  const body = await readCappedBytes(request, BODY_SIZE_TIER_BYTES.default);
+  let addressCharged = true;
+  const refundAddress = async () => {
+    if (!addressCharged) return;
 
-  if (body.tooLarge) return bodyTooLargeResponse(BODY_SIZE_TIER_BYTES.default);
+    addressCharged = false;
+    await refundSharedRateLimit(
+      ipBucketKey(client),
+      IP_BUCKET,
+      chargedAt,
+      UNVERIFIED_BUCKET_DEPS
+    );
+  };
+  const logRefusal = (reason: string, fields: Record<string, unknown> = {}) =>
+    log("warning", "whatsapp.meta_webhook.refused", {
+      moduleKey: WHATSAPP_MODULE_KEY,
+      reason,
+      ...fields
+    });
+  const refuseUnverified = async (reason: VerifyMetaWebhookRefusal) => {
+    logRefusal(reason);
 
-  const ring = parseRecipientHashKeys();
+    // #1267 audit M1: once the TOKEN matched, the refusal is that tenant's own
+    // (a wrong or stale app secret, a revoked subscription, a broken binding).
+    // Charging it to the address bucket let one misconfigured tenant 429 every
+    // other tenant's genuine deliveries from the same Meta address; it is
+    // charged to the tenant's own denial bucket instead.
+    if (TOKEN_MATCHED_REFUSALS.has(reason)) await refundAddress();
+
+    return denied(tenant, client);
+  };
 
   if (!token) return denied(tenant, client);
+
+  const ring = parseRecipientHashKeys();
 
   if (!ring.ok) {
     // Fail closed: without the ring no window or recipient check can be made.
@@ -225,72 +301,119 @@ export const POST: APIRoute = async ({ request, params, clientAddress }) => {
 
   try {
     const verifier = await loadChannelWebhookVerifier();
+    const sql = getDatabaseClient();
+    let read = await body.readWithin(BODY_SIZE_TIER_BYTES.default);
+    let largeChargedAt: number | null = null;
+
+    if (read.outcome === "over-limit") {
+      const refusal = await refuseMetaWebhookToken(sql, token, verifier);
+
+      if (refusal) return refuseUnverified(refusal);
+
+      // The token matched, so from here on a refusal is this tenant's own.
+      await refundAddress();
+      largeChargedAt = Date.now();
+
+      const large = await checkSharedRateLimit(
+        largeBucketKey(tenant),
+        LARGE_BUCKET,
+        largeChargedAt,
+        UNVERIFIED_BUCKET_DEPS
+      );
+
+      if (!large.allowed) {
+        logRefusal("TOO_MANY_LARGE_BODIES", { tenantId: token.tenantId });
+
+        return refuse(429, "RATE_LIMITED", "Too many requests.", {
+          "retry-after": String(large.retryAfterSec)
+        });
+      }
+
+      read = await body.readWithin(LARGE_BODY_BYTES);
+    }
+
+    if (read.outcome === "over-limit") {
+      logRefusal("BODY_TOO_LARGE", { tenantId: token.tenantId });
+
+      return bodyTooLargeResponse(LARGE_BODY_BYTES);
+    }
+
+    if (read.outcome === "incomplete") {
+      logRefusal("BODY_INCOMPLETE");
+
+      return refuse(408, "REQUEST_TIMEOUT", "The body did not arrive in time.");
+    }
+
     const outcome = await handleMetaWebhook(
-      getDatabaseClient(),
+      sql,
       token,
-      {
-        rawBody: body.bytes,
-        signatureHeader: request.headers.get(SIGNATURE_HEADER)
-      },
+      { rawBody: read.bytes, signatureHeader },
       { verifier, ring }
     );
 
-    if (outcome.kind === "refused") {
-      log("warning", "whatsapp.meta_webhook.refused", {
-        moduleKey: WHATSAPP_MODULE_KEY,
-        reason: outcome.reason
-      });
-
-      // #1267 audit M1: once the TOKEN matched, the refusal is that tenant's
-      // own (a wrong or stale app secret, a revoked subscription, a broken
-      // binding). Charging it to the address bucket let one misconfigured
-      // tenant 429 every other tenant's genuine deliveries from the same Meta
-      // address; it is charged to the tenant's own denial bucket instead.
-      if (TOKEN_MATCHED_REFUSALS.has(outcome.reason)) {
-        await refundSharedRateLimit(
-          ipBucketKey(client),
-          IP_BUCKET,
-          chargedAt,
-          UNVERIFIED_BUCKET_DEPS
-        );
-      }
-
-      return denied(tenant, client);
-    }
+    if (outcome.kind === "refused") return refuseUnverified(outcome.reason);
 
     // Verified: this request does not count against the address's
     // unverified allowance (M-2).
-    await refundSharedRateLimit(
-      ipBucketKey(client),
-      IP_BUCKET,
-      chargedAt,
-      UNVERIFIED_BUCKET_DEPS
-    );
+    await refundAddress();
+
+    if (outcome.kind === "too-many-updates") {
+      // Meta signed it and will repeat it, but it can never be applied.
+      log("error", "whatsapp.meta_webhook.too_many_updates", {
+        moduleKey: WHATSAPP_MODULE_KEY,
+        tenantId: token.tenantId,
+        updates: outcome.updates
+      });
+
+      return refuse(413, "PAYLOAD_TOO_LARGE", "Too many updates.");
+    }
 
     // #1298 L6: nor, when it was new work, against the tenant's own volume.
-    if (!outcome.result.duplicate) {
+    if (!outcome.result.duplicate && !outcome.result.malformed) {
       await refundSharedRateLimit(
         attemptBucketKey(token.tenantId, client),
         ATTEMPT_BUCKET,
         chargedAt
       );
+
+      if (largeChargedAt !== null) {
+        await refundSharedRateLimit(
+          largeBucketKey(tenant),
+          LARGE_BUCKET,
+          largeChargedAt,
+          UNVERIFIED_BUCKET_DEPS
+        );
+      }
     }
 
-    log("info", "whatsapp.meta_webhook.accepted", {
-      moduleKey: WHATSAPP_MODULE_KEY,
-      tenantId: token.tenantId,
-      duplicate: outcome.result.duplicate,
-      statusesApplied: outcome.result.statusesApplied,
-      statusesUnmatched: outcome.result.statusesUnmatched,
-      windowsOpened: outcome.result.windowsOpened,
-      templatesUpdated: outcome.result.templatesUpdated,
-      signalsUpdated: outcome.result.signalsUpdated,
-      bindingMismatches: outcome.result.bindingMismatches,
-      ignored: outcome.result.ignored
-    });
+    log(
+      outcome.result.malformed ? "warning" : "info",
+      "whatsapp.meta_webhook.accepted",
+      {
+        moduleKey: WHATSAPP_MODULE_KEY,
+        tenantId: token.tenantId,
+        duplicate: outcome.result.duplicate,
+        malformed: outcome.result.malformed,
+        statusesApplied: outcome.result.statusesApplied,
+        statusesUnmatched: outcome.result.statusesUnmatched,
+        windowsOpened: outcome.result.windowsOpened,
+        templatesUpdated: outcome.result.templatesUpdated,
+        signalsUpdated: outcome.result.signalsUpdated,
+        bindingMismatches: outcome.result.bindingMismatches,
+        ignored: outcome.result.ignored
+      }
+    );
 
     return okEmpty();
   } catch (error) {
+    // No slot was free: no fault of this route, and already in the log as
+    // `database.pool.*`.
+    if (error instanceof DatabaseBusyError) {
+      return refuse(503, "SERVICE_UNAVAILABLE", "Try again later.", {
+        "retry-after": String(error.retryAfterSeconds)
+      });
+    }
+
     // Name only: an error message could carry a value from the request.
     log("error", "whatsapp.meta_webhook.failed", {
       moduleKey: WHATSAPP_MODULE_KEY,
@@ -301,7 +424,7 @@ export const POST: APIRoute = async ({ request, params, clientAddress }) => {
       "retry-after": "5"
     });
   }
-};
+}
 
 export const GET: APIRoute = async ({
   request,

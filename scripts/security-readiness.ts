@@ -12447,7 +12447,7 @@ export const NON_CREDENTIAL_LOOKALIKES: Readonly<Record<string, string>> = {
   "awcms_whatsapp_suppressions.recipient_hash":
     "keyed hash of a suppressed number; not a login secret",
   "awcms_whatsapp_service_windows.recipient_hash":
-    "keyed hash of the number that wrote to a Meta sender, for the 24-hour window (Issue #1143); not a login secret"
+    "keyed hash of the number or Meta user id that wrote to a Meta sender, for the 24-hour window (Issues #1143, #2323); not a login secret"
 };
 
 export type WorkerPurgePolicyRow = {

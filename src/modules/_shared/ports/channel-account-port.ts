@@ -469,6 +469,12 @@ export type VerifyMetaWebhookRefusal =
   | "SECRET_UNAVAILABLE"
   | "SIGNATURE_INVALID";
 
+/** The refusals that need no body: what the token names is not a live, signed Meta subscription. */
+export type MetaWebhookTokenRefusal = Extract<
+  VerifyMetaWebhookRefusal,
+  "DISABLED" | "TOKEN_INVALID" | "SUBSCRIPTION_INACTIVE" | "BINDING_INVALID"
+>;
+
 export type VerifyMetaWebhookResult =
   | { ok: true; binding: VerifiedMetaWebhookBinding }
   /** `reason` is for the server log and the rejection counter only; the HTTP answer to every refusal is the same `401`. */
@@ -509,4 +515,22 @@ export interface ChannelWebhookVerifierPort {
       verifyToken: string | null;
     }
   ): Promise<boolean>;
+}
+
+/**
+ * Capability `channel_account` 1.6.0 (Issue #2323). A separate type, so an
+ * existing implementer of {@link ChannelWebhookVerifierPort} keeps compiling.
+ */
+export interface ChannelWebhookTokenPort {
+  /**
+   * The checks of `verifyMetaWebhook` that need no body, for a route that reads
+   * a large body only for a caller whose token is good. `null`: the token names
+   * a live, signed Meta subscription of a bound number. That says nothing about
+   * the request itself: the body must still pass `verifyMetaWebhook`. No secret
+   * is decrypted and nothing is written.
+   */
+  refuseMetaWebhookToken(
+    tx: Bun.SQL,
+    input: { tenantId: string; subscriptionId: string; token: string }
+  ): Promise<MetaWebhookTokenRefusal | null>;
 }

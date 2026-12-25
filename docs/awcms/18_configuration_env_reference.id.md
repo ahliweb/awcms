@@ -363,6 +363,12 @@ finance/inventory, `sync/push`/`sync/objects` batch). Plafon keras 10 MiB —
 tidak ada tier yang boleh melebihinya. Body yang terlalu besar selalu `413
 PAYLOAD_TOO_LARGE`.
 
+Satu rute membaca body-nya dalam dua tahap (`openStagedBody`, Issue #2323):
+webhook Meta `POST /api/v1/whatsapp/webhooks/meta/{token}` menerima 128 KiB dari
+pemanggil mana pun dan sampai 3 MiB setelah token callback-nya sah, dan memberi
+waktu 30 detik sampai seluruh body tiba. Reverse proxy di depannya harus
+meloloskan 3 MB di jalur itu.
+
 ### Sync & node
 
 | Var                       | Wajib     | Default | Sensitif | Fungsi                                                                                                    |

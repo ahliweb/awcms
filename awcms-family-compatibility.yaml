@@ -308,7 +308,9 @@ contracts:
     # ChannelPublisherVerificationPort and
     # ChannelPublisherVerificationCredentialPort (a Telegram channel's
     # administrator rights are verified before it can publish), additively.
-    channel_account: "1.5.0"
+    # 1.6.0 (#2323) adds the exported ChannelWebhookTokenPort (is the token of a
+    # Meta webhook good, asked before a large body is read), additively.
+    channel_account: "1.6.0"
     # social_publishing is owned (provided) by the base `social_publishing`
     # module (#1145, ADR-0157), port `_shared/ports/social-publishing-port.ts`,
     # consumed (optional) by `blog_content`. First assigned number: the port

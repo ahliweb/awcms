@@ -64,6 +64,39 @@ export async function readCappedText(
 }
 
 /**
+ * Bytes collected in ONE growing buffer, not as a list of the pieces that
+ * arrive: the sender chooses the size of the pieces, and a list of tiny ones
+ * costs many times the memory of the bytes in them (Issue #2323).
+ */
+function collectBytes() {
+  let buffer = new Uint8Array(0);
+  let length = 0;
+
+  return {
+    length: () => length,
+    append(piece: Uint8Array): void {
+      const needed = length + piece.byteLength;
+
+      if (needed > buffer.byteLength) {
+        const grown = new Uint8Array(Math.max(needed, buffer.byteLength * 2));
+
+        grown.set(buffer.subarray(0, length));
+        buffer = grown;
+      }
+
+      buffer.set(piece, length);
+      length = needed;
+    },
+    /** Exactly the bytes that arrived; the room left in the buffer is let go. */
+    bytes(): Uint8Array {
+      buffer = buffer.slice(0, length);
+
+      return buffer;
+    }
+  };
+}
+
+/**
  * The RAW body bytes under the same streaming size cap (Issue #1143, security
  * review L-5): a signature computed over decoded-then-re-encoded text is not a
  * signature over what the provider sent (an invalid UTF-8 sequence decodes to
@@ -86,33 +119,98 @@ export async function readCappedBytes(
   }
 
   const reader = body.getReader();
-  const chunks: Uint8Array[] = [];
-  let total = 0;
+  const collected = collectBytes();
 
   for (;;) {
     const { done, value } = await reader.read();
 
     if (done) break;
 
-    total += value.byteLength;
-
-    if (total > limitBytes) {
+    if (collected.length() + value.byteLength > limitBytes) {
       await reader.cancel().catch(() => {});
       return { tooLarge: true };
     }
 
-    chunks.push(value);
+    collected.append(value);
   }
 
-  const combined = new Uint8Array(total);
-  let offset = 0;
+  return { tooLarge: false, bytes: collected.bytes() };
+}
 
-  for (const chunk of chunks) {
-    combined.set(chunk, offset);
-    offset += chunk.byteLength;
-  }
+export type StagedBodyRead =
+  | { outcome: "complete"; bytes: Uint8Array }
+  /** Longer than the limit. Nothing is lost: a call with a larger limit reads on. */
+  | { outcome: "over-limit" }
+  /** It never arrived in full: the deadline passed, or the sender went away. */
+  | { outcome: "incomplete" };
 
-  return { tooLarge: false, bytes: combined };
+export type StagedBody = {
+  readWithin(limitBytes: number): Promise<StagedBodyRead>;
+  /**
+   * Gives up what was not read, and says whether that can be anything. If so,
+   * the rest may still be on its way, and the answer must close the connection
+   * (`connection: close`) instead of leaving it to be used again.
+   */
+  discard(): Promise<boolean>;
+};
+
+/**
+ * A body read in STAGES, for a route that takes a large body only from a caller
+ * who has proved something first (Issue #2323, the Meta webhook). The route
+ * asks for the body within a small limit; what does not fit stays unread until
+ * the route asks again with a larger one, or discards it.
+ *
+ * `deadlineMs` bounds the whole read, from this call on. Without it, a sender
+ * who is slow on purpose decides how long the part already read stays in
+ * memory.
+ */
+export function openStagedBody(
+  request: Request,
+  deadlineMs: number
+): StagedBody {
+  const declaredLength = parseDeclaredLength(request) ?? 0;
+  const collected = collectBytes();
+  let reader: ReadableStreamDefaultReader<Uint8Array> | undefined;
+  let complete = false;
+  let cutShort = false;
+
+  const timer = setTimeout(() => {
+    cutShort = true;
+    // Ends a `read()` that is waiting for the sender.
+    void reader?.cancel().catch(() => {});
+  }, deadlineMs);
+
+  return {
+    async readWithin(limitBytes) {
+      // Announced as larger: not a byte of it is read.
+      const fits = () =>
+        Math.max(declaredLength, collected.length()) <= limitBytes;
+
+      if (fits()) reader ??= request.body?.getReader();
+
+      while (reader && fits() && !cutShort) {
+        const piece = await reader.read().catch(() => null);
+
+        if (piece === null) cutShort = true;
+        else if (piece.done) break;
+        else collected.append(piece.value);
+      }
+
+      if (cutShort) return { outcome: "incomplete" };
+      if (!fits()) return { outcome: "over-limit" };
+
+      complete = true;
+      clearTimeout(timer);
+
+      return { outcome: "complete", bytes: collected.bytes() };
+    },
+    async discard() {
+      clearTimeout(timer);
+      await reader?.cancel().catch(() => {});
+
+      return !complete;
+    }
+  };
 }
 
 export async function readJsonBody<T = unknown>(

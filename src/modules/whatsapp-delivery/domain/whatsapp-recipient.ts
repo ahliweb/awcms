@@ -104,6 +104,26 @@ export function parseRecipientHashKeys(
 /** What a caller keeps for one recipient: the hash new rows are WRITTEN under, and every hash an existing row may carry. */
 export type RecipientHashes = { primary: string; all: string[] };
 
+/** What the hashed text is. It is part of the MAC, so a number and a user id can never share a hash. */
+type HashedIdentity = "whatsapp:recipient" | "whatsapp:business-scoped-user-id";
+
+function hashIdentity(
+  tenantId: string,
+  identity: HashedIdentity,
+  value: string,
+  key: RecipientHashKey
+): string {
+  const mac = createHmac("sha256", key.key)
+    .update(tenantId)
+    .update("\u0000")
+    .update(identity)
+    .update("\u0000")
+    .update(value)
+    .digest("hex");
+
+  return `${key.id}:${mac}`;
+}
+
 /**
  * `HMAC-SHA256(key, tenantId 0x00 "whatsapp:recipient" 0x00 e164)`, hex,
  * prefixed with the key id. Binding the tenant id means the same number in two
@@ -115,15 +135,16 @@ export function hashRecipient(
   e164: string,
   key: RecipientHashKey
 ): string {
-  const mac = createHmac("sha256", key.key)
-    .update(tenantId)
-    .update("\u0000")
-    .update("whatsapp:recipient")
-    .update("\u0000")
-    .update(e164)
-    .digest("hex");
+  return hashIdentity(tenantId, "whatsapp:recipient", e164, key);
+}
 
-  return `${key.id}:${mac}`;
+function hashesUnder(
+  ring: Extract<RecipientKeyRing, { ok: true }>,
+  hash: (key: RecipientHashKey) => string
+): RecipientHashes {
+  const all = ring.keys.map(hash);
+
+  return { primary: all[0]!, all };
 }
 
 export function buildRecipientHashes(
@@ -131,9 +152,22 @@ export function buildRecipientHashes(
   e164: string,
   ring: Extract<RecipientKeyRing, { ok: true }>
 ): RecipientHashes {
-  const all = ring.keys.map((key) => hashRecipient(tenantId, e164, key));
+  return hashesUnder(ring, (key) => hashRecipient(tenantId, e164, key));
+}
 
-  return { primary: all[0]!, all };
+/**
+ * The hashes of somebody Meta names only by a business-scoped user id (Issue
+ * #2323). Keyed like a number's, but never equal to one: nothing here says
+ * which number a user id belongs to.
+ */
+export function buildUserIdHashes(
+  tenantId: string,
+  userId: string,
+  ring: Extract<RecipientKeyRing, { ok: true }>
+): RecipientHashes {
+  return hashesUnder(ring, (key) =>
+    hashIdentity(tenantId, "whatsapp:business-scoped-user-id", userId, key)
+  );
 }
 
 /**

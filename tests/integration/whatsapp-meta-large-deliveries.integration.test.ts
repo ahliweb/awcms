@@ -22,6 +22,9 @@ import {
   test
 } from "bun:test";
 import { createHmac, randomBytes } from "node:crypto";
+import http from "node:http";
+import net, { type AddressInfo } from "node:net";
+import { createRequestFromNodeRequest, writeResponse } from "astro/app/node";
 
 import {
   ensureHandlerDatabaseReady,
@@ -54,7 +57,7 @@ const FIRST_STAGE_BYTES = 128 * KIB;
 const LARGEST_BODY_BYTES = 3 * MIB;
 /** What one address may send per minute before anything about it is verified. */
 const ADDRESS_ALLOWANCE = 120;
-/** Large bodies per minute, tenant and address that may turn out not to verify. */
+/** Large bodies per minute and tenant that may turn out not to verify. */
 const LARGE_BODY_ALLOWANCE = 30;
 
 const keyOf = (multiplier: number) =>
@@ -233,6 +236,8 @@ function deliveryOfSize(world: World, size: number): string {
 const sign = (secret: string, body: string) =>
   `sha256=${createHmac("sha256", secret).update(body, "utf8").digest("hex")}`;
 
+const forgedSignature = () => sign("not-the-app-secret", "a");
+
 async function call(
   token: string,
   init: RequestInit,
@@ -250,12 +255,8 @@ async function call(
 
 type Sending = { token?: string; secret?: string; address?: string };
 
-async function post(
-  world: World,
-  body: string,
-  over: Sending = {}
-): Promise<number> {
-  const response = await call(
+const send = (world: World, body: string, over: Sending = {}) =>
+  call(
     over.token ?? world.subscriptionToken,
     {
       headers: {
@@ -267,8 +268,8 @@ async function post(
     over.address ?? nextAddress()
   );
 
-  return response.status;
-}
+const post = async (world: World, body: string, over: Sending = {}) =>
+  (await send(world, body, over)).status;
 
 /** The same tenant and subscription, with a secret part that was never issued. */
 const forgedToken = (world: World) =>
@@ -354,7 +355,7 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
       expect(await post(world, body)).toBe(200);
       expect(await withProviderStatus(world, "delivered")).toBe(600);
       expect(await windows(world)).toBe(400);
-    }, 30_000);
+    }, 60_000);
 
     test("more updates than one request may hold are refused whole, and a repeat is not taken for a duplicate", async () => {
       const body = delivery(world, [
@@ -422,7 +423,6 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
 
   describe("a caller who has not proved to be Meta", () => {
     const CHUNK = 16 * KIB;
-    const forged = () => sign("not-the-app-secret", "a");
 
     /** A 3 MiB body that counts what was taken from it. */
     function countedBody() {
@@ -455,7 +455,7 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
       const response = await call(
         token,
         {
-          headers: { ...headers, "x-hub-signature-256": forged() },
+          headers: { ...headers, "x-hub-signature-256": forgedSignature() },
           body: body.stream,
           duplex: "half"
         } as RequestInit,
@@ -518,12 +518,108 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
       expect(response.status).toBe(429);
       expect(taken).toBeLessThanOrEqual(FIRST_STAGE_BYTES + CHUNK);
       expect(response.headers.get("connection")).toBe("close");
-      // Meta sends from elsewhere, and small bodies do not count as large ones.
-      expect(await post(world, body)).toBe(200);
+      // From however many addresses: the allowance is the tenant's.
+      expect(await post(world, body)).toBe(429);
+      // The operator can see why this tenant's large deliveries are late.
+      expect(
+        entriesOf("whatsapp.meta_webhook.refused").filter(
+          (entry) => entry.reason === "TOO_MANY_LARGE_BODIES"
+        )
+      ).toMatchObject([
+        { level: "warning", tenantId: world.tenantId },
+        { level: "warning", tenantId: world.tenantId }
+      ]);
+
+      // Small deliveries and other tenants go on, also from that address.
+      const other = await seedWorld("wa-large-b");
+
       expect(
         await post(world, deliveryOfSize(world, 2 * KIB), { address: from })
       ).toBe(200);
+      expect(
+        await post(other, deliveryOfSize(other, 200 * KIB), { address: from })
+      ).toBe(200);
     }, 30_000);
+
+    test.each([
+      ["a token that was never issued", "TOKEN_INVALID"],
+      ["a revoked subscription", "SUBSCRIPTION_INACTIVE"],
+      ["a revoked number", "BINDING_INVALID"],
+      ["the channel accounts switched off", "DISABLED"]
+    ] as const)(
+      "%s is refused for the same reason whatever the size of the body",
+      async (what, reason) => {
+        const token =
+          what === "a token that was never issued"
+            ? forgedToken(world)
+            : world.subscriptionToken;
+
+        if (what === "a revoked subscription") {
+          await admin()`
+            UPDATE awcms_channel_webhook_subscriptions SET status = 'revoked'
+            WHERE tenant_id = ${world.tenantId}
+          `;
+        }
+
+        if (what === "a revoked number") {
+          await admin()`
+            UPDATE awcms_channel_accounts SET status = 'revoked'
+            WHERE tenant_id = ${world.tenantId} AND id = ${world.numberId}
+          `;
+        }
+
+        const enabled = process.env.CHANNEL_ACCOUNTS_ENABLED;
+
+        if (what === "the channel accounts switched off") {
+          process.env.CHANNEL_ACCOUNTS_ENABLED = "false";
+        }
+
+        try {
+          for (const size of [2 * KIB, 200 * KIB]) {
+            expect(
+              await post(world, deliveryOfSize(world, size), { token }),
+              `${size}`
+            ).toBe(401);
+          }
+        } finally {
+          process.env.CHANNEL_ACCOUNTS_ENABLED = enabled;
+        }
+
+        expect(
+          entriesOf("whatsapp.meta_webhook.refused").map((entry) => [
+            entry.level,
+            entry.reason
+          ])
+        ).toEqual([
+          ["warning", reason],
+          ["warning", reason]
+        ]);
+        expect(await receipts(world)).toBe(0);
+      }
+    );
+
+    test("a sender who goes away in the middle is no fault of the server", async () => {
+      const response = await call(
+        world.subscriptionToken,
+        {
+          headers: { "x-hub-signature-256": forgedSignature() },
+          body: new ReadableStream<Uint8Array>({
+            pull(controller) {
+              controller.error(new Error("aborted"));
+            }
+          }),
+          duplex: "half"
+        } as RequestInit,
+        nextAddress()
+      );
+
+      expect(response.status).toBe(408);
+      expect(response.headers.get("connection")).toBe("close");
+      expect(entriesOf("whatsapp.meta_webhook.failed")).toEqual([]);
+      expect(entriesOf("whatsapp.meta_webhook.refused")).toMatchObject([
+        { level: "warning", reason: "BODY_INCOMPLETE" }
+      ]);
+    });
 
     test("genuine large deliveries do not use that allowance up", async () => {
       const meta = nextAddress();
@@ -533,6 +629,22 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
 
         expect(await post(world, body, { address: meta }), `${i}`).toBe(200);
       }
+    }, 30_000);
+
+    // The rule of #1298 L6 for the attempts of an address, for large bodies.
+    test("a repeated delivery and one that cannot be read do use it up", async () => {
+      const genuine = deliveryOfSize(world, 200 * KIB);
+
+      expect(await post(world, genuine)).toBe(200);
+
+      for (let i = 0; i < LARGE_BODY_ALLOWANCE; i += 1) {
+        const body =
+          i % 2 === 0 ? genuine : `{ not JSON ${"a".repeat(200 * KIB + i)}`;
+
+        expect(await post(world, body), `${i}`).toBe(200);
+      }
+
+      expect(await post(world, genuine)).toBe(429);
     }, 30_000);
 
     // Audit M1 of #1267, for large bodies: what one tenant's deliveries are
@@ -612,6 +724,29 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
       }
     }, 30_000);
 
+    test("with no slot left for deliveries Meta is asked to come back, and the route logs no failure", async () => {
+      const taken = await Promise.all(
+        Array.from({ length: 4 }, () =>
+          acquireWorkClassSlot("background_sync", 1_000)
+        )
+      );
+
+      try {
+        for (const size of [2 * KIB, 200 * KIB]) {
+          const response = await send(world, deliveryOfSize(world, size));
+
+          expect(response.status, `${size}`).toBe(503);
+          expect(response.headers.get("retry-after")).toMatch(/^[1-9]\d*$/);
+        }
+      } finally {
+        taken.forEach((slot) => slot.release());
+        resetWorkClassGatesForTests();
+      }
+
+      expect(entriesOf("whatsapp.meta_webhook.failed")).toEqual([]);
+      expect(await receipts(world)).toBe(0);
+    }, 30_000);
+
     test("two at once about the same messages and people, in opposite order, are both applied", async () => {
       const people = 300;
 
@@ -639,6 +774,105 @@ suite("the Meta webhook takes what Meta may send (#2323)", () => {
       ).toEqual([200, 200]);
       expect(await withProviderStatus(world, "read")).toBe(people);
       expect(await windows(world)).toBe(people);
+    }, 30_000);
+  });
+
+  describe("over a real connection", () => {
+    /**
+     * Sends `head` and `body` and then, on the same connection, `GET /second`,
+     * to the route behind Astro's own Node glue. Answers with every request the
+     * server was given and what became of the connection.
+     */
+    async function thenSecond(token: string, head: string, body: Buffer) {
+      const given: string[] = [];
+      const server = http.createServer((req, res) => {
+        given.push(`${req.method} ${req.url}`);
+
+        const answer =
+          req.method === "POST"
+            ? metaWebhook({
+                request: createRequestFromNodeRequest(req),
+                params: { token },
+                clientAddress: nextAddress()
+              } as never)
+            : new Response("second");
+
+        void Promise.resolve(answer).then((response) =>
+          writeResponse(response, res)
+        );
+      });
+
+      await new Promise<void>((resolve) =>
+        server.listen(0, "127.0.0.1", resolve)
+      );
+
+      const end = await new Promise<string>((resolve) => {
+        const socket = net.connect(
+          (server.address() as AddressInfo).port,
+          "127.0.0.1"
+        );
+        let received = "";
+        const stopWaiting = setTimeout(() => settle("left open"), 10_000);
+        const settle = (how: string) => {
+          clearTimeout(stopWaiting);
+          resolve(how);
+          socket.destroy();
+        };
+
+        socket.on("data", (data) => {
+          received += data.toString("latin1");
+
+          if (received.includes("second")) settle("used again");
+        });
+        // A close while the rest is still being sent can look like an error.
+        socket.on("error", () => {});
+        socket.on("close", () => settle("closed"));
+        socket.write(`POST /first HTTP/1.1\r\nHost: a\r\n${head}\r\n\r\n`);
+        socket.write(body);
+        socket.write("GET /second HTTP/1.1\r\nHost: a\r\n\r\n");
+      });
+
+      server.closeAllConnections();
+      server.close();
+
+      return { given, end };
+    }
+
+    test("a body that was refused before its end closes it, and its rest is not taken for requests", async () => {
+      const request = "GET /smuggled HTTP/1.1\r\nHost: a\r\n\r\n";
+      const body = Buffer.alloc(LARGEST_BODY_BYTES, request);
+      const chunked = Buffer.concat([
+        Buffer.from(`${body.length.toString(16)}\r\n`),
+        body,
+        Buffer.from("\r\n0\r\n\r\n")
+      ]);
+
+      for (const [head, bytes] of [
+        [`Content-Length: ${body.length}`, body],
+        ["Transfer-Encoding: chunked", chunked]
+      ] as const) {
+        expect(
+          await thenSecond(
+            forgedToken(world),
+            `${head}\r\nX-Hub-Signature-256: ${forgedSignature()}`,
+            bytes
+          ),
+          head
+        ).toEqual({ given: ["POST /first"], end: "closed" });
+      }
+    }, 30_000);
+
+    test("a large body read to its end leaves it usable", async () => {
+      const body = deliveryOfSize(world, 200 * KIB);
+
+      expect(
+        await thenSecond(
+          world.subscriptionToken,
+          `Content-Length: ${body.length}\r\nX-Hub-Signature-256: ${sign(world.appSecret, body)}`,
+          Buffer.from(body)
+        )
+      ).toEqual({ given: ["POST /first", "GET /second"], end: "used again" });
+      expect(await windows(world)).toBe(1);
     }, 30_000);
   });
 

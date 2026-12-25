@@ -10,9 +10,14 @@
  * (`tests/jobs-env-scoped-reach.test.ts`). A failed import is a refusal: the
  * route answers 401/503, never "verified".
  */
-import type { ChannelWebhookVerifierPort } from "../../_shared/ports/channel-account-port";
+import type {
+  ChannelWebhookTokenPort,
+  ChannelWebhookVerifierPort
+} from "../../_shared/ports/channel-account-port";
 
-export async function loadChannelWebhookVerifier(): Promise<ChannelWebhookVerifierPort> {
+export async function loadChannelWebhookVerifier(): Promise<
+  ChannelWebhookVerifierPort & ChannelWebhookTokenPort
+> {
   const { channelWebhookVerifierAdapter } =
     await import("../../channel-accounts/application/webhook-subscription-directory");
 

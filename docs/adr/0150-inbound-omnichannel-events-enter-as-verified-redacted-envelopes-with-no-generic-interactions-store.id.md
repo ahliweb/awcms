@@ -191,3 +191,12 @@ N10. Setiap tabel baru menyertakan deskriptor `subjectData` dan `data_lifecycle`
 2. Pustaka verifikasi bersama dan skema envelope (callback OpenAPI, AsyncAPI `channel.interaction.received`) dengan fixture.
 3. #1164: konektor pertama (WhatsApp Cloud API dan keluarga Meta berbagi tanda tangan dan challenge), lalu #1155/#1156 (bot Telegram pelanggan), #1153 (event situs).
 4. Konsumsi hilir (`awcms-one` #458, #460) setelah sinkronisasi subtree merge-commit.
+
+## Addendum 2026-12-25 — webhook terverifikasi diterima seluruhnya atau ditolak seluruhnya (Issue #2323)
+
+Adapter WhatsApp memotong webhook setelah 500 pembaruan lalu menjawab `200`, menolak setiap body di atas 128 KiB, dan mengabaikan orang yang nomor teleponnya tidak dikirim Meta. Provider tidak pernah mengulang yang sudah dijawab berhasil, jadi yang terpotong hilang, dan tidak ada yang mengatakannya. Aturan di bawah adalah yang kini dilakukan adapter itu. Aturan ini berlaku untuk setiap konektor inbound.
+
+- **Seluruhnya atau tidak sama sekali.** Webhook terverifikasi diterapkan dalam satu transaksi, atau ditolak tanpa ada yang diterapkan dan tanpa ada yang dicatat, supaya ulangan dari provider tidak dianggap duplikat. Adapter tidak pernah memotongnya. Yang sengaja dilewati (entry akun lain, jenis yang tidak dikenal) dihitung di log.
+- **Batas maksimum yang didokumentasikan provider dibaca, tetapi tidak untuk semua pemanggil.** N1 tetap berlaku: sebelum asal-usul terverifikasi tidak ada pekerjaan yang bisa dilipatgandakan pemanggil yang belum terverifikasi. Asal-usul body bertanda tangan baru bisa diperiksa dari seluruh body, jadi pemanggil mendapat batas biasa, dan lebih dari itu hanya setelah token menunjuk langganan yang hidup, dalam jatah per tenant dan dalam batas waktu. Untuk body besar ini menambah satu pembacaan basis data sebelum pemeriksaan tanda tangan, di belakang bucket per alamat yang sama.
+- **Pengirim adalah siapa pun yang disebut provider.** Business-scoped user id dari Meta menggantikan nomor telepon yang tidak ada. Hanya hash berkuncinya yang disimpan. Hubungan antara id seperti itu dan sebuah nomor tidak disimpan, juga tidak ketika satu webhook menyebut keduanya (N7, I7).
+- **Tidak berubah.** Tidak ada konten yang dibaca atau disimpan (N6), tidak ada yang mengubah persetujuan (N8), dan Q4 masih terbuka: titik sambung yang memungkinkan sebuah modul mengambil isi pesan, yang diminta di Issue #2323, bukan bagian dari ini dan butuh keputusan tersendiri.

@@ -121,6 +121,7 @@ Default response list/detail tidak menampilkan soft-deleted record. Detail soft-
 | `WORKFLOW_APPROVAL_REQUIRED` |  409 | Perlu approval                                                                                      |
 | `STOCK_NOT_AVAILABLE`        |  409 | Stok tidak cukup                                                                                    |
 | `SYNC_CONFLICT`              |  409 | Konflik sync                                                                                        |
+| `REQUEST_TIMEOUT`            |  408 | Body request tidak tiba tepat waktu                                                                 |
 | `PAYLOAD_TOO_LARGE`          |  413 | Body request melebihi batas ukuran                                                                  |
 | `DATABASE_BUSY`              |  503 | Pool/DB sibuk                                                                                       |
 | `AUTH_BUSY`                  |  503 | Gerbang hash kata sandi penuh; dijawab sebelum kata sandi apa pun diperiksa (`Retry-After: 2`)      |
