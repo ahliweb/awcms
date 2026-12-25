@@ -145,7 +145,9 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // reason to a coarse code (booking) is unchanged. `1.3.0` (Issue #1143) ADDS
     // the refusals `TEMPLATE_NOT_APPROVED` and `OUTSIDE_SERVICE_WINDOW`, returned
     // only for a tenant-owned Meta Cloud API sender. No signature changed.
-    whatsapp_delivery: "1.3.0",
+    // `1.4.0` (Issue #2324) ADDS the refusal `TEXT_TOO_LONG`: a value over its
+    // limit used to be cut without a word. No signature changed.
+    whatsapp_delivery: "1.4.0",
     // channel_account is provided by the base `channel_accounts` module (Issue
     // #1141, ADR-0148 capability C1) and consumed, optionally, by
     // `whatsapp_delivery`. `1.0.0` was the first assigned number. `1.1.0` ADDS

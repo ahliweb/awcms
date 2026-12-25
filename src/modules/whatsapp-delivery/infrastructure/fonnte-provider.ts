@@ -19,7 +19,9 @@ import type {
 } from "../domain/whatsapp-provider-contract";
 import {
   defaultWhatsappHttpClient,
+  httpFailureOutcome,
   scrubProviderText,
+  transportOutcome,
   type WhatsappHttpClient
 } from "./whatsapp-http-client";
 
@@ -84,7 +86,11 @@ export function createFonnteWhatsappProvider(
             "Content-Type": "application/x-www-form-urlencoded"
           },
           body: form.toString(),
-          timeoutMs: options.timeoutMs
+          timeoutMs: options.timeoutMs,
+          // No redirect is followed: the token stays with this host, and a
+          // failure on a second host could not prove that the first one did
+          // not take the message (Issue #2324).
+          maxRedirects: 0
         });
 
         if (!response.ok) {
@@ -94,7 +100,8 @@ export function createFonnteWhatsappProvider(
             ok: false,
             error: scrubProviderText(response.reason),
             retryable: true,
-            failureCode: "network_error"
+            failureCode: "network_error",
+            outcome: transportOutcome(response.reason)
           };
         }
 
@@ -111,7 +118,8 @@ export function createFonnteWhatsappProvider(
             error: `Fonnte answered HTTP ${response.status}.`,
             retryable: true,
             failureCode:
-              response.status === 429 ? "rate_limited" : "provider_error"
+              response.status === 429 ? "rate_limited" : "provider_error",
+            outcome: httpFailureOutcome(response.status)
           };
         }
 
@@ -127,7 +135,8 @@ export function createFonnteWhatsappProvider(
             ok: false,
             error: "Fonnte rejected the configured token.",
             retryable: false,
-            failureCode: "unauthorized"
+            failureCode: "unauthorized",
+            outcome: httpFailureOutcome(response.status)
           };
         }
 
@@ -172,7 +181,12 @@ export function createFonnteWhatsappProvider(
           error:
             reason || `Fonnte rejected the message (HTTP ${response.status}).`,
           retryable: false,
-          failureCode: "rejected"
+          failureCode: "rejected",
+          // A 2xx whose body says neither yes nor no proves nothing.
+          outcome:
+            payload.status === false
+              ? "confirmed_failed"
+              : httpFailureOutcome(response.status)
         };
       } finally {
         permit.release();

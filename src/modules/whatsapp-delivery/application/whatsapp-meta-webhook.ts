@@ -14,7 +14,9 @@
  *   3. The body hash is recorded per subscription; a body seen before (a
  *      replay, or Meta retrying a delivery it thinks failed) changes nothing.
  *   4. Statuses reconcile only rows of the bound sender with that provider
- *      message id (and, when Meta names it, that recipient); inbound messages
+ *      message id (and, when Meta names it, that recipient), or, for an
+ *      `at_most_once` row whose answer from Meta was lost, with the row's own
+ *      id, which Meta hands back (Issue #2324); inbound messages
  *      open the 24-hour window of (bound sender, recipient hash) and nothing
  *      else; template, limit and account events update the bound WABA's records
  *      only.
@@ -25,7 +27,9 @@
  * It runs in the work class `background_sync`: a full webhook takes seconds, and
  * the slots of `interactive` belong to people waiting for a screen (#2323).
  *
- * No provider call, no queue write, no consent change: an inbound "STOP" is not
+ * No provider call, no consent change. The one queue write is the last item of 4:
+ * such a row becomes `sent`, audited; no webhook queues or cancels a message.
+ * Consent: an inbound "STOP" is not
  * interpreted here (see the README's open items). Nothing is sent from this
  * path, so it cannot become a second dispatcher.
  */

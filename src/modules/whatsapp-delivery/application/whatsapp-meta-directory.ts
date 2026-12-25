@@ -32,10 +32,12 @@ import {
   type MetaWebhookAction,
   META_DELIVERY_STATUS_RANK
 } from "../domain/meta-cloud-policy";
+import { OUTCOME_UNKNOWN_FAILURE_CODE } from "../domain/whatsapp-provider-contract";
 import {
   WHATSAPP_EVENT_VERSION,
   WHATSAPP_MESSAGE_AGGREGATE_TYPE,
   WHATSAPP_MESSAGE_PROVIDER_STATUS_CHANGED_EVENT_TYPE,
+  WHATSAPP_MESSAGE_SENT_EVENT_TYPE,
   WHATSAPP_MODULE_KEY
 } from "../domain/whatsapp-events";
 import {
@@ -45,6 +47,7 @@ import {
   type RecipientHashes,
   type RecipientKeyRing
 } from "../domain/whatsapp-recipient";
+import { emitWhatsappMessageEvent } from "./whatsapp-event-emit";
 
 const iso = (value: Date | string): string =>
   value instanceof Date ? value.toISOString() : new Date(value).toISOString();
@@ -468,7 +471,144 @@ type StatusTarget = {
   recipient_hash: string;
   provider_status: MetaDeliveryStatus | null;
   correlation_id: string | null;
+  unsettled?: UnsettledRow;
 };
+
+/** What `settleAsSent` needs of a row Meta has and this side did not record as sent with an id. */
+type UnsettledRow = {
+  status: string;
+  purpose: string;
+  recipientMasked: string;
+};
+
+/**
+ * The row a signed status names by its OWN id (Meta returns the value it was
+ * sent with, Issue #2324), when no row carries the provider message id: the
+ * answer to the send was lost, or this webhook is faster than the dispatcher's
+ * last write.
+ *
+ * The id is weaker evidence than a provider message id (it is no secret, and
+ * another program of the same number could send it), so the row must be one this
+ * application BEGAN to send, `at_most_once`, by the bound sender: still
+ * `sending`, `failed` with an unknown outcome, or `sent` without an id. A
+ * queued, cancelled, expired or refused row never becomes a sent one.
+ *
+ * The lock comes before the decision: the dispatcher may be writing this very
+ * id at the moment. If it did, the row is an ordinary match; if the row has
+ * ANOTHER provider message id, that one stays.
+ */
+async function lockRowByOwnId(
+  tx: Bun.SQL,
+  tenantId: string,
+  senderAccountId: string,
+  messageId: string,
+  providerMessageId: string
+): Promise<StatusTarget | undefined> {
+  const rows = (await tx`
+    SELECT id, template_key, recipient_hash, provider_status, correlation_id,
+           status, purpose, recipient_masked, provider_message_id, failure_code
+    FROM awcms_whatsapp_messages
+    WHERE tenant_id = ${tenantId} AND id = ${messageId}
+      AND sender_account_id = ${senderAccountId}
+      AND delivery_policy = 'at_most_once'
+      AND send_started_at IS NOT NULL
+    FOR UPDATE
+  `) as (StatusTarget & {
+    status: string;
+    purpose: string;
+    recipient_masked: string;
+    provider_message_id: string | null;
+    failure_code: string | null;
+  })[];
+  const row = rows[0];
+
+  if (!row) return undefined;
+
+  if (row.provider_message_id !== null) {
+    return row.status === "sent" &&
+      row.provider_message_id === providerMessageId
+      ? row
+      : undefined;
+  }
+
+  const mayBeOut =
+    row.status === "sending" ||
+    row.status === "sent" ||
+    (row.status === "failed" &&
+      row.failure_code === OUTCOME_UNKNOWN_FAILURE_CODE);
+
+  return mayBeOut
+    ? {
+        ...row,
+        unsettled: {
+          status: row.status,
+          purpose: row.purpose,
+          recipientMasked: row.recipient_masked
+        }
+      }
+    : undefined;
+}
+
+/**
+ * Records that Meta has the message. The dispatcher's own last write on the row
+ * (sent, retry, failed) asks for `sending` under its lease and now changes
+ * nothing, so the message is not sent again and not announced twice.
+ */
+async function settleAsSent(
+  tx: Bun.SQL,
+  tenantId: string,
+  binding: VerifiedMetaWebhookBinding,
+  target: StatusTarget,
+  before: UnsettledRow,
+  providerMessageId: string
+): Promise<void> {
+  await tx`
+    UPDATE awcms_whatsapp_messages
+    SET status = 'sent', sent_at = coalesce(sent_at, now()),
+        next_attempt_at = NULL, provider_name = 'whatsapp_cloud',
+        provider_message_id = ${providerMessageId},
+        failure_code = NULL, last_error = NULL, updated_at = now(),
+        body = CASE WHEN contains_secret THEN '' ELSE body END,
+        variables = CASE WHEN contains_secret THEN '{}'::jsonb
+                         ELSE variables END
+    WHERE tenant_id = ${tenantId} AND id = ${target.id}
+  `;
+
+  // The queue status changed on the word of a webhook, not of the dispatcher.
+  await recordAuditEvent(tx, {
+    tenantId,
+    moduleKey: WHATSAPP_MODULE_KEY,
+    action: "whatsapp_meta_webhook.message_settled",
+    resourceType: "whatsapp_message",
+    resourceId: target.id,
+    severity: "info",
+    message:
+      "A verified status webhook showed that a message with an unknown outcome reached Meta.",
+    attributes: {
+      source: "meta_webhook",
+      subscriptionId: binding.subscriptionId,
+      senderAccountId: binding.accountId,
+      previousStatus: before.status
+    }
+  });
+
+  if (before.status === "sent") return;
+
+  await emitWhatsappMessageEvent(
+    tx,
+    tenantId,
+    WHATSAPP_MESSAGE_SENT_EVENT_TYPE,
+    {
+      messageId: target.id,
+      templateKey: target.template_key,
+      purpose: before.purpose,
+      recipientMasked: before.recipientMasked,
+      status: "sent",
+      senderAccountId: binding.accountId,
+      correlationId: target.correlation_id
+    }
+  );
+}
 
 /**
  * Audits a WABA-level change a signed webhook made (security review M-1 b): ids
@@ -571,9 +711,25 @@ export async function applyMetaWebhookActions(
             AND status = 'sent'
           FOR UPDATE
         `) as StatusTarget[];
-        const target = rows[0];
+        const target =
+          rows[0] ??
+          (action.messageId === null
+            ? undefined
+            : await lockRowByOwnId(
+                tx,
+                tenantId,
+                binding.accountId,
+                action.messageId,
+                action.providerMessageId
+              ));
 
         if (!target) {
+          result.statusesUnmatched += 1;
+          break;
+        }
+
+        // A row found by its own id needs Meta to name the recipient too.
+        if (target.unsettled && action.recipientDigits === null) {
           result.statusesUnmatched += 1;
           break;
         }
@@ -591,6 +747,17 @@ export async function applyMetaWebhookActions(
             result.statusesUnmatched += 1;
             break;
           }
+        }
+
+        if (target.unsettled) {
+          await settleAsSent(
+            tx,
+            tenantId,
+            binding,
+            target,
+            target.unsettled,
+            action.providerMessageId
+          );
         }
 
         const next = nextProviderStatus(target.provider_status, action.status);

@@ -13,6 +13,7 @@
  */
 import type { WhatsappPurpose } from "../../_shared/ports/whatsapp-delivery-port";
 import type { WhatsappInboundMessage } from "../../_shared/whatsapp-inbound-contract";
+import { isWhatsappRecordId } from "./whatsapp-record-id";
 
 // ---------------------------------------------------------------------------
 // Templates (approved per WABA)
@@ -362,6 +363,8 @@ export type MetaWebhookAction =
   | {
       kind: "status";
       providerMessageId: string;
+      /** The queue row's own id, when Meta handed back the one it was sent with (Issue #2324). */
+      messageId: string | null;
       status: MetaDeliveryStatus;
       /** Digits without `+`, when Meta sent one. */
       recipientDigits: string | null;
@@ -548,6 +551,7 @@ export function parseMetaWebhook(
               PHONE_DIGITS.test(status.recipient_id)
                 ? status.recipient_id
                 : null;
+            const rowId = status.biz_opaque_callback_data as string | undefined;
             const firstError = Array.isArray(status.errors)
               ? asRecord(status.errors[0])
               : null;
@@ -562,6 +566,7 @@ export function parseMetaWebhook(
             result.actions.push({
               kind: "status",
               providerMessageId: id,
+              messageId: isWhatsappRecordId(rowId) ? rowId.toLowerCase() : null,
               status: parsedStatus,
               recipientDigits: recipient,
               failureCode: parsedStatus === "failed" ? code : null

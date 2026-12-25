@@ -41,7 +41,8 @@ import {
   classifyStarsenderResponse,
   isPlausibleStarsenderDeviceKey,
   STARSENDER_ALLOWED_ORIGIN,
-  STARSENDER_SEND_URL
+  STARSENDER_SEND_URL,
+  starsenderFailure
 } from "../src/modules/whatsapp-delivery/domain/starsender-contract";
 import { whatsappSenderBreakerKey } from "../src/modules/whatsapp-delivery/domain/whatsapp-config";
 import { classifySenderUnavailable } from "../src/modules/whatsapp-delivery/domain/whatsapp-sender";
@@ -154,6 +155,19 @@ describe("the wire contract, fixture by fixture", () => {
 });
 
 describe("the request: allowlisted endpoint, device key as the credential, no redirect", () => {
+  test("only a code that proves the message was not taken says so (#2324)", () => {
+    for (const [code, outcome] of [
+      ["network_error", "not_sent"],
+      ["rate_limited", "not_sent"],
+      ["device_disconnected", "not_sent"],
+      ["unauthorized", "confirmed_failed"],
+      ["outcome_unknown", undefined],
+      ["unexpected_redirect", undefined]
+    ] as const) {
+      expect([code, starsenderFailure(code).outcome]).toEqual([code, outcome]);
+    }
+  });
+
   test("one POST to the constant URL, the raw device key in Authorization, a text message", async () => {
     const { http, calls } = fakeHttp(() => ({
       status: 200,
