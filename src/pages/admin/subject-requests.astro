@@ -382,6 +382,9 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
                             class="js-decide-request btn-inline btn-inline--danger"
                             data-request-id={request.id}
                             data-decision="approve"
+                            data-msg-erasure-blocked={t(
+                              "This person's data is under a legal hold. Nothing was erased and the request stays pending. Approve it again after the hold is released."
+                            )}
                           >
                             {t("Approve and erase")}
                           </button>
@@ -712,7 +715,7 @@ const ERASURE_VERB: Record<ErasurePreviewRow["erasure"], string> = {
           : result.errorCode === "VALIDATION_ERROR"
             ? "The reason must be at least 8 characters."
             : result.errorCode === "ERASURE_BLOCKED"
-              ? "This person's data is under a legal hold. Nothing was erased and the request stays pending. Approve it again after the hold is released."
+              ? (button.dataset.msgErasureBlocked ?? "")
               : "Could not record that decision. Please try again."
     );
     unlock();
