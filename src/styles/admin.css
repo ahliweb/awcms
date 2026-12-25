@@ -41,100 +41,6 @@
 }
 
 /* ==================================================================== */
-/* Login                                                                */
-/* ==================================================================== */
-.login-page {
-  min-height: 100vh;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: var(--color-bg);
-  padding: var(--sp-4);
-}
-
-.login-form {
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-2);
-  width: 100%;
-  max-width: 360px;
-  padding: var(--sp-5);
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-md);
-  animation: awcms-login-enter var(--motion-slow) var(--ease-out) both;
-}
-
-@keyframes awcms-login-enter {
-  from {
-    opacity: 0;
-    transform: translateY(12px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-.login-form h1 {
-  margin: 0 0 var(--sp-2);
-  font-size: var(--fs-lg);
-  color: var(--color-text);
-}
-
-.login-form label {
-  font-size: var(--fs-sm);
-  color: var(--color-text-muted);
-}
-
-.login-form input {
-  min-height: 44px;
-  padding: var(--sp-2) var(--sp-3);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-sm);
-  background: var(--color-surface);
-  color: var(--color-text);
-  transition:
-    border-color var(--motion-fast) var(--ease-standard),
-    box-shadow var(--motion-fast) var(--ease-standard);
-}
-
-.login-form input:focus-visible {
-  border-color: var(--color-focus);
-}
-
-.login-form button {
-  margin-top: var(--sp-3);
-  min-height: 44px;
-  padding: var(--sp-2) var(--sp-3);
-  background: var(--color-primary-strong);
-  color: var(--color-primary-contrast);
-  border: none;
-  border-radius: var(--radius-sm);
-  cursor: pointer;
-  font-weight: var(--fw-semibold);
-  transition: background-color var(--motion-fast) var(--ease-standard);
-}
-
-.login-form button:hover {
-  background: var(--color-primary-hover);
-}
-
-.login-form button:disabled {
-  cursor: not-allowed;
-  opacity: 0.75;
-}
-
-.login-error {
-  color: var(--color-primary-contrast);
-  background: var(--color-danger-strong);
-  border-radius: var(--radius-sm);
-  padding: var(--sp-2) var(--sp-3);
-  font-size: var(--fs-sm);
-}
-
-/* ==================================================================== */
 /* Admin shell                                                          */
 /* ==================================================================== */
 .admin-body {
@@ -334,10 +240,10 @@ html {
  * wrapped topbar is 116px tall while `--admin-topbar-h` still says 58, and the
  * sidebar underneath is offset by exactly that difference.
  *
- * What gives way, in order: the palette launcher and tenant switcher (reachable
- * from the sidebar and the dashboard), then the sync wording (the dot IS the
- * signal), then — in the block at the foot of this file — the brand WORDMARK
- * and the language select's option text.
+ * What gives way, in order: the palette launcher (its screens are in the
+ * sidebar too), then the sync wording (the dot IS the signal), then — in the
+ * block at the foot of this file — the brand WORDMARK and the language select's
+ * option text.
  *
  * The account role line stays down to 360px. An earlier `display: none` for it
  * here was DEAD CODE: `.admin-account-meta` is declared below with
@@ -356,8 +262,7 @@ html {
  * the reason given in the paragraph above.
  */
 @media (max-width: 1024px) {
-  .admin-palette-open,
-  .admin-tenant-switch {
+  .admin-palette-open {
     display: none;
   }
 }
@@ -473,30 +378,6 @@ html {
   color: var(--color-text);
 }
 
-.admin-topbar-btn--icon {
-  padding: 0;
-}
-
-/* Tenant switcher — reads as the workspace you are currently inside. */
-.admin-tenant-switch {
-  height: 34px;
-  font-size: var(--fs-xs);
-  color: var(--color-text);
-}
-
-.admin-tenant-switch-mark {
-  display: grid;
-  place-items: center;
-  width: 19px;
-  height: 19px;
-  flex: none;
-  border-radius: 5px;
-  background: var(--color-primary-soft);
-  color: var(--color-primary);
-  font-size: 10px;
-  font-weight: var(--fw-bold);
-}
-
 /* Account cluster: avatar + name/email stack. */
 .admin-account-link {
   display: flex;
@@ -535,37 +416,6 @@ html {
   color: var(--color-text);
 }
 
-.admin-account-roles {
-  max-width: 100%;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  font-size: 10px;
-  color: var(--color-text-faint);
-}
-
-/* Circular avatar tile. Now the visible part of a LINK to /admin/account
-   (ADR-0096) — the comment here used to explain that awcms had no page for it to
-   lead to, which stopped being true when that screen landed. */
-.admin-avatar-link {
-  display: inline-flex;
-  border-radius: var(--radius-full);
-  /* The link wraps a decorative, aria-hidden glyph, so the focus ring has to be
-     on the link itself — the span inside is not focusable and would leave
-     keyboard users with no visible target. */
-  text-decoration: none;
-}
-
-.admin-avatar-link:focus-visible {
-  outline: 3px solid var(--color-focus);
-  outline-offset: 2px;
-}
-
-.admin-avatar-link:hover .admin-avatar {
-  border-color: var(--color-text-muted);
-  color: var(--color-text);
-}
-
 /* ADR-0120 — a filled initials disc rather than an outlined glyph tile. It
    reads as a person at 26px where a stroked icon reads as a smudge. */
 .admin-avatar {
@@ -583,16 +433,6 @@ html {
   font-weight: var(--fw-bold);
   letter-spacing: 0;
   text-transform: uppercase;
-}
-
-.admin-roles {
-  font-size: var(--fs-sm);
-  color: var(--color-text-muted);
-  /* On narrow screens keep the role list from pushing the logout off-screen. */
-  max-width: 40vw;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
 }
 
 /*
@@ -1403,6 +1243,9 @@ html {
      1024px). */
   position: relative;
   overflow-x: auto;
+  /* Without it, what stands above or below touches the frame (Issue #2326). A
+     neighbor with a larger margin keeps that one, because the two collapse. */
+  margin-block: var(--sp-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
@@ -1748,12 +1591,6 @@ html {
 /* Reduced motion — strip the shell's decorative transitions/animation  */
 /* ==================================================================== */
 @media (prefers-reduced-motion: reduce) {
-  .login-form {
-    animation: none;
-    opacity: 1;
-    transform: none;
-  }
-
   .skip-link,
   .admin-logout,
   .admin-sidebar,
@@ -1763,8 +1600,6 @@ html {
   .admin-nav-toggle-bars::before,
   .admin-nav-toggle-bars::after,
   .data-table tbody tr,
-  .login-form input,
-  .login-form button,
   .admin-create-form input,
   .admin-create-form select,
   .admin-create-form textarea,
@@ -2567,7 +2402,6 @@ html {
 
 /* ---- Badges, pills, chips ------------------------------------------ */
 .badge,
-.badge-current,
 .status-pill,
 .role-chip,
 .card-header-badge {
@@ -2591,11 +2425,6 @@ html {
 .badge--muted {
   color: var(--color-text-muted);
 }
-.badge-current {
-  border-color: var(--color-primary);
-  color: var(--color-primary);
-}
-
 .role-chip-list {
   display: flex;
   flex-wrap: wrap;
@@ -2661,29 +2490,6 @@ html {
   color: var(--color-text-muted);
 }
 
-/* Pagination / summary strip pinned under a table, inside the same card. */
-.admin-table-foot {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  flex-wrap: wrap;
-  padding: var(--sp-3) var(--sp-4);
-  background: var(--color-surface-3);
-  border-top: 1px solid var(--color-border-soft);
-  font-size: var(--fs-xs);
-  color: var(--color-text-muted);
-}
-
-.admin-table-foot-spacer {
-  flex: 1;
-}
-
-.admin-table-page {
-  font-weight: var(--fw-semibold);
-  color: var(--color-text);
-  font-variant-numeric: tabular-nums;
-}
-
 .cell-actions {
   display: flex;
   flex-wrap: wrap;
@@ -2708,8 +2514,7 @@ html {
 }
 
 /* ---- Filter / row form variants ------------------------------------ */
-.admin-filter-form,
-.filter-bar {
+.admin-filter-form {
   display: flex;
   flex-wrap: wrap;
   align-items: flex-end;
@@ -3332,46 +3137,6 @@ html:has(form:focus-within ~ .save-bar) {
   margin-bottom: var(--sp-4);
 }
 
-.admin-toolbar-spacer {
-  flex: 1;
-}
-
-/* Search box: a bordered shell wrapping a borderless input, so the magnifier
-   sits INSIDE the field rather than beside it. */
-.admin-search {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-2);
-  flex: 1;
-  min-width: 220px;
-  max-width: 340px;
-  height: 36px;
-  padding: 0 11px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 9px;
-  background: var(--color-surface);
-  color: var(--color-text-faint);
-}
-
-.admin-search:focus-within {
-  border-color: var(--color-focus);
-}
-
-.admin-search svg {
-  flex: none;
-}
-
-.admin-search input {
-  flex: 1;
-  min-width: 0;
-  border: 0;
-  background: transparent;
-  color: var(--color-text);
-  font: inherit;
-  font-size: var(--fs-sm);
-  outline: none;
-}
-
 /*
  * Filter chips. `.admin-chip` is a LINK on most screens (filtering is a URL
  * state, so it must survive a reload and be shareable) and a button where the
@@ -3421,115 +3186,6 @@ html:has(form:focus-within ~ .save-bar) {
   color: var(--color-primary-on-soft);
 }
 
-.admin-chip-count {
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-normal);
-  color: var(--color-text-faint);
-  font-variant-numeric: tabular-nums;
-}
-
-.admin-chip[aria-current="page"] .admin-chip-count,
-.admin-chip[aria-pressed="true"] .admin-chip-count {
-  color: inherit;
-}
-
-/* Compact select that matches the chip/search metrics. */
-.admin-select {
-  height: 36px;
-  padding: 0 10px;
-  border: 1px solid var(--color-border-strong);
-  border-radius: 9px;
-  background: var(--color-surface);
-  color: var(--color-text);
-  font: inherit;
-  font-size: var(--fs-sm);
-}
-
-/* ---- Bulk-selection bar -------------------------------------------- */
-/* Appears above a table once rows are ticked. Tinted rather than filled so it
-   reads as a state of the list, not a new page region. */
-.admin-selection-bar {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  flex-wrap: wrap;
-  padding: 10px 14px;
-  margin-bottom: var(--sp-3);
-  border: 1px solid var(--color-border-soft);
-  border-radius: var(--radius-lg);
-  background: var(--color-primary-soft);
-  color: var(--color-primary-on-soft);
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
-}
-
-/* ---- Frame (card with a header strip) ------------------------------- */
-/*
- * The third card shape, and it needs its own name for a reason worth stating.
- *
- * `.admin-card` (above) is a padded box. `.admin-panel` (in
- * `admin-screens.css`) is ALSO a padded box — a second name for the same
- * object, used by ~20 screens. `.admin-frame` is genuinely different: a header
- * strip, then a body with its own padding, with the rule between them running
- * EDGE TO EDGE. A padded card cannot do that; its padding stops the rule short,
- * which is precisely the difference between a titled box and a framed one.
- *
- * It is NOT called `.admin-panel--framed`. That would be a modifier on a class
- * whose base rule sets the padding this shape must not have, so every use would
- * be one rule fighting another, and `admin-screens.css` loads AFTER this file —
- * the base would win. A different shape gets a different name.
- */
-.admin-frame {
-  background: var(--color-surface);
-  border: 1px solid var(--color-border);
-  border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-xs);
-  overflow: hidden;
-}
-
-.admin-frame-head {
-  display: flex;
-  align-items: center;
-  gap: 10px;
-  padding: 14px var(--sp-4);
-  border-bottom: 1px solid var(--color-border-soft);
-}
-
-.admin-frame-head h2,
-.admin-frame-head h3 {
-  flex: 1;
-  min-width: 0;
-  margin: 0;
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.admin-frame-body {
-  padding: var(--sp-4);
-}
-
-/* Tight body for a panel that holds nothing but key/value rows. */
-.admin-frame-body--rows {
-  padding: 6px var(--sp-4) 14px;
-}
-
-.admin-frame-note {
-  flex: none;
-  max-width: 50%;
-  padding: 3px 9px;
-  border-radius: var(--radius-full);
-  background: var(--color-surface-2);
-  color: var(--color-text-muted);
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-semibold);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 /*
  * The icon tile beside a panel title, and beside a stat value. `data-tone`
  * picks the pair; the default is the neutral surface tint.
@@ -3547,12 +3203,6 @@ html:has(form:focus-within ~ .save-bar) {
   border-radius: 7px;
   background: var(--color-surface-2);
   color: var(--color-text-faint);
-}
-
-.admin-tile--lg {
-  width: 32px;
-  height: 32px;
-  border-radius: 9px;
 }
 
 .admin-tile[data-tone="primary"] {
@@ -3574,82 +3224,6 @@ html:has(form:focus-within ~ .save-bar) {
 .admin-tile[data-tone="info"] {
   background: var(--color-info-soft);
   color: var(--color-info-on-soft);
-}
-
-/* Key/value row inside a panel body. */
-.admin-kv {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-3);
-  padding: 10px 0;
-  border-bottom: 1px solid var(--color-border-soft);
-}
-
-.admin-kv:last-child {
-  border-bottom: 0;
-}
-
-.admin-kv-key {
-  flex: 1;
-  min-width: 0;
-  font-size: var(--fs-sm);
-  color: var(--color-text-muted);
-}
-
-.admin-kv-value {
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
-  font-variant-numeric: tabular-nums;
-  text-align: right;
-}
-
-.admin-kv-value[data-tone="success"] {
-  color: var(--color-success-on-soft);
-}
-.admin-kv-value[data-tone="danger"] {
-  color: var(--color-danger-on-soft);
-}
-.admin-kv-value[data-tone="muted"] {
-  color: var(--color-text-muted);
-}
-
-/* ---- Settings rows (label + hint on the left, control on the right) - */
-.admin-setting-row {
-  display: grid;
-  grid-template-columns: 1fr;
-  gap: var(--sp-2);
-  align-items: start;
-  padding: 13px 0;
-  border-bottom: 1px solid var(--color-border-soft);
-}
-
-.admin-setting-row:last-child {
-  border-bottom: 0;
-}
-
-@media (min-width: 720px) {
-  .admin-setting-row {
-    grid-template-columns: 200px minmax(0, 1fr);
-    gap: var(--sp-4);
-  }
-}
-
-.admin-setting-label {
-  display: flex;
-  flex-direction: column;
-  gap: 3px;
-}
-
-.admin-setting-label > span:first-child {
-  font-size: var(--fs-sm);
-  font-weight: var(--fw-semibold);
-  color: var(--color-text);
-}
-
-.admin-setting-hint {
-  font-size: var(--fs-xs);
-  color: var(--color-text-faint);
-  line-height: var(--lh-normal);
 }
 
 /* ---- Definition list used for read-only detail panes ---------------- */
@@ -3681,32 +3255,15 @@ html:has(form:focus-within ~ .save-bar) {
 }
 
 /* ---- Monospace / code fragments ------------------------------------- */
-/* Slugs, ids, resource paths and timestamps. Tabular figures so a column of
-   them lines up, and `break-all` because an id must never widen a table. */
-/*
- * `nowrap` on the shared rule, `break-all` only on `.cell-code`.
- *
- * These started as one rule with `word-break: break-all`, which is right for an
- * identifier (one long id must never widen a table) and wrong for everything
- * else: it broke `2026-09-02 01:58:27` across two lines mid-second in the audit
- * trail's timestamp column. A timestamp is a fixed-width atom — if the column
- * is too narrow the TABLE should scroll, which it can, because every table here
- * sits in an `overflow-x: auto` wrapper.
- */
-.admin-mono,
+/* Slugs, ids, paths, and hashes. Tabular figures so that a column of them lines
+   up, and `break-all` because an id must never widen a table. Not for a
+   timestamp: that broke in the middle of its seconds, while its table can
+   scroll. */
 .cell-code {
   font-family: var(--font-mono);
   font-size: var(--fs-xs);
   font-variant-numeric: tabular-nums;
   color: var(--color-text-muted);
-}
-
-.admin-mono {
-  white-space: nowrap;
-}
-
-/* Identifiers, paths and hashes: break anywhere rather than widen the table. */
-.cell-code {
   word-break: break-all;
 }
 
@@ -3739,15 +3296,6 @@ html:has(form:focus-within ~ .save-bar) {
  */
 .cell-muted {
   overflow-wrap: anywhere;
-}
-
-.admin-code-inline {
-  padding: 1px 5px;
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-2);
-  font-family: var(--font-mono);
-  font-size: 0.92em;
-  word-break: break-all;
 }
 
 /* ---- Reduced motion ------------------------------------------------- */
@@ -4004,49 +3552,17 @@ html:has(form:focus-within ~ .save-bar) {
 }
 
 /*
- * Optional icon-head row — pairs an `.admin-tile` (existing icon-tile
- * primitive, above) with an optional `.admin-stat-card-delta`. Ported from
- * the legacy `.stat-head`/`.stat-delta` pair (admin-screens.css) so a
- * migrated screen keeps its icon+trend affordance without a second card
- * system (decision recorded in docs/awcms/admin-ui-parity-matrix.md §4/§7
- * wave 2).
+ * Optional icon-head row — an `.admin-tile` (existing icon-tile primitive,
+ * above) at one end, and room for a second element at the other. Ported from
+ * the legacy `.stat-head` (admin-screens.css) so a migrated screen keeps its
+ * icon without a second card system (decision recorded in
+ * docs/awcms/admin-ui-parity-matrix.md §4/§7 wave 2).
  */
 .admin-stat-card-head {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-2);
-}
-
-/*
- * Signed delta ("+12%" / "-4%"). The sign is never carried by colour alone —
- * this class only supplies the colour half of that pairing; the CONSUMER is
- * required to (1) write the leading "+"/"-"/"±" character into the value's
- * own text (never inferred from `data-tone` by CSS content), and (2) pair a
- * visually-hidden translated word ("increase"/"decrease"/"no change") for
- * assistive tech that skips generated content. Plain (non-soft)
- * success/danger text on the card's plain surface — the role tokens.css
- * tunes `--color-success`/`--color-danger` for (see the "status colours
- * used as TEXT on a plain surface" entries in
- * scripts/design-token-contrast-check.ts), not the `-on-soft` family, which
- * is tuned for a `-soft` tinted background only.
- */
-.admin-stat-card-delta {
-  display: inline-flex;
-  align-items: center;
-  gap: 3px;
-  font-size: var(--fs-xs);
-  font-weight: var(--fw-semibold);
-  color: var(--color-text-faint);
-  font-variant-numeric: tabular-nums;
-}
-
-.admin-stat-card-delta[data-tone="positive"] {
-  color: var(--color-success);
-}
-
-.admin-stat-card-delta[data-tone="negative"] {
-  color: var(--color-danger);
 }
 
 /* ---- Status pill -------------------------------------------------------
@@ -4514,14 +4030,15 @@ html:has(form:focus-within ~ .save-bar) {
   font-size: var(--fs-xs);
 }
 
-/* Footer: range, rows-per-page, Previous / Next. */
+/* Footer: range, rows-per-page, Previous / Next. The table above it keeps the
+   distance. */
 .data-pager {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-3);
-  padding: var(--sp-3) 0;
+  padding-bottom: var(--sp-3);
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
 }
@@ -4591,6 +4108,12 @@ html:has(form:focus-within ~ .save-bar) {
 @media (max-width: 767.98px) {
   .data-table--stack .data-sort-link {
     visibility: hidden;
+  }
+
+  /* Cards stand 12px apart. The pager stands further away than that, so that it
+     does not look like one of them. */
+  .data-pager {
+    padding-top: var(--sp-3);
   }
 }
 

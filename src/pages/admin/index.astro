@@ -485,8 +485,7 @@ const ICON_MODULES =
     --kpi-accent: var(--color-border);
   }
 
-  /* Grid placement dropped with the grid. 32px to match `.admin-tile--lg`, so a
-     dashboard tile and a panel tile are one object. */
+  /* Grid placement dropped with the grid. */
   .kpi-icon {
     display: inline-flex;
     align-items: center;
@@ -649,6 +648,8 @@ const ICON_MODULES =
   .table-scroll {
     overflow-x: auto;
     -webkit-overflow-scrolling: touch;
+    /* The card around it keeps the distance. */
+    margin-block: 0;
   }
 
   .dashboard-card table {

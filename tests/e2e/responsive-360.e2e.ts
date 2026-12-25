@@ -17,8 +17,8 @@
  *
  * 1024px is not a phone width — it is where `.admin-brand-cluster` widens
  * to line up with the (now fixed-position) sidebar AND, one pixel below,
- * where `.admin-palette-open`/`.admin-tenant-switch` are still both shown
- * (they only hide BELOW 1024, per the `@media (max-width: 1023.98px)` rule
+ * where `.admin-palette-open` and a tenant switcher (gone since) were still both
+ * shown (they only hid BELOW 1024, per the `@media (max-width: 1023.98px)` rule
  * this fix widened to `1024px`). That combination briefly made every topbar
  * control visible at once while the brand cluster also claimed its widest
  * reserved space, and `.admin-user-menu` had no floor of its own
@@ -176,6 +176,7 @@ import {
   seedErasureRequest
 } from "./support/e2e-erasure-request";
 import { seedRestrictedUser } from "./support/e2e-restricted-user";
+import { measureTableDistances } from "./support/e2e-table-distance";
 
 // Each viewport gets its own `test()` below via `page.setViewportSize`, rather
 // than a file-level `test.use({ viewport })`, because that API can only
@@ -375,7 +376,8 @@ async function checkCards(
 
 /**
  * Load one address and check that neither the page nor a card in it is wider
- * than its place. Returns how many cards were measured.
+ * than its place, and that nothing touches a table. Returns how many cards were
+ * measured.
  */
 async function checkFits(
   page: Page,
@@ -421,6 +423,11 @@ async function checkFits(
       )
       .toBeLessThanOrEqual(width + OVERFLOW_TOLERANCE_PX);
   }
+
+  const { touching } = await measureTableDistances(page);
+  expect
+    .soft(touching, `${url} at ${width}px: something touches a table`)
+    .toEqual([]);
 
   return checkCards(page, url, width);
 }
