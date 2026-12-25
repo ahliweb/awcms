@@ -422,9 +422,11 @@ paths:
             schema:
               type: object
               required: [redirects]
+              additionalProperties: false
               properties:
                 dryRun:
                   type: boolean
+                  nullable: true
                   default: false
                 redirects:
                   type: array

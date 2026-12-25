@@ -477,6 +477,9 @@ describe("window parsing", () => {
     expect(
       parse("from=2026-10-01T00:00:00+07:00&to=2026-10-08T00:00:00Z").valid
     ).toBe(false);
+    expect(
+      parse("from=2026-09-31T00:00:00Z&to=2026-10-08T00:00:00Z").valid
+    ).toBe(false);
   });
 
   test("a window over the maximum is refused", () => {

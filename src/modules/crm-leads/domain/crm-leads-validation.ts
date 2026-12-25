@@ -48,6 +48,7 @@ import {
   type StageCategory,
   type TransitionGuard
 } from "./crm-leads-constants";
+import { parseRealInstant } from "../../_shared/calendar-date";
 
 export type FieldError = { field: string; message: string };
 export type Validated<T> =
@@ -241,9 +242,9 @@ class Reader {
   /**
    * An ISO-8601 instant with a zone, never in the future. `options.earliest`
    * adds a lower bound (the milestone's `occurredAt`, audit L2): without one an
-   * instant of year 0 or a negative year parses fine here and PostgreSQL then
-   * refuses it as out of range, a 500. Only callers that pass it change; every
-   * other caller keeps its behaviour.
+   * instant of a negative year parses fine here and PostgreSQL then refuses it
+   * as out of range, a 500. Only callers that pass it change; every other
+   * caller keeps its behaviour.
    */
   instant(
     name: string,
@@ -259,7 +260,7 @@ class Reader {
       return undefined;
     }
 
-    const parsed = new Date(value);
+    const parsed = parseRealInstant(value);
 
     if (
       Number.isNaN(parsed.getTime()) ||

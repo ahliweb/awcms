@@ -805,6 +805,9 @@ msgstr "Hanya hitungan agregat — apa yang direncanakan, diarsipkan, atau diber
 msgid "Aggregate type"
 msgstr "Tipe agregat"
 
+msgid "A dot may only stand between other characters, and the part after the @ must contain one, as in name@example.com."
+msgstr "Titik hanya boleh berada di antara karakter lain, dan bagian setelah @ harus memuat titik, seperti nama@contoh.com."
+
 msgid "A group is a subject: it can hold role grants, and everyone in it holds them too. Granting a group a role is done from the role assignment surface — this screen manages who is in which group."
 msgstr "Grup adalah subjek: ia bisa memegang pemberian peran, dan semua anggotanya ikut memegangnya. Memberikan peran kepada grup dilakukan dari permukaan penetapan peran — layar ini mengelola siapa berada di grup mana."
 
@@ -2065,6 +2068,10 @@ msgstr "Registri siklus hidup"
 msgid "Link"
 msgstr "Tautkan"
 
+msgctxt "noun"
+msgid "Link"
+msgstr "Tautan"
+
 msgid "Listing"
 msgstr "Daftar"
 
@@ -2794,8 +2801,8 @@ msgstr "Hanya baca di sini. Menambah, mengedit, dan menghapus penyedia tetap di"
 msgid "Read-only: you do not have permission to change the sidebar arrangement."
 msgstr "Hanya baca: Anda tidak punya izin untuk mengubah susunan menu samping."
 
-msgid "Rearrange this tenant&rsquo;s admin sidebar. The list of links comes from the installed modules and cannot be added to here &mdash; you can reorder, rename, move between sections, or hide an entry."
-msgstr "Susun ulang menu samping admin tenant ini. Daftar tautannya berasal dari modul terpasang dan tidak bisa ditambah dari sini &mdash; Anda bisa mengurutkan ulang, mengganti nama, memindahkan antar seksi, atau menyembunyikan sebuah entri."
+msgid "Rearrange this tenant's admin sidebar. The list of links comes from the installed modules and cannot be added to here — you can reorder, rename, move between sections, or hide an entry."
+msgstr "Susun ulang menu samping admin tenant ini. Daftar tautannya berasal dari modul terpasang dan tidak bisa ditambah dari sini — Anda bisa mengurutkan ulang, mengganti nama, memindahkan antar seksi, atau menyembunyikan sebuah entri."
 
 msgid "Reason"
 msgstr "Alasan"
@@ -3202,8 +3209,8 @@ msgstr "terjadwal. Pengiriman yang masuk dead-letter sudah menghabiskan percobaa
 msgid "Schedule a new export"
 msgstr "Jadwalkan ekspor baru"
 
-msgid "schedule. A subscription the push service reports as gone is disabled rather than deleted, so it can still answer &quot;why did this user stop getting notifications&quot;."
-msgstr "terjadwal. Langganan yang dilaporkan hilang oleh layanan push dinonaktifkan alih-alih dihapus, sehingga ia masih bisa menjawab &quot;kenapa pengguna ini berhenti menerima notifikasi&quot;."
+msgid "schedule. A subscription the push service reports as gone is disabled rather than deleted, so it can still answer “why did this user stop getting notifications”."
+msgstr "terjadwal. Langganan yang dilaporkan hilang oleh layanan push dinonaktifkan alih-alih dihapus, sehingga ia masih bisa menjawab “kenapa pengguna ini berhenti menerima notifikasi”."
 
 msgid "Scheduled export configurations for this tenant."
 msgstr "Konfigurasi ekspor terjadwal untuk tenant ini."
@@ -3439,8 +3446,8 @@ msgstr "Kirim untuk ditinjau"
 msgid "Submitted"
 msgstr "Dikirim"
 
-msgid "Successes as well as failures. A provider that started answering slowly, or one that changed which endpoints it accepts, is a pattern across both — a failures-only list answers &quot;what broke&quot; and never &quot;since when&quot;."
-msgstr "Keberhasilan sekaligus kegagalan. Penyedia yang mulai menjawab lambat, atau yang mengubah endpoint mana yang diterimanya, adalah pola yang terbaca dari keduanya — daftar yang hanya berisi kegagalan menjawab &quot;apa yang rusak&quot; dan tidak pernah &quot;sejak kapan&quot;."
+msgid "Successes as well as failures. A provider that started answering slowly, or one that changed which endpoints it accepts, is a pattern across both — a failures-only list answers “what broke” and never “since when”."
+msgstr "Keberhasilan sekaligus kegagalan. Penyedia yang mulai menjawab lambat, atau yang mengubah endpoint mana yang diterimanya, adalah pola yang terbaca dari keduanya — daftar yang hanya berisi kegagalan menjawab “apa yang rusak” dan tidak pernah “sejak kapan”."
 
 msgid "Suggestion limit"
 msgstr "Batas saran"

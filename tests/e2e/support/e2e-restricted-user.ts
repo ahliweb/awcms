@@ -1,6 +1,6 @@
 /**
  * Seed a tenant user whose role holds NOTHING, every read, or every read and
- * the right to decide an erasure request.
+ * one permission that the owner of the tenant cannot use.
  *
  * ## Why this is seeded rather than invited
  *
@@ -35,9 +35,11 @@
  * are per-screen knowledge rather than one rule — stated here so the gap is
  * visible rather than assumed closed.
  *
- * `erasure-checker` exists for one such screen. `/admin/subject-requests` shows
- * its two decision buttons to nobody who may also REQUEST an erasure (ADR-0094),
- * so the seeded owner, who may do both, never sees them (Issue #2280).
+ * The two checkers exist for two such screens. `/admin/subject-requests` shows
+ * its decision buttons to nobody who may also REQUEST an erasure (ADR-0094), and
+ * `/admin/data-lifecycle` shows "Release" to nobody who may also PLACE a legal
+ * hold (ADR-0037). The seeded owner holds all four permissions, and so never
+ * sees these controls (Issues #2280 and #2262).
  */
 import { hashPassword } from "../../../src/lib/auth/password";
 import { linkIdentityToPrincipal } from "../../../src/modules/identity-access/application/principal-store";
@@ -61,13 +63,21 @@ export type RestrictedUser = {
  * triples rather than one, so a source extractor would have quietly
  * under-granted for those and then blamed the screens for denying.
  *
- * `erasure-checker` — `read`, plus `data_lifecycle.subject_erasure.approve`.
+ * `erasure-checker`, `hold-checker` — `read`, plus the permission named in
+ * `ACCOUNTS`.
  */
-export type RestrictedGrant = "none" | "read" | "erasure-checker";
+export type RestrictedGrant =
+  "none" | "read" | "erasure-checker" | "hold-checker";
 
 const ACCOUNTS: Record<
   RestrictedGrant,
-  { loginIdentifier: string; roleCode: string; roleName: string }
+  {
+    loginIdentifier: string;
+    roleCode: string;
+    roleName: string;
+    /** The one permission besides every read. */
+    permission?: string;
+  }
 > = {
   none: {
     loginIdentifier: "e2e-restricted@example.com",
@@ -82,7 +92,14 @@ const ACCOUNTS: Record<
   "erasure-checker": {
     loginIdentifier: "e2e-erasure-checker@example.com",
     roleCode: "e2e_erasure_checker",
-    roleName: "E2E Erasure Checker"
+    roleName: "E2E Erasure Checker",
+    permission: "data_lifecycle.subject_erasure.approve"
+  },
+  "hold-checker": {
+    loginIdentifier: "e2e-hold-checker@example.com",
+    roleCode: "e2e_hold_checker",
+    roleName: "E2E Hold Checker",
+    permission: "data_lifecycle.legal_hold.release"
   }
 };
 
@@ -162,7 +179,7 @@ export async function seedRestrictedUser(
 
       if (grant !== "none") {
         // Every TENANT-scoped read, and nothing else but the one permission of
-        // the checker. The `scope` filter is the same one the owner bootstrap
+        // a checker. The `scope` filter is the same one the owner bootstrap
         // uses and for the same reason (ADR-0053): without it a future PLATFORM
         // permission would be handed to an ordinary tenant role the moment it is
         // declared.
@@ -172,12 +189,8 @@ export async function seedRestrictedUser(
           WHERE scope = 'tenant'
             AND (
               action = 'read'
-              OR (
-                ${grant === "erasure-checker"}
-                AND module_key = 'data_lifecycle'
-                AND activity_code = 'subject_erasure'
-                AND action = 'approve'
-              )
+              OR concat_ws('.', module_key, activity_code, action)
+                 = ${ACCOUNTS[grant].permission ?? ""}
             )
         `;
       }

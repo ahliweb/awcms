@@ -24,6 +24,8 @@ export type CardReport = {
  * - Nothing in it is wider than the card.
  * - Every cell shows its label. The column headers are hidden, so a cell without
  *   one shows a value that nobody can place.
+ * - Every cell shows its value as it is stored. A key in capitals is a different
+ *   key to the person who has to type it (Issue #2298).
  * - No short word in it is broken. The parts of a cell stand beside each other,
  *   and when they squeeze each other a word or the text of a button ends up as
  *   one letter per line, which no measurement of widths reports.
@@ -69,6 +71,11 @@ export function measureCards(page: Page): Promise<CardReport> {
 
         if (label && getComputedStyle(cell, "::before").content === "none") {
           wrong.add(`the label "${label}" is not shown`);
+        }
+
+        if (getComputedStyle(cell).textTransform !== "none") {
+          const text = cell.innerText.replace(/\s+/g, " ").trim();
+          wrong.add(`"${text}" (${label}) is not shown as it is stored`);
         }
       }
 

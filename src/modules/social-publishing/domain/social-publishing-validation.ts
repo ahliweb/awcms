@@ -15,6 +15,7 @@ import {
   isSocialPublishTrigger,
   type SocialPublishTrigger
 } from "./social-publishing-constants";
+import { parseRealInstant } from "../../_shared/calendar-date";
 
 export type ValidationError = { field: string; message: string };
 
@@ -70,7 +71,7 @@ function parseInstant(
     return undefined;
   }
 
-  const date = new Date(value);
+  const date = parseRealInstant(value);
 
   if (Number.isNaN(date.getTime())) {
     errors.push({ field, message: "Not a valid timestamp." });

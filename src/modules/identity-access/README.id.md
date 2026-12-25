@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:e53035038269ede5ef0022ef4727c59690e4721dcaf1fc79ee6914dcf70ce4ca -->
+<!-- i18n-source-hash: sha256:be6b5086a3a42c592a92c9df7a80f0a2301bbff27bf0385b0c8a14098a7388ba -->
 
 # Identity & Access
 
@@ -407,6 +407,13 @@ Diadaptasi dari awcms-micro. `POST /api/v1/auth/register` (publik) +
   `status`, `tenantUserId`) dan TIDAK menerima password sama sekali.
   Validator mengembalikan tepat dua field, dan itu ditegakkan dua arah (runtime
   key-set + struktural "field apa saja yang dibaca dari body").
+- **Alamatnya harus bisa dijangkau surel** (Issue #2260,
+  `domain/new-account-address.ts`): yang diminta peramban dari
+  `<input type="email">`, ditambah titik sebelum `@` hanya di antara karakter
+  lain dan domain yang memuat titik. Undangan mengikuti aturan yang sama.
+  Pemulihan kata sandi tetap memakai pemeriksaan yang lebih longgar
+  (`isMailableLoginIdentifier`), jadi akun yang sudah memakai alamat bentuk lain
+  tidak terkunci.
 - **TIDAK menyimpan kredensial — menyimpang dari micro secara sengaja.** Versi
   micro menyimpan hash argon2id yang dipilih penyubmit anonim tak terverifikasi
   untuk akun yang mungkin tak pernah ada. Di sini approval membuat identity

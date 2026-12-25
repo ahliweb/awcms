@@ -59,6 +59,7 @@ import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { listRoles } from "../../modules/identity-access/application/access-directory";
 import { resolveGranterBoundMode } from "../../modules/identity-access/application/granter-bounds";
+import { NEW_ACCOUNT_ADDRESS_PATTERN } from "../../modules/identity-access/domain/new-account-address";
 import {
   rolePickerDisabled,
   rolePickerNote
@@ -288,6 +289,10 @@ function isPending(invitation: InvitationView): boolean {
             name="loginIdentifier"
             type="email"
             required
+            pattern={NEW_ACCOUNT_ADDRESS_PATTERN}
+            title={t(
+              "A dot may only stand between other characters, and the part after the @ must contain one, as in name@example.com."
+            )}
             autocomplete="off"
           />
 

@@ -224,6 +224,13 @@ suite("self-registration integration (Wave 2 delta auth)", () => {
     expect(await rowCount(TENANT_A)).toBe(1);
   });
 
+  test("an address that mail cannot reach leaves no request behind (#2260)", async () => {
+    const result = await submit(TENANT_A, "ada.@example.com");
+
+    expect(result).toEqual({ outcome: "not_mailable" });
+    expect(await rowCount(TENANT_A)).toBe(0);
+  });
+
   test("an address that already has an account is refused, silently", async () => {
     const sent: Sent = [];
     const first = await submit(TENANT_A);

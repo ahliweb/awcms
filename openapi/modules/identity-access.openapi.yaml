@@ -470,7 +470,7 @@ paths:
       tags:
         - Identity & Access
       summary: Replace a dynamic ABAC (DSL) policy (high-risk; audit-logged; only valid DSL is stored).
-      description: Validates the condition DSL fail-closed before any write. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
+      description: Validates the condition DSL fail-closed before any write. A policy from GET cannot be sent back as it is, because its `id`, `isDslManaged`, `createdAt` and `updatedAt` are refused. Gated on `identity_access.abac_policies.configure`. 404 when the policy does not exist; 409 on a policyCode collision.
       requestBody:
         required: true
         content:
@@ -1965,7 +1965,12 @@ paths:
                 loginIdentifier:
                   type: string
                   maxLength: 320
-                  description: Must be an email address — the approval link is sent to it.
+                  description: >-
+                    Must be an email address — the approval link is sent to it.
+                    Checked like the value of an HTML `<input type="email">`,
+                    and stricter in two ways (Issue #2260): a dot before the
+                    `@` only stands between other characters, and the domain
+                    contains a dot.
                 turnstileToken:
                   type: string
                   description: >-
@@ -2279,6 +2284,7 @@ paths:
                 - tenantUserId
                 - scopeType
                 - scopeId
+              additionalProperties: false
               properties:
                 tenantUserId:
                   type: string
@@ -2296,12 +2302,14 @@ paths:
                 effectiveFrom:
                   type: string
                   format: date-time
+                  nullable: true
                 effectiveTo:
                   type: string
                   format: date-time
                   nullable: true
                 isTemporary:
                   type: boolean
+                  nullable: true
                 reason:
                   type: string
                   nullable: true
@@ -2548,6 +2556,7 @@ paths:
                 - subjectTenantUserId
                 - justification
                 - effectiveTo
+              additionalProperties: false
               properties:
                 ruleKey:
                   type: string
@@ -2568,6 +2577,7 @@ paths:
                 effectiveFrom:
                   type: string
                   format: date-time
+                  nullable: true
                 effectiveTo:
                   type: string
                   format: date-time
@@ -6405,7 +6415,10 @@ components:
         loginIdentifier:
           type: string
           maxLength: 320
-          description: An email address. Stored trimmed and NEVER lowercased, matching every identifier lookup on the auth path.
+          description: >-
+            An email address, in the shape that `POST /api/v1/auth/register`
+            describes. Stored trimmed and NEVER lowercased, matching every
+            identifier lookup on the auth path.
         displayName:
           type: string
           maxLength: 120
@@ -6942,6 +6955,7 @@ components:
         - policyCode
         - effect
         - conditions
+      additionalProperties: false
       properties:
         policyCode:
           type: string
@@ -6977,6 +6991,7 @@ components:
           $ref: "#/components/schemas/AbacDslPolicyConditions"
         isActive:
           type: boolean
+          nullable: true
           description: On create only — author enabled immediately. Defaults to false (author, then enable).
     AbacSimulationRequest:
       type: object

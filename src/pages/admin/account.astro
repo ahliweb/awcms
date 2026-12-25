@@ -743,7 +743,12 @@ const themeOptions = [
         {t("No other sessions to show.")}
       </p>
     ) : (
-      <div class="table-scroll">
+      <div
+        class="table-scroll"
+        role="region"
+        tabindex="0"
+        aria-labelledby="account-sessions-heading"
+      >
         <table
           class="admin-table data-table--stack"
           id="account-sessions-table"
@@ -763,7 +768,7 @@ const themeOptions = [
             {sessions.map((session) => (
               <tr>
                 <td data-label={t("Device")}>
-                  {session.userAgentSummary ?? t("Unknown device")}
+                  <span>{session.userAgentSummary ?? t("Unknown device")}</span>
                   {session.current && (
                     <span class="admin-status-pill" data-tone="primary">
                       <span class="admin-status-pill-dot" aria-hidden="true" />
@@ -847,10 +852,6 @@ const themeOptions = [
     list-style: none;
     padding: 0;
     font-family: var(--font-mono, monospace);
-  }
-
-  .badge-current {
-    margin-inline-start: var(--sp-2);
   }
 
   /* `[hidden]` alone loses to any rule that sets `display` — the trap that made

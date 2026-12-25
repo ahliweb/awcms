@@ -243,6 +243,17 @@ suite("password reset integration (Wave 2 delta auth)", () => {
     expect(rows[0]!.used_at).toBeNull();
   });
 
+  test("an account whose address a new account may no longer have still gets its link (#2260)", async () => {
+    const oldAddress = "owner.@example.com";
+    await seedAccount(TENANT_A, oldAddress);
+    const sent: Sent = [];
+
+    const result = await request(TENANT_A, oldAddress, stubPort(sent));
+
+    expect(result.outcome).toBe("enqueued");
+    expect(sent).toHaveLength(1);
+  });
+
   test.each([
     ["an unknown identifier", "nobody@example.com"],
     ["a non-mailable identifier", "not-an-address"]

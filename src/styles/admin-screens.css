@@ -23,40 +23,6 @@
  * targets in tables are bumped to >=44px on small screens.
  */
 
-/* ==================================================================== */
-/* Page header — title + supporting description                         */
-/* ==================================================================== */
-/*
- * ADR-0120 — the SHELL owns the page title now.
- *
- * `AdminLayout` renders breadcrumb, `<h1>`, description and the screen's
- * actions in one band above a rule, so a screen no longer positions its own
- * heading. These rules stay because a screen may still head a SUB-section, and
- * because 48 templates use the class — they are the same treatment one level
- * down rather than a second page title.
- */
-.page-header {
-  margin-bottom: var(--sp-5);
-}
-
-.page-header h1,
-.page-header h2 {
-  margin: 0;
-  font-size: var(--fs-md);
-  font-weight: var(--fw-semibold);
-  letter-spacing: var(--tracking-tight);
-  line-height: var(--lh-snug);
-}
-
-.page-header .page-description {
-  margin: var(--sp-2) 0 0;
-  max-width: 70ch;
-  color: var(--color-text-muted);
-  font-size: var(--fs-sm);
-  line-height: var(--lh-normal);
-  text-wrap: pretty;
-}
-
 /* Action row that sits under a header (e.g. a count + a right-aligned CTA). */
 .admin-toolbar {
   display: flex;
@@ -70,9 +36,7 @@
 /* ==================================================================== */
 /* Panel / section wrapper — a titled surface card                       */
 /* ==================================================================== */
-/* ADR-0120 — unchanged in shape, restyled to the redesigned card surface. The
-   framed variant (header strip + edge-to-edge rule) is `.admin-frame` in
-   `admin.css`; see that block for why it is a separate name. */
+/* ADR-0120 — unchanged in shape, restyled to the redesigned card surface. */
 .admin-panel {
   padding: var(--sp-5);
   background: var(--color-surface);
@@ -337,15 +301,17 @@
 /* Table polish (composes admin.css .data-table / .data-table--stack)    */
 /* ==================================================================== */
 
-/* Numeric/id cells in a monospace so codes line up + scan cleanly. */
-.data-table td .cell-code {
-  font-family: var(--font-mono);
-  font-size: var(--fs-xs);
+/* Numeric/id cells are as dark as the rest of the row, so codes scan cleanly.
+   Their monospace font comes from `.cell-code` in admin.css. */
+.data-table tbody .cell-code {
   color: var(--color-text);
 }
 
-.data-table td .cell-muted {
+/* The second text of a cell is lighter than the first, also in a row header,
+   which is bold. */
+.data-table tbody :is(.cell-muted, .admin-card-hint) {
   color: var(--color-text-muted);
+  font-weight: var(--fw-normal);
 }
 
 /* Rejected-dataset failure reason (Issue #768) — escaped text, never HTML. */
@@ -408,8 +374,10 @@
 }
 
 /* /admin/account — single sign-on list (ADR-0096). One row per enabled
-   provider: name, state, action. */
-.account-sso-list {
+   provider: name, state, action. `.plain-list` is the same list for other
+   screens: the deleted pools of /admin/booking/resources. */
+.account-sso-list,
+.plain-list {
   list-style: none;
   padding: 0;
   margin: 0;

@@ -18,6 +18,12 @@
  * back the account-enumeration guarantee the endpoint exists to keep, so the
  * form is replaced by the server's own generic message on any 2xx.
  *
+ * ## The browser checks the fields first
+ *
+ * The other sign-in pages carry `novalidate`. This form does not: this page's
+ * text for a refused request names no field, while the browser puts the cursor
+ * in the field and says what is wrong with it (Issue #2260).
+ *
  * ## Off by default
  *
  * `AUTH_SELF_REGISTRATION_ENABLED` gates the whole flow; when off, this renders
@@ -33,6 +39,7 @@ import "../styles/auth.css";
 import { isSelfRegistrationEnabled } from "../lib/auth/self-registration-config";
 import PublicFormChallengeWidget from "../components/PublicFormChallengeWidget.astro";
 import { PUBLIC_FORM_NAMES } from "../lib/security/public-form-challenge";
+import { NEW_ACCOUNT_ADDRESS_PATTERN } from "../modules/identity-access/domain/new-account-address";
 import { loadTenantPickerModel } from "../modules/tenant-admin/application/tenant-picker-directory";
 import AuthBrandPanel from "../components/AuthBrandPanel.astro";
 import { resolveProductIdentity } from "../lib/product-identity";
@@ -85,7 +92,7 @@ const identity = resolveProductIdentity(process.env);
 
           {enabled && (
             <>
-              <form id="register-form" class="auth-form" novalidate>
+              <form id="register-form" class="auth-form">
                 <p id="register-error" class="auth-error" role="alert" hidden />
 
                 {singleTenant && (
@@ -159,6 +166,8 @@ const identity = resolveProductIdentity(process.env);
                     name="loginIdentifier"
                     type="email"
                     required
+                    pattern={NEW_ACCOUNT_ADDRESS_PATTERN}
+                    title="A dot may only stand between other characters, and the part after the @ must contain one, as in name@example.com."
                     autocomplete="email"
                     spellcheck={false}
                     maxlength="320"

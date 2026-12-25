@@ -20,6 +20,8 @@ import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../../lib/security/request-body-limit";
+import { bodyFieldProblem } from "../../../../../../modules/_shared/body-fields";
+import { parseRealInstant } from "../../../../../../modules/_shared/calendar-date";
 
 const IDEMPOTENCY_SCOPE = "identity_access_sod_conflict_exception_create";
 
@@ -87,19 +89,22 @@ export const GET = defineTenantRoute<ListPrepared>({
   }
 });
 
-type CreateExceptionBody = {
-  ruleKey?: unknown;
-  subjectTenantUserId?: unknown;
-  scopeType?: unknown;
-  scopeId?: unknown;
-  justification?: unknown;
-  effectiveFrom?: unknown;
-  effectiveTo?: unknown;
-};
+const CREATE_FIELDS = {
+  ruleKey: "string",
+  subjectTenantUserId: "string",
+  scopeType: "string",
+  scopeId: "string",
+  justification: "string",
+  effectiveFrom: "string",
+  effectiveTo: "string"
+} as const;
+
+type CreateExceptionBody = Partial<Record<keyof typeof CREATE_FIELDS, unknown>>;
 
 type CreatePrepared = {
   idempotencyKey: string | null;
   malformed: boolean;
+  fieldProblem: string | null;
   ruleKey: string;
   subjectTenantUserId: string;
   scopeType: string | null;
@@ -135,6 +140,7 @@ export const POST = defineTenantRoute<CreatePrepared>({
     return {
       idempotencyKey,
       malformed: Boolean(bodyRead.malformed),
+      fieldProblem: bodyFieldProblem(body, CREATE_FIELDS),
       ruleKey: typeof body.ruleKey === "string" ? body.ruleKey : "",
       subjectTenantUserId:
         typeof body.subjectTenantUserId === "string"
@@ -145,12 +151,12 @@ export const POST = defineTenantRoute<CreatePrepared>({
       justification:
         typeof body.justification === "string" ? body.justification : "",
       effectiveFrom:
-        typeof body.effectiveFrom === "string" && body.effectiveFrom.length > 0
-          ? new Date(body.effectiveFrom)
+        typeof body.effectiveFrom === "string"
+          ? parseRealInstant(body.effectiveFrom)
           : new Date(),
       effectiveTo:
-        typeof body.effectiveTo === "string" && body.effectiveTo.length > 0
-          ? new Date(body.effectiveTo)
+        typeof body.effectiveTo === "string"
+          ? parseRealInstant(body.effectiveTo)
           : new Date(NaN),
       requestHash: computeRequestHash(body)
     };
@@ -197,6 +203,11 @@ export const POST = defineTenantRoute<CreatePrepared>({
       return jsonResponse(existingIdempotency.responseBody, {
         status: existingIdempotency.responseStatus
       });
+    }
+
+    // After the lookup: a key that has an answer gets that answer, or a 409.
+    if (prepared.fieldProblem) {
+      return fail(400, "VALIDATION_ERROR", prepared.fieldProblem);
     }
 
     const result = await createSoDConflictException(

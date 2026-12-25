@@ -402,6 +402,12 @@ Adapted from awcms-micro. `POST /api/v1/auth/register` (public) +
   `status`, `tenantUserId`) and does NOT accept a password at all.
   The validator returns exactly two fields, and that is enforced in both directions (a runtime
   key-set + a structural "which fields are read from the body").
+- **The address has to be one that mail can reach** (Issue #2260,
+  `domain/new-account-address.ts`): what a browser asks of
+  `<input type="email">`, with dots before the `@` only between other characters
+  and a domain that contains a dot. An invitation follows the same rule. Password
+  recovery keeps its looser check (`isMailableLoginIdentifier`), so an account
+  that already has another kind of address is not locked out.
 - **It does NOT store credentials — a deliberate divergence from micro.** The
   micro version stored an argon2id hash chosen by an unverified anonymous submitter
   for an account that might never exist. Here approval creates the identity

@@ -529,6 +529,24 @@ export type AbacPolicyValidation =
 
 const POLICY_CODE_PATTERN = /^[a-z0-9][a-z0-9_.-]{1,98}[a-z0-9]$/i;
 
+/**
+ * Every field of a policy payload. Another name is refused: without its
+ * `moduleKey`, a policy applies to every module.
+ */
+const POLICY_FIELDS: readonly string[] = [
+  "policyCode",
+  "effect",
+  "description",
+  "moduleKey",
+  "activityCode",
+  "action",
+  "resourceType",
+  "dslVersion",
+  "priority",
+  "conditions",
+  "isActive"
+];
+
 function normalizeNullableString(value: unknown): string | null {
   if (value === undefined || value === null) {
     return null;
@@ -615,6 +633,7 @@ export function validateAbacPolicyInput(raw: unknown): AbacPolicyValidation {
   }
 
   for (const field of [
+    "description",
     "moduleKey",
     "activityCode",
     "action",
@@ -625,6 +644,15 @@ export function validateAbacPolicyInput(raw: unknown): AbacPolicyValidation {
       errors.push(`${field} must be a string or null.`);
     }
   }
+
+  if (typeof (raw.isActive ?? false) !== "boolean") {
+    errors.push("isActive must be a boolean.");
+  }
+
+  const unknown = Object.keys(raw).find(
+    (field) => !POLICY_FIELDS.includes(field)
+  );
+  if (unknown !== undefined) errors.push(`Unknown field: ${unknown}.`);
 
   const parsed = parseAbacCondition(raw.conditions);
   if (!parsed.valid) {

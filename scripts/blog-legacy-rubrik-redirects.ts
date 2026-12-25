@@ -22,9 +22,10 @@
  * ## What this does NOT do
  *
  * It does not write. It builds the payload and prints it; loading is
- * `POST /api/v1/seo/redirects/import`, which is itself `dryRun` by default and
- * caps a call at `MAX_REDIRECT_IMPORT_ITEMS` — the constant this script chunks
- * by, imported rather than copied. Two reasons to keep the write out of here:
+ * `POST /api/v1/seo/redirects/import`, which imports for real unless the body
+ * says `dryRun: true`, as every chunk written here does. It caps a call at
+ * `MAX_REDIRECT_IMPORT_ITEMS` — the constant this script chunks by, imported
+ * rather than copied. Two reasons to keep the write out of here:
  * the import endpoint already owns conflict/loop/chain safety and the audit
  * row, and a bulk redirect load is an authoring action that should carry an
  * operator's credential rather than a script's database role.

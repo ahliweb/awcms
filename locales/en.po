@@ -803,6 +803,9 @@ msgstr ""
 msgid "Aggregate type"
 msgstr ""
 
+msgid "A dot may only stand between other characters, and the part after the @ must contain one, as in name@example.com."
+msgstr ""
+
 msgid "A group is a subject: it can hold role grants, and everyone in it holds them too. Granting a group a role is done from the role assignment surface — this screen manages who is in which group."
 msgstr ""
 
@@ -2075,6 +2078,10 @@ msgstr ""
 msgid "Link"
 msgstr ""
 
+msgctxt "noun"
+msgid "Link"
+msgstr ""
+
 msgid "Listing"
 msgstr ""
 
@@ -2804,7 +2811,7 @@ msgstr ""
 msgid "Read-only: you do not have permission to change the sidebar arrangement."
 msgstr ""
 
-msgid "Rearrange this tenant&rsquo;s admin sidebar. The list of links comes from the installed modules and cannot be added to here &mdash; you can reorder, rename, move between sections, or hide an entry."
+msgid "Rearrange this tenant's admin sidebar. The list of links comes from the installed modules and cannot be added to here — you can reorder, rename, move between sections, or hide an entry."
 msgstr ""
 
 msgid "Reason"
@@ -3212,7 +3219,7 @@ msgstr ""
 msgid "Schedule a new export"
 msgstr ""
 
-msgid "schedule. A subscription the push service reports as gone is disabled rather than deleted, so it can still answer &quot;why did this user stop getting notifications&quot;."
+msgid "schedule. A subscription the push service reports as gone is disabled rather than deleted, so it can still answer “why did this user stop getting notifications”."
 msgstr ""
 
 msgid "Scheduled export configurations for this tenant."
@@ -3449,7 +3456,7 @@ msgstr ""
 msgid "Submitted"
 msgstr ""
 
-msgid "Successes as well as failures. A provider that started answering slowly, or one that changed which endpoints it accepts, is a pattern across both — a failures-only list answers &quot;what broke&quot; and never &quot;since when&quot;."
+msgid "Successes as well as failures. A provider that started answering slowly, or one that changed which endpoints it accepts, is a pattern across both — a failures-only list answers “what broke” and never “since when”."
 msgstr ""
 
 msgid "Suggestion limit"

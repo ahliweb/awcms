@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](admin-ui-parity-matrix.md)
 
-<!-- i18n-source-hash: sha256:84a4195eca683051ae76b630909001e544e383620f65f38eca309604bb6c97c2 -->
+<!-- i18n-source-hash: sha256:6bf96c938a8c506392c064d461c8e9cd1d00d65ceb282443511f4bbe7d7e5b83 -->
 
 # Matriks paritas UI/UX admin AWCMS ↔ awcms-one
 
@@ -548,6 +548,8 @@ ada dan seharusnya tidak memperkenalkan yang baru).
   dari empat layar yang bermigrasi menghitung delta tren atau ikon KPI hari
   ini (data nyata saja, §Aturan yang berlaku di seluruh dokumen) — jadi
   keduanya menunggu layar mana pun di masa depan yang membutuhkannya.
+  (Issue #2318 kemudian menghapus modifier delta, karena tidak ada layar yang
+  memakainya.)
   `APP_BUDGET_BYTES` milik `build:asset-budget:check` dinaikkan dari 239.956
   menjadi 240.975 (total terukur aktual, tanpa margin tambahan — lihat
   komentar ledger `scripts/client-asset-budget.ts` sendiri).
@@ -864,7 +866,8 @@ pertanyaan terbuka yang disengaja. Ketiganya kini terselesaikan:
   gelombang 2–7 mengubahnya, sesuai paket di §7, semuanya kini **SELESAI**.
 - Pertanyaan afordansi delta/head `.stat-card` vs `.admin-stat-card` (§4)
   diselesaikan gelombang 2: di-port sebagai `.admin-stat-card-head`/
-  `.admin-stat-card-delta`. Pertanyaan two-pane `approvals.astro` (§6.4)
+  `.admin-stat-card-delta` (Issue #2318 menghapus yang kedua lagi, karena tidak
+  ada layar yang memakainya). Pertanyaan two-pane `approvals.astro` (§6.4)
   diselesaikan gelombang 4: mempertahankan drill-in query-param, tanpa
   perubahan routing `.admin-two-pane`.
 - `docs/awcms/14_ui_ux_design_system.md` kini menyatakan aturan komposisi

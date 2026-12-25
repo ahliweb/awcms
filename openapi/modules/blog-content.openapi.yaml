@@ -850,8 +850,14 @@ paths:
         - Blog Content
       operationId: blogListPostRevisions
       summary: List a post's revision history
-      description: Gated by blog_content.revisions.read. Newest first.
+      description: Gated by blog_content.revisions.read. Newest first. ?limit= bounded.
       parameters:
+        - name: limit
+          in: query
+          schema:
+            type: integer
+            minimum: 1
+            maximum: 100
         - $ref: "#/components/parameters/CorrelationId"
       responses:
         "200":
@@ -1068,13 +1074,18 @@ paths:
         - Blog Content
       operationId: blogListPages
       summary: List this tenant's non-deleted blog pages
-      description: Gated by blog_content.pages.read. Optional ?status= filter, ?limit= bounded.
+      description: Gated by blog_content.pages.read. Optional ?status= and ?pageType= filters, ?limit= bounded.
       parameters:
         - name: status
           in: query
           schema:
             type: string
             enum: [draft, review, scheduled, published, archived]
+        - name: pageType
+          in: query
+          schema:
+            type: string
+            enum: [standard, landing, legal, system]
         - name: limit
           in: query
           schema:
@@ -2050,7 +2061,7 @@ paths:
           required: true
           schema:
             type: string
-        - name: resourceType
+        - name: type
           in: query
           schema:
             type: string

@@ -18,6 +18,8 @@
  * + rotation knobs), so there is no config-shape hazard in reassigning an
  * existing row to a different placement via PATCH.
  */
+import { parseRealInstant } from "../../_shared/calendar-date";
+
 export type AdPlacementKey =
   | "header_banner"
   | "below_headline"
@@ -340,7 +342,7 @@ function parseOptionalDate(
     return null;
   }
 
-  const parsed = new Date(value);
+  const parsed = parseRealInstant(value);
 
   if (Number.isNaN(parsed.getTime())) {
     errors.push({
