@@ -3,7 +3,7 @@
  * carries a button class.
  *
  * A bare `<button>` is styled ONLY inside `.admin-create-form`
- * (`.admin-create-form button`), `.pt-toolbar` and `.login-form`. Anywhere else
+ * (`.admin-create-form button`) and `.pt-toolbar`. Anywhere else
  * it renders as the browser's grey default control, and as a direct child of
  * the `.admin-form` flex column it stretches to the full form width. The fix is
  * a class from the vocabulary below, with the `js-*` hook kept beside it.
@@ -21,7 +21,7 @@ const STYLED_CLASS =
   /(^|[\s"'`])(btn|btn-primary|btn-secondary|btn-danger|btn-inline|module-toggle|link-button|admin-row-menu-item|omes-mc-obj|pt-[a-z]+)($|[\s"'`])/;
 
 /** Ancestors that style every descendant button on their own. */
-const STYLING_ANCESTOR = /admin-create-form|pt-toolbar|login-form/;
+const STYLING_ANCESTOR = /admin-create-form|pt-toolbar/;
 
 const VOID = new Set([
   "input",
