@@ -32,6 +32,19 @@
  * check (a system caller under the tenant context). Under a session tenant that
  * differs from `tenantId` the answer is `false`.
  *
+ * ## Another module's ledger (Issue #2325, `sql/1020`)
+ *
+ * The SQL face is also the contract of a REGISTERED consent ledger. A module
+ * that owns one writes a function with this signature and this meaning and adds
+ * one CHECK constraint to the domain `awcms_crm_follow_up_contactable` in its own
+ * migration; `crm_follow_up` then asks every registered ledger about every
+ * linked contact. The function is STABLE and SECURITY DEFINER, pins a
+ * `search_path` ending in `pg_temp`, belongs to an owner that is neither a
+ * superuser nor BYPASSRLS, and is executable by `awcms_app` and `awcms_worker`
+ * but not by PUBLIC; `security:readiness` fails otherwise. It answers `false`
+ * for a contact it does not know and never NULL (NULL holds). Such a module does
+ * not provide the capability `consent_state`: one capability has one provider.
+ *
  * The port imports nothing from any module.
  */
 export interface ConsentStatePort {

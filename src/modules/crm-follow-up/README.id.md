@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:e7c140d8abe4364132c2e674e12096e709123771addf8ef287ceaab66e7e3be1 -->
+<!-- i18n-source-hash: sha256:50f3cc9b4351c2ac69aefdffcfb7588e82cce40a27ad2952c2b262250075f406 -->
 
 # `crm_follow_up`
 
@@ -118,8 +118,42 @@ Keputusan pemilik 2 (8 Desember 2026): `opt_out` untuk **purpose APA PUN** (supp
 - **Saklar dan grant.** Hanya berjalan untuk tenant yang dikunjungi pass (saklar deployment, Module Management, dan saklar tenant sendiri menyala), untuk seluruh backlog (tanpa jendela waktu), sehingga pencabutan saat saklar tenant mati diterapkan pada pass pertama setelah dinyalakan. Tidak ada grant baru: worker membaca tabel event (sejak `sql/022`) dan dua pembacaan kolom `sql/970`, dan menulis stop seperti sejak S1. Composition root `scripts/crm-follow-up-dispatch.ts` memberikan adapter port `crm_leads` (hanya id) ke pass.
 - **Tidak tercakup.** Consent website (submission tidak menyebut akun kanal, sehingga tidak dapat ditautkan maupun dihentikan lewat tautan) dan kanal selain Telegram: masing-masing menambah produsennya sendiri lewat ADR-nya.
 
+## Mendaftarkan ledger consent modul lain (Issue #2325, ADR-0187, `sql/1020`)
+
+Modul yang menyimpan opt-out sendiri membuatnya menahan cadence, dengan aturan yang dipakai untuk Telegram, dengan menambah dua hal di migrasinya **sendiri**. Tidak ada berkas atau fungsi repo ini yang disunting.
+
+1. Fungsi baca dengan tanda tangan ini, dimiliki role `NOLOGIN` khusus yang hanya boleh membaca kolom ledger itu:
+
+   ```sql
+   CREATE FUNCTION awcms_example_contact_opted_out(
+     p_tenant_id uuid, p_account_id uuid, p_contact_ref text
+   ) RETURNS boolean
+   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+   AS $$ ... $$;
+
+   REVOKE ALL ON FUNCTION awcms_example_contact_opted_out(uuid, uuid, text) FROM PUBLIC;
+   ALTER FUNCTION awcms_example_contact_opted_out(uuid, uuid, text) OWNER TO awcms_example_consent_reader;
+   GRANT EXECUTE ON FUNCTION awcms_example_contact_opted_out(uuid, uuid, text) TO awcms_app, awcms_worker;
+   ```
+
+2. Constraint-nya, dinamai menurut kunci modul:
+
+   ```sql
+   ALTER DOMAIN awcms_crm_follow_up_contactable
+     ADD CONSTRAINT example CHECK (
+       awcms_example_contact_opted_out(
+         (VALUE).tenant_id, (VALUE).account_id, (VALUE).contact_ref) IS FALSE);
+   ```
+
+- **Kenapa domain.** Ini pemakaian domain yang tidak lazim. Domain itu berarti "kontak tertaut yang tidak punya opt-out di ledger consent mana pun", setiap ledger adalah satu constraint, dan penahan melakukan cast kontak ke sana, sehingga PostgreSQL menanyai semuanya. Tabel nama fungsi akan butuh SQL dinamis, yang ditolak pemeriksa batas payroll. ADR-0187 memuat alasan dan alternatifnya.
+- **Jawabannya.** `true` selama kontak punya opt-out yang berlaku untuk purpose apa pun; selain itu `false`, juga untuk kontak yang tidak dikenalnya, karena setiap ledger ditanyai tentang setiap kontak tertaut; tidak pernah `NULL`. Ia menjawab `false` bila argumen tenant-nya bukan tenant sesi (`app.current_tenant_id`). Pemangkasan menyimpan opt-out terakhir tiap purpose selama sebuah kontak tertaut. `sql/972` adalah contoh yang lengkap.
+- **Yang memeriksanya.** PostgreSQL menolak fungsi yang tidak ada atau tidak mengembalikan boolean, dan menolak menghapus fungsi yang terdaftar. `security:readiness` memeriksa sisanya, sebagai kritis: constraint-nya persis berbentuk seperti di atas, dan fungsinya `SECURITY DEFINER` dan `STABLE`, punya `search_path` yang berakhir di `pg_temp`, pemiliknya bukan superuser dan bukan `BYPASSRLS`, dan grant `EXECUTE`-nya persis seperti di atas. Jalankan setelah migrasi: tidak ada yang menolak constraint seperti itu lebih awal.
+- **Bila rusak.** `NULL` menahan cadence. Galat, termasuk pelanggaran check di dalam fungsi, adalah galat pemanggilnya: tidak ada tugas dibuat dan tidak ada notifikasi dikirim untuk lead yang punya kontak tertaut sampai diperbaiki; event lead-nya dicoba lagi, lalu masuk dead letter, dan bisa diputar ulang. Tanpa constraint sama sekali muncul `CRM_FOLLOW_UP_CONSENT_LEDGER_UNUSABLE`.
+- **Membatalkan tugas berjalan** adalah hal terpisah: modul memanggil `CrmFollowUpStopPort` dengan kuncinya sebagai `producerModule`, yang disebut baris audit sebagai `source`. Tanpa ledger terdaftar, stop itu membatalkan satu kali dan tidak menahan apa pun sesudahnya.
+- **WhatsApp tidak didaftarkan.** `awcms_whatsapp_consents` berkunci hash nomor, yang tidak disebut bukti tautan mana pun, sehingga opt-out yang hanya tercatat di sana tidak menahan cadence.
+
 ## Tindak lanjut tercatat
 
 - Baris yang sudah tertutup atau selesai saat `sql/466` berjalan dicap `terminal_at = now()` oleh backfill konservatifnya (FORCE RLS dilepas untuk satu pernyataan itu, dua guard update sql/369 dimatikan lalu langsung dinyalakan): baris itu baru dapat dihapus satu jendela penuh SETELAH migrasi, berapa pun usia aslinya, dan tidak pernah sebelumnya. Tanpa backfill, notifikasi selesai yang sudah ada akan tetap ber-cap NULL dan memblokir tugas induknya selamanya.
-- Stop karena penarikan consent dan pemblokiran pengirim aktif sejak irisan S3 (bagian di atas); consent website dan kanal selain Telegram, serta anggaran terukur-plan untuk sapuan consent, masih tersisa.
+- Stop karena penarikan consent dan pemblokiran pengirim aktif sejak irisan S3 (bagian di atas); consent website, daftar consent WhatsApp sendiri (berkunci hash nomor, yang tidak disebut bukti tautan mana pun), dan anggaran terukur-plan untuk sapuan consent masih tersisa.
 - **Catatan desain untuk purge ledger consent Telegram di masa depan (Issue #1931 butir 3).** Hold membaca ledger dan menganggap "tanpa baris" sebagai "tidak opt-out". Purge yang menghapus baris ledger karena itu diam-diam mengangkat opt-out: lead bertautan aktif dapat memulai cadence lagi setelah purge. Aturan retensi apa pun untuk `awcms_telegram_engagement_consents` WAJIB mempertahankan status opt-out terakhir per (kontak, purpose) (atau tombstone yang membawanya) selama ada bukti tautan aktif untuk kontak itu. Purge semacam itu belum ada; ini batasan bagi ADR-nya, bukan kode.

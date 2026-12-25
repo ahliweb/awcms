@@ -1,24 +1,31 @@
 /**
  * An opt-out in ANY registered consent ledger holds a follow-up cadence, not
- * only one in Telegram's (Issue #2325, ADR-0187 amendment of 26 December 2026,
+ * only one in Telegram's (Issue #2325, ADR-0187 addendum of 26 December 2026,
  * `sql/1020`).
  *
- * A module of the app that owns a consent ledger registers one read function in
- * `awcms_crm_follow_up_consent_ledgers`, in its own migration. This suite plays
- * such a module: a test ledger, its NOLOGIN owner and its definer function,
- * created here and dropped afterwards. No upstream file or function is edited
- * for it, which is the point.
+ * A module of the app that owns a consent ledger adds one CHECK constraint to
+ * the domain `awcms_crm_follow_up_contactable`, in its own migration. This suite
+ * plays such a module: a test ledger, its NOLOGIN owner and its definer
+ * function, created here and dropped afterwards. No upstream file or function is
+ * edited for it, which is the point.
  *
  *   * the hold, the stop predicate, the insert guard and the dispatch re-check
  *     all see the opt-out, and a later opt-in lifts it;
- *   * a ledger that cannot answer (dropped, changed, NULL, an empty registry)
- *     fails loudly and creates nothing;
- *   * a function that breaks the contract cannot be registered;
- *   * the runtime roles can read the registry and never write it;
- *   * the audit row of a stop names the module that called the port.
+ *   * a ledger that fails, a check violation of its own included, is an error
+ *     and never an opt-out; one that answers NULL holds; no ledger at all fails;
+ *   * the database refuses a constraint on a function that cannot answer and
+ *     refuses to drop a function a constraint names;
+ *   * the runtime roles cannot change the list;
+ *   * the audit row of a stop names the module that called the port;
+ *   * the list and the hold survive `pg_dump` and `pg_restore`.
  *
- * Runs as the real `awcms_worker` role. Gated on `DATABASE_URL`.
+ * Runs as the real `awcms_worker` role. Gated on `DATABASE_URL`; the last part
+ * needs `pg_dump` and `pg_restore` on PATH, as the restore drill does.
  */
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import path from "node:path";
+
 import {
   afterAll,
   beforeAll,
@@ -30,7 +37,9 @@ import {
 } from "bun:test";
 
 import {
+  adminUrlForDatabase,
   assertRejected,
+  EPHEMERAL_DATABASE_NAME,
   getAdminSql,
   getRuntimeSql,
   getWorkerRoleSql,
@@ -38,9 +47,16 @@ import {
   resetDatabase,
   setupIntegrationDatabase,
   teardownIntegrationDatabase,
-  workerRoleActivated
+  workerRoleActivated,
+  workerRoleUrlForDatabase
 } from "./harness";
 import { grantTasksReadTenantWide } from "./crm-follow-up-key-grant";
+import { pinConsentLedgers } from "../../scripts/lib/crm-follow-up-consent-ledger-guards";
+import {
+  dumpDatabase,
+  parseConnection,
+  restoreDatabase
+} from "../../scripts/lib/restore-drill";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { createCrmLeadPortAdapter } from "../../src/modules/crm-leads/application/crm-lead-port-adapter";
 import { createCrmFollowUpStopPortAdapter } from "../../src/modules/crm-follow-up/application/contact-stop";
@@ -57,7 +73,7 @@ const TENANT = "a2325000-0000-4000-8000-00000000000a";
 const OTHER_TENANT = "a2325000-0000-4000-8000-00000000000b";
 const ACCOUNT = "a2325000-0000-4000-8000-0000000000c1";
 const TELEGRAM_ACCOUNT = "a2325000-0000-4000-8000-0000000000c2";
-const REGISTRY = "awcms_crm_follow_up_consent_ledgers";
+const DOMAIN = "awcms_crm_follow_up_contactable";
 const MODULE = "test_messaging";
 const LEDGER_FUNCTION = "test_messaging_contact_opted_out";
 const LEDGER_OWNER = "awcms_test_messaging_reader";
@@ -107,33 +123,34 @@ async function installFunction(
   );
 }
 
-/** Red phase only: without the registry nothing can be registered. */
-async function registryExists(): Promise<boolean> {
-  const rows = (await admin()`
-    SELECT to_regclass(${REGISTRY}) IS NOT NULL AS present
-  `) as { present: boolean }[];
-
-  return rows[0]!.present;
-}
+/** What a module's migration writes to register its ledger. */
+const registerSql = (moduleKey: string, functionName: string) => `
+  ALTER DOMAIN ${DOMAIN} ADD CONSTRAINT ${moduleKey} CHECK (
+    ${functionName}((VALUE).tenant_id, (VALUE).account_id, (VALUE).contact_ref)
+    IS FALSE)`;
 
 async function register(
   moduleKey = MODULE,
   functionName = LEDGER_FUNCTION
 ): Promise<void> {
-  if (!(await registryExists())) return;
+  await admin().unsafe(registerSql(moduleKey, functionName));
+}
 
+async function unregister(moduleKey = MODULE): Promise<void> {
   await admin().unsafe(
-    `INSERT INTO ${REGISTRY} (module_key, function_name) VALUES ($1, $2)`,
-    [moduleKey, functionName]
+    `ALTER DOMAIN ${DOMAIN} DROP CONSTRAINT IF EXISTS ${moduleKey}`
   );
 }
 
-async function unregisterTestLedgers(): Promise<void> {
-  if (!(await registryExists())) return;
-
-  await admin().unsafe(
-    `DELETE FROM ${REGISTRY} WHERE module_key <> 'telegram_engagement'`
-  );
+async function ledgers(
+  sql: Bun.SQL
+): Promise<{ name: string; definition: string }[]> {
+  return [
+    ...((await sql`
+      SELECT conname::text AS name, pg_get_constraintdef(oid) AS definition
+        FROM pg_constraint WHERE contypid = ${DOMAIN}::regtype ORDER BY conname
+    `) as { name: string; definition: string }[])
+  ];
 }
 
 async function record(
@@ -225,7 +242,7 @@ suite("an opt-out in any registered consent ledger (#2325)", () => {
     if (savedEnabled === undefined) delete process.env.CRM_FOLLOW_UP_ENABLED;
     else process.env.CRM_FOLLOW_UP_ENABLED = savedEnabled;
 
-    await unregisterTestLedgers();
+    await unregister();
     await admin().unsafe(`
       DROP TABLE IF EXISTS test_messaging_consents;
       DROP OWNED BY ${LEDGER_OWNER};
@@ -237,7 +254,7 @@ suite("an opt-out in any registered consent ledger (#2325)", () => {
   beforeEach(async () => {
     expect(workerRoleActivated).toBe(true);
     await resetDatabase();
-    await unregisterTestLedgers();
+    await unregister();
     await admin()`DELETE FROM test_messaging_consents`;
     await installFunction();
     await register();
@@ -332,6 +349,34 @@ suite("an opt-out in any registered consent ledger (#2325)", () => {
 
   /** A contact reference that is NOT a uuid: Telegram's ledger knows no such contact. */
   const newContact = () => `msisdn:${crypto.randomUUID().slice(0, 12)}`;
+
+  /** A consent row in Telegram's own ledger, with the contact it belongs to. */
+  const telegram = async (contact: string, action: "opt_in" | "opt_out") =>
+    admin().begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`
+        INSERT INTO awcms_channel_accounts
+          (id, tenant_id, provider, account_kind, external_id, display_name,
+           auth_mode, status)
+        VALUES (${TELEGRAM_ACCOUNT}, ${TENANT}, 'telegram', 'bot', '1002325',
+                'Test bot', 'bot_token', 'disabled')
+        ON CONFLICT (id) DO NOTHING
+      `;
+      await tx`
+            INSERT INTO awcms_telegram_engagement_contacts
+              (id, tenant_id, account_id, contact_hash, chat_ciphertext, masked_label)
+            VALUES (${contact}, ${TENANT}, ${TELEGRAM_ACCOUNT},
+                    ${`k1:${contact.replaceAll("-", "").padEnd(64, "0")}`},
+                    'v2:k1:AAAA:BBBB:CCCC', 'tg-1234')
+          `;
+      await tx`
+            INSERT INTO awcms_telegram_engagement_consents
+              (tenant_id, contact_id, purpose, action, method, notice_version, occurred_at)
+            VALUES (${TENANT}, ${contact}, 'marketing', ${action},
+                    ${action === "opt_out" ? "stop_command" : "consent_button"},
+                    ${action === "opt_in" ? "v1" : null}, now())
+          `;
+    });
 
   async function linkedLead(contact = newContact()) {
     const lead = await newLead();
@@ -433,8 +478,8 @@ suite("an opt-out in any registered consent ledger (#2325)", () => {
       )
     );
 
-  const optedOut = (lead: string) =>
-    withTenantOrThrow(worker(), TENANT, async (tx) => {
+  const optedOut = (lead: string, sql = worker()) =>
+    withTenantOrThrow(sql, TENANT, async (tx) => {
       const rows = (await tx`
         SELECT awcms_crm_follow_up_contact_opted_out(
           ${TENANT}::uuid, ${lead}::uuid) AS held
@@ -485,25 +530,6 @@ suite("an opt-out in any registered consent ledger (#2325)", () => {
     });
 
     test("every ledger is asked: opted in on Telegram and out in the module's ledger holds, and so does the reverse", async () => {
-      const telegram = async (contact: string, action: "opt_in" | "opt_out") =>
-        admin().begin(async (tx) => {
-          await tx`SET LOCAL session_replication_role = replica`;
-          await tx`
-            INSERT INTO awcms_telegram_engagement_contacts
-              (id, tenant_id, account_id, contact_hash, chat_ciphertext, masked_label)
-            VALUES (${contact}, ${TENANT}, ${TELEGRAM_ACCOUNT},
-                    ${`k1:${contact.replaceAll("-", "").padEnd(64, "0")}`},
-                    'v2:k1:AAAA:BBBB:CCCC', 'tg-1234')
-          `;
-          await tx`
-            INSERT INTO awcms_telegram_engagement_consents
-              (tenant_id, contact_id, purpose, action, method, notice_version, occurred_at)
-            VALUES (${TENANT}, ${contact}, 'marketing', ${action},
-                    ${action === "opt_out" ? "stop_command" : "consent_button"},
-                    ${action === "opt_in" ? "v1" : null}, now())
-          `;
-        });
-
       for (const [onTelegram, inModule, held] of [
         ["opt_in", "opt_out", true],
         ["opt_out", "opt_in", true],
@@ -623,60 +649,137 @@ suite("an opt-out in any registered consent ledger (#2325)", () => {
     });
   });
 
-  describe("a ledger that cannot answer fails loudly and creates nothing", () => {
-    async function expectUnusable(lead: string, reason: string) {
-      const error = await assertRejected(triggerCadence(lead), reason);
+  describe("a ledger that does not answer true or false", () => {
+    /** The trigger fails with `message`; nothing is created and nothing is called an opt-out. */
+    async function expectFailure(lead: string, message: string, errno: string) {
+      const error = await assertRejected(triggerCadence(lead), message);
 
-      expect(String(error)).toContain("CRM_FOLLOW_UP_CONSENT_LEDGER_UNUSABLE");
+      expect(String(error)).toContain(message);
+      expect((error as { errno?: string }).errno).toBe(errno);
       expect(await taskStatuses(lead)).toEqual([]);
       expect(await audits("crm_follow_up.cadence.held")).toHaveLength(0);
     }
 
-    test("its function was dropped: the trigger fails and can be replayed once the function is back", async () => {
+    const raise = (message: string, using: string) => ({
+      body: `RAISE EXCEPTION '${message}' USING ${using};`
+    });
+
+    test("NULL holds the cadence and is audited as a hold", async () => {
       const { lead } = await linkedLead();
 
-      await admin().unsafe(`DROP FUNCTION ${LEDGER_FUNCTION}${SIGNATURE}`);
-      await expectUnusable(lead, "a dropped ledger function");
+      await installFunction({ body: "RETURN NULL;" });
+      await triggerCadence(lead);
+
+      expect(await taskStatuses(lead)).toEqual([]);
+      expect(await audits("crm_follow_up.cadence.held")).toHaveLength(1);
+    });
+
+    test("an error is the caller's error, and the event can be replayed once the ledger is repaired", async () => {
+      const { lead } = await linkedLead();
+
+      await installFunction(raise("ledger is broken", "ERRCODE = '55000'"));
+      await expectFailure(lead, "ledger is broken", "55000");
 
       await installFunction();
       await triggerCadence(lead);
       expect(await taskStatuses(lead)).toEqual(["open"]);
     });
 
-    test("its function answers NULL", async () => {
+    test("a check violation the ledger raises itself is an error, not an opt-out", async () => {
       const { lead } = await linkedLead();
 
-      await installFunction({ body: "RETURN NULL;" });
-      await expectUnusable(lead, "a NULL answer");
+      await installFunction(
+        raise("ledger's own check".replace("'", "''"), "ERRCODE = '23514'")
+      );
+      await expectFailure(lead, "ledger's own check", "23514");
     });
 
-    test("its function lost its definer rights", async () => {
+    test("a check violation of ANOTHER domain inside the ledger is an error, not an opt-out", async () => {
       const { lead } = await linkedLead();
 
       await admin().unsafe(
-        `ALTER FUNCTION ${LEDGER_FUNCTION}${SIGNATURE} SECURITY INVOKER`
+        `CREATE DOMAIN test_messaging_label AS text CONSTRAINT ${MODULE} CHECK (VALUE <> 'bad')`
       );
-      await expectUnusable(lead, "an invoker function");
-    });
-
-    test("the registry is empty, Telegram's row included", async () => {
-      const { lead } = await linkedLead();
 
       try {
-        await admin().unsafe(`DELETE FROM ${REGISTRY}`);
-        await expectUnusable(lead, "an empty registry");
+        await installFunction({
+          body: "RETURN 'bad'::test_messaging_label IS NULL;"
+        });
+        await expectFailure(lead, "test_messaging_label", "23514");
+      } finally {
+        await installFunction();
+        await admin().unsafe("DROP DOMAIN test_messaging_label");
+      }
+    });
+
+    test.each([
+      [
+        "this domain, a constraint it does not have",
+        `ERRCODE = '23514', SCHEMA = 'public', DATATYPE = '${DOMAIN}', CONSTRAINT = 'nobody'`
+      ],
+      [
+        "a domain of the same name in another schema",
+        `ERRCODE = '23514', SCHEMA = 'elsewhere', DATATYPE = '${DOMAIN}', CONSTRAINT = '${MODULE}'`
+      ]
+    ])("a check violation that names %s is an error", async (_label, using) => {
+      const { lead } = await linkedLead();
+
+      await installFunction(raise("not this list", using));
+      await expectFailure(lead, "not this list", "23514");
+    });
+
+    test("no ledger registered at all, Telegram's included, fails", async () => {
+      const { lead } = await linkedLead();
+      const telegramLedger = (await ledgers(admin())).find(
+        (row) => row.name === "telegram_engagement"
+      )!;
+
+      await unregister();
+      await unregister("telegram_engagement");
+
+      try {
+        await expectFailure(
+          lead,
+          "CRM_FOLLOW_UP_CONSENT_LEDGER_UNUSABLE",
+          "55000"
+        );
       } finally {
         await admin().unsafe(
-          `INSERT INTO ${REGISTRY} (module_key, function_name)
-           VALUES ('telegram_engagement', 'awcms_telegram_engagement_contact_opted_out')`
+          `ALTER DOMAIN ${DOMAIN} ADD CONSTRAINT telegram_engagement ${telegramLedger.definition}`
         );
       }
+    });
+
+    test("a dispatch pass with a due notice for a linked lead fails and mails nothing; the notice goes out after the repair", async () => {
+      const { lead } = await linkedLead();
+      const mails = async () =>
+        (
+          (await admin()`
+            SELECT count(*)::int AS n FROM awcms_email_messages
+            WHERE tenant_id = ${TENANT}
+          `) as { n: number }[]
+        )[0]!.n;
+
+      await triggerCadence(lead);
+      await installFunction(raise("ledger is broken", "ERRCODE = '23514'"));
+
+      const error = await assertRejected(
+        dispatch(),
+        "a pass with a broken ledger"
+      );
+
+      expect(String(error)).toContain("ledger is broken");
+      expect(await mails()).toBe(0);
+
+      await installFunction();
+      expect((await dispatch()).enqueued).toBe(1);
+      expect(await mails()).toBe(1);
     });
 
     test("a lead with no linked contact asks no ledger and is not affected", async () => {
       const lead = await newLead();
 
-      await admin().unsafe(`DROP FUNCTION ${LEDGER_FUNCTION}${SIGNATURE}`);
+      await installFunction(raise("ledger is broken", "ERRCODE = '55000'"));
       await triggerCadence(lead);
 
       expect(await taskStatuses(lead)).toEqual(["open"]);
@@ -685,145 +788,74 @@ suite("an opt-out in any registered consent ledger (#2325)", () => {
 
   describe("registration", () => {
     test("the migration registers Telegram's ledger and nothing else", async () => {
-      await unregisterTestLedgers();
+      await unregister();
 
-      const rows = (await admin().unsafe(
-        `SELECT module_key, function_name FROM ${REGISTRY}`
-      )) as { module_key: string; function_name: string }[];
-
-      expect([...rows]).toEqual([
+      expect(await ledgers(admin())).toEqual([
         {
-          module_key: "telegram_engagement",
-          function_name: "awcms_telegram_engagement_contact_opted_out"
+          name: "telegram_engagement",
+          definition:
+            "CHECK ((awcms_telegram_engagement_contact_opted_out((VALUE).tenant_id, (VALUE).account_id, (VALUE).contact_ref) IS FALSE))"
         }
       ]);
     });
 
-    const other = "test_messaging_other";
-    const otherSignature = `${other}${SIGNATURE}`;
-
-    test.each([
-      ["a function that does not exist", null, "missing"],
-      [
-        "a function that is not SECURITY DEFINER",
-        `ALTER FUNCTION ${otherSignature} SECURITY INVOKER`,
-        "not_security_definer"
-      ],
-      [
-        "a VOLATILE function",
-        `ALTER FUNCTION ${otherSignature} VOLATILE`,
-        "volatile"
-      ],
-      [
-        "a function without a pinned search_path",
-        `ALTER FUNCTION ${otherSignature} RESET search_path`,
-        "search_path"
-      ],
-      [
-        "a search_path that does not end in pg_temp",
-        `ALTER FUNCTION ${otherSignature} SET search_path = public`,
-        "search_path"
-      ],
-      [
-        "a function owned by a superuser",
-        `ALTER FUNCTION ${otherSignature} OWNER TO CURRENT_USER`,
-        "privileged_owner"
-      ],
-      [
-        "a function PUBLIC may execute",
-        `GRANT EXECUTE ON FUNCTION ${otherSignature} TO PUBLIC`,
-        "public_execute"
-      ],
-      [
-        "a function the worker may not execute",
-        `REVOKE EXECUTE ON FUNCTION ${otherSignature} FROM awcms_worker`,
-        "not_executable"
-      ]
-    ] as const)("refuses %s", async (_label, mutation, fault) => {
-      await admin().unsafe(`DROP FUNCTION IF EXISTS ${otherSignature}`);
-
-      if (mutation !== null) {
-        await installFunction({ name: other });
-        await admin().unsafe(mutation);
-      }
-
-      try {
-        const error = await assertRejected(
-          register("test_messaging_two", other),
-          fault
-        );
-
-        expect(String(error)).toContain("CRM_FOLLOW_UP_CONSENT_LEDGER_INVALID");
-        expect(String(error)).toContain(fault);
-      } finally {
-        await admin().unsafe(`DROP FUNCTION IF EXISTS ${otherSignature}`);
-      }
+    test("a module that follows the README passes the readiness pin", async () => {
+      expect(await pinConsentLedgers(admin())).toEqual([]);
     });
 
-    test("refuses a function of the same name that returns something else", async () => {
-      await admin().unsafe(`DROP FUNCTION IF EXISTS ${otherSignature}`);
-      await admin().unsafe(`
-        CREATE FUNCTION ${other}(uuid, uuid, text) RETURNS text
-        LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
-        AS $f$ SELECT 'no'::text $f$`);
-
-      try {
-        const error = await assertRejected(
-          register("test_messaging_two", other),
-          "a text answer"
-        );
-
-        expect(String(error)).toContain("wrong_result");
-      } finally {
-        await admin().unsafe(`DROP FUNCTION IF EXISTS ${otherSignature}`);
-      }
-    });
-
-    test("refuses a name that is not a plain identifier, so no text of the registry can become SQL", async () => {
-      for (const name of [
-        "f(); DROP TABLE x; --",
-        "public.f",
-        'f"',
-        "F",
-        "",
-        "pg_catalog.now"
-      ]) {
-        const error = await assertRejected(
-          register("test_messaging_two", name),
-          name
-        );
-
-        expect((error as { errno?: string }).errno, name).toBe("23514");
-      }
-    });
-
-    test("an UPDATE is held to the same rule", async () => {
+    test("a registered function cannot be dropped", async () => {
       const error = await assertRejected(
         admin().unsafe(
-          `UPDATE ${REGISTRY} SET function_name = 'test_messaging_absent' WHERE module_key = '${MODULE}'`
+          `DROP FUNCTION ${LEDGER_FUNCTION}${SIGNATURE}`
         ) as Promise<unknown>,
-        "an update to a missing function"
+        "dropping a registered ledger function"
       );
 
-      expect(String(error)).toContain("missing");
+      expect((error as { errno?: string }).errno).toBe("2BP01");
     });
 
-    test("awcms_app and awcms_worker can read the registry and never write it", async () => {
+    test("a function that is missing or does not answer a boolean, and a second ledger under one name, are refused", async () => {
+      await admin().unsafe(`
+        CREATE OR REPLACE FUNCTION test_messaging_text(uuid, uuid, text)
+        RETURNS text LANGUAGE sql STABLE AS $f$ SELECT 'no'::text $f$`);
+
+      try {
+        for (const [moduleKey, functionName, errno] of [
+          ["test_messaging_two", "test_messaging_absent", "42883"],
+          ["test_messaging_two", "test_messaging_text", "42804"],
+          [MODULE, LEDGER_FUNCTION, "42710"]
+        ] as const) {
+          const error = await assertRejected(
+            register(moduleKey, functionName),
+            functionName
+          );
+
+          expect((error as { errno?: string }).errno, functionName).toBe(errno);
+        }
+      } finally {
+        await admin().unsafe("DROP FUNCTION test_messaging_text");
+      }
+    });
+
+    test("awcms_app and awcms_worker cannot change the list", async () => {
+      const before = await ledgers(admin());
+
       for (const [role, sql] of [
         ["awcms_app", getRuntimeSql()],
         ["awcms_worker", worker()]
       ] as const) {
-        const rows = (await sql.unsafe(
-          `SELECT current_user::text AS who, count(*)::int AS n FROM ${REGISTRY}`
-        )) as { who: string; n: number }[];
+        const who = (await sql`SELECT current_user::text AS who`) as {
+          who: string;
+        }[];
 
-        expect(rows[0]).toEqual({ who: role, n: 2 });
+        expect(who[0]!.who).toBe(role);
 
         for (const statement of [
-          `INSERT INTO ${REGISTRY} (module_key, function_name) VALUES ('forged', '${LEDGER_FUNCTION}')`,
-          `UPDATE ${REGISTRY} SET function_name = '${LEDGER_FUNCTION}'`,
-          `DELETE FROM ${REGISTRY}`,
-          `TRUNCATE ${REGISTRY}`
+          registerSql("forged", LEDGER_FUNCTION),
+          `ALTER DOMAIN ${DOMAIN} DROP CONSTRAINT ${MODULE}`,
+          `DROP DOMAIN ${DOMAIN} CASCADE`,
+          `ALTER DOMAIN ${DOMAIN} OWNER TO ${role}`,
+          "ALTER TYPE awcms_crm_follow_up_linked_contact DROP ATTRIBUTE tenant_id CASCADE"
         ]) {
           const error = await assertRejected(
             sql.unsafe(statement) as Promise<unknown>,
@@ -832,6 +864,76 @@ suite("an opt-out in any registered consent ledger (#2325)", () => {
 
           expect((error as { errno?: string }).errno, statement).toBe("42501");
         }
+      }
+
+      expect(await ledgers(admin())).toEqual(before);
+    });
+  });
+
+  describe("pg_dump and pg_restore into an empty database", () => {
+    const target = `awcms_it_ledgers_${process.pid}`;
+
+    test("keep every ledger, a clean readiness pin and the hold itself", async () => {
+      const [optedOutHere, optedOutOnTelegram, neither] = [
+        await linkedLead(),
+        await linkedLead(),
+        await linkedLead()
+      ];
+      const telegramContact = crypto.randomUUID();
+
+      await record(optedOutHere!.contact, "marketing", "opt_out");
+      await link(optedOutOnTelegram!.lead, telegramContact, TELEGRAM_ACCOUNT);
+      await telegram(telegramContact, "opt_out");
+
+      const workDir = await mkdtemp(path.join(tmpdir(), "awcms-ledgers-"));
+      const dumpFile = path.join(workDir, "ledgers.dump");
+      const root = new Bun.SQL(adminUrlForDatabase("postgres"), { max: 1 });
+      const opened = [root];
+
+      try {
+        await root.unsafe(`DROP DATABASE IF EXISTS ${target} WITH (FORCE)`);
+        await root.unsafe(`CREATE DATABASE ${target}`);
+        await admin().begin(async (tx) => {
+          await tx.unsafe("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ");
+
+          const snapshot = (await tx`
+            SELECT pg_export_snapshot() AS id
+          `) as { id: string }[];
+
+          await dumpDatabase(
+            parseConnection(adminUrlForDatabase(EPHEMERAL_DATABASE_NAME)),
+            dumpFile,
+            snapshot[0]!.id
+          );
+        });
+        await restoreDatabase(
+          parseConnection(adminUrlForDatabase(target)),
+          dumpFile
+        );
+
+        const restored = new Bun.SQL(adminUrlForDatabase(target), { max: 1 });
+        const restoredWorker = new Bun.SQL(workerRoleUrlForDatabase(target), {
+          max: 1
+        });
+
+        opened.push(restored, restoredWorker);
+
+        expect(await ledgers(restored)).toEqual(await ledgers(admin()));
+        expect(await ledgers(restored)).toHaveLength(2);
+        expect(await pinConsentLedgers(restored)).toEqual([]);
+
+        for (const [lead, held] of [
+          [optedOutHere!.lead, true],
+          [optedOutOnTelegram!.lead, true],
+          [neither!.lead, false]
+        ] as const) {
+          expect(await optedOut(lead, restoredWorker)).toBe(held);
+        }
+      } finally {
+        for (const sql of opened.slice(1)) await sql.close({ timeout: 1 });
+        await root.unsafe(`DROP DATABASE IF EXISTS ${target} WITH (FORCE)`);
+        await root.close({ timeout: 1 });
+        await rm(workDir, { recursive: true, force: true });
       }
     });
   });

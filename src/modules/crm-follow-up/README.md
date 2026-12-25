@@ -110,8 +110,42 @@ Owner decision 2 (8 December 2026): an `opt_out` of **ANY purpose** (support, ma
 - **Switches and grants.** Runs only for a tenant the pass visits (deployment switch, Module Management and the tenant's own switch on), for the whole backlog (no time window), so a withdrawal made while the tenant switch was off is applied on the first pass after it is switched on. No new grant: the worker reads the event table (since `sql/022`) and the two column-level lookups of `sql/970`, and writes stop signals as since S1. The composition root `scripts/crm-follow-up-dispatch.ts` passes the `crm_leads` port adapter (ids only) to the pass.
 - **Not covered.** Website consent (a submission names no channel account, so it can be neither linked nor stopped through a link) and any channel other than Telegram: each adds its own producer under its own ADR.
 
+## Registering another module's consent ledger (Issue #2325, ADR-0187, `sql/1020`)
+
+A module that keeps its own opt-outs makes them hold a cadence, with the rule used for Telegram, by adding two things to its **own** migration. No file or function of this repository is edited.
+
+1. A read function with this signature, owned by a dedicated `NOLOGIN` role that may read the ledger's columns and nothing else:
+
+   ```sql
+   CREATE FUNCTION awcms_example_contact_opted_out(
+     p_tenant_id uuid, p_account_id uuid, p_contact_ref text
+   ) RETURNS boolean
+   LANGUAGE plpgsql STABLE SECURITY DEFINER SET search_path = public, pg_temp
+   AS $$ ... $$;
+
+   REVOKE ALL ON FUNCTION awcms_example_contact_opted_out(uuid, uuid, text) FROM PUBLIC;
+   ALTER FUNCTION awcms_example_contact_opted_out(uuid, uuid, text) OWNER TO awcms_example_consent_reader;
+   GRANT EXECUTE ON FUNCTION awcms_example_contact_opted_out(uuid, uuid, text) TO awcms_app, awcms_worker;
+   ```
+
+2. Its constraint, named after the module key:
+
+   ```sql
+   ALTER DOMAIN awcms_crm_follow_up_contactable
+     ADD CONSTRAINT example CHECK (
+       awcms_example_contact_opted_out(
+         (VALUE).tenant_id, (VALUE).account_id, (VALUE).contact_ref) IS FALSE);
+   ```
+
+- **Why a domain.** It is an unusual use of one. The domain means "a linked contact that no consent ledger has an opt-out for", each ledger is one constraint, and the hold casts a contact to it, so PostgreSQL asks them all. A table of function names would need dynamic SQL, which the payroll boundary checks refuse. ADR-0187 has the reasons and the alternatives.
+- **What it answers.** `true` while the contact has an opt-out in force for any purpose; `false` otherwise, also for a contact it does not know, because every ledger is asked about every linked contact; never `NULL`. It answers `false` when its tenant argument is not the session tenant (`app.current_tenant_id`). A purge keeps the latest opt-out of each purpose while a contact is linked. `sql/972` is a complete example.
+- **What checks it.** PostgreSQL refuses a function that does not exist or does not return a boolean, and refuses to drop one that is registered. `security:readiness` checks the rest, as critical: the constraint has exactly the shape above, and the function is `SECURITY DEFINER` and `STABLE`, has a `search_path` ending in `pg_temp`, has an owner that is neither a superuser nor `BYPASSRLS`, and has exactly the `EXECUTE` grants shown above. Run it after the migration: nothing refuses such a constraint earlier.
+- **What happens when it breaks.** `NULL` holds the cadence. An error, a check violation inside the function included, is an error of the caller: no task is created and no notice is sent for a lead with a linked contact until it is repaired; the lead events are retried, then dead-lettered, and can be replayed. No constraint at all raises `CRM_FOLLOW_UP_CONSENT_LEDGER_UNUSABLE`.
+- **Cancelling running tasks** is separate: the module calls `CrmFollowUpStopPort` with its key as `producerModule`, which the audit row names as the `source`. Without a registered ledger that stop cancels once and holds nothing afterwards.
+- **WhatsApp is not registered.** `awcms_whatsapp_consents` is keyed by a hash of the number, which no link evidence names, so an opt-out recorded only there does not hold a cadence.
+
 ## Recorded follow-ups
 
 - Rows already closed or settled when `sql/466` runs are stamped `terminal_at = now()` by its conservative backfill (FORCE RLS lifted for that one statement, the two sql/369 update guards off and straight back on): they become deletable a full window AFTER the migration, whatever their real age, and never before. Without the backfill a pre-existing settled notification would keep a NULL stamp and block its parent task forever.
-- Consent-withdrawal and sender-blocked stops are live since slice S3 (section above); website consent and channels other than Telegram, and a plan-measured budget for the consent sweep, remain.
+- Consent-withdrawal and sender-blocked stops are live since slice S3 (section above); website consent, WhatsApp's own consent list (keyed by a number's hash, which no link evidence names) and a plan-measured budget for the consent sweep remain.
 - **Design note for any future purge of the Telegram consent ledger (Issue #1931 item 3).** The hold reads the ledger and treats "no row" as "not opted out". A purge that deletes ledger rows would therefore silently lift an opt-out: an actively linked lead could start a cadence again after the purge. Any retention rule for `awcms_telegram_engagement_consents` MUST keep the latest opt-out state per (contact, purpose) (or a tombstone carrying it) for as long as a link evidence of that contact is active. There is no such purge today; this is a constraint on its ADR, not code.

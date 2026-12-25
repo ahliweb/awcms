@@ -98,7 +98,7 @@ describe("the consent producer is a sweep, not a subscription (ADR-0187 S3)", ()
     }
 
     expect(CAPABILITY_CONTRACT_VERSIONS.crm_lead).toBe("1.2.0");
-    expect(CAPABILITY_CONTRACT_VERSIONS.crm_follow_up_stop).toBe("1.1.0");
+    expect(CAPABILITY_CONTRACT_VERSIONS.crm_follow_up_stop).toBe("1.2.0");
   });
 
   test("the kinds and the block methods", () => {

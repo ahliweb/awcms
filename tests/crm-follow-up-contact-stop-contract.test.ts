@@ -136,7 +136,7 @@ describe("the port: neutral ground, counts only", () => {
     expect(crmFollowUpModule.capabilities?.provides).toContain(
       "crm_follow_up_stop"
     );
-    expect(CAPABILITY_CONTRACT_VERSIONS.crm_follow_up_stop).toBe("1.1.0");
+    expect(CAPABILITY_CONTRACT_VERSIONS.crm_follow_up_stop).toBe("1.2.0");
     expect(CAPABILITY_CONTRACT_VERSIONS.crm_lead).toBe("1.2.0");
   });
 

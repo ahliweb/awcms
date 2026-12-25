@@ -45,6 +45,11 @@
  * and `sender_blocked` (an `opt_out` by a block or a provider refusal). The
  * consent kinds are fed by a sweep of the event log inside `crm_follow_up`'s own
  * dispatch pass, not by an event subscription (see the constants file).
+ *
+ * A consent stop applies only while an opt-out is in force in a REGISTERED
+ * consent ledger (ADR-0187, `sql/1020`; the contract is in
+ * `consent-state-port.ts`). A producer whose module registers none cancels the
+ * running tasks once and holds nothing afterwards.
  */
 
 export type CrmFollowUpContactStopKind =
@@ -62,6 +67,11 @@ export type CrmFollowUpContactStopRequest = {
   sourceSequence: string;
   /** When the contact wrote or withdrew (the producer's server receipt time). */
   occurredAt: Date;
+  /**
+   * The module key of the caller; the audit row of the stop names it as its
+   * `source` (port 1.2.0). Left out, the audit says `unspecified`.
+   */
+  producerModule?: string;
 };
 
 /**

@@ -9,7 +9,8 @@
  *
  * Since slice S3 the kind may also be `consent_withdrawn` or `sender_blocked`
  * (the consent sweep, `consent-withdrawal-sweep.ts`): the same write path, the
- * same ordering rule, the same audit row (only its source code differs).
+ * same ordering rule, the same audit row. The row's `source` is the module key
+ * the caller gives (`producerModule`), never a guess from the kind.
  *
  * ## What it guarantees
  *
@@ -53,12 +54,14 @@ import { recordStopSignal } from "./task-engine";
 const CONTACT_REF_PATTERN = /^[A-Za-z0-9._:-]{1,128}$/;
 const SEQUENCE_PATTERN = /^[1-9][0-9]{0,18}$/;
 
+const MODULE_KEY_PATTERN = /^[a-z][a-z0-9_]{0,62}$/;
+
 /**
- * Where the audit row says the stop came from (a code, never a contact value):
- * the inbox for a reply, the consent module for a withdrawal or a block.
+ * The audit row says which module the stop came from (a code, never a contact
+ * value). The caller names itself; this is what a caller that does not is
+ * called, so that no stop is credited to a module that did not send it.
  */
-export const CONTACT_STOP_AUDIT_SOURCE = "omnichannel_inbox";
-export const CONSENT_STOP_AUDIT_SOURCE = "telegram_engagement";
+export const UNSPECIFIED_STOP_AUDIT_SOURCE = "unspecified";
 export const CONTACT_STOP_AUDIT_ACTION = "crm_follow_up.stop_signal.recorded";
 
 export class ContactStopInputError extends Error {
@@ -89,6 +92,12 @@ function validate(request: CrmFollowUpContactStopRequest): void {
     Number.isNaN(request.occurredAt.getTime())
   ) {
     throw new ContactStopInputError("occurredAt");
+  }
+  if (
+    request.producerModule !== undefined &&
+    !MODULE_KEY_PATTERN.test(request.producerModule)
+  ) {
+    throw new ContactStopInputError("producerModule");
   }
 }
 
@@ -158,10 +167,7 @@ export async function recordContactStop(
             : "Follow-up stop signal recorded from a withdrawn consent or a blocked sender.",
         attributes: {
           kind: request.kind,
-          source:
-            request.kind === "reply_received"
-              ? CONTACT_STOP_AUDIT_SOURCE
-              : CONSENT_STOP_AUDIT_SOURCE,
+          source: request.producerModule ?? UNSPECIFIED_STOP_AUDIT_SOURCE,
           sourceEventId: request.sourceEventId.toLowerCase(),
           cancelledTasks: stop.cancelledTaskIds.length,
           cancelledNotifications: stop.cancelledNotifications,
