@@ -45,8 +45,9 @@
 -- is STABLE and SECURITY DEFINER, pins a `search_path` that ends in `pg_temp`,
 -- belongs to an owner that is neither a superuser nor BYPASSRLS, and is
 -- executable by `awcms_app` and `awcms_worker` and not by PUBLIC.
--- `security:readiness` checks all of that, and the exact shape of every
--- constraint. It compares its tenant argument with the session tenant itself;
+-- `security:readiness` checks all of that and the exact shape of every
+-- constraint, and asks every ledger once about a contact that cannot exist. The
+-- function compares its tenant argument with the session tenant itself;
 -- no catalogue check can prove that, so it is reviewed.
 --
 -- Only the owner of the domain (the role that runs the migrations) can add or
@@ -74,8 +75,13 @@
 -- re-check, the stop predicate and the insert guard) are untouched. With
 -- Telegram's constraint alone it gives the answers it gave before.
 --
--- Rollback: a forward migration that restores the `sql/972` body of
--- `awcms_crm_follow_up_contact_opted_out`; the domain can stay unused.
+-- ## Rollback
+--
+-- A forward migration that restores the `sql/972` body of
+-- `awcms_crm_follow_up_contact_opted_out`; the domain can stay unused. It ships
+-- in ONE release with the removal of `checkConsentLedgers` from
+-- `security:readiness`: that check requires the hold to go through the domain,
+-- so it is critical after a rollback that leaves it in place.
 
 CREATE TYPE awcms_crm_follow_up_linked_contact AS (
   tenant_id uuid,
@@ -110,6 +116,7 @@ BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM pg_constraint con
      WHERE con.contypid = 'public.awcms_crm_follow_up_contactable'::regtype
+       AND con.contype = 'c'
   ) THEN
     RAISE EXCEPTION
       'awcms_crm_follow_up: CRM_FOLLOW_UP_CONSENT_LEDGER_UNUSABLE (no ledger is registered)'
@@ -132,6 +139,7 @@ EXCEPTION WHEN check_violation THEN
      AND EXISTS (
        SELECT 1 FROM pg_constraint con
         WHERE con.contypid = 'public.awcms_crm_follow_up_contactable'::regtype
+          AND con.contype = 'c'
           AND con.conname = v_constraint
      ) THEN
     RETURN true;

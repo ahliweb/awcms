@@ -31,6 +31,7 @@ import {
   listSkippedProbes,
   resetSkippedProbes
 } from "../../scripts/lib/readiness-probe-skips";
+import { pinConsentLedgers } from "../../scripts/lib/crm-follow-up-consent-ledger-guards";
 import { probeEmailTestRecipientsGrants } from "../../scripts/lib/email-test-recipients-readiness";
 import { probeWorkerSecretVisibility } from "../../scripts/lib/worker-secret-probe";
 import {
@@ -71,8 +72,10 @@ suite("security:readiness skipped behavioural probes (Issue #1837)", () => {
     expect((await probeWorkerPurgeDeleteFloors(app)).ran).toBe(false);
     expect((await probeEmailTestRecipientsGrants(app)).ran).toBe(false);
     expect(await probeWorkerSecretVisibility(app)).toBeNull();
+    expect(await pinConsentLedgers(app)).toEqual([]);
 
     expect(listSkippedProbes()).toEqual([
+      "probeConsentLedgerAnswers",
       "probeEmailTestRecipientsGrants",
       "probeTemporaryCredentialRetentionFloors",
       "probeWorkerPurgeDeleteFloors",
@@ -105,6 +108,7 @@ suite("security:readiness skipped behavioural probes (Issue #1837)", () => {
     // this cluster; what this test pins is only that a superuser is NOT a skip.
     expect(credential.ran).toBe(true);
     expect((await probeEmailTestRecipientsGrants(admin)).ran).toBe(true);
+    expect(await pinConsentLedgers(admin)).toEqual([]);
 
     expect(listSkippedProbes()).toEqual([]);
     expect(checkBehaviouralProbesRan({ APP_ENV: "production" }).status).toBe(

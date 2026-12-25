@@ -15,6 +15,10 @@ import {
   CONSENT_LEDGER_DOMAIN as DOMAIN,
   pinConsentLedgers
 } from "../scripts/lib/crm-follow-up-consent-ledger-guards";
+import {
+  listSkippedProbes,
+  resetSkippedProbes
+} from "../scripts/lib/readiness-probe-skips";
 
 const DATABASE_URL = process.env.DATABASE_URL;
 const describeOrSkip = DATABASE_URL ? describe : describe.skip;
@@ -55,13 +59,14 @@ const DROP = `ALTER DOMAIN ${DOMAIN} DROP CONSTRAINT test_ledger`;
 
 /** A second function that meets the contract, so that only the change is wrong. */
 const OTHER = "test_ledger_opted_out";
-const CREATE_OTHER = `
+const createOther = (answer: string) => `
   CREATE FUNCTION ${OTHER}(uuid, uuid, text) RETURNS boolean
   LANGUAGE sql STABLE SECURITY DEFINER SET search_path = public, pg_temp
-  AS $f$ SELECT false $f$;
+  AS $f$ SELECT ${answer} $f$;
   REVOKE ALL ON FUNCTION ${OTHER}(uuid, uuid, text) FROM PUBLIC;
   ALTER FUNCTION ${OTHER}(uuid, uuid, text) OWNER TO awcms_telegram_consent_state_reader;
   GRANT EXECUTE ON FUNCTION ${OTHER}(uuid, uuid, text) TO awcms_app, awcms_worker;`;
+const CREATE_OTHER = createOther("false");
 const DROP_OTHER = `DROP FUNCTION ${OTHER}(uuid, uuid, text)`;
 
 describeOrSkip("security:readiness — consent ledgers", () => {
@@ -178,7 +183,7 @@ describeOrSkip("security:readiness — consent ledgers", () => {
       "a ledger function lost its definer rights",
       `ALTER FUNCTION ${TELEGRAM} SECURITY INVOKER`,
       `ALTER FUNCTION ${TELEGRAM} SECURITY DEFINER`,
-      /telegram_engagement \(\w+\): not SECURITY DEFINER$/
+      /telegram_engagement \(\w+\): not SECURITY DEFINER \| /
     ],
     [
       "a ledger function is VOLATILE",
@@ -234,7 +239,7 @@ describeOrSkip("security:readiness — consent ledgers", () => {
       "awcms_worker may not execute a ledger function",
       `REVOKE EXECUTE ON FUNCTION ${TELEGRAM} FROM awcms_worker`,
       `GRANT EXECUTE ON FUNCTION ${TELEGRAM} TO awcms_worker`,
-      /: awcms_app or awcms_worker may not execute it$/
+      /: awcms_app or awcms_worker may not execute it \| /
     ],
     [
       "the function that casts runs as its owner",
@@ -261,4 +266,122 @@ describeOrSkip("security:readiness — consent ledgers", () => {
       expect(await pinAfter(null, null)).toBe("");
     }
   );
+
+  const unknown = (ledger: string, answer: string, by: string) =>
+    `the consent ledger ${ledger} answered ${answer}, not false, about an unknown contact named by ${by}`;
+  const other = `test_ledger (public.${OTHER})`;
+  const telegram = `telegram_engagement (public.${TELEGRAM_NAME})`;
+  const registerOther = (answer: string) =>
+    `${createOther(answer)} ${add(`${OTHER}(${FIELDS}) IS FALSE`)}`;
+  const UNREGISTER_OTHER = `${DROP}; ${DROP_OTHER}`;
+
+  // The catalogue is exactly right in every one of these: only an answer shows
+  // that the ledger does not work.
+  test.each([
+    [
+      "the reader role lost its grant on the ledger",
+      "REVOKE SELECT (purpose) ON awcms_telegram_engagement_consents FROM awcms_telegram_consent_state_reader",
+      "GRANT SELECT (purpose) ON awcms_telegram_engagement_consents TO awcms_telegram_consent_state_reader",
+      // It answers false about anything that is no uuid without reading a row.
+      [unknown(telegram, "SQLSTATE 42501", "a uuid")]
+    ],
+    [
+      "a ledger reads only a uuid as a contact",
+      registerOther("$3::uuid IS NULL"),
+      UNREGISTER_OTHER,
+      [unknown(other, "SQLSTATE 22P02", "a phone number")]
+    ],
+    [
+      "a ledger reads only a number as a contact",
+      registerOther("$3::bigint IS NULL"),
+      UNREGISTER_OTHER,
+      [unknown(other, "SQLSTATE 22P02", "a uuid")]
+    ],
+    [
+      "a ledger answers NULL about a contact it does not know",
+      registerOther("(SELECT true WHERE false)"),
+      UNREGISTER_OTHER,
+      [
+        unknown(other, "null", "a uuid"),
+        unknown(other, "null", "a phone number")
+      ]
+    ],
+    [
+      "a ledger answers true about a contact it does not know",
+      registerOther("true"),
+      UNREGISTER_OTHER,
+      [
+        unknown(other, "true", "a uuid"),
+        unknown(other, "true", "a phone number")
+      ]
+    ],
+    [
+      "a ledger that compares the tenant context is given one (clean)",
+      registerOther(
+        "current_setting('app.current_tenant_id')::uuid IS DISTINCT FROM $1"
+      ),
+      UNREGISTER_OTHER,
+      []
+    ]
+  ] as const)(
+    "asks every ledger: %s",
+    async (_name, change, restore, findings) => {
+      // The whole text: no reference and no error text reaches the report.
+      expect(await pinAfter(change, restore)).toBe(findings.join(" | "));
+      expect(await pinAfter(null, null)).toBe("");
+    }
+  );
+
+  test("asks as awcms_worker, and leaves neither the role nor the tenant behind", async () => {
+    const sql = new Bun.SQL(DATABASE_URL!, { max: 1 });
+    const who = async () =>
+      (
+        (await sql`
+          SELECT current_user::text AS role,
+                 coalesce(current_setting('app.current_tenant_id', true), '') AS tenant
+        `) as { role: string; tenant: string }[]
+      )[0]!;
+
+    try {
+      const before = await who();
+
+      // The superuser and awcms_app may still execute it; awcms_worker may not.
+      await sql.unsafe(registerOther("false"));
+      await sql.unsafe(
+        `REVOKE EXECUTE ON FUNCTION ${OTHER}(uuid, uuid, text) FROM awcms_worker`
+      );
+      expect((await pinConsentLedgers(sql)).join(" | ")).toContain(
+        unknown(other, "SQLSTATE 42501", "a uuid")
+      );
+      expect(await who()).toEqual(before);
+    } finally {
+      await sql.unsafe(UNREGISTER_OTHER);
+      await sql.close({ timeout: 1 });
+    }
+  });
+
+  test("a connection that cannot take the role skips the question by name, and keeps the pins", async () => {
+    const sql = new Bun.SQL(DATABASE_URL!, { max: 1 });
+
+    resetSkippedProbes();
+
+    try {
+      await sql.unsafe(registerOther("true"));
+      await sql.unsafe("SET SESSION AUTHORIZATION awcms_app");
+
+      expect(await pinConsentLedgers(sql)).toEqual([]);
+      expect(listSkippedProbes()).toEqual(["probeConsentLedgerAnswers"]);
+
+      await sql.unsafe("RESET SESSION AUTHORIZATION");
+      resetSkippedProbes();
+
+      expect(await pinConsentLedgers(sql)).toHaveLength(2);
+      expect(listSkippedProbes()).toEqual([]);
+    } finally {
+      await sql.unsafe("RESET SESSION AUTHORIZATION");
+      await sql.unsafe(UNREGISTER_OTHER);
+      await sql.close({ timeout: 1 });
+      resetSkippedProbes();
+    }
+  });
 });

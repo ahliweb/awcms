@@ -12,11 +12,15 @@
  *   - every constraint is validated and is EXACTLY "one public function of the
  *     three fields IS FALSE" (anything looser could never be violated);
  *   - every ledger function meets the contract of `sql/1020`;
+ *   - every ledger ANSWERS (`probeConsentLedgerAnswers`): a catalogue cannot see
+ *     that a reader role lost its grant or that a body cannot read a reference;
  *   - the function that casts runs with its CALLER's rights, and the hold still
  *     goes through it.
  *
  * Returns the findings (empty when clean).
  */
+import { skipProbe } from "./readiness-probe-skips";
+
 export const CONSENT_LEDGER_DOMAIN = "awcms_crm_follow_up_contactable";
 const CONTACT_TYPE = "awcms_crm_follow_up_linked_contact";
 const CONTACT_COLUMNS = "tenant_id uuid, account_id uuid, contact_ref text";
@@ -27,6 +31,8 @@ const TELEGRAM_FUNCTION = "awcms_telegram_engagement_contact_opted_out";
 
 type LedgerRow = {
   name: string;
+  /** The function as SQL text, quoted by the database. */
+  call_name: string | null;
   exact: boolean;
   validated: boolean;
   function_name: string | null;
@@ -62,6 +68,89 @@ function ledgerFaults(row: LedgerRow): string[] {
   }
 
   return faults;
+}
+
+class Rollback extends Error {}
+
+/** The refusal's SQLSTATE lives on `errno` in Bun.SQL. Nothing else is reported. */
+function sqlState(error: unknown): string {
+  const { errno } = error as { errno?: unknown };
+
+  return typeof errno === "string" ? errno : "no SQLSTATE";
+}
+
+/** A tenant, an account and a contact nobody has: the only right answer is `false`. */
+const UNKNOWN_CONTACTS: readonly { label: string; ref: () => string }[] = [
+  { label: "a uuid", ref: () => crypto.randomUUID() },
+  { label: "a phone number", ref: () => "6280000000000" }
+];
+
+/**
+ * Asks every ledger once per shape of reference, as `awcms_worker` and under a
+ * tenant context, in a transaction that is ALWAYS rolled back. Every ledger is
+ * asked about every linked contact, so each must answer exactly `false` about a
+ * contact it cannot know: NULL or `true` would hold every cadence, and an error
+ * would stop them. Reports the function and the answer or SQLSTATE, never an
+ * error text (it could quote ledger data). Skipped, by name, on a connection
+ * that cannot take the role.
+ */
+export async function probeConsentLedgerAnswers(
+  sql: Bun.SQL,
+  ledgers: readonly { name: string; call: string }[]
+): Promise<string[]> {
+  const can = (await sql`
+    SELECT EXISTS (SELECT 1 FROM pg_roles r
+                    WHERE r.rolname = 'awcms_worker'
+                      AND pg_has_role(current_user, r.oid, 'SET')) AS worker
+  `) as { worker: boolean }[];
+
+  if (!can[0]!.worker) return skipProbe("probeConsentLedgerAnswers", []);
+
+  const findings: string[] = [];
+
+  try {
+    await sql.begin(async (tx) => {
+      const tenant = crypto.randomUUID();
+
+      await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
+      await tx`SET LOCAL ROLE awcms_worker`;
+
+      for (const { name, call } of ledgers) {
+        for (const { label, ref } of UNKNOWN_CONTACTS) {
+          let answer: string;
+
+          try {
+            answer = await tx.savepoint(async (sp) => {
+              const rows = (await sp.unsafe(
+                `SELECT ${call}($1::uuid, $2::uuid, $3::text) AS opted_out`,
+                [tenant, crypto.randomUUID(), ref()]
+              )) as { opted_out: boolean | null }[];
+
+              return String(rows[0]!.opted_out);
+            });
+          } catch (error) {
+            answer = `SQLSTATE ${sqlState(error)}`;
+          }
+
+          if (answer !== "false") {
+            findings.push(
+              `the consent ledger ${name} (${call}) answered ${answer}, not false, about an unknown contact named by ${label}`
+            );
+          }
+        }
+      }
+
+      throw new Rollback();
+    });
+  } catch (error) {
+    if (!(error instanceof Rollback)) {
+      findings.push(
+        `the consent ledgers could not be asked as awcms_worker (SQLSTATE ${sqlState(error)})`
+      );
+    }
+  }
+
+  return findings;
 }
 
 export async function pinConsentLedgers(sql: Bun.SQL): Promise<string[]> {
@@ -122,6 +211,7 @@ export async function pinConsentLedgers(sql: Bun.SQL): Promise<string[]> {
                || '((VALUE).tenant_id, (VALUE).account_id, (VALUE).contact_ref)'
                || ' IS FALSE))', false) AS exact,
            p.proname AS function_name,
+           quote_ident(n.nspname) || '.' || quote_ident(p.proname) AS call_name,
            p.prosecdef AS definer,
            p.provolatile = 's' AS stable,
            EXISTS (SELECT 1 FROM unnest(p.proconfig) AS setting
@@ -168,6 +258,17 @@ export async function pinConsentLedgers(sql: Bun.SQL): Promise<string[]> {
       );
     }
   }
+
+  // A constraint of another shape is a finding already, and names no one
+  // function to ask.
+  findings.push(
+    ...(await probeConsentLedgerAnswers(
+      sql,
+      rows
+        .filter((row) => row.exact)
+        .map((row) => ({ name: row.name, call: row.call_name! }))
+    ))
+  );
 
   const functions = (await sql`
     SELECT

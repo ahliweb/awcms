@@ -9,7 +9,7 @@
  * it, that sql/971 widens exactly the two consent kinds, and that the kind
  * mapping names the two block methods.
  */
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { describe, expect, test } from "bun:test";
@@ -77,6 +77,36 @@ describe("the consent producer is a sweep, not a subscription (ADR-0187 S3)", ()
     // No clock orders anything, and nothing is written except through the port.
     expect(text).not.toMatch(/Date\.now|new Date\(\)|now\(\)/);
     expect(text).not.toMatch(/INSERT INTO|UPDATE awcms_/);
+  });
+
+  test("the hold in force is the body of sql/972 with ONE change: it asks every registered ledger", () => {
+    const NAME = "awcms_crm_follow_up_contact_opted_out(";
+    const HOLD_DEFINITION =
+      /FUNCTION\s+(?:public\.)?awcms_crm_follow_up_contact_opted_out\s*\(\s*p_/i;
+    const definers = readdirSync(path.join(ROOT, "sql"))
+      .filter((file) => file.endsWith(".sql"))
+      .sort((a, b) => Number.parseInt(a, 10) - Number.parseInt(b, 10))
+      .filter((file) => HOLD_DEFINITION.test(read(`sql/${file}`)));
+    const body = (file: string) => {
+      const text = read(`sql/${file}`);
+      const from = text.indexOf(`CREATE OR REPLACE FUNCTION ${NAME}`);
+
+      return text.slice(from, text.indexOf("$function$;", from));
+    };
+
+    // A later migration that defines it again must be read against this test.
+    expect(definers).toEqual([
+      "972_awcms_crm_follow_up_consent_hold.sql",
+      "1020_awcms_crm_follow_up_consent_ledgers.sql"
+    ]);
+    expect(body(definers[1]!)).toBe(
+      body(definers[0]!).replace(
+        "AND awcms_telegram_engagement_contact_opted_out(",
+        "AND awcms_crm_follow_up_any_ledger_opted_out("
+      )
+    );
+    expect(body(definers[1]!)).toContain("ev.revoked_at IS NULL");
+    expect(body(definers[1]!)).toContain("_any_ledger_opted_out(");
   });
 
   test('what "active" means lives in ONE place: crm_leads\' directory serves both the per-contact lookup and the page of links', () => {

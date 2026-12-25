@@ -17584,7 +17584,7 @@ export async function checkConsentLedgers(): Promise<SecurityCheckResult> {
           severity,
           status: "pass",
           evidence:
-            "The domain awcms_crm_follow_up_contactable belongs to the migration owner and lists at least Telegram's consent ledger; every constraint is validated and is exactly one public ledger function IS FALSE; every ledger function is SECURITY DEFINER and STABLE with a search_path ending in pg_temp, an owner without superuser or BYPASSRLS, and EXECUTE for awcms_app and awcms_worker and not PUBLIC; the hold asks them with its caller's own rights."
+            "The domain awcms_crm_follow_up_contactable belongs to the migration owner and lists at least Telegram's consent ledger; every constraint is validated and is exactly one public ledger function IS FALSE; every ledger function is SECURITY DEFINER and STABLE with a search_path ending in pg_temp, an owner without superuser or BYPASSRLS, and EXECUTE for awcms_app and awcms_worker and not PUBLIC; each answers false about an unknown contact when asked as awcms_worker (skipped, and listed as skipped, on a connection that cannot take that role); the hold asks them with its caller's own rights."
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {

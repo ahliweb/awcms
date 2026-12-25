@@ -743,7 +743,16 @@ suite("an opt-out in any registered consent ledger (#2325)", () => {
           "CRM_FOLLOW_UP_CONSENT_LEDGER_UNUSABLE",
           "55000"
         );
+
+        // A NOT NULL of the domain is a row of pg_constraint too: not a ledger.
+        await admin().unsafe(`ALTER DOMAIN ${DOMAIN} SET NOT NULL`);
+        await expectFailure(
+          lead,
+          "CRM_FOLLOW_UP_CONSENT_LEDGER_UNUSABLE",
+          "55000"
+        );
       } finally {
+        await admin().unsafe(`ALTER DOMAIN ${DOMAIN} DROP NOT NULL`);
         await admin().unsafe(
           `ALTER DOMAIN ${DOMAIN} ADD CONSTRAINT telegram_engagement ${telegramLedger.definition}`
         );
