@@ -512,6 +512,7 @@ reuse existing `t()` strings and should introduce none).
   modifier has a real consumer yet — none of the four migrated screens
   computes a trend delta or KPI icon today (real data only, §Rules applied
   throughout) — so both wait for whichever future screen needs them.
+  (Issue #2318 later removed the delta modifier, because no screen used it.)
   `build:asset-budget:check`'s `APP_BUDGET_BYTES` was raised from 239,956
   to 240,975 (measured actual total, no added margin — see
   `scripts/client-asset-budget.ts`'s own ledger comment).
@@ -812,7 +813,8 @@ deliberately open questions. All three are now resolved:
   the packages in §7, all now **DONE**.
 - The `.stat-card` vs `.admin-stat-card` delta/head affordance question (§4)
   was resolved by wave 2: ported as `.admin-stat-card-head`/
-  `.admin-stat-card-delta`. The `approvals.astro` two-pane question (§6.4)
+  `.admin-stat-card-delta` (Issue #2318 removed the second one again, because
+  no screen used it). The `approvals.astro` two-pane question (§6.4)
   was resolved by wave 4: kept the query-param drill-in, no
   `.admin-two-pane` routing change.
 - `docs/awcms/14_ui_ux_design_system.md` now states the composition rules

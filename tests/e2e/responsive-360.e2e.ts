@@ -17,8 +17,8 @@
  *
  * 1024px is not a phone width — it is where `.admin-brand-cluster` widens
  * to line up with the (now fixed-position) sidebar AND, one pixel below,
- * where `.admin-palette-open`/`.admin-tenant-switch` are still both shown
- * (they only hide BELOW 1024, per the `@media (max-width: 1023.98px)` rule
+ * where `.admin-palette-open` and a tenant switcher (gone since) were still both
+ * shown (they only hid BELOW 1024, per the `@media (max-width: 1023.98px)` rule
  * this fix widened to `1024px`). That combination briefly made every topbar
  * control visible at once while the brand cluster also claimed its widest
  * reserved space, and `.admin-user-menu` had no floor of its own

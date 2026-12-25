@@ -33,15 +33,6 @@
 /* ------------------------------------------------------------------ */
 /* Keyframes                                                          */
 /* ------------------------------------------------------------------ */
-@keyframes awcms-fade-in {
-  from {
-    opacity: 0;
-  }
-  to {
-    opacity: 1;
-  }
-}
-
 @keyframes awcms-fade-in-up {
   from {
     opacity: 0;
@@ -50,39 +41,6 @@
   to {
     opacity: 1;
     transform: translateY(0);
-  }
-}
-
-@keyframes awcms-fade-in-down {
-  from {
-    opacity: 0;
-    transform: translateY(-12px);
-  }
-  to {
-    opacity: 1;
-    transform: translateY(0);
-  }
-}
-
-@keyframes awcms-scale-in {
-  from {
-    opacity: 0;
-    transform: scale(0.96);
-  }
-  to {
-    opacity: 1;
-    transform: scale(1);
-  }
-}
-
-@keyframes awcms-slide-in-left {
-  from {
-    opacity: 0;
-    transform: translateX(-16px);
-  }
-  to {
-    opacity: 1;
-    transform: translateX(0);
   }
 }
 
@@ -96,66 +54,21 @@
   }
 }
 
-/* Spinner for busy/loading affordances. */
-@keyframes awcms-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
-
-/* Gentle attention pulse (opacity only — safe, no scale flashing). */
-@keyframes awcms-pulse {
-  0%,
-  100% {
-    opacity: 1;
-  }
-  50% {
-    opacity: 0.55;
-  }
-}
-
 /* ------------------------------------------------------------------ */
 /* Entrance utilities (one-shot on mount)                             */
 /* ------------------------------------------------------------------ */
-.fade-in,
-.fade-in-up,
-.fade-in-down,
-.scale-in,
-.slide-in-left {
+.fade-in-up {
+  animation-name: awcms-fade-in-up;
   animation-duration: var(--motion-base, 240ms);
   animation-timing-function: var(--ease-out, cubic-bezier(0.16, 1, 0.3, 1));
   animation-fill-mode: both;
 }
 
-.fade-in {
-  animation-name: awcms-fade-in;
-}
-.fade-in-up {
-  animation-name: awcms-fade-in-up;
-}
-.fade-in-down {
-  animation-name: awcms-fade-in-down;
-}
-.scale-in {
-  animation-name: awcms-scale-in;
-}
-.slide-in-left {
-  animation-name: awcms-slide-in-left;
-}
-
-/* Speed modifiers (compose with any entrance utility). */
-.motion-fast {
-  animation-duration: var(--motion-fast, 140ms);
-}
-.motion-slow {
-  animation-duration: var(--motion-slow, 400ms);
-}
-
 /*
  * Staggered entrance for lists/grids: put `.stagger-children` on the container
- * and give each child `.fade-in-up` (or any entrance). Direct children animate
- * in sequence. Depth is bounded (10) — beyond that everything shares the last
- * delay, which is the desired "batch in" behaviour for long lists.
+ * and give each child `.fade-in-up`. Direct children animate in sequence. Depth
+ * is bounded (10) — beyond that everything shares the last delay, which is the
+ * desired "batch in" behaviour for long lists.
  */
 .stagger-children > * {
   animation-delay: 0ms;
@@ -211,26 +124,6 @@
   transform: translateY(0);
 }
 
-/* Grow a control slightly on hover (icon buttons, chips). */
-.hover-grow {
-  transition: transform var(--motion-fast, 140ms)
-    var(--ease-spring, cubic-bezier(0.34, 1.56, 0.64, 1));
-}
-.hover-grow:hover {
-  transform: scale(1.04);
-}
-.hover-grow:active {
-  transform: scale(0.98);
-}
-
-/* Generic "animate my declared properties" opt-in for interactive elements. */
-.transition-base {
-  transition-property:
-    color, background-color, border-color, box-shadow, transform, opacity;
-  transition-duration: var(--motion-fast, 140ms);
-  transition-timing-function: var(--ease-standard, cubic-bezier(0.2, 0, 0, 1));
-}
-
 /* ------------------------------------------------------------------ */
 /* Loading / status utilities                                         */
 /* ------------------------------------------------------------------ */
@@ -259,55 +152,27 @@
   content: "\00a0";
 }
 
-/* Inline spinner. Size via font-size / width+height on the element. */
-.spinner {
-  display: inline-block;
-  width: 1em;
-  height: 1em;
-  border: 2px solid var(--color-border, #d8dee6);
-  border-top-color: var(--color-primary, #2563eb);
-  border-radius: var(--radius-full, 9999px);
-  animation: awcms-spin 0.7s linear infinite;
-}
-
-.pulse {
-  animation: awcms-pulse 1.6s ease-in-out infinite;
-}
-
 /* ------------------------------------------------------------------ */
 /* Reduced-motion: strip ALL of the above.                            */
 /* Entrance utilities reset to their final, fully-visible state so no  */
 /* content is ever left hidden for reduced-motion users.               */
 /* ------------------------------------------------------------------ */
 @media (prefers-reduced-motion: reduce) {
-  .fade-in,
   .fade-in-up,
-  .fade-in-down,
-  .scale-in,
-  .slide-in-left,
   .stagger-children > *,
-  .pulse,
-  .spinner,
   .skeleton {
     animation: none !important;
   }
 
-  .fade-in,
-  .fade-in-up,
-  .fade-in-down,
-  .scale-in,
-  .slide-in-left {
+  .fade-in-up {
     opacity: 1 !important;
     transform: none !important;
   }
 
-  .hover-lift,
-  .hover-grow,
-  .transition-base {
+  .hover-lift {
     transition: none !important;
   }
-  .hover-lift:hover,
-  .hover-grow:hover {
+  .hover-lift:hover {
     transform: none !important;
   }
 

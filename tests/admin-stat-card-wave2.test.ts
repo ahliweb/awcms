@@ -22,11 +22,10 @@
  *      Issue #866 (wave 7) migrated the last consumers — this test now pins
  *      their ABSENCE rather than their presence (see
  *      tests/admin-legacy-classes-retired.test.ts for the repo-wide gate).
- *   4. `.admin-stat-card`'s new optional modifiers (icon-head row and signed
- *      delta, ported from the legacy `.stat-head`/`.stat-delta` pair per the
- *      matrix's wave 2 decision) are defined in `src/styles/admin.css`, and
- *      the delta modifier's positive/negative tones each carry a non-colour
- *      glyph — colour is never the only channel carrying the sign.
+ *   4. `.admin-stat-card`'s optional icon-head row, ported from the legacy
+ *      `.stat-head` per the matrix's wave 2 decision, is defined in
+ *      `src/styles/admin.css`. The signed delta that was ported with it never
+ *      had a user and is gone (Issue #2318).
  */
 import { readFile } from "node:fs/promises";
 
@@ -87,29 +86,9 @@ describe("admin-stat-card-wave2 (#860): dashboard/reporting/analytics migration"
     expect(css).not.toContain(".stat-card .stat-delta {");
   });
 
-  test(".admin-stat-card gains an optional icon-head row and a signed-delta modifier in admin.css", async () => {
+  test(".admin-stat-card has an optional icon-head row in admin.css", async () => {
     const css = await readFile("src/styles/admin.css", "utf8");
 
     expect(css).toContain(".admin-stat-card-head {");
-    expect(css).toContain(".admin-stat-card-delta {");
-    expect(css).toContain('.admin-stat-card-delta[data-tone="positive"]');
-    expect(css).toContain('.admin-stat-card-delta[data-tone="negative"]');
-  });
-
-  test("the delta modifier's own doc comment requires a non-colour channel from its consumer, not colour alone", async () => {
-    const css = await readFile("src/styles/admin.css", "utf8");
-    const deltaBlock = css.slice(
-      css.indexOf("Signed delta"),
-      css.indexOf('.admin-stat-card-delta[data-tone="negative"] {') + 200
-    );
-
-    // `.admin-stat-card-delta` itself carries only colour (`color:` per
-    // tone). WCAG 1.4.1 is satisfied by the CONSUMER writing the sign
-    // character into the value text — the doc comment right above the class
-    // must say so explicitly, so a future editor cannot silently drop that
-    // requirement and ship colour-only deltas.
-    expect(deltaBlock).toMatch(/never carried by colour alone/i);
-    expect(deltaBlock).toMatch(/leading .*\+.*-.*character/i);
-    expect(deltaBlock).toMatch(/visually-hidden/i);
   });
 });
