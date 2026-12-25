@@ -142,3 +142,6 @@ BEGIN
   RETURN NEW;
 END;
 $function$;
+
+COMMENT ON FUNCTION awcms_whatsapp_messages_worker_guard() IS
+  'Issue #1298 L3, #2324 - bounds the values awcms_worker may write to a queued message, including when the start of a send may be marked and cleared.';

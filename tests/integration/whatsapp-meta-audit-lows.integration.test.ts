@@ -838,6 +838,7 @@ suite("#1267 audit Lows against PostgreSQL (#1298)", () => {
           retry_count: 0,
           failure_code: null,
           last_error: null,
+          send_started_at: null,
           ...overrides
         };
 
@@ -847,7 +848,7 @@ suite("#1267 audit Lows against PostgreSQL (#1298)", () => {
              purpose, recipient, recipient_hash, recipient_masked, body,
              status, provider_name, provider_message_id, sent_at,
              provider_status, provider_status_rank, retry_count,
-             failure_code, last_error, sender_account_id)
+             failure_code, last_error, send_started_at, sender_account_id)
           VALUES (${TENANT}, ${key}, 'it1298.reminder', 1, 'transactional',
                   ${PHONE}, ${`k1:${key}`}, '+62***90', 'x',
                   ${row.status as string}, ${row.provider_name as string | null},
@@ -857,7 +858,8 @@ suite("#1267 audit Lows against PostgreSQL (#1298)", () => {
                   ${row.provider_status_rank as number},
                   ${row.retry_count as number},
                   ${row.failure_code as string | null},
-                  ${row.last_error as string | null}, ${numberId})
+                  ${row.last_error as string | null},
+                  ${row.send_started_at as Date | null}, ${numberId})
           RETURNING id`;
       });
 
@@ -909,7 +911,8 @@ suite("#1267 audit Lows against PostgreSQL (#1298)", () => {
         ],
         ["a queued row with retries", { retry_count: 2 }],
         ["a queued row with a failure code", { failure_code: "x" }],
-        ["a queued row with an error text", { last_error: "x" }]
+        ["a queued row with an error text", { last_error: "x" }],
+        ["a queued row marked as being sent", { send_started_at: new Date() }]
       ] as const) {
         sequence += 1;
 

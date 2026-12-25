@@ -742,6 +742,29 @@ describe("Fonnte adapter", () => {
     ).toBe("closed");
   });
 
+  test("says what each failure proves (#2324)", async () => {
+    for (const [answer, outcome] of [
+      [{ ok: false, reason: "refused: request_failed" }, "unknown"],
+      [{ ok: true, status: 500, body: "" }, "unknown"],
+      [{ ok: true, status: 429, body: "" }, "not_sent"],
+      [{ ok: true, status: 401, body: "" }, "confirmed_failed"],
+      [{ ok: true, status: 200, body: "<html>" }, "unknown"],
+      [
+        { ok: true, status: 200, body: '{"status":false,"reason":"no"}' },
+        "confirmed_failed"
+      ]
+    ] as const) {
+      resetProviderCircuitBreakersForTests();
+
+      const { http } = fakeHttp(async () => answer);
+
+      expect(await build(http).send(REQUEST)).toMatchObject({
+        ok: false,
+        outcome
+      });
+    }
+  });
+
   test("429 and 5xx are retryable and count against the breaker", async () => {
     for (const status of [429, 500, 503]) {
       const { http } = fakeHttp(async () => ({ ok: true, status, body: "" }));
@@ -854,7 +877,10 @@ describe("Meta Cloud adapter", () => {
       [{ ok: true, status: 500, body: "{}" }, "unknown"],
       [{ ok: true, status: 503, body: "{}" }, "unknown"],
       [{ ok: true, status: 429, body: "{}" }, "not_sent"],
-      [{ ok: true, status: 401, body: "{}" }, "confirmed_failed"]
+      [{ ok: true, status: 401, body: "{}" }, "confirmed_failed"],
+      [{ ok: true, status: 400, body: "{}" }, "confirmed_failed"],
+      [{ ok: true, status: 409, body: "{}" }, "unknown"],
+      [{ ok: false, reason: "refused: invalid_url" }, "unknown"]
     ] as const;
 
     for (const [answer, outcome] of answers) {

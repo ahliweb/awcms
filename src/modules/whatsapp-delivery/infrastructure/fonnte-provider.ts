@@ -135,7 +135,8 @@ export function createFonnteWhatsappProvider(
             ok: false,
             error: "Fonnte rejected the configured token.",
             retryable: false,
-            failureCode: "unauthorized"
+            failureCode: "unauthorized",
+            outcome: httpFailureOutcome(response.status)
           };
         }
 
@@ -180,7 +181,12 @@ export function createFonnteWhatsappProvider(
           error:
             reason || `Fonnte rejected the message (HTTP ${response.status}).`,
           retryable: false,
-          failureCode: "rejected"
+          failureCode: "rejected",
+          // A 2xx whose body says neither yes nor no proves nothing.
+          outcome:
+            payload.status === false
+              ? "confirmed_failed"
+              : httpFailureOutcome(response.status)
         };
       } finally {
         permit.release();

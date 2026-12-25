@@ -89,7 +89,8 @@ export function starsenderFailure(code: StarsenderFailureCode): Failure {
     failureCode: code,
     // Every code this contract retries is one that proves the message was not
     // taken; the uncertain ones are `outcome_unknown` and never retried.
-    ...(RETRYABLE.has(code) ? { outcome: "not_sent" as const } : {})
+    ...(RETRYABLE.has(code) ? { outcome: "not_sent" as const } : {}),
+    ...(code === "unauthorized" ? { outcome: "confirmed_failed" as const } : {})
   };
 }
 
