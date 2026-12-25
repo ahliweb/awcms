@@ -79,7 +79,8 @@ export async function lockLead(
 /**
  * Does the lead's ACTIVELY linked contact have an opt-out in force, for ANY
  * purpose? (ADR-0187 slice S3, owner decision of 9 December 2026.) ONE SQL
- * function states it (`sql/972`), shared with the stop predicate.
+ * function states it (`sql/972`, `sql/1020`), shared with the stop predicate;
+ * it asks every registered consent ledger and throws when one cannot answer.
  */
 export async function contactConsentHolds(
   tx: Sql,

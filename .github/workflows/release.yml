@@ -164,6 +164,7 @@ jobs:
           tests/security-readiness-profile-link-evidence-cleanup.test.ts
           tests/security-readiness-crm-follow-up-scope-reader.test.ts
           tests/security-readiness-telegram-consent-state.test.ts
+          tests/security-readiness-consent-ledgers.test.ts
           tests/security-readiness-telegram-engagement-dispatch.test.ts
           tests/security-readiness-payroll-catalog-audit-role.test.ts
           tests/security-readiness-schema-create-and-tenant-policy.test.ts
