@@ -28,7 +28,9 @@
  * text on a blue button, 1.07:1.
  *
  * Two things are still not scanned: detail screens, which need an id, and
- * whatever appears only once the tenant has data.
+ * whatever appears only once the tenant has data, or only for somebody other
+ * than the owner. One such case has a test of its own: a legal hold, read by a
+ * person who may release it (Issue #2262).
  *
  * Error messages are scanned although nothing fails here: the sweep shows the
  * hidden message boxes first. Before Issue #2241 it did not, and error text at
@@ -69,6 +71,8 @@ import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Page } from "./support/e2e-read-wave";
 
 import { discoverAdminRoutes, ADMIN_PAGES_ROOT } from "./support/admin-routes";
+import { provideTenant } from "./support/e2e-auth";
+import { seedRestrictedUser } from "./support/e2e-restricted-user";
 import { THEME_STORAGE_KEY } from "../../src/lib/security/theme-init-script";
 
 /**
@@ -126,6 +130,7 @@ const HOVERED_BUTTONS = [
 const tenantId = process.env.E2E_TENANT_ID;
 const loginIdentifier = process.env.E2E_LOGIN_IDENTIFIER;
 const password = process.env.E2E_PASSWORD;
+const databaseUrl = process.env.DATABASE_URL;
 const seeded = Boolean(tenantId && loginIdentifier && password);
 
 /**
@@ -383,6 +388,58 @@ test.describe("admin a11y smoke (axe-core, WCAG 2.0/2.1/2.2 A+AA)", () => {
       // Cancel — never submit. No PATCH/POST request is ever sent.
       await page.locator("[data-reason-panel-cancel]").click();
       await expect(panel).toBeHidden();
+    }
+  });
+});
+
+test.describe("a person who may release a legal hold", () => {
+  test.skip(
+    !(tenantId && databaseUrl),
+    "requires a seeded tenant and DATABASE_URL — CI e2e-smoke provides both"
+  );
+
+  // Not the shared owner, who may place a hold and so never sees "Release"
+  // (ADR-0037): this must not inherit the session the `read` project supplies.
+  test.use({
+    storageState: { cookies: [], origins: [] },
+    reducedMotion: "reduce"
+  });
+
+  test("has no critical/serious axe violation on the screen with the hold", async ({
+    page
+  }) => {
+    test.setTimeout(90_000);
+
+    const checker = await seedRestrictedUser(
+      databaseUrl!,
+      tenantId!,
+      "hold-checker"
+    );
+
+    await page.goto("/login");
+    await provideTenant(page, tenantId!);
+    await page.locator("#login-identifier").fill(checker.loginIdentifier);
+    await page.locator("#password").fill(checker.password);
+    await page.locator("#login-submit").click();
+    await page.waitForURL("**/admin");
+
+    for (const theme of THEMES) {
+      await setTheme(page, theme);
+
+      for (const viewport of VIEWPORTS) {
+        await page.setViewportSize(viewport);
+        await page.goto("/admin/data-lifecycle");
+
+        // "Reason" alone passes: axe accepts a small target with room around it.
+        await expect(
+          page.locator(".hold-release summary").first(),
+          "“Release” is not on the screen"
+        ).toBeVisible();
+        await scanForViolations(
+          page,
+          `/admin/data-lifecycle with a hold to release (${theme} theme, ${viewport.label})`
+        );
+      }
     }
   });
 });

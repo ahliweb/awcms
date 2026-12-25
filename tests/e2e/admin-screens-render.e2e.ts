@@ -396,57 +396,89 @@ async function checkTableBoxesTakeTheFocus(
 }
 
 /**
- * Two buttons beside each other, or below each other in a narrow window, stand
- * apart. The build drops the line break between them, so where nothing laid them
- * out "Create lead" and "Cancel" stood edge to edge (Issue #2268).
+ * A button or a badge stands apart from whatever is beside it, and from a button
+ * or badge below it in a narrow window. The build drops the line break between
+ * two elements, so where nothing laid them out "Create lead" and "Cancel" stood
+ * edge to edge (Issue #2268), and so did a badge and the code or button after it
+ * (Issue #2252).
  *
  * Shows the hidden panels first, because a row of buttons often waits in one.
  * That changes the page, so this is the last check on it.
  *
  * Returns how many pairs were measured, for the reason given above.
  */
-async function checkButtonsDoNotTouch(
+async function checkButtonsAndBadgesStandApart(
   page: Page,
   url: string
 ): Promise<number> {
   const { measured, touching } = await page.evaluate(() => {
-    for (const panel of document.querySelectorAll(".admin-main [hidden]")) {
+    // A menu opens above the page, so it is not beside its button.
+    for (const panel of document.querySelectorAll(
+      ".admin-main [hidden]:not([popover])"
+    )) {
       panel.removeAttribute("hidden");
     }
 
-    const touching: string[] = [];
+    const touching = new Set<string>();
     let measured = 0;
 
     // The items of a row menu form a list, without a distance on purpose.
-    const anyButton = ":is(button, a[class*=btn]):not(.admin-row-menu-item)";
+    const anyBox =
+      ":is(button, a[class*=btn], .admin-status-pill):not(.admin-row-menu-item)";
 
-    for (const button of document.querySelectorAll(
-      `.admin-main ${anyButton}`
-    )) {
-      const next = button.nextElementSibling;
-      if (!next?.matches(anyButton)) continue;
+    // A text that wraps has a box on every line. Only one of them is near.
+    const nearest = (node: Node, isAfter: boolean) => {
+      const range = document.createRange();
+      range.selectNode(node);
+      return [...range.getClientRects()].at(isAfter ? 0 : -1);
+    };
 
-      const [here, there] = [button, next].map((e) =>
-        e.getBoundingClientRect()
-      );
-      // Nothing is painted for a button inside a closed section.
-      if (!here?.width || !there?.width) continue;
+    for (const box of document.querySelectorAll(`.admin-main ${anyBox}`)) {
+      const here = box.getBoundingClientRect();
+      // Nothing is painted in a closed section.
+      if (!here.width) continue;
 
-      measured += 1;
-      const beside = here.top < there.bottom && here.bottom > there.top;
-      const gap = beside ? there.left - here.right : there.top - here.bottom;
+      for (const isAfter of [false, true]) {
+        // Goes past comments, hidden elements, and texts for screen readers
+        // only, which take one pixel.
+        let other: Node | null = box;
+        let there: DOMRect | undefined;
+        do {
+          other = isAfter ? other.nextSibling : other.previousSibling;
+          there = other ? nearest(other, isAfter) : undefined;
+        } while (other && !(there && there.width > 1));
+        if (!other || !there) continue;
 
-      if (gap < 4) {
-        touching.push(
-          `${button.textContent?.trim()} | ${next.textContent?.trim()}: ${Math.round(gap)} px`
-        );
+        const isBox = other instanceof Element && other.matches(anyBox);
+        const words = other.textContent ?? "";
+        // A space between the two is a distance as well.
+        if (!isBox && (isAfter ? /^\s/ : /\s$/).test(words)) continue;
+
+        const shared =
+          Math.min(here.bottom, there.bottom) - Math.max(here.top, there.top);
+        const isBeside = shared > Math.min(here.height, there.height) / 2;
+        if (!isBeside && !isBox) continue;
+
+        measured += 1;
+        const [first, last] = isAfter ? [here, there] : [there, here];
+        const gap = isBeside
+          ? last.left - first.right
+          : last.top - first.bottom;
+
+        if (gap < 4) {
+          const names = [box.textContent?.trim(), words || other.nodeName];
+          if (!isAfter) names.reverse();
+          touching.add(`${names.join(" | ")}: ${Math.round(gap)} px`);
+        }
       }
     }
 
-    return { measured, touching };
+    return { measured, touching: [...touching] };
   });
 
-  expect.soft(touching, `${url}: buttons touch each other`).toEqual([]);
+  expect
+    .soft(touching, `${url}: buttons or badges touch what is beside them`)
+    .toEqual([]);
 
   return measured;
 }
@@ -510,13 +542,13 @@ test.describe("every admin screen renders", () => {
       await checkButtonsLookLikeTheirClass(page, route.url);
       boxes += await checkBoxesStandBesideTheirWords(page, route.url);
       tables += await checkTableBoxesTakeTheFocus(page, route.url);
-      pairs += await checkButtonsDoNotTouch(page, route.url);
+      pairs += await checkButtonsAndBadgesStandApart(page, route.url);
     }
 
     expect(times, "the sweep saw no readable time").toBeGreaterThan(0);
     expect(boxes, "the sweep measured hardly any checkbox").toBeGreaterThan(50);
     expect(tables, "the sweep looked at hardly any table").toBeGreaterThan(30);
-    expect(pairs, "the sweep measured hardly any button").toBeGreaterThan(20);
+    expect(pairs, "the sweep measured hardly any pair").toBeGreaterThan(20);
   });
 
   // The sweep cannot see this: "Cancel" stands beside the main button only
@@ -607,7 +639,7 @@ test.describe("every admin screen renders", () => {
       await checkTextShowsNoHtmlCodes(page, href!);
       await checkBoxesStandBesideTheirWords(page, href!);
       await checkTableBoxesTakeTheFocus(page, href!);
-      await checkButtonsDoNotTouch(page, href!);
+      await checkButtonsAndBadgesStandApart(page, href!);
     });
   }
 });

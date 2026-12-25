@@ -410,8 +410,10 @@
 }
 
 /* /admin/account — single sign-on list (ADR-0096). One row per enabled
-   provider: name, state, action. */
-.account-sso-list {
+   provider: name, state, action. `.plain-list` is the same list for other
+   screens: the deleted pools of /admin/booking/resources. */
+.account-sso-list,
+.plain-list {
   list-style: none;
   padding: 0;
   margin: 0;

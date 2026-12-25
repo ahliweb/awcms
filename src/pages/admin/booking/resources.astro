@@ -762,7 +762,7 @@ const messages = {
           </h3>
           <ul class="plain-list">
             {deletedPools.map((pool) => (
-              <li data-deleted-pool-row={pool.id}>
+              <li class="row-actions" data-deleted-pool-row={pool.id}>
                 <span class="cell-code">{pool.code}</span> {pool.name}
                 <button
                   type="button"

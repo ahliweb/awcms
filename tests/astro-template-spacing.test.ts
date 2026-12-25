@@ -1,6 +1,7 @@
 /**
  * Issue #2245: no word touches the link, the code or the sentence next to it.
  * Issue #2268: no button touches the button next to it.
+ * Issue #2252: no badge touches what stands next to it.
  *
  * The scans of the whole tree are the guard; the cases above them pin what
  * counts.
@@ -10,6 +11,8 @@ import { readFileSync } from "node:fs";
 import { describe, expect, test } from "bun:test";
 
 import {
+  badgeRows,
+  findTouchingBadges,
   findTouchingButtons,
   findTouchingWords,
   spacedClasses
@@ -280,10 +283,66 @@ describe("two buttons", () => {
   });
 });
 
+describe("a badge", () => {
+  const badge = `<span class="admin-status-pill">{t("Open")}</span>`;
+  const spaced = spacedClasses(`
+    .row { display: flex; gap: 8px; }
+    .log li { display: flex; gap: 8px; }
+  `);
+  const rows = badgeRows(`
+    :is(td, .label)
+      > :is(.admin-status-pill:not(:last-child), :has(+ .admin-status-pill)) {
+      margin-inline-end: 8px;
+    }
+  `);
+  const pairs = (source: string): string[] =>
+    findTouchingBadges(source, spaced, rows).map(({ text }) => text);
+
+  test("touches whatever stands before or after it", () => {
+    for (const [beside, text] of [
+      ["<code>{key}</code>", "{}"],
+      ['<span class="own">{key}</span>', "<span>"],
+      ['<button>{t("Switch on")}</button>', "Switch on"],
+      ['{t("since")}', "since"],
+      ["{name}", "{}"],
+      [badge, "badge"]
+    ]) {
+      expect(pairs(`<p>${badge}\n${beside}</p>`)).toEqual([`badge | ${text}`]);
+      expect(pairs(`<p>${beside}\n${badge}</p>`)).toEqual([`${text} | badge`]);
+    }
+  });
+
+  test("is kept apart by a space, by a class, or by its margin", () => {
+    for (const row of [
+      `<p>${badge}{" "}\n<code>x</code></p>`,
+      `<p>${badge}\n<span class="cell-muted">{" "}{t("since")}</span></p>`,
+      `<p class="row">${badge}\n{t("since")}</p>`,
+      `<ol class="log">{items.map(() => <li>${badge}\n{name}</li>)}</ol>`,
+      `<td>${badge}\n<code>x</code></td>`,
+      `<div class="wide label"><code>x</code>\n${badge}</div>`
+    ]) {
+      expect(pairs(row)).toEqual([]);
+    }
+  });
+
+  test("has a margin that a text of its own does not get", () => {
+    expect(pairs(`<td>{name}\n${badge}</td>`)).toEqual(["{} | badge"]);
+    expect(pairs(`<ol><li>${badge}\n<code>x</code></li></ol>`)).toEqual([
+      "badge | x"
+    ]);
+  });
+});
+
 describe("no template of this repository", () => {
   const templates = [...new Bun.Glob("src/**/*.astro").scanSync()]
     .sort()
     .map((file) => ({ file, source: readFileSync(file, "utf8") }));
+  const styles = [...new Bun.Glob("src/styles/*.css").scanSync()]
+    .map((file) => readFileSync(file, "utf8"))
+    .join("\n");
+  const shared = spacedClasses(styles);
+  const spacedIn = (source: string): Set<string> =>
+    new Set([...shared, ...spacedClasses(source)]);
 
   test("has words that touch", () => {
     // Found one? End the line before it with {" "}. Directly inside a component,
@@ -298,18 +357,30 @@ describe("no template of this repository", () => {
   });
 
   test("has buttons that touch", () => {
-    const styles = [...new Bun.Glob("src/styles/*.css").scanSync()]
-      .map((file) => readFileSync(file, "utf8"))
-      .join("\n");
-
     // Found one? Put the buttons of a form in `admin-form-actions` and those of
     // a table row in `row-actions`.
     expect(
       templates.flatMap(({ file, source }) =>
-        findTouchingButtons(source, spacedClasses(styles + source)).map(
+        findTouchingButtons(source, spacedIn(source)).map(
           ({ line, text }) => `${file}:${line} ${text}`
         )
       )
+    ).toEqual([]);
+  });
+
+  test("has badges that touch", () => {
+    // Found one? Put the two in a row with a `gap`. A text beside a badge needs
+    // a space instead: {" "}.
+    const rows = badgeRows(styles);
+
+    expect(
+      templates
+        .filter(({ source }) => source.includes("admin-status-pill"))
+        .flatMap(({ file, source }) =>
+          findTouchingBadges(source, spacedIn(source), rows).map(
+            ({ line, text }) => `${file}:${line} ${text}`
+          )
+        )
     ).toEqual([]);
   });
 });
