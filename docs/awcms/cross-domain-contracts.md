@@ -460,6 +460,15 @@ is registered at `1.3.0`, and `channel_account` at `1.2.0` (the refusal reason
 `CONTAINER_BINDING_INVALID`, the optional container identity of a resolved
 sender, and the exported `ChannelWebhookVerifierPort` for signed Meta webhooks).
 
+**Version 1.4.0 (Issue #2324) is additive.** The refusal reasons gain
+`TEXT_TOO_LONG`: a variable over 1,000 characters (4,096 for one the template
+lists in `multilineVariables`), or a whole text over 4,096, is refused and
+nothing is queued. Before, it was cut and sent without a word. A template may
+also declare `deliveryPolicy: "at_most_once"`; its messages can end `failed` with
+the failure code `outcome_unknown`, and a later status from Meta can still turn
+that row into `sent`. No field or signature of the port changed.
+`whatsapp_delivery` is registered at `1.4.0`.
+
 ### 5.1 Telegram delivery port (live, #965)
 
 - **Status:** **live since Issue #965** (ADR-0140, inert behind `TELEGRAM_ENABLED`). Unlike §5 it carries **operational and staff alerts only**, to a member of staff who bound their own private chat; it is never a fallback for WhatsApp or e-mail and no other channel falls back to it (ADR-0139).

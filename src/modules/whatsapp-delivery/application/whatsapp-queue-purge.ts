@@ -29,7 +29,11 @@
 import { lockTenantRetentionShared } from "../../../lib/database/tenant-retention-lock";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import { recordAuditEvent } from "../../logging/application/audit-log";
-import { WHATSAPP_MESSAGE_EXPIRED_EVENT_TYPE } from "../domain/whatsapp-events";
+import {
+  WHATSAPP_MESSAGE_EXPIRED_EVENT_TYPE,
+  WHATSAPP_MESSAGE_FAILED_EVENT_TYPE
+} from "../domain/whatsapp-events";
+import { OUTCOME_UNKNOWN_FAILURE_CODE } from "../domain/whatsapp-provider-contract";
 import { emitWhatsappMessageEvent } from "./whatsapp-event-emit";
 import type { LegalHoldGuardPort } from "../../_shared/ports/legal-hold-guard-port";
 import {
@@ -124,10 +128,20 @@ export async function purgeWhatsappQueue(
 
       // Not legal-hold gated: this changes a row's state and clears a secret, it
       // deletes nothing.
-      const expired = (await tx`
+      // An `at_most_once` row whose send had begun may have arrived, so it is
+      // not called expired (Issue #2324).
+      const ended = (await tx`
         UPDATE awcms_whatsapp_messages
-        SET status = 'expired', next_attempt_at = NULL, failure_code = 'expired',
-            last_error = 'Message passed its expiry before it was sent.',
+        SET status = CASE WHEN status = 'sending' AND send_started_at IS NOT NULL
+                          THEN 'failed' ELSE 'expired' END,
+            next_attempt_at = NULL,
+            failure_code = CASE
+              WHEN status = 'sending' AND send_started_at IS NOT NULL
+              THEN ${OUTCOME_UNKNOWN_FAILURE_CODE} ELSE 'expired' END,
+            last_error = CASE
+              WHEN status = 'sending' AND send_started_at IS NOT NULL
+              THEN 'The provider may have received this message; it was not sent again, to avoid a duplicate.'
+              ELSE 'Message passed its expiry before it was sent.' END,
             body = CASE WHEN contains_secret THEN '' ELSE body END,
             variables = CASE WHEN contains_secret THEN '{}'::jsonb
                              ELSE variables END,
@@ -142,33 +156,44 @@ export async function purgeWhatsappQueue(
           LIMIT ${batchLimit}
           FOR UPDATE SKIP LOCKED
         )
-        RETURNING id, template_key, purpose, recipient_masked, correlation_id
+        RETURNING id, template_key, purpose, recipient_masked, correlation_id,
+                  sender_account_id, status, failure_code
       `) as {
         id: string;
         template_key: string;
         purpose: string;
         recipient_masked: string;
         correlation_id: string | null;
+        sender_account_id: string | null;
+        status: "expired" | "failed";
+        failure_code: string;
       }[];
 
-      for (const row of expired) {
+      for (const row of ended) {
         await emitWhatsappMessageEvent(
           tx,
           tenantId,
-          WHATSAPP_MESSAGE_EXPIRED_EVENT_TYPE,
+          row.status === "expired"
+            ? WHATSAPP_MESSAGE_EXPIRED_EVENT_TYPE
+            : WHATSAPP_MESSAGE_FAILED_EVENT_TYPE,
           {
             messageId: row.id,
             templateKey: row.template_key,
             purpose: row.purpose,
             recipientMasked: row.recipient_masked,
-            status: "expired",
-            failureCode: "expired",
+            status: row.status,
+            failureCode: row.failure_code,
+            ...(row.status === "failed"
+              ? { senderAccountId: row.sender_account_id }
+              : {}),
             correlationId: row.correlation_id
           }
         );
       }
 
-      result.expiredMessages = expired.length;
+      result.expiredMessages = ended.filter(
+        (row) => row.status === "expired"
+      ).length;
 
       if (
         !(await legalHoldGuard.isDescriptorHeld(

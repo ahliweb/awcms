@@ -19,7 +19,7 @@ ADR-0074 already made `push_delivery` a second outbox, so the issue's constraint
 `_shared/ports/whatsapp-delivery-port.ts`, adapter `whatsappDeliveryPortAdapter` in `application/whatsapp-enqueue.ts`:
 
 - `enqueue(tx, input)` is **one INSERT in the caller's transaction** (so a rolled-back booking sends no reminder). There is no `send`: the provider is called only by the dispatcher, outside any transaction. The caller never learns the provider's answer synchronously.
-- Refusals and suppressions are **returned**, never thrown: `refused` (`CONSENT_REQUIRED`, `CONSENT_SCOPE_REQUIRED`, `BUSINESS_SCOPE_UNRESOLVED`, `TEMPLATE_UNKNOWN`, `DISABLED`, `RATE_LIMITED`, plus `RECIPIENT_INVALID`, `RECIPIENT_UNRESOLVED`, `EXPIRY_REQUIRED`) and `suppressed` (`hard_failure`, `opt_out`). The idempotency key is required and unique per tenant; a replay answers `duplicate`.
+- Refusals and suppressions are **returned**, never thrown: `refused` (`CONSENT_REQUIRED`, `CONSENT_SCOPE_REQUIRED`, `BUSINESS_SCOPE_UNRESOLVED`, `TEMPLATE_UNKNOWN`, `DISABLED`, `RATE_LIMITED`, plus `RECIPIENT_INVALID`, `RECIPIENT_UNRESOLVED`, `EXPIRY_REQUIRED`, `TEXT_TOO_LONG`) and `suppressed` (`hard_failure`, `opt_out`). The idempotency key is required and unique per tenant; a replay answers `duplicate`.
 - `getStatusByCorrelation` reads state back by the caller's own record id (masked recipient, never the number); `cancelByCorrelation` cancels still-waiting messages and is a no-op once sent.
 - The port performs **no access check and writes no audit row**: the consumer authorises and audits its own business action.
 
@@ -66,7 +66,7 @@ The purge first expires stale non-terminal rows (clearing an OTP), then deletes 
 ## Security notes and known limits (audit of PR #975)
 
 - **The recipient hash is keyed.** `HMAC-SHA256(key, tenantId 0x00 "whatsapp:recipient" 0x00 e164)` under the secret ring `WHATSAPP_RECIPIENT_HASH_KEYS` (`keyId:base64` pairs, the first writes, all are read, the key id is stored in the value as `k1:<hex>`; shape of ADR-0137 section 2). A hash salted only with the tenant id is invertible in about a millisecond (the number space is small and the mask leaks the last four digits), and consent and suppression rows hold no plaintext, so this could never have been migrated later. With no usable ring enqueue, consent and suppression **refuse** and the dispatcher claims nothing (fail closed); `config:validate` requires the ring when `WHATSAPP_ENABLED=true`. **A key id can never be retired while any consent or suppression row, or a restorable backup, still carries it**: those rows cannot be re-hashed. Rotation is "prepend a new key"; there is deliberately no re-hash job.
-- **One owner per row.** The claim lease is sized to the whole batch (`limit` times the provider timeout), the lease is renewed and verified immediately before each row, and finalisation matches the exact lease value this pass wrote, so a lease that expires mid-batch is skipped rather than sent twice. A re-claim of an expired `sending` row counts as an attempt, a row past the retry cap is failed, and a throw while processing a row fails that row only. Residual: at-least-once to the provider remains (a crash after the provider accepted and before finalise can resend).
+- **One owner per row.** The claim lease is sized to the whole batch (`limit` times the provider timeout), the lease is renewed and verified immediately before each row, and finalisation matches the exact lease value this pass wrote, so a lease that expires mid-batch is skipped rather than sent twice. A re-claim of an expired `sending` row counts as an attempt, a row past the retry cap is failed, and a throw while processing a row fails that row only. Residual: at-least-once to the provider remains the default (a crash after the provider accepted and before finalise can resend); a template can choose `at_most_once` (Issue #2324, below).
 - **Opting out is protected.** Re-granting consent over a withdrawn row is refused unless the request says `reinstateWithdrawn`, carries an `evidenceRef`, is not `source: "import"`, and the caller holds the high-risk `consents.restore` instead of `consents.create`. The withdrawal stays in `withdrawal_history`, and the reinstatement is audited at warning severity and emitted as an event.
 - **Expiry never depends on the dispatcher.** `whatsapp:queue:purge` marks any non-terminal row past `expires_at` as `expired` and clears an OTP, for every tenant, regardless of the flag, the breaker and the tenant's state.
 - **Provider text is redacted before it is stored.** A secret-bearing row keeps no provider detail (`Provider reported <code>.`); any other row has the exact values of its own body and variables removed. The Fonnte adapter has no structured "invalid recipient" signal, so it never creates a hard-failure suppression from free text; Meta's numeric codes keep that verdict.
@@ -74,6 +74,28 @@ The purge first expires stale non-terminal rows (clearing an OTP), then deletes 
 - **Idempotent replay ignores the payload.** A second `enqueue` with the same `(tenant, idempotencyKey)` returns `duplicate` whatever its template, variables or recipient; a caller that reuses a key for a different message loses it silently. Keys must be derived from the caller's own record id.
 - **Opt-out versus an in-flight message.** A withdrawal cancels `queued` and `retry_wait` rows and the dispatcher re-checks consent before every send, but a row already `sending` is in a provider call and cannot be recalled; that window is bounded by the provider timeout.
 - **Erasure is not implemented.** The `subjectData` descriptors declare `anonymize` for the four tables, but no executor path has been exercised for them yet; a data-subject erasure of a WhatsApp recipient is an open item (and clearing `recipient_hash` removes a suppression, so it must not run on suppressed numbers without a decision).
+
+## A message that must not arrive twice, and a text that must arrive whole (Issue #2324)
+
+A template declares both in its descriptor; the defaults are what every template did before.
+
+**`deliveryPolicy`** says what happens when a send MAY have reached the provider and nobody knows (a time-out, a lost connection, an HTTP 5xx, a worker that died during the call). It is copied to the row at enqueue.
+
+| Value                     | Unknown outcome                                                               | Use for                                         |
+| ------------------------- | ----------------------------------------------------------------------------- | ----------------------------------------------- |
+| `at_least_once` (default) | the send is repeated; the person may get the message twice                    | a reminder, a code                              |
+| `at_most_once`            | never repeated: the row ends `failed` with the failure code `outcome_unknown` | a reply a person typed, anything conversational |
+
+For `at_most_once`:
+
+- `send_started_at` is committed just before the provider is called. A row that a dead worker left behind with the mark is not sent again; one without it is sent normally.
+- Only a failure that proves the provider does not have the message is retried: HTTP 429, a host name that did not resolve. An adapter reports this as `outcome`; a missing `outcome` counts as unknown.
+- **`outcome_unknown` means "the person may have it".** A caller must not enqueue the text again on its own; ask someone.
+- A tenant-owned Meta number can still find out: the row's own id goes along as `biz_opaque_callback_data`, and a signed status that hands it back turns the row into `sent` (audited as `whatsapp_meta_webhook.message_settled`, with a `message.sent` event). The status must come for the same number, tenant and recipient, and the row must be one whose send had begun. **For the deployment sender, Fonnte and StarSender `outcome_unknown` is final.**
+
+Meta's documentation (read on 26 December 2026) names the field in its changelog for the Cloud API ("free-form messages", up to 512 characters) and in the status webhook, but shows no send request with it and does not say whether a `failed` status returns it. It is therefore sent for `at_most_once` messages only. Send one message through a test number before the first such template goes live, and restart `whatsapp:dispatch` with this version first: an older dispatcher ignores the policy.
+
+**Length.** Nothing is cut. A variable may have 1,000 characters and the whole text 4,096; more is refused at enqueue as `TEXT_TOO_LONG` and nothing is queued. **`multilineVariables`** names variables that keep their line breaks and may use the whole 4,096. It cannot be combined with `providerTemplate`, whose parameters are single lines here.
 
 ## Sender routing (Issue #1141)
 

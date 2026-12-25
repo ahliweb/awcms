@@ -14,8 +14,8 @@
  * ## Order of the checks, and why
  *
  * 1. disabled flag, 2. template, 3. expiry rule, 4. recipient, 5. idempotent
- *    replay, 6. sender (Issue #1141), 7. suppression/consent, 8. rate limits,
- *    9. INSERT.
+ *    replay, 6. length of the text (Issue #2324), 7. sender (Issue #1141),
+ *    8. suppression/consent, 9. rate limits, 10. INSERT.
  *
  * The replay check precedes eligibility on purpose: a retried enqueue whose
  * original already queued must answer `duplicate`, not "now suppressed". A
@@ -258,6 +258,20 @@ export async function enqueueWhatsappMessage(
     return { status: "duplicate", messageId: existing };
   }
 
+  const rendered = renderWhatsappTemplate(template, input.variables);
+
+  if (rendered.tooLong.length > 0) {
+    log("warning", "whatsapp.enqueue.text_too_long", {
+      tenantId: input.tenantId,
+      moduleKey: MODULE_KEY,
+      correlationId: input.correlationId,
+      templateKey: template.key,
+      tooLong: rendered.tooLong.join(",")
+    });
+
+    return { status: "refused", reason: "TEXT_TOO_LONG" };
+  }
+
   const hashes = buildRecipientHashes(input.tenantId, recipient.e164, ring);
   const recipientMasked = maskRecipient(recipient.e164);
 
@@ -344,7 +358,6 @@ export async function enqueueWhatsappMessage(
     return { status: "refused", reason: "RATE_LIMITED" };
   }
 
-  const rendered = renderWhatsappTemplate(template, input.variables);
   const dueAt = input.notBefore ?? now;
 
   const inserted = (await tx`
@@ -354,7 +367,8 @@ export async function enqueueWhatsappMessage(
        profile_id, variables, body, contains_secret, status, not_before,
        expires_at, next_attempt_at, created_by, sender_account_id,
        sender_selection, sender_policy_version, business_scope_type,
-       business_scope_id, sender_external_id, sender_container_external_id)
+       business_scope_id, sender_external_id, sender_container_external_id,
+       delivery_policy)
     VALUES (
       ${input.tenantId}, ${input.idempotencyKey}, ${input.correlationId ?? null},
       ${template.key}, ${template.version}, ${template.purpose},
@@ -365,7 +379,8 @@ export async function enqueueWhatsappMessage(
       ${sender.senderAccountId}, ${sender.selection}, ${sender.policyVersion},
       ${sender.businessScope?.type ?? null}, ${sender.businessScope?.id ?? null},
       ${sender.resolved?.externalId ?? null},
-      ${sender.resolved?.containerExternalId ?? null}
+      ${sender.resolved?.containerExternalId ?? null},
+      ${template.deliveryPolicy ?? "at_least_once"}
     )
     ON CONFLICT ON CONSTRAINT awcms_whatsapp_messages_idempotency_unique
     DO NOTHING

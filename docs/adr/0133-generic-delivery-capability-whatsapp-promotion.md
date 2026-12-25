@@ -231,3 +231,16 @@ Provisional permissions: `whatsapp_delivery.messages.read|cancel`, `whatsapp_del
 - **Per-domain WhatsApp queues** (booking's own, hr's own). Rejected: this is the exact outcome the issue exists to prevent; §3 makes it a binding rule.
 - **Tenant-supplied provider credentials.** Rejected for the reason in ADR-0074 §5.
 - **Consent inferred from segment membership or campaign audience.** Rejected: §4.
+
+## Addendum 2026-12-26: a template may choose at-most-once, and no text is cut (Issue #2324)
+
+This addendum amends sections 5.4 and 5.5. The owner approved the direction of the issue on 26 December 2026.
+
+1. **Section 5.5 "at-least-once to the provider is acknowledged" becomes the default, not the only choice.** A template may declare `deliveryPolicy: "at_most_once"`; the row keeps the choice made at enqueue. Reason: a repeated reminder is a nuisance, a repeated reply in a conversation is a mistake a person sees. Templates that say nothing are unchanged, one-time codes included.
+2. **Section 5.4 "`retryable` for timeout/429/5xx" holds for `at_least_once` only.** For `at_most_once` a repeat needs proof that the provider does not have the message (`not_sent` or `confirmed_failed` of `src/lib/integration/provider-outcome.ts`). A time-out, a lost connection, a 5xx and an answer nobody classified end `failed` with `outcome_unknown`.
+3. **The dispatcher commits `send_started_at` before the call** (`sql/1002`). A crash after it ends `outcome_unknown`; a crash before it is a normal retry. No new status value: StarSender already ends such sends as `failed` with this code (Issue #1142).
+4. **A signed Meta status can settle such a row by the row's own id**, handed back as `biz_opaque_callback_data`. The id is no secret, so it counts only for the same sender, tenant and recipient and for a row whose send had begun; it never replaces a known provider message id, and it is audited. This is the first queue write a webhook makes. Not proven by Meta's documentation: a send request that shows the field, and whether a `failed` status returns it. It is sent for `at_most_once` messages only, so nothing else depends on it.
+5. **A text over its limit is refused (`TEXT_TOO_LONG`), never cut.** `multilineVariables` lets a variable keep its line breaks and use the whole 4,096 characters.
+6. **Meta and Fonnte calls no longer follow redirects**, as StarSender's already did not: the access token stays with the host it was meant for, and a failure on a second host would prove nothing about the first.
+
+Rejected: a new status `uncertain` (every reader of the queue would have to learn it, for a state that already has a code); at-most-once for every template (a lost reminder or code is worse than a second one); settling an `at_least_once` row that waits for its retry (it would change how codes are repeated, which the issue excludes).
