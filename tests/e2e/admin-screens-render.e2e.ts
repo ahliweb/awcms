@@ -98,6 +98,7 @@ import {
   discoverAdminRoutes,
   findDetailAddress
 } from "./support/admin-routes";
+import { measureTableDistances } from "./support/e2e-table-distance";
 
 const tenantId = process.env.E2E_TENANT_ID;
 const loginIdentifier = process.env.E2E_LOGIN_IDENTIFIER;
@@ -483,6 +484,20 @@ async function checkButtonsAndBadgesStandApart(
   return measured;
 }
 
+/**
+ * A table keeps its distance from what stands above and below it (Issue #2326).
+ * Runs after the check above, which opens the hidden panels.
+ */
+async function checkTablesStandApart(page: Page, url: string): Promise<number> {
+  const { measured, touching } = await measureTableDistances(page);
+
+  expect
+    .soft(touching, `${url}: something touches a table above or below it`)
+    .toEqual([]);
+
+  return measured;
+}
+
 test.describe("every admin screen renders", () => {
   test.skip(
     !seeded,
@@ -529,6 +544,7 @@ test.describe("every admin screen renders", () => {
     let boxes = 0;
     let tables = 0;
     let pairs = 0;
+    let neighbors = 0;
 
     for (const route of staticRoutes) {
       await checkRenders(
@@ -543,12 +559,14 @@ test.describe("every admin screen renders", () => {
       boxes += await checkBoxesStandBesideTheirWords(page, route.url);
       tables += await checkTableBoxesTakeTheFocus(page, route.url);
       pairs += await checkButtonsAndBadgesStandApart(page, route.url);
+      neighbors += await checkTablesStandApart(page, route.url);
     }
 
     expect(times, "the sweep saw no readable time").toBeGreaterThan(0);
     expect(boxes, "the sweep measured hardly any checkbox").toBeGreaterThan(50);
     expect(tables, "the sweep looked at hardly any table").toBeGreaterThan(30);
     expect(pairs, "the sweep measured hardly any pair").toBeGreaterThan(20);
+    expect(neighbors, "the sweep saw hardly any table").toBeGreaterThan(50);
   });
 
   // The sweep cannot see this: "Cancel" stands beside the main button only
@@ -640,6 +658,7 @@ test.describe("every admin screen renders", () => {
       await checkBoxesStandBesideTheirWords(page, href!);
       await checkTableBoxesTakeTheFocus(page, href!);
       await checkButtonsAndBadgesStandApart(page, href!);
+      await checkTablesStandApart(page, href!);
     });
   }
 });
