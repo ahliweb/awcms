@@ -206,6 +206,22 @@ async function checkTimesAreReadable(page: Page, url: string): Promise<number> {
 }
 
 /**
+ * A text shows its punctuation and not the HTML code for it: two screens showed
+ * "&rsquo;" and "&quot;" to the reader (Issue #2316). `i18n:catalog:check` reads
+ * the catalogues; this reads what the screens really show.
+ */
+async function checkTextShowsNoHtmlCodes(
+  page: Page,
+  url: string
+): Promise<void> {
+  const codes = (await page.locator(".admin-main").innerText()).match(
+    /&(?:#\d+|#x[\da-f]+|[a-z][a-z\d]+);/gi
+  );
+
+  expect.soft(codes ?? [], `${url}: HTML codes in the text`).toEqual([]);
+}
+
+/**
  * A button looks like the class that names its look, wherever it stands and
  * whatever else it carries. Two rules broke that. `.admin-create-form button`
  * drew "Choose image" and "Dry run" like the submit button beside them (Issue
@@ -490,6 +506,7 @@ test.describe("every admin screen renders", () => {
         route.platformScoped ? "either" : "contents"
       );
       times += await checkTimesAreReadable(page, route.url);
+      await checkTextShowsNoHtmlCodes(page, route.url);
       await checkButtonsLookLikeTheirClass(page, route.url);
       boxes += await checkBoxesStandBesideTheirWords(page, route.url);
       tables += await checkTableBoxesTakeTheFocus(page, route.url);
@@ -587,6 +604,7 @@ test.describe("every admin screen renders", () => {
 
       await checkRenders(page, href!, route.source);
       await checkTimesAreReadable(page, href!);
+      await checkTextShowsNoHtmlCodes(page, href!);
       await checkBoxesStandBesideTheirWords(page, href!);
       await checkTableBoxesTakeTheFocus(page, href!);
       await checkButtonsDoNotTouch(page, href!);
