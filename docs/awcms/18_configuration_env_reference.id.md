@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:0eb18e1c70258ddc3acffe432e0e3f98a9281dec753d91f2eeeee5b98545879d -->
+<!-- i18n-source-hash: sha256:1da492c6bfbfb62c2236081268b2dd9af0631e94d34a1253ec8738214bff3ac5 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -362,6 +362,12 @@ direncanakan: `default` (128 KiB, mayoritas endpoint CRUD/settings/auth),
 finance/inventory, `sync/push`/`sync/objects` batch). Plafon keras 10 MiB —
 tidak ada tier yang boleh melebihinya. Body yang terlalu besar selalu `413
 PAYLOAD_TOO_LARGE`.
+
+Satu rute membaca body-nya dalam dua tahap (`openStagedBody`, Issue #2323):
+webhook Meta `POST /api/v1/whatsapp/webhooks/meta/{token}` menerima 128 KiB dari
+pemanggil mana pun dan sampai 3 MiB setelah token callback-nya sah, dan memberi
+waktu 30 detik sampai seluruh body tiba. Reverse proxy di depannya harus
+meloloskan 3 MB di jalur itu.
 
 ### Sync & node
 

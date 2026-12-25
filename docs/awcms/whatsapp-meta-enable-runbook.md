@@ -40,10 +40,13 @@ An approval backfill is **deliberately not automated**. An approval is Meta's fa
 
 ## 3. After enabling
 
-- **Webhooks.** `https://<host>/api/v1/whatsapp/webhooks/meta/<token>` per number, the same token as the verify token. Configure your reverse proxy not to log `/api/v1/whatsapp/webhooks/`. Meta retries a non-200 for up to seven days; a body already applied is answered `200` and changes nothing.
+- **Webhooks.** `https://<host>/api/v1/whatsapp/webhooks/meta/<token>` per number, the same token as the verify token. Configure your reverse proxy not to log `/api/v1/whatsapp/webhooks/`, and to let bodies of 3 MB through there (nginx stops at 1 MB: set `client_max_body_size 4m` for the path); a body the proxy refuses is lost after seven days and never shows up in our log. Meta retries a non-200 for up to seven days; a body already applied is answered `200` and changes nothing.
 - **A delivery older than seven days** (by its `entry.time`) changes no template, limit or restriction state: it cannot be told apart from a replay of a captured body once its receipt is gone. A later event repairs the state.
 - **A restriction an operator cleared** stays cleared against any event Meta stamped before the clear; only a later event restricts again.
 - **429 on the webhook.** The per-address bucket counts unverified requests only; the per-(tenant, address) bucket (1200 a minute) is refunded for a verified new delivery, so a busy tenant is not throttled by its own traffic. A tenant that sees `429` is sending refusals or duplicates: check its app secret and Meta's retry behaviour.
+- **`whatsapp.meta_webhook.refused` with a `BODY_` or `TOO_MANY_` reason** (Issue #2323). `BODY_TOO_LARGE`: more than 3 MiB. `BODY_INCOMPLETE`: the body did not arrive within 30 seconds, or the sender went away. `TOO_MANY_LARGE_BODIES`: more than 30 bodies above 128 KiB in a minute for this tenant that were not applied as new. Look at the other lines of that minute first. `database.pool.*`: no slot was free, so genuine webhooks were answered `503`; Meta repeats them and nothing is to be done unless it goes on. `SIGNATURE_INVALID`: the app secret is wrong, or, if it is right, somebody else is using the callback token. Then create a new webhook subscription for the number, which revokes the old token; `subscriptionId` in the line says which one.
+- **`whatsapp.meta_webhook.accepted` as a warning** (Issue #2323). `malformed`: Meta signed a body that is not JSON. `unreadableSenders`: so many messages named nobody in a form known here and opened no window; if it repeats, Meta has changed the id and the code has to follow.
+- **`whatsapp.meta_webhook.too_many_updates`** (error, Issue #2323). One webhook with more than 5,000 updates, five times what Meta documents, was refused whole. Meta repeats it for seven days and then drops it: report it, because the limit in the code has to change.
 
 ## 4. Rolling back
 

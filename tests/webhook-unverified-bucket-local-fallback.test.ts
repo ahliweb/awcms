@@ -86,19 +86,28 @@ describe("refundSharedRateLimit when the backend fails", () => {
 });
 
 describe("the webhook routes opt the unverified per-address buckets in", () => {
-  test("Meta: every ipBucketKey charge and refund passes the local option", async () => {
+  test("Meta: every charge and refund of an address, and of a tenant's large bodies, passes the local option", async () => {
     const source = await Bun.file(
       "src/pages/api/v1/whatsapp/webhooks/meta/[token].ts"
     ).text();
 
     expect(source).toContain('onBackendError: "local" as const');
+    // POST and GET: one charge and one refund each.
+    expect(source.match(/ipBucketKey\(client\)/g)).toHaveLength(4);
     expect(
       source.match(
         /ipBucketKey\(client\),\s*IP_BUCKET,\s*chargedAt,\s*UNVERIFIED_BUCKET_DEPS/g
       )
-    ).toHaveLength(5);
+    ).toHaveLength(4);
+    // Large bodies (#2323): one charge and one refund.
+    expect(source.match(/largeBucketKey\(tenant\)/g)).toHaveLength(2);
+    expect(
+      source.match(
+        /largeBucketKey\(tenant\),\s*LARGE_BUCKET,\s*largeChargedAt,\s*UNVERIFIED_BUCKET_DEPS/g
+      )
+    ).toHaveLength(2);
     // Nothing else in the file may use the local fallback by accident.
-    expect(source.match(/UNVERIFIED_BUCKET_DEPS/g)).toHaveLength(6);
+    expect(source.match(/UNVERIFIED_BUCKET_DEPS/g)).toHaveLength(7);
   });
 
   test("Telegram: the denied and per-address buckets opt in, the per-chat bucket does not", async () => {

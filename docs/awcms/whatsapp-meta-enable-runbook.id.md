@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](whatsapp-meta-enable-runbook.md)
 
-<!-- i18n-source-hash: sha256:da76af4bf98e212fc4d31a77503926acd5809096eaaaeeb706b85b25fdf3cce9 -->
+<!-- i18n-source-hash: sha256:bf55b63b584c4e35d2376d637b3862659ec0fb48407fa605d4bc404c4aca7a91 -->
 
 # Pengirim WhatsApp Meta — runbook pengaktifan (Issue #1298)
 
@@ -42,10 +42,13 @@ Backfill persetujuan **sengaja tidak diotomatiskan**. Persetujuan adalah fakta M
 
 ## 3. Setelah dinyalakan
 
-- **Webhook.** `https://<host>/api/v1/whatsapp/webhooks/meta/<token>` per nomor, token yang sama sebagai verify token. Atur reverse proxy agar tidak mencatat `/api/v1/whatsapp/webhooks/`. Meta mengulang non-200 hingga tujuh hari; body yang sudah diterapkan dijawab `200` dan tidak mengubah apa pun.
+- **Webhook.** `https://<host>/api/v1/whatsapp/webhooks/meta/<token>` per nomor, token yang sama sebagai verify token. Atur reverse proxy agar tidak mencatat `/api/v1/whatsapp/webhooks/`, dan agar meloloskan body 3 MB di sana (nginx berhenti di 1 MB: setel `client_max_body_size 4m` untuk jalur itu); body yang ditolak proxy hilang setelah tujuh hari dan tidak pernah tampak di log kita. Meta mengulang non-200 hingga tujuh hari; body yang sudah diterapkan dijawab `200` dan tidak mengubah apa pun.
 - **Pengiriman lebih tua dari tujuh hari** (menurut `entry.time`-nya) tidak mengubah status template, batas, atau pembatasan: ia tidak bisa dibedakan dari replay body yang tertangkap begitu receipt-nya hilang. Event berikutnya memperbaiki keadaan.
 - **Pembatasan yang di-clear operator** tetap ter-clear terhadap event yang dicap Meta sebelum clear; hanya event yang lebih baru yang membatasi lagi.
 - **429 pada webhook.** Bucket per-alamat hanya menghitung permintaan yang belum terverifikasi; bucket per-(tenant, alamat) (1200 per menit) dikembalikan untuk pengiriman baru yang terverifikasi, jadi tenant yang sibuk tidak dibatasi oleh lalu lintasnya sendiri. Tenant yang melihat `429` sedang mengirim penolakan atau duplikat: periksa app secret-nya dan perilaku retry Meta.
+- **`whatsapp.meta_webhook.refused` dengan alasan `BODY_` atau `TOO_MANY_`** (Issue #2323). `BODY_TOO_LARGE`: lebih dari 3 MiB. `BODY_INCOMPLETE`: body tidak tiba dalam 30 detik, atau pengirimnya pergi. `TOO_MANY_LARGE_BODIES`: dalam semenit ada lebih dari 30 body di atas 128 KiB untuk tenant ini yang tidak diterapkan sebagai webhook baru. Lihat dulu baris lain di menit itu. `database.pool.*`: tidak ada slot kosong, jadi webhook sah dijawab `503`; Meta mengulangnya dan tidak ada yang perlu dilakukan kecuali terus terjadi. `SIGNATURE_INVALID`: app secret-nya salah, atau, bila benar, ada pihak lain yang memakai token callback. Bila begitu, buat webhook subscription baru untuk nomor itu, yang mencabut token lama; `subscriptionId` di baris itu menyebut yang mana.
+- **`whatsapp.meta_webhook.accepted` sebagai peringatan** (Issue #2323). `malformed`: Meta menandatangani body yang bukan JSON. `unreadableSenders`: sejumlah itu pesan tidak menyebut pengirim dalam bentuk yang dikenal dan tidak membuka jendela; bila berulang, Meta telah mengubah id-nya dan kodenya harus mengikuti.
+- **`whatsapp.meta_webhook.too_many_updates`** (galat, Issue #2323). Satu webhook dengan lebih dari 5.000 pembaruan, lima kali yang didokumentasikan Meta, ditolak seluruhnya. Meta mengulangnya selama tujuh hari lalu membuangnya: laporkan, karena batas di kodenya harus diubah.
 
 ## 4. Membatalkan
 

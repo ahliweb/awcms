@@ -48,7 +48,10 @@
 import { createHmac } from "node:crypto";
 
 import type {
+  ChannelWebhookTokenPort,
   ChannelWebhookVerifierPort,
+  MetaWebhookTokenRefusal,
+  VerifiedMetaWebhookBinding,
   VerifyMetaWebhookResult
 } from "../../_shared/ports/channel-account-port";
 import {
@@ -536,47 +539,75 @@ function tokenMatches(row: SubscriptionRow | null, token: string): boolean {
   return row !== null && matches;
 }
 
+/** What the token names, when that is a live, signed subscription of a bound Meta number. */
+async function resolveMetaWebhookToken(
+  tx: Bun.SQL,
+  input: { tenantId: string; subscriptionId: string; token: string },
+  env: NodeJS.ProcessEnv
+): Promise<
+  | { ok: false; reason: MetaWebhookTokenRefusal }
+  | { ok: true; signingSecretId: string; binding: VerifiedMetaWebhookBinding }
+> {
+  const subscription = await loadSubscription(
+    tx,
+    input.tenantId,
+    input.subscriptionId
+  );
+  const tokenOk = tokenMatches(subscription, input.token);
+
+  if (!isChannelAccountsEnabled(env)) return { ok: false, reason: "DISABLED" };
+
+  if (!tokenOk || !subscription) return { ok: false, reason: "TOKEN_INVALID" };
+
+  if (
+    subscription.status !== "active" ||
+    subscription.provider !== "whatsapp_cloud" ||
+    subscription.verification_mode !== "hmac_signature" ||
+    !subscription.signing_secret_id
+  ) {
+    return { ok: false, reason: "SUBSCRIPTION_INACTIVE" };
+  }
+
+  const account = await loadBinding(
+    tx,
+    input.tenantId,
+    subscription.account_id
+  );
+
+  if (!isBoundMetaNumber(account)) {
+    return { ok: false, reason: "BINDING_INVALID" };
+  }
+
+  return {
+    ok: true,
+    signingSecretId: subscription.signing_secret_id,
+    binding: {
+      subscriptionId: subscription.id,
+      accountId: account.id,
+      phoneNumberId: account.external_id,
+      containerAccountId: account.parent_id,
+      wabaId: account.parent_external_id
+    }
+  };
+}
+
 export function createChannelWebhookVerifierAdapter(
   options: { store?: SecretStorePort; env?: NodeJS.ProcessEnv } = {}
-): ChannelWebhookVerifierPort {
+): ChannelWebhookVerifierPort & ChannelWebhookTokenPort {
   const store = options.store ?? defaultSecretStore;
   const envOf = () => options.env ?? process.env;
 
   return {
+    async refuseMetaWebhookToken(tx, input) {
+      const named = await resolveMetaWebhookToken(tx, input, envOf());
+
+      return named.ok ? null : named.reason;
+    },
+
     async verifyMetaWebhook(tx, input): Promise<VerifyMetaWebhookResult> {
-      const subscription = await loadSubscription(
-        tx,
-        input.tenantId,
-        input.subscriptionId
-      );
-      const tokenOk = tokenMatches(subscription, input.token);
+      const named = await resolveMetaWebhookToken(tx, input, envOf());
 
-      if (!isChannelAccountsEnabled(envOf())) {
-        return { ok: false, reason: "DISABLED" };
-      }
-
-      if (!tokenOk || !subscription) {
-        return { ok: false, reason: "TOKEN_INVALID" };
-      }
-
-      if (
-        subscription.status !== "active" ||
-        subscription.provider !== "whatsapp_cloud" ||
-        subscription.verification_mode !== "hmac_signature" ||
-        !subscription.signing_secret_id
-      ) {
-        return { ok: false, reason: "SUBSCRIPTION_INACTIVE" };
-      }
-
-      const binding = await loadBinding(
-        tx,
-        input.tenantId,
-        subscription.account_id
-      );
-
-      if (!isBoundMetaNumber(binding)) {
-        return { ok: false, reason: "BINDING_INVALID" };
-      }
+      if (!named.ok) return named;
 
       const presented = SIGNATURE_HEADER.exec(
         (input.signatureHeader ?? "").trim()
@@ -587,7 +618,7 @@ export function createChannelWebhookVerifierAdapter(
       try {
         secret = await store.resolve(tx, {
           tenantId: input.tenantId,
-          secretId: subscription.signing_secret_id,
+          secretId: named.signingSecretId,
           purpose: "webhook_signing_secret"
         });
       } catch (error) {
@@ -615,22 +646,22 @@ export function createChannelWebhookVerifierAdapter(
         return { ok: false, reason: "SIGNATURE_INVALID" };
       }
 
+      // The caller applies the whole webhook in this transaction, and the row
+      // stays locked until it commits. So a webhook never WAITS for the row: if
+      // another one holds it, that one is writing the same "just now", and a
+      // full webhook does not hold up every other one of the number (#2323).
       await tx`
         UPDATE awcms_channel_webhook_subscriptions
         SET last_event_at = now()
-        WHERE tenant_id = ${input.tenantId} AND id = ${subscription.id}
+        WHERE tenant_id = ${input.tenantId} AND id = (
+          SELECT id FROM awcms_channel_webhook_subscriptions
+          WHERE tenant_id = ${input.tenantId}
+            AND id = ${named.binding.subscriptionId}
+          FOR NO KEY UPDATE SKIP LOCKED
+        )
       `;
 
-      return {
-        ok: true,
-        binding: {
-          subscriptionId: subscription.id,
-          accountId: binding.id,
-          phoneNumberId: binding.external_id,
-          containerAccountId: binding.parent_id,
-          wabaId: binding.parent_external_id
-        }
-      };
+      return { ok: true, binding: named.binding };
     },
 
     async verifyMetaHandshake(tx, input): Promise<boolean> {
@@ -656,5 +687,5 @@ export function createChannelWebhookVerifierAdapter(
 }
 
 /** The adapter the webhook route's loader hands to `whatsapp_delivery`. */
-export const channelWebhookVerifierAdapter: ChannelWebhookVerifierPort =
-  createChannelWebhookVerifierAdapter();
+export const channelWebhookVerifierAdapter: ChannelWebhookVerifierPort &
+  ChannelWebhookTokenPort = createChannelWebhookVerifierAdapter();

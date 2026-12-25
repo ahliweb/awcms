@@ -40,6 +40,7 @@ import {
 } from "../domain/whatsapp-events";
 import {
   buildRecipientHashes,
+  buildUserIdHashes,
   hashListParam,
   type RecipientHashes,
   type RecipientKeyRing
@@ -503,6 +504,36 @@ async function auditWebhookChange(
   });
 }
 
+/** The row an action locks, as a text that sorts by table first. */
+function lockKey(action: MetaWebhookAction): string {
+  switch (action.kind) {
+    case "status":
+      return `1 ${action.providerMessageId}`;
+    case "inbound":
+      return `2 ${"fromDigits" in action ? action.fromDigits : action.fromUserId}`;
+    case "template":
+      return `3 ${action.name} ${action.language}`;
+    default:
+      // The WABA's one signals row.
+      return "4";
+  }
+}
+
+/**
+ * The actions in ONE order for every webhook. Two webhooks of a number are
+ * applied at the same time and may name the same messages and people; if each
+ * took its row locks in the order Meta wrote them, they could wait for each
+ * other (a deadlock). Several actions on one row keep their own order.
+ */
+function inLockOrder(
+  actions: readonly MetaWebhookAction[]
+): MetaWebhookAction[] {
+  return actions
+    .map((action) => ({ action, key: lockKey(action) }))
+    .sort((a, b) => (a.key < b.key ? -1 : a.key > b.key ? 1 : 0))
+    .map(({ action }) => action);
+}
+
 /**
  * Applies the actions of a verified, deduplicated webhook. Tenant and binding
  * come from the callback token (`binding`), never from the payload; the parser
@@ -524,7 +555,7 @@ export async function applyMetaWebhookActions(
     signalsUpdated: 0
   };
 
-  for (const action of actions) {
+  for (const action of inLockOrder(actions)) {
     switch (action.kind) {
       case "status": {
         // Only a row this SENDER sent, under this provider message id. A
@@ -604,11 +635,10 @@ export async function applyMetaWebhookActions(
       }
 
       case "inbound": {
-        const hashes = buildRecipientHashes(
-          tenantId,
-          `+${action.fromDigits}`,
-          ring
-        );
+        const hashes =
+          "fromDigits" in action
+            ? buildRecipientHashes(tenantId, `+${action.fromDigits}`, ring)
+            : buildUserIdHashes(tenantId, action.fromUserId, ring);
         const before = await readServiceWindow(
           tx,
           tenantId,

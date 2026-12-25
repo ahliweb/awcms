@@ -33,6 +33,7 @@ import { describe, expect, test } from "bun:test";
 import {
   BODY_SIZE_TIER_BYTES,
   checkContentLengthCeiling,
+  openStagedBody,
   readFormBody,
   readJsonBody,
   readTextBody
@@ -199,6 +200,186 @@ describe("empty and malformed are told apart", () => {
     expect(result.value.get("return_to")).toBe("/admin");
     // Absent stays `null`, which is what the two converted routes branch on.
     expect(result.value.get("missing")).toBeNull();
+  });
+});
+
+describe("a body read in stages (#2323)", () => {
+  const KIB = 1024;
+  const MINUTE = 60_000;
+  /** 40 KiB in pieces of 4 KiB, no two of them alike. */
+  const PIECES = Array.from({ length: 10 }, (_, i) =>
+    new Uint8Array(4 * KIB).fill(i + 1)
+  );
+
+  /** A POST whose body arrives in these pieces, one per read, and then ends that way. */
+  function arriving(
+    pieces: Uint8Array[],
+    then: "ends" | "stays silent" | "breaks off" = "ends",
+    headers: Record<string, string> = {}
+  ) {
+    let taken = 0;
+    let cancelled = false;
+    const stream = new ReadableStream<Uint8Array>(
+      {
+        pull(controller) {
+          if (taken < pieces.length) controller.enqueue(pieces[taken++]!);
+          else if (then === "ends") controller.close();
+          else if (then === "breaks off") controller.error(new Error("gone"));
+          else return new Promise<void>(() => {});
+        },
+        cancel() {
+          cancelled = true;
+        }
+      },
+      { highWaterMark: 0 }
+    );
+
+    return {
+      request: new Request("http://localhost/api/v1/thing", {
+        method: "POST",
+        headers,
+        body: stream,
+        // @ts-expect-error — Node/Bun require this for a streaming body.
+        duplex: "half"
+      }),
+      taken: () => taken,
+      cancelled: () => cancelled
+    };
+  }
+
+  test("keeps what does not fit the first stage for the second", async () => {
+    const sent = arriving(PIECES);
+    const body = openStagedBody(sent.request, MINUTE);
+
+    expect(await body.readWithin(8 * KIB)).toEqual({ outcome: "over-limit" });
+    // One piece more than fits: that is how the reader knows.
+    expect(sent.taken()).toBe(3);
+    expect(await body.readWithin(40 * KIB)).toEqual({
+      outcome: "complete",
+      bytes: new Uint8Array(Buffer.concat(PIECES))
+    });
+    expect(await body.discard()).toBe(false);
+  });
+
+  test("reads nothing of a body announced as longer than the stage", async () => {
+    const sent = arriving(PIECES, "ends", {
+      "content-length": String(40 * KIB)
+    });
+    const body = openStagedBody(sent.request, MINUTE);
+
+    expect(await body.readWithin(8 * KIB)).toEqual({ outcome: "over-limit" });
+    expect(sent.taken()).toBe(0);
+    expect((await body.readWithin(40 * KIB)).outcome).toBe("complete");
+  });
+
+  test("counts the bytes that arrive and not only the announced length", async () => {
+    const sent = arriving(PIECES, "ends", { "content-length": "16" });
+
+    expect(
+      await openStagedBody(sent.request, MINUTE).readWithin(8 * KIB)
+    ).toEqual({ outcome: "over-limit" });
+  });
+
+  test("gives up what was not read, and says that there was something", async () => {
+    const sent = arriving(PIECES);
+    const body = openStagedBody(sent.request, MINUTE);
+
+    await body.readWithin(8 * KIB);
+
+    expect(await body.discard()).toBe(true);
+    expect(sent.cancelled()).toBe(true);
+    expect(sent.taken()).toBe(3);
+  });
+
+  test("a request without a body is complete and empty", async () => {
+    const body = openStagedBody(
+      new Request("http://localhost/api/v1/thing", { method: "POST" }),
+      MINUTE
+    );
+
+    expect(await body.readWithin(8 * KIB)).toEqual({
+      outcome: "complete",
+      bytes: new Uint8Array(0)
+    });
+    expect(await body.discard()).toBe(false);
+  });
+
+  test("does not wait for a silent sender beyond the deadline", async () => {
+    const sent = arriving(PIECES.slice(0, 1), "stays silent");
+    const body = openStagedBody(sent.request, 50);
+
+    expect(await body.readWithin(8 * KIB)).toEqual({ outcome: "incomplete" });
+    expect(sent.cancelled()).toBe(true);
+    expect(await body.discard()).toBe(true);
+  });
+
+  test("counts the deadline from the start and not per stage", async () => {
+    const sent = arriving(PIECES);
+    const body = openStagedBody(sent.request, 50);
+
+    expect(await body.readWithin(8 * KIB)).toEqual({ outcome: "over-limit" });
+    await Bun.sleep(200);
+    expect(await body.readWithin(40 * KIB)).toEqual({ outcome: "incomplete" });
+    expect(sent.taken()).toBe(3);
+  });
+
+  test("a sender who goes away leaves an incomplete body and no exception", async () => {
+    const sent = arriving(PIECES.slice(0, 1), "breaks off");
+    const body = openStagedBody(sent.request, MINUTE);
+
+    expect(await body.readWithin(8 * KIB)).toEqual({ outcome: "incomplete" });
+    expect(await body.discard()).toBe(true);
+  });
+});
+
+describe("the bytes of a body are kept, not the pieces they came in (#2323)", () => {
+  // A list of tiny pieces costs hundreds of times the memory of the bytes in
+  // them, and the sender chooses their size. This sender uses ONE piece again
+  // and again: whoever keeps it finds the last letter in every place.
+  const TEXT = "one letter per piece";
+
+  function oneLetterPerPiece(): Request {
+    const piece = new Uint8Array(1);
+    let sent = 0;
+
+    return new Request("http://localhost/api/v1/thing", {
+      method: "POST",
+      body: new ReadableStream<Uint8Array>(
+        {
+          pull(controller) {
+            if (sent === TEXT.length) {
+              controller.close();
+
+              return;
+            }
+
+            piece[0] = TEXT.charCodeAt(sent);
+            sent += 1;
+            controller.enqueue(piece);
+          }
+        },
+        { highWaterMark: 0 }
+      ),
+      // @ts-expect-error — Node/Bun require this for a streaming body.
+      duplex: "half"
+    });
+  }
+
+  test("by the reader of every route", async () => {
+    expect(await readTextBody(oneLetterPerPiece())).toMatchObject({
+      tooLarge: false,
+      value: TEXT
+    });
+  });
+
+  test("by the reader in stages", async () => {
+    const read = await openStagedBody(oneLetterPerPiece(), 60_000).readWithin(
+      1024
+    );
+
+    expect(read.outcome).toBe("complete");
+    if (read.outcome !== "complete") return;
+    expect(new TextDecoder().decode(read.bytes)).toBe(TEXT);
   });
 });
 
