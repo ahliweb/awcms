@@ -270,6 +270,8 @@ Four shared pieces keep the System screens (`/admin/*`) from drifting. Use them 
 
 **Buttons beside each other** stand in `<div class="admin-form-actions">` in a form or panel, and in `<div class="row-actions">` in a table cell without `RowActions`. Both keep 8 px between them, also when the row wraps. Without such a class the buttons touch, because the build drops the line break between them (Issue #2268). `tests/astro-template-spacing.test.ts` fails on a pair without one. On a phone every button in a table cell except `btn-inline` is as wide as the cell. A cell that holds such a button beside another one gets the class `stacked-block` as well, so that they stand below each other, under the name of the column.
 
+**A badge beside something else** needs no class in a table cell, a `<dd>`, an `<h3>`, an `.admin-card-hint` or an `.admin-timeline-label`: there the stylesheet keeps `.admin-status-pill` 8 px from the element beside it, as far as buttons stand from each other (Issue #2252). Anywhere else it needs a parent whose class sets a `gap`, or a space, `{" "}`, beside it. The stylesheet cannot see a text without an element of its own: put such a text in a `<span>`, or write the space. The same test fails on a badge that has neither.
+
 **`AdminTime`** (`src/components/AdminTime.astro`) shows a stored time. `<AdminTime value={row.createdAt} />` writes "23 Dec 2026, 03:41 UTC" in the reader's language, with the zone in the text and the exact value in `<time datetime>`.
 
 - `none`: the translated words to show when there is no time. The default is a dash.
@@ -682,7 +684,7 @@ WCAG 2.2 removes criterion 4.1.1 Parsing, so it is no longer a target. Only `tar
 - The focus ring is visible (`--color-focus`); never `outline:none` without a replacement.
 - Explicit labels for every input; errors are announced (`aria-live`).
 - Dialogs trap focus; `Esc` closes; focus returns to the trigger. Prefer a native `<dialog>` + `showModal()`, which gives all three plus page inertness and the backdrop with no script.
-- **Target size.** Touch targets ≥ 44px on the mobile portal and on genuinely touch-first controls (the nav toggle, the drawer links), which say so where they are defined. Admin form controls are **38px** since ADR-0120: WCAG 2.2 AA (2.5.8) asks 24px, this is a pointer-first back-office, and 44px inputs beside 36px buttons made every filter bar look mis-set. That is a deliberate trade, not an oversight — do not "restore" it to 44 without changing the buttons too.
+- **Target size.** Touch targets ≥ 44px on the mobile portal and on genuinely touch-first controls (the nav toggle, the drawer links), which say so where they are defined. Admin form controls are **38px** since ADR-0120: WCAG 2.2 AA (2.5.8) asks 24px, this is a pointer-first back-office, and 44px inputs beside 36px buttons made every filter bar look mis-set. That is a deliberate trade, not an oversight — do not "restore" it to 44 without changing the buttons too. The disclosure lines (`<summary>`) of a timeline item can stand directly below each other, where the spacing exception of 2.5.8 does not help, so padding makes them 25px high (Issue #2262).
 - Do not rely on colour alone for status (add an icon/text).
 - Show/hide password toggle: `aria-pressed` + `aria-label` that follow the state, wired via `addEventListener` (not an inline `onclick` — the CSP is `default-src 'self'`). Example: `login.astro` `#password-toggle`.
 - Custom controls that hide the native one (e.g. a styled `<select>`): draw the affordance (caret) via CSS `::after`, not a `data:` URI; the native `<select>` is still used so the built-in keyboard + a11y behaviour remains.
@@ -749,7 +751,7 @@ The catalogues are **hand-maintained and machine-verified** — the reverse of t
 
    Directly inside a component, such as `<Fragment slot="page-description">`, the space after an expression is dropped even on one line, and Prettier folds a short `{" "}` back into such a space. There, put it in the expression: `{t("Per-tenant overrides for") + " "}`.
 
-   `tests/astro-template-spacing.test.ts` fails on a place that was missed. It reads texts, links, code and the plain `<span>`s of a cell. The distance around a badge or an icon is the job of the stylesheet, so it does not look there. Two buttons beside each other it does check: they need a class that sets a distance, not a space.
+   `tests/astro-template-spacing.test.ts` fails on a place that was missed. It reads texts, links, code and the plain `<span>`s of a cell. The distance around an icon is the job of the stylesheet, so it does not look there. It also checks buttons and badges; their rules are in §System-screen components.
 
 **Two gates, deliberately separate** ([ADR-0095](../adr/0095-the-interface-speaks-the-readers-language.md)):
 

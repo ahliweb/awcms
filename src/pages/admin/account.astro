@@ -768,7 +768,7 @@ const themeOptions = [
             {sessions.map((session) => (
               <tr>
                 <td data-label={t("Device")}>
-                  {session.userAgentSummary ?? t("Unknown device")}
+                  <span>{session.userAgentSummary ?? t("Unknown device")}</span>
                   {session.current && (
                     <span class="admin-status-pill" data-tone="primary">
                       <span class="admin-status-pill-dot" aria-hidden="true" />

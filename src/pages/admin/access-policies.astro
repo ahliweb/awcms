@@ -171,61 +171,66 @@ const scopeOf = (policy: AbacPolicyRecord): string =>
   )}
 
   {canRead && canAnalyze && (
-    <section
-      class="admin-create-form fade-in-up"
-      aria-labelledby="simulate-legend"
-    >
-      <p class="form-legend" id="simulate-legend">
-        {t("Simulate a decision")}
-      </p>
-      <p class="admin-card-hint">
-        {t(
-          "Ask what the evaluator would answer for a hypothetical subject. Nothing is written and no decision is recorded."
-        )}
-      </p>
-
+    <section class="fade-in-up" aria-labelledby="simulate-legend">
       <form
         id="policy-simulate-form"
+        class="admin-create-form"
         data-verdict-allow={t("Allow")}
         data-verdict-deny={t("Deny")}
         data-verdict-no-policy={t("no policy matched")}
       >
+        <p class="form-legend" id="simulate-legend">
+          {t("Simulate a decision")}
+        </p>
+        <p class="admin-card-hint">
+          {t(
+            "Ask what the evaluator would answer for a hypothetical subject. Nothing is written and no decision is recorded."
+          )}
+        </p>
         <p id="simulate-error" class="admin-create-error" role="alert" hidden />
 
-        <label for="simulate-roles">{t("Role codes (comma-separated)")}</label>
-        <input
-          id="simulate-roles"
-          name="roles"
-          type="text"
-          autocomplete="off"
-        />
+        <label for="simulate-roles">
+          {t("Role codes (comma-separated)")}
+          <input
+            id="simulate-roles"
+            name="roles"
+            type="text"
+            autocomplete="off"
+          />
+        </label>
 
-        <label for="simulate-module">{t("Module key")}</label>
-        <input
-          id="simulate-module"
-          name="moduleKey"
-          type="text"
-          required
-          autocomplete="off"
-        />
+        <label for="simulate-module">
+          {t("Module key")}
+          <input
+            id="simulate-module"
+            name="moduleKey"
+            type="text"
+            required
+            autocomplete="off"
+          />
+        </label>
 
-        <label for="simulate-activity">{t("Activity code")}</label>
-        <input
-          id="simulate-activity"
-          name="activityCode"
-          type="text"
-          required
-          autocomplete="off"
-        />
+        <label for="simulate-activity">
+          {t("Activity code")}
+          <input
+            id="simulate-activity"
+            name="activityCode"
+            type="text"
+            required
+            autocomplete="off"
+          />
+        </label>
 
-        <label for="simulate-action">{t("Action")}</label>
-        <input
-          id="simulate-action"
-          name="action"
-          type="text"
-          required
-          autocomplete="off"
-        />
+        <label for="simulate-action">
+          {t("Action")}
+          <input
+            id="simulate-action"
+            name="action"
+            type="text"
+            required
+            autocomplete="off"
+          />
+        </label>
 
         <button type="submit">{t("Simulate")}</button>
       </form>

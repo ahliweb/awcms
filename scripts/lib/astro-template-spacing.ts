@@ -12,8 +12,8 @@
  *
  * A text that is written in the template is held against the text, link or code
  * beside it, wherever it stands. Two values are compared only in a paragraph or a
- * cell: elsewhere the stylesheet may lay them out, as it does with badges and
- * icons, and a template cannot tell.
+ * cell: elsewhere the stylesheet may lay them out, as it does with icons, and a
+ * template cannot tell.
  *
  * Two buttons need more than a space: a class of the element around them has to lay
  * its children out with a `gap`, so there the stylesheet is asked. For a badge a

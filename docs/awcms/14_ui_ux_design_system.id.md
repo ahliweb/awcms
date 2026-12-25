@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:b2d3d98067a40e5acbf3b3c2338628c68db8d59db22c6954db0bd6884da8f73f -->
+<!-- i18n-source-hash: sha256:0ed8beb9aa8a93a0324cfe3fd9cbae0f7881475a485c21a4a6cf43c5cb20fe6e -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -275,6 +275,8 @@ Empat bagian bersama menjaga layar System (`/admin/*`) tetap seragam. Pakai sebe
 `tests/admin-row-actions-contract.test.ts` memuat daftar layar yang sudah diubah; tambahkan layarmu ke sana.
 
 **Tombol yang bersebelahan** berdiri di dalam `<div class="admin-form-actions">` di formulir atau panel, dan di dalam `<div class="row-actions">` di sel tabel yang tidak memakai `RowActions`. Keduanya memberi jarak 8 px, juga saat barisnya melipat. Tanpa kelas seperti itu tombolnya menempel, karena build membuang ganti baris di antaranya (Issue #2268). `tests/astro-template-spacing.test.ts` gagal bila ada pasangan tanpa kelas itu. Di ponsel, setiap tombol di sel tabel kecuali `btn-inline` selebar selnya. Sel yang memuat tombol seperti itu di samping tombol lain juga diberi kelas `stacked-block`, sehingga keduanya tersusun ke bawah, di bawah nama kolomnya.
+
+**Lencana di samping sesuatu yang lain** tidak butuh kelas di dalam sel tabel, `<dd>`, `<h3>`, `.admin-card-hint`, atau `.admin-timeline-label`: di sana stylesheet memberi `.admin-status-pill` jarak 8 px dari elemen di sampingnya, sejauh jarak antartombol (Issue #2252). Di tempat lain, lencana butuh induk yang kelasnya mengatur `gap`, atau sebuah spasi, `{" "}`, di sampingnya. Stylesheet tidak bisa melihat teks yang tidak punya elemen sendiri: bungkus teks seperti itu dengan `<span>`, atau tulis spasinya. Uji yang sama gagal bila ada lencana tanpa keduanya.
 
 **`AdminTime`** (`src/components/AdminTime.astro`) menampilkan waktu tersimpan. `<AdminTime value={row.createdAt} />` menulis "23 Des 2026, 03.41 UTC" dalam bahasa pembaca, dengan zona di dalam teksnya dan nilai persisnya di `<time datetime>`.
 
@@ -693,7 +695,7 @@ WCAG 2.2 menghapus kriteria 4.1.1 Parsing, sehingga bukan lagi target. Hanya `ta
 - Cincin fokus terlihat (`--color-focus`), jangan `outline:none` tanpa pengganti.
 - Label eksplisit untuk setiap input; error diumumkan (`aria-live`).
 - Dialog memerangkap fokus; `Esc` menutup; fokus kembali ke pemicu. Utamakan `<dialog>` native + `showModal()`, yang memberi ketiganya plus inert-nya halaman dan backdrop tanpa script.
-- **Ukuran target.** Target sentuh ≥ 44px di portal mobile dan pada kontrol yang memang touch-first (toggle nav, tautan drawer), yang menyatakannya di tempat mereka didefinisikan. Kontrol form admin **38px** sejak ADR-0120: WCAG 2.2 AA (2.5.8) minta 24px, ini back-office pointer-first, dan input 44px di samping tombol 36px membuat setiap filter bar tampak tak sejajar. Itu pertukaran yang disengaja, bukan kelalaian — jangan "mengembalikannya" ke 44 tanpa mengubah tombolnya juga.
+- **Ukuran target.** Target sentuh ≥ 44px di portal mobile dan pada kontrol yang memang touch-first (toggle nav, tautan drawer), yang menyatakannya di tempat mereka didefinisikan. Kontrol form admin **38px** sejak ADR-0120: WCAG 2.2 AA (2.5.8) minta 24px, ini back-office pointer-first, dan input 44px di samping tombol 36px membuat setiap filter bar tampak tak sejajar. Itu pertukaran yang disengaja, bukan kelalaian — jangan "mengembalikannya" ke 44 tanpa mengubah tombolnya juga. Baris buka-tutup (`<summary>`) pada item timeline bisa bersusun langsung ke bawah, dan di sana pengecualian jarak dari 2.5.8 tidak membantu; karena itu padding membuat tingginya 25px (Issue #2262).
 - Jangan mengandalkan warna saja untuk status (tambah ikon/teks).
 - Toggle show/hide password: `aria-pressed` + `aria-label` yang mengikuti state, di-wire via `addEventListener` (bukan `onclick` inline — CSP `default-src 'self'`). Contoh: `login.astro` `#password-toggle`.
 - Kontrol kustom yang menyembunyikan native (mis. `<select>` bergaya): gambar afordansi (caret) via CSS `::after`, bukan `data:` URI; native `<select>` tetap dipakai agar keyboard + a11y bawaan tetap ada.
@@ -760,7 +762,7 @@ Katalognya **dirawat tangan dan diverifikasi mesin** — kebalikan dari pipeline
 
    Langsung di dalam sebuah komponen, misalnya `<Fragment slot="page-description">`, spasi sesudah ekspresi dibuang walau sebaris, dan Prettier melipat `{" "}` yang pendek kembali menjadi spasi seperti itu. Di sana, taruh spasinya di dalam ekspresi: `{t("Per-tenant overrides for") + " "}`.
 
-   `tests/astro-template-spacing.test.ts` gagal bila ada tempat yang terlewat. Yang dibacanya: teks, tautan, kode, dan `<span>` polos di dalam sel. Jarak di sekitar lencana atau ikon adalah urusan stylesheet, jadi tempat itu tidak diperiksanya. Dua tombol yang bersebelahan diperiksa: keduanya butuh kelas yang memberi jarak, bukan sebuah spasi.
+   `tests/astro-template-spacing.test.ts` gagal bila ada tempat yang terlewat. Yang dibacanya: teks, tautan, kode, dan `<span>` polos di dalam sel. Jarak di sekitar ikon adalah urusan stylesheet, jadi tempat itu tidak diperiksanya. Uji ini juga memeriksa tombol dan lencana; aturannya ada di §Komponen layar System.
 
 **Dua gerbang, sengaja dipisah** ([ADR-0095](../adr/0095-the-interface-speaks-the-readers-language.id.md)):
 

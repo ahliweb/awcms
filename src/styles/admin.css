@@ -1534,6 +1534,7 @@ html {
     align-items: baseline;
     justify-content: flex-end;
     gap: var(--sp-1) var(--sp-3);
+    --badge-gap: 0;
     text-align: right;
     white-space: normal;
     overflow-wrap: anywhere;
@@ -4068,6 +4069,22 @@ html:has(form:focus-within ~ .save-bar) {
   white-space: nowrap;
 }
 
+/* The build drops the line break between two elements, so in these places a
+   badge touched the code, text or badge beside it (Issue #2252). The distance
+   is the `gap` of a row of buttons. A cell on a phone is such a row already,
+   and sets the property to 0. A text without an element of its own is out of
+   reach here and needs a space: {" "}. */
+:is(td, dd, h3, .admin-card-hint, .admin-timeline-label)
+  > :is(.admin-status-pill:not(:last-child), :has(+ .admin-status-pill)) {
+  margin-inline-end: var(--badge-gap, var(--sp-2));
+}
+
+/* Where there is no room, the next badge or button takes a line of its own. */
+:is(td, dd, .admin-card-hint)
+  > .admin-status-pill:has(+ :is(.admin-status-pill, .btn)) {
+  margin-block-end: var(--badge-gap, var(--sp-1));
+}
+
 .admin-status-pill-dot {
   width: 5px;
   height: 5px;
@@ -4311,6 +4328,12 @@ html:has(form:focus-within ~ .save-bar) {
 .admin-timeline-item:last-child {
   padding-bottom: 0;
   border-left-color: transparent;
+}
+
+/* "Reason" and "Release" of a legal hold stand directly below each other. With
+   the padding a line is 25px high; WCAG 2.5.8 asks for 24 (Issue #2262). */
+.admin-timeline-item summary {
+  padding-block: 2px;
 }
 
 .admin-timeline-label {
