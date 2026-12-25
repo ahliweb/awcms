@@ -1965,7 +1965,12 @@ paths:
                 loginIdentifier:
                   type: string
                   maxLength: 320
-                  description: Must be an email address — the approval link is sent to it.
+                  description: >-
+                    Must be an email address — the approval link is sent to it.
+                    Checked like the value of an HTML `<input type="email">`,
+                    and stricter in two ways (Issue #2260): a dot before the
+                    `@` only stands between other characters, and the domain
+                    contains a dot.
                 turnstileToken:
                   type: string
                   description: >-
@@ -6410,7 +6415,10 @@ components:
         loginIdentifier:
           type: string
           maxLength: 320
-          description: An email address. Stored trimmed and NEVER lowercased, matching every identifier lookup on the auth path.
+          description: >-
+            An email address, in the shape that `POST /api/v1/auth/register`
+            describes. Stored trimmed and NEVER lowercased, matching every
+            identifier lookup on the auth path.
         displayName:
           type: string
           maxLength: 120
