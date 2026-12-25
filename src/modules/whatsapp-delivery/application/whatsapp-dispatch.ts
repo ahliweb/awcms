@@ -576,8 +576,9 @@ async function markSendStarted(
 /**
  * Provider text is stored, logged and shown to operators, and a provider may
  * echo what it was sent (audit F6). A row whose content must not outlive the
- * message (a secret, or `clearContentAtEnd`) keeps NO provider detail at all; any other row has the exact values of its own body and
- * variables redacted first.
+ * message (a secret, or `clearContentAtEnd`) keeps NO provider detail at all;
+ * any other row has the exact values of its own body and variables redacted
+ * first.
  */
 export function sanitizeProviderError(
   error: string,
