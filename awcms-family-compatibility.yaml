@@ -343,8 +343,9 @@ contracts:
     # producer that knows a channel account and an opaque contact tells
     # follow-up the contact replied. Counts only. First assigned number.
     # 1.1.0 (#1485 O2, ADR-0187 slice S3) adds the request kinds
-    # `consent_withdrawn` and `sender_blocked`.
-    crm_follow_up_stop: "1.1.0"
+    # `consent_withdrawn` and `sender_blocked`. 1.2.0 (#2325) adds the optional
+    # `producerModule`, which the audit row of the stop names as its source.
+    crm_follow_up_stop: "1.2.0"
     # consent_state is owned (provided) by the base `telegram_engagement` module
     # (#1485 O2, ADR-0187 slice S3), port `_shared/ports/consent-state-port.ts`:
     # the current opt-out state of a contact from the consent ledger. First

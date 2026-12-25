@@ -215,14 +215,17 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // EVENT (it is a System module, ADR-0013), so no module consumes it
     // directly yet. First assigned number. 1.1.0 (Issue #1485 O2, ADR-0187
     // slice S3) ADDS the request kinds `consent_withdrawn` and `sender_blocked`
-    // (additive: a caller that sends `reply_received` is unchanged).
-    crm_follow_up_stop: "1.1.0",
+    // (additive: a caller that sends `reply_received` is unchanged). 1.2.0
+    // (Issue #2325) ADDS the optional `producerModule`, which the audit row of
+    // the stop names as its source.
+    crm_follow_up_stop: "1.2.0",
     // consent_state is provided by `telegram_engagement` (Issue #1485 O2, ADR-0187
     // slice S3, audit of #1904 MEDIUM-A), port `_shared/ports/consent-state-port.ts`:
     // the CURRENT opt-out state of a contact, read from the consent ledger (never
     // the event log). Consumed by `crm_follow_up`'s hold and stop predicate, in SQL
     // (`awcms_telegram_engagement_contact_opted_out`, sql/972). First assigned
-    // number.
+    // number. The same SQL signature is what another module registers for its
+    // own ledger (Issue #2325, sql/1020); that needs no second provider.
     consent_state: "1.0.0",
     // profile_entity_link is provided by `profile_identity` (Issue #1678,
     // ADR-0153 section 5 and N2, owner decision O6), port

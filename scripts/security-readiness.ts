@@ -82,6 +82,7 @@ import {
   probeChannelAccountsClaimGuards
 } from "./lib/channel-accounts-claim-guards";
 import { pinTelegramConsentStateReader } from "./lib/telegram-consent-state-reader-guards";
+import { pinConsentLedgers } from "./lib/crm-follow-up-consent-ledger-guards";
 import {
   CRM_LEAD_REKEY_COLUMN_GRANTS,
   CRM_LEAD_REKEY_FLOOR_POLICIES,
@@ -17562,6 +17563,41 @@ export async function checkTelegramConsentStateReader(): Promise<SecurityCheckRe
 }
 
 /**
+ * The consent ledgers a follow-up cadence asks before it starts (sql/1020,
+ * Issue #2325, ADR-0187): the domain that lists them, that each of them can
+ * answer, and that only the migration owner can change the list.
+ */
+export async function checkConsentLedgers(): Promise<SecurityCheckResult> {
+  const name = "Every registered consent ledger can hold a follow-up cadence";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const findings = await pinConsentLedgers(getDatabaseClient());
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence:
+            "The domain awcms_crm_follow_up_contactable belongs to the migration owner and lists at least Telegram's consent ledger; every constraint is validated and is exactly one public ledger function IS FALSE; every ledger function is SECURITY DEFINER and STABLE with a search_path ending in pg_temp, an owner without superuser or BYPASSRLS, and EXECUTE for awcms_app and awcms_worker and not PUBLIC; each answers false about an unknown contact when asked as awcms_worker (skipped, and listed as skipped, on a connection that cannot take that role); the hold asks them with its caller's own rights."
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the consent ledgers: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * The #1271 audit, L3: the behavioural probes of the dedicated roles
  * (`awcms_worker`'s secret view, `awcms_social_dispatch`'s secret view and
  * write boundary, `awcms_telegram_engagement_dispatch`) run only when the
@@ -18177,6 +18213,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkLegalHoldIntegrity(),
     await checkCrmFollowUpScopeReader(),
     await checkTelegramConsentStateReader(),
+    await checkConsentLedgers(),
     await checkPrimaryRoleTransactionTimeouts(),
     await checkDedicatedRoleProbesRan(),
     await checkDefinerOwnerRolesNoLogin(),
