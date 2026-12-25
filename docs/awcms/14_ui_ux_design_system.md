@@ -272,6 +272,8 @@ Four shared pieces keep the System screens (`/admin/*`) from drifting. Use them 
 
 **A badge beside something else** needs no class in a table cell, a `<dd>`, an `<h3>`, an `.admin-card-hint` or an `.admin-timeline-label`: there the stylesheet keeps `.admin-status-pill` 8 px from the element beside it, as far as buttons stand from each other (Issue #2252). Anywhere else it needs a parent whose class sets a `gap`, or a space, `{" "}`, beside it. The stylesheet cannot see a text without an element of its own: put such a text in a `<span>`, or write the space. The same test fails on a badge that has neither.
 
+**What stands above or below a table** needs no margin of its own: the box around the table (`.data-table-scroll`) keeps 12 px on both sides (Issue #2326). A heading or a notice with a larger margin keeps that one, because the two margins collapse. Both sweeps of the admin screens fail when something stands closer than 8 px (`tests/e2e/support/e2e-table-distance.ts`).
+
 **`AdminTime`** (`src/components/AdminTime.astro`) shows a stored time. `<AdminTime value={row.createdAt} />` writes "23 Dec 2026, 03:41 UTC" in the reader's language, with the zone in the text and the exact value in `<time datetime>`.
 
 - `none`: the translated words to show when there is no time. The default is a dash.
