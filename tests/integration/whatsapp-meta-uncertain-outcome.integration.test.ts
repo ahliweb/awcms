@@ -832,6 +832,29 @@ suite("whatsapp_delivery: an uncertain send through Meta (#2324)", () => {
       }
     );
 
+    workerTest(
+      "a claimed row whose send had not begun, and an at_least_once row, are not settled",
+      async () => {
+        const token = await subscribe(TENANT_A, actorA, a1, SECRET);
+
+        for (const [policy, begun] of [
+          ["at_most_once", false],
+          ["at_least_once", true]
+        ] as const) {
+          const id = await queueOne(policy);
+
+          await claimAndDie(id, begun);
+          await deliverStatus(a1, token, {
+            id: `wamid.${id}`,
+            status: "sent",
+            biz_opaque_callback_data: id
+          });
+
+          expect([policy, (await row(id)).status]).toEqual([policy, "sending"]);
+        }
+      }
+    );
+
     workerTest("a failed status means that Meta had the message", async () => {
       const token = await subscribe(TENANT_A, actorA, a1, SECRET);
       const id = await queueOne("at_most_once");
