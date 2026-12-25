@@ -60,6 +60,22 @@ setup("authenticate as the seeded owner", async ({ page }) => {
 
   await page.context().storageState({ path: OWNER_STORAGE_STATE });
 
+  // Issue #2262. "Reason" and "Release" of a legal hold were too small as
+  // targets, and no scan could tell, because a new tenant has no hold. The key
+  // is fixed, so a second run against the same tenant adds none.
+  await postJson(
+    page,
+    "POST",
+    "/api/v1/data-lifecycle/legal-holds",
+    {
+      descriptorKey: "visitor_analytics.visit_events",
+      scopeDescription: "E2E seed hold",
+      reason: "Seeded so that the scans of the screen see a hold.",
+      authorityReference: "E2E-SEED"
+    },
+    "e2e-seed-legal-hold"
+  );
+
   // Issue #1166. The dynamic-route sweep in `admin-screens-render.e2e.ts`
   // derives a real id for `/admin/crm-leads/[id]*` and `/admin/crm-follow-up/
   // rules/[id]*` from the section listing, so the tenant must HOLD a lead and a
@@ -174,12 +190,13 @@ async function postJson(
   page: ApiPage,
   method: "POST" | "PATCH",
   url: string,
-  body: unknown
+  body: unknown,
+  key: string = crypto.randomUUID()
 ): Promise<{ id?: string }> {
   const response = await page.request.fetch(url, {
     method,
     data: body,
-    headers: { "Idempotency-Key": crypto.randomUUID() }
+    headers: { "Idempotency-Key": key }
   });
   const text = await response.text();
 

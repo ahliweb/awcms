@@ -1462,9 +1462,12 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
                           )}
                         </td>
                       )}
-                      <td data-label={t("Negative-stock policy")}>
+                      <td
+                        class={data.canConfigurePolicy ? "stacked-block" : ""}
+                        data-label={t("Negative-stock policy")}
+                      >
                         {data.canConfigurePolicy ? (
-                          <>
+                          <div class="row-actions">
                             <label
                               class="sr-only"
                               for={`policy-${location.id}`}
@@ -1501,7 +1504,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
                             >
                               {t("Save")}
                             </button>
-                          </>
+                          </div>
                         ) : location.negativeStockPolicy ? (
                           POLICY_LABEL[location.negativeStockPolicy]
                         ) : (
