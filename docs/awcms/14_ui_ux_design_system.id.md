@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:14efb3a4a4f6129d7af6729ac9381bd0425a29608a254cb91fe3311f2d606dc5 -->
+<!-- i18n-source-hash: sha256:2f01d30e210c8223142b14e8e69624692c10a26ee1c05cf0e2140bc1a3b1f839 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -279,6 +279,8 @@ Empat bagian bersama menjaga layar System (`/admin/*`) tetap seragam. Pakai sebe
 **Tombol yang bersebelahan** berdiri di dalam `<div class="admin-form-actions">` di formulir atau panel, dan di dalam `<div class="row-actions">` di sel tabel yang tidak memakai `RowActions`. Keduanya memberi jarak 8 px, juga saat barisnya melipat. Tanpa kelas seperti itu tombolnya menempel, karena build membuang ganti baris di antaranya (Issue #2268). `tests/astro-template-spacing.test.ts` gagal bila ada pasangan tanpa kelas itu. Di ponsel, setiap tombol di sel tabel kecuali `btn-inline` selebar selnya. Sel yang memuat tombol seperti itu di samping tombol lain juga diberi kelas `stacked-block`, sehingga keduanya tersusun ke bawah, di bawah nama kolomnya.
 
 **Lencana di samping sesuatu yang lain** tidak butuh kelas di dalam sel tabel, `<dd>`, `<h3>`, `.admin-card-hint`, atau `.admin-timeline-label`: di sana stylesheet memberi `.admin-status-pill` jarak 8 px dari elemen di sampingnya, sejauh jarak antartombol (Issue #2252). Di tempat lain, lencana butuh induk yang kelasnya mengatur `gap`, atau sebuah spasi, `{" "}`, di sampingnya. Stylesheet tidak bisa melihat teks yang tidak punya elemen sendiri: bungkus teks seperti itu dengan `<span>`, atau tulis spasinya. Uji yang sama gagal bila ada lencana tanpa keduanya.
+
+**Bagian di atas atau di bawah tabel** tidak butuh margin sendiri: kotak di sekeliling tabel (`.data-table-scroll`) memberi jarak 12 px di kedua sisinya (Issue #2326). Judul atau pesan yang marginnya lebih besar tetap memakai margin itu, karena kedua margin melebur. Kedua penyapu layar admin gagal bila ada yang berdiri lebih dekat dari 8 px (`tests/e2e/support/e2e-table-distance.ts`).
 
 **`AdminTime`** (`src/components/AdminTime.astro`) menampilkan waktu tersimpan. `<AdminTime value={row.createdAt} />` menulis "23 Des 2026, 03.41 UTC" dalam bahasa pembaca, dengan zona di dalam teksnya dan nilai persisnya di `<time datetime>`.
 

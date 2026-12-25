@@ -1243,6 +1243,9 @@ html {
      1024px). */
   position: relative;
   overflow-x: auto;
+  /* Without it, what stands above or below touches the frame (Issue #2326). A
+     neighbor with a larger margin keeps that one, because the two collapse. */
+  margin-block: var(--sp-3);
   border: 1px solid var(--color-border);
   border-radius: var(--radius-lg);
   background: var(--color-surface);
@@ -4027,14 +4030,15 @@ html:has(form:focus-within ~ .save-bar) {
   font-size: var(--fs-xs);
 }
 
-/* Footer: range, rows-per-page, Previous / Next. */
+/* Footer: range, rows-per-page, Previous / Next. The table above it keeps the
+   distance. */
 .data-pager {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--sp-3);
-  padding: var(--sp-3) 0;
+  padding-bottom: var(--sp-3);
   color: var(--color-text-muted);
   font-size: var(--fs-sm);
 }
@@ -4104,6 +4108,12 @@ html:has(form:focus-within ~ .save-bar) {
 @media (max-width: 767.98px) {
   .data-table--stack .data-sort-link {
     visibility: hidden;
+  }
+
+  /* Cards stand 12px apart. The pager stands further away than that, so that it
+     does not look like one of them. */
+  .data-pager {
+    padding-top: var(--sp-3);
   }
 }
 
