@@ -5,7 +5,7 @@ description: Amankan sinkronisasi offline-online AWCMS dengan HMAC signature dan
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:8db47af4558588c3fcbee889f7024c5986d73498c567ecda70f4cb0754a5888a -->
+<!-- i18n-source-hash: sha256:7544f4f45225cdd66c8c9b9751044f4461d24913debeabd965bf914635a04ea6 -->
 
 # AWCMS — Sync HMAC & Offline Sync
 

@@ -62,7 +62,9 @@ Error response:
 | `X-AWCMS-Node-ID`           |                Yes for sync | Sync node                                                                           |
 | `X-AWCMS-Timestamp`         |         Yes for signed sync | Anti replay                                                                         |
 | `X-AWCMS-Signature`         |                Yes for sync | HMAC signature                                                                      |
-| `X-AWCMS-Signature-Version` |   Recommended for sync (v2) | Signature schema version; `"2"` binds tenant+node (GHSA-c972)                       |
+| `X-AWCMS-Signature-Version` |                Yes for sync | Send `2`; without it the request is v1, refused by default                          |
+
+Sync signature: `X-AWCMS-Signature` is HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>`. The v1 material `<timestamp>.<body>` is accepted only when the server sets `SYNC_HMAC_ALLOW_LEGACY=true`, and each node still using it is logged (`sync.legacy_signature_accepted`).
 
 ## Soft delete API standard
 

@@ -1,3 +1,4 @@
+import { log } from "../../../lib/logging/logger";
 import {
   isTimestampWithinSkew,
   resolveSyncMaxSkewSeconds,
@@ -25,6 +26,27 @@ export type SyncAuthSuccess = {
  */
 function legacyAllowed(): boolean {
   return process.env.SYNC_HMAC_ALLOW_LEGACY === "true";
+}
+
+const LEGACY_WARNING_INTERVAL_MS = 3_600_000;
+const LEGACY_WARNING_MAX_NODES = 200;
+const legacyWarnedAt = new Map<string, number>();
+
+/** Names the nodes that still have to move to v2, at most once an hour each. */
+function warnLegacyAccepted(nodeCode: string): void {
+  const code = nodeCode.slice(0, 128);
+  const now = Date.now();
+  const last = legacyWarnedAt.get(code);
+
+  if (last !== undefined && now - last < LEGACY_WARNING_INTERVAL_MS) return;
+
+  if (legacyWarnedAt.size >= LEGACY_WARNING_MAX_NODES) legacyWarnedAt.clear();
+
+  legacyWarnedAt.set(code, now);
+  log("warning", "sync.legacy_signature_accepted", {
+    moduleKey: "sync_storage",
+    nodeCode: code
+  });
 }
 
 /**
@@ -129,6 +151,8 @@ export function verifySyncHeaders(
       message: "Invalid sync signature."
     };
   }
+
+  warnLegacyAccepted(nodeCode);
 
   return { ok: true };
 }

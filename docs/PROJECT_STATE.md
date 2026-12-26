@@ -6059,6 +6059,8 @@ process.env`, `env: NodeJS.ProcessEnv = process.env`) instead of matching
      v1 nodes already deployed in other installations; it is latent here because sync
      is off. It needs a conscious decision, not a side effect of this round.
 
+     Follow-up, 26 December 2026: decided and done. v1 is now refused unless `SYNC_HMAC_ALLOW_LEGACY=true`.
+
   **A limit that MUST be read.** The env gate that now sees 173 variables is STILL
   blind to computed reads (`process.env[prefix + suffix]`). And
   `EMAIL_ENABLED` defaulting to `false` + `APP_URL` defaulting to `http://localhost:4321`
