@@ -1238,9 +1238,15 @@ const e2eServerStep: NativeStep = {
   async run(run) {
     const port = await pickFreePort();
     const baseUrl = `http://127.0.0.1:${port}`;
+    // Set explicitly, so a token in the developer's own `.env` cannot refuse
+    // the setup call below.
+    const setupToken = Buffer.from(
+      crypto.getRandomValues(new Uint8Array(32))
+    ).toString("hex");
     const serverEnv = {
       ...run.env,
       ...E2E_STATIC_ENV,
+      SETUP_BOOTSTRAP_TOKEN: setupToken,
       PORT: String(port),
       E2E_BASE_URL: baseUrl,
       // The OAuth callback origin follows the picked port (the workflow pins 4321).
@@ -1291,7 +1297,10 @@ const e2eServerStep: NativeStep = {
 
       const response = await fetch(`${baseUrl}${E2E_SETUP_PATH}`, {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          "X-Setup-Bootstrap-Token": setupToken
+        },
         body: JSON.stringify(buildSetupBody(E2E_STATIC_ENV)),
         signal: AbortSignal.timeout(60_000)
       });

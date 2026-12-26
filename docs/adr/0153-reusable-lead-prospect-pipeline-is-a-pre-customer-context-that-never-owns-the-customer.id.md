@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md)
 
-<!-- i18n-source-hash: sha256:5b8d038dfdf37e239704b834c162269f086d3f26070e0bc17c9bf0dd7ade61be -->
+<!-- i18n-source-hash: sha256:13c720f8be329aed74dcc94f6cd333d175e72e7e922d34d9a9eabe10a67e2114 -->
 
 # ADR-0153 — Pipeline lead/prospek yang dapat dipakai ulang diadmisi sebagai konteks pra-pelanggan `crm_leads` dengan katalog tahap yang ditentukan tenant dan berversi; ia tidak pernah memiliki pelanggan, identitas, atau consent
 
@@ -290,3 +290,9 @@ ADR-0148 bagian 6 kini menerima dua metode tautan yang mencatat tindakan staf. T
 Satu kontak punya satu tautan hidup per akun kanal. Untuk menautkan lead seperti itu ke sebuah profil, cabut tautan stafnya lalu catat tautan yang bertumpu pada tindakan pelanggan sendiri.
 
 N2 meminta manusia yang memverifikasi profil dan tidak menyebut metodenya, jadi ini pembacaan yang lebih sempit. Apakah tautan staf suatu saat boleh dianggap cukup adalah pertanyaan terbuka bagi pemilik.
+
+## Adendum 2026-12-26 — satu laporan port disimpan walaupun modulnya mati (Issue #2338)
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-26.
+
+Port menolak setiap penulisan selama modulnya dimatikan di deployment atau oleh tenant. `recordRelationshipEnd` dengan `endedAt: null` ("hubungannya aktif lagi") adalah satu-satunya pengecualian: laporan itu hanya bisa menghentikan penghapusan, dan sapuan retensi tetap berjalan saat modul mati. Laporan AKHIR tetap ditolak. Alasannya dan sisa aturan masa simpan ada di [ADR-0189](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.id.md), amandemen bertanggal sama.

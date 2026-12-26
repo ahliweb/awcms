@@ -1745,6 +1745,11 @@ export const WEB_ONLY: readonly { name: string; reason: string }[] = [
       "the awcms_setup bootstrap connection, used by POST /api/v1/setup/initialize only; handing it to cron jobs would defeat the role split"
   },
   {
+    name: "SETUP_BOOTSTRAP_TOKEN",
+    reason:
+      "a secret: the operator's token for the first setup, read only by POST /api/v1/setup/initialize; no job runs setup"
+  },
+  {
     name: "SETUP_RATE_LIMIT_MAX",
     reason:
       "the rate limit of POST /api/v1/setup/initialize, read only by that route"

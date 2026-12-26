@@ -11,6 +11,8 @@ export type SeedInput = {
   baseUrl: string;
   runId: string;
   password: string;
+  /** The app runs with `APP_ENV=production`, so setup needs its token. */
+  setupToken: string;
   postCount: number;
 };
 
@@ -64,6 +66,7 @@ export async function seed(input: SeedInput): Promise<SeedResult> {
 
   const init = await api(input.baseUrl, "/api/v1/setup/initialize", {
     method: "POST",
+    headers: { "x-setup-bootstrap-token": input.setupToken },
     json: {
       tenantCode,
       tenantName: "Load Test Tenant",

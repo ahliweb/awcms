@@ -11547,6 +11547,9 @@ msgstr "Tahap itu tidak lagi menjadi bagian pipeline. Muat ulang halaman lalu co
 msgid "You cannot be made the owner of this lead."
 msgstr "Anda tidak dapat dijadikan pemilik prospek ini."
 
+msgid "This customer relationship has ended and its retention period has passed, so a new name or contact would be erased again."
+msgstr "Hubungan pelanggan ini sudah berakhir dan masa simpannya sudah lewat, sehingga nama atau kontak baru akan terhapus lagi."
+
 msgid "This lead can no longer be changed."
 msgstr "Prospek ini tidak dapat diubah lagi."
 
@@ -11905,8 +11908,8 @@ msgstr "Jatuh tempo: {value}"
 msgid "Follow-up worklist"
 msgstr "Daftar kerja tindak lanjut"
 
-msgid "The follow-up tasks staff have to do, who they are assigned to and when they are due. Nothing about the prospect is shown."
-msgstr "Tugas tindak lanjut yang harus dikerjakan staf, kepada siapa ditugaskan, dan kapan jatuh tempo. Tidak ada data prospek yang ditampilkan."
+msgid "The follow-up tasks staff have to do, who they are assigned to and when they are due."
+msgstr "Tugas tindak lanjut yang harus dikerjakan staf, kepada siapa ditugaskan, dan kapan jatuh tempo."
 
 msgid "You do not have permission to view follow-up tasks."
 msgstr "Anda tidak memiliki izin untuk melihat tugas tindak lanjut."
@@ -11947,14 +11950,14 @@ msgstr "Dimulai oleh"
 msgid "No follow-up tasks"
 msgstr "Tidak ada tugas tindak lanjut"
 
-msgid "Tasks appear here when a rule matches a lead event, such as a lead being created, entering a stage or being assigned."
-msgstr "Tugas muncul di sini saat sebuah aturan cocok dengan peristiwa prospek, seperti prospek dibuat, memasuki tahap, atau ditugaskan."
+msgid "Tasks appear here when a rule matches a lead event, such as a lead being created, entering a stage or being assigned, and when a member of staff adds one."
+msgstr "Tugas muncul di sini saat sebuah aturan cocok dengan peristiwa prospek, seperti prospek dibuat, memasuki tahap, atau ditugaskan, dan saat staf menambahkannya."
 
 msgid "Follow-up task"
 msgstr "Tugas tindak lanjut"
 
-msgid "State, history and actions of one follow-up task. Nothing about the prospect is shown."
-msgstr "Status, riwayat, dan tindakan satu tugas tindak lanjut. Tidak ada data prospek yang ditampilkan."
+msgid "State, history and actions of one follow-up task."
+msgstr "Status, riwayat, dan tindakan satu tugas tindak lanjut."
 
 msgid "Back to the worklist"
 msgstr "Kembali ke daftar kerja"
@@ -11998,8 +12001,8 @@ msgstr "Tidak tersedia: tugas mengikuti pemilik prospek (atau orang tetap pada a
 msgid "Stop follow-up for this lead"
 msgstr "Hentikan tindak lanjut untuk prospek ini"
 
-msgid "A stop is permanent. It cancels every open task of this lead and its waiting notices, and no new task is created for the lead."
-msgstr "Penghentian bersifat permanen. Semua tugas terbuka prospek ini dan pemberitahuan yang menunggu dibatalkan, dan tidak ada tugas baru dibuat untuk prospek ini."
+msgid "A stop is permanent. It cancels the open tasks of this lead and their waiting notices, and no new task is created for it. A reply stops only the tasks that rules create: a task that staff made stays, and staff can still add one."
+msgstr "Penghentian bersifat permanen. Tugas terbuka prospek ini dan pemberitahuan yang menunggu dibatalkan, dan tidak ada tugas baru dibuat untuknya. Balasan hanya menghentikan tugas yang dibuat aturan: tugas buatan staf tetap ada, dan staf masih dapat menambahkannya."
 
 msgid "Record stop"
 msgstr "Catat penghentian"
@@ -14172,3 +14175,57 @@ msgstr "Dua tahap memakai kunci yang sama."
 
 msgid "Your access is limited to part of the business, so you cannot create a pipeline for the whole tenant."
 msgstr "Akses Anda terbatas pada sebagian bisnis, sehingga Anda tidak dapat membuat pipeline untuk seluruh tenant."
+
+msgid "Staff task (title no longer shown)"
+msgstr "Tugas staf (judul tidak lagi ditampilkan)"
+
+msgid "Created by staff"
+msgstr "Dibuat oleh staf"
+
+msgid "Stop follow-up for this lead? A stop is permanent. It cancels the open tasks of this lead and their waiting notices. After a reply, only the tasks that rules created are cancelled."
+msgstr "Hentikan tindak lanjut untuk prospek ini? Penghentian bersifat permanen. Tugas terbuka prospek ini dan pemberitahuan yang menunggu dibatalkan. Setelah balasan, hanya tugas buatan aturan yang dibatalkan."
+
+msgid "Not available: a task that staff made stays with the person it was made for."
+msgstr "Tidak tersedia: tugas buatan staf tetap pada orang yang dituju saat dibuat."
+
+msgid "Add a task for this lead"
+msgstr "Tambah tugas untuk prospek ini"
+
+msgid "The task is assigned to you. You get an e-mail when it is due. A reply from the lead does not cancel it."
+msgstr "Tugas ini ditetapkan kepada Anda. Anda menerima e-mail saat jatuh tempo. Balasan dari prospek tidak membatalkannya."
+
+msgid "Follow-up is switched off for this organisation, so no task can be added."
+msgstr "Tindak lanjut dimatikan untuk organisasi ini, sehingga tugas tidak dapat ditambahkan."
+
+msgid "Enter a title and a time that is in the future and within a year."
+msgstr "Isi judul dan waktu yang akan datang, paling lama satu tahun lagi."
+
+msgid "The title has a hidden character at position {position}. Type the title again instead of pasting it."
+msgstr "Judul memuat karakter tersembunyi pada posisi {position}. Ketik ulang judulnya, jangan menempelkannya."
+
+msgid "This lead is closed or was closed before, so no task can be added."
+msgstr "Prospek ini sudah ditutup atau pernah ditutup, sehingga tugas tidak dapat ditambahkan."
+
+msgid "The contact withdrew consent or was blocked, so no task can be added for this lead."
+msgstr "Kontak menarik persetujuannya atau diblokir, sehingga tugas tidak dapat ditambahkan untuk prospek ini."
+
+msgid "Staff stopped the follow-up of this lead, so no task can be added."
+msgstr "Staf menghentikan tindak lanjut prospek ini, sehingga tugas tidak dapat ditambahkan."
+
+msgid "This lead already has the most open staff tasks it may have. Close one first."
+msgstr "Prospek ini sudah memiliki tugas staf terbuka sebanyak batasnya. Tutup salah satu dulu."
+
+msgid "To make a task for yourself you need permission to read and to close the follow-up tasks of this lead."
+msgstr "Untuk membuat tugas bagi diri sendiri, Anda perlu izin membaca dan menutup tugas tindak lanjut prospek ini."
+
+msgid "The task could not be added. Please try again."
+msgstr "Tugas tidak dapat ditambahkan. Silakan coba lagi."
+
+msgid "Say what to do, for example: Call back about the offer. Do not write contact details or an identity number. The title is no longer shown once the task ends."
+msgstr "Tulis apa yang harus dilakukan, misalnya: Telepon kembali soal penawaran. Jangan menulis data kontak atau nomor identitas. Judul tidak lagi ditampilkan setelah tugas berakhir."
+
+msgid "Your local time. It must be in the future and within a year."
+msgstr "Waktu setempat Anda. Harus di masa depan dan paling lama satu tahun lagi."
+
+msgid "Add task"
+msgstr "Tambah tugas"

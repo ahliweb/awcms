@@ -48,7 +48,7 @@ async function main() {
 
           console.log(
             `crm-leads:retention:sweep complete — correlationId=${ctx.correlationId} ` +
-              `tenants=${sweep.tenantsChecked} leadsAnonymized=${sweep.leadsAnonymized} convertedTextsErased=${sweep.convertedTextsErased} mergedAnonymized=${sweep.mergedAnonymized}` +
+              `tenants=${sweep.tenantsChecked} leadsAnonymized=${sweep.leadsAnonymized} convertedTextsErased=${sweep.convertedTextsErased} mergedAnonymized=${sweep.mergedAnonymized} convertedIdentitiesErased=${sweep.convertedIdentitiesErased}` +
               (ctx.dryRun
                 ? " (dry-run: nothing was written" +
                   (sweep.tenantsCountCapped.length > 0
@@ -76,6 +76,7 @@ async function main() {
               leadsAnonymized: sweep.leadsAnonymized,
               convertedTextsErased: sweep.convertedTextsErased,
               mergedAnonymized: sweep.mergedAnonymized,
+              convertedIdentitiesErased: sweep.convertedIdentitiesErased,
               tenantsHeld: sweep.tenantsHeld.length,
               tenantsHitPassLimit: sweep.tenantsHitPassLimit.length,
               failedTenants: sweep.failedTenants.length

@@ -72,6 +72,21 @@ export function triggerKindLabel(t: T, kind: string): string {
   }
 }
 
+/** "Started by": the lead event of a rule's task, or the staff who made it. */
+export function taskOriginLabel(
+  t: T,
+  task: { source: string; triggerKind: string | null }
+): string {
+  return task.source === "staff" || task.triggerKind === null
+    ? t("Staff member")
+    : triggerKindLabel(t, task.triggerKind);
+}
+
+/** A task's title, or what to say when a staff task has none (it closed, or its lead is gone). */
+export function taskTitleText(t: T, title: string | null): string {
+  return title ?? t("Staff task (title no longer shown)");
+}
+
 export function stopKindLabel(t: T, kind: string): string {
   switch (kind) {
     case "converted":
@@ -117,6 +132,8 @@ export function reasonLabel(t: T, reason: string | null): string {
   switch (reason) {
     case "rule_trigger":
       return t("Started by a rule");
+    case "staff_created":
+      return t("Created by staff");
     case "lead_owner_changed":
       return t("The lead's owner changed");
     case "assignee_inactive":

@@ -138,6 +138,14 @@ export const PATCH = defineTenantRoute<{
           );
         }
 
+        if (result.outcome === "relationship_ended") {
+          return fail(
+            409,
+            "RELATIONSHIP_ENDED",
+            "The customer relationship ended and its retention period has passed, so no name or contact can be stored. If the person is a customer again, the relationship must be reported active first."
+          );
+        }
+
         if (result.outcome !== "updated") {
           return leadWriteRefusalResponse(result)!;
         }

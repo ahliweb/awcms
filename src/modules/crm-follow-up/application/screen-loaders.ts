@@ -281,6 +281,7 @@ export type TaskDetailData =
       tenantEnabled: boolean;
       canUpdate: boolean;
       canStop: boolean;
+      canCreate: boolean;
     };
 
 export async function loadTaskDetail(input: {
@@ -290,6 +291,7 @@ export async function loadTaskDetail(input: {
   readGuard: FollowUpGuard;
   updateGuard: FollowUpGuard;
   stopGuard: FollowUpGuard;
+  createGuard: FollowUpGuard;
   can: FollowUpCan;
 }): Promise<TaskDetailData> {
   const { context, taskId, can } = input;
@@ -335,7 +337,8 @@ export async function loadTaskDetail(input: {
     me: context.auth.context.tenantUserId,
     tenantEnabled: settings.enabled,
     canUpdate: await can(input.updateGuard),
-    canStop: await can(input.stopGuard)
+    canStop: await can(input.stopGuard),
+    canCreate: await can(input.createGuard)
   };
 }
 

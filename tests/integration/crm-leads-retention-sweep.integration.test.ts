@@ -77,6 +77,9 @@ import {
   countDueLeadRetention,
   sweepLeadRetention
 } from "../../src/modules/crm-leads/application/lead-retention";
+import { anonymizeLead } from "../../src/modules/crm-leads/application/lead-directory";
+import { refreshLeadFunnel } from "../../src/modules/crm-leads/application/lead-funnel";
+import { updateSettings } from "../../src/modules/crm-leads/application/settings-directory";
 import { runLeadRetention } from "../../src/modules/crm-leads/application/lead-retention-job";
 import { LEAD_REFERRERS } from "../../src/modules/crm-leads/domain/lead-retention-referrers";
 import {
@@ -766,7 +769,8 @@ suite("crm_leads autonomous retention sweep (#1682)", () => {
       expect(done).toEqual({
         leadsAnonymized: 2,
         convertedTextsErased: 0,
-        mergedAnonymized: 2
+        mergedAnonymized: 2,
+        convertedIdentitiesErased: 0
       });
       expect((await leadRow(old.id)).status).toBe("anonymized");
       expect((await leadRow(closed.id)).status).toBe("anonymized");
@@ -778,7 +782,8 @@ suite("crm_leads autonomous retention sweep (#1682)", () => {
       expect(await runAsWorkerFull(T1)).toEqual({
         leadsAnonymized: 0,
         convertedTextsErased: 0,
-        mergedAnonymized: 0
+        mergedAnonymized: 0,
+        convertedIdentitiesErased: 0
       });
     });
 
@@ -837,7 +842,8 @@ suite("crm_leads autonomous retention sweep (#1682)", () => {
       expect(await dueAsWorker(T1)).toEqual({
         leadsAnonymized: 0,
         convertedTextsErased: 0,
-        mergedAnonymized: 0
+        mergedAnonymized: 0,
+        convertedIdentitiesErased: 0
       });
     });
 
@@ -934,7 +940,8 @@ suite("crm_leads autonomous retention sweep (#1682)", () => {
         expect(await dueAsWorker(T1)).toEqual({
           leadsAnonymized: 0,
           convertedTextsErased: 0,
-          mergedAnonymized: 0
+          mergedAnonymized: 0,
+          convertedIdentitiesErased: 0
         });
         expectUntouched(await remains(due));
         expect((await remains(converted)).transition.reason).not.toBeNull();
@@ -1366,6 +1373,623 @@ suite("crm_leads autonomous retention sweep (#1682)", () => {
           (await tx`SELECT body FROM awcms_crm_lead_notes WHERE id = ${young.note}`) as unknown[]
         ).toHaveLength(0);
       });
+    });
+  });
+
+  describe("the name and the contact points of a converted lead, once the relationship ended (Issue #2338)", () => {
+    /** The tenant's period, switched on `changedAgo` ago (the trigger is off, so the stamp is ours). */
+    async function period(
+      months: number,
+      changedAgo = "31 days",
+      tenant = T1
+    ): Promise<void> {
+      await getAdminSql().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          INSERT INTO awcms_crm_leads_settings
+            (tenant_id, retention_converted_identity_months,
+             retention_converted_identity_changed_at)
+          VALUES (${tenant}, ${months}, now() - ${changedAgo}::interval)
+          ON CONFLICT (tenant_id) DO UPDATE
+            SET retention_converted_identity_months = EXCLUDED.retention_converted_identity_months,
+                retention_converted_identity_changed_at = EXCLUDED.retention_converted_identity_changed_at
+        `;
+      });
+    }
+
+    /** A reported end, stored `recordedAgo` ago. */
+    async function ended(
+      seeded: Seeded,
+      endedAgo: string,
+      recordedAgo = "31 days"
+    ): Promise<Seeded> {
+      await getAdminSql().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          UPDATE awcms_crm_leads
+          SET relationship_ended_at = now() - ${endedAgo}::interval,
+              relationship_end_recorded_at = now() - ${recordedAgo}::interval,
+              relationship_end_change_ref = 'end-1',
+              relationship_end_occurred_at = now() - ${endedAgo}::interval
+          WHERE id = ${seeded.id}
+        `;
+      });
+
+      return seeded;
+    }
+
+    /** A write by a superuser with every trigger ON, inside the tenant. */
+    const asAdmin = <T>(
+      work: (tx: Bun.TransactionSQL) => Promise<T>
+    ): Promise<T> =>
+      getAdminSql().begin(async (tx) => {
+        await tx`SELECT set_config('app.current_tenant_id', ${T1}, true)`;
+
+        return work(tx);
+      }) as Promise<T>;
+
+    const converted = (age = ago("24 months"), withText = false) =>
+      lead({ category: "converted", age, withText });
+
+    const identity = async (seeded: Seeded) =>
+      (
+        (await getAdminSql()`
+          SELECT l.display_name AS name, l.identity_erased_at AS erased,
+                 (SELECT count(*)::int FROM awcms_crm_lead_contact_points c
+                  WHERE c.lead_id = l.id AND c.value_encrypted IS NOT NULL) AS contacts
+          FROM awcms_crm_leads l WHERE l.id = ${seeded.id}
+        `) as { name: string | null; erased: Date | null; contacts: number }[]
+      )[0]!;
+
+    async function expectKept(seeded: Seeded): Promise<void> {
+      const now = await identity(seeded);
+
+      expect(now.name).toStartWith("Prospect");
+      expect(now.erased).toBeNull();
+      expect(now.contacts).toBe(1);
+    }
+
+    async function expectErased(seeded: Seeded): Promise<void> {
+      const now = await identity(seeded);
+
+      expect(now.name).toBeNull();
+      expect(now.erased).not.toBeNull();
+      expect(now.contacts).toBe(0);
+    }
+
+    test("the name and every contact point go, and nothing else of the lead does", async () => {
+      if (!workerReady()) return;
+
+      await period(12);
+
+      const due = await ended(await converted(), "13 months");
+      const before = await remains(due);
+
+      expect(await dueAsWorker(T1)).toMatchObject({
+        leadsAnonymized: 0,
+        convertedTextsErased: 0,
+        convertedIdentitiesErased: 1
+      });
+      expect(await runAsWorkerFull(T1)).toEqual({
+        leadsAnonymized: 0,
+        convertedTextsErased: 0,
+        mergedAnonymized: 0,
+        convertedIdentitiesErased: 1
+      });
+
+      const after = await remains(due);
+
+      await expectErased(due);
+      expect(after.point.value_hash).toBeNull();
+      expect(after.point.value_masked).toBeNull();
+      expect(after.point.erased_at).not.toBeNull();
+      expect(after.lead.status).toBe("open");
+      expect(after.lead.stage_category).toBe("converted");
+      expect(after.lead.anonymized_at).toBeNull();
+      expect(after.lead.version).toBe(before.lead.version + 1);
+      expect(after.extension).toEqual(before.extension);
+      expect(after.milestone).toEqual(before.milestone);
+      expect(after.link).toEqual(before.link);
+      expect(after.conversion).toEqual(before.conversion);
+      expect(after.touches).toBe(1);
+
+      // Nothing is left to do, so the next pass is empty.
+      expect((await runAsWorkerFull(T1)).convertedIdentitiesErased).toBe(0);
+    });
+
+    test("the funnel report is the same before and after", async () => {
+      if (!workerReady()) return;
+
+      await period(12);
+
+      const due = await ended(await converted(), "13 months");
+      const facts = async () => {
+        await withTenantOrThrow(
+          getWorkerRoleSql(),
+          T1,
+          (tx) => refreshLeadFunnel(tx, T1, { rebuild: true }),
+          { workClass: "maintenance" }
+        );
+
+        return {
+          funnel: [
+            ...((await getAdminSql()`
+              SELECT revision_id, bucket_day, kind, to_category,
+                     transitions::int AS transitions
+              FROM awcms_crm_lead_funnel_daily WHERE tenant_id = ${T1}
+              ORDER BY 1, 2, 3, 4
+            `) as Record<string, unknown>[])
+          ],
+          transitions: [
+            ...((await getAdminSql()`
+              SELECT to_jsonb(t) AS row FROM awcms_crm_lead_transitions t
+              WHERE lead_id = ${due.id} ORDER BY sequence
+            `) as Record<string, unknown>[])
+          ]
+        };
+      };
+      const before = await facts();
+
+      expect(before.funnel.length).toBeGreaterThan(0);
+      expect((await runAsWorkerFull(T1)).convertedIdentitiesErased).toBe(1);
+      expect(await facts()).toEqual(before);
+    });
+
+    test("such a lead can still be anonymised on request, and is then marked as that only", async () => {
+      if (!workerReady()) return;
+
+      await period(12);
+
+      const due = await ended(await converted(), "13 months");
+
+      expect((await runAsWorkerFull(T1)).convertedIdentitiesErased).toBe(1);
+      expect(
+        (await asAdmin((tx) => anonymizeLead(tx, T1, users[T1]!, due.id)))
+          .outcome
+      ).toBe("anonymized");
+
+      const [row] = (await getAdminSql()`
+        SELECT status, display_name, identity_erased_at, relationship_ended_at,
+               relationship_end_change_ref
+        FROM awcms_crm_leads WHERE id = ${due.id}
+      `) as Record<string, unknown>[];
+
+      expect(row).toMatchObject({
+        status: "anonymized",
+        display_name: null,
+        identity_erased_at: null,
+        relationship_ended_at: null,
+        relationship_end_change_ref: null
+      });
+    });
+
+    test("a change of another setting at the same time does not switch the period off", async () => {
+      const first = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const switchOn = asAdmin(async (tx) => {
+        await updateSettings(
+          tx,
+          T1,
+          users[T1]!,
+          { retentionConvertedIdentityMonths: 24 },
+          false
+        );
+        first.resolve();
+        await release.promise;
+      });
+
+      await first.promise;
+
+      // It reads no row yet, then waits for the first one to commit.
+      const other = asAdmin((tx) =>
+        updateSettings(tx, T1, users[T1]!, { mergeUndoHours: 90 }, true)
+      );
+
+      await Bun.sleep(300);
+      release.resolve();
+      await switchOn;
+
+      expect(await other).toMatchObject({
+        outcome: "updated",
+        current: { mergeUndoHours: 90, retentionConvertedIdentityMonths: 24 }
+      });
+    });
+
+    test("nobody is reached without a reported end, before the period, or on a report younger than 30 days", async () => {
+      if (!workerReady()) return;
+
+      await period(12);
+
+      const control = await ended(await converted(), "13 months");
+      const neverReported = await converted(ago("100 months"));
+      const early = await ended(await converted(), "12 months -1 hour");
+      const freshReport = await ended(
+        await converted(),
+        "60 months",
+        "30 days -1 hour"
+      );
+      const youngConversion = await ended(
+        await converted(ago("89 days")),
+        "60 months"
+      );
+
+      expect((await runAsWorkerFull(T1)).convertedIdentitiesErased).toBe(1);
+      await expectErased(control);
+
+      for (const kept of [neverReported, early, freshReport, youngConversion]) {
+        await expectKept(kept);
+      }
+    });
+
+    test("the last hour before each limit is kept, the first hour after it is not", async () => {
+      if (!workerReady()) return;
+
+      await period(12, "30 days 1 hour");
+
+      const past = await ended(
+        await converted(),
+        "12 months 1 hour",
+        "30 days 1 hour"
+      );
+
+      expect((await runAsWorkerFull(T1)).convertedIdentitiesErased).toBe(1);
+      await expectErased(past);
+
+      const next = await ended(await converted(), "13 months");
+
+      await period(12, "30 days -1 hour");
+      expect((await runAsWorkerFull(T1)).convertedIdentitiesErased).toBe(0);
+      await expectKept(next);
+    });
+
+    test("it is off until the tenant sets a period: no row, a row without one, and another tenant's period", async () => {
+      if (!workerReady()) return;
+
+      const kept = await ended(await converted(), "119 months");
+
+      expect((await runAsWorkerFull(T1)).convertedIdentitiesErased).toBe(0);
+
+      await getAdminSql()`
+        INSERT INTO awcms_crm_leads_settings (tenant_id, enabled)
+        VALUES (${T1}, true)
+        ON CONFLICT (tenant_id) DO UPDATE
+          SET retention_converted_identity_months = NULL
+      `;
+      await period(1, "31 days", T2);
+
+      expect((await runAsWorkerFull(T1)).convertedIdentitiesErased).toBe(0);
+      await expectKept(kept);
+
+      await period(1);
+      expect((await runAsWorkerFull(T1)).convertedIdentitiesErased).toBe(1);
+    });
+
+    test("a revoked contact point still holds its value, so it goes too, and one stored later is caught", async () => {
+      if (!workerReady()) return;
+
+      await period(12);
+
+      const due = await ended(await converted(), "13 months");
+      const admin = getAdminSql();
+
+      await admin`
+        UPDATE awcms_crm_lead_contact_points SET revoked_at = now()
+        WHERE id = ${due.contactPoint}
+      `;
+      await runAsWorkerFull(T1);
+      await expectErased(due);
+
+      await admin`
+        INSERT INTO awcms_crm_lead_contact_points
+          (tenant_id, lead_id, kind, value_encrypted, value_hash, value_masked,
+           created_by, revoked_at)
+        VALUES (${T1}, ${due.id}, 'email', 'enc-late', ${`h1:${"b".repeat(64)}`},
+                'p***@e***', ${users[T1]!}, now())
+      `;
+      expect((await identity(due)).contacts).toBe(1);
+      expect((await runAsWorkerFull(T1)).convertedIdentitiesErased).toBe(1);
+      expect((await identity(due)).contacts).toBe(0);
+    });
+
+    test("a legal hold pauses it, and a deleted lead is not left out", async () => {
+      if (!workerReady()) return;
+
+      await period(12);
+
+      const due = await ended(await converted(), "13 months");
+
+      await getAdminSql().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`UPDATE awcms_crm_leads SET deleted_at = now() WHERE id = ${due.id}`;
+      });
+      await hold(T1, "crm_leads.leads");
+      expect((await runAsWorkerFull(T1)).convertedIdentitiesErased).toBe(0);
+      await expectKept(due);
+
+      await releaseHolds(T1);
+      expect((await runAsWorkerFull(T1)).convertedIdentitiesErased).toBe(1);
+      await expectErased(due);
+    });
+
+    test("leads with nothing left do not starve the others above the batch limit", async () => {
+      if (!workerReady()) return;
+
+      await period(12);
+
+      for (let i = 0; i < 4; i += 1) {
+        await ended(await converted(), "40 months");
+      }
+
+      expect((await runAsWorkerFull(T1)).convertedIdentitiesErased).toBe(4);
+
+      const late = await ended(await converted(), "13 months");
+
+      expect((await runAsWorkerFull(T1, 1)).convertedIdentitiesErased).toBe(1);
+      await expectErased(late);
+    });
+
+    test("a relationship reported active again while the sweep waits for the lead is skipped, not failed", async () => {
+      if (!workerReady()) return;
+
+      await period(12);
+
+      const back = await ended(await converted(), "14 months");
+      const control = await ended(await converted(), "13 months");
+      let sweep: Promise<Awaited<ReturnType<typeof runAsWorkerFull>>>;
+
+      await asAdmin(async (tx) => {
+        await tx`
+          UPDATE awcms_crm_leads
+          SET relationship_ended_at = NULL, relationship_end_change_ref = 'end-2'
+          WHERE id = ${back.id}
+        `;
+        sweep = runAsWorkerFull(T1);
+
+        // Wait until the sweep really is blocked behind this transaction.
+        for (let i = 0; i < 100; i += 1) {
+          const waiting = (await tx`
+            SELECT 1 FROM pg_stat_activity
+            WHERE wait_event_type = 'Lock' AND datname = current_database()
+          `) as unknown[];
+
+          if (waiting.length > 0) return;
+
+          await Bun.sleep(50);
+        }
+
+        throw new Error("the sweep never waited for the lead");
+      });
+
+      expect((await sweep!).convertedIdentitiesErased).toBe(1);
+      await expectKept(back);
+      await expectErased(control);
+    });
+
+    test("the job counts it, audits it with counts only, and the dry run changes nothing", async () => {
+      if (!workerReady()) return;
+
+      await period(12);
+
+      const due = await ended(await converted(), "13 months");
+      const ctx = (dryRun: boolean) =>
+        ({
+          dryRun,
+          signal: new AbortController().signal
+        }) as unknown as Parameters<typeof runLeadRetention>[1];
+
+      expect(
+        (await runLeadRetention(getWorkerRoleSql(), ctx(true)))
+          .convertedIdentitiesErased
+      ).toBe(1);
+      await expectKept(due);
+      expect(
+        (await runLeadRetention(getWorkerRoleSql(), ctx(false)))
+          .convertedIdentitiesErased
+      ).toBe(1);
+
+      const audit = (await getAdminSql()`
+        SELECT message, attributes FROM awcms_audit_events
+        WHERE tenant_id = ${T1} AND action = 'crm_leads.lead.retention_swept'
+      `) as { message: string; attributes: Record<string, unknown> }[];
+
+      expect(audit).toHaveLength(1);
+      expect(audit[0]!.attributes).toEqual({
+        leadsAnonymized: 0,
+        convertedTextsErased: 0,
+        mergedAnonymized: 0,
+        convertedIdentitiesErased: 1
+      });
+      expect(JSON.stringify(audit[0])).not.toContain(due.id);
+    });
+
+    test("the database refuses the owner role on every lead that is not due, whatever the statement", async () => {
+      await period(12);
+
+      const due = await ended(await converted(), "13 months");
+      const neverReported = await converted();
+      const early = await ended(await converted(), "11 months");
+      const fresh = await ended(await converted(), "60 months", "29 days");
+      const eraseLead = (id: string, set = "") =>
+        `UPDATE awcms_crm_leads SET display_name = NULL, identity_erased_at = now(), version = version + 1, updated_at = now(), updated_by = NULL${set} WHERE id = '${id}' RETURNING 1`;
+      const erasePoints = (id: string) =>
+        `UPDATE awcms_crm_lead_contact_points SET value_encrypted = NULL, value_hash = NULL, value_masked = NULL, erased_at = now() WHERE lead_id = '${id}' RETURNING 1`;
+      const refuse = (tx: Bun.TransactionSQL, statement: string) =>
+        assertRejected(
+          tx.savepoint((sp) => sp.unsafe(statement)),
+          statement
+        );
+
+      await asOwnerRole(T1, async (tx) => {
+        for (const kept of [neverReported, early, fresh]) {
+          await refuse(tx, eraseLead(kept.id));
+          await refuse(tx, erasePoints(kept.id));
+        }
+
+        // A due lead: only the erasure itself, and never the clock behind it.
+        for (const statement of [
+          `UPDATE awcms_crm_leads SET display_name = 'rewritten', identity_erased_at = now(), updated_at = now(), updated_by = NULL WHERE id = '${due.id}'`,
+          `UPDATE awcms_crm_leads SET display_name = NULL, updated_at = now(), updated_by = NULL WHERE id = '${due.id}'`,
+          `UPDATE awcms_crm_leads SET display_name = NULL, identity_erased_at = now() - interval '1 day', updated_at = now(), updated_by = NULL WHERE id = '${due.id}'`,
+          `UPDATE awcms_crm_leads SET relationship_ended_at = NULL WHERE id = '${due.id}'`,
+          `UPDATE awcms_crm_leads SET relationship_end_recorded_at = now() WHERE id = '${due.id}'`,
+          `UPDATE awcms_crm_leads_settings SET retention_converted_identity_months = 1`,
+          `UPDATE awcms_crm_leads_settings SET retention_converted_identity_changed_at = now()`
+        ]) {
+          await refuse(tx, statement);
+        }
+
+        // The positive control: the same two statements, on the lead that is due.
+        expect(await tx.unsafe(erasePoints(due.id))).toHaveLength(1);
+        expect(await tx.unsafe(eraseLead(due.id))).toHaveLength(1);
+      });
+
+      // The setting off, or on for less than 30 days: no lead at all.
+      for (const change of [
+        () => period(12, "29 days"),
+        () =>
+          getAdminSql()`
+            UPDATE awcms_crm_leads_settings
+            SET retention_converted_identity_months = NULL WHERE tenant_id = ${T1}
+          `
+      ]) {
+        await change();
+        await asOwnerRole(T1, async (tx) => {
+          await refuse(tx, eraseLead(due.id));
+          await refuse(tx, erasePoints(due.id));
+        });
+      }
+    });
+
+    test("whoever writes, the two 30-day clocks are the database's own", async () => {
+      const admin = getAdminSql();
+      const settings = async (statement: string) =>
+        (
+          (await admin.unsafe(
+            `${statement} RETURNING retention_converted_identity_changed_at AS at,
+               retention_converted_identity_changed_at > now() - interval '1 minute' AS fresh`
+          )) as { at: Date | null; fresh: boolean | null }[]
+        )[0]!;
+      const set = (months: string) =>
+        settings(
+          `UPDATE awcms_crm_leads_settings SET retention_converted_identity_months = ${months}, retention_converted_identity_changed_at = now() - interval '5 years' WHERE tenant_id = '${T1}'`
+        );
+
+      await admin`DELETE FROM awcms_crm_leads_settings WHERE tenant_id = ${T1}`;
+      expect(
+        (
+          await settings(
+            `INSERT INTO awcms_crm_leads_settings (tenant_id, retention_converted_identity_months, retention_converted_identity_changed_at) VALUES ('${T1}', 24, now() - interval '5 years')`
+          )
+        ).fresh
+      ).toBe(true);
+
+      await period(24, "90 days");
+      expect((await set("36")).fresh).toBe(false);
+      expect((await set("36")).fresh).toBe(false);
+      expect((await set("35")).fresh).toBe(true);
+      expect((await set("NULL")).at).toBeNull();
+      expect((await set("120")).fresh).toBe(true);
+
+      for (const months of ["0", "121", "-1"]) {
+        await assertRejected(set(months), `a period of ${months} months`);
+      }
+
+      const one = await converted();
+      const end = async (value: string) =>
+        (
+          (await asAdmin((tx) =>
+            tx.unsafe(`
+            UPDATE awcms_crm_leads
+            SET relationship_ended_at = ${value}, relationship_end_change_ref = 'e',
+                relationship_end_occurred_at = now(),
+                relationship_end_recorded_at = now() - interval '5 years'
+            WHERE id = '${one.id}'
+            RETURNING relationship_end_recorded_at AS at,
+              relationship_end_recorded_at > now() - interval '1 minute' AS fresh
+          `)
+          )) as { at: Date | null; fresh: boolean | null }[]
+        )[0]!;
+
+      expect((await end("'2020-01-01Z'")).fresh).toBe(true);
+      await ended(one, "13 months", "40 days");
+      // The same date again keeps its clock; another date restarts it.
+      expect((await end("relationship_ended_at")).fresh).toBe(false);
+      expect((await end("'2020-01-02Z'")).fresh).toBe(true);
+      expect((await end("NULL")).at).toBeNull();
+    });
+
+    test("the report leaves with the conversion and with the anonymisation, and only a converted lead can hold one", async () => {
+      const nothing = {
+        relationship_ended_at: null,
+        relationship_end_recorded_at: null,
+        relationship_end_change_ref: null,
+        relationship_end_occurred_at: null,
+        identity_erased_at: null
+      };
+      const sentinel = new Error("rollback");
+      /** What the row holds right after `set`; rolled back, so the deferred conversion check stays out of it. */
+      const after = async (id: string, set: string) => {
+        let row: Record<string, unknown> | undefined;
+
+        try {
+          await asAdmin(async (tx) => {
+            row = (
+              (await tx.unsafe(`
+                UPDATE awcms_crm_leads SET ${set} WHERE id = '${id}'
+                RETURNING relationship_ended_at, relationship_end_recorded_at,
+                  relationship_end_change_ref, relationship_end_occurred_at,
+                  identity_erased_at
+              `)) as Record<string, unknown>[]
+            )[0];
+            throw sentinel;
+          });
+        } catch (error) {
+          if (error !== sentinel) throw error;
+        }
+
+        return { ...row };
+      };
+      const one = await ended(await converted(), "13 months");
+
+      // The control: another change of the same row keeps the report.
+      expect(
+        (await after(one.id, "updated_at = now()")).relationship_end_change_ref
+      ).toBe("end-1");
+      expect(
+        await after(
+          one.id,
+          "stage_category = 'qualified', stage_key = 'qualified'"
+        )
+      ).toEqual(nothing);
+      expect(
+        await after(
+          one.id,
+          "status = 'anonymized', display_name = NULL, anonymized_at = now()"
+        )
+      ).toEqual(nothing);
+
+      const lost = await lead({ category: "lost", age: ago("1 month") });
+
+      expect(
+        await after(
+          lost.id,
+          "relationship_ended_at = now(), relationship_end_change_ref = 'e', relationship_end_occurred_at = now()"
+        )
+      ).toEqual(nothing);
+
+      const shape = await converted();
+
+      for (const set of [
+        "relationship_ended_at = now()",
+        "relationship_end_change_ref = 'a b', relationship_end_occurred_at = now()",
+        "relationship_end_change_ref = 'a'"
+      ]) {
+        expect(
+          (await assertRejected(after(shape.id, set), set)) as Error & {
+            errno?: string;
+          }
+        ).toMatchObject({ errno: "23514" });
+      }
     });
   });
 
