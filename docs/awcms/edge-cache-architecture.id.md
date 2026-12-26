@@ -47,6 +47,21 @@ terkirim setelah tokennya sama. `bun run security:readiness` melaporkan endpoint
 tanpa token sebagai temuan **critical**, karena di situsnya sendiri tidak terlihat
 apa-apa.
 
+Token adalah satu-satunya bukti siapa yang boleh mem-purge, jadi buat acak dan
+minimal 32 karakter (`openssl rand -hex 32`); `bun run config:validate` menolak
+yang lebih pendek. Daftar alamat di VCL hanya saringan jaringan yang kasar: di
+belakang reverse proxy atau NAT container semua permintaan datang dari alamat
+privat.
+
+**Jangan teruskan jalur purge dari router publik.** Router yang melayani
+pengunjung tidak boleh meneruskan `/__edge-cache-purge` atau method `BAN`,
+contohnya di Traefik:
+``Host(`site.example`) && !(Path(`/__edge-cache-purge`) || Method(`BAN`))``.
+Arahkan `EDGE_CACHE_PURGE_ENDPOINT` ke Varnish lewat jaringan internal, bukan ke
+domain publik. Overlay compose memublikasikan port 8080 hanya di `127.0.0.1`;
+set `VARNISH_PUBLISH_ADDRESS` ke alamat privat bila terminator TLS tidak berada
+di host yang sama.
+
 > **Verifikasi dengan `X-Cache`, jangan percaya exit code.** Seluruh jalur ini
 > punya kebiasaan gagal sambil melaporkan sukses. Tiga bug nyata terbukti begitu
 > saat lapisan ini pertama kali benar-benar dijalankan di staging
@@ -168,7 +183,8 @@ memakainya karena Bun tidak mengirim method HTTP non-standar (lihat §Pelajaran)
 
 Key dibatasi `[A-Za-z0-9:._-]` saat dibangun **dan** divalidasi ulang di VCL:
 key masuk ke regex, jadi `.*` akan mengubah satu invalidasi menjadi
-"buang seluruh cache ke origin".
+"buang seluruh cache ke origin". Satu karakter yang diizinkan dan bermakna khusus
+di regex, `.`, dicocokkan apa adanya.
 
 ## Pelajaran — tiga bug yang hanya muncul saat dijalankan
 

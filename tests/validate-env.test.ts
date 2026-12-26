@@ -91,6 +91,20 @@ describe("validateEnv", () => {
     );
   });
 
+  test("a set edge-cache purge token must be at least 32 characters", () => {
+    const tokenProblems = (token: string | undefined) =>
+      validateEnv({ ...base, EDGE_CACHE_PURGE_TOKEN: token }).filter((p) =>
+        p.startsWith("EDGE_CACHE_PURGE_TOKEN")
+      );
+
+    expect(tokenProblems("a".repeat(31))).toHaveLength(1);
+    expect(tokenProblems("a".repeat(31))[0]).not.toContain("a".repeat(31));
+    expect(tokenProblems("a".repeat(32))).toEqual([]);
+    // Unset means no purge is accepted or sent; that is not a weak token.
+    expect(tokenProblems(undefined)).toEqual([]);
+    expect(tokenProblems("")).toEqual([]);
+  });
+
   /**
    * The defect this pins is NOT "`false` is rejected" — that always worked, and
    * the test above already covers it. It is the state the old rule could not

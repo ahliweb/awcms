@@ -44,6 +44,20 @@ run that has something to send. The purges wait in the queue and go out once the
 tokens match. `bun run security:readiness` reports an endpoint without a token as
 a **critical** finding, because the site itself shows nothing.
 
+The token is the only proof of who may purge, so make it random and at least 32
+characters (`openssl rand -hex 32`); `bun run config:validate` refuses a shorter
+one. The address list in the VCL is a coarse network filter: behind a reverse
+proxy or container NAT every request arrives from a private address.
+
+**Keep the purge path out of the public router.** The router that serves visitors
+must not forward `/__edge-cache-purge` or the `BAN` method, for example in
+Traefik:
+``Host(`site.example`) && !(Path(`/__edge-cache-purge`) || Method(`BAN`))``.
+Point `EDGE_CACHE_PURGE_ENDPOINT` at Varnish over the internal network, not at
+the public domain. The compose overlay publishes port 8080 on `127.0.0.1` only;
+set `VARNISH_PUBLISH_ADDRESS` to a private address when the TLS terminator is not
+on the same host.
+
 > **Verify with `X-Cache`, do not trust the exit code.** This whole path has a
 > habit of failing while reporting success. Three real bugs proved exactly that
 > when this layer was first genuinely run in staging
@@ -165,7 +179,8 @@ The wire protocol: **`POST /__edge-cache-purge`** with the headers
 
 Keys are restricted to `[A-Za-z0-9:._-]` when built **and** re-validated in the
 VCL: the key goes into a regex, so a `.*` would turn a single invalidation into
-"dump the entire cache back to the origin".
+"dump the entire cache back to the origin". The one allowed character that a
+regex reads specially, `.`, is matched literally.
 
 ## Lessons — three bugs that only appeared when it was actually run
 

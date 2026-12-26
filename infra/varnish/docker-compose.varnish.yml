@@ -29,14 +29,19 @@ services:
     image: varnish:9.1.1@sha256:bf2054a9f77fd233eaefc8023523ab95fc80abbacc5040eafcc6f0cee4ba72ca
     depends_on:
       - app
-    # 80 is Varnish's own listener; publish it wherever your TLS terminator
-    # expects the origin. Varnish does not do TLS — terminate in front of it.
+    # 80 is Varnish's own listener. Varnish does not do TLS, so terminate it in
+    # front. The port is published on the loopback address only, which suits a
+    # TLS terminator on the same host. Set `VARNISH_PUBLISH_ADDRESS` to the
+    # address the terminator reaches when it is elsewhere, and keep that address
+    # private: a published port carries the purge path too, guarded by the token
+    # alone. The public router must not forward `/__edge-cache-purge` or `BAN`.
     ports:
-      - "8080:80"
+      - "${VARNISH_PUBLISH_ADDRESS:-127.0.0.1}:8080:80"
     volumes:
       - ./default.vcl:/etc/varnish/default.vcl:ro
     environment:
-      # Read by `std.getenv()` in the BAN handler. MUST match the app's
+      # Read by `std.getenv()` in the BAN handler. It is the only proof of who
+      # may purge, so make it random and at least 32 characters. MUST match the app's
       # `EDGE_CACHE_PURGE_TOKEN` exactly — a mismatch makes every invalidation
       # fail with 403 and the site silently serves stale content, which is why
       # `security:readiness` reports a configured endpoint without a token as a
