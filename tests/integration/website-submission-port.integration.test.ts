@@ -853,6 +853,24 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
       await expectUntouched(phoneOnly, beforePhoneOnly);
     });
 
+    test("the one thing it can still learn is whether a contact column is empty", async () => {
+      const withoutEmail = systemWithdrawal("consent_not_confirmed").replace(
+        "email_hash = NULL, ",
+        ""
+      );
+      const full = await submit({ email: "sari@example.com" });
+      const phoneOnly = await submit({ phone: PLUS_FORM });
+
+      expect(
+        (await refusal(change(full, withoutEmail), "a hash left out")).state
+      ).toBe("42501");
+      await change(phoneOnly, withoutEmail);
+      expect(await rowOf(phoneOnly)).toMatchObject({
+        status: "withdrawn",
+        phone_hash: null
+      });
+    });
+
     test("no other column the job may write tells it anything about a live row either", async () => {
       const id = await submit({ email: "sari@example.com", phone: PLUS_FORM });
       const before = await rowOf(id);
@@ -1225,6 +1243,19 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
       }
 
       expect(await audits(LOOKUP_ACTION)).toHaveLength(0);
+
+      // The hashes are bound to the tenant id: capitals must not mean "none".
+      const own = await submit({ phone: PLUS_FORM });
+
+      expect(
+        await inTenant("awcms_app", T1, (tx) =>
+          lookupPort.findIdsByContact(tx, {
+            tenantId: T1.toUpperCase(),
+            phones: [PLUS_FORM],
+            requestingModule: CONSUMER
+          })
+        )
+      ).toEqual({ outcome: "found", submissionIds: [own] });
     });
 
     test("only a module that declared the capability may search", async () => {

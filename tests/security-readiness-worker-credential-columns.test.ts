@@ -153,8 +153,8 @@ describe("worker matrices never list a credential column (static)", () => {
     // sql/288: the worker NULLs a PIN when it ends a binding (a trigger).
     "awcms_telegram_bindings.pin_hash",
     // sql/1025 (Issue #2340, owner decision of 26 December 2026): the withdrawal
-    // without a person empties the contact and its hashes (the shape CHECK of
-    // sql/325 and a RESTRICTIVE policy).
+    // without a person empties the contact and its hashes (a RESTRICTIVE policy,
+    // and the evidence guard, which also gives a guess no answer).
     "awcms_engagement_submissions.contact_encrypted",
     "awcms_engagement_submissions.email_hash",
     "awcms_engagement_submissions.phone_hash"
