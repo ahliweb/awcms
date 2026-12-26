@@ -71,9 +71,10 @@ export const GET = defineTenantRoute<ListContactLinksQuery>({
 
 /**
  * `POST /api/v1/crm-leads/contact-link-evidence` — record that a platform
- * contact was linked to a lead, with a method from the CLOSED deterministic list
- * (`first_party_form`, `reply_to_addressed_message`). Any other method is a
- * `400`. High-risk (identity linkage): `Idempotency-Key`, a signed-in person
+ * contact was linked to a lead, with a method from the CLOSED list
+ * (`CONTACT_LINK_METHODS`). Any other method is a `400`, and
+ * `lead_created_from_conversation` on a lead whose first source is not this
+ * channel account, entered by hand, is `409 CONTACT_LINK_METHOD_NOT_APPLICABLE`. High-risk (identity linkage): `Idempotency-Key`, a signed-in person
  * only, audited at warning with ids and the method code only (never the contact
  * reference). The same live link replays as `200 duplicate`; the contact already
  * live on another lead is `409 CONTACT_ALREADY_LINKED`. A lead that does not
@@ -142,6 +143,14 @@ export const POST = defineTenantRoute<{
             409,
             "LEAD_MERGED",
             "This lead was merged into another; link the surviving lead."
+          );
+        }
+
+        if (result.outcome === "method_not_applicable") {
+          return fail(
+            409,
+            "CONTACT_LINK_METHOD_NOT_APPLICABLE",
+            "This lead was not created by hand from this channel account; use staff_selected_existing_lead."
           );
         }
 

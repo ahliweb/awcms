@@ -13502,7 +13502,7 @@ paths:
       tags:
         - CRM Leads
       summary: Record that a platform contact was linked to a lead
-      description: "The ONE audited path by which a platform contact is linked to a CRM person (ADR-0148 section 6). `method` comes from a CLOSED deterministic list (`first_party_form`, `reply_to_addressed_message`); any other value is `400 VALIDATION_ERROR`, and the database refuses it too. `contactRef` and `provenanceRef` are OPAQUE references (never a raw provider id, number or e-mail); there is no free text. A lead that does not exist in this tenant, a deleted or anonymised lead and a channel account the tenant does not own all answer the SAME `404`. The same live link replays as `200` with `duplicate: true`; the contact already live on another lead is `409 CONTACT_ALREADY_LINKED`. High-risk (identity linkage), audited at warning with ids and the method code only. Requires `crm_leads.contact_links.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A lead outside the caller's business scope answers the same `404` as a lead that does not exist (ADR-0181)."
+      description: "The ONE audited path by which a platform contact is linked to a CRM person (ADR-0148 section 6). `method` comes from a CLOSED list; any other value is `400 VALIDATION_ERROR`, and the database refuses it too. `first_party_form` and `reply_to_addressed_message` record an act of the customer; `lead_created_from_conversation` and `staff_selected_existing_lead` an act of the signed-in person, with the conversation's id as `provenanceRef` (not checked here). `lead_created_from_conversation` needs a lead whose first source is `manual` on this channel account, otherwise `409 CONTACT_LINK_METHOD_NOT_APPLICABLE`. `contactRef` and `provenanceRef` are OPAQUE references (never a raw provider id, number or e-mail); there is no free text. A lead that does not exist in this tenant, a deleted or anonymised lead and a channel account the tenant does not own all answer the SAME `404`. The same live link replays as `200` with `duplicate: true`; the contact already live on another lead is `409 CONTACT_ALREADY_LINKED`. High-risk (identity linkage), audited at warning with ids and the method code only. Requires `crm_leads.contact_links.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A lead outside the caller's business scope answers the same `404` as a lead that does not exist (ADR-0181)."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -13568,7 +13568,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: "Conflict: `CRM_LEADS_TENANT_DISABLED`, `CONTACT_ALREADY_LINKED`, `LEAD_MERGED`."
+          description: "Conflict: `CRM_LEADS_TENANT_DISABLED`, `CONTACT_ALREADY_LINKED`, `CONTACT_LINK_METHOD_NOT_APPLICABLE`, `LEAD_MERGED`."
           content:
             application/json:
               schema:
@@ -15860,7 +15860,7 @@ paths:
       tags:
         - CRM Leads
       summary: Link a lead to a canonical profile after human verification
-      description: "Links the lead to a profile through `profile_identity`'s port (owner decision O6, ADR-0153 N2). The body names the profile and a LIVE (not revoked, not erased) contact link evidence row of THIS lead; the evidence id becomes the link's provenance and its method the link's method (no new method). A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). A missing lead, a missing or foreign evidence row and a missing, deleted, merged or other-tenant profile all answer the SAME `404`. `409 LEAD_ALREADY_LINKED` when the lead is linked to another profile, `409 LEAD_MERGED` for an absorbed lead, `409 CRM_LEADS_TENANT_DISABLED` when the tenant switch is off; the same link replays as `200` with `duplicate: true`. High-risk, audited at warning with ids and the method code. Requires `crm_leads.profile_links.create`. A replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
+      description: "Links the lead to a profile through `profile_identity`'s port (owner decision O6, ADR-0153 N2). The body names the profile and a LIVE (not revoked, not erased) contact link evidence row of THIS lead; the evidence id becomes the link's provenance and its method the link's method; evidence recorded by a staff method is `409 PROFILE_LINK_EVIDENCE_NOT_ACCEPTED`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). A missing lead, a missing or foreign evidence row and a missing, deleted, merged or other-tenant profile all answer the SAME `404`. `409 LEAD_ALREADY_LINKED` when the lead is linked to another profile, `409 LEAD_MERGED` for an absorbed lead, `409 CRM_LEADS_TENANT_DISABLED` when the tenant switch is off; the same link replays as `200` with `duplicate: true`. High-risk, audited at warning with ids and the method code. Requires `crm_leads.profile_links.create`. A replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -15950,7 +15950,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: "Conflict: `LEAD_ALREADY_LINKED`, `LEAD_MERGED`, `CRM_LEADS_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`."
+          description: "Conflict: `LEAD_ALREADY_LINKED`, `PROFILE_LINK_EVIDENCE_NOT_ACCEPTED`, `LEAD_MERGED`, `CRM_LEADS_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`."
           content:
             application/json:
               schema:
@@ -47129,7 +47129,9 @@ components:
       enum:
         - first_party_form
         - reply_to_addressed_message
-      description: The CLOSED list of deterministic link methods (ADR-0148 section 6). Adding one needs an ADR amendment.
+        - lead_created_from_conversation
+        - staff_selected_existing_lead
+      description: The CLOSED list of link methods (ADR-0148 section 6). The first two record an act of the customer, the last two an act of the signed-in person. Adding one needs an ADR amendment.
     CrmContactLinkRevoked:
       type: object
       required:
@@ -48532,7 +48534,7 @@ components:
           type: string
           format: uuid
         method:
-          $ref: "#/components/schemas/CrmContactLinkMethod"
+          $ref: "#/components/schemas/CrmProfileLinkMethod"
         evidenceId:
           type: string
           format: uuid
@@ -49357,6 +49359,12 @@ components:
                     $ref: "#/components/schemas/CrmTransition"
             migratedLeadCount:
               type: integer
+    CrmProfileLinkMethod:
+      type: string
+      enum:
+        - first_party_form
+        - reply_to_addressed_message
+      description: The link methods that may justify a link to a canonical profile, those that rest on the customer's own act (ADR-0153 N2).
     CrmPublishRevisionRequest:
       type: object
       additionalProperties: false
@@ -49406,7 +49414,7 @@ components:
         occurredAt:
           type: string
           format: date-time
-          description: When the customer did the thing that proves the link; not in the future (4 minutes of skew; the database CHECK allows 5).
+          description: When the customer, or for a staff method the signed-in person, did the thing the method names; not in the future (4 minutes of skew; the database CHECK allows 5).
     CrmRemoveLeadProfileLinkRequest:
       type: object
       additionalProperties: false

@@ -9,8 +9,10 @@
  *
  * - the lead exists in the tenant, is not deleted, not anonymised and not merged;
  * - a LIVE `contact_link_evidence` row (not revoked, not erased) of THE SAME lead
- *   backs it: its id becomes the provenance reference and its method the
- *   method (no new evidence method exists);
+ *   backs it, recorded by a method that rests on the customer's own act
+ *   (`isProfileLinkMethod`): its id becomes the provenance reference and its
+ *   method the method. A link a staff member made between a conversation and a
+ *   lead is not enough (`evidence_not_accepted`, Issue #2331);
  * - the profile is live in the same tenant (the port decides).
  *
  * A missing lead, a missing or foreign evidence row and a missing, deleted,
@@ -22,6 +24,7 @@ import type {
   ProfileEntityLinkRef
 } from "../../_shared/ports/profile-entity-link-port";
 import { recordAuditEvent } from "../../logging/application/audit-log";
+import { isProfileLinkMethod } from "../domain/contact-link-evidence";
 import { CRM_LEADS_MODULE_KEY } from "../domain/crm-leads-constants";
 import {
   PROFILE_LINK_ENTITY_TYPE,
@@ -58,6 +61,7 @@ export type LinkProfileResult =
   | { outcome: "linked" | "duplicate"; link: ProfileLinkView }
   | { outcome: "not_found" }
   | { outcome: "lead_merged" }
+  | { outcome: "evidence_not_accepted" }
   | { outcome: "lead_already_linked" };
 
 export async function linkLeadToProfile(
@@ -91,12 +95,17 @@ export async function linkLeadToProfile(
 
   if (row.status === "merged") return { outcome: "lead_merged" };
 
+  const method = evidence[0].method;
+
+  // The CHECK in sql/941 refuses these too, but as an unexplained error.
+  if (!isProfileLinkMethod(method)) return { outcome: "evidence_not_accepted" };
+
   const result = await port.link(tx, tenantId, {
     moduleKey: PROFILE_LINK_MODULE_KEY,
     entityType: PROFILE_LINK_ENTITY_TYPE,
     entityId: input.leadId,
     profileId: input.profileId,
-    method: evidence[0].method as ProfileEntityLinkMethod,
+    method,
     provenanceRef: input.evidenceId,
     actor
   });
