@@ -146,7 +146,8 @@ describe("each screen gates on the permission of the endpoint behind its control
       "sql/952_awcms_crm_leads_export_permission.sql",
       "sql/953_awcms_crm_lead_funnel_projection.sql",
       "sql/955_awcms_crm_leads_subject_export_permission.sql",
-      "sql/960_awcms_crm_leads_anonymize_permission.sql"
+      "sql/960_awcms_crm_leads_anonymize_permission.sql",
+      "sql/1022_awcms_crm_leads_contact_reveal_permission.sql"
     ]
       .map(read)
       .join("\n");

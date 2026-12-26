@@ -23,6 +23,7 @@ export const NOTES_ACTIVITY_CODE = "notes";
 export const MILESTONES_ACTIVITY_CODE = "milestones";
 export const EXTENSIONS_ACTIVITY_CODE = "extensions";
 export const REPORTS_ACTIVITY_CODE = "reports";
+export const CONTACT_POINTS_ACTIVITY_CODE = "contact_points";
 
 /**
  * The permission a person must hold, TENANT-WIDE, to be handed a lead as its
@@ -98,6 +99,15 @@ export const CRM_LEADS_GUARDS = {
     moduleKey: CRM_LEADS_MODULE_KEY,
     activityCode: LEADS_ACTIVITY_CODE,
     action: "subject_export" as const
+  },
+  /**
+   * ONE contact value of ONE lead in clear (Issue #2336). Never on its own: the
+   * route also decides `readLeads` for the same lead.
+   */
+  revealContactPoints: {
+    moduleKey: CRM_LEADS_MODULE_KEY,
+    activityCode: CONTACT_POINTS_ACTIVITY_CODE,
+    action: "reveal" as const
   },
   moveLeads: {
     moduleKey: CRM_LEADS_MODULE_KEY,

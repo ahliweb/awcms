@@ -725,6 +725,15 @@ export const METRIC_DEFINITIONS = {
       "Exactly 2 — the code-defined anonymized/skipped_legal_hold outcomes.",
     privacyNote: PRIVACY_NOTE_CODE_DEFINED_ENUM
   },
+  crm_lead_contact_reveal_refused_total: {
+    name: "crm_lead_contact_reveal_refused_total",
+    type: "counter",
+    description:
+      "Count of contact reveals refused because one person reached the hourly limit (Issue #2336). The audit trail holds only the first refusal per person per hour; this counts all of them.",
+    allowedLabelKeys: [],
+    approxCardinality: "Exactly 1 — unlabeled.",
+    privacyNote: PRIVACY_NOTE_CODE_DEFINED_ENUM
+  },
   // Realtime progress streams (Issue #1171, ADR-0154 section 8): tenant-
   // AGGREGATE only. `topic` is a code-defined constant of an admitted topic
   // (`src/modules/_shared/realtime-topics.ts`), never a resource id; no tenant,

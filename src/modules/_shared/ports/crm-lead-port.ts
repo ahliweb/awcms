@@ -8,11 +8,13 @@
  * a downstream product, and an adapter depends on THIS type, never on
  * `crm_leads`' `application/` or `domain/` code.
  *
- * ## Opaque ids only (ADR-0153 L6)
+ * ## Opaque ids only, with ONE exception (ADR-0153 L6)
  *
  * The port carries ids, stage categories, source kinds and opaque references.
- * It returns no name, no contact value and no note: a caller that needs them
- * reads the lead through the HTTP surface under its own permission.
+ * It returns no name and no note: a caller that needs them reads the lead
+ * through the HTTP surface under its own permission. The one method that
+ * answers a contact value is `resolveContactDestination` (1.3.0, Issue #2336);
+ * its text says what the caller owes for it.
  *
  * `externalCustomerRef` and `evidenceRef` are stored in clear and carried in
  * events and audit rows: they MUST be opaque ids (a customer number, an invoice
@@ -91,6 +93,38 @@ export type CrmLeadReversalOutcome =
         "not_found" | "already_reversed" | "evidence_reused" | "input_invalid";
     };
 
+export type CrmLeadContactDestinationRequest = {
+  leadId: string;
+  /** A platform id is not a destination: its platform's own module sends. */
+  kind: "email" | "phone";
+  /** Needed when the lead has several live contact points of this kind. */
+  contactPointId?: string;
+};
+
+export type CrmLeadContactDestination =
+  | {
+      outcome: "resolved";
+      contactPointId: string;
+      kind: "email" | "phone";
+      /** The address or number in clear. PERSONAL DATA: see the method's text. */
+      value: string;
+    }
+  | {
+      /** Several live ones and no choice named. Ids only, newest first. */
+      outcome: "ambiguous";
+      contactPointIds: string[];
+    }
+  | {
+      outcome:
+        | "not_found"
+        /** Merged (send to the survivor) or anonymised. */
+        | "not_open"
+        | "no_contact"
+        | "input_invalid"
+        | "keys_unavailable"
+        | "undecryptable";
+    };
+
 export interface CrmLeadPort {
   readLeadState(
     tx: Bun.SQL,
@@ -146,6 +180,57 @@ export interface CrmLeadPort {
     links: { leadId: string; channelAccountId: string; contactRef: string }[];
     next: { channelAccountId: string; contactRef: string } | null;
   }>;
+
+  /**
+   * Where a message to this lead goes (Issue #2336, ADR-0153 addendum of 26
+   * December 2026, port 1.3.0): the contact value in clear, for a PRODUCT
+   * module that is about to send. The only answer of this port that carries
+   * personal data.
+   *
+   * Only an adapter built with the key ring answers a value
+   * (`crm-lead-contact-port-adapter.ts`, for the composition root of a route;
+   * the files that may import it are a reviewed list). Any other adapter
+   * answers `keys_unavailable`. It works for the request role only: the
+   * background role has no right on these tables, so resolve while the request
+   * runs and not in a job.
+   *
+   * ## The answer holds until your transaction ends
+   *
+   * The lead is locked `FOR SHARE`, so an anonymisation, a merge or a changed
+   * contact point waits for your commit. Therefore:
+   *
+   * - commit BEFORE you send; never hold this lock over network I/O;
+   * - call it before anything else in the transaction that locks `crm_leads`
+   *   rows (the module's own writes lock the lead `FOR UPDATE`). A deadlock is
+   *   still possible with other callers; SQLSTATE 40P01 is safe to retry.
+   *
+   * ## What the caller owes
+   *
+   * - **Authorize and audit.** The port does neither. Decide your actor's
+   *   permission first, and record the send with the lead id and the contact
+   *   point id, never the value.
+   * - **Consent.** A contact point is not permission to write to somebody
+   *   (ADR-0153 L11). Ask the channel's own consent ledger.
+   * - **Never** put the value in an event, an audit row, a log, an idempotency
+   *   record or a URL.
+   * - **If you STORE it** (a send queue): encrypted under your own keys, with
+   *   your own subject-data and retention descriptors, with `leadId` and
+   *   `contactPointId` beside it so that it can be found again. The
+   *   anonymisation of the lead cannot reach a copy it does not know, and it
+   *   publishes no event today: ask `readLeadState` before each send and for
+   *   what still waits, and erase the copy when the status is `anonymized`.
+   *
+   * A converted lead is answered like any open one: its person can still be
+   * written to. A merged one is `not_open`: ask for the survivor.
+   *
+   * With several live contact points of the kind and no `contactPointId` the
+   * answer is `ambiguous`: which number to write to is the caller's decision.
+   */
+  resolveContactDestination(
+    tx: Bun.SQL,
+    tenantId: string,
+    request: CrmLeadContactDestinationRequest
+  ): Promise<CrmLeadContactDestination>;
 
   confirmConversion(
     tx: Bun.SQL,
