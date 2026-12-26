@@ -44,8 +44,8 @@ import {
 } from "../../scripts/crm-follow-up-retention-purge";
 import { createCrmFollowUpDispatchComposition } from "../../scripts/lib/crm-follow-up-dispatch-composition";
 import {
-  CRM_FOLLOW_UP_STAFF_TASK_POLICY,
-  CRM_FOLLOW_UP_STAFF_TITLE_TRIGGER,
+  CRM_FOLLOW_UP_STAFF_TASK_POLICIES,
+  CRM_FOLLOW_UP_STAFF_TASK_TRIGGERS,
   pinPolicyExpression,
   pinTriggerFunction
 } from "../../scripts/security-readiness";
@@ -504,32 +504,41 @@ type TaskRow = {
   version: number;
 };
 
+/** The rows as plain objects: `toMatchObject` compares driver rows whole. */
+const plain = <T extends object>(rows: T[]): T[] =>
+  Array.from(rows, (row) => ({ ...row }));
+
 async function tasksOf(leadId: string, source?: "rule" | "staff") {
-  const rows = (await getAdminSql()`
+  const rows = plain(
+    (await getAdminSql()`
     SELECT id, source, status, title, title_erased_at, cancel_reason,
            assignee_tenant_user_id, created_by, version
     FROM awcms_crm_follow_up_tasks
     WHERE tenant_id = ${TENANT} AND lead_id = ${leadId}
     ORDER BY created_at, id
-  `) as TaskRow[];
+  `) as TaskRow[]
+  );
 
   return source ? rows.filter((row) => row.source === source) : rows;
 }
 
-async function noticesOf(taskId: string) {
-  return (await getAdminSql()`
-    SELECT kind, status, settle_reason, recipient_tenant_user_id AS recipient,
-           scheduled_at
-    FROM awcms_crm_follow_up_notifications
-    WHERE task_id = ${taskId} ORDER BY kind
-  `) as {
-    kind: string;
-    status: string;
-    settle_reason: string | null;
-    recipient: string;
-    scheduled_at: Date;
-  }[];
-}
+type NoticeRow = {
+  kind: string;
+  status: string;
+  settle_reason: string | null;
+  recipient: string;
+  scheduled_at: Date;
+};
+
+const noticesOf = async (taskId: string) =>
+  plain(
+    (await getAdminSql()`
+      SELECT kind, status, settle_reason, recipient_tenant_user_id AS recipient,
+             scheduled_at
+      FROM awcms_crm_follow_up_notifications
+      WHERE task_id = ${taskId} ORDER BY kind
+    `) as NoticeRow[]
+  );
 
 const mails = async () =>
   (await getAdminSql()`
@@ -1289,12 +1298,12 @@ suite("a follow-up task made by staff (#2337)", () => {
     test("security:readiness pins the worker's policy and the trigger that empties a title", async () => {
       const db = getAdminSql();
 
-      expect(
-        await pinPolicyExpression(db, CRM_FOLLOW_UP_STAFF_TASK_POLICY)
-      ).toBe(null);
-      expect(
-        await pinTriggerFunction(db, CRM_FOLLOW_UP_STAFF_TITLE_TRIGGER)
-      ).toBe(null);
+      for (const pin of CRM_FOLLOW_UP_STAFF_TASK_POLICIES) {
+        expect(await pinPolicyExpression(db, pin)).toBe(null);
+      }
+      for (const pin of CRM_FOLLOW_UP_STAFF_TASK_TRIGGERS) {
+        expect(await pinTriggerFunction(db, pin)).toBe(null);
+      }
     });
   });
 

@@ -190,3 +190,12 @@ Rejected:
 - **A neutral table of holds written through a port.** It copies a state its owner already keeps, and a copy that misses one write either loses an opt-out or never lifts one. The runtime roles would have to write it. Slice S3 chose the ledger over the event log for the same reason.
 - **Holding when a ledger fails.** It is as safe for the person, but the lead event would be consumed and audited as an opt-out that never happened, and the cadence would be lost without a trace of the fault.
 - **A declaration in the module descriptor.** The rule is evaluated in SQL, by a trigger too, where a descriptor cannot be read. A second list would have to be kept equal to the first.
+
+## Addendum 2026-12-26: a reply stops the tasks of rules, not those of staff (Issue #2337)
+
+ADR-0159 has a second source of tasks since the same day: a dated task that a member of staff makes. Two statements of this ADR are narrower now (`sql/1023`).
+
+- **A reply that applies** cancels every live task **of a rule** and blocks every later trigger event. A task that staff made stays open with its reminder, and staff can still make one for a lead that replied. A withdrawal, a block and every other stop reach both.
+- **The start of a cadence** counts the tasks of rules only. A staff task carries no event sequence, and a task without one makes the start unknown, which makes every stop apply. Without this rule, one staff task would change which replies stop the rules of the lead.
+
+The order rule is not asked for a staff task: any stop that reaches it applies, whenever it was recorded. An inbound consent stop still counts only while the opt-out is in force, and an opt-out in force refuses a staff task as it holds a cadence.

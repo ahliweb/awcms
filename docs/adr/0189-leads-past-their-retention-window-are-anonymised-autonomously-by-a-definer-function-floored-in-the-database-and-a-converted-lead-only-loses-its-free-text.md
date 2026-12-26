@@ -57,3 +57,12 @@ Four facts shape the build:
 2. **Merged leads: DECIDED by the orchestrator (audit of PR #1874, MEDIUM-1), see Decision 13.** They are swept on their own clock once the undo window is closed, because leaving them out would let a merge of a stale lead into a fresh one extend its retention.
 3. **The tenant's windows are not yet exposed.** The columns, their CHECKs and the sweep's reading of them are built and tested; `PATCH /api/v1/crm-leads/settings` and the settings screen do not carry them yet (an OpenAPI and screen change of its own).
 4. **`stage_entered_at` is application-writable.** A trigger that makes it move only forward with a stage change would harden the clock further; it would also change how tests back-date fixtures. Not done here.
+
+## Addendum 2026-12-26: the titles of staff follow-up tasks (Issue #2337)
+
+`crm_follow_up` now holds one piece of free text about a lead: the title of a task that staff made (ADR-0159, addendum of the same day). The sweep does not touch it and stays inside `crm_leads`. The title is removed on the side of its owner:
+
+- it is emptied in the statement that completes or cancels the task, so nothing is left of it when a converted lead's task is closed;
+- a daily step of `crm-follow-up:retention:purge` asks `CrmLeadPort.listErasedLeadIds` (`crm_lead` 1.4.0) which leads of its live staff tasks are anonymized or no longer exist, and empties those titles. An anonymization publishes no event, whoever did it, so such a title can outlive it until the next daily run. A legal hold on the follow-up records pauses the step.
+
+A lead that is converted, and so never anonymized, keeps the title of a live staff task until somebody closes the task. The conversion itself records a stop that cancels it.

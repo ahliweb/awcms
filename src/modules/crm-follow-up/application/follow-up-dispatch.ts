@@ -42,6 +42,7 @@ import {
   LIVE_TASK_STATUSES,
   NOTIFICATION_TEMPLATE_KEYS,
   type NotificationKind,
+  type TaskSource,
   type TaskStatus
 } from "../domain/crm-follow-up-constants";
 import {
@@ -219,10 +220,12 @@ type NoticeTask = {
   id: string;
   lead_id: string;
   status: TaskStatus;
-  title: string;
+  source: TaskSource;
+  title: string | null;
   due_at: Date;
   assignee_tenant_user_id: string | null;
-  rule_revision_id: string;
+  /** NULL for a staff task: no rule, so no calendar either. */
+  rule_revision_id: string | null;
   /** The pipeline stamped on the task (sql/750); NULL = the lead is gone. */
   pipeline_id: string | null;
 };
@@ -339,8 +342,8 @@ export async function dispatchDueNotices(
     if (!notice) continue;
 
     const tasks = (await tx`
-      SELECT id, lead_id, status, title, due_at, assignee_tenant_user_id,
-             rule_revision_id, pipeline_id
+      SELECT id, lead_id, status, title, source, due_at,
+             assignee_tenant_user_id, rule_revision_id, pipeline_id
       FROM awcms_crm_follow_up_tasks
       WHERE tenant_id = ${tenantId} AND id = ${notice.task_id}
     `) as NoticeTask[];
@@ -354,8 +357,9 @@ export async function dispatchDueNotices(
     }
 
     // The ONE ordering predicate (sql/970): a stop ordered before the start of
-    // the lead's cadence never applies; one after it does, for every task.
-    if (await leadStopApplies(tx, tenantId, task.lead_id, null)) {
+    // the lead's cadence never applies; one after it does, for every task of a
+    // rule. A reply does not reach a staff task; every other stop does.
+    if (await leadStopApplies(tx, tenantId, task.lead_id, null, task.source)) {
       await settle(tx, tenantId, notice.id, "cancelled", "lead_stopped");
       pass.cancelled += 1;
       continue;
@@ -407,12 +411,11 @@ export async function dispatchDueNotices(
       }
     }
 
-    const definition = await cachedDefinition(
-      tx,
-      tenantId,
-      cache,
-      task.rule_revision_id
-    );
+    // A staff task has no rule and so no working hours: a person chose the time.
+    const definition =
+      task.rule_revision_id === null
+        ? null
+        : await cachedDefinition(tx, tenantId, cache, task.rule_revision_id);
 
     if (definition) {
       const calendar = calendarOf(definition);
@@ -467,6 +470,7 @@ export async function dispatchDueNotices(
       continue;
     }
 
+    const taskReference = task.id.slice(0, 8);
     let queued = 0;
 
     try {
@@ -479,12 +483,17 @@ export async function dispatchDueNotices(
             tenantId,
             templateKey: NOTIFICATION_TEMPLATE_KEYS[notice.kind],
             recipientTenantUserIds: [recipient],
-            // The task title (tenant configuration), its due instant and a
-            // short opaque reference. Never anything about the lead.
+            // The title of a RULE's task (tenant configuration), its due instant
+            // and a short opaque reference. Never anything about the lead: the
+            // title of a staff task is free text about one, so its mail carries
+            // the reference in that place.
             variables: {
-              taskTitle: task.title,
+              taskTitle:
+                task.source === "rule" && task.title !== null
+                  ? task.title
+                  : taskReference,
               dueAt: task.due_at.toISOString(),
-              taskReference: task.id.slice(0, 8)
+              taskReference
             },
             correlationId: `${CRM_FOLLOW_UP_MODULE_KEY}.notice:${notice.id}`
           }

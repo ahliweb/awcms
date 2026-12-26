@@ -3869,6 +3869,36 @@ export const CRM_FOLLOW_UP_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
 ];
 
 /**
+ * sql/1023 (Issue #2337): the unattended worker makes tasks of rules only. A
+ * staff task survives a reply, so a job that could make one would be a way
+ * around the stop.
+ */
+export const CRM_FOLLOW_UP_STAFF_TASK_POLICIES: readonly PinnedPolicy[] = [
+  {
+    table: "awcms_crm_follow_up_tasks",
+    policy: "awcms_crm_follow_up_tasks_worker_rule_source",
+    role: WORKER_ROLE,
+    command: "a",
+    expression: "",
+    withCheck: "(source = 'rule'::text)"
+  }
+];
+
+/**
+ * sql/1023 (Issue #2337): the free-text title of a staff task does not outlive
+ * the task, whoever writes the closing statement.
+ */
+export const CRM_FOLLOW_UP_STAFF_TASK_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_crm_follow_up_tasks",
+    trigger: "awcms_crm_follow_up_tasks_title_erasure",
+    fn: "awcms_crm_follow_up_task_title_erasure",
+    events: "insert_update",
+    body: "BEGIN IF TG_OP = 'INSERT' THEN NEW.title_erased_at := NULL; RETURN NEW; END IF; IF OLD.source = 'staff' AND NEW.status IN ('completed', 'cancelled') THEN NEW.title := NULL; END IF; NEW.title_erased_at := CASE WHEN OLD.title IS NOT NULL AND NEW.title IS NULL THEN now() ELSE OLD.title_erased_at END; RETURN NEW; END;"
+  }
+];
+
+/**
  * sql/500 (ADR-0177, audit INFO-1 of PR #1662): the trigger that makes a worker's
  * `signature_scheme` immutable. Without it a writer of the row could move a
  * worker from a producer-form scheme back to `omes-worker-legacy` (a downgrade
@@ -4862,7 +4892,7 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   {
     // sql/369 (insert/update guards), sql/466 (terminal stamp + DELETE floor),
     // sql/750 (pipeline stamp, the one SECURITY DEFINER among them),
-    // sql/970 (sequence guard).
+    // sql/970 (sequence guard), sql/1023 (the end of a staff title).
     table: "awcms_crm_follow_up_tasks",
     triggers: [
       "awcms_crm_follow_up_tasks_delete_floor",
@@ -4870,6 +4900,7 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
       "awcms_crm_follow_up_tasks_pipeline_stamp",
       "awcms_crm_follow_up_tasks_sequence_guard",
       "awcms_crm_follow_up_tasks_terminal_stamp",
+      "awcms_crm_follow_up_tasks_title_erasure",
       "awcms_crm_follow_up_tasks_update_guard"
     ]
   },
@@ -11413,6 +11444,19 @@ export async function checkWorkerSetupRoleGrants(
         if (finding) findings.push(finding);
       }
 
+      // sql/1023 (Issue #2337): who may make a staff task, and the end of its title.
+      for (const pin of CRM_FOLLOW_UP_STAFF_TASK_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of CRM_FOLLOW_UP_STAFF_TASK_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
       for (const pin of OMES_ENROLLMENT_SCHEME_TRIGGERS) {
         const finding = await pinTriggerFunction(sql, pin);
 
@@ -16057,6 +16101,7 @@ export const EVERY_PINNED_TRIGGER_FAMILY: Readonly<
   CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS,
   COMMENTS_REPORTS_RETENTION_TRIGGERS,
   CRM_FOLLOW_UP_RETENTION_TRIGGERS,
+  CRM_FOLLOW_UP_STAFF_TASK_TRIGGERS,
   DEACTIVATION_CLOCK_TRIGGERS,
   DOMAIN_EVENTS_RETENTION_TRIGGERS,
   EMAIL_PROVIDER_EVENT_TRIGGERS,

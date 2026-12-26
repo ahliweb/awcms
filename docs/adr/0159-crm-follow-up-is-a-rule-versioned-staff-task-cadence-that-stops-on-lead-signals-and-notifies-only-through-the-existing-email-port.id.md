@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0159-crm-follow-up-is-a-rule-versioned-staff-task-cadence-that-stops-on-lead-signals-and-notifies-only-through-the-existing-email-port.md)
 
-<!-- i18n-source-hash: sha256:1d99e7bea603c44aa5b97dcb9139f34bdb982ac1c4f00dd94b9b121bceb0be41 -->
+<!-- i18n-source-hash: sha256:972d4b515affb963118929f00f010c6c7a6bb43c1329417ff782c63f37f88bf7 -->
 
 # ADR-0159 — `crm_follow_up` adalah kadens tugas STAF berbasis aturan berversi yang dipicu event lead; berhenti pada sinyal lead, tidak mengirim apa pun ke lead, dan memberi notifikasi staf hanya lewat port e-mail yang sudah ada
 
@@ -95,3 +95,38 @@ Pemilik menyetujui rekomendasi orchestrator pada 24 November 2026 (persetujuan m
 - **O2: `CrmFollowUpStopPort` diadmisi bersama produsen pertamanya (K19.7),** lebih dulu event balasan omnichannel, lalu pencabutan consent kanal.
 - **O4: task tertutup dan notifikasi yang selesai dihapus setelah 12 bulan (K19.8),** selaras ADR-0153 O4. Deskriptor sweep siklus hidup menggantikan entri `BOUNDED_BY_DESIGN`.
 - O3, O5 dan O6 tidak dijawab oleh catatan ini.
+
+## Addendum 2026-12-26: tugas bertanggal buatan staf (Issue #2337)
+
+Balasan menghentikan cadence, dan sesudahnya tidak ada event lead yang membuat tugas lagi. Itu benar untuk otomatisasinya, tetapi "telepon kembali hari Selasa", yang disepakati dalam percakapan yang sama, tidak punya tempat. Pemilik menyetujui arah issue itu pada 26 Desember 2026 dan menjawab dua pertanyaan pada hari yang sama: judulnya teks bebas yang dikosongkan saat tugas berakhir, dan formulir adminnya kecil di halaman tugas. `sql/1023` dan `sql/1024` menerapkannya. Addendum ini mengamandemen bagian 2, 3, 4, 5, dan 7.
+
+- **Sebuah tugas punya sumber.** `rule` adalah yang dijelaskan ADR ini sampai sekarang. `staff` adalah tugas yang dibuat seseorang untuk satu lead, dengan judul dan waktu jatuh tempo, untuk dirinya sendiri atau rekannya (`POST /api/v1/crm-follow-up/leads/{leadId}/tasks`). Ia tidak punya aturan, revisi, pemicu, event sumber, atau eskalasi, dan mencatat siapa yang membuatnya. Satu CHECK database menjaga kedua bentuk itu. Waktu jatuh temponya bebas asal di masa depan dan paling lama 366 hari; tidak ada kalender yang berlaku padanya.
+- **Penghentian mana menjangkau sumber mana.** Balasan hanya menjangkau tugas `rule`: ia tidak menolak dan tidak membatalkan tugas staf. Setiap penghentian lain melakukan keduanya, untuk kedua sumber, termasuk yang manual.
+
+  | Penghentian                           | Tugas `rule`           | Tugas `staff`          |
+  | ------------------------------------- | ---------------------- | ---------------------- |
+  | `reply_received`                      | ditolak dan dibatalkan | **tidak berpengaruh**  |
+  | `converted`, `lost`, `merged`         | ditolak dan dibatalkan | ditolak dan dibatalkan |
+  | `consent_withdrawn`, `sender_blocked` | ditolak dan dibatalkan | ditolak dan dibatalkan |
+  | `manual`                              | ditolak dan dibatalkan | ditolak dan dibatalkan |
+
+  `awcms_crm_follow_up_stop_covers(kind, source)` adalah satu-satunya tempat yang menyatakannya. Predikat penghentian (pembuatan, penjaga insert, pemeriksaan ulang saat dispatch) dan pembatalan menanyakannya. Aturan urutan ADR-0187 tidak ditanyakan untuk tugas staf, karena aturan itu membandingkan penghentian dengan awal sebuah cadence.
+
+- **Lead yang tertutup ditolak saat tugas dibuat.** Lead harus terbuka, di tahap yang bukan `converted`, `lost`, atau `disqualified`, dan tanpa penghentian `converted`, `lost`, atau `merged` yang tercatat. Penghentian bersifat permanen (bagian 5), jadi lead yang dibuka kembali tetap ditolak. Memindahkan lead ke `disqualified` sesudahnya tidak mencatat penghentian dan tidak membatalkan tugas staf yang sudah ada.
+- **Penolakan yang bisa dibaca program.** `409 CRM_FOLLOW_UP_LEAD_STOPPED` dengan `details.reason` `lead_closed`, `consent_withdrawn`, atau `stopped`; `409 STAFF_TASK_LIMIT_REACHED` untuk lebih dari sepuluh tugas staf hidup pada satu lead; `422 USER_NOT_FOUND` untuk penerima tugas yang tidak akan bisa membuka dan menutup tugas itu (`tasks.read` dan `tasks.update`, mencakup pipeline lead), termasuk pemanggilnya sendiri; `404` untuk lead yang tidak ada atau yang tidak boleh dilihat pemanggil.
+- **Izin tersendiri, `crm_follow_up.tasks.create`.** Tidak diberikan ke peran mana pun yang sudah ada. Berikan hanya setelah `crm-follow-up:dispatch` menjalankan rilis ini: dispatcher yang lebih lama menanyakan aturan penghentian untuk tugas aturan dan akan menyelesaikan pengingat tugas staf sebagai "lead dihentikan" untuk selamanya.
+- **Tidak ada job tanpa pengawasan yang boleh membuatnya.** Sebuah policy RESTRICTIVE menolak insert `staff` oleh `awcms_worker`, dan rutenya menolak kredensial mesin.
+- **Judulnya data pribadi.** Bagian 7 menyebut judul tugas sebagai konfigurasi. Itu berlaku untuk aturan; judul staf adalah teks bebas yang cepat atau lambat menyebut nama orangnya. Ia ada di tugas dan tidak di event, baris audit, log, notifikasi, atau jawaban mana pun: notifikasinya membawa referensi tugas delapan karakter di tempat judul pada notifikasi aturan. Sebuah trigger mengosongkannya dalam pernyataan yang menyelesaikan atau membatalkan tugas dan mencap `title_erased_at`. Job harian `crm-follow-up:retention:purge` mengosongkannya untuk tugas hidup yang lead-nya sudah dianonimkan atau tidak ada lagi (ADR-0189).
+- **Notifikasi.** Satu saat penerimanya seorang rekan, satu saat jatuh tempo, dengan pemeriksaan ulang bagian 6. Jam kerja tidak menundanya, karena tidak ada kalender; batas per jam menundanya.
+
+Batas yang dinyatakan:
+
+- **Legal hold tidak mempertahankan judul saat tugas ditutup.** Langkah harian dan purge menghormati hold; trigger tidak menanyakannya. Hold dimaksudkan untuk menghentikan penghapusan karena retensi, dan pemilik memilih judul berakhir bersama tugasnya. Mempertahankannya menuntut trigger membaca hold.
+- **Opt-out yang berlaku tanpa baris penghentian** membatalkan pengingat saat dispatch sebagai `lead_stopped`. Tugasnya tetap terbuka sampai sapuan consent mencatat penghentian atau seseorang menutupnya.
+- **Lead yang dihapus lunak** bisa dipulihkan, jadi tugas staf yang hidup mempertahankan judulnya sampai lead dianonimkan atau hilang.
+- **Ekspor data seseorang** memuat tugas yang dibuat atau ditugaskan kepada seorang staf, tanpa judul. Judul yang ditulis tentang seorang prospek tidak ada di ekspor untuk prospek itu, karena modul ini hanya mengenal lead dari id-nya.
+- **Pemanggil yang izinnya hanya berasal dari grant berlingkup** tidak bisa menugaskan ke dirinya sendiri bila ia tidak terkurung pada lingkup itu, dengan alasan yang sama dispatcher akan menekan notifikasinya (`422`).
+
+**Rollback.** Cabut `tasks.create` dari setiap peran; tugas staf yang ada tetap bisa diselesaikan dan dibatalkan. Rilis sebelumnya bisa membacanya, tetapi menampilkan judul yang dikosongkan sebagai kosong dan dispatcher-nya menyelesaikan pengingatnya sebagai dihentikan. Migrasinya tetap.
+
+Ditolak: satu aturan semu per tenant sebagai pemilik tugas staf (setiap pembaca aturan harus mengenalinya, dan revisi punya menit kerja, bukan tanggal); tabel terpisah (daftar kerja kedua, dispatcher kedua, dan purge kedua); daftar tertutup tujuan sebagai ganti judul (lebih kecil dan tanpa data pribadi; pemilik memilih teks bebas).

@@ -353,18 +353,20 @@ describe("validation", () => {
 });
 
 describe("descriptor and contracts", () => {
-  test("every permission the descriptor declares is seeded by sql/370", () => {
-    const seed = readFileSync(
+  test("every permission the descriptor declares is seeded by sql/370 or sql/1024", () => {
+    const seed = [
       "sql/370_awcms_crm_follow_up_permissions.sql",
-      "utf8"
-    );
+      "sql/1024_awcms_crm_follow_up_task_create_permission.sql"
+    ]
+      .map((path) => readFileSync(path, "utf8"))
+      .join("\n");
 
     for (const permission of crmFollowUpModule.permissions ?? []) {
       expect(seed).toContain(
         `('crm_follow_up', '${permission.activityCode}', '${permission.action}',`
       );
     }
-    expect(crmFollowUpModule.permissions).toHaveLength(5);
+    expect(crmFollowUpModule.permissions).toHaveLength(6);
   });
 
   test("the consumer subscribes only to events crm_leads publishes", () => {

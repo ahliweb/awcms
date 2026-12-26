@@ -15,7 +15,7 @@
  *
  * ## Idempotency
  *
- * A task is unique on (tenant, rule, source event): a redelivered event hits
+ * A RULE's task is unique on (tenant, rule, source event): a redelivered event hits
  * `ON CONFLICT DO NOTHING` and creates nothing. A notification is unique on
  * (task, kind, recipient). An event-sourced stop is unique on (source event,
  * kind, lead): one inbound event naming several leads writes one row per lead.
@@ -25,17 +25,24 @@
  * A stop sourced from an inbound event carries that event's `event_sequence`
  * (the monotone INSERTION-order counter of `awcms_domain_events`, never a
  * clock; insertion order is not commit order, see sql/970 for the narrow window
- * that leaves). A task carries the sequence of the lead event that created it,
- * and the EARLIEST of a lead's tasks is the START OF ITS CADENCE. A stop is
- * permanent from that start: it applies to every task and every later trigger
- * event of the lead. A reply ordered BEFORE the start (the message that created
+ * that leaves). A rule's task carries the sequence of the lead event that created
+ * it, and the EARLIEST of a lead's rule tasks is the START OF ITS CADENCE. A stop
+ * is permanent from that start: it applies to every rule task and every later
+ * trigger event of the lead. A reply ordered BEFORE the start (the message that created
  * the lead) never applies and, when the start is already known, is not recorded
  * at all.
  *
  * The predicate lives in ONE place, the database function
- * `awcms_crm_follow_up_stop_applies` (sql/970): the task insert guard calls it
- * and so does `leadStopApplies` below (creation, dispatch re-check and
+ * `awcms_crm_follow_up_stop_applies` (sql/970, sql/1023): the task insert guard
+ * calls it and so does `leadStopApplies` below (creation, dispatch re-check and
  * simulation), so there is no second copy to drift.
+ *
+ * ## A task that staff made (Issue #2337)
+ *
+ * It is not part of the cadence: a reply neither refuses nor cancels it, the
+ * order above is not asked, and it never moves the start. Which stop reaches
+ * which source is one function, `awcms_crm_follow_up_stop_covers`. Making one is
+ * `./staff-task.ts`.
  */
 import { log } from "../../../lib/logging/logger";
 import { recordAuditEvent } from "../../logging/application/audit-log";
@@ -46,6 +53,7 @@ import {
   type StopKind,
   type StopSource,
   type TaskOutcome,
+  type TaskSource,
   type TaskStatus,
   type TriggerKind
 } from "../domain/crm-follow-up-constants";
@@ -103,12 +111,14 @@ export async function leadStopApplies(
    * The task about to be created (its source event's sequence, null = unknown),
    * or null for a lead whose tasks already exist (dispatch re-check, simulation).
    */
-  candidate: { sequence: string | null } | null
+  candidate: { sequence: string | null } | null,
+  /** The source of the task that is asked about. */
+  taskSource: TaskSource
 ): Promise<boolean> {
   const rows = (await tx`
     SELECT awcms_crm_follow_up_stop_applies(
       ${tenantId}::uuid, ${leadId}::uuid, ${candidate !== null},
-      ${candidate?.sequence ?? null}::bigint) AS applies
+      ${candidate?.sequence ?? null}::bigint, ${taskSource}) AS applies
   `) as { applies: boolean }[];
 
   return rows[0]?.applies === true;
@@ -144,7 +154,7 @@ async function countLiveTasks(
   return Number(rows[0]?.n ?? 0);
 }
 
-async function appendAction(
+export async function appendAction(
   tx: Sql,
   tenantId: string,
   input: {
@@ -267,9 +277,13 @@ export async function createTasksForTrigger(
   await lockLead(tx, tenantId, facts.leadId);
 
   if (
-    await leadStopApplies(tx, tenantId, facts.leadId, {
-      sequence: sourceEventSequence
-    })
+    await leadStopApplies(
+      tx,
+      tenantId,
+      facts.leadId,
+      { sequence: sourceEventSequence },
+      "rule"
+    )
   ) {
     return { stopped: true, created: [], skipped: [] };
   }
@@ -477,7 +491,7 @@ export type StopOutcome = {
 
 /**
  * Records a stop signal and cancels the lead's live tasks and their pending
- * notices, under the per-lead lock.
+ * notices, under the per-lead lock. A reply leaves the tasks of staff alone.
  */
 export async function recordStopSignal(
   tx: Sql,
@@ -546,6 +560,7 @@ export async function recordStopSignal(
     SELECT id, status FROM awcms_crm_follow_up_tasks
     WHERE tenant_id = ${tenantId} AND lead_id = ${input.leadId}
       AND status IN ('open', 'escalated')
+      AND awcms_crm_follow_up_stop_covers(${input.kind}, source)
     ORDER BY created_at, id
     FOR UPDATE
   `) as { id: string; status: TaskStatus }[];
@@ -713,10 +728,16 @@ export async function reassignLeadOwnerTasks(
 export type TaskView = {
   id: string;
   leadId: string;
-  ruleId: string;
-  ruleRevisionId: string;
-  triggerKind: TriggerKind;
-  title: string;
+  source: TaskSource;
+  /** The rule fields and the trigger are null for a staff task. */
+  ruleId: string | null;
+  ruleRevisionId: string | null;
+  triggerKind: TriggerKind | null;
+  /** Null once the title of a staff task was emptied (`titleErasedAt`). */
+  title: string | null;
+  titleErasedAt: string | null;
+  /** Who made a staff task; null for a rule's task. */
+  createdBy: string | null;
   status: TaskStatus;
   overdue: boolean;
   assigneeMode: "lead_owner" | "fixed_user";
@@ -736,10 +757,13 @@ export type TaskView = {
 export type TaskRow = {
   id: string;
   lead_id: string;
-  rule_id: string;
-  rule_revision_id: string;
-  trigger_kind: TriggerKind;
-  title: string;
+  source: TaskSource;
+  rule_id: string | null;
+  rule_revision_id: string | null;
+  trigger_kind: TriggerKind | null;
+  title: string | null;
+  title_erased_at: Date | null;
+  created_by: string | null;
   status: TaskStatus;
   assignee_mode: "lead_owner" | "fixed_user";
   assignee_tenant_user_id: string | null;
@@ -756,8 +780,8 @@ export type TaskRow = {
 };
 
 /** Every column `TaskRow` reads, spelled out (a fixed string, never input). */
-export const TASK_COLUMNS = `id, lead_id, rule_id, rule_revision_id, trigger_kind, title,
-  status, assignee_mode, assignee_tenant_user_id, due_at, escalate_at,
+export const TASK_COLUMNS = `id, lead_id, source, rule_id, rule_revision_id, trigger_kind,
+  title, title_erased_at, created_by, status, assignee_mode, assignee_tenant_user_id, due_at, escalate_at,
   escalated_at, outcome, cancel_reason, closed_at, closed_by, version,
   created_at, updated_at`;
 
@@ -765,10 +789,13 @@ export function taskView(row: TaskRow, now: Date = new Date()): TaskView {
   return {
     id: row.id,
     leadId: row.lead_id,
+    source: row.source,
     ruleId: row.rule_id,
     ruleRevisionId: row.rule_revision_id,
     triggerKind: row.trigger_kind,
     title: row.title,
+    titleErasedAt: row.title_erased_at?.toISOString() ?? null,
+    createdBy: row.created_by,
     status: row.status,
     overdue:
       LIVE_TASK_STATUSES.includes(row.status) &&

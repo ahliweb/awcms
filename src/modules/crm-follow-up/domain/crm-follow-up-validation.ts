@@ -12,6 +12,7 @@ import {
   MAX_HOLIDAYS,
   MAX_NAME_LENGTH,
   MAX_OPEN_PER_LEAD,
+  MAX_STAFF_TASK_DAYS_AHEAD,
   MAX_TITLE_LENGTH,
   STAFF_STOP_KINDS,
   STAGE_CATEGORIES,
@@ -35,6 +36,11 @@ const UUID_PATTERN =
 const CODE_PATTERN = /^[a-z][a-z0-9_-]{1,39}$/;
 const STAGE_KEY_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
 const DATE_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
+/** One line of text without a control character. */
+const ONE_LINE_PATTERN = /^\P{Cc}+$/u;
+/** A time of day with its offset from UTC: without one the server's zone decides. */
+const OFFSET_PATTERN = /T.*(?:Z|[+-]\d{2}:\d{2})$/i;
+const DAY_MS = 24 * 60 * 60 * 1000;
 const MAX_FUTURE_SKEW_MS = 5 * 60 * 1000;
 const MIN_INSTANT_MS = Date.UTC(2000, 0, 1);
 const MAX_INSTANT_MS = Date.UTC(2100, 0, 1);
@@ -660,6 +666,55 @@ export function validateStopSignal(raw: unknown): Validated<StopSignalInput> {
   }
 
   return done(errors, () => ({ kind: kind!, occurredAt }));
+}
+
+export type StaffTaskBody = {
+  title: string;
+  dueAt: Date;
+  /** `null`: the task is for the caller. */
+  assigneeTenantUserId: string | null;
+};
+
+/** The body of a task that a member of staff makes (Issue #2337). */
+export function validateStaffTask(
+  raw: unknown,
+  now: Date = new Date()
+): Validated<StaffTaskBody> {
+  const s = start(raw);
+
+  if (!s) return BODY_NOT_OBJECT;
+
+  const { reader, errors } = s;
+
+  reader.closed(["title", "dueAt", "assigneeTenantUserId"]);
+
+  const title = reader.text("title", {
+    required: true,
+    max: MAX_TITLE_LENGTH,
+    pattern: ONE_LINE_PATTERN
+  });
+  const dueAt = reader.instant("dueAt", true);
+  const assigneeTenantUserId = reader.uuid("assigneeTenantUserId");
+
+  if (dueAt !== null && !OFFSET_PATTERN.test(String(reader.raw.dueAt))) {
+    reader.error("dueAt", "dueAt must have a time and an offset from UTC.");
+  } else if (dueAt !== null && dueAt.getTime() <= now.getTime()) {
+    reader.error("dueAt", "dueAt must be in the future.");
+  } else if (
+    dueAt !== null &&
+    dueAt.getTime() > now.getTime() + MAX_STAFF_TASK_DAYS_AHEAD * DAY_MS
+  ) {
+    reader.error(
+      "dueAt",
+      `dueAt must be at most ${MAX_STAFF_TASK_DAYS_AHEAD} days ahead.`
+    );
+  }
+
+  return done(errors, () => ({
+    title: title!,
+    dueAt: dueAt!,
+    assigneeTenantUserId
+  }));
 }
 
 export type SimulateInput = {

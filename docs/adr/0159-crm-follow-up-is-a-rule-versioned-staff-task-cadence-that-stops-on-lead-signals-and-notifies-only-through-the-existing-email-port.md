@@ -93,3 +93,38 @@ The owner approved the orchestrator's recommendations on 24 November 2026 (mass 
 - **O2: `CrmFollowUpStopPort` is admitted together with its first producer (K19.7),** first the omnichannel reply event, then channel consent revocation.
 - **O4: closed tasks and completed notifications are deleted after 12 months (K19.8),** in line with ADR-0153 O4. A lifecycle sweep descriptor replaces the `BOUNDED_BY_DESIGN` entry.
 - O3, O5 and O6 are not answered by this note.
+
+## Addendum 2026-12-26: a dated task that staff make (Issue #2337)
+
+A reply stops the cadence, and after it no lead event creates a task again. That is right for the automation, but "call back on Tuesday", agreed in that same conversation, had no place. The owner approved the direction of the issue on 26 December 2026 and answered two questions the same day: the title is free text that is emptied when the task ends, and the admin form is a small one on the task page. `sql/1023` and `sql/1024` implement it. It amends sections 2, 3, 4, 5 and 7.
+
+- **A task has a source.** `rule` is what this ADR described until now. `staff` is a task a person makes for one lead, with a title and a due time, for themselves or for a colleague (`POST /api/v1/crm-follow-up/leads/{leadId}/tasks`). It has no rule, revision, trigger, source event or escalation, and it records who made it. One database CHECK holds both shapes. The due time is any moment in the future and within 366 days; no calendar applies to it.
+- **Which stop reaches which source.** A reply reaches `rule` tasks only: it neither refuses nor cancels a staff task. Every other stop does both, for both sources, a manual one included.
+
+  | Stop                                  | `rule` task           | `staff` task          |
+  | ------------------------------------- | --------------------- | --------------------- |
+  | `reply_received`                      | refused and cancelled | **no effect**         |
+  | `converted`, `lost`, `merged`         | refused and cancelled | refused and cancelled |
+  | `consent_withdrawn`, `sender_blocked` | refused and cancelled | refused and cancelled |
+  | `manual`                              | refused and cancelled | refused and cancelled |
+
+  `awcms_crm_follow_up_stop_covers(kind, source)` is the one place that says so. The stop predicate (creation, insert guard, dispatch re-check) and the cancellation ask it. The order rule of ADR-0187 is not asked for a staff task, because it compares a stop with the start of a cadence.
+
+- **A closed lead is refused when the task is made.** The lead must be open, in a stage that is not `converted`, `lost` or `disqualified`, and without a recorded `converted`, `lost` or `merged` stop. A stop is permanent (section 5), so a lead that was reopened stays refused. Moving a lead to `disqualified` afterwards records no stop and does not cancel a staff task that exists.
+- **Refusals a program can read.** `409 CRM_FOLLOW_UP_LEAD_STOPPED` with `details.reason` `lead_closed`, `consent_withdrawn` or `stopped`; `409 STAFF_TASK_LIMIT_REACHED` for more than ten live staff tasks of one lead; `422 USER_NOT_FOUND` for an assignee who could not open and close the task (`tasks.read` and `tasks.update`, covering the lead's pipeline), the caller included; `404` for a lead that does not exist or that the caller may not see.
+- **Its own permission, `crm_follow_up.tasks.create`.** It is granted to no existing role. Grant it only once `crm-follow-up:dispatch` runs this release: an older dispatcher asks the stop rule of a rule task and would settle the reminder of a staff task as "lead stopped" for good.
+- **No unattended job may make one.** A RESTRICTIVE policy refuses a `staff` insert by `awcms_worker`, and the route refuses a machine credential.
+- **The title is personal data.** Section 7 said a task title is configuration. That holds for a rule; a staff title is free text that will name the person sooner or later. It is in the task and in no event, audit row, log, notice or answer: the notice carries the eight-character task reference where a rule's notice carries the title. A trigger empties it in the statement that completes or cancels the task and stamps `title_erased_at`. The daily `crm-follow-up:retention:purge` empties it for a live task whose lead was anonymized or no longer exists (ADR-0189).
+- **Notices.** One when a colleague is the assignee, one when the task is due, with the re-checks of section 6. Working hours do not defer them, since there is no calendar; the hourly cap does.
+
+Stated limits:
+
+- **A legal hold does not keep a title when the task closes.** The daily step and the purge respect a hold; the trigger does not ask. A hold is meant to stop deletion by retention, and the owner chose that the title ends with the task. Keeping it would need the trigger to read the holds.
+- **An opt-out that is in force without a stop row** cancels the reminder at dispatch as `lead_stopped`. The task stays open until the consent sweep records the stop or a person closes it.
+- **A soft-deleted lead** can be restored, so a live staff task keeps its title until the lead is anonymized or gone.
+- **The export of a person's data** lists the tasks a staff member made or was assigned, without titles. The titles written about a prospect are not in an export for that prospect, because the module knows the lead only by its id.
+- **A caller whose key comes only from a scoped grant** cannot assign to themselves when they are not confined to that scope, for the same reason a dispatcher would suppress the notice (`422`).
+
+**Rollback.** Take `tasks.create` away from every role; existing staff tasks can still be completed and cancelled. The previous release reads them, but it shows an emptied title as nothing and its dispatcher settles their reminders as stopped. The migrations stay.
+
+Rejected: a new pseudo-rule per tenant that owns staff tasks (every reader of rules would have to know it, and a revision has working minutes and no date); a separate table (a second worklist, a second dispatcher and a second purge); a closed list of purposes instead of a title (smaller and without personal data; the owner chose free text).

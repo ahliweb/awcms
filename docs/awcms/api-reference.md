@@ -19790,7 +19790,7 @@ Oldest first. A TENANT-WIDE caller keeps the original contract: an unknown lead 
 - **operationId**: `createCrmFollowUpStopSignal`
 - **Security**: bearerAuth + tenantHeader
 
-Cancels every open or escalated task of the lead and their pending notices; no task is created for the lead afterwards (a database trigger refuses one). The answer reports notices ALREADY handed to the e-mail outbox, never claimed to be recalled. `409 CRM_FOLLOW_UP_TENANT_DISABLED` while the tenant switch is off. High-risk, audited at warning. Requires `crm_follow_up.stop_signals.create`. The lead must exist in this tenant (`404`), and a caller CONFINED to a business scope (ADR-0183) must cover its pipeline: an uncovered lead answers the same `404` as a missing one BEFORE anything is written, also for a replay of an `Idempotency-Key` that once succeeded. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
+Cancels every open or escalated task of the lead and their pending notices; no task is created for the lead afterwards (a database trigger refuses one). `reply_received` does both for the tasks of rules only: a task that staff made stays open, and staff can still make one. The answer reports notices ALREADY handed to the e-mail outbox, never claimed to be recalled. `409 CRM_FOLLOW_UP_TENANT_DISABLED` while the tenant switch is off. High-risk, audited at warning. Requires `crm_follow_up.stop_signals.create`. The lead must exist in this tenant (`404`), and a caller CONFINED to a business scope (ADR-0183) must cover its pipeline: an uncovered lead answers the same `404` as a missing one BEFORE anything is written, also for a replay of an `Idempotency-Key` that once succeeded. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -19814,6 +19814,37 @@ Cancels every open or escalated task of the lead and their pending notices; no t
 | 409    | Conflict: `CRM_FOLLOW_UP_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`.                                             | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization).                                | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/crm-follow-up/leads/{leadId}/tasks` — Make a dated follow-up task for a lead
+
+- **operationId**: `createCrmFollowUpStaffTask`
+- **Security**: bearerAuth + tenantHeader
+
+A task that a person makes, for themselves or for a colleague (Issue #2337). A reply of the lead neither refuses nor cancels it. `409 CRM_FOLLOW_UP_LEAD_STOPPED` with `error.details.reason`: `lead_closed` (merged, anonymized, converted, lost or disqualified, now or by a recorded stop, so also after a reopening), `consent_withdrawn` (an opt-out is in force, or staff recorded a withdrawal or a block) or `stopped` (staff stopped the follow-up). This is decided when the task is made; a later stop other than a reply cancels it. `409 STAFF_TASK_LIMIT_REACHED` (`error.details.limit`): the lead has the most live staff tasks it may have. `422 USER_NOT_FOUND`: the assignee, the caller included, does not hold `crm_follow_up.tasks.read` and `.tasks.update` over the pipeline of the lead. `404` for a lead that does not exist or that the caller's business scope (ADR-0183) does not cover, also for a replay. The title is free text about a person: the answer does not repeat it, no notice carries it, and it is emptied when the task ends. The assignee gets a notice when the task is due, and one at once when a colleague made it. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). Audited. Requires `crm_follow_up.tasks.create`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `leadId`           | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`CrmFollowUpStaffTaskCreate`](#schema-crmfollowupstafftaskcreate)
+
+**Responses**
+
+| Status | Description                                                                                                                  | Schema                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The task, without its title.                                                                                                 | object                                 |
+| 400    | Validation error.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_FOLLOW_UP_LEAD_STOPPED`, `STAFF_TASK_LIMIT_REACHED`, `CRM_FOLLOW_UP_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`. | [`ApiError`](#standard-error-envelope) |
+| 422    | `USER_NOT_FOUND`: the assignee cannot work on this task.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.               | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization).                                              | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/crm-follow-up/rules` — The tenant's follow-up rules
 
@@ -21807,6 +21838,24 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
     "occurredAt": "2026-01-01T00:00:00.000Z"
   },
   "leadId": "00000000-0000-0000-0000-000000000000"
+}
+```
+
+### Schema: CrmFollowUpStaffTaskCreate
+
+| Field                  | Type               | Required | Nullable | Description                                                   |
+| ---------------------- | ------------------ | -------- | -------- | ------------------------------------------------------------- |
+| `title`                | string             | yes      | no       | One line. What to do; no contact details or identity numbers. |
+| `dueAt`                | string (date-time) | yes      | no       | With an offset from UTC, in the future and within 366 days.   |
+| `assigneeTenantUserId` | string (uuid)      | no       | no       | Who does it. The caller when left out.                        |
+
+**Example**
+
+```json
+{
+  "title": "string",
+  "dueAt": "2026-01-01T00:00:00.000Z",
+  "assigneeTenantUserId": "00000000-0000-0000-0000-000000000000"
 }
 ```
 

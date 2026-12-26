@@ -16,10 +16,20 @@
  * whole window (default and minimum 365 days: `sql/466` refuses the worker
  * anything younger). It never removes an open or escalated task, a stop signal,
  * a rule or a revision.
+ *
+ * The same run then empties the title of OPEN staff tasks whose lead was
+ * anonymized or no longer exists (Issue #2337,
+ * `application/staff-title-erasure.ts`). The two steps are counted apart, and a
+ * failure of either makes the run fail.
  */
 import { getWorkerDatabaseClient } from "../src/lib/database/client";
 import { logScriptFailure } from "../src/lib/logging/error-log";
+import { createCrmLeadPortAdapter } from "../src/modules/crm-leads/application/crm-lead-port-adapter";
 import { purgeCrmFollowUp } from "../src/modules/crm-follow-up/application/crm-follow-up-retention-purge";
+import {
+  eraseStaffTaskTitles,
+  type StaffTitleErasureResult
+} from "../src/modules/crm-follow-up/application/staff-title-erasure";
 import { legalHoldGuardPortAdapter } from "../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
 
 const MAX_PASSES_PER_TENANT = 50;
@@ -98,6 +108,66 @@ export async function purgeAllTenants(
   return totals;
 }
 
+export type TitleRunTotals = {
+  tenants: number;
+  titles: number;
+  heldTenants: number;
+  failedTenants: number;
+};
+
+const eraseTitles = (
+  sql: Bun.SQL,
+  tenantId: string,
+  correlationId: string
+): Promise<StaffTitleErasureResult> =>
+  eraseStaffTaskTitles(
+    sql,
+    tenantId,
+    {
+      leadPort: createCrmLeadPortAdapter(),
+      legalHoldGuard: legalHoldGuardPortAdapter
+    },
+    { correlationId }
+  );
+
+/**
+ * The title step over every tenant, active or not, with the same isolation as
+ * `purgeAllTenants`. `erase` is injectable for the unit test only.
+ */
+export async function eraseStaffTitlesForAllTenants(
+  sql: Bun.SQL,
+  correlationId: string,
+  erase: typeof eraseTitles = eraseTitles
+): Promise<TitleRunTotals> {
+  const tenants = (await sql`SELECT id FROM awcms_tenants`) as TenantRow[];
+  const totals: TitleRunTotals = {
+    tenants: tenants.length,
+    titles: 0,
+    heldTenants: 0,
+    failedTenants: 0
+  };
+
+  for (const tenant of tenants) {
+    try {
+      const result = await erase(sql, tenant.id, correlationId);
+
+      totals.titles += result.erased;
+      if (result.held) totals.heldTenants += 1;
+    } catch (error) {
+      // tx-swallow-ok: `sql` here is the pooled client, not a transaction: each
+      // page of a tenant opens and finishes its own transaction, so a failed
+      // tenant has already rolled back and the next one starts clean.
+      totals.failedTenants += 1;
+      logScriptFailure(
+        "crm-follow-up:retention:purge title step FAILED",
+        error
+      );
+    }
+  }
+
+  return totals;
+}
+
 async function main() {
   const sql = getWorkerDatabaseClient();
   const correlationId = crypto.randomUUID();
@@ -112,8 +182,17 @@ async function main() {
         `heldTenants=${totals.heldTenants} failedTenants=${totals.failedTenants}`
     );
 
+    const titles = await eraseStaffTitlesForAllTenants(sql, correlationId);
+
+    console.log(
+      `crm-follow-up:retention:purge staff titles complete — ` +
+        `correlationId=${correlationId} tenants=${titles.tenants} ` +
+        `titles=${titles.titles} heldTenants=${titles.heldTenants} ` +
+        `failedTenants=${titles.failedTenants}`
+    );
+
     // A tenant that failed is a failed run: the scheduler must see it.
-    if (totals.failedTenants > 0) process.exitCode = 1;
+    if (totals.failedTenants + titles.failedTenants > 0) process.exitCode = 1;
   } catch (error) {
     // tx-swallow-ok: `sql` here is the pooled client, not a transaction; every
     // tenant pass committed or rolled back on its own before this point.

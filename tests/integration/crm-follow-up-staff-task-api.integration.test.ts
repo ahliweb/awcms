@@ -113,16 +113,16 @@ const taskCount = async (leadId?: string) =>
   )[0]!.n;
 
 /** A live lead of ANOTHER tenant, written past the guards. */
-const foreignLead = (): Promise<string> =>
-  admin().begin(async (tx) => {
+async function foreignLead(): Promise<string> {
+  const tenant = crypto.randomUUID();
+
+  await admin()`
+    INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+    VALUES (${tenant}, ${`other-${tenant.slice(0, 8)}`}, 'Other')
+  `;
+
+  return withTenantOrThrow(admin(), tenant, async (tx) => {
     await tx`SET LOCAL session_replication_role = replica`;
-
-    const tenant = crypto.randomUUID();
-
-    await tx`
-      INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
-      VALUES (${tenant}, ${`other-${tenant.slice(0, 8)}`}, 'Other')
-    `;
 
     const rows = (await tx`
       INSERT INTO awcms_crm_leads
@@ -134,6 +134,7 @@ const foreignLead = (): Promise<string> =>
 
     return rows[0]!.id;
   });
+}
 
 const tenantSwitch = (enabled: boolean) => admin()`
   INSERT INTO awcms_crm_follow_up_settings (tenant_id, enabled)
@@ -220,7 +221,7 @@ suite("POST /crm-follow-up/leads/{leadId}/tasks (#2337)", () => {
     const audits = (await admin()`
       SELECT severity, resource_id::text AS resource_id, attributes
       FROM awcms_audit_events
-      WHERE action = 'crm_follow_up.task.created' AND resource_id = ${id}
+      WHERE action = 'crm_follow_up.task.create' AND resource_id = ${id}
     `) as { severity: string; attributes: unknown }[];
 
     expect(audits).toHaveLength(1);
@@ -439,7 +440,12 @@ suite("POST /crm-follow-up/leads/{leadId}/tasks (#2337)", () => {
       const wide = await newLead(world.pipe.wide);
       const deleted = await newLead(world.pipe.wide);
 
-      await admin()`UPDATE awcms_crm_leads SET deleted_at = now() WHERE id = ${deleted}`;
+      await withTenantOrThrow(
+        admin(),
+        world.tenantId,
+        (tx) =>
+          tx`UPDATE awcms_crm_leads SET deleted_at = now() WHERE id = ${deleted}`
+      );
 
       const foreign = await foreignLead();
       const before = await taskCount();
@@ -599,7 +605,7 @@ suite("POST /crm-follow-up/leads/{leadId}/tasks (#2337)", () => {
     const rows = (await getHandlerAdminSql()`
       SELECT attributes, correlation_id::text AS correlation
       FROM awcms_audit_events
-      WHERE action = 'crm_follow_up.task.created'
+      WHERE action = 'crm_follow_up.task.create'
         AND resource_id = ${res.body.data.id}
     `) as {
       attributes: Record<string, unknown> | string;

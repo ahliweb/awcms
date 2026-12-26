@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 437   |
+| Migrations                          | 439   |
 | `awcms_*` tables                    | 301   |
 | Tables with `FORCE` RLS             | 279   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1392  |
-| Route files                         | 752   |
+| Test files                          | 1395  |
+| Route files                         | 753   |
 | ADR                                 | 400   |
 
 ### Modules
@@ -502,6 +502,8 @@
 | 435 | `sql/1020_awcms_crm_follow_up_consent_ledgers.sql`                     |
 | 436 | `sql/1021_awcms_crm_lead_contact_reveal_budgets.sql`                   |
 | 437 | `sql/1022_awcms_crm_leads_contact_reveal_permission.sql`               |
+| 438 | `sql/1023_awcms_crm_follow_up_staff_tasks.sql`                         |
+| 439 | `sql/1024_awcms_crm_follow_up_task_create_permission.sql`              |
 
 ### Tables & Row-Level Security
 
@@ -813,16 +815,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 962        |
+| `(root)`      | 963        |
 | `e2e`         | 46         |
-| `integration` | 382        |
+| `integration` | 384        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 609   |
+| `/api/v1/**`    | 610   |
 | `/admin/**`     | 111   |
 | publik / anonim | 32    |
 

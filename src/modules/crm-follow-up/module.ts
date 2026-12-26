@@ -50,7 +50,7 @@ function lifecycle(input: {
     archive: {
       archivable: false,
       rationale:
-        "A task holds a tenant-authored title, ids, instants and a closed outcome, and nothing about the prospect; once past the window an archived copy protects nothing. A legal hold, not an archive, is how a dispute keeps it."
+        "A closed task holds ids, instants, a closed outcome and, when a rule made it, the tenant's own title; the free-text title of a staff task was emptied when it closed (sql/1023). Once past the window an archived copy protects nothing. A legal hold, not an archive, is how a dispute keeps it."
     },
     deletion: { mode: "hard_delete", rationale: input.deletionRationale },
     legalHold: { applicable: true, precedence: "overrides_retention" },
@@ -89,7 +89,7 @@ function stamps(input: {
   };
 }
 
-/** Nothing about the prospect is stored here, so there is nothing of theirs to answer. */
+/** Nothing about the prospect is stored in these tables, so there is nothing of theirs to answer. */
 const NO_LEAD_DATA =
   "No column holds anything about the prospect: the lead is an opaque id with no foreign key (ADR-0153: no lead copy), and a lead's own data-subject request is answered by crm_leads.";
 
@@ -114,7 +114,7 @@ export const crmFollowUpModule = defineModule({
   status: "active",
   registerAfter: "telegram_engagement",
   description:
-    "Rule-versioned follow-up tasks for STAFF, keyed by crm_leads events (Issue #1165, ADR-0159, extending ADR-0153 N5). A tenant defines rules whose revisions are IMMUTABLE once published (database trigger and no UPDATE grant): a CLOSED trigger (lead created, stage entered, lead assigned) with optional pipeline, stage-category and stage-key filters, a due offset and an optional escalation offset in WORKING minutes over the revision's own calendar (IANA zone, working weekdays, daily window, holidays), an assignee mode (the lead's owner or a fixed user), which staff notices to send and a per-lead cap on open tasks. No expression language. A read-only simulation evaluates a draft revision against a sample trigger and writes nothing. A descriptor-declared consumer creates at most one task per (rule, source event), reassigns lead-owner tasks when the owner changes, and records STOP SIGNALS from conversion, loss and merge; a second consumer stops a lead's cadence when a contact actively linked to it replies (ADR-0187, port `CrmFollowUpStopPort`, ordered by the monotone event sequence; the inbox emits the event), and the dispatch pass first sweeps the event log for an `opt_out` of ANY purpose or a block by a linked contact and stops the cadence the same way (ADR-0187 slice S3), and a cadence does not start while a linked contact has an opt-out in force in any registered consent ledger (Issue #2325); staff record reply, consent-withdrawn, sender-blocked and manual stops. A stop cancels the lead's open tasks and pending notices and WINS every race: creation, stop, reassignment and dispatch serialise on a per-lead advisory lock, and a database trigger refuses a task for a stopped lead. Tasks move open -> escalated -> completed/cancelled with optimistic concurrency, a closed outcome and an append-only action history. `crm-follow-up:dispatch` escalates overdue tasks and hands due notices to the existing workflow_notification port (e-mail, three fixed categories whose variables cannot carry anything about the lead) after re-checking the task, the stop signals, that the recipient is still an ACTIVE user, that the recipient still covers the business scope of the task's pipeline (`scope_lost`, ADR-0183, Issue #1877), quiet hours and an hourly per-recipient cap. Nothing is ever sent to the lead; no lead copy is stored; no second workflow engine, no cross-channel facade.",
+    "Rule-versioned follow-up tasks for STAFF, keyed by crm_leads events (Issue #1165, ADR-0159, extending ADR-0153 N5). A tenant defines rules whose revisions are IMMUTABLE once published (database trigger and no UPDATE grant): a CLOSED trigger (lead created, stage entered, lead assigned) with optional pipeline, stage-category and stage-key filters, a due offset and an optional escalation offset in WORKING minutes over the revision's own calendar (IANA zone, working weekdays, daily window, holidays), an assignee mode (the lead's owner or a fixed user), which staff notices to send and a per-lead cap on open tasks. No expression language. A member of staff who holds `tasks.create` can also date a task for one lead by hand, for themselves or a colleague (Issue #2337): a reply neither refuses nor cancels it, every other stop does, and its free-text title is emptied when the task ends or the lead's data is erased. A read-only simulation evaluates a draft revision against a sample trigger and writes nothing. A descriptor-declared consumer creates at most one task per (rule, source event), reassigns lead-owner tasks when the owner changes, and records STOP SIGNALS from conversion, loss and merge; a second consumer stops a lead's cadence when a contact actively linked to it replies (ADR-0187, port `CrmFollowUpStopPort`, ordered by the monotone event sequence; the inbox emits the event), and the dispatch pass first sweeps the event log for an `opt_out` of ANY purpose or a block by a linked contact and stops the cadence the same way (ADR-0187 slice S3), and a cadence does not start while a linked contact has an opt-out in force in any registered consent ledger (Issue #2325); staff record reply, consent-withdrawn, sender-blocked and manual stops. A stop cancels the lead's open tasks and pending notices and WINS every race: creation, stop, reassignment and dispatch serialise on a per-lead advisory lock, and a database trigger refuses a task for a stopped lead (a reply stops the tasks of rules only). Tasks move open -> escalated -> completed/cancelled with optimistic concurrency, a closed outcome and an append-only action history. `crm-follow-up:dispatch` escalates overdue tasks and hands due notices to the existing workflow_notification port (e-mail, three fixed categories whose variables cannot carry anything about the lead) after re-checking the task, the stop signals, that the recipient is still an ACTIVE user, that the recipient still covers the business scope of the task's pipeline (`scope_lost`, ADR-0183, Issue #1877), quiet hours and an hourly per-recipient cap. Nothing is ever sent to the lead; no lead copy is stored; no second workflow engine, no cross-channel facade.",
   dependencies: [
     "tenant_admin",
     "identity_access",
@@ -198,7 +198,7 @@ export const crmFollowUpModule = defineModule({
     {
       name: "crm_follow_up.contact_signals",
       description:
-        "crm_follow_up consumer — awcms.omnichannel_inbox.conversation.contact_replied (ADR-0187, Issue #1485 O2): a verified inbound arrived from a contact. The consumer refuses an event that no omnichannel_inbox produced, resolves the contact to the leads ACTIVELY linked to it through crm_leads' port (contact_link_evidence that is neither revoked nor erased, lead open; no guessing, a contact with no link stops nothing), and records one reply_received stop per lead through the same write path as every stop; a failure is never swallowed (the delivery is retried, then dead-lettered). The stop is ordered by the monotone INSERTION-order event_sequence of the SOURCE inbound event and is permanent from the start of the lead's cadence (the earliest of its tasks): a message that created the lead is ordered before that start and writes nothing, a reply after it stops every task and every later trigger, whichever event is processed first. The payload is bound to its source event. Recorded whenever the deployment switch is on, even while the module or the tenant switch is off. Payload is ids only; never a body, a name or a contact value.",
+        "crm_follow_up consumer — awcms.omnichannel_inbox.conversation.contact_replied (ADR-0187, Issue #1485 O2): a verified inbound arrived from a contact. The consumer refuses an event that no omnichannel_inbox produced, resolves the contact to the leads ACTIVELY linked to it through crm_leads' port (contact_link_evidence that is neither revoked nor erased, lead open; no guessing, a contact with no link stops nothing), and records one reply_received stop per lead through the same write path as every stop (it cancels the tasks of rules, not a task a person dated by hand); a failure is never swallowed (the delivery is retried, then dead-lettered). The stop is ordered by the monotone INSERTION-order event_sequence of the SOURCE inbound event and is permanent from the start of the lead's cadence (the earliest of its rule tasks): a message that created the lead is ordered before that start and writes nothing, a reply after it stops every rule task and every later trigger, whichever event is processed first. The payload is bound to its source event. Recorded whenever the deployment switch is on, even while the module or the tenant switch is off. Payload is ids only; never a body, a name or a contact value.",
       eventTypes: [CONTACT_REPLIED_EVENT],
       eventVersions: ["1.0"],
       handle: async (tx, event, ctx) => {
@@ -223,7 +223,7 @@ export const crmFollowUpModule = defineModule({
         backlog: "bounded"
       },
       purpose:
-        "First records the stop of every lead whose actively linked contact withdrew consent (an opt_out of any purpose) or blocked the sender, read back from the event log in a bounded, ordered sweep before the rest of the pass (ADR-0187 slice S3). Then escalates open follow-up tasks whose escalation instant has passed (status, action row, an escalation notice for the rule's recipient) and hands due staff notices to the workflow_notification port (e-mail outbox) after re-checking that the task is live, the lead has no stop signal, the recipient is still the assignee and an ACTIVE user who still covers the business scope of the task's pipeline (otherwise suppressed `scope_lost`, or `permission_missing` when the recipient lacks the key that opens a task, ADR-0183, Issue #1877), the notice is inside the rule's working hours and the recipient is under the tenant's hourly cap; otherwise the notice is cancelled, suppressed or deferred. Never sends anything to a lead.",
+        "First records the stop of every lead whose actively linked contact withdrew consent (an opt_out of any purpose) or blocked the sender, read back from the event log in a bounded, ordered sweep before the rest of the pass (ADR-0187 slice S3). Then escalates open follow-up tasks whose escalation instant has passed (status, action row, an escalation notice for the rule's recipient) and hands due staff notices to the workflow_notification port (e-mail outbox) after re-checking that the task is live, the lead has no stop signal that reaches this task (a reply does not reach one that staff made), the recipient is still the assignee and an ACTIVE user who still covers the business scope of the task's pipeline (otherwise suppressed `scope_lost`, or `permission_missing` when the recipient lacks the key that opens a task, ADR-0183, Issue #1877), the notice is inside the rule's working hours (a staff task has no rule and is reminded at its own time) and the recipient is under the tenant's hourly cap; otherwise the notice is cancelled, suppressed or deferred. Never sends anything to a lead.",
       recommendedSchedule: "Every minute via cron/systemd timer.",
       environmentNotes:
         "Database-only operation, no external network dependency and no credential: the port's enqueue adds one row to the e-mail module's outbox, sent later by `email:dispatch`. Runs as `awcms_worker` under a per-tenant context with the grants of sql/369 (no rule or revision write, no DELETE) and the e-mail category allow-list of sql/371. Inert (visits no tenant) unless CRM_FOLLOW_UP_ENABLED=true; a tenant is visited only when Module Management and its own switch are on. Bounded per-tenant passes (50 items) in the maintenance work class; per-lead advisory lock plus SKIP LOCKED, safe alongside request traffic. `--dry-run` counts the stops owed, the escalations and the notices due now. The sweep reads the event log and the live link evidence on the column grants of sql/970 and writes only stop signals, whose values the CHECK of sql/971 bounds.",
@@ -237,10 +237,10 @@ export const crmFollowUpModule = defineModule({
         backlog: "bounded"
       },
       purpose:
-        "Delete whole CLOSED follow-up tasks (actions, then notifications, then the task) that have been closed for the retention window (default and minimum 365 days, owner decision K19.8), for every tenant (legal-hold gated, bounded batches). Never deletes an open or escalated task, a stop signal, a rule or a revision.",
+        "Delete whole CLOSED follow-up tasks (actions, then notifications, then the task) that have been closed for the retention window (default and minimum 365 days, owner decision K19.8), for every tenant (legal-hold gated, bounded batches). Never deletes an open or escalated task, a stop signal, a rule or a revision. Then empties the free-text title of every open staff task whose lead was anonymized or no longer exists, asked of crm_leads through its port (Issue #2337, same legal-hold gate).",
       recommendedSchedule: "Daily, off-peak.",
       environmentNotes:
-        "Runs regardless of the follow-up switches: a deployment that switched the module off still holds rows from when it was on. Runs as awcms_worker; sql/466 refuses that role (and, by trigger, every role) a DELETE of anything not closed/settled or younger than 365 days.",
+        "Runs regardless of the follow-up switches: a deployment that switched the module off still holds rows from when it was on. Runs as awcms_worker; sql/466 refuses that role (and, by trigger, every role) a DELETE of anything not closed/settled or younger than 365 days. A tenant that fails in either step makes the run exit non-zero; the others still run.",
       safeInOfflineLan: true
     }
   ],
@@ -257,7 +257,7 @@ export const crmFollowUpModule = defineModule({
       cursorColumn: "terminal_at",
       retentionClass: "operational_queue",
       partitionRationale:
-        "At most one task per (rule, source lead event) and a handful of live ones per lead: bounded by lead events times active rules, and the closed tail is deleted rather than kept.",
+        "At most one task per (rule, source lead event) and at most ten live ones per lead made by staff: bounded by lead events times active rules plus what people add by hand, and the closed tail is deleted rather than kept.",
       deletionRationale:
         "Only a task that is completed or cancelled, and has been for the whole window by the database clock (terminal_at), is eligible, and only after its actions and notifications went in the same transaction. An open or escalated task is live work. sql/466 refuses every role anything younger than 365 days.",
       index: {
@@ -335,6 +335,12 @@ export const crmFollowUpModule = defineModule({
     },
     {
       activityCode: TASKS_ACTIVITY_CODE,
+      action: "create",
+      description:
+        "Create a dated follow-up task for a lead, for oneself or a colleague who can work on it (refused for a closed lead, after a withdrawn consent and after a manual stop; audited)"
+    },
+    {
+      activityCode: TASKS_ACTIVITY_CODE,
       action: "update",
       description:
         "Complete a follow-up task with a closed outcome or cancel it (optimistic concurrency, audited)"
@@ -343,7 +349,7 @@ export const crmFollowUpModule = defineModule({
       activityCode: STOP_SIGNALS_ACTIVITY_CODE,
       action: "create",
       description:
-        "Record a stop signal for a lead (reply received, consent withdrawn, sender blocked, manual): cancels its open tasks and pending notifications and blocks new ones (high-risk, audited at warning)"
+        "Record a stop signal for a lead (reply received, consent withdrawn, sender blocked, manual): cancels its open tasks and pending notifications and blocks new ones; a reply does so for the tasks of rules only (high-risk, audited at warning)"
     }
   ],
   subjectData: [
@@ -375,8 +381,9 @@ export const crmFollowUpModule = defineModule({
     stamps({
       key: "tasks",
       tableName: "awcms_crm_follow_up_tasks",
-      columns: ["assignee_tenant_user_id", "closed_by"],
-      rationale: `A follow-up task for a member of staff: the assignee and who closed it. ${NO_LEAD_DATA}`
+      columns: ["assignee_tenant_user_id", "closed_by", "created_by"],
+      rationale:
+        "A follow-up task for a member of staff: the assignee, who closed it and, for a staff task, who made it. The lead is an opaque id with no foreign key (ADR-0153: no lead copy). The title of a staff task is free text that can name the prospect: it is not exported, because this row is found by a member of staff and the words are about somebody else, and it is erased by itself, when the task ends (sql/1023) or, at the next daily run, when the lead is anonymized or gone (Issue #2337)."
     }),
     stamps({
       key: "task_actions",
