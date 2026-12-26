@@ -25,6 +25,9 @@ const REQUESTS = [
   ["POST", "/api/v1/offices"]
 ] as const;
 
+/** Shaped like a session token: any other value is refused without the database. */
+const UNKNOWN_SESSION = `Bearer ${"nobody".padEnd(43, "0")}`;
+
 let app: Bun.Subprocess | undefined;
 let origin = "";
 let logFile = "";
@@ -36,7 +39,7 @@ async function ask(method: string, path: string) {
     headers: {
       "content-type": "application/json",
       "x-awcms-tenant-id": crypto.randomUUID(),
-      authorization: "Bearer nobody",
+      authorization: UNKNOWN_SESSION,
       "x-correlation-id": correlationId
     },
     ...(method === "POST" && {

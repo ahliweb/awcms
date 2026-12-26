@@ -37,7 +37,10 @@ import {
   teardownHandlerDatabase
 } from "./harness";
 import { seedMetaWabaContainer } from "./meta-waba-fixture";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { defineProgressSseRoute } from "../../src/modules/_shared/progress-sse-route";
 import { createSseConnectionRegistry } from "../../src/modules/_shared/sse-progress";
@@ -134,7 +137,7 @@ async function seedUser(
     INSERT INTO awcms_tenant_users (tenant_id, identity_id)
     VALUES (${tenant}, ${identity[0]!.id}) RETURNING id
   `) as { id: string }[];
-  const token = `rt-${tag}-${Math.random().toString(36).slice(2)}`;
+  const token = generateSessionToken();
 
   await sql`
     INSERT INTO awcms_sessions

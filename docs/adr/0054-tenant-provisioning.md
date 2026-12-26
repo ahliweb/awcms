@@ -68,3 +68,12 @@ So: the `SELECT` answers the ordinary case without ever provoking an error, and 
 - **An operator job (CLI) instead of an endpoint** — rejected. The `idn-regions:activate` precedent applies when **there is no subject to evaluate**; here there is one: the platform tenant. Provisioning is also work that is reasonably done through a screen, repeatedly, by people who are not shell operators.
 - **Loosening the `awcms_setup_state` singleton** — rejected. The setup wizard is unauthenticated bootstrap; making it callable repeatedly means opening unauthenticated tenant creation. The singleton is precisely what guards it.
 - **Copying the creation logic into the provisioning module** — rejected; see §Decision item 1. That is exactly the shape of the regression.
+
+## Addendum 2026-12-26: the first setup needs the operator's token in production
+
+Owner decision of 2026-12-26. The singleton guards setup against a second run, not against who makes the first one. With `APP_ENV=production`, `POST /api/v1/setup/initialize` now runs only when the request header `X-Setup-Bootstrap-Token` equals `SETUP_BOOTSTRAP_TOKEN` on the server (constant-time comparison, at least 32 characters). An unset or too short variable refuses setup. In any other environment the token is checked only when the variable is set.
+
+- **A header, not a body field.** It is checked before the body is read, so a refused caller costs one rate-limit charge and nothing else, and it never mixes with the setup input.
+- **Order:** rate limit, token, body, captcha, password hash, database.
+- **One answer.** `403 SETUP_TOKEN_REQUIRED` is the same for a missing, wrong or unconfigured token; only the server log names the reason.
+- **Existing installations are not affected.** Setup has already run there. `config:validate` cannot know that (it opens no database connection), so a missing token in production is a warning, not an error.

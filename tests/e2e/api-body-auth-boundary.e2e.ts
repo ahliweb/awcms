@@ -67,7 +67,8 @@ const API_ROOT = path.resolve(HERE, "../../src/pages/api");
  */
 const DUMMY_ID = "00000000-0000-4000-8000-000000000000";
 
-const BOGUS_TOKEN = "Bearer e2e-not-a-real-token-0000000000";
+/** Shaped like a session token, so that it is looked up and not refused by shape. */
+const BOGUS_TOKEN = `Bearer ${"e2e-not-a-real-token-".padEnd(43, "0")}`;
 
 type BodyRoute = {
   method: string;

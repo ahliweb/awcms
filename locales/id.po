@@ -5854,6 +5854,12 @@ msgstr "Konfirmasi"
 msgid "Delete {host}?"
 msgstr "Hapus {host}?"
 
+msgid "This tenant already has that hostname."
+msgstr "Tenant ini sudah memiliki hostname itu."
+
+msgid "The DNS record was found, but this hostname is already in use, so nothing changed. Ask the platform operator if you control this domain."
+msgstr "Catatan DNS ditemukan, tetapi hostname ini sudah dipakai, jadi tidak ada yang berubah. Hubungi operator platform bila Anda mengendalikan domain ini."
+
 msgid "The hostname becomes reusable by any tenant once deleted."
 msgstr "Nama host menjadi bisa dipakai ulang oleh tenant mana pun setelah dihapus."
 
@@ -11540,6 +11546,9 @@ msgstr "Tahap itu tidak lagi menjadi bagian pipeline. Muat ulang halaman lalu co
 
 msgid "You cannot be made the owner of this lead."
 msgstr "Anda tidak dapat dijadikan pemilik prospek ini."
+
+msgid "This customer relationship has ended and its retention period has passed, so a new name or contact would be erased again."
+msgstr "Hubungan pelanggan ini sudah berakhir dan masa simpannya sudah lewat, sehingga nama atau kontak baru akan terhapus lagi."
 
 msgid "This lead can no longer be changed."
 msgstr "Prospek ini tidak dapat diubah lagi."

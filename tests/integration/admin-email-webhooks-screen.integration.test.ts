@@ -38,7 +38,10 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { loadAdminScreen } from "../../src/lib/auth/admin-screen";
 import type { SsrContext } from "../../src/lib/auth/ssr-session";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
@@ -78,7 +81,7 @@ async function insertSession(
   tenantId: string,
   identityId: string
 ): Promise<string> {
-  const opaque = `sess-${randomBytes(18).toString("hex")}`;
+  const opaque = generateSessionToken();
   const stored = hashSessionToken(opaque);
 
   await admin()`

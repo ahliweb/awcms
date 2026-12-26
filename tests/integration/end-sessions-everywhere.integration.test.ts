@@ -24,7 +24,10 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { resolveActiveSession } from "../../src/modules/identity-access/application/session-lookup";
 import {
   ENDED_EVERYWHERE_AUDIT_ACTION,
@@ -39,10 +42,10 @@ import {
 const TENANT_A = "c6666666-6666-4666-8666-666666666666";
 const TENANT_B = "c7777777-7777-4777-8777-777777777777";
 
-const CURRENT = "everywhere-current";
-const OTHER_A = "everywhere-other-a";
+const CURRENT = generateSessionToken();
+const OTHER_A = generateSessionToken();
 const OTHER_B = "everywhere-other-b";
-const STRANGER_B = "everywhere-stranger-b";
+const STRANGER_B = generateSessionToken();
 
 const ids: Record<string, string> = {};
 

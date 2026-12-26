@@ -17,6 +17,7 @@ Schema: `sql/002_awcms_tenant_office_schema.sql`, `sql/006_awcms_setup_wizard_sc
 
 - `GET /api/v1/setup/status` — public. `{ locked: false }` or `{ locked: true, tenantId, lockedAt }`.
 - `POST /api/v1/setup/initialize` — public, once only. One transaction: claim the lock (`INSERT ... ON CONFLICT DO NOTHING`), create the tenant, `SET LOCAL app.current_tenant_id`, tenant_settings, office (`head_office`), owner profile+identity+tenant_user, the `owner` role (`is_system=true`) holding every permission existing at that moment, the owner assignment, then lock `setup_state`. Orchestration in `application/platform-bootstrap.ts`.
+- With `APP_ENV=production` the call needs the header `X-Setup-Bootstrap-Token` with the value of `SETUP_BOOTSTRAP_TOKEN` (at least 32 characters); unset, too short or different answers `403 SETUP_TOKEN_REQUIRED`. Elsewhere it is checked only when the variable is set. Order: rate limit, token, body, captcha, password hash, database (`domain/setup-bootstrap-token.ts`). Operator steps: `docs/awcms/deploy-coolify.md` §First setup.
 
 ### Owner name (Issue #1940)
 

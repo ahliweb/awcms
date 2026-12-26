@@ -28,7 +28,10 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { resolveActiveSession } from "../../src/modules/identity-access/application/session-lookup";
 import { listOwnSessions } from "../../src/modules/identity-access/application/session-directory";
 import { withoutSessionActivity } from "../../src/modules/identity-access/application/session-activity";
@@ -38,7 +41,7 @@ import {
 } from "../../src/modules/identity-access/application/session-idle-policy";
 
 const TENANT = "c5555555-5555-4555-8555-555555555555";
-const TOKEN = "idle-timeout-token";
+const TOKEN = generateSessionToken();
 
 let identityId = "";
 

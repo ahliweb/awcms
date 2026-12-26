@@ -43,7 +43,10 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import {
   generateMachineCredentialToken,
   hashMachineCredentialToken
@@ -261,7 +264,7 @@ suite("machine credentials + session introspection (ADR-0049)", () => {
 
     // Control: the SAME grant on a human session IS honoured, so the deny
     // above is the machine exclusion and not a broken grant.
-    const sessionToken = "human-session-token-ownership";
+    const sessionToken = generateSessionToken();
     await getAdminSql()`
       INSERT INTO awcms_sessions (tenant_id, identity_id, token_hash, expires_at)
       VALUES (${TENANT_A}, ${humanIdentityA}, ${hashSessionToken(sessionToken)}, now() + interval '1 hour')
@@ -305,7 +308,7 @@ suite("machine credentials + session introspection (ADR-0049)", () => {
 
     // Control: the SAME permission, through a human session, is allowed — so
     // the deny above is the credential rule and not a broken grant.
-    const sessionToken = "human-session-token";
+    const sessionToken = generateSessionToken();
     await getAdminSql()`
       INSERT INTO awcms_sessions (tenant_id, identity_id, token_hash, expires_at)
       VALUES (${TENANT_A}, ${humanIdentityA}, ${hashSessionToken(sessionToken)}, now() + interval '1 hour')
@@ -766,7 +769,7 @@ suite("machine credentials + session introspection (ADR-0049)", () => {
   });
 
   describe("session introspection", () => {
-    const SESSION_TOKEN = "introspection-session-token";
+    const SESSION_TOKEN = generateSessionToken();
 
     async function seedSession(
       expiresIn = "1 hour",

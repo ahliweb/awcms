@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "a3c1a9a7d117b3e8e572f930debb8ca06f27e8070097ec3e2b8e9154179e5d48",
-  "contentSha256": "15686ddf1aeaa074bb4c434418fed86e23c696bf909ee50c6281540d27700185",
+  "contractSha256": "1d8b70cf400552b5f46f3e1c33b83fba17c8adde60327f6bbce8444d7277b5ba",
+  "contentSha256": "93bf7091e0136b0ad0466591370accfcd53494ccfe0f6f715216287b87f0e9f0",
   "summary": {
     "operations": 792,
     "fixtures": 1970,
-    "declared": 82,
-    "generated": 1888,
+    "declared": 83,
+    "generated": 1887,
     "skipped": 8
   },
   "sharedResponses": {
@@ -20125,6 +20125,7 @@
             "data": {
               "enabled": true,
               "mergeUndoHours": 1,
+              "retentionConvertedIdentityMonths": 1,
               "updatedAt": "2026-01-01T00:00:00Z"
             },
             "meta": {}
@@ -20167,6 +20168,7 @@
             "data": {
               "enabled": true,
               "mergeUndoHours": 1,
+              "retentionConvertedIdentityMonths": 1,
               "updatedAt": "2026-01-01T00:00:00Z"
             },
             "meta": {}
@@ -20206,7 +20208,8 @@
         "source": "generated",
         "value": {
           "enabled": true,
-          "mergeUndoHours": 1
+          "mergeUndoHours": 1,
+          "retentionConvertedIdentityMonths": 1
         }
       }
     },
@@ -38814,16 +38817,12 @@
         },
         "403": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "code": "ACCESS_DENIED",
+              "message": "Setup has already been completed."
             }
           }
         },

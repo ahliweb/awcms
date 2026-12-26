@@ -40,7 +40,10 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
@@ -74,7 +77,7 @@ import { GET as getReconciliationVerdicts } from "../../src/pages/api/v1/invento
 import { POST as postRebuild } from "../../src/pages/api/v1/inventory/balances/rebuild";
 
 const OWNER_PASSWORD = "Inventory-Owner-Passw0rd!";
-const NO_ROLE_TOKEN = "inventory-no-role-session-token";
+const NO_ROLE_TOKEN = generateSessionToken();
 
 type Env = { tenantId: string; token: string };
 
@@ -265,7 +268,7 @@ async function seedUserWithPermissions(
     VALUES (${tenantId}, ${identity[0]!.id})
     RETURNING id
   `) as { id: string }[];
-  const token = `partial-${label}-session-token`;
+  const token = generateSessionToken();
 
   await admin`
     INSERT INTO awcms_sessions (tenant_id, identity_id, token_hash, expires_at)
