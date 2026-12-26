@@ -3,8 +3,8 @@
  *
  * One IPv6 subscriber holds a whole /64, so a limiter keyed on the full address
  * gives that host a fresh bucket per address. `rateLimitKeyForIp` is the one
- * place that turns an address into a bucket identity; the structural test at
- * the bottom keeps the auth routes on it.
+ * place that turns an address into a bucket identity; the structural tests
+ * at the bottom keep every per-source limiter under `src` on it.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join } from "node:path";
@@ -150,53 +150,127 @@ function sourceFiles(dir: string): string[] {
 
     return statSync(path).isDirectory()
       ? sourceFiles(path)
-      : path.endsWith(".ts")
+      : /\.(?:ts|astro)$/.test(path)
         ? [path]
         : [];
   });
 }
 
-describe("every per-source limiter keys through the helper", () => {
-  /** Files under `src` that charge or refund a limiter bucket. */
-  const limiterFiles = sourceFiles("src")
-    .map((file) => ({ file, text: readFileSync(file, "utf8") }))
-    .filter(({ text }) =>
-      /\b(?:check(?:Shared)?RateLimit|refundSharedRateLimit)\(/.test(text)
-    );
+/** Blanks whole-line comments and keeps the line numbers. */
+function withoutComments(text: string): string {
+  return text
+    .split("\n")
+    .map((line) => (/^\s*(?:\/\/|\/?\*)/.test(line) ? "" : line))
+    .join("\n");
+}
 
-  function offenders(pattern: RegExp): string[] {
-    return limiterFiles.flatMap(({ file, text }) =>
-      text
-        .split("\n")
-        .flatMap((line, index) =>
-          pattern.test(line) && !/^\s*(?:\/\/|\*)/.test(line)
-            ? [`${file}:${index + 1}`]
-            : []
+describe("every per-source limiter keys through the helper", () => {
+  // A raw address is called `clientIp`, or `clientAddress` before the proxy
+  // headers are read. It may become part of a text only through the key helper
+  // or a hash. The rules run on every file under `src`, not only on the files
+  // that name a limiter, because a key can be built in one file and charged in
+  // another.
+  const RAW = "(?:\\bclientIp\\b|\\bclientAddress\\b|\\bresolveClientIp\\()";
+  const files = sourceFiles("src").map((file) => ({
+    file,
+    code: withoutComments(readFileSync(file, "utf8"))
+  }));
+
+  function find(
+    pattern: RegExp,
+    accept: (match: string) => boolean = () => false,
+    sources = files
+  ): string[] {
+    return sources.flatMap(({ file, code }) =>
+      [...code.matchAll(pattern)]
+        .filter(([match]) => !accept(match))
+        .map(
+          (match) => `${file}:${code.slice(0, match.index).split("\n").length}`
         )
     );
   }
 
-  test("the scan reads the limiters it is meant to guard", () => {
-    const files = limiterFiles.map(({ file }) => file);
+  const throughHelper = (match: string) =>
+    /rateLimitKeyForIp\(|\w*(?:hash|Hash)\w*\(/.test(match);
 
-    expect(files.length).toBeGreaterThan(40);
-    expect(files).toContain("src/lib/security/public-search-guard.ts");
-    expect(files).toContain("src/pages/api/v1/comments/index.ts");
-    expect(files).toContain("src/pages/api/v1/auth/session.ts");
+  const RULES = {
+    "interpolated into a text": (sources = files) =>
+      find(
+        new RegExp(`\\$\\{[^{}]*?${RAW}[^{}]*\\}`, "g"),
+        throughHelper,
+        sources
+      ),
+    "joined to a text": (sources = files) =>
+      find(new RegExp(`["'\`]\\s*\\+\\s*${RAW}`, "g"), undefined, sources),
+    "handed to a key builder": (sources = files) =>
+      find(
+        new RegExp(`\\w*(?:Bucket|Key)\\w*\\([^();]*?${RAW}`, "g"),
+        throughHelper,
+        sources
+      ),
+    // The webhook handlers pass their bucket identity around as `client`; a raw
+    // address must not get another name than `clientIp`.
+    "kept under another name": (sources = files) =>
+      find(
+        /\b(?:const|let)\s+(?!clientIp\b)\w+(?:\s*:[^=;]+)?\s*=\s*resolveClientIp\(/g,
+        undefined,
+        sources
+      )
+  };
+
+  test("the scan reads the files it is meant to guard", () => {
+    const names = files.map(({ file }) => file);
+
+    expect(names).toContain("src/middleware.ts");
+    expect(names).toContain("src/pages/admin/users.astro");
+    expect(names).toContain("src/pages/api/v1/comments/index.ts");
   });
 
-  test("no template-literal key holds the raw client address", () => {
-    // `comments:list:${clientIp}` or `omes-worker-poll-ip:${resolveClientIp(…)}`.
+  for (const [title, rule] of Object.entries(RULES)) {
+    test(`no raw client address is ${title}`, () => {
+      expect(rule()).toEqual([]);
+    });
+  }
+
+  const REFUSED: [keyof typeof RULES, string][] = [
+    ["interpolated into a text", "limit(`list:${clientIp}`)"],
+    ["interpolated into a text", "limit(`a:${input.clientIp}:b`)"],
+    ["interpolated into a text", "limit(`a:${resolveClientIp(request, c)}`)"],
+    ["interpolated into a text", 'limit(`a:${ctx.clientAddress ?? "none"}`)'],
+    ["joined to a text", 'limit("list:" + clientIp)'],
+    ["handed to a key builder", "limit(ipBucketKey(clientIp))"],
+    ["handed to a key builder", "limit(attemptBucketKey(tenant, clientIp))"],
+    ["kept under another name", "const ip = resolveClientIp(request, c);"],
+    ["kept under another name", "const a: string =\n  resolveClientIp(r, c);"]
+  ];
+
+  test("the failed-credential count of the middleware uses the helper", () => {
+    // It hands its key over as a function, which the rules above cannot follow.
     expect(
-      offenders(/`[^`]*\$\{\s*(?:[\w.]*\bclientIp\b|resolveClientIp\()/)
-    ).toEqual([]);
+      files.find(({ file }) => file === "src/middleware.ts")!.code
+    ).toMatch(/key: \(\) =>\s*rateLimitKeyForIp\(\s*resolveClientIp\(/);
   });
 
-  test("the raw address is only ever held under the name `clientIp`", () => {
-    // The webhook handlers pass their bucket identity around as `client`, which
-    // the pattern above cannot follow. A raw address must not get that name.
-    expect(
-      offenders(/\b(?:const|let)\s+(?!clientIp\b)\w+\s*=\s*resolveClientIp\(/)
-    ).toEqual([]);
+  test("each rule finds the shape it is written for", () => {
+    for (const [title, code] of REFUSED) {
+      expect({ code, found: RULES[title]([{ file: "x.ts", code }]) }).toEqual({
+        code,
+        found: ["x.ts:1"]
+      });
+    }
+  });
+
+  test("the helper, a hash and the plain name are accepted", () => {
+    const code = [
+      "limit(`list:${rateLimitKeyForIp(clientIp)}`)",
+      "limit(`p:${rateLimitKeyForIp(resolveClientIp(request, c))}`)",
+      "sql`${persistableClientIpHash(clientIp)}`",
+      "const clientIp = resolveClientIp(request, clientAddress);",
+      "const client = rateLimitKeyForIp(resolveClientIp(request, c));"
+    ].join("\n");
+
+    for (const rule of Object.values(RULES)) {
+      expect(rule([{ file: "x.ts", code }])).toEqual([]);
+    }
   });
 });
