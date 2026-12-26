@@ -235,14 +235,16 @@ A new database has no tenant and no account. `POST /api/v1/setup/initialize` cre
 
 1. Generate a token (`openssl rand -hex 32`), set it as `SETUP_BOOTSTRAP_TOKEN` on the app, and deploy.
 2. Write the setup input to `setup.json` (mode 600, it holds the owner's password): `tenantCode`, `tenantName`, `officeCode`, `officeName`, `ownerDisplayName`, `ownerLoginIdentifier`, `ownerPassword`.
-3. Send both. The header is read from a file, so the token stays out of the shell history and the process list:
+3. Send both. `read` waits for the token without showing it, and the header is read from a file, so the token stays out of the shell history and the process list:
 
 ```bash
 umask 077
+read -rs SETUP_BOOTSTRAP_TOKEN
 printf 'X-Setup-Bootstrap-Token: %s\n' "$SETUP_BOOTSTRAP_TOKEN" > setup-header
 curl --fail-with-body -X POST "$APP_URL/api/v1/setup/initialize" \
   -H "Content-Type: application/json" -H @setup-header -d @setup.json
 rm setup-header setup.json
+unset SETUP_BOOTSTRAP_TOKEN
 ```
 
 4. Remove `SETUP_BOOTSTRAP_TOKEN` from the app. It is not used again.

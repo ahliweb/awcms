@@ -94,7 +94,10 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   );
 
   if (!tokenCheck.allowed) {
-    log("warning", "setup.bootstrap_token.refused", {
+    // `not_configured` is the normal state once setup has run.
+    const level = tokenCheck.reason === "mismatch" ? "warning" : "info";
+
+    log(level, "setup.bootstrap_token.refused", {
       moduleKey: "tenant_admin",
       reason: tokenCheck.reason
     });

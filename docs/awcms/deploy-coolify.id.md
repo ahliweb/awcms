@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:43d1c888d46800ddac0f5b4d1944764fea9363fe36a3dd7f764b31eec06eb272 -->
+<!-- i18n-source-hash: sha256:f4b8e7b2b167c7196df034b1bc3317593372b33917b228abe81269dab8aba300 -->
 
 # Deploy Coolify
 
@@ -239,14 +239,16 @@ Database baru belum punya tenant dan akun. `POST /api/v1/setup/initialize` membu
 
 1. Buat token (`openssl rand -hex 32`), isi sebagai `SETUP_BOOTSTRAP_TOKEN` di aplikasi, lalu deploy.
 2. Tulis masukan setup ke `setup.json` (mode 600, berisi password owner): `tenantCode`, `tenantName`, `officeCode`, `officeName`, `ownerDisplayName`, `ownerLoginIdentifier`, `ownerPassword`.
-3. Kirim keduanya. Header dibaca dari berkas, sehingga token tidak masuk riwayat shell dan daftar proses:
+3. Kirim keduanya. `read` menunggu token tanpa menampilkannya, dan header dibaca dari berkas, sehingga token tidak masuk riwayat shell dan daftar proses:
 
 ```bash
 umask 077
+read -rs SETUP_BOOTSTRAP_TOKEN
 printf 'X-Setup-Bootstrap-Token: %s\n' "$SETUP_BOOTSTRAP_TOKEN" > setup-header
 curl --fail-with-body -X POST "$APP_URL/api/v1/setup/initialize" \
   -H "Content-Type: application/json" -H @setup-header -d @setup.json
 rm setup-header setup.json
+unset SETUP_BOOTSTRAP_TOKEN
 ```
 
 4. Hapus `SETUP_BOOTSTRAP_TOKEN` dari aplikasi. Ia tidak dipakai lagi.
