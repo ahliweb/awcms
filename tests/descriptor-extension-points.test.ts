@@ -320,7 +320,8 @@ describe("declaration validation", () => {
         {
           ...template,
           deliveryPolicy: "at_most_once",
-          multilineVariables: ["text"]
+          multilineVariables: ["text"],
+          clearContentAtEnd: true
         } as typeof template
       ])
     ).toEqual([]);
@@ -328,6 +329,7 @@ describe("declaration validation", () => {
     for (const [over, text] of [
       [{ deliveryPolicy: "exactly_once" }, "unknown delivery policy"],
       [{ multilineVariables: ["other"] }, "does not allow it"],
+      [{ clearContentAtEnd: "yes" }, "true or false"],
       [
         {
           multilineVariables: ["text"],

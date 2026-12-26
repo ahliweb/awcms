@@ -313,7 +313,7 @@ export const whatsappDeliveryModule = defineModule({
       exportable: true,
       erasure: "anonymize",
       rationale:
-        "WhatsApp messages addressed to this person's profile (and, as actions the export reports but an erasure does not touch, those they queued for other people), with the recipient number, rendered body and merge variables. A message to a bare number (a guest) is reached only where that number is theirs; the number, hash, body and variables are cleared on erasure because they are a copy no severance reaches.",
+        "WhatsApp messages addressed to this person's profile (and, as actions the export reports but an erasure does not touch, those they queued for other people), with the recipient number, rendered body and merge variables. A message to a bare number, with no profile, is erased when the number is one of theirs; one addressed to another profile is not. The number, hash, body and variables are cleared on erasure because they are a copy no severance reaches, and a message still waiting is cancelled (Issue #2341).",
       redactedColumns: [
         "recipient",
         "recipient_hash",
@@ -327,7 +327,27 @@ export const whatsappDeliveryModule = defineModule({
         "recipient_masked",
         "variables",
         "body"
-      ]
+      ],
+      eraser: {
+        alsoWrites: [
+          "whatsapp_delivery.whatsapp_consents",
+          "whatsapp_delivery.whatsapp_delivery_attempts",
+          "whatsapp_delivery.whatsapp_service_windows",
+          "whatsapp_delivery.whatsapp_suppressions"
+        ],
+        blockedBy: async (tx, subject, legalHoldGuard) => {
+          const { whatsappErasureBlockedBy } =
+            await import("./application/whatsapp-recipient-erasure");
+
+          return whatsappErasureBlockedBy(tx, subject, legalHoldGuard);
+        },
+        erase: async (tx, subject) => {
+          const { eraseWhatsappSubject } =
+            await import("./application/whatsapp-recipient-erasure");
+
+          return eraseWhatsappSubject(tx, subject);
+        }
+      }
     },
     {
       key: "whatsapp_delivery.whatsapp_consents",
@@ -346,7 +366,7 @@ export const whatsappDeliveryModule = defineModule({
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:
-        "Recorded WhatsApp marketing opt-ins and opt-outs, and who recorded them. Keyed by a hash of the number, so it is reached by the operator's stamp; it is NOT erased with the operator, because the hash and masked number are the recipient's consent record and the operator's stamp severs when the identity is anonymised.",
+        "Recorded WhatsApp marketing opt-ins and opt-outs, and who recorded them. Keyed by a hash of the number, so it is reached by the operator's stamp; it is NOT erased with the operator, because the hash and masked number are the recipient's consent record and the operator's stamp severs when the identity is anonymised. When the RECIPIENT is erased, the masked number goes; a withdrawn consent keeps its keyed hash, because it refuses the next message, and a granted one is unlinked (Issue #2341).",
       redactedColumns: ["recipient_hash"]
     },
     {
@@ -362,7 +382,7 @@ export const whatsappDeliveryModule = defineModule({
       exportable: true,
       erasure: "severed_with_subject_row",
       rationale:
-        "Numbers that stopped receiving WhatsApp, why, and who suppressed them. A suppression is itself a privacy decision, so the record survives erasure of the operator who recorded it, with the actor stamp severed; clearing it would let a campaign reach a number that opted out.",
+        "Numbers that stopped receiving WhatsApp, why, and who suppressed them. A suppression is itself a privacy decision, so the record survives erasure of the operator who recorded it, with the actor stamp severed; clearing it would let a campaign reach a number that opted out. When the RECIPIENT is erased, the masked number goes and the keyed hash stays, for the same reason (Issue #2341).",
       redactedColumns: ["recipient_hash"]
     },
     {
@@ -404,7 +424,7 @@ export const whatsappDeliveryModule = defineModule({
       exportable: false,
       erasure: "retain_under_obligation",
       rationale:
-        "Issue #1143. The last time somebody wrote to one of the tenant's Meta senders, under a keyed hash of their number or, when Meta gives no number, of its business-scoped user id (Issue #2323); neither of the two and no content is stored. Nothing joins it to a profile, and it is deleted two days after the 24-hour window closed by the module's own purge, which bounds it far more tightly than an erasure request could.",
+        "Issue #1143. The last time somebody wrote to one of the tenant's Meta senders, under a keyed hash of their number or, when Meta gives no number, of its business-scoped user id (Issue #2323); neither of the two and no content is stored. No column joins it to a profile; an erasure reaches it through the person's number, closes it and unlinks it (Issue #2341). One kept under a user id is not reached, and is deleted two days after the 24-hour window closed by the module's own purge.",
       redactedColumns: ["recipient_hash"]
     },
     {
@@ -427,7 +447,7 @@ export const whatsappDeliveryModule = defineModule({
       exportable: false,
       erasure: "retain_under_obligation",
       rationale:
-        "Per-attempt provider outcomes hanging off a message row. No column names a person — the link is the message, which the descriptor above answers for — and the provider reply is scrubbed of numbers before it is stored, as operational telemetry the module keeps for its own retention window.",
+        "Per-attempt provider outcomes hanging off a message row. No column names a person: the link is the message, and the provider text is emptied together with it when the person is erased (Issue #2341). Otherwise the reply is scrubbed of numbers before it is stored, as operational telemetry the module keeps for its own retention window.",
       redactedColumns: ["provider_response_snippet", "error_message"]
     }
   ],

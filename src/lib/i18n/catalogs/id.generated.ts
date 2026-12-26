@@ -3784,6 +3784,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "This organisation does not require approval. The publication is released as soon as it is saved, at the time you choose.": ["Organisasi ini tidak mewajibkan persetujuan. Penerbitan dilepas begitu disimpan, pada waktu yang Anda pilih."],
   "This organisation requires approval. The publication waits until someone other than you approves it.": ["Organisasi ini mewajibkan persetujuan. Penerbitan menunggu sampai orang selain Anda menyetujuinya."],
   "This page could not be loaded right now. Please try again later.": ["Halaman ini tidak dapat dimuat saat ini. Silakan coba lagi nanti."],
+  "This person's data is under a legal hold. Nothing was erased and the request stays pending. Approve it again after the hold is released.": ["Data orang ini berada dalam penahanan hukum. Tidak ada yang dihapus dan permintaannya tetap menunggu. Setujui lagi setelah penahanan dilepas."],
   "This pipeline code is already in use.": ["Kode pipeline ini sudah dipakai."],
   "This publication has no account jobs.": ["Penerbitan ini tidak memiliki pekerjaan akun."],
   "This publication is no longer in a state that allows that. Reload the page.": ["Penerbitan ini tidak lagi dalam keadaan yang mengizinkan hal itu. Muat ulang halaman."],

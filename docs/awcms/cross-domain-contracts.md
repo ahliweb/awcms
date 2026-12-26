@@ -469,6 +469,14 @@ the failure code `outcome_unknown`, and a later status from Meta can still turn
 that row into `sent`. No field or signature of the port changed.
 `whatsapp_delivery` is registered at `1.4.0`.
 
+**Version 1.5.0 (Issue #2341) is additive.** `eraseRecipient(tx, { tenantId,
+phone, legalHoldGuard })` empties every message to one number and cancels what
+still waits, but keeps the ban of somebody who asked to stop. It answers
+`erased` with counts, or `invalid_phone`, `misconfigured` or `held`, and then
+nothing was written. It runs as the application role only, makes no access check
+and writes its own audit row. A message can now end `cancelled` with the failure
+code `recipient_erased`. `whatsapp_delivery` is registered at `1.5.0`.
+
 ### 5.1 Telegram delivery port (live, #965)
 
 - **Status:** **live since Issue #965** (ADR-0140, inert behind `TELEGRAM_ENABLED`). Unlike §5 it carries **operational and staff alerts only**, to a member of staff who bound their own private chat; it is never a fallback for WhatsApp or e-mail and no other channel falls back to it (ADR-0139).

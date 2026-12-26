@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0133-generic-delivery-capability-whatsapp-promotion.md)
 
-<!-- i18n-source-hash: sha256:bfca4cea57cf639b29e71668d7fb4987266eca552312589f30159741c1bad48e -->
+<!-- i18n-source-hash: sha256:7065f58f83cbf61d813552f78f69a798e19710287815507d1cd3a1b53822a1df -->
 
 # ADR-0133 — Pengiriman WhatsApp dipromosikan menjadi kapabilitas upstream generik (`whatsapp_delivery`); Telegram dan orkestrasi ditunda
 
@@ -246,3 +246,21 @@ Adendum ini mengubah §5.4 dan §5.5. Keputusan pemilik, dialog pilihan baku, 26
 6. **Panggilan Meta dan Fonnte tidak lagi mengikuti redirect**, seperti StarSender sejak awal: token akses tetap di host yang dituju, dan kegagalan di host kedua tidak membuktikan apa pun tentang host pertama.
 
 Ditolak: status baru `uncertain` (setiap pembaca antrean harus mengenalnya, untuk keadaan yang sudah punya kode); paling banyak satu kali untuk semua template (pengingat atau kode yang hilang lebih buruk daripada yang kedua); menyelesaikan baris `at_least_once` yang menunggu pengulangan (itu mengubah cara kode diulang, yang dikecualikan issue).
+
+## Adendum 2026-12-26: penerima dapat dihapus, dan larangan mengirim kepadanya tetap berlaku (Issue #2341)
+
+Adendum ini memperluas §4 dan port di §8 (kini 1.5.0). Keputusan pemilik, dialog pilihan baku, 26 Desember 2026: "Setujui arah di issue (Disarankan)", "Simpan hash berkunci saja (Disarankan)", "Hanya milik orang itu (Disarankan)", "Putuskan dari nomornya (Disarankan)", "Penahanan menang (Disarankan)".
+
+1. **Dua jalan masuk, satu aturan.** `eraseRecipient` pada port menghapus satu NOMOR, untuk konsumen yang melupakan lead atau tamu. Permintaan subjek data yang disetujui menghapus satu ORANG: pesan milik profilnya, dan pesan ke nomornya yang tidak menyebut profil.
+2. **Yang hilang:** nomor, hash, bentuk tersamar, isi, teks penyedia, dan id pesan dari penyedia (id Meta memuat nomornya). Pesan yang menunggu dibatalkan (`recipient_erased`). Pesan yang sedang dikirim berakhir `failed` dengan `outcome_unknown`, karena orang itu masih mungkin menerimanya; pesan `at_most_once` yang panggilannya belum dimulai dibatalkan. Sesudah itu dispatcher tidak menulis apa pun tentang orang tersebut ke basis data; baris log untuk satu panggilan itu masih memuat nomor tersamar.
+3. **Larangan tetap ada.** Supresi dan persetujuan yang ditarik tetap menyimpan hash berkuncinya dan kehilangan bentuk tersamarnya. Tanpa hash itu, pesan berikutnya akan terkirim kepada orang yang sudah meminta berhenti. Hash tidak dapat dikembalikan menjadi nomor tanpa kunci milik deployment.
+4. **Persetujuan yang masih berlaku tidak lagi tertaut.** Barisnya tetap ada untuk hitungan, dengan nilai acak sebagai ganti hash, sehingga pemasaran ditolak sampai ada persetujuan baru. Bukti persetujuan untuk pesan yang sudah terkirim ikut hilang.
+5. **Nomor yang dipakai dua orang.** Dalam permintaan seseorang, pesan ke profil lain tidak disentuh, dan persetujuan, supresi, serta jendela balasan nomor bersama dibiarkan. Port tidak punya orang untuk dibandingkan: ia menghapus semua hal tentang nomor itu.
+6. **Penahanan hukum menang.** Penahanan atas pesan, percobaan kirim, atau jendela balasan, atau atas semuanya, menolak penghapusan sebelum ada yang ditulis. Penahanan seperti itu juga melindungi orang yang hanya masih punya persetujuan atau supresi. Persetujuan yang ditolak itu meninggalkan satu baris audit. Permintaan tetap menunggu dan dapat disetujui setelah penahanan dilepas. Tenggat hukum dapat terlewati selama penahanan.
+7. **`clearContentAtEnd`**: template boleh meminta isi dan variabel dikosongkan saat pesan berakhir, seperti yang selalu berlaku untuk rahasia (`sql/1003`).
+
+Yang tidak terjangkau: salinan di Meta atau penyedia lain; cadangan dan write-ahead log basis data; log aplikasi, event lama, dan baris audit lama yang memuat nomor tersamar; `idempotency_key` dan `correlation_id`, yang dipilih pemanggil dan wajib bebas dari data pribadi; jendela balasan yang disimpan dengan id pengguna WhatsApp, bukan nomor. Pesan yang diantrekan oleh transaksi yang masih terbuka saat penghapusan tidak terlihat; penghapusan ulang menjangkaunya. Tidak ada endpoint dan layar untuk nomor tanpa akun: konsumen memanggil port. Anonimisasi retensi akun lama menimpa nomor teleponnya tanpa penghapusan ini; sesudahnya persetujuan, supresi, dan pesan tanpa profil milik orang itu hanya dapat ditemukan dari akunnya selama masih ada pesan milik profilnya yang memuat nomor itu. Hash berkunci yang disimpan tetap data pribadi bagi pemegang kuncinya.
+
+Kunci pada ring penerima wajib tetap ada di ring selama larangan yang dibuat dengannya harus berlaku. Setelah penghapusan, tidak ada yang dapat menghitung ulang hash itu dengan kunci yang lebih baru.
+
+Ditolak: menghapus supresi bersama orangnya (kampanye berikutnya akan menjangkaunya); menyimpan hash persetujuan yang masih berlaku (hash yang hanya mengizinkan pesan tidak punya kegunaan setelah orangnya dihapus); menghapus meskipun ada penahanan lalu melaporkannya (tidak dapat dibatalkan).

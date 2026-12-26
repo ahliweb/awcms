@@ -1222,6 +1222,7 @@ components:
             A coarse code. `outcome_unknown`: the person MAY have the message; it
             was not sent again, and a later Meta status can still turn it into
             `sent`. Do not send it again without asking someone.
+            `recipient_erased`: it was cancelled because the person was erased.
         lastError:
           type: string
           nullable: true

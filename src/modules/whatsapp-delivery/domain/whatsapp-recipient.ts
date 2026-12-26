@@ -190,3 +190,6 @@ export function maskRecipient(e164: string): string {
 
   return `+${"*".repeat(digits.length - 4)}${digits.slice(-4)}`;
 }
+
+/** What stands in place of a number, its hash and its masked form after an erasure (Issue #2341). The same text the data-subject executor writes. */
+export const ERASED_RECIPIENT = "[erased]";

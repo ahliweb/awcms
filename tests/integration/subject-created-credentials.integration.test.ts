@@ -52,6 +52,10 @@ import {
 } from "./harness";
 import { hashSessionToken } from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import {
+  createLegalHold,
+  releaseLegalHold
+} from "../../src/modules/data-lifecycle/application/legal-hold-service";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { CREATED_CREDENTIALS_REPORT_LIMIT } from "../../src/modules/identity-access/application/machine-credential-directory";
 
@@ -593,6 +597,97 @@ suite(
         CREATED_CREDENTIALS_REPORT_LIMIT
       );
       expect(result.body.data!.credentialsCreatedBySubjectTruncated).toBe(true);
+    });
+
+    test("a legal hold on the person's WhatsApp data refuses the approval, which works after its release (#2341)", async () => {
+      if (skipUnlessHandlerReady()) return;
+
+      const owner = await bootstrap();
+      const checker = await seedChecker(owner.tenantId);
+      const subjectId = await seedPerson(owner.tenantId, "patient", null);
+      const { tenantId } = owner;
+      const admin = getHandlerAdminSql();
+      const inTenant = <T>(fn: (tx: Bun.TransactionSQL) => Promise<T>) =>
+        withTenantOrThrow(getHandlerDatabaseClient(), tenantId, fn);
+
+      await admin`
+        INSERT INTO awcms_whatsapp_messages
+          (tenant_id, template_key, purpose, recipient, recipient_hash,
+           recipient_masked, body, variables, idempotency_key, profile_id)
+        SELECT ${tenantId}, 'fixture.hello', 'transactional', '+6281234567890',
+               'k1:fixture', '+*********7890', 'Hello', '{}'::jsonb, 'fixture-1',
+               i.profile_id
+        FROM awcms_tenant_users tu
+        JOIN awcms_identities i ON i.id = tu.identity_id
+        WHERE tu.id = ${subjectId}
+      `;
+      const created = await inTenant((tx) =>
+        createLegalHold(tx, tenantId, owner.tenantUserId, {
+          descriptorKey: "whatsapp_delivery.messages",
+          scopeDescription: "Preserve data for an ongoing legal matter.",
+          reason: "Litigation hold opened 2026-12 - do not purge.",
+          authorityReference: "Court order 2026-12-CV-001",
+          endsAt: null
+        })
+      );
+
+      if (!created.ok) throw new Error(JSON.stringify(created));
+
+      const [request] = (await admin`
+        INSERT INTO awcms_subject_requests
+          (tenant_id, subject_tenant_user_id, request_type, status, reason, requested_by)
+        VALUES (${tenantId}, ${subjectId}, 'erasure', 'pending_approval',
+                'The person asked for it', ${owner.tenantUserId})
+        RETURNING id
+      `) as { id: string }[];
+      const state = async () =>
+        (
+          (await admin`
+            SELECT r.status, m.status AS message, m.recipient,
+                   p.display_name AS name
+            FROM awcms_subject_requests r
+            JOIN awcms_tenant_users tu ON tu.id = r.subject_tenant_user_id
+            JOIN awcms_identities i ON i.id = tu.identity_id
+            JOIN awcms_profiles p ON p.id = i.profile_id
+            JOIN awcms_whatsapp_messages m ON m.profile_id = p.id
+            WHERE r.id = ${request!.id}
+          `) as Record<string, string>[]
+        )[0];
+
+      const refused = await decide(checker, request!.id, "approve");
+
+      expect(refused.status).toBe(409);
+      expect(refused.body.error!.code).toBe("ERASURE_BLOCKED");
+      expect(await state()).toEqual({
+        status: "pending_approval",
+        message: "queued",
+        recipient: "+6281234567890",
+        name: "Name of patient"
+      });
+      const attempts = (await admin`
+        SELECT actor_tenant_user_id AS actor, attributes
+        FROM awcms_audit_events
+        WHERE tenant_id = ${tenantId} AND action = 'subject_erasure.blocked'
+      `) as { actor: string; attributes: Record<string, unknown> }[];
+      expect(attempts).toHaveLength(1);
+      expect(attempts[0]!.actor).toBe(checker.tenantUserId);
+      expect(attempts[0]!.attributes).toMatchObject({
+        blockedBy: "whatsapp_delivery.legal_hold"
+      });
+
+      await inTenant((tx) =>
+        releaseLegalHold(tx, tenantId, owner.tenantUserId, created.hold.id, {
+          releaseReason: "The matter is closed and the data may go."
+        })
+      );
+
+      expect((await decide(checker, request!.id, "approve")).status).toBe(200);
+      expect(await state()).toEqual({
+        status: "completed",
+        message: "cancelled",
+        recipient: "[erased]",
+        name: "[erased]"
+      });
     });
   }
 );
