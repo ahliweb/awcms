@@ -182,6 +182,22 @@ export interface CrmLeadPort {
   }>;
 
   /**
+   * Of the given lead ids, those whose person is GONE from `crm_leads` (Issue
+   * #2337, port 1.4.0): the lead is anonymized, or no lead with that id exists
+   * in this tenant. READ-ONLY, ids only, no access check.
+   *
+   * For a module that keeps its own text about a lead and must drop it when the
+   * lead's data is erased: an anonymization publishes no event, so ask on a
+   * schedule. A soft-deleted lead is NOT in the answer, because it can be
+   * restored. An id that is not a UUID is ignored. Order is not promised.
+   */
+  listErasedLeadIds(
+    tx: Bun.SQL,
+    tenantId: string,
+    leadIds: readonly string[]
+  ): Promise<string[]>;
+
+  /**
    * Where a message to this lead goes (Issue #2336, ADR-0153 addendum of 26
    * December 2026, port 1.3.0): the contact value in clear, for a PRODUCT
    * module that is about to send. The only answer of this port that carries
