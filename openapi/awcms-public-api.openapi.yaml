@@ -60146,7 +60146,7 @@ components:
         failureCode:
           type: string
           nullable: true
-          description: "A coarse code. `outcome_unknown`: the person MAY have the message; it was not sent again, and a later Meta status can still turn it into `sent`. Do not send it again without asking someone. `recipient_erased`: it was cancelled because the person was erased."
+          description: "A coarse code. `outcome_unknown`: the person MAY have the message; it was not sent again, and a later Meta status can still turn it into `sent`. Do not send it again without asking someone. `recipient_erased`: it was cancelled because the person was erased. For a message with a file: `attachment_unavailable` (its module no longer has it), `attachment_mismatch` (it is not the file that was queued), `attachment_rejected` (Meta refused it), `attachment_unsupported` (the sender takes no files) and `attachment_source_error` (its module could not hand it over; tried again a few times). None of these was sent."
         lastError:
           type: string
           nullable: true

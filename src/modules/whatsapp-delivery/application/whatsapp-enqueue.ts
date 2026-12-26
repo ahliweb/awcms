@@ -50,7 +50,9 @@ import type {
   WhatsappStatus,
   WhatsappTenantTx
 } from "../../_shared/ports/whatsapp-delivery-port";
+import { isValidWhatsappAttachment } from "../domain/whatsapp-attachment";
 import {
+  isWhatsappAttachmentsEnabled,
   isWhatsappEnabled,
   resolveWhatsappDefaultCountryCode,
   resolveWhatsappRatePerRecipientPerHour,
@@ -75,6 +77,10 @@ import type { BusinessScopeHierarchyPort } from "../../_shared/ports/business-sc
 import { eraseWhatsappRecipient } from "./whatsapp-recipient-erasure";
 import { whatsappBusinessScopeResolver } from "../infrastructure/business-scope-resolver";
 import { loadChannelAccountPort } from "../infrastructure/channel-account-port-loader";
+import {
+  declaredWhatsappAttachmentSources,
+  type DeclaredWhatsappAttachmentSource
+} from "./whatsapp-attachment-sources";
 import { readEligibilityFacts } from "./whatsapp-consent-directory";
 import { decideMetaSendForMessage } from "./whatsapp-meta-directory";
 import { emitWhatsappMessageEvent } from "./whatsapp-event-emit";
@@ -84,6 +90,7 @@ import {
 } from "./whatsapp-sender-directory";
 
 const MODULE_KEY = "whatsapp_delivery";
+const ATTACHMENT_EXPIRY_MS = 24 * 60 * 60 * 1000;
 
 export type EnqueueWhatsappOptions = {
   env?: NodeJS.ProcessEnv;
@@ -100,6 +107,8 @@ export type EnqueueWhatsappOptions = {
    * test seam, never a request input.
    */
   scopes?: BusinessScopeHierarchyPort;
+  /** Issue #2342. Omitted: what the modules declare. A test seam, never a request input. */
+  attachmentSources?: readonly DeclaredWhatsappAttachmentSource[];
 };
 
 type ResolvedRecipient =
@@ -243,6 +252,22 @@ export async function enqueueWhatsappMessage(
     return { status: "refused", reason: "EXPIRY_REQUIRED" };
   }
 
+  const attachment = input.attachment ?? null;
+
+  if (template.attachment ? attachment === null : attachment !== null) {
+    return { status: "refused", reason: "ATTACHMENT_INVALID" };
+  }
+
+  if (
+    attachment !== null &&
+    (!isValidWhatsappAttachment(attachment) ||
+      !(options.attachmentSources ?? declaredWhatsappAttachmentSources()).some(
+        ({ source }) => source.key === attachment.source
+      ))
+  ) {
+    return { status: "refused", reason: "ATTACHMENT_INVALID" };
+  }
+
   const recipient = await resolveRecipient(tx, input, env);
 
   if (!recipient.ok) {
@@ -289,6 +314,16 @@ export async function enqueueWhatsappMessage(
     logSenderRefusal(input.tenantId, sender.detail, input.correlationId);
 
     return { status: "refused", reason: sender.reason };
+  }
+
+  // Only Meta takes a file here, and only through the tenant's own number.
+  if (
+    attachment !== null &&
+    (!isWhatsappAttachmentsEnabled(env) ||
+      sender.senderAccountId === null ||
+      sender.resolved?.provider !== "whatsapp_cloud")
+  ) {
+    return { status: "refused", reason: "ATTACHMENT_NOT_SUPPORTED" };
   }
 
   // The brand of a MARKETING message decides which opt-in covers it, so it must
@@ -360,6 +395,11 @@ export async function enqueueWhatsappMessage(
   }
 
   const dueAt = input.notBefore ?? now;
+  // A reply with a file is worth nothing after the 24-hour window. The end lets
+  // the purge empty a row that no dispatcher ever reaches (Issue #2342).
+  const expiresAt =
+    input.expiresAt ??
+    (attachment ? new Date(dueAt.getTime() + ATTACHMENT_EXPIRY_MS) : null);
 
   const inserted = (await tx`
     INSERT INTO awcms_whatsapp_messages
@@ -369,20 +409,25 @@ export async function enqueueWhatsappMessage(
        expires_at, next_attempt_at, created_by, sender_account_id,
        sender_selection, sender_policy_version, business_scope_type,
        business_scope_id, sender_external_id, sender_container_external_id,
-       delivery_policy, clear_content_at_end)
+       delivery_policy, clear_content_at_end, attachment_source,
+       attachment_reference, attachment_mime_type, attachment_size_bytes,
+       attachment_sha256, attachment_name)
     VALUES (
       ${input.tenantId}, ${input.idempotencyKey}, ${input.correlationId ?? null},
       ${template.key}, ${template.version}, ${template.purpose},
       ${recipient.e164}, ${hashes.primary}, ${recipientMasked},
       ${recipient.profileId}, ${rendered.variables}::jsonb, ${rendered.body},
       ${rendered.containsSecret}, 'queued', ${input.notBefore ?? null},
-      ${input.expiresAt ?? null}, ${dueAt}, ${input.createdBy ?? null},
+      ${expiresAt}, ${dueAt}, ${input.createdBy ?? null},
       ${sender.senderAccountId}, ${sender.selection}, ${sender.policyVersion},
       ${sender.businessScope?.type ?? null}, ${sender.businessScope?.id ?? null},
       ${sender.resolved?.externalId ?? null},
       ${sender.resolved?.containerExternalId ?? null},
       ${template.deliveryPolicy ?? "at_least_once"},
-      ${template.clearContentAtEnd ?? false}
+      ${template.clearContentAtEnd ?? false},
+      ${attachment?.source ?? null}, ${attachment?.reference ?? null},
+      ${attachment?.mimeType ?? null}, ${attachment?.sizeBytes ?? null},
+      ${attachment?.sha256 ?? null}, ${attachment?.displayName ?? null}
     )
     ON CONFLICT ON CONSTRAINT awcms_whatsapp_messages_idempotency_unique
     DO NOTHING

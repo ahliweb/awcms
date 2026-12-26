@@ -1,5 +1,6 @@
 import { requireExtensionPointModules } from "../../_shared/extension-point-source";
 import type { ModuleDescriptor } from "../../_shared/module-contract";
+import { WHATSAPP_CAPTION_MAX_LENGTH } from "./whatsapp-attachment";
 
 /**
  * Template registry for `whatsapp_delivery` (Issue #963, ADR-0133 sections 2
@@ -71,6 +72,8 @@ export type WhatsappTemplateDefinition = {
   multilineVariables?: readonly string[];
   /** Empties body and variables when the message ends, as for a secret. Copied to the row at enqueue. */
   clearContentAtEnd?: boolean;
+  /** Every message of this template carries one file, and `body` is the text under it (Issue #2342). */
+  attachment?: "required";
 };
 
 const KEY_PATTERN = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
@@ -151,6 +154,20 @@ export function registerWhatsappTemplate(
     throw new WhatsappTemplateRegistrationError(
       `Template "${definition.key}" must say clearContentAtEnd with true or false.`
     );
+  }
+
+  if (definition.attachment !== undefined) {
+    const allowed =
+      definition.attachment === "required" &&
+      definition.purpose === "transactional" &&
+      definition.deliveryPolicy === "at_most_once" &&
+      !definition.providerTemplate;
+
+    if (!allowed) {
+      throw new WhatsappTemplateRegistrationError(
+        `Template "${definition.key}" has an attachment: it must say "required", be transactional and at_most_once, and have no provider template.`
+      );
+    }
   }
 
   for (const name of definition.multilineVariables ?? []) {
@@ -319,7 +336,11 @@ export function renderWhatsappTemplate(
     (_match, name: string) => (allowed.has(name) ? (variables[name] ?? "") : "")
   );
 
-  if (body.length > MAX_BODY_LENGTH) {
+  const maxBody = template.attachment
+    ? WHATSAPP_CAPTION_MAX_LENGTH
+    : MAX_BODY_LENGTH;
+
+  if (body.length > maxBody) {
     tooLong.push("body");
   }
 

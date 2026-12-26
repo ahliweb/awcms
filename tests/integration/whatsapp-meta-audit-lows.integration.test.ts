@@ -742,6 +742,15 @@ suite("#1267 audit Lows against PostgreSQL (#1298)", () => {
         )
       ).not.toBeNull();
 
+      // the file of a message (index 4, Issue #2342): body replaced
+      expect(
+        await pinAfter(4, (tx) =>
+          tx.unsafe(
+            "CREATE OR REPLACE FUNCTION awcms_whatsapp_messages_attachment_clear() RETURNS trigger LANGUAGE plpgsql AS $f$ BEGIN RETURN NEW; END; $f$"
+          )
+        )
+      ).toContain("no longer runs its reviewed body");
+
       // A trigger that fires on the wrong event is also a finding (exact shape).
       expect(
         await pinAfter(1, async (tx) => {

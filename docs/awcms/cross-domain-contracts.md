@@ -477,6 +477,14 @@ nothing was written. It runs as the application role only, makes no access check
 and writes its own audit row. A message can now end `cancelled` with the failure
 code `recipient_erased`. `whatsapp_delivery` is registered at `1.5.0`.
 
+**Version 1.6.0 (Issue #2342) is additive.** The optional input `attachment`
+sends one PDF, JPEG or PNG with a reply, through a tenant-owned Meta number and
+inside the 24-hour window. The template declares `attachment: "required"`. The
+file stays with the consumer, which declares a source for it in its descriptor
+(`whatsappAttachmentSources`, module contract 4.28.0); the dispatcher asks for it
+just before the send. New refusals: `ATTACHMENT_INVALID` and
+`ATTACHMENT_NOT_SUPPORTED`. `whatsapp_delivery` is registered at `1.6.0`.
+
 ### 5.1 Telegram delivery port (live, #965)
 
 - **Status:** **live since Issue #965** (ADR-0140, inert behind `TELEGRAM_ENABLED`). Unlike §5 it carries **operational and staff alerts only**, to a member of staff who bound their own private chat; it is never a fallback for WhatsApp or e-mail and no other channel falls back to it (ADR-0139).
