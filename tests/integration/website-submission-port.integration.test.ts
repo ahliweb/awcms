@@ -738,6 +738,23 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
         ),
         "a withdrawal that keeps the contact"
       );
+      // The worker's UPDATE on these columns can only ever write NULL.
+      for (const kept of [
+        "contact_encrypted = 'x'",
+        `email_hash = 'h1:${"a".repeat(64)}'`,
+        `phone_hash = 'h1:${"a".repeat(64)}'`
+      ]) {
+        await assertRejected(
+          change(
+            id,
+            systemWithdrawal("consent_not_confirmed").replace(
+              `${kept.split(" = ")[0]} = NULL`,
+              kept
+            )
+          ),
+          `a withdrawal that writes ${kept}`
+        );
+      }
       await assertRejected(
         change(id, "contact_encrypted = 'x'"),
         "a rewrite of a live contact"
