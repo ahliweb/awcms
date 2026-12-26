@@ -90,11 +90,14 @@ export function createChannelReplyCredentialAdapter(
 
   return {
     async resolveReplyCredential(tx, { tenantId, accountId }) {
-      const role = (await tx`SELECT current_user AS name`) as {
-        name: string;
-      }[];
+      // Both: a login that only assumed the role (`SET ROLE`), such as the one
+      // readiness uses, is not a reply job.
+      const role = (await tx`
+        SELECT session_user = ${CHANNEL_REPLY_ROLE_NAME}
+               AND current_user = ${CHANNEL_REPLY_ROLE_NAME} AS ok
+      `) as { ok: boolean }[];
 
-      if (role[0]?.name !== CHANNEL_REPLY_ROLE_NAME) {
+      if (!role[0]?.ok) {
         log("error", "channel_accounts.reply_credential.wrong_role", {
           tenantId,
           moduleKey: "channel_accounts"

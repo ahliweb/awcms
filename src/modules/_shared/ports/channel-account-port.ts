@@ -238,9 +238,13 @@ export interface ChannelPublisherCredentialPort {
 
 export type ReplyCredentialUnavailableReason =
   | SenderUnavailableReason
-  /** Not a kind of account a reply can be sent from through this port. */
+  /**
+   * Not a kind of account a reply can be sent from through this port. The role
+   * does not even see other providers (they answer `ACCOUNT_NOT_FOUND`), so this
+   * is the second layer, for a role policy that is wider than this port.
+   */
   | "NOT_A_REPLY_SENDER"
-  /** The connection is not `awcms_channel_reply`: a wiring mistake, never a state of the account. */
+  /** The connection did not log in as `awcms_channel_reply`: a wiring mistake, never a state of the account. */
   | "NOT_THE_REPLY_ROLE";
 
 export type ResolveReplyCredentialResult =

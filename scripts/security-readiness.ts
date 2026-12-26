@@ -11078,9 +11078,10 @@ export async function checkWorkerSetupRoleGrants(
 
     for (const { role, grants } of matrices) {
       const roleRows = (await sql`
-        SELECT rolsuper, rolbypassrls
+        SELECT rolsuper, rolbypassrls,
+               (rolcreaterole OR rolcreatedb OR rolreplication) AS elevated
         FROM pg_roles WHERE rolname = ${role}
-      `) as { rolsuper: boolean; rolbypassrls: boolean }[];
+      `) as { rolsuper: boolean; rolbypassrls: boolean; elevated: boolean }[];
 
       if (roleRows.length === 0) {
         // Opt-in default: this deployment uses the DATABASE_URL fallback and
@@ -11095,6 +11096,13 @@ export async function checkWorkerSetupRoleGrants(
       if (role0.rolsuper || role0.rolbypassrls) {
         findings.push(
           `${role} is ${role0.rolsuper ? "a SUPERUSER" : "BYPASSRLS"} — it would bypass every RLS policy, defeating the split`
+        );
+      }
+
+      // Issue #2333: this role reads access tokens and needs none of these.
+      if (role === "awcms_channel_reply" && role0.elevated) {
+        findings.push(
+          `${role} may create roles, create databases or replicate — sql/1005 gives it none of these`
         );
       }
 

@@ -77,9 +77,9 @@ Refresh is guarded by a **lease** (`acquireRefreshLease`, a compare-and-set on t
 `ChannelReplyCredentialPort` (capability `channel_account` 1.7.0) gives a job that replies the access token of ONE account, in memory, with the account's provider, kind and external id. **Closed by default:** the role cannot log in and nothing composes `createChannelReplyCredentialAdapter`.
 
 - **Who is answered.** A `connected` Facebook Page or Instagram professional account with a `granted` `reply` capability and a live grant. The resolver checks the full verdict, evidence and matrix version included; the row policies of `sql/1005` decide separately what the role can see.
-- **Everyone else gets a reason, never a value.** `NOT_THE_REPLY_ROLE` means the job connected as another role. `CONNECTION_EXPIRED` and `SECRET_STORE_UNAVAILABLE` can pass: hold the job and ask again.
+- **Everyone else gets a reason, never a value.** `NOT_THE_REPLY_ROLE` means the job logged in as another role (a login that only assumed this one counts too). `CONNECTION_EXPIRED` and `SECRET_STORE_UNAVAILABLE` can pass: hold the job and ask again.
 - **To activate it,** the module that sends replies adds its own job and connection string, checks at start that it is connected as the role (`assertConnectedAsDedicatedRole`), and gets the key ring in `scripts/jobs-env-allowlist.ts`. An operator then gives the role LOGIN and a password.
-- **Readiness.** `security:readiness` pins the grants, the four policies, the timeouts and the absence of memberships, and probes the role. Its login must be able to assume the role, like the other dedicated roles.
+- **Readiness.** `security:readiness` pins the grants, the four policies, the role attributes, the timeouts and the absence of memberships, and probes the role. The probe needs a superuser, or outside production the login described in [`deploy-coolify.md`](../../../docs/awcms/deploy-coolify.md).
 - **Limits.** The database cannot tell a token's reply permission from its publish permission. `awcms_app` can still read channel ciphertext (Issue #2352).
 
 ## The token role `awcms_social_token` (ADR-0174 slice S1, Issue #1473)

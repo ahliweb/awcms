@@ -54,6 +54,9 @@ BEGIN
 END
 $$;
 
+ALTER ROLE awcms_channel_reply
+  NOLOGIN NOSUPERUSER NOBYPASSRLS NOCREATEROLE NOCREATEDB NOREPLICATION;
+
 ALTER ROLE awcms_channel_reply SET idle_in_transaction_session_timeout = '15s';
 ALTER ROLE awcms_channel_reply SET transaction_timeout = '30s';
 

@@ -39,6 +39,7 @@ import { createChannelReplyCredentialAdapter } from "../../src/modules/channel-a
 import { revokeConnection } from "../../src/modules/channel-accounts/application/connection-directory";
 import {
   createKeyRingSecretStore,
+  SecretStoreError,
   type SecretStorePort
 } from "../../src/modules/channel-accounts/application/secret-store";
 import { resolveChannelSecretsRing } from "../../src/modules/channel-accounts/domain/channel-accounts-config";
@@ -386,6 +387,47 @@ suite("#2333: the channel reply role against PostgreSQL", () => {
     ).toEqual({ ok: false, reason: "NOT_THE_REPLY_ROLE" });
   });
 
+  test("a login that only assumed the role is refused too", async () => {
+    const row = await seed();
+    const result = await getAdminSql().begin(async (tx) => {
+      await tx`SELECT set_config('app.current_tenant_id', ${TENANT_A}, true)`;
+      await tx.unsafe(`SET LOCAL ROLE ${ROLE}`);
+
+      return createChannelReplyCredentialAdapter({
+        store,
+        env: ENV
+      }).resolveReplyCredential(tx, {
+        tenantId: TENANT_A,
+        accountId: row.accountId
+      });
+    });
+
+    expect(result).toEqual({ ok: false, reason: "NOT_THE_REPLY_ROLE" });
+  });
+
+  test("a token that stays missing, or no key ring, is a hold and is not asked for again and again", async () => {
+    const row = await seed();
+
+    for (const [code, calls] of [
+      ["SECRET_NOT_FOUND", 2],
+      ["KEY_RING_UNAVAILABLE", 1]
+    ] as const) {
+      let asked = 0;
+      const failing: SecretStorePort = {
+        ...store,
+        async resolve() {
+          asked += 1;
+          throw new SecretStoreError(code);
+        }
+      };
+
+      expect(
+        await resolve(TENANT_A, row.accountId, { store: failing })
+      ).toEqual({ ok: false, reason: "SECRET_STORE_UNAVAILABLE" });
+      expect({ code, asked }).toEqual({ code, asked: calls });
+    }
+  });
+
   test("the database alone shows the role one token and nothing else", async () => {
     const allowed = await seed();
 
@@ -487,6 +529,23 @@ suite("#2333: the channel reply role against PostgreSQL", () => {
       findings: []
     });
 
+    // The probe on its own, without the exact pins beside it.
+    for (const [find, hidden] of [
+      ["c.grant_state = 'active'", "an expired grant"],
+      ["k.state = 'granted'", "an account whose reply is denied"]
+    ] as const) {
+      try {
+        await admin.unsafe(widened(find, "true")).simple();
+
+        const probe = await probeChannelReplyRole(admin);
+
+        expect(probe.ran).toBe(true);
+        expect(probe.findings.join("\n")).toContain(hidden);
+      } finally {
+        await admin.unsafe(restore).simple();
+      }
+    }
+
     const mutations: [string, string, string?][] = [
       [
         "a second purpose",
@@ -499,7 +558,10 @@ suite("#2333: the channel reply role against PostgreSQL", () => {
       ["a passed expiry", widened("c.expires_at > now()", "true")],
       ["a degraded account", widened("a.status = 'connected'", "true")],
       ["a deleted account", widened("a.deleted_at IS NULL", "true")],
-      ["another capability", widened("k.state = 'granted'", "true")],
+      [
+        "a capability that is not granted",
+        widened("k.state = 'granted'", "true")
+      ],
       [
         "the tenant correlation",
         widened("c.tenant_id = awcms_channel_secrets.tenant_id", "true")
@@ -536,6 +598,11 @@ suite("#2333: the channel reply role against PostgreSQL", () => {
         "a relaxed timeout",
         `ALTER ROLE ${ROLE} SET transaction_timeout = '1h'`,
         `ALTER ROLE ${ROLE} SET transaction_timeout = '30s'`
+      ],
+      [
+        "a role attribute",
+        `ALTER ROLE ${ROLE} REPLICATION`,
+        `ALTER ROLE ${ROLE} NOREPLICATION`
       ],
       [
         "a definer function",
