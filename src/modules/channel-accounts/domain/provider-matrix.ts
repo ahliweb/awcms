@@ -15,8 +15,7 @@
  *                capability evidence is a written contract or authorisation.
  * - `not_offered` the official interface does not offer it. Always denied.
  * - `unverified` not yet verified against the official documentation. Treated as
- *                denied until the issue that implements the connector verifies it
- *                and bumps {@link PROVIDER_MATRIX_VERSION}.
+ *                denied until an issue verifies it and changes the cell.
  * - `not_applicable` the capability does not apply to this row. Always denied.
  * - `barred`     forbidden outright (LinkedIn member data into CRM, ADR-0148 I7).
  *                No configuration, evidence or contract reference unlocks it.
@@ -35,9 +34,16 @@
  * provider leaves its phase only through its own admission ADR, which edits the
  * row, the documentation and this file in one change.
  *
+ * ## When the version is bumped
+ *
+ * {@link PROVIDER_MATRIX_VERSION} is bumped when a cell on which a grant could
+ * already exist changes its meaning.
  * Adding a phase-gated row changes no existing cell, so it does not bump
  * {@link PROVIDER_MATRIX_VERSION}: a grant verified against version 1 was
- * verified against cells that are still exactly what they were.
+ * verified against cells that are still exactly what they were. The same holds
+ * for a cell that no grant could exist on and that stays refused for every kind
+ * that existed before (TikTok conversation cells, Issue #2334): a new version
+ * would refuse every grant of every provider until each is recorded again.
  */
 import type { ChannelAuthMode } from "./channel-accounts-constants";
 
@@ -164,11 +170,17 @@ export const PROVIDER_MATRIX: Readonly<Record<string, ProviderMatrixRow>> = {
     cells: cells(C, C, N, U, C, C, N, N, N)
   },
   tiktok: {
-    docLabel: "TikTok (Content Posting)",
+    docLabel: "TikTok creator / Business account",
     registrable: true,
     authModes: ["oauth2"],
-    kinds: { creator_account: {} },
-    cells: cells(C, N, N, U, U, U, N, R, N)
+    kinds: {
+      // Content Posting only: no messaging or comment scope exists for it.
+      creator_account: { denied: ["reply", "dm", "inbound", "comments"] },
+      // An account authorised through TikTok API for Business (Issue #2334).
+      // Publishing through it is another API, which is not admitted here.
+      business_account: { denied: ["publish"] }
+    },
+    cells: cells(C, R, R, R, R, U, N, R, N)
   },
   youtube: {
     docLabel: "YouTube channel",

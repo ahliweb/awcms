@@ -625,6 +625,7 @@ describe("which accounts can ever publish (a pre-filter, not a grant)", () => {
     ["instagram", "professional_account", true],
     ["threads", "profile", true],
     ["tiktok", "creator_account", true],
+    ["tiktok", "business_account", false],
     ["youtube", "channel", true],
     ["linkedin", "organization_page", true],
     ["telegram", "channel", true],

@@ -466,6 +466,7 @@ export const ID_CATALOG: CompiledCatalog = {
   "Bulk decision applied.": ["Keputusan massal diterapkan."],
   "Bullet": ["Butir"],
   "Business ID": ["ID usaha"],
+  "Business account": ["Akun bisnis"],
   "Business scope": ["Cakupan bisnis"],
   "By": ["Oleh"],
   "By component": ["Menurut komponen"],
