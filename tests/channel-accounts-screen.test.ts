@@ -65,6 +65,18 @@ describe("capabilityRowDisplay", () => {
     ).toEqual({ state: "unverified", disabled: true });
   });
 
+  test("a capability the account KIND can never hold is disabled, whatever the provider's cell reads (#2334)", () => {
+    for (const code of ["PROVIDER_NOT_OFFERED", "ACCOUNT_KIND_CONTAINER"]) {
+      expect(
+        capabilityRowDisplay({
+          matrixCell: "restricted",
+          state: "granted",
+          effective: { allowed: false, code }
+        })
+      ).toEqual({ state: "not_offered", disabled: true });
+    }
+  });
+
   test("a grantable cell shows the stored evidence state, enabled", () => {
     for (const matrixCell of ["candidate", "restricted"]) {
       expect(

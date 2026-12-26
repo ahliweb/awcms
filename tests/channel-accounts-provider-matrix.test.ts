@@ -506,6 +506,10 @@ describe("TikTok: conversation belongs to a Business account (#2334)", () => {
     const line = DOC.split("\n").find((text) => text.startsWith("| TikTok"))!;
     const cells = line.split("|").map((cell) => cell.trim());
 
+    expect(cells[2 + CHANNEL_CAPABILITIES.indexOf("publish")]).toStartWith(
+      "candidate (creator account only"
+    );
+
     for (const capability of CONVERSATION) {
       const cell = cells[2 + CHANNEL_CAPABILITIES.indexOf(capability)]!;
 
