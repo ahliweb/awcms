@@ -1,6 +1,7 @@
 import type { APIRoute } from "astro";
 
 import { fail, ok } from "../../../../modules/_shared/api-response";
+import { log } from "../../../../lib/logging/logger";
 import { getSetupDatabaseClient } from "../../../../lib/database/client";
 import {
   checkSharedRateLimit,
@@ -18,6 +19,10 @@ import {
 } from "../../../../lib/security/public-form-challenge";
 import { hashPassword } from "../../../../lib/auth/password";
 import { PasswordHashBusyError } from "../../../../lib/auth/password-hash-gate";
+import {
+  checkSetupBootstrapToken,
+  SETUP_BOOTSTRAP_TOKEN_HEADER
+} from "../../../../modules/tenant-admin/domain/setup-bootstrap-token";
 import { validateSetupInitializeInput } from "../../../../modules/tenant-admin/domain/setup-validation";
 import { bootstrapPlatformTenant } from "../../../../modules/tenant-admin/application/platform-bootstrap";
 
@@ -51,7 +56,7 @@ const SETUP_RATE_LIMIT_WINDOW_SEC = parsePositiveIntSetting(
  * that creates a tenant/office/owner from scratch.
  */
 export const POST: APIRoute = async ({ request, clientAddress }) => {
-  // Rate limit FIRST (cheapest rejection, before body read / Turnstile /
+  // Rate limit FIRST (cheapest rejection, before token / body read / Turnstile /
   // bootstrap) — mirrors login.ts. Keyed by source so a caller can't drive
   // unbounded siteverify round-trips or bootstrap attempts.
   const clientIp = resolveClientIp(request, clientAddress);
@@ -78,6 +83,26 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
       {},
       undefined,
       { "retry-after": String(rateLimit.retryAfterSec) }
+    );
+  }
+
+  // Second, before the body, the captcha, the password hash and any query: only
+  // the operator who set `SETUP_BOOTSTRAP_TOKEN` may run setup. One answer for
+  // every refusal; the log line tells the operator which one it was.
+  const tokenCheck = checkSetupBootstrapToken(
+    request.headers.get(SETUP_BOOTSTRAP_TOKEN_HEADER)
+  );
+
+  if (!tokenCheck.allowed) {
+    log("warning", "setup.bootstrap_token.refused", {
+      moduleKey: "tenant_admin",
+      reason: tokenCheck.reason
+    });
+
+    return fail(
+      403,
+      "SETUP_TOKEN_REQUIRED",
+      "Setup needs the X-Setup-Bootstrap-Token header with the value of SETUP_BOOTSTRAP_TOKEN on the server. The server log names the reason of a refusal."
     );
   }
 

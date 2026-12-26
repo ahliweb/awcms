@@ -370,6 +370,12 @@ Clears the delete stamps and records restored_at/restored_by. 404 when the id is
 - **operationId**: `postSetupInitialize`
 - **Security**: none (public endpoint)
 
+**Parameters**
+
+| Name                      | In     | Required | Type   | Description                                                                                                                                                                          |
+| ------------------------- | ------ | -------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `X-Setup-Bootstrap-Token` | header | no       | string | The value of `SETUP_BOOTSTRAP_TOKEN` on the server. Required when the deployment runs with `APP_ENV=production`, and wherever that variable is set. Checked before the body is read. |
+
 **Request body** (required): object
 
 **Responses**

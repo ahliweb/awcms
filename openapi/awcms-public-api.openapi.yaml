@@ -34765,6 +34765,13 @@ paths:
         - Tenant Admin
       summary: Bootstrap the first tenant, owner, office, role, and access assignment. Rejected once already locked.
       security: []
+      parameters:
+        - name: X-Setup-Bootstrap-Token
+          in: header
+          required: false
+          schema:
+            type: string
+          description: The value of `SETUP_BOOTSTRAP_TOKEN` on the server. Required when the deployment runs with `APP_ENV=production`, and wherever that variable is set. Checked before the body is read.
       requestBody:
         required: true
         content:
@@ -34859,6 +34866,21 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/ApiError"
+              examples:
+                alreadyCompleted:
+                  summary: Setup has already been completed.
+                  value:
+                    success: false
+                    error:
+                      code: ACCESS_DENIED
+                      message: Setup has already been completed.
+                tokenRequired:
+                  summary: The bootstrap token is missing or wrong, or the server has none.
+                  value:
+                    success: false
+                    error:
+                      code: SETUP_TOKEN_REQUIRED
+                      message: Setup needs the X-Setup-Bootstrap-Token header with the value of SETUP_BOOTSTRAP_TOKEN on the server. The server log names the reason of a refusal.
         "429":
           $ref: "#/components/responses/RateLimited"
         "503":
