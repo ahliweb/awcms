@@ -493,7 +493,7 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
         const foreignBefore = await rowOf(foreign);
         const attempt = (scope: string | null, tenantId: string) =>
           poolOf(role).begin(async (tx) => {
-            if (scope) {
+            if (scope !== null) {
               await tx`SELECT set_config('app.current_tenant_id', ${scope}, true)`;
             }
 
@@ -509,7 +509,10 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
           [T1, T2],
           [null, T1],
           [T1, "not-a-uuid"],
-          [T1, ""]
+          [T1, ""],
+          // What the setting says is not enough: it must be a tenant id.
+          ["", ""],
+          ["not-a-uuid", "not-a-uuid"]
         ] as const) {
           const error = await assertRejected(
             attempt(scope, tenantId),
@@ -877,6 +880,8 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
       const answers = [];
 
       for (const set of [
+        ERASE,
+        `${ERASE}, status = 'received'`,
         "status = 'received'",
         "status = 'withdrawn'",
         "withdrawn_at = NULL",
@@ -1222,11 +1227,12 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
       for (const [scope, tenantId] of [
         [T1, T2],
         [null, T1],
-        [T1, "not-a-uuid"]
+        [T1, "not-a-uuid"],
+        ["", ""]
       ] as const) {
         const error = await assertRejected(
           getRuntimeSql().begin(async (tx) => {
-            if (scope) {
+            if (scope !== null) {
               await tx`SELECT set_config('app.current_tenant_id', ${scope}, true)`;
             }
 
