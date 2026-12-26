@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0174-social-token-ingress-runs-as-its-own-database-role-derives-one-least-privilege-token-per-page-and-discards-the-user-token.md)
 
-<!-- i18n-source-hash: sha256:d25efb04b893aa45a1c24d1713c731e6ae939fe0775cebeca5dfc3f6a5eba57d -->
+<!-- i18n-source-hash: sha256:2dc2e9c762ab74731a20f8e74966c6d091c44140e5975c9e6b3ef39861673bde -->
 
 # ADR-0174 — Token ingress sosial berjalan sebagai role database sendiri, menurunkan satu token berhak-akses-minimum per Page, dan membuang token pengguna
 
@@ -86,6 +86,8 @@ Kelima provider lain tetap satu persetujuan, satu koneksi, satu pasang token; pe
 - **Token Page Facebook tidak punya refresh.** Ia diturunkan ulang hanya lewat otorisasi ulang. Jawaban `401` atau "token tidak valid" dari panggilan publish dispatcher sudah dipetakan ke `needs_reauth`; tidak ada yang mengulanginya di sini.
 - **Observabilitas.** Metrik mengikuti aturan kardinalitas rendah yang ada (keluarga provider, outcome; tidak pernah id tenant atau akun): koneksi per ember hari-menuju-kedaluwarsa, outcome refresh, outcome pertukaran, perebutan lease. Baris audit `info` untuk aktivasi dan `warning` untuk kegagalan refresh dan otorisasi ulang paksa, tanpa secret, kode, atau token di field mana pun. Jawaban seragam untuk "koneksi tidak ada", "bukan milikmu", dan "tidak boleh" pada pembacaan status yang terlihat operator (pelajaran 14).
 - **Permukaan operator.** Status hanya-baca di `/admin/channel-accounts` (hari menuju kedaluwarsa, kode outcome refresh terakhir, aksi Reconnect yang sudah ada sebagai `oauth/start`). Layar itu slice tersendiri, dengan entri `navigation`-nya dalam perubahan yang sama.
+
+**Amandemen (Issue #2333, 26 Desember 2026).** Role keempat membaca token akses sosial: `awcms_channel_reply` (`sql/1005`), untuk job yang membalas. Role itu tidak membuat dan tidak menyegarkan token, dan tidak ada role atau kebijakan ADR ini yang berubah. Lihat ADR-0148, amandemen bagian 5.
 
 ### 5. Di luar cakupan
 
