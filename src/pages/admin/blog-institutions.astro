@@ -408,7 +408,7 @@ const hasFilter = branchFilter !== undefined;
 
       <p class="form-error" id="institution-edit-error" role="alert" hidden />
 
-      <form id="institution-edit-form" class="admin-form">
+      <form method="post" id="institution-edit-form" class="admin-form">
         <input type="hidden" id="edit-institution-id" value={editing.id} />
 
         <div class="form-row">
@@ -517,7 +517,7 @@ const hasFilter = branchFilter !== undefined;
 
       <p class="form-error" id="institution-create-error" role="alert" hidden />
 
-      <form id="institution-create-form" class="admin-form">
+      <form method="post" id="institution-create-form" class="admin-form">
         <div class="form-row">
           <label for="create-name">{t("Name")}</label>
           <input id="create-name" name="name" type="text" required />

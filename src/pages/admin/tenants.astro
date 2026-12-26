@@ -250,7 +250,7 @@ function statusVariant(status: string): string {
           "The owner account is created with the password you set here \u2014 it is sent once and never stored by this screen. The new tenant receives the tenant-scoped permission catalogue only; platform permissions are never granted to a provisioned tenant."
         )}
       </p>
-      <form id="tenants-create-form" class="admin-create-form">
+      <form method="post" id="tenants-create-form" class="admin-create-form">
         <p
           id="tenants-create-error"
           class="admin-create-error"

@@ -306,7 +306,11 @@ const showIndexActions = canReconcile || canRebuild;
   {canReadSettings && settings && (
     <section class="admin-section fade-in-up" id="site-search-settings">
       <h2 class="admin-section-title">{t("Search configuration")}</h2>
-      <form id="site-search-settings-form" class="admin-create-form">
+      <form
+        method="post"
+        id="site-search-settings-form"
+        class="admin-create-form"
+      >
         <p class="form-legend">
           {canUpdateSettings
             ? t("These values shape the public search surface.")

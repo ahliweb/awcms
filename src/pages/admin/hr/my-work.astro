@@ -290,7 +290,11 @@ const messages = hrMessages(t);
         </h2>
 
         {canRequest && current && (
-          <form id="correction-form" class="admin-create-form fade-in-up">
+          <form
+            method="post"
+            id="correction-form"
+            class="admin-create-form fade-in-up"
+          >
             <p class="form-legend">{t("Request a correction")}</p>
             <p
               id="correction-form-error"

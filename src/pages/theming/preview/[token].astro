@@ -54,13 +54,13 @@ const tokenCssHref = `/theming/preview-tokens/${encodeURIComponent(token)}.css`;
         )}
       </section>
     ))}
-    <form class="theme-section" aria-label="Sample contact form">
+    <form method="post" class="theme-section" aria-label="Sample contact form">
       <h2>Contact</h2>
       <label>
         Email
         <input type="email" name="email" autocomplete="email" />
       </label>
-      <button type="submit" class="theme-cta">
+      <button type="button" class="theme-cta">
         Send
       </button>
     </form>

@@ -735,7 +735,7 @@ const detailMissing =
               <h3 id="procurement-supplier-add-heading">
                 {t("Register a supplier")}
               </h3>
-              <form id="supplier-form" class="admin-create-form">
+              <form method="post" id="supplier-form" class="admin-create-form">
                 <label for="supplier-code">
                   {t("Vendor code")}
                   <input
@@ -929,6 +929,7 @@ const detailMissing =
 
           {data.canUpdateSupplier ? (
             <form
+              method="post"
               id="supplier-edit-form"
               class="admin-create-form"
               data-supplier-id={supplier_.id}
@@ -1145,6 +1146,7 @@ const detailMissing =
 
             {data.canUpdateSupplier && (
               <form
+                method="post"
                 id="identifier-form"
                 class="admin-create-form"
                 data-supplier-id={supplier_.id}
@@ -1239,7 +1241,7 @@ const detailMissing =
               <h3 id="procurement-document-add-heading">
                 {t("New draft document")}
               </h3>
-              <form id="document-form" class="admin-create-form">
+              <form method="post" id="document-form" class="admin-create-form">
                 <p class="admin-card-hint">
                   {t(
                     "A draft moves no stock. Submit it to freeze its lines, then finalise it to post the movements through the stock ledger."
@@ -1776,6 +1778,7 @@ const detailMissing =
               data.canCancelDocument && (
                 <>
                   <form
+                    method="post"
                     id="document-cancel-form"
                     class="js-document-reason-form"
                     data-action="cancel"
@@ -1803,6 +1806,7 @@ const detailMissing =
             {document_.status === "finalised" && data.canReverseDocument && (
               <>
                 <form
+                  method="post"
                   id="document-reverse-form"
                   class="js-document-reason-form"
                   data-action="reverse"
@@ -1858,7 +1862,7 @@ const detailMissing =
                 )}
           </p>
           {data.canConfigurePolicy && (
-            <form id="policy-form" class="admin-create-form">
+            <form method="post" id="policy-form" class="admin-create-form">
               <label for="policy-threshold">
                 {t("Approval threshold")}
                 <input

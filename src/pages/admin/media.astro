@@ -628,6 +628,7 @@ const columnCount = canActOnAny ? 10 : 9;
         )}
       </p>
       <form
+        method="post"
         id="media-upload-form"
         class="admin-form media-upload-form"
         data-max-bytes={uploadMaxBytes}
@@ -1063,7 +1064,7 @@ const columnCount = canActOnAny ? 10 : 9;
 
       <p class="form-error" id="media-rights-error" role="alert" hidden />
 
-      <form class="admin-form" id="media-rights-fields">
+      <form method="post" class="admin-form" id="media-rights-fields">
         <input type="hidden" id="media-rights-id" value={rightsEditing.id} />
 
         <div class="form-field">

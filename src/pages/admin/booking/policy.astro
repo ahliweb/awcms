@@ -127,7 +127,7 @@ const messages = bookingMessages(t);
           {t("You can read the policy but not change it.")}
         </p>
       )}
-      <form id="policy-form" class="admin-form fade-in-up">
+      <form method="post" id="policy-form" class="admin-form fade-in-up">
         <fieldset class="admin-fieldset" disabled={!canConfigure}>
           <legend>{t("Holds")}</legend>
           <label for="policy-default-hold">

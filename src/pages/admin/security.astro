@@ -300,7 +300,11 @@ const mfaContradiction =
             </p>
           )}
 
-          <form class="admin-create-form" id="security-policy-form">
+          <form
+            method="post"
+            class="admin-create-form"
+            id="security-policy-form"
+          >
             <p class="form-legend">{t("Sign-in methods")}</p>
             <p
               id="security-policy-error"
@@ -437,7 +441,7 @@ const mfaContradiction =
             </p>
           )}
 
-          <form class="admin-create-form" id="security-mfa-form">
+          <form method="post" class="admin-create-form" id="security-mfa-form">
             <p class="form-legend">{t("Enforcement level")}</p>
             <p
               id="security-mfa-error"

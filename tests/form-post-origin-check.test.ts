@@ -1,21 +1,21 @@
 /**
- * Native form POSTs are unusable in this deployment, and nothing else says so.
+ * Nothing may DEPEND on a native form POST, and nothing else says so.
  *
- * Astro's `checkOrigin` (`astro/dist/core/app/origin-check.js`) refuses any
- * request whose content-type is form-like unless
- * `request.headers.get("origin") === url.origin`. This deployment terminates TLS
- * at Traefik while the app listens on plain HTTP, so `url.origin` is `http://…`
- * and the browser's `Origin` is `https://…`. Those strings never match, so every
- * native `<form method="post">` is answered
+ * Astro's `checkOrigin` (`astro/dist/core/app/origin-check.js`) lets a form-like
+ * request through when the browser says `Sec-Fetch-Site: same-origin`. A client
+ * without that header is judged by `Origin === url.origin`, and this deployment
+ * terminates TLS at Traefik while the app listens on plain HTTP, so the two
+ * never match and the answer is
  * `403 Cross-site POST form submissions are forbidden`.
  *
- * It shipped to production in v9.1.0 because the failure needs a TLS-terminating
- * proxy to appear: dev, `bun run build`, and the Playwright smoke test all speak
- * plain HTTP to the app, where the two origins DO match. No gate could see it,
- * and the feature it broke — the only route to Indonesian — looked fine locally.
+ * It shipped to production in v9.1.0, when the header was not consulted, because
+ * the failure needs a TLS-terminating proxy to appear: dev, `bun run build`, and
+ * the Playwright smoke test all speak plain HTTP to the app.
  *
- * So the rule is asserted here instead: a form that POSTs must be intercepted by
- * script and re-sent as JSON, which `checkOrigin` exempts because a cross-site
+ * Every form declares `method="post"` so that a submit before its script has run
+ * never puts a field in the address (`form-post-method.test.ts`). That is a
+ * fallback, not a way to use the screen: a form must be intercepted by script
+ * and re-sent as JSON, which `checkOrigin` exempts because a cross-site
  * `application/json` POST is already stopped by CORS preflight.
  */
 import { describe, expect, test } from "bun:test";
@@ -35,23 +35,53 @@ function walk(dir: string, out: string[] = []): string[] {
   return out;
 }
 
-const POSTING_FORM = /<form\b[^>]*\bmethod\s*=\s*["']post["']/i;
+const POSTING_FORM =
+  /(?<!`)<form\b(?:"[^"]*"|'[^']*'|\{(?:[^{}]|\{[^{}]*\})*\}|[^>"'{])*>/gi;
 
 describe("no native form POST survives Astro's origin check", () => {
-  const posting: string[] = [];
+  const posting = new Map<string, { source: string; tags: string[] }>();
 
   for (const file of walk(SRC_ROOT)) {
-    const body = stripComments(readFileSync(file, "utf8"));
-    if (POSTING_FORM.test(body)) posting.push(relative(REPO_ROOT, file));
+    const source = stripComments(readFileSync(file, "utf8"));
+    const tags = (source.match(POSTING_FORM) ?? []).filter((tag) =>
+      /\smethod\s*=\s*["']?post\b/i.test(tag)
+    );
+    if (tags.length > 0) {
+      posting.set(relative(REPO_ROOT, file), { source, tags });
+    }
   }
 
   /**
-   * Not a style rule — a bound. Every posting form is a place this trap can
-   * reappear, and the interception that saves it is checked below by name. A new
-   * entry here is a new thing to verify, not a formatting question.
+   * An `action` is how a form asks to be submitted natively. The switcher is the
+   * one that has one, and its interception is checked below by name.
    */
-  test("the set of posting forms is still the one known form", () => {
-    expect(posting).toEqual(["src/components/LanguageSwitcher.astro"]);
+  test("only the switcher form names an action", () => {
+    const withAction = [...posting]
+      .filter(([, { tags }]) =>
+        tags.some((tag) => /\s(?:form)?action\s*=/i.test(tag))
+      )
+      .map(([file]) => file);
+
+    expect(withAction).toEqual(["src/components/LanguageSwitcher.astro"]);
+  });
+
+  test("a screen with a form carries a script", () => {
+    const scriptless = [...posting]
+      .filter(([file]) => file.endsWith(".astro"))
+      .filter(
+        ([, { source }]) => !/<(?:script|AdminFormScript)\b/i.test(source)
+      )
+      .map(([file]) => file)
+      .sort();
+
+    expect(scriptless).toEqual([
+      // A card whose pages bind the form they pass an id to.
+      "src/components/AdminFormCard.astro",
+      // Loaded by AdminLayout; checked below.
+      "src/components/LanguageSwitcher.astro",
+      // A sample form in a theme preview; it does nothing.
+      "src/pages/theming/preview/[token].astro"
+    ]);
   });
 
   test("its native submit is cancelled, in the module that carries it", () => {

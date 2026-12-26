@@ -211,7 +211,7 @@ const columns = 6 + (canDelete ? 1 : 0);
             "Records registration intent only. The server becomes reachable only after its OMES pull worker completes enrollment."
           )}
         </p>
-        <form class="admin-create-form" id="server-register-form">
+        <form method="post" class="admin-create-form" id="server-register-form">
           <label for="reg-hostname">{t("Hostname")}</label>
           <input
             id="reg-hostname"

@@ -454,7 +454,7 @@ const editingWidget =
         {editingTemplate ? t("Edit template") : t("Create a template")}
       </h2>
 
-      <form class="admin-form" id="template-form">
+      <form method="post" class="admin-form" id="template-form">
         <input
           type="hidden"
           id="template-id"
@@ -649,7 +649,7 @@ const editingWidget =
         {editingMenu ? t("Edit menu") : t("Create a menu")}
       </h2>
 
-      <form class="admin-form" id="menu-form">
+      <form method="post" class="admin-form" id="menu-form">
         <input type="hidden" id="menu-id" value={editingMenu?.id ?? ""} />
 
         {!editingMenu && (
@@ -819,7 +819,7 @@ const editingWidget =
         {editingWidget ? t("Edit widget") : t("Create a widget")}
       </h2>
 
-      <form class="admin-form" id="widget-form">
+      <form method="post" class="admin-form" id="widget-form">
         <input type="hidden" id="widget-id" value={editingWidget?.id ?? ""} />
 
         <div class="admin-form-row">
@@ -924,7 +924,7 @@ const editingWidget =
       </p>
 
       {canConfigureTheme && (
-        <form class="admin-form" id="theme-form">
+        <form method="post" class="admin-form" id="theme-form">
           <div class="admin-form-row">
             <label for="theme-mode">{t("Mode")}</label>
             <select id="theme-mode" name="mode">

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:2f01d30e210c8223142b14e8e69624692c10a26ee1c05cf0e2140bc1a3b1f839 -->
+<!-- i18n-source-hash: sha256:f5235742821769ea1fbe50057f2abf79d6f08ed3ca822138944b60e43ceb4028 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 
@@ -551,6 +551,7 @@ Aturan pola (sudah diimplementasikan — ikuti, jangan regresi):
 - **Select kustom**: caret digambar via CSS (`.auth-select::after`, trik border), bukan `data:` URI SVG — tetap CSP-safe; native `<select>` tetap dipakai.
 - **Entrance kartu** `@keyframes auth-card-rise` = `transform`-saja (translateY), BUKAN utility `.fade-in-up` yang dari `opacity:0` (lihat §Motion — hindari flag kontras axe pada teks utama). Sertakan guard reduced-motion lokal.
 - **CSP ketat (single-owner)**: `tokens.css`/`motion.css` + `<style>` scoped semua di-emit sebagai `<link>` eksternal same-origin (`build.inlineStylesheets: "never"`, `astro.config.mjs`); script login = modul yang di-bundle (bukan `is:inline`); satu-satunya `is:inline` `<script src>` adalah loader Cloudflare Turnstile, dan hanya saat `isTurnstileRequired()` (`src/lib/security/turnstile.ts`).
+- **Formulir aman sebelum skripnya jalan.** Setiap `<form>` menyatakan `method="post"` (atau `dialog`), agar Enter yang terlalu cepat, skrip yang gagal dimuat, atau skrip yang dimatikan tidak pernah menaruh isian di alamat; formulir filter dan pencarian native (GET) terdaftar di `tests/form-post-method.test.ts` dan tidak memuat isian sensitif. `/login`, `/register`, `/forgot-password`, `/reset-password` dan `/accept-invitation`, yang semua formulirnya dikirim skrip, juga mendapat `form-action 'none'`: tekanan yang terlalu cepat tidak mengirim apa pun dan yang sudah diketik tetap di halaman. Jangan beri halaman itu formulir ber-`action`.
 - **Dokumen XML punya CSP sendiri (Issue #1798).** Respons ber-`Content-Type` `application/xml`, `text/xml` atau `application/*+xml` (sitemap dan feed blog; tidak pernah `image/svg+xml`) membawa `XML_DOCUMENT_CSP` (`default-src 'none'; style-src 'unsafe-inline'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'`) sebagai ganti kebijakan halaman, karena penampil XML bawaan peramban menggambar pohonnya dengan gaya inline dan kebijakan halaman memblokirnya. `'unsafe-inline'` hanya ada pada kebijakan itu; HTML dan JSON tetap memakai kebijakan halaman yang tidak memilikinya. Pilihan dibuat oleh `documentKindForContentType` di `src/lib/security/security-headers.ts`, yang tetap satu-satunya pemilik CSP.
 - **i18n**: string di kelima layar ini masih bahasa Inggris literal. Itu celah nyata yang tersisa, bukan rencana yang menunggu tooling — katalognya sudah ada (§Internationalization) dan `i18n:screens:check` mencakup `/admin/*`, bukan halaman auth publik, jadi tak ada yang mengukurnya. Menerjemahkannya berarti menambahkan kalimat-kalimatnya ke `locales/*.po` lalu membungkusnya; kerjakan sekali jalan per halaman, dan sebaiknya kelimanya sekaligus agar pilihan katanya konsisten.
 

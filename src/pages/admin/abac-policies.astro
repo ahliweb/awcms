@@ -122,7 +122,11 @@ const canUpdate = canConfigure;
   )}
 
   {canCreate && (
-    <form id="policy-create-form" class="admin-create-form fade-in-up">
+    <form
+      method="post"
+      id="policy-create-form"
+      class="admin-create-form fade-in-up"
+    >
       <p class="form-legend">{t("Create a policy")}</p>
       <p
         id="policy-create-error"
