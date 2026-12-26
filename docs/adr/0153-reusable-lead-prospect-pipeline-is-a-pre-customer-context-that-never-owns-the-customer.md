@@ -243,3 +243,40 @@ erDiagram
 ## Follow-up links
 
 - #1166 implements the module and carries T-L1 to T-U1 after this ADR is Accepted; #1165 consumes the events as stop signals and waits for this ADR; #1164 links conversations by reference after #1144; #1153 is the website intake source; #1140 and #1144 supply the account and inbound contracts; awcms-one #463 and #464 consume the port and the reporting projection and wait for the upstream issues **and** a subtree sync as a merge commit. Each is built, reviewed and gated as an ordinary change.
+
+## Addendum 2026-12-26 — a contact value may leave in clear, one at a time, by two ways (Issue #2336)
+
+The module stored every contact point encrypted and answered the masked form only. Staff who had to call a prospect kept the number somewhere else, where no permission, erasure or audit reaches it, and a product module that has to send a message had no way to the address. Until now the README said that a reveal needs its own admission. This is it.
+
+### What is decided
+
+1. **A reveal for a person.** `POST /api/v1/crm-leads/leads/{id}/contact-points/{contactPointId}/reveal` answers one value of one lead. It needs `crm_leads.contact_points.reveal` **and** `crm_leads.leads.read` for that lead, each in the lead's scope (ADR-0181), as the CSV export already needs its own key and `leads.read` (#1675). `leads.read` is also asked for on its own, before anything is counted: the scope decisions answer yes to everybody while the rollback switch `CRM_LEADS_SCOPE_ENFORCED` is `false`, so they alone would let the new key reveal without it. After that both scope decisions always run. **Who holds the new key:** `sql/1022` gives it to no role. The owner role of a tenant created afterwards holds it from the start, like every tenant permission, and the owner role of an existing tenant gets it from `identity-access:permissions:backfill`. Every other role holds it only when somebody grants it. A partner or another delegated actor is a user of the tenant (ADR-0090), so with both keys it can reveal too, under its own limit and named in the audit row.
+2. **The limit is 30 attempts per person in 60 minutes, and it refuses** (owner decision of 26 December 2026). It is a rolling hour, not a clock hour, which would let 60 through around the change of the hour. The attempts are counted in PostgreSQL (`sql/1021`), by one statement that counts and adds under a row lock. The shared limiter is not used: it counts per process when Redis is away, and the limit of the route class only reports by default (ADR-0193).
+3. **An attempt is counted before the lookup,** and a miss or a failed decryption counts too, so the limit also bounds guessing and at the limit an unknown id is answered like a real one. A request that is refused before that point (`400`, `401`, `403`, `503`) is not an attempt.
+4. **One `404`** for an unknown id, a lead of another tenant or outside the scope, a deleted or anonymised lead, a revoked or erased contact point and a contact point of another lead. For a caller who holds both keys for the same offices, a lead outside them also runs the same statements as an unknown id. **A merged and a converted lead are answered:** a merge leaves the contact points on the absorbed lead and does not copy them, so refusing it would lose the number.
+5. **Audit.** Every value that leaves is one row at warning with the person, the lead, the contact point and the kind, never the value, in the same transaction. Of the refusals the first per person per hour is written; a metric counts all of them.
+6. **Every kind of contact point can be revealed,** the identifier on a platform (`platform_id`) included: the issue speaks of the contact of a lead without a limit to phone and e-mail, and staff need the handle to find the person there. The send destination of the next item answers phone and e-mail only.
+7. **A destination for a product module that sends.** The port `crm_lead` 1.3.0 adds `resolveContactDestination`. It answers one value inside the caller's transaction and holds the lead until that ends. With several live contact points it answers their ids and does not choose. A converted lead is answered. For a merged lead it answers `not_open`, unlike the reveal: a person can judge an old number, a module should send to the survivor.
+8. **L6 is narrowed.** "The port carries opaque ids and attribution references only" now has one exception, `resolveContactDestination`. The rest of L6 is unchanged: no contact value in an event, an audit row, a log, an idempotency record or an AI context. L11 is unchanged too: a contact point is not a consent, and the caller asks the channel's own ledger.
+
+### What a consumer of the destination owes
+
+It decides its actor's permission and writes its own audit row (the port does neither). It commits before it sends. When it stores the value, it does so encrypted under its own keys, with its own subject-data and retention descriptors, with the lead id and the contact point id beside it, and it erases the copy when the lead is anonymised. The anonymisation publishes no event today, so the consumer asks `readLeadState`. The files that may import the adapter that decrypts are a list in a test (`tests/crm-leads-contact-reveal.test.ts`), empty at the time of this addendum.
+
+### Consequences
+
+- **Positive:** a number is read where the permission, the scope, the erasure and the audit are. A leaked session reads at most 30 values an hour.
+- **Negative:** the requests of one person for a reveal run one after the other (they share a row). The limit is per tenant user, so an administrator who can create users can multiply it; those users are in the audit trail.
+- **Negative:** an audit row says that a value was shown, not what was done with it.
+- `crm_follow_up` cannot use the new adapter without a change of its own gate, which allows `crm-lead-port-adapter` by name only (`crm-follow-up:scope:check`). That is intended.
+- The generic erasure of a staff member (ADR-0094) empties the times of their attempts. Otherwise the last ones stay until the person asks again.
+- **Rollback:** take the permission away from the roles (at once, no release), or revert the code. The table can stay; nothing else reads it.
+
+### Rejected alternatives
+
+- **An enrolled second factor or a step-up for the reveal.** The two reveals that exist (`website_engagement`, `procurement`) ask for none, and the flag would lock the feature out where `AUTH_MFA_ENABLED` is off, which is the default. A later decision can add the flag to the permission.
+- **The value in the lead's own answer for a holder of the permission.** It would leave with every list and every page load, uncounted.
+- **An `Idempotency-Key`.** The stored answer would keep the value for 30 days where the erasure does not reach.
+- **An audit row for every refusal.** A client that keeps asking could fill the audit table.
+- **A send destination for background jobs.** `awcms_worker` has no right on the contact table and no job container has the keys. Giving it both would let one job read every contact of every tenant; that needs its own ADR. A module resolves while the request runs.
+- **A button on the lead screen now.** Issue #2336 leaves the screens alone. Until there is one, the reveal is used through the API.

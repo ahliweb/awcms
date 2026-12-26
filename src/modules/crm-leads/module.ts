@@ -5,6 +5,7 @@ import type {
 } from "../_shared/module-contract";
 import {
   CONTACT_LINKS_ACTIVITY_CODE,
+  CONTACT_POINTS_ACTIVITY_CODE,
   PROFILE_LINKS_ACTIVITY_CODE,
   CONVERSIONS_ACTIVITY_CODE,
   CRM_LEADS_EVENT_TYPES,
@@ -250,6 +251,12 @@ export const crmLeadsModule = defineModule({
         "Export ONE lead's own data for the data subject's access request as JSON (masked contact points only, staff notes as metadata only; requires an enrolled MFA factor; high-risk, audited at critical)"
     },
     {
+      activityCode: CONTACT_POINTS_ACTIVITY_CODE,
+      action: "reveal",
+      description:
+        "Reveal ONE contact point of ONE lead in clear (also needs leads.read for that lead; at most 30 attempts per person in 60 minutes; high-risk, audited at warning)"
+    },
+    {
       activityCode: STAGES_ACTIVITY_CODE,
       action: "update",
       description:
@@ -431,6 +438,12 @@ export const crmLeadsModule = defineModule({
       reason: CRM_LEADS_PRIVILEGE_REASON
     },
     {
+      table: "awcms_crm_lead_contact_reveal_budgets",
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason:
+        "sql/1021 (Issue #2336). The attempts of one person to reveal a contact. DELETE is removed: a removed row would give the person a new hour. INSERT and UPDATE stay (one statement counts an attempt; another stamps the audited refusal; the generic erasure of a person empties both columns)."
+    },
+    {
       table: "awcms_crm_lead_source_touches",
       appMay: ["SELECT", "INSERT"],
       reason: CRM_LEADS_PRIVILEGE_REASON
@@ -499,6 +512,11 @@ export const crmLeadsModule = defineModule({
         table: "awcms_crm_leads_settings",
         reason:
           "ADR-0153 / Issue #1166. One row per tenant (primary key tenant_id), written only by a holder of `pipelines.configure`: the ceiling is the number of tenants. It holds a switch and a window length."
+      },
+      {
+        table: "awcms_crm_lead_contact_reveal_budgets",
+        reason:
+          "Issue #2336. One row per person of a tenant (primary key tenant_id, tenant_user_id) with at most 30 times in it (CHECK), replaced by the next attempt: the ceiling is the number of tenant users, not the traffic."
       },
       {
         table: "awcms_crm_pipelines",
@@ -614,6 +632,23 @@ export const crmLeadsModule = defineModule({
       rationale: `A lead's email, phone or platform id as ciphertext, keyed hash and masked form. The only tenant-user column is the stamp of who added it. ${LEAD_PERSON_NOTE}`,
       redactedColumns: ["value_encrypted", "value_hash", "value_masked"]
     }),
+    {
+      key: `${CRM_LEADS_MODULE_KEY}.lead_contact_reveal_budgets`,
+      tableName: "awcms_crm_lead_contact_reveal_budgets",
+      ownerModuleKey: CRM_LEADS_MODULE_KEY,
+      subjectColumns: [
+        {
+          column: "tenant_user_id",
+          references: "tenant_user",
+          kind: "subject"
+        }
+      ],
+      exportable: true,
+      erasure: "anonymize",
+      anonymizedColumns: ["attempted_at", "refusal_audited_at"],
+      rationale:
+        "Up to 30 times at which this STAFF MEMBER asked to reveal a lead's contact, and the time of their last audited refusal (Issue #2336). It is about their own conduct: no lead, no contact point and no value. Times older than 60 minutes are dropped when they ask again, so the last ones stay until then, also after the person has left; an erasure of the person empties both columns and keeps the row, because DELETE is not granted. The audit trail, not this table, is the record of what was revealed."
+    },
     stamps({
       key: "lead_source_touches",
       tableName: "awcms_crm_lead_source_touches",

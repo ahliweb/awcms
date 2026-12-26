@@ -286,6 +286,12 @@ export const NOT_YET_SCREENED: readonly string[] = [
   "crm_leads.contact_links.create",
   "crm_leads.contact_links.read",
   "crm_leads.contact_links.revoke",
+  // crm_leads.contact_points (1) — Issue #2336. API-first: the issue leaves the
+  // screens alone, so a contact is revealed through
+  // `POST /api/v1/crm-leads/leads/{id}/contact-points/{contactPointId}/reveal`;
+  // a button on the lead screen is the recorded follow-up. SYSTEM admin, built
+  // here.
+  "crm_leads.contact_points.reveal",
   // crm_leads.reports (1) — Issue #1681. API-first: the funnel report is read
   // through `GET /api/v1/crm-leads/reports/funnel`; the issue puts the report
   // UI out of scope. SYSTEM admin, built here when the report screen is asked
