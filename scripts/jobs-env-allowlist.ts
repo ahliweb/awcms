@@ -1547,6 +1547,33 @@ export const READER_FILE_EXCUSES: readonly {
 ];
 
 /**
+ * The only file that runs a module's `subjectData[].eraser` (Issue #2341).
+ */
+export const SUBJECT_ERASER_RUNNER =
+  "src/modules/data-lifecycle/application/subject-data-executor.ts";
+
+/**
+ * Imports that a module descriptor makes only inside an `eraser`. Every job
+ * loads every descriptor, but only a job that also reaches
+ * {@link SUBJECT_ERASER_RUNNER} can run one, so for any other job the reach
+ * test does not follow this edge. The same file reached another way still
+ * counts. The test proves both halves: the runner is the only caller, and the
+ * descriptor names the file nowhere but in its erasers.
+ */
+export const SUBJECT_ERASER_EDGES: readonly {
+  from: string;
+  to: string;
+  reason: string;
+}[] = [
+  {
+    from: "src/modules/whatsapp-delivery/module.ts",
+    to: "src/modules/whatsapp-delivery/application/whatsapp-recipient-erasure.ts",
+    reason:
+      "finds a person's rows by the keyed hash of their number; an approved data-subject request runs it in the web process"
+  }
+];
+
+/**
  * `import(...)` sites the tracer cannot follow. The reach test fails on any
  * other, so a new computed import cannot quietly hide a reader from the graph.
  *

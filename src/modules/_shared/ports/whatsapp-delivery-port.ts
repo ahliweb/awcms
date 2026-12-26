@@ -1,3 +1,5 @@
+import type { LegalHoldGuardPort } from "./legal-hold-guard-port";
+
 /**
  * `WhatsappDeliveryPort` — the capability port of `whatsapp_delivery`
  * (Issue #963, ADR-0133 section 8, ADR-0011).
@@ -68,6 +70,14 @@
  * code `outcome_unknown`: the person MAY have it. Do not enqueue it again
  * without asking someone. A later status from Meta can still change that row
  * to `sent`.
+ *
+ * ## Port version 1.5.0: erase a recipient (Issue #2341)
+ *
+ * ADDITIVE: `eraseRecipient`. It empties the number and the content of every
+ * message to one number, cancels what still waits, and KEEPS the ban of
+ * somebody who asked to stop. A consumer that erases a lead or a guest calls it
+ * with the number, in the transaction of its own erasure, before it forgets the
+ * number itself. A cancelled message then reads `recipient_erased`.
  *
  * - The sender is `senderAccountId`, else the prospective default of the
  *   message's business scope, else the deployment sender, and is SNAPSHOTTED on
@@ -222,4 +232,43 @@ export interface WhatsappDeliveryPort {
     tenantId: string,
     correlationId: string
   ): Promise<number>;
+  /**
+   * Port 1.5.0. Irreversible. Runs as the application role only (a worker's
+   * transaction is refused by the database), makes no access check, and writes
+   * its own audit row with counts. It reaches every message to the number,
+   * whichever profile it was sent for: ask first when a number is shared.
+   */
+  eraseRecipient(
+    tx: WhatsappTenantTx,
+    input: EraseWhatsappRecipientInput
+  ): Promise<EraseWhatsappRecipientResult>;
 }
+
+export type EraseWhatsappRecipientInput = {
+  tenantId: string;
+  phone: string;
+  /** The composition root's adapter; a hold on the WhatsApp queue wins over the erasure. */
+  legalHoldGuard: LegalHoldGuardPort;
+  /** Who asked for it, for the audit row. */
+  actorTenantUserId?: string;
+  correlationId?: string;
+};
+
+export type EraseWhatsappRecipientResult =
+  | {
+      outcome: "erased";
+      messages: number;
+      /** Of those, the ones that will not be sent any more. */
+      cancelled: number;
+      /** Of those, the ones that were being sent: the person may still get them. */
+      outcomeUnknown: number;
+      attempts: number;
+      consents: number;
+      suppressions: number;
+      serviceWindows: number;
+    }
+  /** Nothing was written. */
+  | { outcome: "invalid_phone" }
+  | { outcome: "misconfigured" }
+  /** A legal hold covers the WhatsApp queue. Repeat after its release. */
+  | { outcome: "held" };

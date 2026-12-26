@@ -265,6 +265,11 @@ export type TraceOptions = {
    * "everything" (Issue #1869).
    */
   stopAt?: readonly string[];
+  /**
+   * Single edges the walk does not follow, both ends repo-relative (Issue
+   * #2341). The target is still in `files` when any OTHER file imports it.
+   */
+  skipEdges?: readonly { from: string; to: string }[];
 };
 
 /** Every file reachable from `entry` through static (and literal dynamic) imports. */
@@ -275,6 +280,11 @@ export function traceImports(
 ): ImportTrace {
   const stopAt = new Set(
     (options.stopAt ?? []).map((file) => path.resolve(root, file))
+  );
+  const skipped = new Set(
+    (options.skipEdges ?? []).map(
+      ({ from, to }) => `${path.resolve(root, from)} ${path.resolve(root, to)}`
+    )
   );
   const entryAbsolute = path.resolve(root, entry);
   const seen = new Set<string>();
@@ -320,7 +330,7 @@ export function traceImports(
       const resolved = resolveRelative(current, specifier);
       if (resolved === null) {
         unresolved.push({ from: toRepoPath(root, current), specifier });
-      } else {
+      } else if (!skipped.has(`${current} ${resolved}`)) {
         queue.push(resolved);
       }
     }

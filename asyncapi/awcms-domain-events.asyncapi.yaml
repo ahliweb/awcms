@@ -310,7 +310,9 @@ channels:
       retryable provider rejection, exhausted retries, or a template that is no
       longer registered. Producer: `whatsapp-delivery/application/whatsapp-
       dispatch.ts` and, for an abandoned `at_most_once` send past its expiry,
-      `whatsapp-queue-purge.ts`. Same payload shape as `message.queued` with `status` failed
+      `whatsapp-queue-purge.ts`, and, for a send in progress to a person who was
+      erased, `whatsapp-recipient-erasure.ts` (`recipientMasked` is then
+      `[erased]`). Same payload shape as `message.queued` with `status` failed
       and a coarse `failureCode` (including `senderAccountId` for a tenant-owned
       sender). Since Issue #1141 `failureCode` may be `sender_unavailable`: the
       row's sender was revoked, disabled, disconnected, unapproved or has no

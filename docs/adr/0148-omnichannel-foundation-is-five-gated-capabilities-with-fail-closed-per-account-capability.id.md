@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.md)
 
-<!-- i18n-source-hash: sha256:b3ab85a5b4171a953d675841079de35d4592376d07e619d73047194b6d0caa7b -->
+<!-- i18n-source-hash: sha256:a7cb9f309ff552edb8291482ca40a91381c1f62fa694372b16b7b57bab428047 -->
 
 # ADR-0148 — Fondasi omnichannel adalah lima kapabilitas yang digerbangi terpisah, bukan satu modul; kapabilitas provider bersifat fail-closed per akun
 

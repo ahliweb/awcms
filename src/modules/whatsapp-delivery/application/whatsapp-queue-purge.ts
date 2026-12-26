@@ -145,8 +145,10 @@ export async function purgeWhatsappQueue(
               WHEN status = 'sending' AND send_started_at IS NOT NULL
               THEN 'The provider may have received this message; it was not sent again, to avoid a duplicate.'
               ELSE 'Message passed its expiry before it was sent.' END,
-            body = CASE WHEN contains_secret THEN '' ELSE body END,
-            variables = CASE WHEN contains_secret THEN '{}'::jsonb
+            body = CASE WHEN contains_secret OR clear_content_at_end
+                        THEN '' ELSE body END,
+            variables = CASE WHEN contains_secret OR clear_content_at_end
+                        THEN '{}'::jsonb
                              ELSE variables END,
             updated_at = now()
         WHERE id IN (
