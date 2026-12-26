@@ -7,20 +7,21 @@
 #
 # ## What is deliberately NOT here
 #
-# No operation returns a decrypted contact value (lists and details carry the
-# masked form only; a lookup is an exact keyed-hash match), and no mutation
-# response carries the display name. No operation creates a customer, a profile
-# or a consent (ADR-0153 N1-N3). The website_form and inbound_message intake
-# paths are made by event consumers under a tenant rule (see the intake-rules
-# operations), never over HTTP. CSV import/export, milestones, typed extensions, consent references,
-# notes and the reporting projection are recorded follow-ups.
+# One operation returns a decrypted contact value, one per request: the contact
+# reveal (Issue #2336). Lists, details and exports carry the masked form only, a
+# lookup is an exact keyed-hash match, and no mutation response carries the
+# display name. No operation creates a customer, a profile or a consent (ADR-0153
+# N1-N3). The website_form and inbound_message intake paths are made by event
+# consumers under a tenant rule (see the intake-rules operations), never over
+# HTTP. CSV import is a recorded follow-up.
 #
 # Every operation answers `503 CRM_LEADS_DISABLED` (after authorization) unless
 # the deployment enables the module; every mutation refuses a machine credential
-# (`403 INTERACTIVE_SESSION_REQUIRED`) EXCEPT `POST /intake` (Issue #1685), the one
-# write an integration may reach, which refuses a person instead; and every lead
-# write answers
-# `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off.
+# (`403 INTERACTIVE_SESSION_REQUIRED`; the contact reveal answers
+# `403 ACCESS_DENIED`) EXCEPT `POST /intake` (Issue #1685), the one write an
+# integration may reach, which refuses a person instead; and every lead write
+# answers `409 CRM_LEADS_TENANT_DISABLED` while the tenant switch is off. The
+# reveal writes no lead, so that switch does not apply to it.
 paths:
   /api/v1/crm-leads/settings:
     get:
@@ -1608,9 +1609,10 @@ paths:
         "Issue #2336, ADR-0153 (addendum of 26 December 2026). Answers ONE stored contact value of ONE lead in clear, so that a
         signed-in person can call or write to them; every other operation of this module keeps the masked form. No request body.
         Requires `crm_leads.contact_points.reveal` AND `crm_leads.leads.read` for this lead, each in the lead's business scope
-        (ADR-0181). A machine credential is refused with `403 ACCESS_DENIED`. LIMIT: 30 attempts per person in 60 minutes, counted
+        (ADR-0181). A caller without one of the two is `403 ACCESS_DENIED`, whatever the ids, and that is not an attempt. A machine
+        credential is refused with `403 ACCESS_DENIED`. LIMIT: 30 attempts per person in 60 minutes, counted
         in the database; the next one is `429 RATE_LIMITED` with `Retry-After`, and the first refusal of a person in an hour is
-        audited. Every request that is past the permission, the deployment switch, the keys and the shape of the ids is an attempt,
+        audited. Every request that is past the permissions, the deployment switch, the keys and the shape of the ids is an attempt,
         a `404` and a `500 DECRYPTION_FAILED` included; at the limit an unknown id is answered `429` too. ONE `404` for an unknown
         id, a lead outside the caller's scope, a deleted or anonymised lead, a revoked or erased contact point and a contact point
         of another lead. A merged and a converted lead are answered. Each answered value is audited at warning

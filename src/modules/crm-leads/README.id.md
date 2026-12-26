@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:8f62c381c98bb8feb954e5ecea41b9409ded6c6088026d038bcdc0565804fa24 -->
+<!-- i18n-source-hash: sha256:97208a794c1cebe6f1d136e7cde415273f122f1386c42e12727838b2f8b81f86 -->
 
 # `crm_leads`
 
@@ -96,15 +96,15 @@ Ada dua jalan ke nilai kontak dalam bentuk asli, dan tidak ada yang lain.
 
 **Untuk orang: `POST /leads/{id}/contact-points/{contactPointId}/reveal`** (`application/contact-reveal.ts` dan route-nya). Jawabannya `{contactPointId, leadId, kind, platform, value}` untuk SATU titik kontak.
 
-- **Izin.** `crm_leads.contact_points.reveal` (`sql/1022`, berisiko tinggi) DAN `crm_leads.leads.read` untuk lead itu, masing-masing dalam cakupan lead. Tidak ada role yang sudah ada memegang kunci baru ini: tenant yang memberikannya. Tenant yang dibuat sebelum `sql/1022` mendapatkannya di role owner lewat `bun run identity-access:permissions:backfill`. Kredensial mesin ditolak. Tidak ada faktor kedua yang diminta.
+- **Izin.** `crm_leads.contact_points.reveal` (`sql/1022`, berisiko tinggi) DAN `crm_leads.leads.read` untuk lead itu, masing-masing dalam cakupan lead. Tanpa salah satunya jawabannya `403`, juga selama `CRM_LEADS_SCOPE_ENFORCED=false`. Migrasi tidak memberikan kunci baru ini ke role mana pun. Role owner milik tenant yang dibuat setelah `sql/1022` memegangnya sejak awal; role owner milik tenant yang sudah ada mendapatkannya dari `bun run identity-access:permissions:backfill`; role lain hanya bila ada yang memberikannya. Partner atau aktor delegasi lain yang memegang kedua kunci juga bisa membuka nilai. Kredensial mesin ditolak. Tidak ada faktor kedua yang diminta.
 - **Batas.** 30 percobaan per orang dalam 60 menit terakhir, lalu `429 RATE_LIMITED` dengan `Retry-After`. Hitungannya sebuah baris di `awcms_crm_lead_contact_reveal_budgets` (`sql/1021`), bukan di Redis: pembatas bersama menghitung per proses saat Redis tidak ada. `404` dan dekripsi yang gagal adalah percobaan; `400`, `401`, `403`, dan `503` bukan. Batas berlaku per tenant user, jadi siapa pun yang bisa membuat pengguna bisa melipatgandakannya.
-- **Urutan.** Izin, sakelar deployment, kunci, bentuk id, percobaan, lalu kedua keputusan cakupan dan pencarian. Di batasnya, id yang tidak dikenal juga `429`.
+- **Urutan.** `contact_points.reveal`, sakelar deployment, `leads.read`, kunci, bentuk id, percobaan, lalu kedua keputusan cakupan dan pencarian. Di batasnya, id yang tidak dikenal juga `429`.
 - **Satu `404`** untuk id tak dikenal, lead tenant lain, lead di luar cakupan, lead yang dihapus atau dianonimkan, titik kontak yang dicabut atau terhapus, dan titik kontak milik lead lain. Lead yang di-merge dijawab, karena merge membiarkan titik kontaknya di sana; begitu juga lead yang sudah dikonversi.
 - **Audit.** Satu baris `crm_leads.contact_point.reveal` tingkat warning per nilai, berisi id dan jenisnya, tidak pernah nilainya; bila tidak bisa ditulis, tidak ada yang dijawab. Dari penolakan, yang pertama per orang per jam yang ditulis (`crm_leads.contact_point.reveal_refused`); metrik `crm_lead_contact_reveal_refused_total` menghitung semuanya.
 - **Tanpa `Idempotency-Key`.** Jawaban yang disimpan akan menahan nilainya 30 hari di luar jangkauan penghapusan.
 - **`500 DECRYPTION_FAILED`** berarti kunci yang dipakai saat menulis nilai itu sudah tidak ada di ring. Log menyebut titik kontaknya dan sebuah kode.
 
-**Untuk modul produk yang mengirim: `CrmLeadPort.resolveContactDestination`** (port 1.3.0). Ia menjawab nilai di dalam transaksi pemanggil dan mengunci lead `FOR SHARE` sampai transaksi itu selesai. Hasilnya: `resolved`, `ambiguous` (beberapa yang hidup: hanya id, pemanggil yang memilih), `not_found`, `not_open` (di-merge atau dianonimkan), `no_contact`, `input_invalid`, `keys_unavailable`, `undecryptable`. Port tidak memutuskan izin dan tidak menulis baris audit; kewajiban pemanggil ada di berkas port, dimulai dari consent. Hanya `createCrmLeadContactPortAdapter()` yang bisa mendekripsi; sebuah tes memegang daftar berkas yang mengimpornya, yang sekarang kosong. Ia bekerja untuk request, bukan untuk job latar: `awcms_worker` tidak punya hak pada tabel ini, dan tidak ada job yang diberi kuncinya.
+**Untuk modul produk yang mengirim: `CrmLeadPort.resolveContactDestination`** (port 1.3.0). Ia menjawab nilai di dalam transaksi pemanggil dan mengunci lead `FOR SHARE` sampai transaksi itu selesai. Hanya telepon dan e-mail; lead yang sudah dikonversi dijawab. Hasilnya: `resolved`, `ambiguous` (beberapa yang hidup: hanya id, pemanggil yang memilih), `not_found`, `not_open` (di-merge atau dianonimkan), `no_contact`, `input_invalid`, `keys_unavailable`, `undecryptable`. Port tidak memutuskan izin dan tidak menulis baris audit; kewajiban pemanggil ada di berkas port, dimulai dari consent. Hanya `createCrmLeadContactPortAdapter()` yang bisa mendekripsi; sebuah tes memegang daftar berkas yang mengimpornya, yang sekarang kosong, dan menolak key ring yang diberikan ke adapter bersama di tempat lain. Ia bekerja untuk request, bukan untuk job latar: `awcms_worker` tidak punya hak pada tabel ini, dan tidak ada job yang diberi kuncinya.
 
 Belum ada layar untuk reveal (`NOT_YET_SCREENED`).
 

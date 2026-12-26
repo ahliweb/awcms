@@ -220,6 +220,9 @@ export interface CrmLeadPort {
    *   publishes no event today: ask `readLeadState` before each send and for
    *   what still waits, and erase the copy when the status is `anonymized`.
    *
+   * A converted lead is answered like any open one: its person can still be
+   * written to. A merged one is `not_open`: ask for the survivor.
+   *
    * With several live contact points of the kind and no `contactPointId` the
    * answer is `ambiguous`: which number to write to is the caller's decision.
    */

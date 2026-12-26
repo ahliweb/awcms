@@ -11,12 +11,19 @@
 -- High-risk (`reveal` is in HIGH_RISK_ACTIONS). Enforced by the route in the
 -- same change (the permission-never-seeded trap in AGENTS.md).
 --
--- Deliberately NOT granted to any existing role. Nobody could read a contact in
--- clear before, so nobody holds it until the tenant grants it. Fail-closed.
+-- ## Who holds it
 --
--- Same limitation as every prior permission-seed migration: this extends the
--- GLOBAL catalog only; a tenant created earlier needs
--- `bun run identity-access:permissions:backfill` to give its owner role the key.
+-- This migration extends the GLOBAL catalog and grants nothing, so no role that
+-- exists when it runs holds the key. Nobody could read a contact in clear
+-- before. Two things do grant it, both to the `owner` role and to no other:
+--
+--   * a tenant created AFTER this migration: `platform-bootstrap.ts` gives its
+--     owner role every tenant permission that exists then, this one included;
+--   * `bun run identity-access:permissions:backfill`, for the owner role of a
+--     tenant created earlier.
+--
+-- Every other role holds it only when somebody of the tenant grants it. A tenant
+-- that wants its owner role without it removes it from that role.
 INSERT INTO awcms_permissions (module_key, activity_code, action, description)
 VALUES
   ('crm_leads', 'contact_points', 'reveal',

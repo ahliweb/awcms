@@ -28,6 +28,7 @@ import {
   CONTACT_POINT_AAD_PURPOSE,
   CRM_LEADS_GUARDS
 } from "../../../../../../../../modules/crm-leads/domain/crm-leads-constants";
+import { authorizeInTransaction } from "../../../../../../../../modules/identity-access/application/access-guard";
 
 const NO_STORE = { "cache-control": "no-store" };
 
@@ -47,12 +48,14 @@ function missing(): Response {
  * them. Every other answer of this module keeps the masked form.
  *
  * - **Permission.** `crm_leads.contact_points.reveal` AND `crm_leads.leads.read`
- *   for this lead, each in the lead's scope (ADR-0181). Both decisions always
- *   run. A machine credential is refused by the guard: a disclosure is an
+ *   for this lead, each in the lead's scope (ADR-0181). `leads.read` is asked for
+ *   on its own first (`403`, not an attempt), because the scope decision answers
+ *   yes to everybody while `CRM_LEADS_SCOPE_ENFORCED=false`. Then both scope
+ *   decisions always run. A machine credential is refused by the guard: a disclosure is an
  *   accountable act of a person, and a product module that sends a message uses
  *   `CrmLeadPort.resolveContactDestination`.
  * - **Limit.** 30 attempts per person in 60 minutes, counted in PostgreSQL.
- *   Everything past the id check counts, a `404` and a failed decryption
+ *   Everything past the permissions and the id check counts, a `404` and a failed decryption
  *   included, so the limit also bounds guessing. It is taken BEFORE the lookup:
  *   at the limit an unknown id and a real one are both `429`.
  * - **One `404`.** An unknown id, another tenant's lead, a lead outside the
@@ -74,9 +77,21 @@ export const POST = defineTenantRoute({
   authorize: CRM_LEADS_GUARDS.revealContactPoints,
   handler: async (context) => {
     const { tx, tenantId, auth } = context;
+    // The deployment switch. Its refusal of a machine credential is a second
+    // line here: `machineWrite: "refuse"` stops one before the handler.
     const refusal = mutationRefusal(auth);
 
     if (refusal) return refusal;
+
+    const read = await authorizeInTransaction(
+      tx,
+      tenantId,
+      context.tokenHash,
+      context.now,
+      CRM_LEADS_GUARDS.readLeads
+    );
+
+    if (!read.allowed) return read.denied;
 
     const rings = requireRings();
 
