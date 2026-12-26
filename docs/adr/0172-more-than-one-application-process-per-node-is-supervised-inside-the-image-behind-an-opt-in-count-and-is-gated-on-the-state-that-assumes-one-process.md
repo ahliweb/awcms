@@ -131,3 +131,15 @@ The owner approved every recommendation in "Open questions". The Decision sectio
 7. **Q7, default count:** the recommended production value stays 1 process until a production-like baseline (#1281) exists.
 
 Acceptance of the ADR does not lift any gate: the count may exceed 1 anywhere only after Decision 3 and the measurement plan pass. Implementation is split into issues under #1454.
+
+## Addendum of 26 December 2026: connection timeouts and drain at one process
+
+Decision 1 said that the default count of 1 changes nothing. Two things now apply to every serving process, one-process boot included:
+
+1. `headersTimeout`, `requestTimeout` and `keepAliveTimeout` are set on the server from `APP_HEADERS_TIMEOUT_MS`, `APP_REQUEST_TIMEOUT_MS` and `APP_KEEP_ALIVE_TIMEOUT_MS`, with `connectionsCheckingInterval` at 1 s. Measured under Bun 1.4.5: the three are applied, but the first two only at each check; Bun also closes an incomplete request header at about 12 s on its own, so that is the largest header timeout accepted.
+2. The drain of Decision 3.4 is installed at a count of 1 too. A stop now waits for requests in flight, up to `APP_SHUTDOWN_TIMEOUT_MS`, instead of ending them.
+
+3. The drain announces itself before it closes the listener. Event streams end with `stream-expired`, as at their lifetime ceiling, so that an open screen does not hold a stop until the timeout; the clients reconnect.
+4. The server entry and the application are two bundles. The announcement and the pool closers are therefore shared through `globalThis` under `Symbol.for` keys; before this, the drain closed only the pools of the entry's own copy, which had opened none.
+
+The supervisor is still not loaded at a count of 1.

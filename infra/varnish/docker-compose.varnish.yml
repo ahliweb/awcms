@@ -51,6 +51,10 @@ services:
     # against every object until the lurker collects them, so an oversized cache
     # makes invalidation slower, not just memory-hungrier — size this to the
     # content that is actually hot, not to the total corpus.
+    # `backend_idle_timeout` is how long Varnish keeps an unused connection to
+    # the app (its default is 60 s). It stays below the app's keep-alive
+    # (`APP_KEEP_ALIVE_TIMEOUT_MS`, 5000), so that Varnish never reuses a
+    # connection the app is closing. Lower both together.
     command: >-
       varnishd -F
       -a :80
@@ -58,6 +62,7 @@ services:
       -s malloc,256m
       -p default_ttl=0
       -p default_grace=0
+      -p backend_idle_timeout=4
     # `default_ttl=0` is deliberate belt-and-braces: even if `vcl_backend_response`
     # were bypassed, an untagged response would get a zero TTL rather than
     # Varnish's stock 120s. Three independent layers now have to fail before an
