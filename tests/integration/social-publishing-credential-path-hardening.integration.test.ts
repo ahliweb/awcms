@@ -489,7 +489,11 @@ suite("the #1145 credential-path review fixes against PostgreSQL", () => {
         revokeConnection(tx, store, TENANT_A, page.connectionId)
       );
 
-      expect(revoked).toEqual({ outcome: "revoked", accountsRevoked: 1 });
+      expect(revoked).toEqual({
+        outcome: "revoked",
+        accountsRevoked: 1,
+        webhookSubscriptionsEnded: 0
+      });
       expect(await secretExists(page.accessSecretId)).toBe(false);
       expect(await secretExists(page.refreshSecretId)).toBe(false);
       expect(sibling.accountId).not.toBe(page.accountId);

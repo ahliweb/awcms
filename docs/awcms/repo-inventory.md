@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 439   |
-| `awcms_*` tables                    | 301   |
-| Tables with `FORCE` RLS             | 279   |
+| Migrations                          | 440   |
+| `awcms_*` tables                    | 302   |
+| Tables with `FORCE` RLS             | 280   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1395  |
+| Test files                          | 1397  |
 | Route files                         | 753   |
 | ADR                                 | 400   |
 
@@ -499,11 +499,12 @@
 | 432 | `sql/1003_awcms_whatsapp_clear_content_at_end.sql`                     |
 | 433 | `sql/1004_awcms_whatsapp_attachment.sql`                               |
 | 434 | `sql/1005_awcms_channel_reply_role.sql`                                |
-| 435 | `sql/1020_awcms_crm_follow_up_consent_ledgers.sql`                     |
-| 436 | `sql/1021_awcms_crm_lead_contact_reveal_budgets.sql`                   |
-| 437 | `sql/1022_awcms_crm_leads_contact_reveal_permission.sql`               |
-| 438 | `sql/1023_awcms_crm_follow_up_staff_tasks.sql`                         |
-| 439 | `sql/1024_awcms_crm_follow_up_task_create_permission.sql`              |
+| 435 | `sql/1006_awcms_channel_app_webhook_accounts.sql`                      |
+| 436 | `sql/1020_awcms_crm_follow_up_consent_ledgers.sql`                     |
+| 437 | `sql/1021_awcms_crm_lead_contact_reveal_budgets.sql`                   |
+| 438 | `sql/1022_awcms_crm_leads_contact_reveal_permission.sql`               |
+| 439 | `sql/1023_awcms_crm_follow_up_staff_tasks.sql`                         |
+| 440 | `sql/1024_awcms_crm_follow_up_task_create_permission.sql`              |
 
 ### Tables & Row-Level Security
 
@@ -559,6 +560,7 @@
 | `awcms_channel_provider_connections`           | `sql/318_awcms_channel_accounts_schema.sql`                | yes | yes   |
 | `awcms_channel_provider_risk_acknowledgements` | `sql/340_awcms_channel_provider_risk_acknowledgements.sql` | yes | yes   |
 | `awcms_channel_secrets`                        | `sql/318_awcms_channel_accounts_schema.sql`                | yes | yes   |
+| `awcms_channel_webhook_subscription_accounts`  | `sql/1006_awcms_channel_app_webhook_accounts.sql`          | yes | yes   |
 | `awcms_channel_webhook_subscriptions`          | `sql/318_awcms_channel_accounts_schema.sql`                | yes | yes   |
 | `awcms_comments_abuse_events`                  | `sql/066_awcms_comments_schema.sql`                        | yes | yes   |
 | `awcms_comments_comments`                      | `sql/066_awcms_comments_schema.sql`                        | yes | yes   |
@@ -815,9 +817,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 963        |
+| `(root)`      | 964        |
 | `e2e`         | 46         |
-| `integration` | 384        |
+| `integration` | 385        |
 | `unit`        | 2          |
 
 ### Routes

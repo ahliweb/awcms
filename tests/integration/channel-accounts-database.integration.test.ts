@@ -500,7 +500,7 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
         relforcerowsecurity: boolean;
       }[];
 
-      expect(rows.length).toBe(9);
+      expect(rows.length).toBe(10);
 
       for (const row of rows) {
         expect(row.relrowsecurity, row.relname).toBe(true);
@@ -1145,7 +1145,11 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
         revokeConnection(tx, store, T1, connection)
       );
 
-      expect(revoked).toEqual({ outcome: "revoked", accountsRevoked: 1 });
+      expect(revoked).toEqual({
+        outcome: "revoked",
+        accountsRevoked: 1,
+        webhookSubscriptionsEnded: 0
+      });
       expect(
         await inTenant(T1, (tx) => resolveCapability(tx, T1, id, "publish"))
       ).toEqual({ allowed: false, code: "ACCOUNT_NOT_USABLE" });
@@ -1664,7 +1668,11 @@ suite("channel_accounts database behaviour (Issue #1140)", () => {
       expect(await secretCount(T1)).toBe(2);
       expect(
         await inTenant(T1, (tx) => revokeConnection(tx, store, T1, connection))
-      ).toEqual({ outcome: "revoked", accountsRevoked: 0 });
+      ).toEqual({
+        outcome: "revoked",
+        accountsRevoked: 0,
+        webhookSubscriptionsEnded: 0
+      });
       expect(await secretCount(T1)).toBe(0);
 
       const view = await inTenant(T1, (tx) =>

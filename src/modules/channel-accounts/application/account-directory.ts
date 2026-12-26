@@ -40,7 +40,7 @@ import {
   isBotPublishAuthorized
 } from "./publish-authorization-directory";
 import type { SecretStorePort } from "./secret-store";
-import { revokeAccountWebhookSubscriptions } from "./webhook-subscription-directory";
+import { revokeAccountWebhookSubscriptions } from "./webhook-subscription-end";
 
 export type AccountView = {
   id: string;

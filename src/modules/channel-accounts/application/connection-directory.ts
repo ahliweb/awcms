@@ -52,6 +52,7 @@ import {
 } from "./oauth-adapter-registry";
 import { SecretStoreError } from "./secret-store-error";
 import type { SecretStorePort } from "./secret-store";
+import { revokeAccountsWebhookSubscriptions } from "./webhook-subscription-end";
 
 const MAX_PENDING_STATES_PER_PERSON = 10;
 const MAX_REFRESH_FAILURES = 5;
@@ -1289,7 +1290,11 @@ export async function recordRefreshOutcome(
 // ---------------------------------------------------------------------------
 
 export type RevokeOutcome =
-  | { outcome: "revoked"; accountsRevoked: number }
+  | {
+      outcome: "revoked";
+      accountsRevoked: number;
+      webhookSubscriptionsEnded: number;
+    }
   | { outcome: "not_found" }
   | { outcome: "refused"; code: "GRANT_STATE_INVALID" };
 
@@ -1353,6 +1358,15 @@ export async function revokeConnection(
     if (secretId) await store.remove(tx, tenantId, secretId);
   }
 
+  // In id order, as every path that ends several accounts locks them.
+  await tx`
+    SELECT id FROM awcms_channel_accounts
+    WHERE tenant_id = ${tenantId} AND connection_id = ${connectionId}
+      AND deleted_at IS NULL AND status <> 'revoked'
+    ORDER BY id
+    FOR UPDATE
+  `;
+
   const accounts = (await tx`
     UPDATE awcms_channel_accounts
     SET status = 'revoked', status_reason = 'CONNECTION_REVOKED',
@@ -1361,9 +1375,22 @@ export async function revokeConnection(
     WHERE tenant_id = ${tenantId} AND connection_id = ${connectionId}
       AND deleted_at IS NULL AND status <> 'revoked'
     RETURNING id
-  `) as unknown[];
+  `) as { id: string }[];
 
-  return { outcome: "revoked", accountsRevoked: accounts.length };
+  // An account that ended receives nothing more: its webhook subscriptions end
+  // as they do on a disconnect, app secret included (Issue #2332).
+  const webhookSubscriptionsEnded = await revokeAccountsWebhookSubscriptions(
+    tx,
+    store,
+    tenantId,
+    accounts.map((account) => account.id)
+  );
+
+  return {
+    outcome: "revoked",
+    accountsRevoked: accounts.length,
+    webhookSubscriptionsEnded
+  };
 }
 
 // ---------------------------------------------------------------------------

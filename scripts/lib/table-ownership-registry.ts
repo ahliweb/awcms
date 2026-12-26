@@ -79,6 +79,7 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
     "awcms_channel_provider_connections",
     "awcms_channel_provider_risk_acknowledgements",
     "awcms_channel_secrets",
+    "awcms_channel_webhook_subscription_accounts",
     "awcms_channel_webhook_subscriptions"
   ],
   comments: [
