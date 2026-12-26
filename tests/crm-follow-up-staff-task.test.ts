@@ -61,6 +61,7 @@ describe("the body of a staff task is a closed shape", () => {
     ["title", { text: "Call" }],
     ["title", "Call\u0000back"],
     ["title", "Call\nback"],
+    ["title", "Call back\n"],
     ["dueAt", undefined],
     ["dueAt", "tomorrow"],
     ["dueAt", "2027-03-12"],
@@ -83,6 +84,69 @@ describe("the body of a staff task is a closed shape", () => {
     ["note", "Call"]
   ])("refuses %s = %p and names the field only", (field, value) => {
     expect(fieldsOf({ ...GOOD, [field]: value })).toEqual([field]);
+  });
+
+  // By code point, so that this file holds no invisible character itself.
+  const INVISIBLE: readonly (readonly [string, number])[] = [
+    ["a null character", 0x0000],
+    ["a tab", 0x0009],
+    ["a C1 control", 0x0085],
+    ["a soft hyphen", 0x00ad],
+    ["a zero width space", 0x200b],
+    ["a zero width joiner", 0x200d],
+    ["a right-to-left mark", 0x200f],
+    ["a line separator", 0x2028],
+    ["a paragraph separator", 0x2029],
+    ["a right-to-left override", 0x202e],
+    ["a left-to-right isolate", 0x2066],
+    ["a byte order mark", 0xfeff],
+    ["a language tag", 0xe0001],
+    ["a lone surrogate", 0xd800]
+  ];
+  const titleErrors = (title: string) => {
+    const result = validateStaffTask({ ...GOOD, title }, NOW);
+
+    return result.valid ? [] : result.errors;
+  };
+
+  test.each(INVISIBLE)(
+    "refuses a title with %s, with a code and the position and without the value",
+    (_name, codePoint) => {
+      const hidden = String.fromCodePoint(codePoint);
+
+      for (const [title, position] of [
+        [hidden, 0],
+        [`${hidden}Call back`, 0],
+        [`Call back${hidden}`, 9],
+        // A code point outside the basic plane counts as one.
+        [` \u{1F4DE}${hidden}Call`, 2]
+      ] as const) {
+        expect(titleErrors(title)).toEqual([
+          {
+            field: "title",
+            message: "title has a control or invisible character.",
+            code: "INVISIBLE_CHARACTER",
+            position
+          }
+        ]);
+      }
+    }
+  );
+
+  test("keeps other scripts, accents and emoji, in composed form", () => {
+    for (const title of [
+      "\u{1F4DE} Ren\u00e9",
+      "\u0627\u062a\u0635\u0644",
+      "\u96fb\u8a71"
+    ]) {
+      expect(titleErrors(title)).toEqual([]);
+    }
+
+    expect(
+      validateStaffTask({ ...GOOD, title: "Rene\u0301" }, NOW)
+    ).toMatchObject({ value: { title: "Ren\u00e9" } });
+    // The limit counts the composed form.
+    expect(titleErrors("e\u0301".repeat(MAX_TITLE_LENGTH))).toEqual([]);
   });
 
   test("refuses anything that is not an object", () => {

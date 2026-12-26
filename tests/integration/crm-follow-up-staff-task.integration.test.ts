@@ -8,7 +8,8 @@
  *     stop refuse the creation, each with a closed reason;
  *   * nothing about the tasks of RULES changes while a staff task exists;
  *   * the title is emptied when the task ends and when the lead is erased, by the
- *     database, and never reaches a mail, an audit row or a log;
+ *     database, and never reaches a mail, an audit row or a log; a legal hold
+ *     delays that, and no reader shows the title of a closed task meanwhile;
  *   * the database refuses a malformed staff task and any staff task of the
  *     unattended worker.
  *
@@ -44,15 +45,19 @@ import {
 } from "../../scripts/crm-follow-up-retention-purge";
 import { createCrmFollowUpDispatchComposition } from "../../scripts/lib/crm-follow-up-dispatch-composition";
 import {
+  CRM_FOLLOW_UP_STAFF_TASK_FUNCTIONS,
   CRM_FOLLOW_UP_STAFF_TASK_POLICIES,
   CRM_FOLLOW_UP_STAFF_TASK_TRIGGERS,
+  pinInvokerFunction,
   pinPolicyExpression,
   pinTriggerFunction
 } from "../../scripts/security-readiness";
 import { resetDatabaseCircuitBreakerForTests } from "../../src/lib/database/circuit-breaker";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import { TENANT_RETENTION_LOCK_NAMESPACE } from "../../src/lib/database/tenant-retention-lock";
 import type { DomainEventForHandler } from "../../src/modules/_shared/domain-event-consumer-contract";
 import type { LegalHoldGuardPort } from "../../src/modules/_shared/ports/legal-hold-guard-port";
+import { moveLead } from "../../src/modules/crm-leads/application/lead-lifecycle";
 import { createCrmLeadPortAdapter } from "../../src/modules/crm-leads/application/crm-lead-port-adapter";
 import { handleContactReplied } from "../../src/modules/crm-follow-up/application/contact-reply-consumer";
 import { runFollowUpDispatchPass } from "../../src/modules/crm-follow-up/application/follow-up-dispatch";
@@ -65,6 +70,10 @@ import {
 } from "../../src/modules/crm-follow-up/application/staff-task";
 import { eraseStaffTaskTitles } from "../../src/modules/crm-follow-up/application/staff-title-erasure";
 import {
+  fetchTaskDetail,
+  listTasks
+} from "../../src/modules/crm-follow-up/application/task-directory";
+import {
   cancelTask,
   completeTask,
   reassignLeadOwnerTasks,
@@ -76,7 +85,12 @@ import {
   STOP_KINDS,
   type StopKind
 } from "../../src/modules/crm-follow-up/domain/crm-follow-up-constants";
+import { CRM_FOLLOW_UP_LIFECYCLE_KEYS } from "../../src/modules/crm-follow-up/domain/crm-follow-up-lifecycle";
 import type { RuleDefinition } from "../../src/modules/crm-follow-up/domain/rule-definition";
+import {
+  createLegalHold,
+  releaseLegalHold
+} from "../../src/modules/data-lifecycle/application/legal-hold-service";
 import { appendDomainEvent } from "../../src/modules/domain-event-runtime/application/append-domain-event";
 import { DEFAULT_EMAIL_TEMPLATES } from "../../src/modules/email/domain/email-default-templates";
 import { createEmailWorkflowNotificationAdapter } from "../../src/modules/email/application/workflow-notification-port-adapter";
@@ -910,6 +924,82 @@ suite("a follow-up task made by staff (#2337)", () => {
       });
     });
 
+    test("moving the lead to a disqualified stage records a stop and cancels an open staff task", async () => {
+      await getAdminSql().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          INSERT INTO awcms_crm_pipeline_stages
+            (tenant_id, revision_id, stage_key, name, position, category)
+          VALUES (${TENANT}, ${pipe.revisionId}, 'not_a_fit', 'Not a fit', 2,
+                  'disqualified')
+        `;
+        await tx`
+          INSERT INTO awcms_crm_pipeline_transitions
+            (tenant_id, revision_id, from_stage_key, to_stage_key)
+          VALUES (${TENANT}, ${pipe.revisionId}, 'new_lead', 'not_a_fit')
+        `;
+      });
+
+      const lead = await seedLead();
+
+      await created(lead, owner);
+
+      // The real move, then every event it published, through the real consumer.
+      expect(
+        await asApp((tx) =>
+          moveLead(
+            tx,
+            TENANT,
+            owner,
+            lead,
+            {
+              expectedVersion: 1,
+              toStageKey: "not_a_fit",
+              reason: null,
+              occurredAt: new Date()
+            },
+            { correlationId: null, actorTenantUserId: owner }
+          )
+        )
+      ).toMatchObject({ outcome: "moved" });
+
+      const events = (await getAdminSql()`
+        SELECT id, event_type, event_sequence::text AS sequence, payload
+        FROM awcms_domain_events
+        WHERE tenant_id = ${TENANT} AND aggregate_id = ${lead}
+        ORDER BY event_sequence
+      `) as {
+        id: string;
+        event_type: string;
+        sequence: string;
+        payload: Record<string, unknown>;
+      }[];
+
+      for (const event of events) {
+        await asWorker((tx) =>
+          handleLeadSignal(tx, TENANT, {
+            id: event.id,
+            eventType: event.event_type,
+            eventVersion: "1.0",
+            aggregateType: "crm_leads.lead",
+            aggregateId: lead,
+            orderKey: `crm_leads.lead:${lead}`,
+            correlationId: null,
+            causationId: null,
+            producerModule: "crm_leads",
+            eventSequence: event.sequence,
+            payload: event.payload,
+            occurredAt: new Date(),
+            recordedAt: new Date()
+          })
+        );
+      }
+
+      expect(await tasksOf(lead)).toMatchObject([
+        { status: "cancelled", cancel_reason: "stop_lost", title: null }
+      ]);
+    });
+
     test("a manual stop refuses it; so does a withdrawal or a block that staff recorded", async () => {
       const reasons: Record<string, string> = {};
 
@@ -1352,7 +1442,7 @@ suite("a follow-up task made by staff (#2337)", () => {
       );
     });
 
-    test("security:readiness pins the worker's policy and the trigger that empties a title", async () => {
+    test("security:readiness pins the worker's policy, the guards and the functions they ask", async () => {
       const db = getAdminSql();
 
       for (const pin of CRM_FOLLOW_UP_STAFF_TASK_POLICIES) {
@@ -1361,6 +1451,26 @@ suite("a follow-up task made by staff (#2337)", () => {
       for (const pin of CRM_FOLLOW_UP_STAFF_TASK_TRIGGERS) {
         expect(await pinTriggerFunction(db, pin)).toBe(null);
       }
+      for (const pin of CRM_FOLLOW_UP_STAFF_TASK_FUNCTIONS) {
+        expect(await pinInvokerFunction(db, pin)).toBe(null);
+      }
+
+      expect(
+        CRM_FOLLOW_UP_STAFF_TASK_TRIGGERS.map((pin) => pin.trigger).sort()
+      ).toEqual([
+        "awcms_crm_follow_up_tasks_insert_guard",
+        "awcms_crm_follow_up_tasks_title_erasure",
+        "awcms_crm_follow_up_tasks_update_guard"
+      ]);
+      expect(
+        CRM_FOLLOW_UP_STAFF_TASK_FUNCTIONS.map(
+          (pin) => pin.signature.split("(")[0]
+        ).sort()
+      ).toEqual([
+        "awcms_crm_follow_up_record_held",
+        "awcms_crm_follow_up_stop_applies",
+        "awcms_crm_follow_up_stop_covers"
+      ]);
     });
   });
 
@@ -1557,47 +1667,307 @@ suite("a follow-up task made by staff (#2337)", () => {
     });
   });
 
-  describe("a stop and a creation at the same moment", () => {
-    /** Runs `first`, holds its transaction open until `second` waits, then lets both finish. */
-    async function overlap<A, B>(
-      first: (tx: Tx) => Promise<A>,
-      second: (tx: Tx) => Promise<B>
-    ): Promise<[A, B]> {
-      let release!: () => void;
-      let entered!: () => void;
-      const gate = new Promise<void>((resolve) => (release = resolve));
-      const ready = new Promise<void>((resolve) => (entered = resolve));
-      const one = asApp(async (tx) => {
-        const result = await first(tx);
+  /** Runs `first`, holds its transaction open until `second` waits, then lets both finish. */
+  async function overlap<A, B>(
+    first: (tx: Tx) => Promise<A>,
+    second: (tx: Tx) => Promise<B>
+  ): Promise<[A, B]> {
+    let release!: () => void;
+    let entered!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    const ready = new Promise<void>((resolve) => (entered = resolve));
+    const one = asApp(async (tx) => {
+      const result = await first(tx);
 
-        entered();
-        await gate;
+      entered();
+      await gate;
 
-        return result;
-      });
+      return result;
+    });
 
-      await ready;
+    await ready;
 
-      let settled = false;
-      const two = asApp(second).finally(() => (settled = true));
+    let settled = false;
+    const two = asApp(second).finally(() => (settled = true));
 
-      // The second waits for the lock of the lead that the first holds.
-      for (let attempt = 0; attempt < 200; attempt += 1) {
-        const waiting = (await getAdminSql()`
-          SELECT count(*)::int AS n FROM pg_locks
-          WHERE locktype = 'advisory' AND NOT granted
-        `) as { n: number }[];
+    // The second waits for an advisory lock that the first holds.
+    for (let attempt = 0; attempt < 200; attempt += 1) {
+      const waiting = (await getAdminSql()`
+        SELECT count(*)::int AS n FROM pg_locks
+        WHERE locktype = 'advisory' AND NOT granted
+      `) as { n: number }[];
 
-        if (waiting[0]!.n > 0) break;
-        await Bun.sleep(10);
-      }
-
-      expect(settled).toBe(false);
-      release();
-
-      return Promise.all([one, two]);
+      if (waiting[0]!.n > 0) break;
+      await Bun.sleep(10);
     }
 
+    const waited = !settled;
+
+    release();
+
+    const results = await Promise.all([one, two]);
+
+    expect(waited).toBe(true);
+
+    return results;
+  }
+
+  describe("a legal hold on the follow-up records keeps the title (owner decision 18)", () => {
+    const hold =
+      (descriptorKey: string | null, tenant = TENANT) =>
+      (tx: Tx) =>
+        createLegalHold(tx, tenant, owner, {
+          descriptorKey,
+          scopeDescription: "The follow-up of one prospect",
+          reason: "A dispute about what was agreed.",
+          authorityReference: "CASE-2337",
+          endsAt: null
+        });
+    const place = async (descriptorKey: string | null) => {
+      const result = await asApp(hold(descriptorKey));
+
+      if (!result.ok) throw new Error("the hold was refused");
+
+      return result.hold.id;
+    };
+    const lift = (id: string) =>
+      asApp((tx) =>
+        releaseLegalHold(tx, TENANT, owner, id, {
+          releaseReason: "The dispute is settled."
+        })
+      );
+    const complete = (task: string) => (tx: Tx) =>
+      completeTask(tx, TENANT, owner, task, {
+        expectedVersion: 1,
+        outcome: "reached"
+      });
+    const daily = () =>
+      eraseStaffTitlesForAllTenants(getWorkerRoleSql(), "corr-2337");
+
+    test.each([null, ...CRM_FOLLOW_UP_LIFECYCLE_KEYS])(
+      "a hold on %p: a person and the worker close, the title stays and no reader shows it",
+      async (key) => {
+        await place(key);
+
+        const lead = await seedLead();
+        const done = await created(lead, owner, {
+          assigneeTenantUserId: colleague
+        });
+        const dropped = await created(lead, owner);
+        const stopped = await created(lead, owner);
+        const answers = [
+          await asApp(complete(done)),
+          await asApp((tx) => cancelTask(tx, TENANT, owner, dropped, 1))
+        ];
+
+        // The consumer of lead events is the unattended worker.
+        await leadEvent("lost", lead);
+
+        for (const answer of answers) {
+          expect(answer).toMatchObject({
+            task: { title: null, titleErasedAt: null }
+          });
+        }
+
+        const listed = await asApp((tx) =>
+          listTasks(
+            tx,
+            TENANT,
+            owner,
+            {
+              status: null,
+              assignee: null,
+              leadId: lead,
+              overdue: false,
+              cursor: null,
+              limit: 10
+            },
+            null
+          )
+        );
+        const detail = await asApp((tx) => fetchTaskDetail(tx, TENANT, done));
+
+        expect(listed.items).toHaveLength(3);
+
+        for (const task of [...listed.items, detail!.task]) {
+          expect(task).toMatchObject({ title: null, titleErasedAt: null });
+        }
+
+        for (const row of await tasksOf(lead)) {
+          expect(row).toMatchObject({ title: TITLE, title_erased_at: null });
+          expect(row.status).toMatch(/^(completed|cancelled)$/);
+        }
+
+        // Its notices are settled like those of any closed task.
+        for (const id of [done, dropped, stopped]) {
+          for (const notice of await noticesOf(id)) {
+            expect(notice.status).toBe("cancelled");
+          }
+        }
+
+        await dispatchAt(new Date(Date.now() + 2 * DAY));
+        expect(await mails()).toHaveLength(0);
+        expect(await textEverywhere()).not.toContain("Marigold");
+
+        // The daily step waits as long as the hold lasts.
+        expect(await daily()).toMatchObject({ titles: 0, heldTenants: 1 });
+        expect(await tasksOf(lead)).toMatchObject([
+          { title: TITLE },
+          { title: TITLE },
+          { title: TITLE }
+        ]);
+      }
+    );
+
+    test("a hold on other records, of another tenant or already released keeps nothing", async () => {
+      await place("logging.audit_events");
+      await getAdminSql()`
+        INSERT INTO awcms_data_lifecycle_legal_holds
+          (tenant_id, descriptor_key, scope_description, reason,
+           authority_reference, status, requested_by, approved_by, approved_at)
+        VALUES (${OTHER_TENANT}, NULL, 'Another tenant', 'Another dispute.',
+                'CASE-2', 'active', ${await seedUser("other", OTHER_TENANT)},
+                NULL, NULL)
+      `;
+      await lift(await place(null));
+
+      const lead = await seedLead();
+
+      await asApp(complete(await created(lead, owner)));
+      expect(await tasksOf(lead)).toMatchObject([
+        { status: "completed", title: null }
+      ]);
+    });
+
+    test("once the hold has ended, the daily step empties the title and changes nothing else", async () => {
+      const id = await place("crm_follow_up.tasks");
+      const lead = await seedLead();
+      const live = await created(lead, owner);
+      const task = await created(lead, owner);
+      const row = async () =>
+        plain(
+          (await getAdminSql()`
+            SELECT to_jsonb(t) - 'title' - 'title_erased_at' - 'version'
+                     - 'updated_at' AS rest,
+                   title, title_erased_at
+            FROM awcms_crm_follow_up_tasks t WHERE id = ${task}
+          `) as {
+            rest: unknown;
+            title: string | null;
+            title_erased_at: Date | null;
+          }[]
+        )[0]!;
+
+      await asApp(complete(task));
+
+      const before = await row();
+
+      expect(before.title).toBe(TITLE);
+      await lift(id);
+      expect(await daily()).toMatchObject({ titles: 1, heldTenants: 0 });
+
+      const after = await row();
+
+      expect(after.title).toBeNull();
+      expect(after.title_erased_at).not.toBeNull();
+      expect(after.rest).toEqual(before.rest);
+      // The lead is alive, so the open task keeps its title.
+      expect(
+        (await tasksOf(lead)).find((entry) => entry.id === live)
+      ).toMatchObject({ status: "open", title: TITLE });
+
+      const [audit] = (await getAdminSql()`
+        SELECT message FROM awcms_audit_events
+        WHERE action = 'crm_follow_up.task.titles_erased'
+      `) as { message: string }[];
+
+      expect(audit!.message).toContain("closed");
+      expect(await daily()).toMatchObject({ titles: 0 });
+    });
+
+    test("a closed task stays frozen: only its title can be emptied, and nothing with it", async () => {
+      const id = await place(null);
+      const lead = await seedLead();
+      const task = await created(lead, owner);
+
+      await asApp(complete(task));
+      await lift(id);
+
+      const change = (set: Record<string, unknown>) =>
+        asApp(
+          (tx) => tx`
+            UPDATE awcms_crm_follow_up_tasks
+            SET ${tx(set)}, version = version + 1, updated_at = now()
+            WHERE id = ${task}
+          `
+        );
+
+      for (const [what, set] of Object.entries({
+        "another outcome": { outcome: "other" },
+        "another outcome with the title": { title: null, outcome: "other" },
+        "another title": { title: "Phone somebody else" },
+        "a task opened again": { title: null, status: "open" },
+        "another person who closed it": { title: null, closed_by: colleague }
+      })) {
+        await expectRefusedBy(change(set), "23514", what);
+      }
+
+      await change({ title: null });
+      await expectRefusedBy(
+        change({ title: null }),
+        "23514",
+        "a change once the title is gone"
+      );
+    });
+
+    test("a hold that is being placed is waited for, and it wins", async () => {
+      const lead = await seedLead();
+      const task = await created(lead, owner);
+
+      await overlap(hold("crm_follow_up.tasks"), complete(task));
+      expect(await tasksOf(lead)).toMatchObject([
+        { status: "completed", title: TITLE }
+      ]);
+    });
+
+    test("a closing that came first ends the title before the hold exists", async () => {
+      const lead = await seedLead();
+      const task = await created(lead, owner);
+      const [, placed] = await overlap(complete(task), hold(null));
+
+      expect(placed.ok).toBe(true);
+      expect(await tasksOf(lead)).toMatchObject([
+        { status: "completed", title: null }
+      ]);
+    });
+
+    test("the database asks for the lock and the descriptors that the sweeps use", async () => {
+      const lead = await seedLead();
+      const task = await created(lead, owner);
+      const held = await asApp(async (tx) => {
+        await complete(task)(tx);
+
+        return (await tx`
+          SELECT classid::text AS namespace, mode,
+                 objid = (hashtext(${TENANT}::uuid::text)::bigint & 4294967295)::oid
+                   AS this_tenant
+          FROM pg_locks
+          WHERE locktype = 'advisory' AND pid = pg_backend_pid()
+            AND classid::bigint = ${TENANT_RETENTION_LOCK_NAMESPACE}
+        `) as { namespace: string; mode: string; this_tenant: boolean }[];
+      });
+
+      expect(plain(held)).toEqual([
+        {
+          namespace: String(TENANT_RETENTION_LOCK_NAMESPACE),
+          mode: "ShareLock",
+          this_tenant: true
+        }
+      ]);
+    });
+  });
+
+  describe("a stop and a creation at the same moment", () => {
     const makeTask = (lead: string) => (tx: Tx) =>
       createStaffTask(
         tx,
