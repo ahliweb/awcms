@@ -41,6 +41,8 @@ export type LeadRetentionResult = {
   convertedTextsErased: number;
   /** Of `leadsAnonymized`, the merged-away leads. */
   mergedAnonymized: number;
+  /** Issue #2338. */
+  convertedIdentitiesErased: number;
   /** Dry run only: tenants a legal hold is pausing, so a count of 0 is not read as "nothing due". */
   tenantsHeld: string[];
   tenantsHitPassLimit: string[];
@@ -53,7 +55,12 @@ export type LeadRetentionResult = {
 async function retentionPass(
   sql: Bun.SQL,
   tenantId: string,
-  totals: { anonymized: number; texts: number; merged: number },
+  totals: {
+    anonymized: number;
+    texts: number;
+    merged: number;
+    identities: number;
+  },
   batchLimit: number
 ): Promise<BatchPassResult> {
   return withTenantOrThrow(
@@ -62,24 +69,30 @@ async function retentionPass(
     async (tx) => {
       const done = await sweepLeadRetention(tx, tenantId, batchLimit);
 
-      if (done.leadsAnonymized + done.convertedTextsErased > 0) {
+      const count =
+        done.leadsAnonymized +
+        done.convertedTextsErased +
+        done.convertedIdentitiesErased;
+
+      if (count > 0) {
         await recordAuditEvent(tx, {
           tenantId,
           moduleKey: CRM_LEADS_MODULE_KEY,
           action: "crm_leads.lead.retention_swept",
           resourceType: "lead",
           severity: "warning",
-          message: `${done.leadsAnonymized} lead(s) past their retention window (${done.mergedAnonymized} of them merged away) were anonymised and the free text of ${done.convertedTextsErased} converted lead(s) was erased.`,
+          message: `${done.leadsAnonymized} lead(s) past their retention window (${done.mergedAnonymized} of them merged away) were anonymised, the free text of ${done.convertedTextsErased} converted lead(s) was erased, and the name and contact points of ${done.convertedIdentitiesErased} converted lead(s) were erased.`,
           attributes: {
             leadsAnonymized: done.leadsAnonymized,
             convertedTextsErased: done.convertedTextsErased,
-            mergedAnonymized: done.mergedAnonymized
+            mergedAnonymized: done.mergedAnonymized,
+            convertedIdentitiesErased: done.convertedIdentitiesErased
           }
         });
       }
 
       return {
-        count: done.leadsAnonymized + done.convertedTextsErased,
+        count,
         ...done
       };
     },
@@ -89,6 +102,7 @@ async function retentionPass(
     totals.anonymized += result.leadsAnonymized;
     totals.texts += result.convertedTextsErased;
     totals.merged += result.mergedAnonymized;
+    totals.identities += result.convertedIdentitiesErased;
 
     return { count: result.count };
   });
@@ -111,6 +125,7 @@ export async function runLeadRetention(
     let leadsAnonymized = 0;
     let convertedTextsErased = 0;
     let mergedAnonymized = 0;
+    let convertedIdentitiesErased = 0;
     const tenantsHeld: string[] = [];
     let aborted = false;
     const tenantsCountCapped: string[] = [];
@@ -136,10 +151,12 @@ export async function runLeadRetention(
       leadsAnonymized += due.leadsAnonymized;
       convertedTextsErased += due.convertedTextsErased;
       mergedAnonymized += due.mergedAnonymized;
+      convertedIdentitiesErased += due.convertedIdentitiesErased;
 
       if (
         due.leadsAnonymized >= DRY_RUN_LIMIT ||
-        due.convertedTextsErased >= DRY_RUN_LIMIT
+        due.convertedTextsErased >= DRY_RUN_LIMIT ||
+        due.convertedIdentitiesErased >= DRY_RUN_LIMIT
       ) {
         tenantsCountCapped.push(tenant.id);
       }
@@ -150,6 +167,7 @@ export async function runLeadRetention(
       leadsAnonymized,
       convertedTextsErased,
       mergedAnonymized,
+      convertedIdentitiesErased,
       tenantsHeld,
       tenantsHitPassLimit: [],
       failedTenants: [],
@@ -158,7 +176,7 @@ export async function runLeadRetention(
     };
   }
 
-  const totals = { anonymized: 0, texts: 0, merged: 0 };
+  const totals = { anonymized: 0, texts: 0, merged: 0, identities: 0 };
   const outcome = await iterateTenantsInBatches(
     sql,
     (tenantId) =>
@@ -180,6 +198,7 @@ export async function runLeadRetention(
     leadsAnonymized: totals.anonymized,
     convertedTextsErased: totals.texts,
     mergedAnonymized: totals.merged,
+    convertedIdentitiesErased: totals.identities,
     tenantsHeld: [],
     tenantsHitPassLimit: [...outcome.perTenant.entries()]
       .filter(([, value]) => value.hitPassLimit)
