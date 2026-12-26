@@ -5,7 +5,7 @@ description: Modul media_library ADA di repo ini (INVERSI ADR-0036, migrasi `sql
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:1546896b5f1f0f8cd107ed2ddf110de9e887adefc4fc7f243c8ba148a0d34d7a -->
+<!-- i18n-source-hash: sha256:bf0d6ceb8593c69a4ee13143ef34135eb4faa7fda379c4c0e94eebc1ef34e9ce -->
 
 # AWCMS — Media Library (registry media per-tenant, ADR-0036 ownership inversion)
 
@@ -29,6 +29,9 @@ description: Modul media_library ADA di repo ini (INVERSI ADR-0036, migrasi `sql
 - **Upload flow** presigned direct-to-R2: `POST /api/v1/media/news-images/upload-sessions`
   (create), `.../{id}/finalize` (R2 GET nyata + magic-byte MIME sniff + SHA-256,
   high-risk + `Idempotency-Key`), `.../{id}/cancel`. Guard: `media_library.media.*`.
+  Finalize menyimpan byte yang terverifikasi di kunci BARU dan mengalihkan baris ke
+  sana, jadi baris `verified` tidak pernah menyebut kunci yang punya URL unggah
+  (`markNewsMediaObjectVerified` mewajibkan `objectKey` baru).
 - **Domain**: `media-r2-config.ts` (`NEWS_MEDIA_R2_*` — nama env DIPERTAHANKAN,
   wajib TERPISAH dari `R2_*` milik sync-storage), `media-mime-sniffer.ts`,
   `media-object-key.ts` (prefix objek `news-media/{tenantId}/...` DIPERTAHANKAN),

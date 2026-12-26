@@ -5997,7 +5997,7 @@ Gated by media_library.enforcement.enable. High-risk, requires Idempotency-Key. 
 - **operationId**: `newsMediaUploadSessionsCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by media_library.media.create. Returns a `pending_upload` metadata row plus a short-lived presigned PUT URL scoped to exactly one server-generated object key. Raw R2 credentials are never exposed to the browser. `visibility` (ADR-0186) is chosen here, once, and never changes afterwards; `private` writes the row against the separate private bucket with no `public_url` and signs the PUT with the private key pair, and a deployment without a ready private bucket answers 503 `MEDIA_PRIVATE_UNAVAILABLE` (it never falls back to the public bucket). The 503 is returned only after authorization, like every other refusal of this endpoint. There is no `Idempotency-Key` on creation. The per-image size cap defaults to 2 MiB (NEWS_MEDIA_R2_MAX_UPLOAD_BYTES overrides it); the admin media screen compresses an oversize JPEG/PNG/WebP in the browser before calling this endpoint and never re-encodes a GIF, but the server enforces the cap regardless of what the client did.
+Gated by media_library.media.create. Returns a `pending_upload` metadata row plus a short-lived presigned PUT URL scoped to exactly one server-generated object key. Raw R2 credentials are never exposed to the browser. `visibility` (ADR-0186) is chosen here, once, and never changes afterwards; `private` writes the row against the separate private bucket with no `public_url` and signs the PUT with the private key pair, and a deployment without a ready private bucket answers 503 `MEDIA_PRIVATE_UNAVAILABLE` (it never falls back to the public bucket). The 503 is returned only after authorization, like every other refusal of this endpoint. There is no `Idempotency-Key` on creation. The returned `objectKey` is the key to upload to, not the final one, because finalize stores the verified object under a new key. The per-image size cap defaults to 2 MiB (NEWS_MEDIA_R2_MAX_UPLOAD_BYTES overrides it); the admin media screen compresses an oversize JPEG/PNG/WebP in the browser before calling this endpoint and never re-encodes a GIF, but the server enforces the cap regardless of what the client did.
 
 **Parameters**
 
@@ -6048,7 +6048,7 @@ Gated by media_library.media.cancel. Transitions a `pending_upload` session to `
 - **operationId**: `newsMediaUploadSessionsFinalize`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by media_library.media.verify. High-risk, requires Idempotency-Key. Verifies the object actually uploaded to R2 (HEAD for existence/real size, then a full GET), sniffs the MIME type from the object's real magic bytes, and computes a SHA-256 checksum server-side. A client-claimed `checksumSha256` is only a transport-corruption cross-check, never a substitute for the MIME sniff — HEAD alone can never promote a media object to `verified`.
+Gated by media_library.media.verify. High-risk, requires Idempotency-Key. Verifies the object actually uploaded to R2 (HEAD for existence/real size, then a full GET), sniffs the MIME type from the object's real magic bytes, and computes a SHA-256 checksum server-side. A client-claimed `checksumSha256` is only a transport-corruption cross-check, never a substitute for the MIME sniff — HEAD alone can never promote a media object to `verified`. The verified bytes are stored under a new key: `objectKey` and `publicUrl` in this response are the final ones and differ from the upload key the session was created with.
 
 **Parameters**
 
