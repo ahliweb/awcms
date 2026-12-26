@@ -693,8 +693,12 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
         return false;
       }
     });
-    const withdrawDuring = (id: string, act: () => Promise<unknown>) =>
-      inTenant("awcms_worker", T1, (tx) =>
+    const withdrawDuring = (
+      id: string,
+      act: () => Promise<unknown>,
+      role: "awcms_worker" | "awcms_app" = "awcms_worker"
+    ) =>
+      inTenant(role, T1, (tx) =>
         withdrawalPort(during(act)).withdrawBySystem(tx, {
           tenantId: T1,
           submissionId: id,
@@ -703,19 +707,34 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
         })
       );
 
-    test("already gone by a person's withdrawal in between: no second event, no audit row", async () => {
-      const id = await submit({ phone: PLUS_FORM });
+    // Both roles: the worker's policy hides a withdrawn row, for `awcms_app` only
+    // the statement itself does.
+    test.each(["awcms_worker", "awcms_app"] as const)(
+      "already gone by a person's withdrawal in between, as %s: no second event, no audit row",
+      async (role) => {
+        const id = await submit({ phone: PLUS_FORM });
 
-      expect(
-        await withdrawDuring(id, () =>
-          inTenant("awcms_app", T1, (tx) =>
-            withdrawSubmission(tx, T1, U1, id, "consent_withdrawn", undefined)
+        expect(
+          await withdrawDuring(
+            id,
+            () =>
+              inTenant("awcms_app", T1, (tx) =>
+                withdrawSubmission(
+                  tx,
+                  T1,
+                  U1,
+                  id,
+                  "consent_withdrawn",
+                  undefined
+                )
+              ),
+            role
           )
-        )
-      ).toEqual({ outcome: "already_withdrawn" });
-      expect(await withdrawnEvents()).toHaveLength(1);
-      expect(await audits(WITHDRAW_ACTION)).toHaveLength(0);
-    });
+        ).toEqual({ outcome: "already_withdrawn" });
+        expect(await withdrawnEvents()).toHaveLength(1);
+        expect(await audits(WITHDRAW_ACTION)).toHaveLength(0);
+      }
+    );
 
     test("already gone by the retention purge in between: not_found, no event, no audit row", async () => {
       const id = await submit({ phone: PLUS_FORM });
