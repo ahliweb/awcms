@@ -534,7 +534,7 @@ paths:
         "400":
           $ref: "#/components/responses/BadRequest"
         "403":
-          description: Setup already completed, or the setup token is missing or different.
+          description: Setup already completed.
           content:
             application/json:
               schema:
