@@ -606,6 +606,8 @@ export type MarkNewsMediaObjectVerifiedInput = {
    * names the key an upload URL was signed for.
    */
   objectKey: string;
+  /** The key the upload went to. Only for the audit event: no row names it now. */
+  uploadObjectKey: string;
   publicUrl: string | null;
   width?: number;
   height?: number;
@@ -664,7 +666,10 @@ export async function markNewsMediaObjectVerified(
     resourceId: id,
     severity: "info",
     message: `News media object verified: ${updated.objectKey}.`,
-    attributes: { objectKey: updated.objectKey },
+    attributes: {
+      objectKey: updated.objectKey,
+      uploadObjectKey: input.uploadObjectKey
+    },
     correlationId
   });
 

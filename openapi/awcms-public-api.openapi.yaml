@@ -54058,7 +54058,7 @@ components:
           description: The class the row was created in (ADR-0186). For `private` the presigned PUT is signed with the private key pair for the private bucket.
         objectKey:
           type: string
-          description: Server-generated — news-media/{tenantId}/{yyyy}/{mm}/{uuid}.{ext}. Never derived from client input.
+          description: Server-generated — news-media/{tenantId}/{yyyy}/{mm}/{uuid}.{ext}. Never derived from client input. This is the key to upload to, nothing else; the verified object gets another key, returned by finalize.
           example: news-media/3fa85f64-5717-4562-b3fc-2c963f66afa6/2026/07/1b9d6bcd-bbfd-4b2d-9b5d-ab8dfbbd4bed.jpg
         presignedUrl:
           type: string

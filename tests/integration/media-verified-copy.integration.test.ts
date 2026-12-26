@@ -167,7 +167,8 @@ async function upload(
 
 async function finalize(
   objectId: string,
-  idempotencyKey: string = crypto.randomUUID()
+  idempotencyKey: string = crypto.randomUUID(),
+  config = CONFIG
 ): Promise<{ status: number; body: any }> {
   const response = await finalizeNewsMediaUploadSession(
     {
@@ -179,7 +180,7 @@ async function finalize(
     },
     {
       sql: getDatabaseClient(),
-      config: CONFIG,
+      config,
       createR2Client: () => publicBucket.client(),
       createPrivateR2Client: () => privateBucket.client(),
       resolvePrivateConfig: () => ({
@@ -326,6 +327,66 @@ suite("a verified media object is a copy of the verified bytes", () => {
     publicBucket.hooks.failPut = false;
     expect((await finalize(id)).status).toBe(200);
     expect((await row(id)).status).toBe("verified");
+  });
+
+  // An SVG can pass verification when an operator allows it, and has no object
+  // key extension.
+  const withSvg = {
+    ...CONFIG,
+    allowedMimeTypes: [...CONFIG.allowedMimeTypes, "image/svg+xml"]
+  };
+  const claimSvg = (id: string) => getHandlerAdminSql()`
+    UPDATE awcms_news_media_objects SET mime_type = 'image/svg+xml'
+    WHERE id = ${id}
+  `;
+
+  test("a verified type without a key extension leaves the session open", async () => {
+    const { id, uploadKey } = await upload(
+      new TextEncoder().encode(
+        '<svg xmlns="http://www.w3.org/2000/svg"><path d="M0 0h1v1z"/></svg>'
+      )
+    );
+    await claimSvg(id);
+
+    await expect(finalize(id, undefined, withSvg)).rejects.toThrow(
+      "No object-key extension mapping"
+    );
+    expect(await row(id)).toMatchObject({
+      status: "pending_upload",
+      object_key: uploadKey
+    });
+    expect([...publicBucket.objects.keys()]).toEqual([uploadKey]);
+  });
+
+  test("a rejected upload needs no new key", async () => {
+    const { id } = await upload(png(1));
+    await claimSvg(id);
+
+    expect((await finalize(id, undefined, withSvg)).status).toBe(422);
+    expect((await row(id)).status).toBe("failed");
+  });
+
+  test("a copy that throws leaves the session open", async () => {
+    const { id } = await upload(png(1));
+    publicBucket.hooks.beforePut = async () => {
+      throw new Error("connection lost");
+    };
+
+    await expect(finalize(id)).rejects.toThrow("connection lost");
+    expect((await row(id)).status).toBe("pending_upload");
+  });
+
+  test("the audit event names the final key and the upload key", async () => {
+    const { id, uploadKey } = await upload(png(1));
+    await finalize(id);
+    const events = (await getHandlerAdminSql()`
+      SELECT attributes FROM awcms_audit_events
+      WHERE resource_id = ${id} AND action = 'news_media.object.verified'
+    `) as { attributes: Record<string, unknown> }[];
+
+    expect(events.map((event) => event.attributes)).toEqual([
+      { objectKey: (await row(id)).object_key, uploadObjectKey: uploadKey }
+    ]);
   });
 
   test("a replay answers the same object and writes no second copy", async () => {

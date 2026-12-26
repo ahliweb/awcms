@@ -463,18 +463,41 @@ export async function finalizeNewsMediaUploadSession(
     );
   }
 
-  const finalKey = buildNewsMediaObjectKey({
-    tenantId,
-    mimeType: precheck.claimedMimeType,
-    now
-  });
+  let resolved:
+    | Extract<typeof verification, { outcome: "rejected" }>
+    | (Extract<typeof verification, { outcome: "accepted" }> & {
+        finalKey: string;
+      });
 
-  if (verification.outcome === "accepted") {
-    const copy = await r2Client.putObject({
-      objectKey: finalKey,
-      bytes: verification.bytes,
-      mimeType: precheck.claimedMimeType
-    });
+  if (verification.outcome === "rejected") {
+    resolved = verification;
+  } else {
+    let copy: Awaited<ReturnType<NewsMediaR2Client["putObject"]>>;
+
+    try {
+      // Throws for a type without a reviewed key extension.
+      const finalKey = buildNewsMediaObjectKey({
+        tenantId,
+        mimeType: precheck.claimedMimeType,
+        now
+      });
+
+      resolved = { ...verification, finalKey };
+      copy = await r2Client.putObject({
+        objectKey: finalKey,
+        bytes: verification.bytes,
+        mimeType: precheck.claimedMimeType
+      });
+    } catch (error) {
+      log("error", "news-portal.upload-session.finalize.unexpected_error", {
+        correlationId,
+        tenantId,
+        objectId: precheck.objectId,
+        error: error instanceof Error ? error.message : String(error)
+      });
+      await revertClaim();
+      throw error;
+    }
 
     if (!copy.ok) {
       log("error", "news-portal.upload-session.finalize.provider_error", {
@@ -513,7 +536,7 @@ export async function finalizeNewsMediaUploadSession(
 
   try {
     outcome = await withTenant<Resolution>(sql, tenantId, async (tx) => {
-      if (verification.outcome === "rejected") {
+      if (resolved.outcome === "rejected") {
         await markNewsMediaObjectFailed(tx, tenantId, precheck.objectId);
         await recordAuditEvent(tx, {
           tenantId,
@@ -523,10 +546,10 @@ export async function finalizeNewsMediaUploadSession(
           resourceType: "news_media_object",
           resourceId: precheck.objectId,
           severity: "warning",
-          message: `News media finalize rejected: ${verification.reason} (${precheck.objectKey}).`,
+          message: `News media finalize rejected: ${resolved.reason} (${precheck.objectKey}).`,
           attributes: {
             objectKey: precheck.objectKey,
-            reason: verification.reason
+            reason: resolved.reason
           },
           correlationId
         });
@@ -536,7 +559,7 @@ export async function finalizeNewsMediaUploadSession(
           "UPLOAD_VERIFICATION_FAILED",
           "Uploaded object failed content verification.",
           {},
-          { reason: verification.reason }
+          { reason: resolved.reason }
         );
         const rejectedBody = await rejectedResponse.clone().json();
 
@@ -566,13 +589,17 @@ export async function finalizeNewsMediaUploadSession(
         precheck.actorTenantUserId,
         precheck.objectId,
         {
-          objectKey: finalKey,
+          objectKey: resolved.finalKey,
+          uploadObjectKey: precheck.objectKey,
           publicUrl:
             precheck.visibility === "private"
               ? null
-              : buildNewsMediaPublicUrl(config.publicBaseUrl, finalKey),
-          sizeBytes: verification.sizeBytes,
-          checksumSha256: verification.checksumSha256
+              : buildNewsMediaPublicUrl(
+                  config.publicBaseUrl,
+                  resolved.finalKey
+                ),
+          sizeBytes: resolved.sizeBytes,
+          checksumSha256: resolved.checksumSha256
         },
         correlationId
       );
@@ -584,7 +611,7 @@ export async function finalizeNewsMediaUploadSession(
             "INVALID_STATUS_TRANSITION",
             "Upload session state changed concurrently; retry."
           ),
-          unused: finalKey
+          unused: resolved.finalKey
         };
       }
 
@@ -619,7 +646,9 @@ export async function finalizeNewsMediaUploadSession(
   // request committed first): the row still names the upload, so that one stays.
   if (outcome instanceof Response) {
     await revertClaim();
-    await deleteUnused(verification.outcome === "accepted" ? finalKey : null);
+    await deleteUnused(
+      resolved.outcome === "accepted" ? resolved.finalKey : null
+    );
 
     return outcome;
   }
