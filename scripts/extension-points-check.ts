@@ -31,6 +31,7 @@ import {
   validateEmailCategoryDeclarations,
   validatePublicFormChallengeFormDeclarations,
   validatePublicFormChallengeProviderDeclarations,
+  validateWhatsappAttachmentSourceDeclarations,
   validateWhatsappInboundHandlerDeclarations,
   validateWhatsappTemplateDeclarations
 } from "../src/modules/_shared/extension-point-declarations";
@@ -930,6 +931,7 @@ function main(): void {
     ),
     ...validateWhatsappTemplateDeclarations(modules),
     ...validateWhatsappInboundHandlerDeclarations(modules),
+    ...validateWhatsappAttachmentSourceDeclarations(modules),
     ...validatePublicFormChallengeProviderDeclarations(modules),
     ...validatePublicFormChallengeFormDeclarations(modules)
   ]) {

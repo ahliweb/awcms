@@ -319,14 +319,19 @@ export const whatsappDeliveryModule = defineModule({
         "recipient_hash",
         "variables",
         "body",
-        "idempotency_key"
+        "idempotency_key",
+        "attachment_reference",
+        "attachment_sha256"
       ],
       anonymizedColumns: [
         "recipient",
         "recipient_hash",
         "recipient_masked",
         "variables",
-        "body"
+        "body",
+        "attachment_reference",
+        "attachment_sha256",
+        "attachment_name"
       ],
       eraser: {
         alsoWrites: [

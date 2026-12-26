@@ -115,6 +115,44 @@ Meta's documentation (read on 26 December 2026) names the field in its changelog
 
 **Length.** Nothing is cut. A variable may have 1,000 characters and the whole text 4,096; more is refused at enqueue as `TEXT_TOO_LONG` and nothing is queued. **`multilineVariables`** names variables that keep their line breaks and may use the whole 4,096. It cannot be combined with `providerTemplate`, whose parameters are single lines here.
 
+## A reply with one file (Issue #2342)
+
+One PDF (up to 16 MB), JPEG or PNG (up to 5 MB) with an optional text of up to 1,024 characters. Only through a tenant-owned Meta number, only inside the 24-hour window, only with `WHATSAPP_ATTACHMENTS_ENABLED=true` (off by default). Fonnte, StarSender and the deployment sender answer `ATTACHMENT_NOT_SUPPORTED`.
+
+**What the module that owns the file does:**
+
+1. Declare a template of its own key with `attachment: "required"` and `deliveryPolicy: "at_most_once"`. Its body is the text under the file.
+2. Declare a source in `whatsappAttachmentSources`. What it must do is on `ModuleWhatsappAttachmentSource` in [`whatsapp-attachment-contract.ts`](../_shared/whatsapp-attachment-contract.ts).
+3. Scan the file for malware. `scannedClean: true` is its word for it; nothing here scans.
+4. Call `enqueue` with `attachment`, and keep the file until the message has ended.
+
+**What the dispatcher does**, after the texts of all tenants, one file at a time (no new one is started after 30 seconds of a run): check sender, consent and window; ask the source (20 seconds); compare size, type by content and SHA-256; upload to Meta (60 seconds); check sender, consent and window **again**; send one message. Reading and uploading are repeated after a failure, because neither is a message. The message itself is never sent twice.
+
+| Failure code              | Meaning                                                                             |
+| ------------------------- | ----------------------------------------------------------------------------------- |
+| `attachment_unavailable`  | the source answered `null`, is not declared any more, or its module is switched off |
+| `attachment_mismatch`     | the file is not the one that was queued                                             |
+| `attachment_rejected`     | Meta refused the file                                                               |
+| `attachment_unsupported`  | the sender's provider, or by now the template, takes no files                       |
+| `attachment_source_error` | the source threw or took too long; tried again, and not asked again in the same run |
+
+- **What is kept:** reference, hash and file name go in every end of a message, for every role (a trigger, `sql/1004`). Source, type and size stay. Meta gets the name with the message only, not with the upload.
+- **At Meta:** a file whose message was not sent is deleted there, as far as Meta answers. Otherwise Meta deletes it after 30 days.
+- **Uploads have their own circuit breaker**, so Meta's file store failing does not stop texts.
+- **Texts can wait for a file.** The next run of the job starts when this one ended. Usual files take seconds; one slow file can delay the next texts, one-time codes included, by up to about two minutes.
+- **It expires 24 hours after it is due** unless the caller sets `expiresAt`: the window is closed by then.
+- **A source is code in the job that holds the key ring of every tenant's sender credentials.** `runInTenant` is the agreed way to the database, not a sandbox. A module that declares a source needs a security review.
+- **An upload that failed for good** ends with the code of the upload (`provider_error`, `network_error`, `rate_limited`, `unauthorized`), and `last_error` says that it was the file.
+- **Switching on:** migrate, deploy web and jobs, then set the switch. An older dispatcher sends the text without the file. **Going back:** switch it off, wait until this counts 0, then deploy the older version (24 hours at most, unless a caller set a later expiry):
+
+  ```sql
+  SELECT count(*) FROM awcms_whatsapp_messages
+  WHERE attachment_source IS NOT NULL
+    AND status NOT IN ('sent', 'failed', 'cancelled', 'expired');
+  ```
+
+- A message whose file is being uploaded can be erased but not cancelled, like a text that is being sent.
+
 ## Sender routing (Issue #1141)
 
 [ADR-0148](../../../docs/adr/0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.md) section 4. A tenant can own several WhatsApp senders (a Meta Cloud API phone number per brand, later StarSender devices) in [`channel_accounts`](../channel-accounts/README.md), and a message can be sent through one of them. **One queue, one dispatcher, no dual write**: the sender is a **key on the existing queue**, not a second one.
