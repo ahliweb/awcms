@@ -1491,8 +1491,9 @@ suite("a follow-up task made by staff (#2337)", () => {
       );
 
       for (const result of [completed, cancelled]) {
+        // No reader of a closed task learns whether its title was emptied or kept.
         expect(result).toMatchObject({
-          task: { title: null, source: "staff" }
+          task: { title: null, titleErasedAt: null, source: "staff" }
         });
       }
 
@@ -1513,12 +1514,14 @@ suite("a follow-up task made by staff (#2337)", () => {
 
       const [task] = await tasksOf(lead);
 
-      await asApp((tx) =>
-        completeTask(tx, TENANT, owner, task!.id, {
-          expectedVersion: 1,
-          outcome: "reached"
-        })
-      );
+      expect(
+        await asApp((tx) =>
+          completeTask(tx, TENANT, owner, task!.id, {
+            expectedVersion: 1,
+            outcome: "reached"
+          })
+        )
+      ).toMatchObject({ task: { title: "Call the new lead" } });
       expect(await tasksOf(lead)).toMatchObject([
         { title: "Call the new lead", title_erased_at: null }
       ]);
