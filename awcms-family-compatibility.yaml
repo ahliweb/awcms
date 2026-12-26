@@ -362,6 +362,11 @@ contracts:
     # source exists for a tenant, consumed by `crm_leads`' intake-rule writer.
     # First assigned number.
     website_source: "1.0.0"
+    # website_submission is owned (provided) by the base `website_engagement`
+    # module (#2340), port `_shared/ports/website-submission-port.ts`: withdraw
+    # one submission without a person, and find submissions by contact. No
+    # consumer in this repository. First assigned number.
+    website_submission: "1.0.0"
     # telegram_bot_source is owned (provided) by the base `telegram_engagement`
     # module (#1674), port `_shared/ports/telegram-bot-source-port.ts`: whether a
     # channel account is a customer Telegram bot of a tenant, consumed by

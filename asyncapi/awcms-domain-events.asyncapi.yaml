@@ -1726,6 +1726,8 @@ components:
       type: object
       description: >-
         The `payload` of `awcms.website_engagement.submission.withdrawn`, eventVersion 1.0.
+        `consent_not_confirmed` and `erasure_request_executed` mean that a module
+        withdrew it without a person (Issue #2340).
       required:
         [
           contractVersion,
@@ -1744,7 +1746,14 @@ components:
         reason:
           {
             type: string,
-            enum: [data_subject_request, consent_withdrawn, controller_decision]
+            enum:
+              [
+                data_subject_request,
+                consent_withdrawn,
+                controller_decision,
+                consent_not_confirmed,
+                erasure_request_executed
+              ]
           }
         withdrawnAt: { type: string, format: date-time }
         privacyClass: { type: string, enum: [personal, anonymous] }

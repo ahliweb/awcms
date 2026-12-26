@@ -137,6 +137,7 @@ import {
   ADMITTED_TELEGRAM_POST_URL_PATTERN
 } from "../src/modules/social-publishing/domain/social-dispatch-vocabulary";
 import { withTenantOrThrow } from "../src/lib/database/tenant-context";
+import { SYSTEM_WITHDRAWAL_REASONS } from "../src/modules/_shared/ports/website-submission-port";
 import { countPushAuthSecretsByKeyId } from "../src/modules/push-delivery/application/push-auth-secret-backfill";
 import { resolvePushAuthSecretRing } from "../src/modules/push-delivery/domain/push-auth-secret";
 import { resolveProcurementIdentifierRings } from "../src/modules/procurement/domain/procurement-identifier-protection";
@@ -2336,10 +2337,11 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   awcms_newsletter_subscribers: ["DELETE"],
   // ADR-0155 (Issue #1153) -- data-lifecycle:archive-purge (sql/325): the
   // retention sweep over website submissions. DELETE to remove aged rows; SELECT
-  // is COLUMN-ONLY (id, tenant_id, received_at): see WORKER_COLUMN_GRANTS. No
-  // UPDATE and no INSERT: a submission is evidence written by the public intake
-  // on awcms_app, and a compromised job can read no identifier, hash or
-  // ciphertext.
+  // is COLUMN-ONLY: see WORKER_COLUMN_GRANTS. No INSERT: a submission is evidence
+  // written by the public intake on awcms_app. UPDATE is column-only since
+  // sql/1025 (Issue #2340) and can only erase a live row
+  // (ENGAGEMENT_SUBMISSION_WORKER_WITHDRAWAL_POLICY). A compromised job can read
+  // no identifier, hash or ciphertext.
   awcms_engagement_submissions: ["DELETE"],
   // ADR-0152 (Issue #1156) -- data-lifecycle:archive-purge (sql/350): the
   // retention sweep over customer Telegram receipts and outbound rows. DELETE
@@ -2901,9 +2903,31 @@ export const WORKER_COLUMN_GRANTS: Record<
   awcms_newsletter_subscribers: { SELECT: ["id", "tenant_id", "created_at"] },
   // sql/325 (Issue #1153): the generic purge's candidate selection and delete
   // subquery need the key, the tenant and the cursor, nothing about the person.
+  // sql/1025 (Issue #2340): the withdrawal without a person reads the state and
+  // what its event carries, and writes the emptied columns and the withdrawal.
+  // Never `withdrawn_by`.
   awcms_engagement_submissions: {
-    SELECT: ["id", "tenant_id", "received_at"]
+    SELECT: [
+      "id",
+      "tenant_id",
+      "received_at",
+      "status",
+      "source_id",
+      "privacy_class"
+    ],
+    UPDATE: [
+      "contact_encrypted",
+      "email_hash",
+      "phone_hash",
+      "email_masked",
+      "phone_masked",
+      "status",
+      "withdrawn_at",
+      "withdrawal_reason"
+    ]
   },
+  // sql/1025: the code of the source, for the same event. No name, no token.
+  awcms_engagement_sources: { SELECT: ["id", "tenant_id", "code"] },
   // sql/350 (Issue #1156): the generic purge (receipts, messages) and the
   // lifecycle dry-run count (endpoints, contacts, consents) need the key, the
   // tenant and the cursor only: no hash, ciphertext, label or secret reference.
@@ -3615,6 +3639,21 @@ export const EMAIL_TEST_RECIPIENT_RETENTION_FLOOR_POLICY: PinnedPolicy = {
   role: WORKER_ROLE,
   command: "d",
   expression: "(created_at < (now() - '30 days'::interval))"
+};
+
+/**
+ * sql/1025 (Issue #2340): the worker's UPDATE on website submissions, pinned to
+ * its exact canonical expressions. A live row becomes a withdrawn one, now, for a
+ * reason of the system; the column grants and the guards of sql/325 and sql/327
+ * do the rest.
+ */
+export const ENGAGEMENT_SUBMISSION_WORKER_WITHDRAWAL_POLICY: PinnedPolicy = {
+  table: "awcms_engagement_submissions",
+  policy: "awcms_engagement_submissions_worker_withdrawal",
+  role: WORKER_ROLE,
+  command: "w",
+  expression: "(status = 'received'::text)",
+  withCheck: `((status = 'withdrawn'::text) AND (withdrawn_at = now()) AND (withdrawal_reason = ANY (${deparsedTextArray(SYSTEM_WITHDRAWAL_REASONS)})))`
 };
 
 /** A trigger whose function body is pinned exactly (whitespace-normalised `prosrc`). */
@@ -11500,6 +11539,13 @@ export async function checkWorkerSetupRoleGrants(
       );
 
       if (testRecipientFloor) findings.push(testRecipientFloor);
+
+      const submissionWithdrawal = await pinPolicyExpression(
+        sql,
+        ENGAGEMENT_SUBMISSION_WORKER_WITHDRAWAL_POLICY
+      );
+
+      if (submissionWithdrawal) findings.push(submissionWithdrawal);
 
       for (const pin of EMAIL_TEST_RECIPIENT_TRIGGERS) {
         const finding = await pinTriggerFunction(sql, pin);

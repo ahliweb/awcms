@@ -552,15 +552,18 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
 
       test("a legal hold wins, tenant-wide or on the submissions; another hold and a released one do not", async () => {
         const admin = getAdminSql();
-        const hold = async (descriptorKey: string | null) => {
-          await admin`DELETE FROM awcms_data_lifecycle_legal_holds`;
-          await admin`
-            INSERT INTO awcms_data_lifecycle_legal_holds
-              (tenant_id, descriptor_key, scope_description, reason,
-               authority_reference, requested_by)
-            VALUES (${T1}, ${descriptorKey}, 'scope', 'reason', 'ref', ${U1})
-          `;
-        };
+        const release = () => admin`
+          UPDATE awcms_data_lifecycle_legal_holds
+          SET status = 'released', released_by = ${U1}, released_at = now(),
+              release_reason = 'done'
+          WHERE status = 'active'
+        `;
+        const hold = (descriptorKey: string | null) => admin`
+          INSERT INTO awcms_data_lifecycle_legal_holds
+            (tenant_id, descriptor_key, scope_description, reason,
+             authority_reference, requested_by)
+          VALUES (${T1}, ${descriptorKey}, 'scope', 'reason', 'ref', ${U1})
+        `;
         const id = await submit({ phone: PLUS_FORM });
         const before = await rowOf(id);
 
@@ -568,13 +571,9 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
           await hold(descriptorKey);
           expect(await withdraw(role, id)).toEqual({ outcome: "held" });
           await expectUntouched(id, before);
+          await release();
         }
 
-        await admin`
-          UPDATE awcms_data_lifecycle_legal_holds
-          SET status = 'released', released_by = ${U1}, released_at = now(),
-              release_reason = 'done'
-        `;
         expect(await withdraw(role, id)).toEqual({ outcome: "withdrawn" });
 
         await hold("logging.audit_events");
@@ -870,9 +869,13 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
         outcome: "found",
         submissionIds: []
       });
-      expect(await audits(LOOKUP_ACTION)).toMatchObject([
-        { attributes: { matches: 0, valuesSearched: 1 } }
-      ]);
+
+      const audit = await audits(LOOKUP_ACTION);
+
+      expect(audit).toHaveLength(1);
+      expect(audit[0]).toMatchObject({
+        attributes: { matches: 0, valuesSearched: 1 }
+      });
     });
 
     test("no value, more than ten, or a value intake would refuse: nothing is searched", async () => {
@@ -916,8 +919,14 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
     test("a row under an older key or a legacy key is found; under a key that is gone the answer says incomplete", async () => {
       const old = await submit({ phone: PLUS_FORM });
 
-      setEnv({ WEBSITE_ENGAGEMENT_HASH_KEYS: `h2:${keyBytes(9)}` });
+      // The transition: the source's token moves to h2 on this submission.
+      setEnv({
+        WEBSITE_ENGAGEMENT_HASH_KEYS: `h2:${keyBytes(9)}`,
+        WEBSITE_ENGAGEMENT_LEGACY_HASH_KEYS: `h1:${keyBytes(5)}`
+      });
       const current = await submit({ phone: PLUS_FORM });
+
+      setEnv({ WEBSITE_ENGAGEMENT_LEGACY_HASH_KEYS: undefined });
 
       // h1 is gone: the old row can no longer be compared with anything.
       expect(await find({ phones: [PLUS_FORM] })).toEqual({

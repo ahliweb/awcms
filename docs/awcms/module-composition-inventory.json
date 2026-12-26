@@ -832,7 +832,7 @@
         "domain_event_runtime",
         "profile_identity"
       ],
-      "capabilitiesProvided": ["website_source"],
+      "capabilitiesProvided": ["website_source", "website_submission"],
       "capabilitiesConsumed": [],
       "permissionCount": 5,
       "navigationCount": 2,

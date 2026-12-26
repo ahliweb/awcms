@@ -3,10 +3,12 @@ import type { SubjectDataDescriptor } from "../_shared/module-contract";
 import {
   SOURCES_ACTIVITY_CODE,
   SUBMISSIONS_ACTIVITY_CODE,
+  SUBMISSIONS_LIFECYCLE_KEY,
   WEBSITE_ENGAGEMENT_MODULE_KEY,
   WEBSITE_ENGAGEMENT_SUBMISSION_RECEIVED_EVENT_TYPE,
   WEBSITE_ENGAGEMENT_SUBMISSION_WITHDRAWN_EVENT_TYPE
 } from "./domain/website-engagement-constants";
+import { WEBSITE_SUBMISSION_CAPABILITY } from "./domain/submission-port-consumer";
 
 function stamps(input: {
   key: string;
@@ -72,7 +74,11 @@ export const websiteEngagementModule = defineModule({
   // `website_source` (Issue #1943): "does this source exist for this tenant?",
   // asked by `crm_leads` before it stores an intake rule naming the source.
   // Port `_shared/ports/website-source-port.ts`.
-  capabilities: { provides: ["website_source"] },
+  // `website_submission` (Issue #2340): another module withdraws one submission
+  // without a person, or finds the submissions of a contact. Nothing in this
+  // repository consumes it; a module that does declares it.
+  // Port `_shared/ports/website-submission-port.ts`.
+  capabilities: { provides: ["website_source", WEBSITE_SUBMISSION_CAPABILITY] },
   dependencies: [
     "tenant_admin",
     "identity_access",
@@ -148,7 +154,7 @@ export const websiteEngagementModule = defineModule({
   ],
   dataLifecycle: [
     {
-      key: "website_engagement.submissions",
+      key: SUBMISSIONS_LIFECYCLE_KEY,
       tableName: "awcms_engagement_submissions",
       ownerModuleKey: WEBSITE_ENGAGEMENT_MODULE_KEY,
       scope: "tenant",
@@ -210,14 +216,15 @@ export const websiteEngagementModule = defineModule({
       // A website visitor has no account, no session and no tenant membership,
       // so there is no `tenant_user_id` to reach them by. ADR-0094 scopes a
       // subject request to a MEMBER; a visitor is not one. The visitor is
-      // reachable only through the keyed email/phone hashes, which a controller
-      // uses with the withdraw endpoint, not through this registry.
+      // reachable only through the keyed email/phone hashes, which a module
+      // searches through `website_submission` (Issue #2340), not through this
+      // registry.
       unreachableBySubject: true,
       subjectColumns: [],
       exportable: false,
       erasure: "retain_under_obligation",
       rationale:
-        "What a visitor typed into a website form, held under the explicit consent recorded on the same row (the purpose, the exact consent copy version, the page and the moment). Personal data, and `retain_under_obligation` here means 'until the controller-set retention window, or a withdrawal by the controller which stops downstream use at once': the registry cannot find a visitor by tenant user, so a subject request is answered by the controller through the keyed email/phone hashes and the withdraw endpoint, then removed by retention.",
+        "What a visitor typed into a website form, held under the explicit consent recorded on the same row (the purpose, the exact consent copy version, the page and the moment). Personal data, and `retain_under_obligation` here means 'until the controller-set retention window, or a withdrawal by the controller which stops downstream use at once': the registry cannot find a visitor by tenant user, so a subject request is answered through the keyed email/phone hashes (the `website_submission` port) and a withdrawal, then removed by retention.",
       redactedColumns: [
         "contact_encrypted",
         "email_hash",

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0155-website-engagement-is-an-intake-only-system-module-with-token-and-origin-provenance.md)
 
-<!-- i18n-source-hash: sha256:e820b3ae1462dea9468acb83074953fd84977be557cfd482e81babb07395fd7e -->
+<!-- i18n-source-hash: sha256:730d3a77cbb388e7f6e6884d1247405f7c215e5ed3d765e33ed9ac9dc6fb71da -->
 
 # ADR-0155 — Penangkapan lead dan kontak situs web adalah modul sistem khusus intake, `website_engagement`, dengan provenance token sumber dan Origin
 
@@ -129,3 +129,21 @@ Implementasi (migrasi 321-322 dicadangkan untuk issue ini) dimulai hanya setelah
 - **Mengambil tenant dari body request atau dari Host saja**: risiko substitusi yang disebut kondisi #1139; resolusi host-saja juga gagal untuk form yang di-host pihak ketiga.
 - **Menyimpan IP penuh, fingerprint, atau cookie untuk "mengenali" pengunjung**: melanggar minimisasi dan aturan tanpa identitas tersimpulkan.
 - **Membuat atau mencocokkan orang CRM di hulu**: ADR-0148 I7 dan pertanyaan ADR-0153.
+
+## Addendum 2026-12-26 — kiriman bisa ditarik tanpa orang, dan dicari menurut kontak (Issue #2340)
+
+Pengendali bisa wajib menghapus lebih cepat daripada masa simpan minimum 30 hari: data anak yang walinya tidak mengonfirmasi dalam seminggu. Sampai sekarang harus ada orang yang menekan tombol, juga pada hari libur. Dan bagian 5 menyimpan hash berkunci untuk permintaan seseorang, tetapi tidak ada yang mencarinya. Keduanya kini menjadi port untuk modul lain, `website_submission` 1.0.0 (`src/modules/_shared/ports/website-submission-port.ts`). Tidak ada rute HTTP, tidak ada izin, tidak ada bentuk massal, dan belum ada yang memanggilnya di repo ini.
+
+1. **Alasan milik sistem.** Daftar tertutup tersendiri: `consent_not_confirmed` dan `erasure_request_executed` (keputusan pemilik, 26 Desember 2026). Orang tidak bisa memilihnya, sistem tidak bisa memakai tiga alasan milik orang, dan baris dengan alasan ini tidak menyebut orang (CHECK di `sql/1025`). "Masa simpan habis" bukan alasan: itu akan menjadi jalan memutar masa minimum.
+2. **Satu kiriman per panggilan, menurut id, di dalam transaksi pemanggil.** Kontak, hash, dan nilai tersamar dihapus seperti di bagian 5, dengan satu event `submission.withdrawn` dan satu baris audit yang menyebut modul dan alasannya. Id yang tidak dikenal, id milik tenant lain, dan id yang bentuknya salah mendapat jawaban yang sama. Mengulanginya tidak mengubah apa pun: pelaku dan alasan pertama tetap. Bila pemanggil membatalkan transaksinya, semuanya ikut batal, termasuk baris audit.
+3. **Modul pemanggil menyatakan diri.** Ia harus mencantumkan `website_submission` di `capabilities.consumes` pada deskriptornya. Ini pernyataan, bukan kunci: kode di proses yang sama bisa menyebut modul lain. Gunanya, setiap pemanggil terlihat saat review dan di log audit. Yang membatasi pemanggil adalah role basis datanya.
+4. **Yang boleh dilakukan job** (keputusan pemilik, 26 Desember 2026: hak per kolom). `awcms_worker` boleh meng-UPDATE lima kolom yang dikosongkan, `status`, `withdrawn_at`, dan `withdrawal_reason`, serta membaca `status`, `source_id`, dan `privacy_class` sebuah kiriman dan `id`, `tenant_id`, dan `code` sebuah source. Policy RESTRICTIVE hanya mengizinkan satu perubahan: dari `received` ke `withdrawn`, saat ini, dengan alasan milik sistem. Jadi job yang dibobol bisa menghapus isi kiriman yang masih hidup milik tenant mana pun, tanpa pemeriksaan legal hold. Sebelumnya ia sudah bisa menghapus barisnya (purge masa simpan). Ia tidak bisa membaca kontak, menyebut orang, memakai alasan milik orang, memasang tanggal lain, atau mengubah baris yang sudah ditarik.
+5. **Legal hold menang atas penghapusan.** Port menjawab `held` dan tidak mengubah apa pun; pemanggil bertanya lagi setelah hold dilepas. Sumber: `docs/awcms/data-lifecycle.id.md`, baris legal hold terhadap hak penghapusan, ADR-0108, dan keputusan pemilik yang sama untuk Issue #2341. Hold ditegakkan di kode, dengan kunci retensi tenant (Issue #1938), bukan oleh basis data.
+6. **Ketidaksamaan yang diketahui.** Penarikan oleh ORANG (bagian 5) tidak menanyakan legal hold, jadi kiriman yang ditahan masih bisa dihapus dengan tangan. Adendum ini tidak mengubahnya; itu butuh keputusan tersendiri.
+7. **Pencarian menurut kontak** membandingkan hash berkunci dan tidak mendekripsi apa pun. Pemanggil memberikan setiap bentuk tulisan (`0812…`, `62812…`, `+62812…`), paling banyak sepuluh nilai. Port tidak menurunkan satu bentuk dari bentuk lain, karena itu butuh negara, dan tebakan yang salah akan menunjuk kiriman orang lain. Jawabannya hanya id, paling banyak 500. Itu kiriman yang memuat salah satu nilai, bukan bukti bahwa semuanya milik satu orang. Satu baris audit per pencarian memuat jumlahnya, tidak pernah nilai atau id.
+8. **"Tidak ada" harus berarti tidak ada.** Hash yang ditulis dengan kunci yang sudah tidak dikonfigurasi tidak bisa dibandingkan. Bila tenant punya baris seperti itu, atau lebih dari 500 yang cocok, jawabannya `found_incomplete`. Tanpa kunci yang bisa dipakai jawabannya `misconfigured`.
+9. **Job tidak boleh mencari.** Sumber: issue membatasi hak job pada kolom yang dikosongkan, dan `sql/325` serta `security:readiness` memaku bahwa job tidak membaca hash. Dengan kunci hash juga, job bisa menguji nomor mana yang ada di tabel. Pencarian adalah untuk sebuah permintaan, sebagai `awcms_app`.
+10. **Kontrak event diperluas, bukan diubah.** `submission.withdrawn` tetap versi 1.0; `reason` bisa memuat dua nilai lagi. Konsumer yang membedakan alasan harus menerimanya. Satu-satunya konsumer di sini, inbox, tidak membaca alasannya.
+11. **Yang tidak dilakukan.** Lead yang dibuat dari kiriman tetap ada; menghapusnya adalah operasi `crm_leads`. Masa simpan minimum tidak berubah.
+
+Ditolak: fungsi SECURITY DEFINER dengan role sendiri sebagai ganti hak per kolom. Itu lebih ketat, tetapi menambah satu role berhak istimewa untuk dirawat, dan policy-nya sudah membatasi perubahan pada penghapusan.
