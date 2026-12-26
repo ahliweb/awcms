@@ -35,6 +35,7 @@ import {
 } from "../../src/lib/database/circuit-breaker";
 import { withTenant } from "../../src/lib/database/tenant-context";
 import {
+  checkRateLimit,
   rateLimitKeyForIp,
   resetRateLimitForTests
 } from "../../src/lib/security/rate-limit";
@@ -144,7 +145,7 @@ async function whileLaneIsHeld<T>(work: () => Promise<T>): Promise<T> {
   let holder: Promise<unknown> = Promise.resolve();
   await new Promise<void>((entered) => {
     holder = runWithCredentialSource(
-      () => rateLimitKeyForIp(SHARED_ADDRESS),
+      { key: () => rateLimitKeyForIp(SHARED_ADDRESS), count: checkRateLimit },
       async () => {
         presentCredential(generateSessionToken());
 

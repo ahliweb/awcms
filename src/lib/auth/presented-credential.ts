@@ -31,14 +31,16 @@
  *
  * `src/middleware.ts` opens the request scope. Whoever reads a credential calls
  * `presentCredential`; the transaction gate in `lib/database/tenant-context.ts`
- * calls `admitPresentedCredential` before it takes a slot; the two lookups
- * report `verifyPresentedCredential`. A route that reads no credential, and
+ * calls `admitPresentedCredential` before it takes a slot; every query that finds
+ * a live session or machine credential reports `verifyPresentedCredential`. A route that reads no credential, and
  * every job, is not affected.
  */
 import { AsyncLocalStorage } from "node:async_hooks";
 
 import { log } from "../logging/logger";
-import { checkRateLimit } from "../security/rate-limit";
+// Types only: every job imports this file through the transaction gate, and the
+// limiter brings the Redis client with it. The middleware hands the counter in.
+import type { checkRateLimit } from "../security/rate-limit";
 import { parseMachineCredentialToken } from "./machine-credential-token";
 import { hashSessionToken, isSessionTokenShaped } from "./session-token";
 
@@ -61,7 +63,12 @@ type Presented = {
   rejected: boolean;
   releaseLane: (() => void) | null;
 };
-type RequestScope = { source: () => string; presented: Presented | null };
+export type CredentialSource = {
+  /** The rate-limit key of the source, resolved only if needed. */
+  key: () => string;
+  count: typeof checkRateLimit;
+};
+type RequestScope = { source: CredentialSource; presented: Presented | null };
 type Lane = { queue: (() => void)[] };
 
 const scope = new AsyncLocalStorage<RequestScope>();
@@ -79,9 +86,9 @@ export function isCredentialShaped(token: string): boolean {
   );
 }
 
-/** Runs one request. `source` is its rate-limit key, resolved only if needed. */
+/** Runs one request that came from `source`. */
 export async function runWithCredentialSource<T>(
-  source: () => string,
+  source: CredentialSource,
   fn: () => Promise<T>
 ): Promise<T> {
   return scope.run({ source, presented: null }, async () => {
@@ -162,8 +169,8 @@ export function rejectPresentedCredential(): void {
   if (presented.knownAs !== null) verified.delete(presented.knownAs);
 
   const now = Date.now();
-  const source = current.source();
-  const charge = checkRateLimit(
+  const source = current.source.key();
+  const charge = current.source.count(
     `failed-credential:${source}`,
     {
       maxAttempts: FAILED_CREDENTIAL_LIMIT,
@@ -231,7 +238,7 @@ export async function admitPresentedCredential(
     return FREE;
   }
 
-  const source = current.source();
+  const source = current.source.key();
 
   if (!isSlowed(source, now)) return FREE;
   if (!(await enterLane(source))) return { admitted: false };

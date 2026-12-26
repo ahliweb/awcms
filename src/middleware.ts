@@ -40,7 +40,11 @@ import {
   documentKindForContentType
 } from "./lib/security/security-headers";
 import { resolvePublicFormChallengeCspOrigins } from "./lib/security/public-form-challenge";
-import { rateLimitKeyForIp, resolveClientIp } from "./lib/security/rate-limit";
+import {
+  checkRateLimit,
+  rateLimitKeyForIp,
+  resolveClientIp
+} from "./lib/security/rate-limit";
 import { answerPasswordHashBusy } from "./lib/auth/password-hash-gate";
 import { isTurnstileRequired } from "./lib/security/turnstile";
 import { resolveCorrelationIdValue } from "./lib/logging/correlation-id";
@@ -537,10 +541,13 @@ export const onRequest = defineMiddleware((context, next) => {
     // that reads one (`lib/auth/presented-credential.ts`).
     () =>
       runWithCredentialSource(
-        () =>
-          rateLimitKeyForIp(
-            resolveClientIp(context.request, context.clientAddress)
-          ),
+        {
+          key: () =>
+            rateLimitKeyForIp(
+              resolveClientIp(context.request, context.clientAddress)
+            ),
+          count: checkRateLimit
+        },
         async () =>
           (isBackgroundRequest(context.request)
             ? await withoutSessionActivity(() => handleRequest(context, next))

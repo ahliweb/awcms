@@ -28,7 +28,10 @@ import { generatePrincipalSelectionToken } from "../src/lib/auth/principal-selec
 import { generateDelegatedAccessCode } from "../src/lib/auth/delegated-access-code";
 import { resetDatabaseCircuitBreakerForTests } from "../src/lib/database/circuit-breaker";
 import { withTenant } from "../src/lib/database/tenant-context";
-import { resetRateLimitForTests } from "../src/lib/security/rate-limit";
+import {
+  checkRateLimit,
+  resetRateLimitForTests
+} from "../src/lib/security/rate-limit";
 import { resolveAuthInputs } from "../src/modules/identity-access/application/access-guard";
 import { defineSelfServiceTenantRoute } from "../src/modules/_shared/tenant-route";
 
@@ -74,7 +77,7 @@ function request(
   tenant: string = TENANT
 ): Promise<Response> {
   return runWithCredentialSource(
-    () => source,
+    { key: () => source, count: checkRateLimit },
     async () => {
       if (!presentCredential(token)) return UNAUTHORIZED();
 
@@ -311,7 +314,7 @@ describe("a source that keeps presenting unknown credentials", () => {
     const held = new Promise<void>((resolve) => (finish = resolve));
 
     const longRequest = runWithCredentialSource(
-      () => "203.0.113.7",
+      { key: () => "203.0.113.7", count: checkRateLimit },
       async () => {
         presentCredential(slow);
 
@@ -394,7 +397,7 @@ describe("a source that keeps presenting unknown credentials", () => {
 
     for (let round = 0; round <= FAILED_CREDENTIAL_LIMIT + 5; round += 1) {
       await runWithCredentialSource(
-        () => "203.0.113.7",
+        { key: () => "203.0.113.7", count: checkRateLimit },
         async () => {
           presentCredential(token);
           verifyPresentedCredential(TENANT, hashSessionToken(token));
@@ -421,7 +424,7 @@ describe("a source that keeps presenting unknown credentials", () => {
     expect(await withTenant(sql, TENANT, async () => "worker")).toBe("worker");
     expect(
       await runWithCredentialSource(
-        () => "203.0.113.7",
+        { key: () => "203.0.113.7", count: checkRateLimit },
         () => withTenant(sql, TENANT, async () => "public")
       )
     ).toBe("public");
