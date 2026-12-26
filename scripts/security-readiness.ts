@@ -94,6 +94,7 @@ import { pinCrmFollowUpStampGuards } from "./lib/crm-follow-up-stamp-guards";
 import { pinProfileLinkEvidenceCleanupGuards } from "./lib/profile-link-evidence-cleanup-guards";
 import { probeTelegramEngagementDispatchRole } from "./lib/telegram-engagement-dispatch-probe";
 import { probeSocialTokenRole } from "./lib/social-token-probe";
+import { probeChannelReplyRole } from "./lib/channel-reply-role-probe";
 import {
   pinAbacPolicyVersionBump,
   probeAbacPolicyVersionBump
@@ -1564,6 +1565,7 @@ export function centralPrivilegeMatrices(): readonly Readonly<
     SOCIAL_CREDENTIAL_REPORT_COLUMN_GRANTS,
     SOCIAL_TOKEN_ROLE_GRANTS,
     SOCIAL_TOKEN_COLUMN_GRANTS,
+    CHANNEL_REPLY_COLUMN_GRANTS,
     TELEGRAM_ENGAGEMENT_DISPATCH_COLUMN_GRANTS,
     TELEGRAM_HEALTH_REPORT_COLUMN_GRANTS
   ];
@@ -10016,6 +10018,98 @@ export const SOCIAL_DISPATCH_TRIGGERS: readonly PinnedTrigger[] = [
  */
 export const SOCIAL_TOKEN_ROLE = "awcms_social_token";
 
+/**
+ * `awcms_channel_reply` (sql/1005, Issue #2333): the role a job that REPLIES
+ * logs in as. It reads the access token of an account that may reply right now,
+ * holds no table-level privilege, writes nothing and executes no definer.
+ */
+export const CHANNEL_REPLY_ROLE = "awcms_channel_reply";
+
+export const CHANNEL_REPLY_COLUMN_GRANTS: Readonly<
+  Record<
+    string,
+    Partial<Record<"SELECT" | "INSERT" | "UPDATE", readonly string[]>>
+  >
+> = {
+  awcms_channel_accounts: {
+    SELECT: [
+      "id",
+      "tenant_id",
+      "business_scope_type",
+      "business_scope_id",
+      "provider",
+      "account_kind",
+      "external_id",
+      "auth_mode",
+      "connection_id",
+      "parent_account_id",
+      "secret_id",
+      "status",
+      "deleted_at"
+    ]
+  },
+  awcms_channel_account_capabilities: {
+    SELECT: [
+      "tenant_id",
+      "account_id",
+      "capability",
+      "state",
+      "evidence_kind",
+      "evidence_ref",
+      "matrix_version"
+    ]
+  },
+  awcms_channel_provider_connections: {
+    SELECT: [
+      "id",
+      "tenant_id",
+      "provider",
+      "grant_state",
+      "access_secret_id",
+      "expires_at"
+    ]
+  },
+  awcms_channel_secrets: {
+    SELECT: ["id", "tenant_id", "purpose", "ciphertext"]
+  }
+};
+
+const CHANNEL_REPLY_PROVIDERS =
+  "(provider = ANY (ARRAY['facebook'::text, 'instagram'::text]))";
+
+/** sql/1005: every row bound of the reply role, exactly. */
+export const CHANNEL_REPLY_PINNED_POLICIES: readonly PinnedPolicy[] = [
+  {
+    table: "awcms_channel_accounts",
+    policy: "awcms_channel_accounts_channel_reply_providers",
+    role: CHANNEL_REPLY_ROLE,
+    command: "r",
+    expression: CHANNEL_REPLY_PROVIDERS
+  },
+  {
+    table: "awcms_channel_account_capabilities",
+    policy: "awcms_channel_account_capabilities_channel_reply_only",
+    role: CHANNEL_REPLY_ROLE,
+    command: "r",
+    expression: "(capability = 'reply'::text)"
+  },
+  {
+    table: "awcms_channel_provider_connections",
+    policy: "awcms_channel_provider_connections_channel_reply_providers",
+    role: CHANNEL_REPLY_ROLE,
+    command: "r",
+    expression: CHANNEL_REPLY_PROVIDERS
+  },
+  {
+    table: "awcms_channel_secrets",
+    policy: "awcms_channel_secrets_channel_reply_token",
+    role: CHANNEL_REPLY_ROLE,
+    command: "r",
+    expression:
+      "((purpose = 'provider_access_token'::text) AND (EXISTS ( SELECT 1 FROM ((awcms_channel_provider_connections c JOIN awcms_channel_accounts a ON (((a.tenant_id = c.tenant_id) AND (a.connection_id = c.id) AND (a.provider = c.provider)))) JOIN awcms_channel_account_capabilities k ON (((k.tenant_id = a.tenant_id) AND (k.account_id = a.id)))) WHERE ((c.tenant_id = awcms_channel_secrets.tenant_id) AND (c.access_secret_id = awcms_channel_secrets.id) AND (c.grant_state = 'active'::text) AND ((c.expires_at IS NULL) OR (c.expires_at > now())) AND (((a.provider = 'facebook'::text) AND (a.account_kind = 'page'::text)) OR ((a.provider = 'instagram'::text) AND (a.account_kind = 'professional_account'::text))) AND (a.deleted_at IS NULL) AND (a.status = 'connected'::text) AND (k.capability = 'reply'::text) AND (k.state = 'granted'::text)))))"
+  }
+];
+
 /** sql/999 (Issue #2010): the owner of the one definer the token role reaches. */
 export const CHANNEL_SUBJECT_BINDER_ROLE = "awcms_channel_subject_binder";
 
@@ -10966,7 +11060,9 @@ export async function checkWorkerSetupRoleGrants(
     },
     { role: TELEGRAM_HEALTH_REPORT_ROLE, grants: {} },
     // sql/479 (ADR-0174 slice S1): the token-exchange and token-refresh role.
-    { role: SOCIAL_TOKEN_ROLE, grants: SOCIAL_TOKEN_ROLE_GRANTS }
+    { role: SOCIAL_TOKEN_ROLE, grants: SOCIAL_TOKEN_ROLE_GRANTS },
+    // sql/1005 (Issue #2333): the reply role holds column SELECT only.
+    { role: CHANNEL_REPLY_ROLE, grants: {} }
   ];
 
   try {
@@ -10982,9 +11078,10 @@ export async function checkWorkerSetupRoleGrants(
 
     for (const { role, grants } of matrices) {
       const roleRows = (await sql`
-        SELECT rolsuper, rolbypassrls
+        SELECT rolsuper, rolbypassrls,
+               (rolcreaterole OR rolcreatedb OR rolreplication) AS elevated
         FROM pg_roles WHERE rolname = ${role}
-      `) as { rolsuper: boolean; rolbypassrls: boolean }[];
+      `) as { rolsuper: boolean; rolbypassrls: boolean; elevated: boolean }[];
 
       if (roleRows.length === 0) {
         // Opt-in default: this deployment uses the DATABASE_URL fallback and
@@ -10999,6 +11096,13 @@ export async function checkWorkerSetupRoleGrants(
       if (role0.rolsuper || role0.rolbypassrls) {
         findings.push(
           `${role} is ${role0.rolsuper ? "a SUPERUSER" : "BYPASSRLS"} — it would bypass every RLS policy, defeating the split`
+        );
+      }
+
+      // Issue #2333: this role reads access tokens and needs none of these.
+      if (role === "awcms_channel_reply" && role0.elevated) {
+        findings.push(
+          `${role} may create roles, create databases or replicate — sql/1005 gives it none of these`
         );
       }
 
@@ -11113,7 +11217,8 @@ export async function checkWorkerSetupRoleGrants(
         role: TELEGRAM_HEALTH_REPORT_ROLE,
         columns: TELEGRAM_HEALTH_REPORT_COLUMN_GRANTS
       },
-      { role: SOCIAL_TOKEN_ROLE, columns: SOCIAL_TOKEN_COLUMN_GRANTS }
+      { role: SOCIAL_TOKEN_ROLE, columns: SOCIAL_TOKEN_COLUMN_GRANTS },
+      { role: CHANNEL_REPLY_ROLE, columns: CHANNEL_REPLY_COLUMN_GRANTS }
     ]) {
       if (!present.includes(role)) {
         continue;
@@ -11931,6 +12036,61 @@ export async function checkWorkerSetupRoleGrants(
       if (!tokenProbe.ran) skippedProbes.push("social token role (sql/479)");
     }
 
+    // sql/1005 (Issue #2333): the reply role. Its four RESTRICTIVE policies are
+    // pinned exactly and PROBED; a policy naming the role that is not a pin, a
+    // SECURITY DEFINER function it may execute, a membership or a relaxed
+    // timeout is a finding by itself.
+    if (present.includes(CHANNEL_REPLY_ROLE)) {
+      for (const pin of CHANNEL_REPLY_PINNED_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      const reviewed = new Set(
+        CHANNEL_REPLY_PINNED_POLICIES.map((pin) => `${pin.table}.${pin.policy}`)
+      );
+      const named = (await sql`
+        SELECT c.relname AS table_name, p.polname AS name
+        FROM pg_policy p
+        JOIN pg_class c ON c.oid = p.polrelid
+        WHERE to_regrole(${CHANNEL_REPLY_ROLE})::oid = ANY (p.polroles)
+      `) as { table_name: string; name: string }[];
+
+      for (const row of named) {
+        if (!reviewed.has(`${row.table_name}.${row.name}`)) {
+          findings.push(
+            `${row.table_name} policy ${row.name} names ${CHANNEL_REPLY_ROLE} and is not a reviewed pin`
+          );
+        }
+      }
+
+      const definers = (await sql`
+        SELECT p.oid::regprocedure::text AS signature
+        FROM pg_proc p
+        WHERE p.prosecdef
+          AND has_function_privilege(${CHANNEL_REPLY_ROLE}, p.oid, 'EXECUTE')
+        ORDER BY 1
+      `) as { signature: string }[];
+
+      for (const row of definers) {
+        findings.push(
+          `SECURITY DEFINER function ${row.signature} is executable by ${CHANNEL_REPLY_ROLE}, which reaches none`
+        );
+      }
+
+      findings.push(
+        ...(await findDedicatedRoleMembershipFindings(sql, CHANNEL_REPLY_ROLE)),
+        ...(await findDedicatedRoleTimeoutFindings(sql, CHANNEL_REPLY_ROLE))
+      );
+
+      const replyProbe = await probeChannelReplyRole(sql);
+
+      findings.push(...replyProbe.findings);
+
+      if (!replyProbe.ran) skippedProbes.push("channel reply role (sql/1005)");
+    }
+
     // Issue #2063 item 4 (sql/480): set-once on a connection subject. OUTSIDE the
     // `awcms_social_token` block on purpose -- the definer of sql/999 may only
     // ever write NULL -> value, and this trigger is what holds the column for
@@ -12215,7 +12375,9 @@ export const WORKER_JOB_ROLES: readonly string[] = [
   WORKER_ROLE,
   // sql/358 (Issue #1145): the social dispatcher's own role. A job role (an
   // operator activates LOGIN for it), so it is checked like the worker.
-  SOCIAL_DISPATCH_ROLE
+  SOCIAL_DISPATCH_ROLE,
+  // sql/1005 (Issue #2333): the role a reply job will log in as.
+  CHANNEL_REPLY_ROLE
 ];
 
 /**
@@ -12349,7 +12511,7 @@ export const WORKER_CREDENTIAL_COLUMN_EXCEPTIONS: Readonly<
   "awcms_telegram_bindings.chat_ciphertext":
     "telegram:dispatch decrypts the chat id in-process to send; it is ciphertext under a key ring the worker already holds (sql/216)",
   "awcms_channel_secrets.ciphertext":
-    "whatsapp:dispatch decrypts a TENANT-OWNED sender's credential in-process, in memory, for the claimed row's tenant, to call the provider (Issue #1141, sql/322). ADR-0148 section 5 ACCEPTS this residual risk. What bounds it: the grant is column-only and read-only (id, tenant_id, purpose, ciphertext); since sql/324 and sql/328 a RESTRICTIVE policy limits the rows the worker can see to provider_access_token, api_token and device_key (never a refresh token, bot token, webhook secret, PKCE verifier or authorisation code) AND to rows a whatsapp_cloud or starsender account or a whatsapp_cloud connection references (never a Facebook, Instagram, Threads, TikTok, YouTube, LinkedIn or Mailketing token; security:readiness pins the policy); the key ring (CHANNEL_SECRETS_ENCRYPTION_KEYS) is outside the database and its backups and granted only to the jobs that decrypt (each with its own role or row policy). What does NOT bound it: the in-process decrypt counter (telemetry in the worker's own process, which a compromised process can skip or reset); AES-GCM associated data (purpose, tenant, row) stops a ciphertext being re-labelled or moved, but the grant exposes those inputs, so a compromised worker that sets the tenant can still read and decrypt every tenant's WhatsApp sender credentials (access tokens, API tokens and device keys of whatsapp_cloud and starsender accounts). The SAME column is read by the separate role awcms_social_dispatch (sql/358, Issue #1145, ADR-0157 section 6), under its OWN restrictive policy (awcms_channel_secrets_social_dispatch_publish, narrowed by sql/427: only the provider_access_token of a facebook connection whose grant is active and that a connected account with a granted publish capability uses; security:readiness pins and probes it). That role ships NOLOGIN; social-publishing:dispatch connects only as it (SOCIAL_PUBLISHING_DATABASE_URL, no fallback, refused at start when the role is a member of any other role) and holds the key ring, composing the credential path only when SOCIAL_PUBLISHING_FACEBOOK_ENABLED=true. awcms_worker's view does not widen."
+    "whatsapp:dispatch decrypts a TENANT-OWNED sender's credential in-process, in memory, for the claimed row's tenant, to call the provider (Issue #1141, sql/322). ADR-0148 section 5 ACCEPTS this residual risk. What bounds it: the grant is column-only and read-only (id, tenant_id, purpose, ciphertext); since sql/324 and sql/328 a RESTRICTIVE policy limits the rows the worker can see to provider_access_token, api_token and device_key (never a refresh token, bot token, webhook secret, PKCE verifier or authorisation code) AND to rows a whatsapp_cloud or starsender account or a whatsapp_cloud connection references (never a Facebook, Instagram, Threads, TikTok, YouTube, LinkedIn or Mailketing token; security:readiness pins the policy); the key ring (CHANNEL_SECRETS_ENCRYPTION_KEYS) is outside the database and its backups and granted only to the jobs that decrypt (each with its own role or row policy). What does NOT bound it: the in-process decrypt counter (telemetry in the worker's own process, which a compromised process can skip or reset); AES-GCM associated data (purpose, tenant, row) stops a ciphertext being re-labelled or moved, but the grant exposes those inputs, so a compromised worker that sets the tenant can still read and decrypt every tenant's WhatsApp sender credentials (access tokens, API tokens and device keys of whatsapp_cloud and starsender accounts). The SAME column is read by the separate role awcms_social_dispatch (sql/358, Issue #1145, ADR-0157 section 6), under its OWN restrictive policy (awcms_channel_secrets_social_dispatch_publish, narrowed by sql/427: only the provider_access_token of a facebook connection whose grant is active and that a connected account with a granted publish capability uses; security:readiness pins and probes it). That role ships NOLOGIN; social-publishing:dispatch connects only as it (SOCIAL_PUBLISHING_DATABASE_URL, no fallback, refused at start when the role is a member of any other role) and holds the key ring, composing the credential path only when SOCIAL_PUBLISHING_FACEBOOK_ENABLED=true. The role awcms_channel_reply (sql/1005, Issue #2333) reads it too, under awcms_channel_secrets_channel_reply_token: only the provider_access_token of a live facebook or instagram connection that a connected account with a granted reply capability uses; it ships NOLOGIN and no job connects as it. awcms_worker's view does not widen."
 };
 
 /**
@@ -17626,7 +17788,7 @@ export async function checkDedicatedRoleProbesRan(): Promise<SecurityCheckResult
       FROM pg_roles r
       WHERE r.rolname IN (${WORKER_ROLE}, ${SOCIAL_DISPATCH_ROLE},
                           'awcms_telegram_engagement_dispatch',
-                          ${EMAIL_SENDERS_VERIFY_ROLE})
+                          ${EMAIL_SENDERS_VERIFY_ROLE}, ${CHANNEL_REPLY_ROLE})
       ORDER BY r.rolname
     `) as { role: string; can: boolean }[];
     const skipped = rows.filter((row) => !row.can).map((row) => row.role);

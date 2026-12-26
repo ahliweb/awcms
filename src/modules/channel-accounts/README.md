@@ -38,6 +38,8 @@ _Columns:_ Invariant — Enforced by
 
 Nine rows are **phase-gated** (Issue #1152, pack §3.1): X, LINE Official Account, Pinterest and Google Business Profile (P3), Discord, Bluesky, Mastodon, Snapchat and Reddit (P4). They record what each provider's official documentation was read to say on 11 November 2026; they carry a `phase`, are not registrable, declare no account kind or authentication mode, and `cellGrantability` refuses every one of their cells (`PROVIDER_UNVERIFIED`) whatever the cell reads. The API returns the `phase` and the screen shows them as phase-gated, never with a Connect action. A provider leaves its phase only through its own admission ADR. Adding them changed no existing cell, so `PROVIDER_MATRIX_VERSION` stays 1.
 
+A **kind** can be refused a capability that its provider's cell allows (`denied`, served as `deniedCapabilities` by `GET providers`): a Telegram bot does not publish, a TikTok creator account has no conversation, and a TikTok Business account (Issue #2334) has conversation but does not publish here.
+
 ## API (`/api/v1/channel-accounts`, OpenAPI `openapi/modules/channel-accounts.openapi.yaml`)
 
 | Route                                                             | Permission                                         | Notes                                                                                                                                                         |
@@ -71,6 +73,16 @@ Three layers, all default-deny: the tenant-wide permission; the **assignment** g
 `GET oauth/callback` is authorised like any call (it carries the session). It verifies the `state` (exists, unexpired, unconsumed, this tenant, this person, this redirect URI; **every** failure is `400 STATE_INVALID`), consumes it by compare-and-swap, and leaves a **durable hand-off**: a `pending` connection holding the authorisation code as ciphertext. It does not exchange the code, because that is provider I/O and must not run inside a request transaction (ADR-0148 I10). The connector's job finishes the grant with `activateConnectionGrant` (or `failConnectionGrant`).
 
 Refresh is guarded by a **lease** (`acquireRefreshLease`, a compare-and-set on the connection row: of N racers one wins), `completeRefresh` accepts only the holder's lease version, and `failRefresh` backs off exponentially (bounded) or, on a permanent failure, expires the grant and degrades its accounts. A revoked grant is terminal (trigger-enforced), clears and deletes its credentials, and revokes its accounts.
+
+## The reply role `awcms_channel_reply` (Issue #2333)
+
+`ChannelReplyCredentialPort` (capability `channel_account` 1.7.0) gives a job that replies the access token of ONE account, in memory, with the account's provider, kind and external id. **Closed by default:** the role cannot log in and nothing composes `createChannelReplyCredentialAdapter`.
+
+- **Who is answered.** A `connected` Facebook Page or Instagram professional account with a `granted` `reply` capability and a live grant. The resolver checks the full verdict, evidence and matrix version included; the row policies of `sql/1005` decide separately what the role can see.
+- **Everyone else gets a reason, never a value.** `NOT_THE_REPLY_ROLE` means the job logged in as another role (a login that only assumed this one counts too). `CONNECTION_EXPIRED` and `SECRET_STORE_UNAVAILABLE` can pass: hold the job and ask again.
+- **To activate it,** the module that sends replies adds its own job and connection string, checks at start that it is connected as the role (`assertConnectedAsDedicatedRole`), and gets the key ring in `scripts/jobs-env-allowlist.ts`. An operator then gives the role LOGIN and a password.
+- **Readiness.** `security:readiness` pins the grants, the four policies, the role attributes, the timeouts and the absence of memberships, and probes the role. The probe needs a superuser, or outside production the login described in [`deploy-coolify.md`](../../../docs/awcms/deploy-coolify.md).
+- **Limits.** The database cannot tell a token's reply permission from its publish permission. `awcms_app` can still read channel ciphertext (Issue #2352).
 
 ## The token role `awcms_social_token` (ADR-0174 slice S1, Issue #1473)
 

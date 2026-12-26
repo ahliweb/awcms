@@ -19,6 +19,12 @@ const NEVER_GRANTABLE_CELLS = new Set([
   "unverified"
 ]);
 
+/** Verdicts about the account's KIND: its provider offers the capability, this kind can never hold it. */
+const NEVER_FOR_THIS_KIND = new Set([
+  "PROVIDER_NOT_OFFERED",
+  "ACCOUNT_KIND_CONTAINER"
+]);
+
 export type CapabilityRowInput = {
   matrixCell: string;
   state: string;
@@ -53,6 +59,10 @@ export function capabilityRowDisplay(
       state: row.matrixCell === "unverified" ? "unverified" : "not_offered",
       disabled: true
     };
+  }
+
+  if (NEVER_FOR_THIS_KIND.has(row.effective.code ?? "")) {
+    return { state: "not_offered", disabled: true };
   }
 
   switch (row.state) {

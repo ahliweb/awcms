@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:09ab8efc1070e6b2ba8e9235a1808ad4ecd141f25b47b159cbf6f352c39dafc0 -->
+<!-- i18n-source-hash: sha256:23037180ac632884f7eb70cc488924353e304355dd85ddb000868aa43c2ed9c4 -->
 
 # `channel_accounts`
 
@@ -40,6 +40,8 @@ _Kolom:_ Invarian — Ditegakkan oleh
 
 Sembilan baris **berfase-gerbang** (Issue #1152, paket §3.1): X, LINE Official Account, Pinterest, dan Google Business Profile (P3), Discord, Bluesky, Mastodon, Snapchat, dan Reddit (P4). Baris-baris itu mencatat apa yang dinyatakan dokumentasi resmi tiap penyedia saat dibaca pada 11 November 2026; masing-masing membawa `phase`, tidak dapat didaftarkan, tidak mendeklarasikan jenis akun maupun mode autentikasi, dan `cellGrantability` menolak setiap selnya (`PROVIDER_UNVERIFIED`) apa pun isi selnya. API mengembalikan `phase` dan layar menampilkannya sebagai berfase-gerbang, tidak pernah dengan aksi Hubungkan. Sebuah penyedia keluar dari fasenya hanya lewat ADR penerimaannya sendiri. Penambahan ini tidak mengubah sel mana pun yang sudah ada, sehingga `PROVIDER_MATRIX_VERSION` tetap 1.
 
+Sebuah **jenis** akun dapat ditolak untuk kapabilitas yang diizinkan sel penyedianya (`denied`, disajikan sebagai `deniedCapabilities` oleh `GET providers`): bot Telegram tidak menerbitkan, akun kreator TikTok tidak punya percakapan, dan akun TikTok Business (Issue #2334) punya percakapan tetapi tidak menerbitkan di sini.
+
 ## API (`/api/v1/channel-accounts`, OpenAPI `openapi/modules/channel-accounts.openapi.yaml`)
 
 | Rute                                                              | Izin                                               | Catatan                                                                                                                                                         |
@@ -73,6 +75,16 @@ Tiga lapis, semuanya default-deny: izin tingkat tenant; gerbang **assignment** (
 `GET oauth/callback` diotorisasi seperti panggilan lain (membawa sesi). Ia memverifikasi `state` (ada, belum kedaluwarsa, belum dipakai, tenant ini, orang ini, redirect URI ini; **setiap** kegagalan adalah `400 STATE_INVALID`), mengonsumsinya dengan compare-and-swap, dan meninggalkan **hand-off tahan lama**: koneksi `pending` yang menyimpan kode otorisasi sebagai ciphertext. Kode tidak ditukar di sini karena itu I/O penyedia yang tidak boleh berjalan di dalam transaksi permintaan (ADR-0148 I10). Job konektor menyelesaikan grant dengan `activateConnectionGrant` (atau `failConnectionGrant`).
 
 Refresh dijaga **lease** (`acquireRefreshLease`, compare-and-set pada baris koneksi: dari N pesaing satu menang), `completeRefresh` hanya menerima versi lease pemegangnya, dan `failRefresh` melakukan backoff eksponensial terbatas atau, pada kegagalan permanen, mengakhiri grant dan men-degrade akunnya. Grant yang dicabut bersifat final (ditegakkan trigger), kredensialnya dibersihkan dan dihapus, dan akunnya dicabut.
+
+## Role balasan `awcms_channel_reply` (Issue #2333)
+
+`ChannelReplyCredentialPort` (kapabilitas `channel_account` 1.7.0) memberi job yang membalas token akses SATU akun, di memori, beserta penyedia, jenis, dan ID eksternal akun itu. **Tertutup secara bawaan:** role-nya tidak bisa login dan tidak ada yang memakai `createChannelReplyCredentialAdapter`.
+
+- **Siapa yang dijawab.** Page Facebook atau akun profesional Instagram yang `connected`, dengan kapabilitas `reply` `granted` dan grant yang masih hidup. Resolver memeriksa keputusan lengkap, termasuk bukti dan versi matriks; kebijakan baris `sql/1005` memutuskan sendiri apa yang bisa dilihat role itu.
+- **Selain itu mendapat alasan, tidak pernah nilai.** `NOT_THE_REPLY_ROLE` berarti job login sebagai role lain (login yang hanya mengambil role ini juga dihitung demikian). `CONNECTION_EXPIRED` dan `SECRET_STORE_UNAVAILABLE` bisa berlalu: tahan job-nya lalu tanyakan lagi.
+- **Untuk mengaktifkannya,** modul yang mengirim balasan menambah job dan connection string sendiri, memeriksa saat mulai bahwa ia terhubung sebagai role itu (`assertConnectedAsDedicatedRole`), dan mendapat key ring di `scripts/jobs-env-allowlist.ts`. Operator lalu memberi role itu LOGIN dan kata sandi.
+- **Kesiapan.** `security:readiness` menyematkan hak akses, keempat kebijakan, atribut role, batas waktu, dan ketiadaan keanggotaan, lalu menguji role itu. Pengujiannya butuh superuser, atau di luar produksi login yang dijelaskan di [`deploy-coolify.id.md`](../../../docs/awcms/deploy-coolify.id.md).
+- **Batas.** Database tidak bisa membedakan izin membalas dari izin menerbitkan pada sebuah token. `awcms_app` masih bisa membaca ciphertext kanal (Issue #2352).
 
 ## Role token `awcms_social_token` (ADR-0174 slice S1, Issue #1473)
 

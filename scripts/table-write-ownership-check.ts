@@ -585,6 +585,21 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "policies and transition trigger, not a second writer."
   ),
   ...toolingProbe(
+    "scripts/lib/channel-reply-role-probe.ts",
+    [
+      "awcms_tenants",
+      "awcms_channel_secrets",
+      "awcms_channel_provider_connections",
+      "awcms_channel_accounts",
+      "awcms_channel_account_capabilities"
+    ],
+    "`scripts/lib/channel-reply-role-probe.ts` (used by `security:readiness`, " +
+      "sql/1005, Issue #2333) seeds two throwaway tenants with canary tokens " +
+      "INSIDE one transaction it ALWAYS rolls back, assumes " +
+      "`awcms_channel_reply` and requires that exactly one token is visible. " +
+      "Nothing is ever committed: a behavioural probe, not a second writer."
+  ),
+  ...toolingProbe(
     "scripts/lib/media-visibility-guards.ts",
     ["awcms_tenants", "awcms_news_media_objects"],
     "`scripts/lib/media-visibility-guards.ts` (used by `security:readiness`, " +

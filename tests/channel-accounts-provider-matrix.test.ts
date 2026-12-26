@@ -472,3 +472,48 @@ describe("evaluateCapability is fail-closed", () => {
     ).toEqual({ allowed: false, code: "PROVIDER_UNKNOWN" });
   });
 });
+
+describe("TikTok: conversation belongs to a Business account (#2334)", () => {
+  const CONVERSATION = ["reply", "dm", "inbound", "comments"] as const;
+
+  test.each([...CONVERSATION])(
+    "%s needs a Business account and contract evidence",
+    (capability) => {
+      expect(
+        cellGrantability("tiktok", "business_account", capability)
+      ).toEqual({ grantable: true, requiresContractEvidence: true });
+      expect(cellGrantability("tiktok", "creator_account", capability)).toEqual(
+        { grantable: false, code: "PROVIDER_NOT_OFFERED" }
+      );
+    }
+  );
+
+  test("publishing stays with the creator account, and its grants stay current", () => {
+    expect(cellGrantability("tiktok", "creator_account", "publish")).toEqual({
+      grantable: true,
+      requiresContractEvidence: false
+    });
+    expect(cellGrantability("tiktok", "business_account", "publish")).toEqual({
+      grantable: false,
+      code: "PROVIDER_NOT_OFFERED"
+    });
+    // A new version would refuse every grant of every provider until each is
+    // recorded again. No grant could exist on the cells that changed.
+    expect(PROVIDER_MATRIX_VERSION).toBe(1);
+  });
+
+  test("the documentation names the account kind in each of these cells", () => {
+    const line = DOC.split("\n").find((text) => text.startsWith("| TikTok"))!;
+    const cells = line.split("|").map((cell) => cell.trim());
+
+    expect(cells[2 + CHANNEL_CAPABILITIES.indexOf("publish")]).toStartWith(
+      "candidate (creator account only"
+    );
+
+    for (const capability of CONVERSATION) {
+      const cell = cells[2 + CHANNEL_CAPABILITIES.indexOf(capability)]!;
+
+      expect(cell, capability).toStartWith("restricted (Business account only");
+    }
+  });
+});

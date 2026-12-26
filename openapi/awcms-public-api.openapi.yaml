@@ -46633,6 +46633,11 @@ components:
                     parentKind:
                       type: string
                       nullable: true
+                    deniedCapabilities:
+                      type: array
+                      description: Capabilities this kind can never hold, whatever the provider's cell reads.
+                      items:
+                        $ref: "#/components/schemas/ChannelCapabilityName"
               capabilityCells:
                 type: object
                 additionalProperties:

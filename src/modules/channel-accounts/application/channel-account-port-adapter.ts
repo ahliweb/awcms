@@ -243,7 +243,10 @@ type AccountEvaluation =
   | {
       usable: false;
       reason:
-        SenderUnavailableReason | "NOT_A_PUBLISHER" | "NOT_AN_EMAIL_SENDER";
+        | SenderUnavailableReason
+        | "NOT_A_PUBLISHER"
+        | "NOT_AN_EMAIL_SENDER"
+        | "NOT_A_REPLY_SENDER";
     };
 
 /**
@@ -252,7 +255,7 @@ type AccountEvaluation =
  * only what differs: which (provider, kind) pairs count as the right KIND of
  * identity, and the reason to give for any other.
  */
-async function evaluateAccountForCapability(
+export async function evaluateAccountForCapability(
   tx: Bun.SQL,
   env: NodeJS.ProcessEnv,
   input: { tenantId: string; accountId: string },
@@ -260,7 +263,10 @@ async function evaluateAccountForCapability(
   shape: {
     isRightKind: (account: SenderAccountRow) => boolean;
     wrongKindReason:
-      "NOT_A_WHATSAPP_SENDER" | "NOT_A_PUBLISHER" | "NOT_AN_EMAIL_SENDER";
+      | "NOT_A_WHATSAPP_SENDER"
+      | "NOT_A_PUBLISHER"
+      | "NOT_AN_EMAIL_SENDER"
+      | "NOT_A_REPLY_SENDER";
     /**
      * A refusal that must be decided BEFORE the account's status (the provider
      * risk acknowledgement of a WhatsApp sender, Issue #1142); `null` lets the
