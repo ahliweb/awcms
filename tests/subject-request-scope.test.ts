@@ -118,6 +118,7 @@ const ACCOUNT_CLASS_TARGETS = [
 const FULL_TARGETS = [
   "channel_accounts.assignments|hard_delete|tenant_user_id",
   "comments.comments|anonymize|author_user_id",
+  "crm_leads.lead_contact_reveal_budgets|anonymize|tenant_user_id",
   "form_drafts.form_drafts|hard_delete|created_by",
   "identity_access.external_identities|hard_delete|identity_id",
   "identity_access.identities|anonymize|id",

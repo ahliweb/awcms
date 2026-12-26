@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0133-generic-delivery-capability-whatsapp-promotion.md)
 
-<!-- i18n-source-hash: sha256:7065f58f83cbf61d813552f78f69a798e19710287815507d1cd3a1b53822a1df -->
+<!-- i18n-source-hash: sha256:4d8bb916b62e9958cc7db66ec5888559c74d0e332cc415b721c7f20eeaba329d -->
 
 # ADR-0133 — Pengiriman WhatsApp dipromosikan menjadi kapabilitas upstream generik (`whatsapp_delivery`); Telegram dan orkestrasi ditunda
 
@@ -264,3 +264,19 @@ Yang tidak terjangkau: salinan di Meta atau penyedia lain; cadangan dan write-ah
 Kunci pada ring penerima wajib tetap ada di ring selama larangan yang dibuat dengannya harus berlaku. Setelah penghapusan, tidak ada yang dapat menghitung ulang hash itu dengan kunci yang lebih baru.
 
 Ditolak: menghapus supresi bersama orangnya (kampanye berikutnya akan menjangkaunya); menyimpan hash persetujuan yang masih berlaku (hash yang hanya mengizinkan pesan tidak punya kegunaan setelah orangnya dihapus); menghapus meskipun ada penahanan lalu melaporkannya (tidak dapat dibatalkan).
+
+## Adendum 2026-12-26: balasan dapat membawa satu berkas (Issue #2342)
+
+Adendum ini memperluas bagian 4 dan 5 serta port pada bagian 8 (kini 1.6.0). Keputusan pemilik, dialog baku, 26 Desember 2026: "Setujui arah di issue (Disarankan)".
+
+1. **Antrean tidak menyimpan berkas.** Yang disimpan adalah tempat modul pemilik menaruhnya (sumber yang dideklarasikan dan referensi buram) dan ciri yang harus dipenuhi (jenis, ukuran, SHA-256). Modul mendeklarasikan sumbernya di deskriptor (`whatsappAttachmentSources`, kontrak modul 4.28.0, model [ADR-0164](0164-descriptor-declared-email-categories-whatsapp-templates-and-a-data-driven-worker-category-allow-list.id.md)). Sumber tidak diberi pool database, hanya penjalan transaksi pendek untuk satu tenant itu. Itu kesepakatan, bukan sandbox: sumber adalah kode di dalam job yang memegang ring kunci kredensial pengirim semua tenant, sehingga modul yang mendeklarasikannya butuh tinjauan keamanan.
+2. **Hanya dalam percakapan yang sudah berjalan:** nomor Meta milik tenant, jendela 24 jam, template `transactional` dan `at_most_once`. Nomor dan jendela diperiksa saat masuk antrean dan sekali lagi sebelum dikirim; tabelnya sendiri menolak tujuan lain, kebijakan yang boleh diulang, dan pengirim deployment (`sql/1004`).
+3. **Unggahan bukan pesan.** Ia boleh diulang apa pun hasilnya; satu pesan sesudahnya mengikuti bagian 5.5 sebagaimana diamendemen untuk Issue #2324.
+4. **Izin kirim ditanyakan dua kali**, sebelum berkas dibaca dan sesudah diunggah, karena orang bisa meminta berhenti di antaranya. Kepemilikan baris dibuktikan sekali lagi oleh pernyataan yang menandai mulainya kiriman.
+5. **Berkas dikirim sesudah teks semua tenant**, satu setiap kali, dengan batas waktu per run. Berkas butuh hitungan detik, teks milidetik, dan teks itu bisa berupa kode sekali pakai. Run berikutnya menunggu run ini, jadi tidak ada berkas yang dimulai sesudah 30 detik; satu berkas yang lambat tetap bisa menunda teks berikutnya sampai sekitar dua menit. Job tersendiri untuk berkas akan menghindarinya, dan ditunda sampai berkas cukup sering dipakai.
+6. **Referensi, hash, dan nama berkas tidak hidup lebih lama daripada pesannya.** Trigger mengosongkannya pada setiap status akhir dan untuk setiap role, sehingga tidak ada jalur yang bisa lupa. Teks galat Meta tidak disimpan untuk pesan semacam itu.
+7. **Bawaan mati** (`WHATSAPP_ATTACHMENTS_ENABLED`), dibaca saat enqueue: dispatcher versi lama akan mengirim teks tanpa berkasnya.
+
+Yang tidak dilakukan: memindai malware (`scannedClean: true` adalah pernyataan pemanggil); mengirim template dengan berkas di header; menerima berkas untuk Fonnte, StarSender, atau pengirim deployment. Batas 16 MB untuk PDF adalah batas kita, karena dispatcher menampung berkas di memori; Meta mengizinkan 100 MB. Meta menyimpan berkas unggahan sampai 30 hari; berkas yang pesannya tidak jadi dikirim dihapus di sana sebisanya. Sumber yang membutuhkan kredensial penyimpanan di job memerlukan keputusan keamanan tersendiri.
+
+Ditolak: tautan yang diunduh Meta (berkas privat menjadi terjangkau tanpa login); menyimpan berkas di antrean (salinan kedua dokumen pelanggan, di setiap cadangan); menyimpan id media Meta untuk percobaan berikutnya (tidak berguna sesudah pesan, dan menambah satu hal yang harus dihapus).

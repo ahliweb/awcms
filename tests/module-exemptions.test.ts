@@ -352,10 +352,10 @@ describe("the real registry", () => {
     );
   });
 
-  test("crm_leads moved its five bounded and two no-subject entries, and the notes, milestones, extensions and website-intake-rules slices added six more bounded ones", () => {
+  test("crm_leads moved its five bounded and two no-subject entries, and the notes, milestones, extensions, website-intake-rules and contact-reveal slices added seven more bounded ones", () => {
     const crm = listModules().find((m) => m.key === "crm_leads")!;
 
-    expect(crm.exemptions?.boundedByDesign).toHaveLength(11);
+    expect(crm.exemptions?.boundedByDesign).toHaveLength(12);
     expect(crm.exemptions?.noSubjectData).toHaveLength(2);
 
     for (const entry of crm.exemptions!.boundedByDesign!) {

@@ -107,7 +107,7 @@ describe("crm_leads contract (Issue #1166)", () => {
     }
   });
 
-  test("every declared permission is seeded by sql/343, sql/465, sql/791, sql/801, sql/811, sql/942, sql/952, sql/953, sql/955 or sql/960, and nothing else is", () => {
+  test("every declared permission is seeded by sql/343, sql/465, sql/791, sql/801, sql/811, sql/942, sql/952, sql/953, sql/955, sql/960 or sql/1022, and nothing else is", () => {
     const seed =
       readFileSync(
         join(ROOT, "sql/343_awcms_crm_leads_permissions.sql"),
@@ -147,6 +147,10 @@ describe("crm_leads contract (Issue #1166)", () => {
       ) +
       readFileSync(
         join(ROOT, "sql/960_awcms_crm_leads_anonymize_permission.sql"),
+        "utf8"
+      ) +
+      readFileSync(
+        join(ROOT, "sql/1022_awcms_crm_leads_contact_reveal_permission.sql"),
         "utf8"
       );
     const seeded = [

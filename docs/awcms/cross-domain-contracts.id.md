@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](cross-domain-contracts.md)
 
-<!-- i18n-source-hash: sha256:881d38461ec38967f381892cf794ca13c909224b87709c30a63220ff47fee8a9 -->
+<!-- i18n-source-hash: sha256:832cc7a6c4e3d5e5e660a368fda7d286f57b67ab01a9d16bdcb18acb9c2bc1d0 -->
 
 # Kontrak lintas-domain — capability port, event provisional, dan idempotensi consumer
 
@@ -494,6 +494,14 @@ berhenti. Jawabannya `erased` beserta hitungan, atau `invalid_phone`,
 hanya berjalan sebagai role aplikasi, tidak memeriksa akses, dan menulis baris
 auditnya sendiri. Pesan kini dapat berakhir `cancelled` dengan kode kegagalan
 `recipient_erased`. `whatsapp_delivery` didaftarkan pada `1.5.0`.
+
+**Versi 1.6.0 (Issue #2342) bersifat aditif.** Input opsional `attachment`
+mengirim satu PDF, JPEG, atau PNG bersama balasan, lewat nomor Meta milik tenant
+dan di dalam jendela 24 jam. Template menyatakan `attachment: "required"`. Berkas
+tetap berada di modul pemakai, yang mendeklarasikan sumbernya di deskriptor
+(`whatsappAttachmentSources`, kontrak modul 4.28.0); dispatcher memintanya tepat
+sebelum mengirim. Penolakan baru: `ATTACHMENT_INVALID` dan
+`ATTACHMENT_NOT_SUPPORTED`. `whatsapp_delivery` didaftarkan pada `1.6.0`.
 
 ### 5.1 Port pengiriman Telegram (live, #965)
 

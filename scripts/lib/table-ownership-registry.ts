@@ -104,6 +104,7 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
     "awcms_crm_lead_assignments",
     "awcms_crm_extension_fields",
     "awcms_crm_lead_contact_points",
+    "awcms_crm_lead_contact_reveal_budgets",
     "awcms_crm_lead_conversions",
     "awcms_crm_lead_extensions",
     "awcms_crm_lead_funnel_daily",

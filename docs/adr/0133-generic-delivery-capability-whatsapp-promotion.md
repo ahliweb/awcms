@@ -262,3 +262,19 @@ What it does not reach: copies at Meta or another provider; backups and the data
 A key of the recipient ring must stay in the ring for as long as a ban made under it must hold. After an erasure nobody can compute the hash again under a newer key.
 
 Rejected: deleting the suppression with the person (the next campaign would reach them); keeping the hash of a granted consent (a hash that only allows messages has no purpose once the person is erased); erasing despite a hold and reporting it later (it cannot be undone).
+
+## Addendum 2026-12-26: a reply can carry one file (Issue #2342)
+
+This addendum extends sections 4 and 5 and the port of section 8 (now 1.6.0). Owner decision, standard dialog, 26 December 2026: "Setujui arah di issue (Disarankan)".
+
+1. **The queue stores no file.** It stores where the owning module keeps it (a declared source and an opaque reference), and what it must be (type, size, SHA-256). The module declares the source in its descriptor (`whatsappAttachmentSources`, module contract 4.28.0, the model of [ADR-0164](0164-descriptor-declared-email-categories-whatsapp-templates-and-a-data-driven-worker-category-allow-list.md)). A source is handed no database pool, only a runner for short transactions of the one tenant. That is an agreement, not a sandbox: a source is code in the job that holds the key ring of every tenant's sender credentials, so a module that declares one needs a security review.
+2. **Only where a person is already in conversation:** a tenant-owned Meta number, the 24-hour window, a `transactional` and `at_most_once` template. Number and window are checked when it is queued and again before it is sent; the table itself refuses another purpose, a repeatable policy and the deployment sender (`sql/1004`).
+3. **An upload is not a message.** It may be repeated whatever its outcome; the one message after it follows section 5.5 as amended for Issue #2324.
+4. **Allowed is asked twice**, before the file is read and after it is uploaded, because somebody can ask to stop in between. Ownership of the row is proven once more by the statement that marks the start of the send.
+5. **Files come after the texts of all tenants**, one at a time, with a time limit per run. A file takes seconds, a text milliseconds, and the text may be a one-time code. The next run waits for this one, so no file is started after 30 seconds; one slow file can still delay the next texts by up to about two minutes. A job of its own for files would avoid that, and is left until files are used enough to need it.
+6. **Reference, hash and file name do not outlive the message.** A trigger empties them in every terminal status and for every role, so no path can forget it. An error text of Meta is not kept for such a message.
+7. **Off by default** (`WHATSAPP_ATTACHMENTS_ENABLED`), read at enqueue: a dispatcher of an older version would send the text without the file.
+
+What it does not do: scan for malware (`scannedClean: true` is the caller's word); send a template with a file in its header; take files from Fonnte, StarSender or the deployment sender. The limit of 16 MB for a PDF is ours, because the dispatcher holds the file in memory; Meta allows 100 MB. Meta keeps an uploaded file for up to 30 days; one whose message was not sent is deleted there on a best-effort basis. A source that needs storage credentials in the jobs needs its own security decision.
+
+Rejected: a link for Meta to download (it would make a private file reachable without a login); storing the file in the queue (a second copy of a customer's document, in every backup); storing Meta's media id for the next attempt (it is worth nothing after the message, and one more thing to erase).

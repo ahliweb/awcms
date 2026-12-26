@@ -8,12 +8,12 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 435   |
-| `awcms_*` tables                    | 300   |
-| Tables with `FORCE` RLS             | 278   |
+| Migrations                          | 438   |
+| `awcms_*` tables                    | 301   |
+| Tables with `FORCE` RLS             | 279   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1389  |
-| Route files                         | 751   |
+| Test files                          | 1394  |
+| Route files                         | 752   |
 | ADR                                 | 400   |
 
 ### Modules
@@ -497,9 +497,12 @@
 | 430 | `sql/1001_awcms_tenants_app_column_update.sql`                         |
 | 431 | `sql/1002_awcms_whatsapp_delivery_policy.sql`                          |
 | 432 | `sql/1003_awcms_whatsapp_clear_content_at_end.sql`                     |
-| 433 | `sql/1005_awcms_channel_reply_role.sql`                                |
-| 434 | `sql/1020_awcms_crm_follow_up_consent_ledgers.sql`                     |
-| 435 | `sql/1025_awcms_website_engagement_system_withdrawal.sql`              |
+| 433 | `sql/1004_awcms_whatsapp_attachment.sql`                               |
+| 434 | `sql/1005_awcms_channel_reply_role.sql`                                |
+| 435 | `sql/1020_awcms_crm_follow_up_consent_ledgers.sql`                     |
+| 436 | `sql/1021_awcms_crm_lead_contact_reveal_budgets.sql`                   |
+| 437 | `sql/1022_awcms_crm_leads_contact_reveal_permission.sql`               |
+| 438 | `sql/1025_awcms_website_engagement_system_withdrawal.sql`              |
 
 ### Tables & Row-Level Security
 
@@ -574,6 +577,7 @@
 | `awcms_crm_follow_up_tasks`                    | `sql/369_awcms_crm_follow_up_schema.sql`                   | yes | yes   |
 | `awcms_crm_lead_assignments`                   | `sql/342_awcms_crm_leads_schema.sql`                       | yes | yes   |
 | `awcms_crm_lead_contact_points`                | `sql/342_awcms_crm_leads_schema.sql`                       | yes | yes   |
+| `awcms_crm_lead_contact_reveal_budgets`        | `sql/1021_awcms_crm_lead_contact_reveal_budgets.sql`       | yes | yes   |
 | `awcms_crm_lead_conversions`                   | `sql/342_awcms_crm_leads_schema.sql`                       | yes | yes   |
 | `awcms_crm_lead_extensions`                    | `sql/810_awcms_crm_extensions.sql`                         | yes | yes   |
 | `awcms_crm_lead_funnel_daily`                  | `sql/953_awcms_crm_lead_funnel_projection.sql`             | yes | yes   |
@@ -810,16 +814,16 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 961        |
+| `(root)`      | 963        |
 | `e2e`         | 46         |
-| `integration` | 380        |
+| `integration` | 383        |
 | `unit`        | 2          |
 
 ### Routes
 
 | Surface         | Files |
 | --------------- | ----- |
-| `/api/v1/**`    | 608   |
+| `/api/v1/**`    | 609   |
 | `/admin/**`     | 111   |
 | publik / anonim | 32    |
 

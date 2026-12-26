@@ -11,7 +11,8 @@
  * ## What leaves, and what does not
  *
  * Leaves: the lead's name and stage facts, its contact points in their stored
- * MASKED form (never decrypted: no reveal capability is admitted), the source
+ * MASKED form (never decrypted: the reveal of Issue #2336 is a separate act, one
+ * value at a time, with its own permission, limit and audit row), the source
  * attribution and its stated legal basis, the stage history without its free
  * text, the milestones without their evidence reference, the typed extension
  * values, the conversion facts, whether a consent reference and a canonical

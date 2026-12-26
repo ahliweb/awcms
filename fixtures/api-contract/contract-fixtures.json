@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "1a9602b95d7bb7aab0ed8c7906c022fe46c15e3ca6514bb6071b5829f2aaf278",
-  "contentSha256": "21928d7c16c08b1ff0a4927e832f3c84671685b235074ffaa5648d3d95b204e6",
+  "contractSha256": "0509e857eb7dce598e2b21ecec4dc64f8509555d02d731b01ee9e62779aa7bef",
+  "contentSha256": "fcf7ab3b89ed1a124f53dab913bbf93cc806e4de26509b219ed900b8a8659a8d",
   "summary": {
-    "operations": 790,
-    "fixtures": 1962,
-    "declared": 80,
-    "generated": 1882,
+    "operations": 791,
+    "fixtures": 1965,
+    "declared": 81,
+    "generated": 1884,
     "skipped": 8
   },
   "sharedResponses": {
@@ -17694,6 +17694,71 @@
         }
       },
       "operationId": "listCrmLeadCandidates"
+    },
+    "POST /api/v1/crm-leads/leads/{id}/contact-points/{contactPointId}/reveal": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "contactPointId": "0b5d1c7e-1a2f-4f6b-8c3d-5e9a7b1c2d40",
+              "leadId": "3f6c2f0e-6b1d-4c53-9d0a-2f6a1f0b7a11",
+              "kind": "email",
+              "platform": null,
+              "value": "alice@example.com"
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "500": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "revealCrmLeadContactPoint"
     },
     "POST /api/v1/crm-leads/leads/{id}/conversions": {
       "responses": {

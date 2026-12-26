@@ -43,6 +43,8 @@ export type WhatsappSendRequest = {
    * Absent: a Meta adapter sends templates only, exactly as before.
    */
   serviceWindowOpen?: boolean;
+  /** Issue #2342. A file `uploadMedia` has stored. `body` is then the text under it. Only with `serviceWindowOpen`. */
+  media?: { id: string; kind: "document" | "image"; fileName: string };
 };
 
 /**
@@ -75,9 +77,27 @@ export type WhatsappSendResult =
       skipped?: true;
     };
 
+/** An upload is not a message: whatever its outcome, it may be repeated. */
+export type WhatsappUploadResult =
+  | { ok: true; mediaId: string }
+  | {
+      ok: false;
+      retryable: boolean;
+      failureCode: string;
+      /** As in {@link WhatsappSendResult}: the breaker refused, nothing was tried. */
+      skipped?: true;
+    };
+
 export type WhatsappHealthResult = { ok: true } | { ok: false; error: string };
 
 export type WhatsappProvider = {
   send(request: WhatsappSendRequest): Promise<WhatsappSendResult>;
   healthCheck(): Promise<WhatsappHealthResult>;
+  /** Issue #2342. Absent: this provider sends no files, and the dispatcher ends the message instead of sending its text alone. */
+  uploadMedia?(request: {
+    bytes: Uint8Array;
+    mimeType: string;
+  }): Promise<WhatsappUploadResult>;
+  /** Takes an uploaded file back when no message used it. Best effort; never throws. */
+  deleteMedia?(mediaId: string): Promise<void>;
 };

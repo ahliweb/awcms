@@ -148,7 +148,9 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // `1.4.0` (Issue #2324) ADDS the refusal `TEXT_TOO_LONG`: a value over its
     // limit used to be cut without a word. No signature changed.
     // `1.5.0` (Issue #2341) ADDS the method `eraseRecipient`. No signature changed.
-    whatsapp_delivery: "1.5.0",
+    // `1.6.0` (Issue #2342) ADDS the optional input `attachment` and the
+    // refusals `ATTACHMENT_INVALID` and `ATTACHMENT_NOT_SUPPORTED`.
+    whatsapp_delivery: "1.6.0",
     // channel_account is provided by the base `channel_accounts` module (Issue
     // #1141, ADR-0148 capability C1) and consumed, optionally, by
     // `whatsapp_delivery`. `1.0.0` was the first assigned number. `1.1.0` ADDS
@@ -201,7 +203,10 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // 1.2.0 (Issue #1485 O2, ADR-0187 slice S3) ADDS `listActiveContactLinks`
     // (one read-only keyset page of the active links), so the consent sweep of
     // `crm_follow_up` reads no lead table itself.
-    crm_lead: "1.2.0",
+    // 1.3.0 (Issue #2336, ADR-0153 addendum of 26 December 2026) ADDS
+    // `resolveContactDestination`: the one answer of this port that carries a
+    // contact value, for a product module that sends a message.
+    crm_lead: "1.3.0",
     // lead_consent_reference is provided by the base `crm_leads` module (Issue
     // #1676, ADR-0153 N3, owner decision of 6 December 2026), port
     // `_shared/ports/lead-consent-reference-port.ts`: the consent authority
