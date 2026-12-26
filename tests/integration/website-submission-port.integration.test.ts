@@ -877,7 +877,7 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
     test("no other column the job may write tells it anything about a live row either", async () => {
       const id = await submit({ email: "sari@example.com", phone: PLUS_FORM });
       const before = await rowOf(id);
-      const answers = [];
+      const answers: { state?: string; message: string }[] = [];
 
       for (const set of [
         ERASE,
