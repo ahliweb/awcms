@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](edge-cache-architecture.md)
 
-<!-- i18n-source-hash: sha256:422a86d6c21e98ab8112ee17dc5b0f8bd244d819c353b441056599287ca67e7c -->
+<!-- i18n-source-hash: sha256:0b474db9d90167e5dd4087406af13f89d40210592dfb880daa9c1266ded99745 -->
 
 # Arsitektur cache tepi (Varnish)
 
@@ -46,6 +46,31 @@ dengan kode 1 di setiap run yang punya kiriman. Purge menunggu di antrean dan
 terkirim setelah tokennya sama. `bun run security:readiness` melaporkan endpoint
 tanpa token sebagai temuan **critical**, karena di situsnya sendiri tidak terlihat
 apa-apa.
+
+Token adalah satu-satunya bukti siapa yang boleh mem-purge, jadi buat acak dan
+minimal 32 karakter (`openssl rand -hex 32`); `bun run config:validate` menolak
+yang lebih pendek. Daftar alamat di VCL hanya saringan jaringan yang kasar: di
+belakang reverse proxy atau NAT container semua permintaan datang dari alamat
+privat.
+
+**Jangan teruskan jalur purge dari router publik.** Router yang melayani
+pengunjung tidak boleh meneruskan `/__edge-cache-purge` atau method `BAN`,
+contohnya di Traefik:
+``Host(`site.example`) && !(Path(`/__edge-cache-purge`) || Method(`BAN`))``.
+Arahkan `EDGE_CACHE_PURGE_ENDPOINT` ke Varnish lewat jaringan internal, bukan ke
+domain publik. Overlay compose memublikasikan port 8080 hanya di `127.0.0.1`;
+set `VARNISH_PUBLISH_ADDRESS` ke alamat privat bila terminator TLS tidak berada
+di host yang sama.
+
+**Proxy di container lain juga tidak bisa mencapai port loopback**, walaupun
+berjalan di host yang sama: `127.0.0.1` miliknya adalah dirinya sendiri.
+Utamakan menaruh proxy dan Varnish di satu jaringan Docker dan arahkan proxy ke
+`http://varnish:80`; bila tidak bisa, set `VARNISH_PUBLISH_ADDRESS` ke alamat
+host pada bridge Docker. **Periksa upstream proxy sebelum membuat ulang
+container Varnish**, atau situs ikut mati. Alamat IPv6 ditulis dalam kurung siku
+(`[::1]`). `0.0.0.0` memublikasikan di semua antarmuka IPv4, termasuk yang
+publik, dan front end firewall host belum tentu menyaring port yang
+dipublikasikan Docker.
 
 > **Verifikasi dengan `X-Cache`, jangan percaya exit code.** Seluruh jalur ini
 > punya kebiasaan gagal sambil melaporkan sukses. Tiga bug nyata terbukti begitu
@@ -168,7 +193,8 @@ memakainya karena Bun tidak mengirim method HTTP non-standar (lihat §Pelajaran)
 
 Key dibatasi `[A-Za-z0-9:._-]` saat dibangun **dan** divalidasi ulang di VCL:
 key masuk ke regex, jadi `.*` akan mengubah satu invalidasi menjadi
-"buang seluruh cache ke origin".
+"buang seluruh cache ke origin". Satu karakter yang diizinkan dan bermakna khusus
+di regex, `.`, dicocokkan apa adanya.
 
 ## Pelajaran — tiga bug yang hanya muncul saat dijalankan
 
