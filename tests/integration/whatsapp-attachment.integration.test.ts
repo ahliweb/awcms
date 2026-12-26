@@ -8,6 +8,7 @@
  */
 import {
   afterAll,
+  afterEach,
   beforeAll,
   beforeEach,
   describe,
@@ -32,6 +33,7 @@ import {
   resetProviderCircuitBreakersForTests
 } from "../../src/lib/database/circuit-breaker";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import { type LogEntry, setLogSink } from "../../src/lib/logging/logger";
 import type { ModuleWhatsappAttachmentSource } from "../../src/modules/_shared/whatsapp-attachment-contract";
 import { createChannelAccountPortAdapter } from "../../src/modules/channel-accounts/application/channel-account-port-adapter";
 import { createChannelSenderCredentialAdapter } from "../../src/modules/channel-accounts/application/channel-sender-credential-adapter";
@@ -50,7 +52,11 @@ import {
   buildRecipientHashes,
   parseRecipientHashKeys
 } from "../../src/modules/whatsapp-delivery/domain/whatsapp-recipient";
-import { registerWhatsappTemplate } from "../../src/modules/whatsapp-delivery/domain/whatsapp-templates";
+import {
+  registerWhatsappTemplate,
+  resetWhatsappTemplatesForTests,
+  type WhatsappTemplateDefinition
+} from "../../src/modules/whatsapp-delivery/domain/whatsapp-templates";
 import type {
   WhatsappHttpClient,
   WhatsappMediaHttpClient
@@ -96,7 +102,7 @@ const credentials = createChannelSenderCredentialAdapter({
   env: CA_ENV
 });
 
-registerWhatsappTemplate({
+const REPLY_TEMPLATE: WhatsappTemplateDefinition = {
   key: "it_file.reply",
   version: 1,
   purpose: "transactional",
@@ -105,15 +111,23 @@ registerWhatsappTemplate({
   multilineVariables: ["text"],
   deliveryPolicy: "at_most_once",
   attachment: "required"
-});
-registerWhatsappTemplate({
+};
+const TEXT_TEMPLATE: WhatsappTemplateDefinition = {
   key: "it_file.text",
   version: 1,
   purpose: "transactional",
   body: "{{text}}",
   variables: ["text"],
   deliveryPolicy: "at_most_once"
-});
+};
+
+function registerTemplates(
+  reply: WhatsappTemplateDefinition = REPLY_TEMPLATE
+): void {
+  resetWhatsappTemplatesForTests();
+  registerWhatsappTemplate(reply);
+  registerWhatsappTemplate(TEXT_TEMPLATE);
+}
 
 const PDF = new TextEncoder().encode("%PDF-1.7\nquotation\n%%EOF\n");
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3, 4]);
@@ -233,7 +247,8 @@ type Attachment = Parameters<typeof enqueueWhatsappMessage>[1]["attachment"];
 
 function enqueue(
   over: Partial<Parameters<typeof enqueueWhatsappMessage>[1]> = {},
-  env: NodeJS.ProcessEnv = ENV
+  env: NodeJS.ProcessEnv = ENV,
+  senderPort: typeof senders = senders
 ) {
   return inTenant(TENANT_A, (tx) =>
     enqueueWhatsappMessage(
@@ -247,7 +262,7 @@ function enqueue(
         attachment: PDF_ATTACHMENT,
         ...over
       },
-      { env, senders, attachmentSources: fakeSource().declared }
+      { env, senders: senderPort, attachmentSources: fakeSource().declared }
     )
   );
 }
@@ -395,6 +410,7 @@ const suite = integrationEnabled ? describe : describe.skip;
 
 suite("whatsapp_delivery: a reply with one file (#2342)", () => {
   let a1: MetaNumber;
+  let logged: LogEntry[] = [];
 
   beforeAll(async () => {
     await setupIntegrationDatabase();
@@ -402,10 +418,16 @@ suite("whatsapp_delivery: a reply with one file (#2342)", () => {
 
   afterAll(async () => {
     await teardownIntegrationDatabase();
+    resetWhatsappTemplatesForTests();
   }, 60_000);
+
+  afterEach(() => setLogSink(null));
 
   beforeEach(async () => {
     await resetDatabase();
+    registerTemplates();
+    logged = [];
+    setLogSink((entry) => logged.push(entry));
     resetProviderCircuitBreakersForTests();
     resetDatabaseCircuitBreakerForTests();
     await getAdminSql()`
@@ -447,6 +469,7 @@ suite("whatsapp_delivery: a reply with one file (#2342)", () => {
 
     for (const value of [REFERENCE, FILE_NAME, PDF_ATTACHMENT.sha256]) {
       expect(elsewhere[0]!.text).not.toContain(value);
+      expect(JSON.stringify(logged)).not.toContain(value);
     }
   }
 
@@ -591,6 +614,34 @@ suite("whatsapp_delivery: a reply with one file (#2342)", () => {
       ).toEqual({ status: "refused", reason: "ATTACHMENT_NOT_SUPPORTED" });
     });
 
+    test("a tenant's own sender that is not a Meta number", async () => {
+      // The answer of a StarSender device; only the provider matters here.
+      const other: typeof senders = {
+        ...senders,
+        resolveWhatsappSender: async (tx, request) => {
+          const answer = await senders.resolveWhatsappSender(tx, request);
+
+          return answer.usable
+            ? {
+                ...answer,
+                sender: { ...answer.sender, provider: "starsender" }
+              }
+            : answer;
+        }
+      };
+
+      expect(
+        await enqueue(
+          { senderAccountId: a1.id },
+          { ...ENV, WHATSAPP_STARSENDER_ENABLED: "true" },
+          other
+        )
+      ).toEqual({
+        status: "refused",
+        reason: "ATTACHMENT_NOT_SUPPORTED"
+      });
+    });
+
     test("a closed window and somebody who asked to stop", async () => {
       await openWindow(a1, 25);
       expect(await enqueue({ senderAccountId: a1.id })).toEqual({
@@ -720,6 +771,132 @@ suite("whatsapp_delivery: a reply with one file (#2342)", () => {
           failure_code: "outcome_unknown"
         });
         await expectNothingLeft(id);
+      }
+    );
+
+    workerTest(
+      "another pass took the message during the upload: this one sends nothing",
+      async () => {
+        const id = await queueOne();
+        const meta = fakeMeta({
+          upload: async () => {
+            await getAdminSql()`
+              UPDATE awcms_whatsapp_messages
+              SET next_attempt_at = now() + interval '10 minutes'
+              WHERE id = ${id}
+            `;
+
+            return json(200, { id: "779" });
+          }
+        });
+
+        await run(meta);
+
+        expect(meta.uploads).toHaveLength(1);
+        expect(meta.messages).toEqual([]);
+        expect(meta.deleted).toEqual(["779"]);
+        expect(await row(id)).toMatchObject({
+          status: "sending",
+          send_started_at: null
+        });
+      }
+    );
+
+    for (const [name, status, deleted] of [
+      ["refuses the message: the file is deleted there", 400, ["900000001"]],
+      ["fails while it sends: the file stays, it may have arrived", 500, []]
+    ] as [string, number, string[]][]) {
+      workerTest(`Meta ${name}`, async () => {
+        const id = await queueOne();
+        const meta = fakeMeta({ message: () => json(status, {}) });
+
+        await run(meta);
+
+        expect(meta.messages).toHaveLength(1);
+        expect(meta.deleted).toEqual(deleted);
+        expect(await row(id)).toMatchObject({ status: "failed" });
+        await expectNothingLeft(id);
+      });
+    }
+
+    workerTest("a provider that takes no files: it ends", async () => {
+      const id = await queueOne();
+      const meta = fakeMeta();
+      const source = fakeSource();
+      const { buildSenderProvider } = dispatchOptions(meta);
+
+      await run(meta, source, 0, {
+        buildSenderProvider: (input) => {
+          const built = buildSenderProvider(input);
+
+          delete built?.uploadMedia;
+
+          return built;
+        }
+      });
+
+      expect(source.asked).toEqual([]);
+      expect(meta.messages).toEqual([]);
+      expect(await row(id)).toMatchObject({
+        status: "failed",
+        failure_code: "attachment_unsupported"
+      });
+      await expectNothingLeft(id);
+    });
+
+    for (const [name, change] of [
+      ["takes no file any more", { attachment: undefined }],
+      [
+        "became a Meta template",
+        {
+          attachment: undefined,
+          multilineVariables: undefined,
+          providerTemplate: { name: "reply", language: "en" }
+        }
+      ]
+    ] as [string, Partial<WhatsappTemplateDefinition>][]) {
+      workerTest(
+        `the template ${name} while the message waited: nothing is sent`,
+        async () => {
+          const id = await queueOne();
+
+          registerTemplates({ ...REPLY_TEMPLATE, ...change });
+
+          const meta = fakeMeta();
+          const source = fakeSource();
+
+          await run(meta, source);
+
+          expect(source.asked).toEqual([]);
+          expect(meta.messages).toEqual([]);
+          expect(await row(id)).toMatchObject({
+            status: "failed",
+            failure_code: "attachment_unsupported"
+          });
+          await expectNothingLeft(id);
+        }
+      );
+    }
+
+    workerTest(
+      "it expires after a day, unless the caller says otherwise",
+      async () => {
+        const id = await queueOne();
+        const later = await queueOne({
+          expiresAt: new Date(Date.now() + 48 * 3_600_000)
+        });
+        const source = fakeSource();
+        const meta = fakeMeta();
+
+        await run(meta, source, 24 * 60 + 5);
+
+        expect(await row(id)).toMatchObject({ status: "expired" });
+        await expectNothingLeft(id);
+        // Not expired: its window is closed by then.
+        expect(await row(later)).toMatchObject({
+          status: "failed",
+          failure_code: "outside_service_window"
+        });
       }
     );
 
@@ -901,6 +1078,7 @@ suite("whatsapp_delivery: a reply with one file (#2342)", () => {
 
           expect(states.sort()).toEqual(["queued", "retry_wait"]);
           expect(JSON.stringify(await row(first))).not.toContain("cannot read");
+          expect(JSON.stringify(logged)).not.toContain(REFERENCE);
 
           await run(meta, fakeSource(), 60);
 

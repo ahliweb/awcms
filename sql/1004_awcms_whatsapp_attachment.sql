@@ -18,13 +18,14 @@
 -- `awcms_worker` gets no new grant: UPDATE is by column (sql/392) and none of
 -- these columns is on its list. A BEFORE trigger needs no column privilege.
 
-ALTER TABLE awcms_whatsapp_messages
-  ADD COLUMN attachment_source text,
-  ADD COLUMN attachment_reference text,
-  ADD COLUMN attachment_mime_type text,
-  ADD COLUMN attachment_size_bytes integer,
-  ADD COLUMN attachment_sha256 text,
-  ADD COLUMN attachment_name text;
+-- One statement per column: `subject-data:registry:check` reads only the first
+-- ADD COLUMN of a statement.
+ALTER TABLE awcms_whatsapp_messages ADD COLUMN attachment_source text;
+ALTER TABLE awcms_whatsapp_messages ADD COLUMN attachment_reference text;
+ALTER TABLE awcms_whatsapp_messages ADD COLUMN attachment_mime_type text;
+ALTER TABLE awcms_whatsapp_messages ADD COLUMN attachment_size_bytes integer;
+ALTER TABLE awcms_whatsapp_messages ADD COLUMN attachment_sha256 text;
+ALTER TABLE awcms_whatsapp_messages ADD COLUMN attachment_name text;
 
 CREATE OR REPLACE FUNCTION awcms_whatsapp_messages_attachment_clear()
 RETURNS trigger

@@ -3760,9 +3760,9 @@ export const WHATSAPP_META_AUDIT_TRIGGERS: readonly PinnedTrigger[] = [
     events: "insert",
     body: "BEGIN IF current_user <> 'awcms_worker' THEN RETURN NEW; END IF; IF NEW.status <> 'queued' OR NEW.provider_name IS NOT NULL OR NEW.provider_message_id IS NOT NULL OR NEW.sent_at IS NOT NULL OR NEW.provider_status IS NOT NULL OR NEW.provider_status_rank <> 0 OR NEW.failure_code IS NOT NULL OR NEW.last_error IS NOT NULL OR NEW.send_started_at IS NOT NULL OR NEW.retry_count <> 0 THEN RAISE EXCEPTION 'the WhatsApp dispatcher role may only enqueue a fresh queued message' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
   },
+  // Issue #2342: no name, reference or hash of a file outlives its message.
   {
     table: "awcms_whatsapp_messages",
-    // Issue #2342: no name, reference or hash of a file outlives its message.
     trigger: "awcms_whatsapp_messages_attachment_clear",
     fn: "awcms_whatsapp_messages_attachment_clear",
     events: "insert_update",

@@ -90,6 +90,7 @@ import {
 } from "./whatsapp-sender-directory";
 
 const MODULE_KEY = "whatsapp_delivery";
+const ATTACHMENT_EXPIRY_MS = 24 * 60 * 60 * 1000;
 
 export type EnqueueWhatsappOptions = {
   env?: NodeJS.ProcessEnv;
@@ -394,6 +395,11 @@ export async function enqueueWhatsappMessage(
   }
 
   const dueAt = input.notBefore ?? now;
+  // A reply with a file is worth nothing after the 24-hour window. The end lets
+  // the purge empty a row that no dispatcher ever reaches (Issue #2342).
+  const expiresAt =
+    input.expiresAt ??
+    (attachment ? new Date(dueAt.getTime() + ATTACHMENT_EXPIRY_MS) : null);
 
   const inserted = (await tx`
     INSERT INTO awcms_whatsapp_messages
@@ -412,7 +418,7 @@ export async function enqueueWhatsappMessage(
       ${recipient.e164}, ${hashes.primary}, ${recipientMasked},
       ${recipient.profileId}, ${rendered.variables}::jsonb, ${rendered.body},
       ${rendered.containsSecret}, 'queued', ${input.notBefore ?? null},
-      ${input.expiresAt ?? null}, ${dueAt}, ${input.createdBy ?? null},
+      ${expiresAt}, ${dueAt}, ${input.createdBy ?? null},
       ${sender.senderAccountId}, ${sender.selection}, ${sender.policyVersion},
       ${sender.businessScope?.type ?? null}, ${sender.businessScope?.id ?? null},
       ${sender.resolved?.externalId ?? null},

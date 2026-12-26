@@ -4,6 +4,10 @@
  * A file takes seconds where a text takes milliseconds, so files are sent only
  * after the texts of ALL tenants, one at a time, and no new one is started when
  * the time of the run is over. What is left waits for the next run.
+ *
+ * The next run of the job, texts included, starts only when this one ended. So
+ * the budget is half a minute: usual files are done before the next minute. One
+ * slow file started at the end can still take about 100 seconds more.
  */
 import {
   dispatchWhatsappQueue,
@@ -17,7 +21,7 @@ import {
   type DeclaredWhatsappAttachmentSource
 } from "./whatsapp-attachment-sources";
 
-export const WHATSAPP_ATTACHMENT_RUN_BUDGET_MS = 60_000;
+export const WHATSAPP_ATTACHMENT_RUN_BUDGET_MS = 30_000;
 
 export type DispatchWhatsappAttachmentsOptions = Omit<
   DispatchWhatsappQueueOptions,

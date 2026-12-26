@@ -128,20 +128,31 @@ Satu PDF (maksimal 16 MB), JPEG, atau PNG (maksimal 5 MB) dengan teks opsional m
 3. Memindai berkas dari malware. `scannedClean: true` adalah pernyataan modul itu; di sini tidak ada pemindaian.
 4. Memanggil `enqueue` dengan `attachment`, dan menyimpan berkas sampai pesan berakhir.
 
-**Yang dikerjakan dispatcher**, sesudah teks semua tenant, satu berkas setiap kali, maksimal 60 detik per run: memeriksa pengirim, persetujuan, dan jendela; meminta berkas ke sumber (20 detik); membandingkan ukuran, jenis menurut isi, dan SHA-256; mengunggah ke Meta (60 detik); memeriksa pengirim, persetujuan, dan jendela **sekali lagi**; mengirim satu pesan. Pembacaan dan pengunggahan diulang setelah gagal, karena keduanya bukan pesan. Pesannya sendiri tidak pernah dikirim dua kali.
+**Yang dikerjakan dispatcher**, sesudah teks semua tenant, satu berkas setiap kali (tidak ada yang baru dimulai sesudah 30 detik dari satu run): memeriksa pengirim, persetujuan, dan jendela; meminta berkas ke sumber (20 detik); membandingkan ukuran, jenis menurut isi, dan SHA-256; mengunggah ke Meta (60 detik); memeriksa pengirim, persetujuan, dan jendela **sekali lagi**; mengirim satu pesan. Pembacaan dan pengunggahan diulang setelah gagal, karena keduanya bukan pesan. Pesannya sendiri tidak pernah dikirim dua kali.
 
 | Kode kegagalan            | Artinya                                                                                |
 | ------------------------- | -------------------------------------------------------------------------------------- |
 | `attachment_unavailable`  | sumber menjawab `null`, tidak lagi dideklarasikan, atau modulnya dimatikan             |
 | `attachment_mismatch`     | berkas bukan yang diantrekan                                                           |
 | `attachment_rejected`     | Meta menolak berkas                                                                    |
-| `attachment_unsupported`  | penyedia pengirim ini tidak menerima berkas                                            |
+| `attachment_unsupported`  | penyedia pengirim ini, atau kini templatenya, tidak menerima berkas                    |
 | `attachment_source_error` | sumber melempar galat atau terlalu lama; dicoba lagi, tetapi tidak dalam run yang sama |
 
 - **Yang disimpan:** referensi, hash, dan nama berkas hilang pada setiap akhir pesan, untuk setiap role (trigger, `sql/1004`). Sumber, jenis, dan ukuran tetap ada. Meta menerima nama berkas hanya bersama pesan, tidak saat unggahan.
 - **Di Meta:** berkas yang pesannya tidak jadi dikirim dihapus di sana, sejauh Meta menjawab. Selain itu Meta menghapusnya setelah 30 hari.
 - **Unggahan punya circuit breaker sendiri**, sehingga gangguan penyimpanan berkas Meta tidak menghentikan teks.
-- **Menyalakan:** migrasi, deploy web dan job, lalu nyalakan sakelarnya. Dispatcher lama mengirim teks tanpa berkas. **Kembali:** matikan sakelar, tunggu sampai tidak ada pesan berberkas yang menunggu, lalu deploy versi lama.
+- **Teks bisa menunggu berkas.** Run berikutnya dimulai setelah run ini selesai. Berkas biasa butuh beberapa detik; satu berkas yang lambat bisa menunda teks berikutnya, termasuk kode sekali pakai, sampai sekitar dua menit.
+- **Kedaluwarsa 24 jam sesudah jatuh tempo** kecuali pemanggil mengisi `expiresAt`: jendelanya sudah tertutup saat itu.
+- **Sumber adalah kode di dalam job yang memegang ring kunci kredensial pengirim semua tenant.** `runInTenant` adalah jalan yang disepakati ke database, bukan sandbox. Modul yang mendeklarasikan sumber butuh tinjauan keamanan.
+- **Unggahan yang gagal untuk seterusnya** berakhir dengan kode unggahannya (`provider_error`, `network_error`, `rate_limited`, `unauthorized`), dan `last_error` menyebut bahwa penyebabnya berkas.
+- **Menyalakan:** migrasi, deploy web dan job, lalu nyalakan sakelarnya. Dispatcher lama mengirim teks tanpa berkas. **Kembali:** matikan sakelar, tunggu sampai hitungan ini 0, lalu deploy versi lama (paling lama 24 jam, kecuali pemanggil mengisi kedaluwarsa yang lebih jauh):
+
+  ```sql
+  SELECT count(*) FROM awcms_whatsapp_messages
+  WHERE attachment_source IS NOT NULL
+    AND status NOT IN ('sent', 'failed', 'cancelled', 'expired');
+  ```
+
 - Pesan yang berkasnya sedang diunggah dapat dihapus tetapi tidak dapat dibatalkan, sama seperti teks yang sedang dikirim.
 
 ## Perutean pengirim (Issue #1141)

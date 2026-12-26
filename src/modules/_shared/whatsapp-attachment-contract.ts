@@ -56,7 +56,10 @@ export type ModuleWhatsappAttachmentSource = {
    * - Throw when it cannot be read right now. The message waits and is tried
    *   again, a few times. Only the NAME of the error is logged.
    * - Check yourself that `reference` belongs to `tenantId`.
+   * - It runs in the job that holds the key ring of every tenant's sender
+   *   credentials. `runInTenant` is the agreed way to the database, not a
+   *   sandbox. A module that declares a source needs a security review.
    * - Stop when `signal` fires; the answer is ignored after that.
    */
-  fetch(input: WhatsappAttachmentFetchInput): Promise<Uint8Array | null>;
+  fetch: (input: WhatsappAttachmentFetchInput) => Promise<Uint8Array | null>;
 };

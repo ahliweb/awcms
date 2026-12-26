@@ -2026,6 +2026,24 @@ export async function dispatchWhatsappQueue(
         return null;
       }
 
+      // The template changed while the row waited: it would go out without the
+      // file (Issue #2342).
+      if (
+        entry.attachment_source !== null &&
+        (template.attachment !== "required" || template.providerTemplate)
+      ) {
+        await terminal(
+          "failed",
+          retryCount + 1,
+          "attachment_unsupported",
+          "The template does not take a file any more."
+        );
+        result.failed += 1;
+        summary.failed += 1;
+
+        return null;
+      }
+
       // 4b. Meta's own rules for a TENANT-OWNED Meta number (Issue #1143), read
       //     again immediately before the send: the template must still be
       //     approved on THIS sender's WABA (a webhook may have paused it), or a

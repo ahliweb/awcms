@@ -90,7 +90,8 @@ import type { LegalHoldGuardPort } from "./legal-hold-guard-port";
  * with the consumer, which declares a source for it in its descriptor
  * (`whatsappAttachmentSources`): keep it until the message has ended. New failure
  * codes: `attachment_unavailable`, `attachment_mismatch`, `attachment_rejected`,
- * `attachment_source_error`.
+ * `attachment_unsupported`, `attachment_source_error`. Without `expiresAt` such a
+ * message expires 24 hours after it is due.
  *
  * - The sender is `senderAccountId`, else the prospective default of the
  *   message's business scope, else the deployment sender, and is SNAPSHOTTED on
