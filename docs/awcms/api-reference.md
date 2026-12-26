@@ -535,7 +535,7 @@ Gated by tenant_domain.domains.read. Non-deleted mappings only, keyset-paginated
 - **operationId**: `tenantDomainsCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by tenant_domain.domains.create. A duplicate normalized hostname always returns a generic 409 (never reveals whether the hostname belongs to another tenant). Audited.
+Gated by tenant_domain.domains.create. A second live row for a hostname this tenant already has answers 409. A hostname that another tenant uses is accepted as an unproven claim, so the answer never tells whether somebody else has it; only verification decides who gets it. Audited.
 
 **Parameters**
 
@@ -547,13 +547,13 @@ Gated by tenant_domain.domains.create. A duplicate normalized hostname always re
 
 **Responses**
 
-| Status | Description                                                     | Schema                                 |
-| ------ | --------------------------------------------------------------- | -------------------------------------- |
-| 200    | Mapping created.                                                | object                                 |
-| 400    | Validation error.                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                     | [`ApiError`](#standard-error-envelope) |
-| 409    | The hostname is already mapped to a tenant (HOSTNAME_CONFLICT). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                             | Schema                                 |
+| ------ | ----------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Mapping created.                                                        | object                                 |
+| 400    | Validation error.                                                       | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                             | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                             | [`ApiError`](#standard-error-envelope) |
+| 409    | This tenant already has a mapping for the hostname (HOSTNAME_CONFLICT). | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/tenant/domains/{id}` — Read one tenant domain mapping
 
@@ -690,7 +690,7 @@ Gated by tenant_domain.domains.verify. Requires Idempotency-Key. Resolves the TX
   - Description: Resource not found.
   - Schema: [`ApiError`](#standard-error-envelope)
 - **409**
-  - Description: The DNS TXT challenge was not found and the domain is now `failed` (DOMAIN_NOT_VERIFIED); a challenge was just issued and has not been published yet (DOMAIN_NOT_VERIFIED); the hostname is too long to carry one (DOMAIN_NOT_VERIFIABLE); the status is not verifiable (INVALID_STATUS_TRANSITION); the row changed mid-verification (CONFLICT); or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+  - Description: The DNS TXT challenge was not found and the domain is now `failed` (DOMAIN_NOT_VERIFIED); a challenge was just issued and has not been published yet (DOMAIN_NOT_VERIFIED); the hostname is too long to carry one (DOMAIN_NOT_VERIFIABLE); the status is not verifiable (INVALID_STATUS_TRANSITION); the row changed mid-verification (CONFLICT); the challenge was found but the hostname is already verified elsewhere, nothing was changed (HOSTNAME_CONFLICT); or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
   - Schema: [`ApiError`](#standard-error-envelope)
 - **429**
   - Description: Too many verification attempts for this tenant (RATE_LIMITED). Carries `Retry-After`.
@@ -701,7 +701,7 @@ Gated by tenant_domain.domains.verify. Requires Idempotency-Key. Resolves the TX
 
 ## Identity & Access
 
-Login identity, session authentication, and tenant user membership.
+Login identity, session authentication, and tenant user membership. Every operation in this document that reads a session or machine credential can answer `429 RATE_LIMITED` with `Retry-After: 1`, also when it lists no `429`: that happens while its source address keeps presenting unknown credentials.
 
 ### `GET /api/v1/abac/policies` — List the current tenant's ABAC policies (seeded-empty by default; built-in rules apply).
 
@@ -1480,7 +1480,7 @@ Audited on both the success and the failure, with the device shape and IP pseudo
 - **operationId**: `postAuthPasswordForgot`
 - **Security**: none (public endpoint)
 
-Always returns the same 200 body regardless of whether the identifier matched an eligible account. An unknown identifier, an inactive identity or tenant-user, an identity the tenant has taken off password login, and a successfully queued email are indistinguishable to the caller by response body, status code, or error code. Rate limited per client IP and tenant.
+Always returns the same 200 body regardless of whether the identifier matched an eligible account. An unknown identifier, an inactive identity or tenant-user, an identity the tenant has taken off password login, and a successfully queued email are indistinguishable to the caller by response body, status code, or error code. Once the request is accepted for processing, the answer is sent after 500 ms, or after the next multiple of 500 ms when the work took longer, whatever the outcome. Rate limited per client IP and tenant.
 
 **Parameters**
 
@@ -3750,7 +3750,7 @@ A full replace, not a merge: the payload IS the arrangement, so an omitted overr
 
 ## Sync Storage
 
-Offline-first sync node registration, HMAC-signed push/pull, conflict tracking, and the object sync upload queue. Server-to-node replication is DECLARED EMPTY, not missing (ADR-0077): POST /api/v1/sync/pull reads awcms_domain_events — this repo's one transactional outbox — filtered by an explicit allow-list of replicable event types that currently contains none, so it answers 200 with an empty list. A node polling it is up to date with everything the server has chosen to replicate, which today is nothing. Two things block the first entry, both stated in src/modules/sync-storage/domain/sync-replication.ts: a per-event-type payload projection (a node is HMAC-authenticated, not a session), and commit-visibility safety (event_sequence is assigned at INSERT and visible at COMMIT, so a plain cursor can skip a late-committing event). The push direction (node to server) is fully implemented and unaffected. The operation's own description is unchanged because the pre-migration contract snapshot is frozen, so this notice lives here.
+Offline-first sync node registration, HMAC-signed push/pull, conflict tracking, and the object sync upload queue. Server-to-node replication is DECLARED EMPTY, not missing (ADR-0077): POST /api/v1/sync/pull reads awcms_domain_events — this repo's one transactional outbox — filtered by an explicit allow-list of replicable event types that currently contains none, so it answers 200 with an empty list. A node polling it is up to date with everything the server has chosen to replicate, which today is nothing. Two things block the first entry, both stated in src/modules/sync-storage/domain/sync-replication.ts: a per-event-type payload projection (a node is HMAC-authenticated, not a session), and commit-visibility safety (event_sequence is assigned at INSERT and visible at COMMIT, so a plain cursor can skip a late-committing event). The push direction (node to server) is fully implemented and unaffected. The operation's own description is unchanged because the pre-migration contract snapshot is frozen, so this notice lives here. Signed requests carry X-AWCMS-Signature-Version: 2, whose signature covers `v2:<tenantId>:<nodeCode>:<timestamp>:<body>`; the `<timestamp>.<body>` form named on the shared X-AWCMS-Signature texts is v1, refused unless the server opts in. Those texts are unchanged because the pre-migration contract snapshot is frozen.
 
 ### `GET /api/v1/sync/conflicts` — List sync conflicts for the tenant (bearer session, not HMAC).
 
@@ -3891,11 +3891,26 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 
 **Parameters**
 
-| Name                | In     | Required | Type   | Description                                                                          |
-| ------------------- | ------ | -------- | ------ | ------------------------------------------------------------------------------------ |
-| `X-AWCMS-Node-ID`   | header | yes      | string | Node code identifying the calling sync node (auto-registers on first contact).       |
-| `X-AWCMS-Timestamp` | header | yes      | string | ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay). |
-| `X-AWCMS-Signature` | header | yes      | string | HMAC-SHA256 signature over "<timestamp>.<body>".                                     |
+- **`X-AWCMS-Node-ID`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: Node code identifying the calling sync node (auto-registers on first contact).
+- **`X-AWCMS-Timestamp`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay).
+- **`X-AWCMS-Signature`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: HMAC-SHA256 signature over "<timestamp>.<body>".
+- **`X-AWCMS-Signature-Version`**
+  - In: header
+  - Required: no
+  - Type: enum(`2`)
+  - Description: Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true.
 
 **Request body** (required): object
 
@@ -3916,11 +3931,26 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 
 **Parameters**
 
-| Name                | In     | Required | Type   | Description                                                                          |
-| ------------------- | ------ | -------- | ------ | ------------------------------------------------------------------------------------ |
-| `X-AWCMS-Node-ID`   | header | yes      | string | Node code identifying the calling sync node (auto-registers on first contact).       |
-| `X-AWCMS-Timestamp` | header | yes      | string | ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay). |
-| `X-AWCMS-Signature` | header | yes      | string | HMAC-SHA256 signature over "<timestamp>.<body>".                                     |
+- **`X-AWCMS-Node-ID`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: Node code identifying the calling sync node (auto-registers on first contact).
+- **`X-AWCMS-Timestamp`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay).
+- **`X-AWCMS-Signature`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: HMAC-SHA256 signature over "<timestamp>.<body>".
+- **`X-AWCMS-Signature-Version`**
+  - In: header
+  - Required: no
+  - Type: enum(`2`)
+  - Description: Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true.
 
 **Responses**
 
@@ -3937,11 +3967,26 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 
 **Parameters**
 
-| Name                | In     | Required | Type   | Description                                                                          |
-| ------------------- | ------ | -------- | ------ | ------------------------------------------------------------------------------------ |
-| `X-AWCMS-Node-ID`   | header | yes      | string | Node code identifying the calling sync node (auto-registers on first contact).       |
-| `X-AWCMS-Timestamp` | header | yes      | string | ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay). |
-| `X-AWCMS-Signature` | header | yes      | string | HMAC-SHA256 signature over "<timestamp>.<body>".                                     |
+- **`X-AWCMS-Node-ID`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: Node code identifying the calling sync node (auto-registers on first contact).
+- **`X-AWCMS-Timestamp`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay).
+- **`X-AWCMS-Signature`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: HMAC-SHA256 signature over "<timestamp>.<body>".
+- **`X-AWCMS-Signature-Version`**
+  - In: header
+  - Required: no
+  - Type: enum(`2`)
+  - Description: Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true.
 
 **Request body** (optional): object
 
@@ -3962,11 +4007,26 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 
 **Parameters**
 
-| Name                | In     | Required | Type   | Description                                                                          |
-| ------------------- | ------ | -------- | ------ | ------------------------------------------------------------------------------------ |
-| `X-AWCMS-Node-ID`   | header | yes      | string | Node code identifying the calling sync node (auto-registers on first contact).       |
-| `X-AWCMS-Timestamp` | header | yes      | string | ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay). |
-| `X-AWCMS-Signature` | header | yes      | string | HMAC-SHA256 signature over "<timestamp>.<body>".                                     |
+- **`X-AWCMS-Node-ID`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: Node code identifying the calling sync node (auto-registers on first contact).
+- **`X-AWCMS-Timestamp`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay).
+- **`X-AWCMS-Signature`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: HMAC-SHA256 signature over "<timestamp>.<body>".
+- **`X-AWCMS-Signature-Version`**
+  - In: header
+  - Required: no
+  - Type: enum(`2`)
+  - Description: Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true.
 
 **Request body** (required): object
 
@@ -3987,11 +4047,26 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 
 **Parameters**
 
-| Name                | In     | Required | Type   | Description                                                                          |
-| ------------------- | ------ | -------- | ------ | ------------------------------------------------------------------------------------ |
-| `X-AWCMS-Node-ID`   | header | yes      | string | Node code identifying the calling sync node (auto-registers on first contact).       |
-| `X-AWCMS-Timestamp` | header | yes      | string | ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay). |
-| `X-AWCMS-Signature` | header | yes      | string | HMAC-SHA256 signature over "<timestamp>.<body>".                                     |
+- **`X-AWCMS-Node-ID`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: Node code identifying the calling sync node (auto-registers on first contact).
+- **`X-AWCMS-Timestamp`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay).
+- **`X-AWCMS-Signature`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: HMAC-SHA256 signature over "<timestamp>.<body>".
+- **`X-AWCMS-Signature-Version`**
+  - In: header
+  - Required: no
+  - Type: enum(`2`)
+  - Description: Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true.
 
 **Responses**
 
@@ -5997,7 +6072,7 @@ Gated by media_library.enforcement.enable. High-risk, requires Idempotency-Key. 
 - **operationId**: `newsMediaUploadSessionsCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by media_library.media.create. Returns a `pending_upload` metadata row plus a short-lived presigned PUT URL scoped to exactly one server-generated object key. Raw R2 credentials are never exposed to the browser. `visibility` (ADR-0186) is chosen here, once, and never changes afterwards; `private` writes the row against the separate private bucket with no `public_url` and signs the PUT with the private key pair, and a deployment without a ready private bucket answers 503 `MEDIA_PRIVATE_UNAVAILABLE` (it never falls back to the public bucket). The 503 is returned only after authorization, like every other refusal of this endpoint. There is no `Idempotency-Key` on creation. The per-image size cap defaults to 2 MiB (NEWS_MEDIA_R2_MAX_UPLOAD_BYTES overrides it); the admin media screen compresses an oversize JPEG/PNG/WebP in the browser before calling this endpoint and never re-encodes a GIF, but the server enforces the cap regardless of what the client did.
+Gated by media_library.media.create. Returns a `pending_upload` metadata row plus a short-lived presigned PUT URL scoped to exactly one server-generated object key. Raw R2 credentials are never exposed to the browser. `visibility` (ADR-0186) is chosen here, once, and never changes afterwards; `private` writes the row against the separate private bucket with no `public_url` and signs the PUT with the private key pair, and a deployment without a ready private bucket answers 503 `MEDIA_PRIVATE_UNAVAILABLE` (it never falls back to the public bucket). The 503 is returned only after authorization, like every other refusal of this endpoint. There is no `Idempotency-Key` on creation. The returned `objectKey` is the key to upload to, not the final one, because finalize stores the verified object under a new key. The per-image size cap defaults to 2 MiB (NEWS_MEDIA_R2_MAX_UPLOAD_BYTES overrides it); the admin media screen compresses an oversize JPEG/PNG/WebP in the browser before calling this endpoint and never re-encodes a GIF, but the server enforces the cap regardless of what the client did.
 
 **Parameters**
 
@@ -6048,7 +6123,7 @@ Gated by media_library.media.cancel. Transitions a `pending_upload` session to `
 - **operationId**: `newsMediaUploadSessionsFinalize`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by media_library.media.verify. High-risk, requires Idempotency-Key. Verifies the object actually uploaded to R2 (HEAD for existence/real size, then a full GET), sniffs the MIME type from the object's real magic bytes, and computes a SHA-256 checksum server-side. A client-claimed `checksumSha256` is only a transport-corruption cross-check, never a substitute for the MIME sniff — HEAD alone can never promote a media object to `verified`.
+Gated by media_library.media.verify. High-risk, requires Idempotency-Key. Verifies the object actually uploaded to R2 (HEAD for existence/real size, then a full GET), sniffs the MIME type from the object's real magic bytes, and computes a SHA-256 checksum server-side. A client-claimed `checksumSha256` is only a transport-corruption cross-check, never a substitute for the MIME sniff — HEAD alone can never promote a media object to `verified`. The verified bytes are stored under a new key: `objectKey` and `publicUrl` in this response are the final ones and differ from the upload key the session was created with.
 
 **Parameters**
 
@@ -18425,17 +18500,17 @@ Needs `expectedVersion` (`409 VERSION_CONFLICT`). A contact value is never edite
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The lead.                                                                                                      | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `VERSION_CONFLICT`, `LEAD_NOT_OPEN`.                                    | [`ApiError`](#standard-error-envelope) |
-| 422    | `CONTACT_POINT_NOT_FOUND`.                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.          | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                                             | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The lead.                                                                                                                                                                                                                                                                               | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `VERSION_CONFLICT`, `LEAD_NOT_OPEN`, `RELATIONSHIP_ENDED` (a new name or contact point on a converted lead whose relationship ended and whose retention period has passed: the next sweep would erase it; revoking a contact point still works). | [`ApiError`](#standard-error-envelope) |
+| 422    | `CONTACT_POINT_NOT_FOUND`.                                                                                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/crm-leads/leads/{id}` — Soft-delete a lead
 
@@ -19429,12 +19504,12 @@ Issue #1681 (ADR-0153 test T-R1, ADR-0194). Counts of the append-only lead trans
 | 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
 
-### `GET /api/v1/crm-leads/settings` — The tenant switch and merge-undo window
+### `GET /api/v1/crm-leads/settings` — The tenant switch, the merge-undo window and the converted-identity period
 
 - **operationId**: `getCrmLeadsSettings`
 - **Security**: bearerAuth + tenantHeader
 
-A tenant that never set them is OFF (`enabled: false`, `mergeUndoHours: 168`). Requires `crm_leads.leads.read`.
+A tenant that never set them is OFF (`enabled: false`, `mergeUndoHours: 168`, `retentionConvertedIdentityMonths: null`). Requires `crm_leads.leads.read`.
 
 **Parameters**
 
@@ -19452,12 +19527,12 @@ A tenant that never set them is OFF (`enabled: false`, `mergeUndoHours: 168`). R
 | 403    | Access denied by RBAC/ABAC.                                                                           | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
 
-### `PATCH /api/v1/crm-leads/settings` — Switch the module on or off for this tenant
+### `PATCH /api/v1/crm-leads/settings` — Switch the module on or off for this tenant and set its periods
 
 - **operationId**: `updateCrmLeadsSettings`
 - **Security**: bearerAuth + tenantHeader
 
-High-risk (`configure`), audited at warning with the previous and new values. Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+`retentionConvertedIdentityMonths` decides when the sweep erases the name and the contact points of a converted lead, which cannot be undone. A caller confined to a business scope cannot send it (`403 ACCESS_DENIED`), and switching it on or making it shorter needs an enrolled MFA factor (`403 MFA_ENROLMENT_REQUIRED`, audited as `crm_leads.settings.mfa_refused` at warning). Making it longer or switching it off (`null`) needs none. Nothing is erased for 30 days after it is switched on or made shorter. High-risk (`configure`), audited at warning with the previous and new values. Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -21939,17 +22014,19 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
 
 ### Schema: CrmLeadsSettingsPatch
 
-| Field            | Type    | Required | Nullable | Description |
-| ---------------- | ------- | -------- | -------- | ----------- |
-| `enabled`        | boolean | no       | no       |             |
-| `mergeUndoHours` | integer | no       | no       |             |
+| Field                              | Type    | Required | Nullable | Description                                                              |
+| ---------------------------------- | ------- | -------- | -------- | ------------------------------------------------------------------------ |
+| `enabled`                          | boolean | no       | no       |                                                                          |
+| `mergeUndoHours`                   | integer | no       | no       |                                                                          |
+| `retentionConvertedIdentityMonths` | integer | no       | yes      | `null` switches the erasure off; it does not bring back what was erased. |
 
 **Example**
 
 ```json
 {
   "enabled": false,
-  "mergeUndoHours": 1
+  "mergeUndoHours": 1,
+  "retentionConvertedIdentityMonths": 1
 }
 ```
 

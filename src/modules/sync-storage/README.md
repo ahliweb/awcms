@@ -91,7 +91,7 @@ use bearer token/session. They authenticate via HMAC headers
 (`X-AWCMS-Node-ID`, `X-AWCMS-Timestamp`, `X-AWCMS-Signature`,
 `X-AWCMS-Signature-Version`) with a single deployment-wide secret from the
 environment (`AWCMS_SYNC_HMAC_SECRET`), verified with a timing-safe compare
-against a max skew (`AWCMS_SYNC_MAX_SKEW_SEC`, default 300s) for anti-replay.
+against a max skew (`AWCMS_SYNC_MAX_SKEW_SEC`, default 300s, at most 600s) for anti-replay.
 `X-AWCMS-Tenant-ID` is required for tenant isolation.
 
 ### Signature versions (security advisory GHSA-c972-3q5p-g3h4)
@@ -109,14 +109,15 @@ nodeCode="y"`). A UUID is a fixed 36 chars with no `:`, so the boundary is
   unambiguous; `computeSyncSignatureV2` throws and `verifySyncSignatureV2` fails
   closed on a non-UUID tenant. The material format is unchanged (`nodeCode` is
   not constrained), so this is transparent to existing nodes.
-- **v1 (legacy, VULNERABLE)** — `HMAC-SHA256("<timestamp>.<body>")`, used when no
-  `X-AWCMS-Signature-Version` header is sent. Neither tenant nor node is bound,
-  so it is **cross-tenant forgeable** and is kept only so already-deployed nodes
-  keep working during migration. It is accepted while `SYNC_HMAC_ALLOW_LEGACY`
-  is not `false` (env, default allow). **Set `SYNC_HMAC_ALLOW_LEGACY=false` once
-  every node has moved to v2 to reject v1 and close the cross-tenant hole
-  completely.** The advisory is only fully closed when legacy is disabled AND
-  every node is on v2.
+- **v1 (legacy)** — `HMAC-SHA256("<timestamp>.<body>")`, used when no
+  `X-AWCMS-Signature-Version: 2` header is sent. Neither tenant nor node is
+  bound, so it is **refused by default**. `SYNC_HMAC_ALLOW_LEGACY=true` accepts
+  it while older nodes move to v2; `security:readiness` fails in production
+  while that is set.
+
+**Upgrade order.** Update every node to send v2 (the header and the v2 material)
+before upgrading the server. A node that cannot be updated first needs
+`SYNC_HMAC_ALLOW_LEGACY=true` on the server until it is.
 
 Endpoints return `403` when `AWCMS_SYNC_ENABLED` is not `true`, and `403` for
 any node whose status is not `active`. First-contact nodes now auto-register

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0186-private-media-objects-are-a-visibility-class-of-the-registry-served-only-by-a-bounded-presigned-get-under-a-separate-download-permission.md)
 
-<!-- i18n-source-hash: sha256:f6aa2705e87dbdebbf6dd31edac56a5b4feca95a7e2074f5eeb19eb871b0beb1 -->
+<!-- i18n-source-hash: sha256:990a7430bc69badba68949c7b9848c92d90b676e8083dc2ea0a87070f086c064 -->
 
 # ADR-0186 — Objek media privat adalah kelas `visibility` dari registry, hanya dilayani oleh presigned GET berbatas di bawah permission download yang terpisah
 
@@ -128,3 +128,7 @@ Pemilik menerima ADR ini pada 2026-12-08 dengan rekomendasi pada masing-masing d
 2. **Keputusan pemilik 2.** Bucket R2 privat terpisah, bukan prefiks kunci (bagian 3).
 3. **Keputusan pemilik 3.** Rate limit 30 pencetakan per menit per principal dan tenant, dan 10 per menit per objek (bagian 6).
 4. **Keputusan pemilik 4.** Tenant yang ada mengikuti perlakuan `sql/152`, tanpa backfill (bagian 5).
+
+## Amendemen
+
+- **2026-12-26: finalize menyimpan salinan.** Untuk kedua kelas, byte yang diverifikasi finalize ditulis ke kunci baru di bucket milik baris itu sendiri, baris dialihkan ke kunci itu dalam transaksi yang menandainya `verified`, dan unggahannya dihapus sesudahnya (atau belakangan oleh rekonsiliasi). URL unggah tetap sah selama TTL-nya, jadi sebuah baris tidak boleh terus menyebut kunci yang bisa ditulis URL itu. Ditolak: unggahan bersyarat atau sekali pakai (PUT yang ditandatangani tidak punya sifat itu), dan job belakangan yang membandingkan checksum (ia menemukan penggantian setelah sempat disajikan). Pasangan kunci privat sudah menandatangani unggahan, jadi tidak perlu izin baru. Tanpa migrasi: baris yang terverifikasi sebelumnya tetap memakai kuncinya.

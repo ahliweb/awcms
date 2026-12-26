@@ -6,6 +6,7 @@
  * NOT receive is the rest of the identity: this projection is an allow-list, not
  * a row.
  */
+import { verifyPresentedCredential } from "../../../lib/auth/presented-credential";
 import { activeRoleGrants } from "./grant-source";
 import { sessionCredentialCurrent } from "./session-credential-epoch";
 
@@ -67,6 +68,8 @@ export async function introspectSession(
   const tenantUser = tenantUserRows[0];
 
   if (!tenantUser) return null;
+
+  verifyPresentedCredential(tenantId, tokenHash);
 
   const roleRows = (await tx`
     SELECT DISTINCT r.role_code

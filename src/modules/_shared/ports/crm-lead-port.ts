@@ -48,6 +48,12 @@ export type CrmLeadState = {
   firstSourceKind: string | null;
   firstTouchId: string | null;
   externalCustomerRef: string | null;
+  /**
+   * When the retention sweep erased the name and the contact points of this
+   * converted lead (1.5.0, Issue #2338), else `null`. The lead stays `open`.
+   * `null` again once the relationship is reported active, or on anonymisation.
+   */
+  identityErasedAt: Date | null;
   version: number;
 };
 
@@ -91,6 +97,38 @@ export type CrmLeadReversalOutcome =
   | {
       outcome:
         "not_found" | "already_reversed" | "evidence_reused" | "input_invalid";
+    };
+
+export type CrmLeadRelationshipEndRequest = {
+  /** The live conversion the relationship began with. */
+  conversionId: string;
+  /** When it ended; `null` = it is active (again). Never in the future. */
+  endedAt: Date | null;
+  /** The replay key of this report. `A-Za-z0-9._:-`, at most 128 characters. */
+  changeRef: string;
+  /** When the change happened at the authority: the order of the reports. */
+  occurredAt: Date;
+};
+
+export type CrmLeadRelationshipEndOutcome =
+  | {
+      /** `unchanged`: the same end as stored; only the replay key and the order moved. */
+      outcome: "recorded" | "unchanged";
+      leadId: string;
+    }
+  | {
+      outcome:
+        | "replayed"
+        /** The stored replay key, with other content. */
+        | "change_ref_reused"
+        /** Not later than the last report. */
+        | "stale"
+        | "not_found"
+        | "conversion_reversed"
+        /** The lead was anonymised. */
+        | "not_open"
+        | "module_disabled"
+        | "input_invalid";
     };
 
 export type CrmLeadContactDestinationRequest = {
@@ -263,4 +301,34 @@ export interface CrmLeadPort {
     request: CrmLeadReversalRequest,
     correlationId?: string | null
   ): Promise<CrmLeadReversalOutcome>;
+
+  /**
+   * Report that the customer relationship behind a conversion ENDED, or is
+   * active again (Issue #2338, ADR-0189 amendment of 26 December 2026, port
+   * 1.5.0). For the module that owns the relationship: `crm_leads` cannot know.
+   *
+   * It is what starts the retention period of the lead's NAME and CONTACT
+   * POINTS, for a tenant that set one. Without a report nothing is ever erased.
+   * An erasure cannot be undone, so nothing happens for 30 days after a report
+   * is stored; a correction within that time prevents it. `endedAt: null` is
+   * therefore stored with the module switched off too: the sweep runs then.
+   * After a restore from a backup, report again what changed since; the operator
+   * places a legal hold until that is done.
+   *
+   * What the caller owes: authorize the actor against
+   * `crm_leads.conversions.approve`, or pass `null` when no person decided it
+   * (your own rule did). The change is audited HERE, with ids and dates only, so
+   * `changeRef` must be an opaque id.
+   *
+   * It works on a connection of the request role only. A job or an event
+   * consumer that runs as `awcms_worker` cannot call it: that role cannot write
+   * a lead.
+   */
+  recordRelationshipEnd(
+    tx: Bun.SQL,
+    tenantId: string,
+    actorTenantUserId: string | null,
+    request: CrmLeadRelationshipEndRequest,
+    correlationId?: string | null
+  ): Promise<CrmLeadRelationshipEndOutcome>;
 }

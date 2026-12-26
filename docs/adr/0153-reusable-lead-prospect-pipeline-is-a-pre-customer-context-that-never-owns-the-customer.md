@@ -288,3 +288,9 @@ ADR-0148 section 6 now admits two link methods that record an act of a staff mem
 A contact has one live link per channel account. To link such a lead to a profile, revoke the staff link and record one that rests on the customer's own act.
 
 N2 asks for a human who verified the profile and does not name the methods, so this is the narrower reading. Whether a staff link may ever be enough is an open question for the owner.
+
+## Addendum 2026-12-26 — one report of the port is stored with the module off (Issue #2338)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-26.
+
+The port refuses every write while the deployment or the tenant has the module switched off. `recordRelationshipEnd` with `endedAt: null` ("the relationship is active again") is the one exception: it can only stop an erasure, and the retention sweep runs with the module off too. Reporting an END is still refused. The reason and the rest of the retention period are in [ADR-0189](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.md), amendment of the same date.

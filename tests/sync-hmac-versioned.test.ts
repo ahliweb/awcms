@@ -6,8 +6,8 @@
  *  1. v2 signatures bind tenant + node into the signed material, so a signature
  *     minted for tenant A no longer verifies once `X-AWCMS-Tenant-ID` is swapped
  *     to tenant B.
- *  2. Legacy (v1) signatures are accepted only while `SYNC_HMAC_ALLOW_LEGACY`
- *     is not `false` — the operator off-switch that fully closes the hole.
+ *  2. Legacy (v1) signatures are refused unless the operator sets
+ *     `SYNC_HMAC_ALLOW_LEGACY=true`, and each node still using them is logged.
  *  3. First-contact nodes auto-register `inactive` (real-PostgreSQL block,
  *     gated on `DATABASE_URL`), so a forged request for another tenant lands on
  *     a node the `status !== "active"` route gate rejects; an already-`active`
@@ -25,6 +25,7 @@ import {
   beforeEach,
   describe,
   expect,
+  spyOn,
   test
 } from "bun:test";
 
@@ -224,7 +225,101 @@ describe("verifySyncHeaders (versioned)", () => {
     }
   });
 
-  test("v1: accepted while legacy is allowed (default)", () => {
+  test("v1: refused by default, with the header that v2 needs named", () => {
+    const ts = freshTimestamp();
+    const body = "{}";
+    const sig = computeSyncSignature(SECRET, ts, body);
+
+    for (const version of [null, "1", "3"]) {
+      const result = verifySyncHeaders(TENANT_A, NODE, ts, sig, version, body);
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.status).toBe(401);
+        expect(result.message).toContain("X-AWCMS-Signature-Version: 2");
+      }
+    }
+  });
+
+  test('v1: only the exact value "true" opts in', () => {
+    const ts = freshTimestamp();
+    const sig = computeSyncSignature(SECRET, ts, "{}");
+
+    for (const value of ["", "TRUE", "1", "yes"]) {
+      process.env.SYNC_HMAC_ALLOW_LEGACY = value;
+
+      expect(verifySyncHeaders(TENANT_A, NODE, ts, sig, null, "{}").ok).toBe(
+        false
+      );
+    }
+  });
+
+  test("an accepted v1 request is logged with its node code, once per node per hour", () => {
+    process.env.SYNC_HMAC_ALLOW_LEGACY = "true";
+    const written = spyOn(console, "log").mockImplementation(() => {});
+
+    try {
+      const send = (node: string) => {
+        const ts = freshTimestamp();
+        const sig = computeSyncSignature(SECRET, ts, "{}");
+
+        expect(verifySyncHeaders(TENANT_A, node, ts, sig, null, "{}").ok).toBe(
+          true
+        );
+      };
+      send("legacy-log-a");
+      send("legacy-log-a");
+      send("legacy-log-b");
+      // A refused request says nothing about a node.
+      verifySyncHeaders(
+        TENANT_A,
+        "legacy-log-c",
+        freshTimestamp(),
+        "00",
+        null,
+        "{}"
+      );
+
+      const lines = written.mock.calls
+        .map((call) => String(call[0]))
+        .filter((line) => line.includes("sync.legacy_signature_accepted"));
+
+      expect(lines.map((line) => JSON.parse(line).nodeCode)).toEqual([
+        "legacy-log-a",
+        "legacy-log-b"
+      ]);
+      expect(JSON.parse(lines[0]!).level).toBe("warning");
+    } finally {
+      written.mockRestore();
+    }
+  });
+
+  test.each([
+    ["not-a-number", 301, false],
+    ["not-a-number", 299, true],
+    ["", 299, true],
+    ["-5", 299, true],
+    ["0", 299, true],
+    ["Infinity", 601, false],
+    ["999999999", 601, false],
+    ["999999999", 599, true],
+    ["60", 61, false],
+    ["60", 59, true]
+  ])(
+    "skew setting %p with a timestamp %p s old is accepted: %p",
+    (setting, ageSeconds, accepted) => {
+      process.env.AWCMS_SYNC_MAX_SKEW_SEC = setting;
+      const ts = new Date(Date.now() - ageSeconds * 1000).toISOString();
+      const sig = computeSyncSignatureV2(SECRET, TENANT_A, NODE, ts, "{}");
+
+      expect(verifySyncHeaders(TENANT_A, NODE, ts, sig, "2", "{}").ok).toBe(
+        accepted
+      );
+    }
+  );
+
+  test("v1: accepted while legacy is explicitly allowed", () => {
+    process.env.SYNC_HMAC_ALLOW_LEGACY = "true";
     const ts = freshTimestamp();
     const body = "{}";
     const sig = computeSyncSignature(SECRET, ts, body);

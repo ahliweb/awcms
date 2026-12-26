@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:6506bd2799c940567ce20a23ec712f0d1dfb57068875d20d982abb672f7d4021 -->
+<!-- i18n-source-hash: sha256:88da7be7d2ec1be39ce8b53c80adddb7d0158ddf364c0c4cdf3465e3b0e62845 -->
 
 # AWCMS — Project State & Continuation
 
@@ -136,10 +136,10 @@ Model tata kelola dipakai-langsung/tanpa-repo-turunan (ADR-0034 §2/§3) **tidak
 | Changeset menunggu (per tipe bump) | _jalankan perintah di kolom kanan_                                                                             | `grep -h '^"awcms":' .changeset/*.md \| sort \| uniq -c`                                |
 | Commit sejak rilis terakhir        | _jalankan perintah di kolom kanan_                                                                             | `git rev-list --count v11.0.0..HEAD`                                                    |
 | Modul base                         | **40** (lihat daftar di ARCHITECTURE.md)                                                                       | `src/modules/index.ts`                                                                  |
-| Migrasi                            | **442** (`sql/001`–`1025`)                                                                                     | `ls sql/`                                                                               |
+| Migrasi                            | **444** (`sql/001`–`1040`)                                                                                     | `ls sql/`                                                                               |
 | ADR                                | **0000**–**0199** (`0000` = template; status ADR tertinggi: **Accepted**)                                      | `ls docs/adr/`                                                                          |
 | Layar admin                        | **110** berkas `.astro` di `src/pages/admin/`; **1 dari 40** modul tanpa `navigation:` (`telegram-engagement`) | `find src/pages/admin -name '*.astro'`, `grep -L 'navigation:' src/modules/*/module.ts` |
-| Berkas `.astro`                    | **141** (83.395 baris) — soal typecheck lihat §6                                                               | `find src -name '*.astro'`                                                              |
+| Berkas `.astro`                    | **141** (83.406 baris) — soal typecheck lihat §6                                                               | `find src -name '*.astro'`                                                              |
 | Gerbang                            | **85** di rantai `bun run check`                                                                               | `scripts.check` di `package.json`, dipisah pada `&&`                                    |
 | Kontrak                            | OpenAPI modular per-modul + AsyncAPI; `MODULE_CONTRACT_VERSION` **4.28.0**                                     | `openapi/`, `asyncapi/`, `_shared/module-contract.ts`                                   |
 
@@ -6250,6 +6250,8 @@ process.env`, `env: NodeJS.ProcessEnv = process.env`) alih-alih mencocokkan
      cross-tenant forgeable, GHSA-c972-3q5p-g3h4), tetapi membaliknya memutus
      node v1 yang sudah ter-deploy di instalasi lain; laten di sini karena sync
      mati. Butuh keputusan sadar, bukan efek samping putaran ini.
+
+     Tindak lanjut, 26 Desember 2026: sudah diputuskan dan dikerjakan. v1 kini ditolak kecuali `SYNC_HMAC_ALLOW_LEGACY=true`.
 
   **Batas yang WAJIB dibaca.** Gerbang env yang kini melihat 173 variabel TETAP
   buta terhadap pembacaan terkomputasi (`process.env[prefix + suffix]`). Dan

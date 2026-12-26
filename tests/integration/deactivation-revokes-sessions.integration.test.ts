@@ -29,7 +29,10 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { authorizeInTransaction } from "../../src/modules/identity-access/application/access-guard";
 import { setTenantUserStatus } from "../../src/modules/identity-access/application/user-admin";
 import { issueMachineCredential } from "../../src/modules/identity-access/application/machine-credential-directory";
@@ -41,7 +44,7 @@ const TARGET_USER = "c3000000-0000-4000-8000-000000000002";
 const ADMIN_ROLE = "c3000000-0000-4000-8000-0000000000a1";
 const TARGET_ROLE = "c3000000-0000-4000-8000-0000000000a2";
 
-const TARGET_SESSION = "target-session-token";
+const TARGET_SESSION = generateSessionToken();
 
 const GUARD = {
   moduleKey: "blog_content",
@@ -216,7 +219,7 @@ suite("deactivation revokes live access", () => {
   });
 
   test("an unrelated user's session is untouched", async () => {
-    const adminSession = "admin-session-token";
+    const adminSession = generateSessionToken();
     await getAdminSql()`
       INSERT INTO awcms_sessions (tenant_id, identity_id, token_hash, expires_at)
       SELECT ${TENANT}, identity_id, ${hashSessionToken(adminSession)}, now() + interval '8 hours'

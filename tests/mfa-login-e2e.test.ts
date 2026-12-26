@@ -32,7 +32,10 @@ import { POST as switchPOST } from "../src/pages/api/v1/auth/session/switch";
 import { POST as stepUpPOST } from "../src/pages/api/v1/auth/mfa/step-up";
 import { POST as adminResetPOST } from "../src/pages/api/v1/auth/mfa/admin/reset";
 import { hashNewPassword, hashPassword } from "../src/lib/auth/password";
-import { hashSessionToken } from "../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../src/lib/auth/session-token";
 import {
   base32Decode,
   generateTotpCode,
@@ -486,7 +489,7 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
   ): Promise<string> {
     // "local" is the password login method; the stored value is 'password'.
     const originAuth = origin === "sso" ? "sso" : "password";
-    const token = `t1004-${crypto.randomUUID()}`;
+    const token = generateSessionToken();
     await sql`SELECT set_config('app.current_tenant_id', ${tenantId}, false)`;
     await sql`
       INSERT INTO awcms_sessions
@@ -507,7 +510,7 @@ describeOrSkip("MFA login flow (real PostgreSQL, route-level)", () => {
   ): Promise<string> {
     // "local" is the password login method; the stored value is 'password'.
     const originAuth = origin === "sso" ? "sso" : "password";
-    const token = `t1004-${crypto.randomUUID()}`;
+    const token = generateSessionToken();
     await sql`SELECT set_config('app.current_tenant_id', ${tenantId}, false)`;
     await sql`
       INSERT INTO awcms_sessions
