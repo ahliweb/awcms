@@ -37,6 +37,26 @@
  * rejection), the claim is reverted (`revertNewsMediaObjectUploadClaim`)
  * so the session stays retryable rather than being stuck in `uploaded`
  * forever.
+ *
+ * ## The verified row names a copy, not the upload
+ *
+ * An upload URL stays valid until its TTL ends, also after this function ran, so
+ * whatever is at the upload key can still be replaced. Therefore the bytes that
+ * were verified (the buffer, not a second read) are written to a NEW key, and
+ * the row is switched to that key by the same `UPDATE` that makes it
+ * `verified`. No URL was ever signed for the new key. Order and failures:
+ *
+ * 1. Write the copy. When that fails, the claim is reverted and the answer is
+ *    the same retryable `502` as for a failed read.
+ * 2. Switch the row. When the row changed meanwhile (`409`), or the transaction
+ *    was refused or rolled back with an answer of its own, the copy is deleted.
+ *    When it THROWS, the copy is left: whether a failed commit took effect is
+ *    not known here, and deleting the object of a committed row would be the
+ *    worse mistake.
+ * 3. Delete the upload, after the commit. A failure is logged and nothing else.
+ *
+ * Whatever is left behind in 2 or 3, or is sent to the upload key later, has no
+ * row, so the reconciliation job removes it as `orphanInR2` after the grace.
  */
 import { fail, jsonResponse, ok } from "../../_shared/api-response";
 import {
@@ -56,6 +76,10 @@ import type {
   NewsMediaR2Config,
   NewsMediaR2PrivateConfig
 } from "../domain/media-r2-config";
+import {
+  buildNewsMediaObjectKey,
+  buildNewsMediaPublicUrl
+} from "../domain/media-object-key";
 import {
   resolveReadyPrivateMediaConfig,
   type ReadyPrivateMediaConfig
@@ -81,6 +105,9 @@ const VERIFY_GUARD = {
 };
 
 const IDEMPOTENCY_SCOPE = "news_media_upload_session_finalize";
+
+/** What the resolving transaction committed, and the object nothing names any more. */
+type Resolution = { response: Response; unused: string | null };
 
 type PrecheckResult =
   | { kind: "response"; response: Response }
@@ -436,8 +463,56 @@ export async function finalizeNewsMediaUploadSession(
     );
   }
 
+  const finalKey = buildNewsMediaObjectKey({
+    tenantId,
+    mimeType: precheck.claimedMimeType,
+    now
+  });
+
+  if (verification.outcome === "accepted") {
+    const copy = await r2Client.putObject({
+      objectKey: finalKey,
+      bytes: verification.bytes,
+      mimeType: precheck.claimedMimeType
+    });
+
+    if (!copy.ok) {
+      log("error", "news-portal.upload-session.finalize.provider_error", {
+        correlationId,
+        tenantId,
+        objectId: precheck.objectId,
+        error: copy.error
+      });
+      await revertClaim();
+
+      return fail(
+        502,
+        "PROVIDER_ERROR",
+        "Unable to store the verified object right now. Try again shortly."
+      );
+    }
+  }
+
+  /** Best effort: what cannot be deleted now is an orphan for reconciliation. */
+  const deleteUnused = async (objectKey: string | null) => {
+    if (objectKey === null) return;
+
+    const removed = await r2Client.deleteObject(objectKey);
+
+    if (!removed.ok) {
+      log("warning", "news-portal.upload-session.finalize.cleanup_deferred", {
+        correlationId,
+        tenantId,
+        objectId: precheck.objectId,
+        error: removed.error
+      });
+    }
+  };
+
+  let outcome: Resolution | Response;
+
   try {
-    return await withTenant(sql, tenantId, async (tx) => {
+    outcome = await withTenant<Resolution>(sql, tenantId, async (tx) => {
       if (verification.outcome === "rejected") {
         await markNewsMediaObjectFailed(tx, tenantId, precheck.objectId);
         await recordAuditEvent(tx, {
@@ -482,7 +557,7 @@ export async function finalizeNewsMediaUploadSession(
           rejectedBody
         );
 
-        return rejectedResponse;
+        return { response: rejectedResponse, unused: null };
       }
 
       const verified = await markNewsMediaObjectVerified(
@@ -491,6 +566,11 @@ export async function finalizeNewsMediaUploadSession(
         precheck.actorTenantUserId,
         precheck.objectId,
         {
+          objectKey: finalKey,
+          publicUrl:
+            precheck.visibility === "private"
+              ? null
+              : buildNewsMediaPublicUrl(config.publicBaseUrl, finalKey),
           sizeBytes: verification.sizeBytes,
           checksumSha256: verification.checksumSha256
         },
@@ -498,11 +578,14 @@ export async function finalizeNewsMediaUploadSession(
       );
 
       if (!verified) {
-        return fail(
-          409,
-          "INVALID_STATUS_TRANSITION",
-          "Upload session state changed concurrently; retry."
-        );
+        return {
+          response: fail(
+            409,
+            "INVALID_STATUS_TRANSITION",
+            "Upload session state changed concurrently; retry."
+          ),
+          unused: finalKey
+        };
       }
 
       const successResponse = ok(verified);
@@ -519,7 +602,7 @@ export async function finalizeNewsMediaUploadSession(
         successBody
       );
 
-      return successResponse;
+      return { response: successResponse, unused: precheck.objectKey };
     });
   } catch (error) {
     log("error", "news-portal.upload-session.finalize.unexpected_error", {
@@ -531,4 +614,17 @@ export async function finalizeNewsMediaUploadSession(
     await revertClaim();
     throw error;
   }
+
+  // Refused or rolled back (`DATABASE_BUSY`, or an `Idempotency-Key` another
+  // request committed first): the row still names the upload, so that one stays.
+  if (outcome instanceof Response) {
+    await revertClaim();
+    await deleteUnused(verification.outcome === "accepted" ? finalKey : null);
+
+    return outcome;
+  }
+
+  await deleteUnused(outcome.unused);
+
+  return outcome.response;
 }

@@ -140,12 +140,17 @@ server with `NEWS_MEDIA_R2_ENABLED=true` and skips otherwise.
 
 ## Lifetime of an upload URL
 
-The presigned upload URL is signed for one object key and one content type, and it stays valid until its TTL runs out. It is not single-use: the holder can send the object again during that window, including after the finalize step has verified the object. Finalize checks the bytes once, at the time it runs.
+The presigned upload URL is signed for one object key and one content type, and it stays valid until its TTL runs out. It is not single-use: the holder can send the object again during that window, also after finalize. That does not change what a verified row serves, because **a verified row never names the upload key**:
+
+1. Finalize reads the uploaded object once, checks those bytes, and writes the same bytes (the buffer, not a second read) to a new key in the same bucket. No upload URL was ever signed for that key.
+2. The transaction that marks the row `verified` switches `object_key` and `public_url` to the new key. If the copy cannot be written, the answer is `502 PROVIDER_ERROR` and the session stays open for another try.
+3. The uploaded object is deleted after the commit. If that fails (`news-portal.upload-session.finalize.cleanup_deferred` in the log), or if something is sent to the upload key later, the object has no row and `news-media:reconcile` removes it as `orphanInR2` once it is older than `NEWS_MEDIA_R2_ORPHAN_GRACE_DAYS`.
+
+So `objectKey` in the create response is the UPLOAD key. Take the final `objectKey` and `publicUrl` from the finalize response or a later read, never from the create response. A replay with the same `Idempotency-Key` returns the same final key. Private objects work the same way inside the private bucket, without a URL. Objects verified before this rule keep their key; their upload URLs have expired. The write uses the bucket's existing key pair, the one that signs the uploads, so no permission is added.
 
 - `NEWS_MEDIA_R2_PRESIGNED_UPLOAD_TTL_SECONDS` (default 300) sets the window, under the ceiling `NEWS_MEDIA_R2_MAX_PRESIGNED_UPLOAD_TTL_SECONDS` (default and maximum 3600).
 - Keep the TTL low. 300 seconds fits one interactive upload; raise it only for a client that really needs more, and keep it well under the ceiling.
-- The window is bounded by the TTL and by the permission to open an upload session; object keys are prefixed with the tenant, so it does not cross tenants.
-- A later job will re-check recently verified objects against the checksum recorded at verification. That job is not part of this section.
+- What remains: on the PUBLIC bucket, an object at an upload key can be fetched by whoever knows that key, before it is verified and until it is removed. Nothing in the application links to it. The window for writing to it is bounded by the TTL and by the permission to open an upload session, and object keys are prefixed with the tenant.
 
 ## Layout
 

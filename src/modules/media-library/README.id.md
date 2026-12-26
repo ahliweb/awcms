@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:a632bbaa42263a598fc53c6274397e32c55e2eff91b81d2ab6e7306e5d51982c -->
+<!-- i18n-source-hash: sha256:1a79e8d3b79192e470d8e7f72e1afb6ecf5785cc874559da25b66b237562327d -->
 
 # media_library
 
@@ -143,12 +143,17 @@ peramban sungguhan adalah spec Playwright
 
 ## Masa berlaku URL unggah
 
-URL unggah yang ditandatangani berlaku untuk satu kunci objek dan satu tipe konten, dan tetap sah sampai TTL-nya habis. URL itu tidak sekali pakai: pemegangnya dapat mengirim objek lagi selama jendela itu, termasuk setelah langkah finalize memverifikasi objek. Finalize memeriksa byte satu kali, pada saat ia berjalan.
+URL unggah yang ditandatangani berlaku untuk satu kunci objek dan satu tipe konten, dan tetap sah sampai TTL-nya habis. URL itu tidak sekali pakai: pemegangnya dapat mengirim objek lagi selama jendela itu, juga setelah finalize. Hal itu tidak mengubah apa yang disajikan baris terverifikasi, karena **baris terverifikasi tidak pernah menyebut kunci unggah**:
+
+1. Finalize membaca objek yang diunggah satu kali, memeriksa byte itu, lalu menulis byte yang sama (buffer-nya, bukan pembacaan kedua) ke kunci baru di bucket yang sama. Tidak pernah ada URL unggah yang ditandatangani untuk kunci itu.
+2. Transaksi yang menandai baris `verified` mengalihkan `object_key` dan `public_url` ke kunci baru. Bila salinan tidak dapat ditulis, jawabannya `502 PROVIDER_ERROR` dan sesinya tetap terbuka untuk dicoba lagi.
+3. Objek unggahan dihapus setelah commit. Bila itu gagal (`news-portal.upload-session.finalize.cleanup_deferred` di log), atau bila sesuatu dikirim ke kunci unggah belakangan, objek itu tidak punya baris dan `news-media:reconcile` menghapusnya sebagai `orphanInR2` setelah umurnya melewati `NEWS_MEDIA_R2_ORPHAN_GRACE_DAYS`.
+
+Jadi `objectKey` di respons pembuatan sesi adalah kunci UNGGAH. Ambil `objectKey` dan `publicUrl` final dari respons finalize atau pembacaan sesudahnya, jangan dari respons pembuatan. Pengulangan dengan `Idempotency-Key` yang sama mengembalikan kunci final yang sama. Objek privat bekerja dengan cara yang sama di dalam bucket privat, tanpa URL. Objek yang terverifikasi sebelum aturan ini tetap memakai kuncinya; URL unggahnya sudah kedaluwarsa. Penulisan memakai pasangan kunci bucket yang sudah ada, yang juga menandatangani unggahan, jadi tidak ada izin yang ditambahkan.
 
 - `NEWS_MEDIA_R2_PRESIGNED_UPLOAD_TTL_SECONDS` (bawaan 300) menentukan jendelanya, di bawah batas atas `NEWS_MEDIA_R2_MAX_PRESIGNED_UPLOAD_TTL_SECONDS` (bawaan dan maksimum 3600).
 - Biarkan TTL rendah. 300 detik cukup untuk satu unggahan interaktif; naikkan hanya untuk klien yang benar-benar butuh lebih lama, dan tetap jauh di bawah batas atas.
-- Jendela dibatasi oleh TTL dan oleh izin membuka sesi unggah; kunci objek berawalan tenant, sehingga tidak melintasi tenant.
-- Sebuah job lanjutan akan memeriksa ulang objek yang baru diverifikasi terhadap checksum yang tercatat saat verifikasi. Job itu bukan bagian dari bagian ini.
+- Yang tersisa: di bucket PUBLIK, objek pada kunci unggah dapat diambil oleh siapa pun yang tahu kunci itu, sebelum diverifikasi dan sampai dihapus. Tidak ada bagian aplikasi yang menautkannya. Jendela untuk menulisnya dibatasi oleh TTL dan oleh izin membuka sesi unggah, dan kunci objek berawalan tenant.
 
 ## Layout
 

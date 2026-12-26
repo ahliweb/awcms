@@ -600,6 +600,13 @@ export async function markNewsMediaObjectUploaded(
 }
 
 export type MarkNewsMediaObjectVerifiedInput = {
+  /**
+   * The key the verified bytes were written to, and its public URL (`null` for a
+   * private object). Required: a row must not become `verified` while it still
+   * names the key an upload URL was signed for.
+   */
+  objectKey: string;
+  publicUrl: string | null;
   width?: number;
   height?: number;
   /**
@@ -624,12 +631,13 @@ export async function markNewsMediaObjectVerified(
   tenantId: string,
   actorTenantUserId: string,
   id: string,
-  input: MarkNewsMediaObjectVerifiedInput = {},
+  input: MarkNewsMediaObjectVerifiedInput,
   correlationId?: string
 ): Promise<NewsMediaObjectView | null> {
   const rows = (await tx`
     UPDATE awcms_news_media_objects
-    SET status = 'verified', width = ${input.width ?? null}, height = ${input.height ?? null},
+    SET status = 'verified', object_key = ${input.objectKey},
+        public_url = ${input.publicUrl}, width = ${input.width ?? null}, height = ${input.height ?? null},
         size_bytes = COALESCE(${input.sizeBytes ?? null}, size_bytes),
         checksum_sha256 = COALESCE(${input.checksumSha256 ?? null}, checksum_sha256),
         updated_at = now()
