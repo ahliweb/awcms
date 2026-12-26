@@ -814,7 +814,7 @@ describe("M7 - scripts are inside the sensitive-read gate", () => {
     expect(
       evaluateSensitiveReadCoverage(listModules(), sources, files).valid
     ).toBe(true);
-  });
+  }, 30_000); // reads every source file of the repository, so it grows with it
 
   test("a script that names a payroll table without an audit or an exemption is refused", async () => {
     const { listModules } = await import("../src/modules");
