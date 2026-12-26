@@ -18353,7 +18353,7 @@ Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-
   - In: query
   - Required: no
   - Type: string
-  - Description: Only leads whose display name contains this text, in any case (Issue #2339): 3 to 120 characters after trimming; anything else is a `400` that does not repeat the value. `%`, `_` and `\\` are plain characters. Decided in SQL over every lead the caller may see. An anonymized lead has no name, so it never matches. The value is part of the URL, so a proxy in front of the application may log it.
+  - Description: Only leads whose display name contains this text, in any case (Issue #2339): 3 to 120 characters after trimming and Unicode composition, none of them a control or invisible character; anything else is a `400` that does not repeat the value. `%`, `_` and `\\` are plain characters. Decided in SQL over every lead the caller may see. A lead whose name was erased never matches. The value is part of the URL, so a proxy in front of the application may log it.
 - **`includeDeleted`**
   - In: query
   - Required: no
@@ -19220,7 +19220,7 @@ Issue #1673. How many OPEN, live leads sit in each stage category (always all si
   - In: query
   - Required: no
   - Type: string
-  - Description: Only leads whose display name contains this text, in any case (Issue #2339): 3 to 120 characters after trimming; anything else is a `400` that does not repeat the value. `%`, `_` and `\\` are plain characters. Decided in SQL over every lead the caller may see. An anonymized lead has no name, so it never matches. Send it with the same value as to `GET /leads`.
+  - Description: Only leads whose display name contains this text, in any case (Issue #2339): 3 to 120 characters after trimming and Unicode composition, none of them a control or invisible character; anything else is a `400` that does not repeat the value. `%`, `_` and `\\` are plain characters. Decided in SQL over every lead the caller may see. A lead whose name was erased never matches. Send it with the same value as to `GET /leads`.
 
 **Responses**
 

@@ -200,6 +200,9 @@ suite("crm_leads: find a lead by part of its name (Issue #2339)", () => {
     for (const name of ["Ren\u00e9e", "Rene\u0301e"]) {
       expect(names(await list(world.wide, { name })), name).toHaveLength(2);
     }
+    expect(names(await list(world.wide, { name: "REN\u00c9E" }))).toHaveLength(
+      2
+    );
 
     expect(names(await list(world.wide, { name: "Nobody here" }))).toEqual([]);
   });

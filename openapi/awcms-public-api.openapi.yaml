@@ -14394,7 +14394,7 @@ paths:
         - name: name
           in: query
           required: false
-          description: "Only leads whose display name contains this text, in any case (Issue #2339): 3 to 120 characters after trimming; anything else is a `400` that does not repeat the value. `%`, `_` and `\\` are plain characters. Decided in SQL over every lead the caller may see. An anonymized lead has no name, so it never matches. The value is part of the URL, so a proxy in front of the application may log it."
+          description: "Only leads whose display name contains this text, in any case (Issue #2339): 3 to 120 characters after trimming and Unicode composition, none of them a control or invisible character; anything else is a `400` that does not repeat the value. `%`, `_` and `\\` are plain characters. Decided in SQL over every lead the caller may see. A lead whose name was erased never matches. The value is part of the URL, so a proxy in front of the application may log it."
           schema:
             type: string
             minLength: 3
@@ -16537,7 +16537,7 @@ paths:
         - name: name
           in: query
           required: false
-          description: "Only leads whose display name contains this text, in any case (Issue #2339): 3 to 120 characters after trimming; anything else is a `400` that does not repeat the value. `%`, `_` and `\\` are plain characters. Decided in SQL over every lead the caller may see. An anonymized lead has no name, so it never matches. Send it with the same value as to `GET /leads`."
+          description: "Only leads whose display name contains this text, in any case (Issue #2339): 3 to 120 characters after trimming and Unicode composition, none of them a control or invisible character; anything else is a `400` that does not repeat the value. `%`, `_` and `\\` are plain characters. Decided in SQL over every lead the caller may see. A lead whose name was erased never matches. Send it with the same value as to `GET /leads`."
           schema:
             type: string
             minLength: 3

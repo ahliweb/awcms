@@ -11,6 +11,7 @@ import { parse as parseYaml } from "yaml";
 import { stripComments } from "../scripts/lib/source-text";
 import {
   leadNameSearch,
+  nameSearchText,
   validateExportLeadsQuery,
   validateListLeadsQuery,
   validateStageCountsQuery
@@ -50,15 +51,36 @@ describe.each(validators)("the name filter of %s", (_name, validate) => {
     ["two characters", "Bo"],
     ["two characters and blanks", " Bo "],
     ["two characters outside the basic plane", "\u{1F600}\u{1F600}"],
-    ["121 characters", "x".repeat(121)],
-    ["a null character", "Mari\u0000gold"],
-    ["a line break", "Mari\ngold"]
+    ["121 characters", "x".repeat(121)]
   ])("refuses %s, and does not repeat the value", (_case, name) => {
     const result = validate(query(name));
 
     expect(result).toEqual({
       valid: false,
       errors: [{ field: "name", message: "name must be 3-120 characters." }]
+    });
+  });
+
+  test.each([
+    ["a null character", "Mari\u0000gold", 5],
+    ["a line break", " Mari\ngold", 6],
+    ["a zero-width space", "\u{1F600}Mari\u200Bgold", 6],
+    ["a direction override", "\u202Eab", 1]
+  ])("names the rule and the place for %s", (_case, name, position) => {
+    expect(validate(query(name))).toEqual({
+      valid: false,
+      errors: [
+        {
+          field: "name",
+          message: `name must not contain a control or invisible character (position ${position}).`
+        }
+      ]
+    });
+  });
+
+  test("keeps the joiners that Persian and Indic names need", () => {
+    expect(validate(query("\u0645\u06cc\u200c\u0631\u0627"))).toMatchObject({
+      valid: true
     });
   });
 });
@@ -74,6 +96,17 @@ test("leadNameSearch: what a screen may search for, or null", () => {
   expect(leadNameSearch(" Mari ")).toBe("Mari");
   for (const value of ["", "Bo", "x".repeat(121), "a\u0000bc"]) {
     expect(leadNameSearch(value)).toBeNull();
+  }
+});
+
+test("nameSearchText: pasted text as a screen searches for it", () => {
+  for (const [pasted, searched] of [
+    ["Ann\tLee", "Ann Lee"],
+    ["Mari\u200Bgold\uFEFF", "Marigold"],
+    // The page cuts the text by UTF-16 units, which can split a character.
+    ["Marigold\u{1F600}".slice(0, 9), "Marigold"]
+  ] as const) {
+    expect(leadNameSearch(nameSearchText(pasted))).toBe(searched);
   }
 });
 
@@ -102,6 +135,7 @@ describe("the list screen", () => {
   );
 
   test("the search box goes to the query and never filters the loaded rows", () => {
+    expect(page).toContain("leadNameSearch(nameSearchText(parsedQuery.q))");
     expect(page).toContain("filters: { ...query.filters, name: nameSearch }");
     expect(page).toContain('searchLabel={t("Search by name")}');
     expect(page).not.toMatch(/leads\.filter\(/);

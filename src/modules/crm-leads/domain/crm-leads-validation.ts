@@ -50,6 +50,7 @@ import {
   type TransitionGuard
 } from "./crm-leads-constants";
 import { parseRealInstant } from "../../_shared/calendar-date";
+import { stripInvisibleCharacters } from "../../_shared/display-name-normalizer";
 
 export type FieldError = { field: string; message: string };
 export type Validated<T> =
@@ -1860,7 +1861,9 @@ function readLeadFilters(
 /**
  * The part of a name to search for (Issue #2339), trimmed and in composed form,
  * or `null` when the text cannot be searched for: fewer than 3 or more than 120
- * characters, or a control character (PostgreSQL cannot take a NUL).
+ * characters, or a control or invisible character (PostgreSQL cannot take a
+ * NUL, and a search for a character nobody sees finds nothing for no visible
+ * reason).
  */
 export function leadNameSearch(value: string): string | null {
   const name = value.trim().normalize("NFC");
@@ -1868,9 +1871,29 @@ export function leadNameSearch(value: string): string | null {
 
   return length < MIN_NAME_SEARCH_LENGTH ||
     length > MAX_DISPLAY_NAME_LENGTH ||
-    /\p{Cc}/u.test(name)
+    unsearchableAt(name) !== -1
     ? null
     : name;
+}
+
+/** The index, in characters, of the first control or invisible one, or -1. */
+function unsearchableAt(value: string): number {
+  return [...value].findIndex(
+    (character) =>
+      /\p{Cc}/u.test(character) || stripInvisibleCharacters(character) === ""
+  );
+}
+
+/**
+ * Text typed or pasted into a search box, as it is searched for: a tab or line
+ * break between two words is a space, and what nobody sees is dropped. The API
+ * refuses such text instead.
+ */
+export function nameSearchText(value: string): string {
+  return stripInvisibleCharacters(value.replace(/\p{Cc}/gu, " ")).replace(
+    /\p{Cs}/gu,
+    ""
+  );
 }
 
 /**
@@ -1887,8 +1910,16 @@ function readNameFilter(
   if (raw === null) return null;
 
   const name = leadNameSearch(raw);
+  // White space around the name, a line break included, is trimmed.
+  const start = raw.length - raw.trimStart().length;
+  const unsearchable = unsearchableAt(raw.trim());
 
-  if (name === null) {
+  if (unsearchable !== -1) {
+    errors.push({
+      field: "name",
+      message: `name must not contain a control or invisible character (position ${start + unsearchable + 1}).`
+    });
+  } else if (name === null) {
     errors.push({
       field: "name",
       message: `name must be ${MIN_NAME_SEARCH_LENGTH}-${MAX_DISPLAY_NAME_LENGTH} characters.`

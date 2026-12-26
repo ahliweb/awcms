@@ -44,7 +44,10 @@ import DataListToolbar from "../../components/admin/DataListToolbar.astro";
 import KeysetPager from "../../components/admin/KeysetPager.astro";
 import SortableHeader from "../../components/admin/SortableHeader.astro";
 import "../../styles/admin-screens.css";
-import { leadNameSearch } from "../../modules/crm-leads/domain/crm-leads-validation";
+import {
+  leadNameSearch,
+  nameSearchText
+} from "../../modules/crm-leads/domain/crm-leads-validation";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { getTranslatorFor } from "../../lib/i18n";
@@ -121,7 +124,7 @@ const parsedQuery = parseDataPageQuery(Astro.url.searchParams, SPEC);
 // Only the filters the query really applies (Issue #1830, audit L7): an unknown
 // value is dropped by the loader, so it must not show as a chip or a selection.
 // The same for a text too short to search for: the page says so instead.
-const nameSearch = leadNameSearch(parsedQuery.q);
+const nameSearch = leadNameSearch(nameSearchText(parsedQuery.q));
 const query = {
   ...parsedQuery,
   q: nameSearch ?? "",
