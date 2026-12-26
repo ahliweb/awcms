@@ -72,7 +72,8 @@ export async function updateSettings(
   mfaRefused: boolean
 ): Promise<UpdateSettingsResult> {
   // With no row yet there is nothing to lock and nothing to shorten: any period
-  // is then a switch-on.
+  // is then a switch-on. Another request may create the row meanwhile, so the
+  // upsert below writes only what this patch names.
   await tx`
     SELECT 1 FROM awcms_crm_leads_settings
     WHERE tenant_id = ${tenantId} FOR UPDATE
@@ -99,10 +100,15 @@ export async function updateSettings(
        retention_converted_identity_months, updated_at, updated_by)
     VALUES (${tenantId}, ${enabled}, ${mergeUndoHours}, ${months}, now(), ${actor})
     ON CONFLICT (tenant_id) DO UPDATE
-      SET enabled = EXCLUDED.enabled,
-          merge_undo_hours = EXCLUDED.merge_undo_hours,
+      SET enabled = CASE WHEN ${patch.enabled !== undefined}
+            THEN EXCLUDED.enabled ELSE awcms_crm_leads_settings.enabled END,
+          merge_undo_hours = CASE WHEN ${patch.mergeUndoHours !== undefined}
+            THEN EXCLUDED.merge_undo_hours
+            ELSE awcms_crm_leads_settings.merge_undo_hours END,
           retention_converted_identity_months =
-            EXCLUDED.retention_converted_identity_months,
+            CASE WHEN ${patch.retentionConvertedIdentityMonths !== undefined}
+            THEN EXCLUDED.retention_converted_identity_months
+            ELSE awcms_crm_leads_settings.retention_converted_identity_months END,
           updated_at = now(),
           updated_by = EXCLUDED.updated_by
   `;

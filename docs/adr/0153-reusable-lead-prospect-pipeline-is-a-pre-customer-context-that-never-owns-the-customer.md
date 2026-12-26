@@ -280,3 +280,9 @@ It decides its actor's permission and writes its own audit row (the port does ne
 - **An audit row for every refusal.** A client that keeps asking could fill the audit table.
 - **A send destination for background jobs.** `awcms_worker` has no right on the contact table and no job container has the keys. Giving it both would let one job read every contact of every tenant; that needs its own ADR. A module resolves while the request runs.
 - **A button on the lead screen now.** Issue #2336 leaves the screens alone. Until there is one, the reveal is used through the API.
+
+## Addendum 2026-12-26 — one report of the port is stored with the module off (Issue #2338)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-26.
+
+The port refuses every write while the deployment or the tenant has the module switched off. `recordRelationshipEnd` with `endedAt: null` ("the relationship is active again") is the one exception: it can only stop an erasure, and the retention sweep runs with the module off too. Reporting an END is still refused. The reason and the rest of the retention period are in [ADR-0189](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.md), amendment of the same date.

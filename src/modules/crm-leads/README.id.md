@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:29c6ed4977b0b414cdd7f9db921253e7bda080c9df344b334717e503a184b9c2 -->
+<!-- i18n-source-hash: sha256:9d22153ffe30efd5d6b5872af675a4543570ac0dace4025a843890be86bcb00f -->
 
 # `crm_leads`
 
@@ -230,13 +230,14 @@ Keputusan pemilik 6 dan 8 Desember 2026. `bun run crm-leads:retention:sweep` (ha
 **Mati secara bawaan.** `PATCH /api/v1/crm-leads/settings` dengan `retentionConvertedIdentityMonths` (1 sampai 120, `null` = mati) menentukan berapa lama nama tampilan dan titik kontak lead terkonversi disimpan setelah hubungan pelanggannya BERAKHIR. Layar pengaturan tidak punya kendali untuknya.
 
 - **Tanpa laporan, tidak ada yang terjadi.** `crm_leads` tidak bisa tahu kapan sebuah hubungan berakhir, jadi modul pemilik hubungan itu memanggil `CrmLeadPort.recordRelationshipEnd` (port 1.5.0). Belum ada modul di repo ini yang melakukannya, dan konversi yang dicatat orang dengan tangan tidak punya modul seperti itu: sampai modul produk melaporkan akhirnya, pengaturan ini tidak menghapus apa pun. Tanggal konversi tidak dipakai sebagai pengganti, karena itu akan menghapus nama pelanggan yang masih aktif.
-- **Kapan jatuh tempo.** Semua ini harus terpenuhi: akhirnya sudah lewat sebanyak bulan yang ditetapkan tenant; laporannya tersimpan paling sedikit 30 hari; pengaturannya dinyalakan atau dipendekkan paling sedikit 30 hari lalu; jendela teks bebas lead itu sudah lewat; tidak ada legal hold. Kedua cap 30 hari ditulis trigger (`sql/1008`), siapa pun yang menulis barisnya.
-- **Yang hilang:** nama tampilan dan semua titik kontak, termasuk yang sudah dicabut. `identity_erased_at` pada lead mencatatnya, dan `readLeadState` menjawabnya sebagai `identityErasedAt`.
+- **Kapan jatuh tempo.** Semua ini harus terpenuhi: akhirnya sudah lewat sebanyak bulan yang ditetapkan tenant; laporannya tersimpan paling sedikit 30 hari; pengaturannya dinyalakan atau dipendekkan paling sedikit 30 hari lalu; jendela teks bebas lead itu sudah lewat; tidak ada legal hold. Memindahkan lead sebuah pipeline ke revisi baru memulai ulang jendela teks itu, jadi bisa menambah sampai 90 hari. Kedua cap 30 hari ditulis trigger (`sql/1008`), siapa pun yang menulis barisnya.
+- **Yang hilang:** nama tampilan dan semua titik kontak, termasuk yang sudah dicabut. `identity_erased_at` pada lead mencatatnya selama hubungannya dilaporkan berakhir, dan `readLeadState` menjawabnya sebagai `identityErasedAt`.
 - **Yang tetap (keputusan pemilik):** lead, tahap, konversi, dan fakta funnel; rujukan pelanggan dan persetujuan; tautan percakapan dan tautan profil; nilai ekstensi bertipe, bukti milestone, dan jejak sumber; serta salinan apa pun di modul lain. Jadi lead ini TIDAK anonim, dan tautan profil tetap menahan profil itu dari retensinya sendiri.
-- **Koreksi.** `endedAt: null` melaporkan hubungannya aktif lagi. Dalam 30 hari itu mencegah penghapusan; sesudahnya tidak ada yang mengembalikan nama itu, begitu juga menyetel masa simpan ke `null`.
-- **Pemanggil port** memeriksa izin pelakunya terhadap `crm_leads.conversions.approve`, mengirim `changeRef` yang tidak bermakna (kunci pengulangan) dan waktu perubahan di otoritasnya sendiri (`occurredAt`; laporan yang lebih tua dijawab `stale`), dan melapor lagi setelah pemulihan dari cadangan.
+- **Koreksi.** `endedAt: null` melaporkan hubungannya aktif lagi. Dalam 30 hari itu mencegah penghapusan; sesudahnya tidak ada yang mengembalikan nama itu, begitu juga menyetel masa simpan ke `null`. Laporan ini disimpan walaupun modulnya dimatikan, karena sapuan tetap berjalan.
+- **Pemanggil port** memeriksa izin pelakunya terhadap `crm_leads.conversions.approve`, mengirim `changeRef` yang tidak bermakna (kunci pengulangan) dan waktu perubahan di otoritasnya sendiri (`occurredAt`; laporan yang lebih tua dijawab `stale`), dan melapor lagi setelah pemulihan dari cadangan. Port ini hanya bekerja pada koneksi role permintaan, jadi job atau konsumen event yang berjalan sebagai `awcms_worker` tidak bisa memanggilnya.
+- **Setelah pemulihan dari cadangan** pasang legal hold atas lead tenant itu sampai hubungannya dilaporkan lagi: cadangan bisa memuat akhir yang kemudian dibetulkan, dan putaran harian berikutnya akan menjalankannya.
 - **Setelah masa simpan lewat, nama atau titik kontak baru ditolak** (`409 RELATIONSHIP_ENDED`), karena putaran berikutnya akan menghapusnya. Mencabut titik kontak tetap bisa. Pemilik hubungan melaporkannya aktif dulu.
-- **Siapa yang boleh menyetelnya.** `crm_leads.pipelines.configure`, hanya tenant-wide; menyalakan atau memendekkan butuh faktor MFA terdaftar.
+- **Siapa yang boleh menyetelnya.** `crm_leads.pipelines.configure`, hanya tenant-wide; menyalakan atau memendekkan butuh faktor MFA terdaftar, jadi bila MFA mati di deployment itu tidak ada yang bisa.
 - **Duplikat yang di-merge** memakai jamnya sendiri (`mergedAnonymized` di atas). Dihitung sebagai `convertedIdentitiesErased` di job, dry run, dan baris audit.
 
 ## Proyeksi pelaporan funnel (Isu #1681, ADR-0153 T-R1, [ADR-0194](../../../docs/adr/0194-the-lead-funnel-reporting-projection-is-an-aggregate-table-of-crm-leads-with-a-code-constant-definition-version-rebuilt-from-the-transitions-and-confined-by-pipeline-scope.id.md))

@@ -39,8 +39,14 @@ export async function recordRelationshipEnd(
 
   if (!input) return { outcome: "input_invalid" };
 
-  // The port is not a back door around the switches (ADR-0153 section 1).
-  if (!isCrmLeadsEnabled() || !(await fetchSettings(tx, tenantId)).enabled) {
+  // The port is not a back door around the switches (ADR-0153 section 1). One
+  // exception, by the owner's decision (ADR-0189, amendment of #2338): "active
+  // again" is stored with the module off, because the retention sweep runs then
+  // too and this report can only stop an erasure.
+  if (
+    input.endedAt !== null &&
+    (!isCrmLeadsEnabled() || !(await fetchSettings(tx, tenantId)).enabled)
+  ) {
     return { outcome: "module_disabled" };
   }
 

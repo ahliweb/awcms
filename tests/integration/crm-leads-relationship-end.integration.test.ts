@@ -406,8 +406,21 @@ suite("the end of a customer relationship (Issue #2338)", () => {
       expect((await stored(one.leadId)).ref).toBeNull();
     });
 
-    test("with the module off for the deployment or the tenant nothing is recorded", async () => {
+    test("with the module off for the deployment or the tenant no end is recorded, but a relationship can be reported active again", async () => {
       const one = await converted();
+      const offDeployment = await converted();
+      const offTenant = await converted();
+      const activeAgain = {
+        endedAt: null,
+        changeRef: "again-1",
+        occurredAt: daysAgo(1)
+      };
+
+      for (const lead of [offDeployment, offTenant]) {
+        expect(
+          (await report(lead.conversionId, { occurredAt: daysAgo(3) })).outcome
+        ).toBe("recorded");
+      }
 
       process.env.CRM_LEADS_ENABLED = "false";
 
@@ -415,6 +428,10 @@ suite("the end of a customer relationship (Issue #2338)", () => {
         expect((await report(one.conversionId)).outcome).toBe(
           "module_disabled"
         );
+        // The sweep runs with the module off, so a correction must get through.
+        expect(
+          (await report(offDeployment.conversionId, activeAgain)).outcome
+        ).toBe("recorded");
       } finally {
         process.env.CRM_LEADS_ENABLED = "true";
       }
@@ -425,9 +442,15 @@ suite("the end of a customer relationship (Issue #2338)", () => {
         expect((await report(one.conversionId)).outcome).toBe(
           "module_disabled"
         );
+        expect(
+          (await report(offTenant.conversionId, activeAgain)).outcome
+        ).toBe("recorded");
       } finally {
         await settings(world.owner.token, { enabled: true });
       }
+
+      expect((await stored(offDeployment.leadId)).ended).toBeNull();
+      expect((await stored(offTenant.leadId)).ended).toBeNull();
 
       expect((await report(one.conversionId)).outcome).toBe("recorded");
     });

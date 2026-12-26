@@ -615,14 +615,19 @@ export const crmLeadsModule = defineModule({
         "updated_by",
         "deleted_by"
       ],
-      rationale: `A pre-customer lead. Its tenant-user columns are the owner and the staff stamps. The five consent_ref* columns (Issue #1676, sql/951) hold the OPAQUE consent reference the consent authority wrote through the lead_consent_reference port, who wrote it and when; it is only a format-checked string (a phone number fits the pattern), so it is erased with the person: the application path clears it and a BEFORE trigger clears it for every writer of an anonymised row, the retention sweep included. ${LEAD_PERSON_NOTE}`,
+      rationale: `A pre-customer lead. Its tenant-user columns are the owner and the staff stamps. The five consent_ref* columns (Issue #1676, sql/951) hold the OPAQUE consent reference the consent authority wrote through the lead_consent_reference port, who wrote it and when; it is only a format-checked string (a phone number fits the pattern), so it is erased with the person: the application path clears it and a BEFORE trigger clears it for every writer of an anonymised row, the retention sweep included. The columns of the reported end of the customer relationship (Issue #2338, sql/1008) are about the lead's person, not the staff member. ${LEAD_PERSON_NOTE}`,
       redactedColumns: [
         "display_name",
         "consent_ref",
         "consent_ref_authority",
         "consent_ref_change_ref",
         "consent_ref_occurred_at",
-        "consent_ref_recorded_at"
+        "consent_ref_recorded_at",
+        "relationship_ended_at",
+        "relationship_end_recorded_at",
+        "relationship_end_change_ref",
+        "relationship_end_occurred_at",
+        "identity_erased_at"
       ]
     }),
     stamps({

@@ -67,18 +67,20 @@ Four facts shape the build:
 
 1. **A tenant may set a period, and it is off by default.** `retention_converted_identity_months` (`sql/1008`), 1 to 120 or empty. Empty means what this ADR said before: a converted lead keeps its name and contact points.
 2. **It counts from the REPORTED end of the customer relationship.** The module that owns the relationship reports it through the port (`recordRelationshipEnd`, `crm_lead` 1.5.0), and can report it active again. Without a report nothing is erased. The conversion date is not a substitute: it would erase the name of a customer who is still active.
-3. **Only the display name and the contact points go.** The conversation links and the profile link, the customer and consent references, typed values, milestone evidence and source touches stay, and so does a copy in another module. The lead stays `open` and counts in the funnel as before. It is therefore not anonymous, and `identity_erased_at` says exactly what was erased.
+3. **Only the display name and the contact points go.** The conversation links and the profile link, the customer and consent references, typed values, milestone evidence and source touches stay, and so does a copy in another module. The lead stays `open` and counts in the funnel as before. It is therefore not anonymous, and `identity_erased_at` says that its name and contact points were erased, for as long as the relationship is reported as ended.
 4. **Thirty days to correct a mistake.** This is the first clock of the sweep that a caller supplies, and it may lie in the past. A lead is due only when the report and the setting have both stood for 30 days. Triggers write both stamps; shortening the period starts its 30 days again, lengthening it does not.
 5. **The floor stays in the database.** The owner role still cannot write the reported end, the stamps or the setting. Two WITH CHECK expressions gain one branch each: the empty name of a converted lead whose period is over, and its contact points. The SELECT and USING floors are unchanged, so a lead is also not due before its 90-day text window has passed. The setting is compared as it is, without a default, so an empty one can never read as one month.
 6. **After the period a new name or contact point is refused** (`409 RELATIONSHIP_ENDED`), because the next pass would erase it. Revoking a contact point is allowed.
 7. **Setting it is guarded like other irreversible settings:** `crm_leads.pipelines.configure`, tenant-wide, and an enrolled MFA factor to switch it on or shorten it.
 8. **A legal hold pauses it** like the rest of the sweep.
+9. **"Active again" is stored with the module off.** The sweep runs whatever the switches say, so a refused correction would let it erase the name of an active customer. This one report can only stop an erasure. It is an exception to ADR-0153 section 1, decided by the owner; an END is still refused with the module off.
 
 ### Consequences
 
 - **Positive:** a controller can keep a limit it has promised, and the funnel does not change.
 - **Negative:** the setting does nothing until a product module reports ends. No module in this repository does, and a conversion recorded by hand has no module that could.
-- **Negative:** an erased name does not come back when the period is emptied or the relationship is reported active again. A restore from a backup brings back the names, and also loses the reports made since: the owner of the relationship reports again.
+- **Negative:** an erased name does not come back when the period is emptied or the relationship is reported active again. A restore from a backup brings back the names, and also loses the reports made since: the owner of the relationship reports again. Until that is done a legal hold must cover the leads, or the next daily pass acts on an end that was corrected after the backup.
+- **Negative:** the port writes the lead as the request role. A job or an event consumer that runs as `awcms_worker` cannot call it.
 - A lead absorbed by a merge keeps its own clock (Decision 13) and does not follow the relationship of the lead that absorbed it.
 - **Rollback:** empty the setting. That stops further erasure and restores nothing.
 

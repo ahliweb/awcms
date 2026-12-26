@@ -95,7 +95,7 @@ COMMENT ON COLUMN awcms_crm_leads.relationship_end_change_ref IS
 COMMENT ON COLUMN awcms_crm_leads.relationship_end_occurred_at IS
   'Issue #2338. When the last reported change happened: an older report delivered late is refused.';
 COMMENT ON COLUMN awcms_crm_leads.identity_erased_at IS
-  'Issue #2338. When the retention sweep erased the name and the contact points of this converted lead. The lead is NOT anonymised: other data about the person stays.';
+  'Issue #2338. When the retention sweep erased the name and the contact points of this converted lead. NULL again once the relationship is reported active. The lead is NOT anonymised: other data about the person stays.';
 
 -- It changes only the row being written and reads no other.
 CREATE FUNCTION awcms_crm_leads_relationship_end_stamp()

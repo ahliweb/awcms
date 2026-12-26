@@ -51,6 +51,7 @@ export type CrmLeadState = {
   /**
    * When the retention sweep erased the name and the contact points of this
    * converted lead (1.5.0, Issue #2338), else `null`. The lead stays `open`.
+   * `null` again once the relationship is reported active, or on anonymisation.
    */
   identityErasedAt: Date | null;
   version: number;
@@ -293,16 +294,19 @@ export interface CrmLeadPort {
    * It is what starts the retention period of the lead's NAME and CONTACT
    * POINTS, for a tenant that set one. Without a report nothing is ever erased.
    * An erasure cannot be undone, so nothing happens for 30 days after a report
-   * is stored; a correction within that time prevents it. After a restore from
-   * a backup, report again what changed since.
+   * is stored; a correction within that time prevents it. `endedAt: null` is
+   * therefore stored with the module switched off too: the sweep runs then.
+   * After a restore from a backup, report again what changed since; the operator
+   * places a legal hold until that is done.
    *
    * What the caller owes: authorize the actor against
-   * `crm_leads.conversions.approve` (a job acts under its own module's
-   * authority and passes `null`). The change is audited HERE, with ids and
-   * dates only, so `changeRef` must be an opaque id.
+   * `crm_leads.conversions.approve`, or pass `null` when no person decided it
+   * (your own rule did). The change is audited HERE, with ids and dates only, so
+   * `changeRef` must be an opaque id.
    *
-   * It works for the request role only: the background role cannot write a
-   * lead.
+   * It works on a connection of the request role only. A job or an event
+   * consumer that runs as `awcms_worker` cannot call it: that role cannot write
+   * a lead.
    */
   recordRelationshipEnd(
     tx: Bun.SQL,

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md)
 
-<!-- i18n-source-hash: sha256:89e3d2bedd483798f8316c7d168accefc8d8cea7bb92b7d745b62f97ffa71d2a -->
+<!-- i18n-source-hash: sha256:99098aeb318f3eb1a0aff7932f44cff5ea3f42442356a26c393df256ac264a04 -->
 
 # ADR-0153 — Pipeline lead/prospek yang dapat dipakai ulang diadmisi sebagai konteks pra-pelanggan `crm_leads` dengan katalog tahap yang ditentukan tenant dan berversi; ia tidak pernah memiliki pelanggan, identitas, atau consent
 
@@ -282,3 +282,9 @@ Ia memutuskan izin aktornya dan menulis baris auditnya sendiri (port tidak melak
 - **Baris audit untuk setiap penolakan.** Klien yang terus bertanya bisa memenuhi tabel audit.
 - **Tujuan kirim untuk job latar.** `awcms_worker` tidak punya hak pada tabel kontak dan tidak ada container job yang memegang kuncinya. Memberikan keduanya akan membuat satu job bisa membaca setiap kontak setiap tenant; itu butuh ADR sendiri. Modul meminta tujuannya selagi request berjalan.
 - **Tombol di layar lead sekarang.** Issue #2336 tidak menyentuh layar. Sampai ada, reveal dipakai lewat API.
+
+## Adendum 2026-12-26 — satu laporan port disimpan walaupun modulnya mati (Issue #2338)
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-26.
+
+Port menolak setiap penulisan selama modulnya dimatikan di deployment atau oleh tenant. `recordRelationshipEnd` dengan `endedAt: null` ("hubungannya aktif lagi") adalah satu-satunya pengecualian: laporan itu hanya bisa menghentikan penghapusan, dan sapuan retensi tetap berjalan saat modul mati. Laporan AKHIR tetap ditolak. Alasannya dan sisa aturan masa simpan ada di [ADR-0189](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.id.md), amandemen bertanggal sama.

@@ -77,6 +77,9 @@ import {
   countDueLeadRetention,
   sweepLeadRetention
 } from "../../src/modules/crm-leads/application/lead-retention";
+import { anonymizeLead } from "../../src/modules/crm-leads/application/lead-directory";
+import { refreshLeadFunnel } from "../../src/modules/crm-leads/application/lead-funnel";
+import { updateSettings } from "../../src/modules/crm-leads/application/settings-directory";
 import { runLeadRetention } from "../../src/modules/crm-leads/application/lead-retention-job";
 import { LEAD_REFERRERS } from "../../src/modules/crm-leads/domain/lead-retention-referrers";
 import {
@@ -1492,6 +1495,104 @@ suite("crm_leads autonomous retention sweep (#1682)", () => {
 
       // Nothing is left to do, so the next pass is empty.
       expect((await runAsWorkerFull(T1)).convertedIdentitiesErased).toBe(0);
+    });
+
+    test("the funnel report is the same before and after", async () => {
+      if (!workerReady()) return;
+
+      await period(12);
+
+      const due = await ended(await converted(), "13 months");
+      const facts = async () => {
+        await withTenantOrThrow(
+          getWorkerRoleSql(),
+          T1,
+          (tx) => refreshLeadFunnel(tx, T1, { rebuild: true }),
+          { workClass: "maintenance" }
+        );
+
+        return {
+          funnel: [
+            ...((await getAdminSql()`
+              SELECT revision_id, bucket_day, kind, to_category,
+                     transitions::int AS transitions
+              FROM awcms_crm_lead_funnel_daily WHERE tenant_id = ${T1}
+              ORDER BY 1, 2, 3, 4
+            `) as Record<string, unknown>[])
+          ],
+          transitions: [
+            ...((await getAdminSql()`
+              SELECT to_jsonb(t) AS row FROM awcms_crm_lead_transitions t
+              WHERE lead_id = ${due.id} ORDER BY sequence
+            `) as Record<string, unknown>[])
+          ]
+        };
+      };
+      const before = await facts();
+
+      expect(before.funnel.length).toBeGreaterThan(0);
+      expect((await runAsWorkerFull(T1)).convertedIdentitiesErased).toBe(1);
+      expect(await facts()).toEqual(before);
+    });
+
+    test("such a lead can still be anonymised on request, and is then marked as that only", async () => {
+      if (!workerReady()) return;
+
+      await period(12);
+
+      const due = await ended(await converted(), "13 months");
+
+      expect((await runAsWorkerFull(T1)).convertedIdentitiesErased).toBe(1);
+      expect(
+        (await asAdmin((tx) => anonymizeLead(tx, T1, users[T1]!, due.id)))
+          .outcome
+      ).toBe("anonymized");
+
+      const [row] = (await getAdminSql()`
+        SELECT status, display_name, identity_erased_at, relationship_ended_at,
+               relationship_end_change_ref
+        FROM awcms_crm_leads WHERE id = ${due.id}
+      `) as Record<string, unknown>[];
+
+      expect(row).toMatchObject({
+        status: "anonymized",
+        display_name: null,
+        identity_erased_at: null,
+        relationship_ended_at: null,
+        relationship_end_change_ref: null
+      });
+    });
+
+    test("a change of another setting at the same time does not switch the period off", async () => {
+      const first = Promise.withResolvers<void>();
+      const release = Promise.withResolvers<void>();
+      const switchOn = asAdmin(async (tx) => {
+        await updateSettings(
+          tx,
+          T1,
+          users[T1]!,
+          { retentionConvertedIdentityMonths: 24 },
+          false
+        );
+        first.resolve();
+        await release.promise;
+      });
+
+      await first.promise;
+
+      // It reads no row yet, then waits for the first one to commit.
+      const other = asAdmin((tx) =>
+        updateSettings(tx, T1, users[T1]!, { mergeUndoHours: 90 }, true)
+      );
+
+      await Bun.sleep(300);
+      release.resolve();
+      await switchOn;
+
+      expect(await other).toMatchObject({
+        outcome: "updated",
+        current: { mergeUndoHours: 90, retentionConvertedIdentityMonths: 24 }
+      });
     });
 
     test("nobody is reached without a reported end, before the period, or on a report younger than 30 days", async () => {
