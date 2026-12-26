@@ -57,6 +57,11 @@ import { buildDomainEventConsumerRegistry } from "../../src/modules/domain-event
 import { createEmailWorkflowNotificationAdapter } from "../../src/modules/email/application/workflow-notification-port-adapter";
 import { createCrmFollowUpDispatchComposition } from "../../scripts/lib/crm-follow-up-dispatch-composition";
 import { DEFAULT_EMAIL_TEMPLATES } from "../../src/modules/email/domain/email-default-templates";
+import {
+  recordContactLink,
+  revokeContactLink
+} from "../../src/modules/crm-leads/application/contact-link-evidence-directory";
+import type { ContactLinkMethod } from "../../src/modules/crm-leads/domain/contact-link-evidence";
 import { createCrmLeadPortAdapter } from "../../src/modules/crm-leads/application/crm-lead-port-adapter";
 import { handleContactReplied } from "../../src/modules/crm-follow-up/application/contact-reply-consumer";
 import { simulateRevision } from "../../src/modules/crm-follow-up/application/simulation";
@@ -272,6 +277,16 @@ async function link(
               ${over.erased ? new Date() : null})
     `;
   });
+}
+
+async function seedAccount(): Promise<void> {
+  await getAdminSql()`
+    INSERT INTO awcms_channel_accounts
+      (id, tenant_id, provider, account_kind, external_id, display_name,
+       auth_mode, status)
+    VALUES (${ACCOUNT}, ${TENANT_A}, 'telegram', 'bot', 'bot-2331',
+            'Test bot', 'bot_token', 'pending')
+  `;
 }
 
 type Appended = {
@@ -590,6 +605,110 @@ suite(
           counts: { leads: 0, stopped: 0, replayed: 0, ignored: 0 }
         });
         expect(stops).toHaveLength(0);
+      });
+
+      describe("#2331: a link a staff member recorded", () => {
+        async function linkedLead(method: ContactLinkMethod) {
+          await newRule(TENANT_A, owner);
+
+          const lead = await seedLead(TENANT_A, pipe);
+
+          await getAdminSql()`
+            INSERT INTO awcms_crm_lead_source_touches
+              (tenant_id, lead_id, touch_number, source_kind,
+               channel_account_id, occurred_at, recorded_by)
+            VALUES (${TENANT_A}, ${lead}, 1, 'manual', ${ACCOUNT}, now(), ${owner})
+          `;
+          await seedAccount();
+
+          const recorded = await inTenant(TENANT_A, (tx) =>
+            recordContactLink(tx, TENANT_A, owner, {
+              leadId: lead,
+              channelAccountId: ACCOUNT,
+              contactRef: CONTACT,
+              method,
+              provenanceRef: "conversation:1",
+              occurredAt: new Date().toISOString()
+            })
+          );
+
+          if (recorded.outcome !== "recorded")
+            throw new Error(recorded.outcome);
+
+          const start = async () =>
+            runLead(
+              TENANT_A,
+              leadEvent(lead, await leadCreated(TENANT_A, lead, owner))
+            );
+          const reply = async () =>
+            runReplied(
+              TENANT_A,
+              repliedEvent(
+                await replied(TENANT_A, (await inbound(TENANT_A)).id)
+              )
+            );
+          const revoke = () =>
+            inTenant(TENANT_A, (tx) =>
+              revokeContactLink(
+                tx,
+                TENANT_A,
+                owner,
+                recorded.id,
+                "wrong_person"
+              )
+            );
+
+          return { lead, start, reply, revoke };
+        }
+
+        const statuses = async (lead: string) =>
+          (await tasksOf(TENANT_A, lead)).map((task) => task.status);
+
+        test.each([
+          "lead_created_from_conversation",
+          "staff_selected_existing_lead"
+        ] as const)(
+          "%s: the next reply stops the rule task",
+          async (method) => {
+            const { lead, start, reply } = await linkedLead(method);
+
+            await start();
+            expect(await statuses(lead)).toEqual(["open"]);
+            await reply();
+            expect(await statuses(lead)).toEqual(["cancelled"]);
+
+            const stops = await stopsOf(TENANT_A, lead);
+
+            expect(stops.map((stop) => [stop.kind, stop.source])).toEqual([
+              ["reply_received", "inbound_event"]
+            ]);
+          }
+        );
+
+        test("once revoked, a reply leaves the lead alone", async () => {
+          const { lead, start, reply, revoke } = await linkedLead(
+            "staff_selected_existing_lead"
+          );
+
+          await start();
+          await revoke();
+          await reply();
+          expect(await statuses(lead)).toEqual(["open"]);
+          expect(await stopsOf(TENANT_A, lead)).toEqual([]);
+        });
+
+        test("revoking does NOT undo a reply that already stopped the cadence", async () => {
+          const { lead, start, reply, revoke } = await linkedLead(
+            "staff_selected_existing_lead"
+          );
+
+          await start();
+          await reply();
+          await revoke();
+          await start();
+          expect(await statuses(lead)).toEqual(["cancelled"]);
+          expect(await stopsOf(TENANT_A, lead)).toHaveLength(1);
+        });
       });
 
       test("a link to ANOTHER channel account, or another contact, stops nothing (exact pair only)", async () => {

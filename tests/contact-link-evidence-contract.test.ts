@@ -2,7 +2,7 @@
  * Pure contract tests for `contact_link_evidence` (Issue #1500, owner decision
  * K19.9, ADR-0148 section 6 and I7). No database.
  *
- * The method list is CLOSED. A third method is an amendment of ADR-0148 section
+ * The method list is CLOSED. A further method is an amendment of ADR-0148 section
  * 6 and fails here until the ADR and this pin are changed together.
  */
 import { describe, expect, test } from "bun:test";
@@ -16,6 +16,7 @@ import {
   CONTACT_LINK_REVOKE_REASONS,
   decodeContactLinkCursor,
   encodeContactLinkCursor,
+  isProfileLinkMethod,
   maskContactRef,
   validateListContactLinksQuery,
   validateRecordContactLink,
@@ -39,7 +40,7 @@ const VALID = {
 };
 
 function sqlCheckedMethods(): string[] {
-  const sql = read("sql/464_awcms_contact_link_evidence_schema.sql");
+  const sql = read("sql/1007_awcms_contact_link_evidence_staff_methods.sql");
   const match = sql.match(
     /awcms_contact_link_evidence_method_check\s+CHECK \(method IN \(([^)]*)\)\)/
   );
@@ -50,15 +51,26 @@ function sqlCheckedMethods(): string[] {
 }
 
 describe("contact_link_evidence contract (Issue #1500)", () => {
-  test("the method list is closed: exactly the two ADR-0148 section 6 methods, in code and in the CHECK", () => {
+  test("the method list is closed: exactly the four ADR-0148 section 6 methods, in code and in the CHECK", () => {
     // ADR-0148 section 6. Adding a method needs an ADR amendment FIRST.
     expect([...CONTACT_LINK_METHODS].sort()).toEqual([
       "first_party_form",
-      "reply_to_addressed_message"
+      "lead_created_from_conversation",
+      "reply_to_addressed_message",
+      "staff_selected_existing_lead"
     ]);
     expect(sqlCheckedMethods().sort()).toEqual(
       [...CONTACT_LINK_METHODS].sort()
     );
+  });
+
+  test("a canonical profile rests on the customer's own act only (ADR-0153 N2)", () => {
+    expect(
+      CONTACT_LINK_METHODS.filter((method) => !isProfileLinkMethod(method))
+    ).toEqual([
+      "lead_created_from_conversation",
+      "staff_selected_existing_lead"
+    ]);
   });
 
   test("a method outside the list is refused, and the error names the field, never the value", () => {

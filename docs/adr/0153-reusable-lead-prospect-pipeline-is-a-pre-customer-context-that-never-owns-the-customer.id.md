@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md)
 
-<!-- i18n-source-hash: sha256:b7effe6533cd433215280d02f898ce445865b2cae566b931fa5fd5911222f48d -->
+<!-- i18n-source-hash: sha256:5b8d038dfdf37e239704b834c162269f086d3f26070e0bc17c9bf0dd7ade61be -->
 
 # ADR-0153 — Pipeline lead/prospek yang dapat dipakai ulang diadmisi sebagai konteks pra-pelanggan `crm_leads` dengan katalog tahap yang ditentukan tenant dan berversi; ia tidak pernah memiliki pelanggan, identitas, atau consent
 
@@ -282,3 +282,11 @@ Ia memutuskan izin aktornya dan menulis baris auditnya sendiri (port tidak melak
 - **Baris audit untuk setiap penolakan.** Klien yang terus bertanya bisa memenuhi tabel audit.
 - **Tujuan kirim untuk job latar.** `awcms_worker` tidak punya hak pada tabel kontak dan tidak ada container job yang memegang kuncinya. Memberikan keduanya akan membuat satu job bisa membaca setiap kontak setiap tenant; itu butuh ADR sendiri. Modul meminta tujuannya selagi request berjalan.
 - **Tombol di layar lead sekarang.** Issue #2336 tidak menyentuh layar. Sampai ada, reveal dipakai lewat API.
+
+## Adendum 2026-12-26: tautan buatan staf tidak cukup untuk sebuah profil (Issue #2331)
+
+ADR-0148 bagian 6 kini menerima dua metode tautan yang mencatat tindakan staf. Tautan profil (bagian 5, N2) tetap hanya menerima bukti tindakan pelanggan sendiri: `first_party_form` atau `reply_to_addressed_message`. Bukti lain ditolak dengan `409 PROFILE_LINK_EVIDENCE_NOT_ACCEPTED`, dan CHECK di `sql/941` tidak berubah.
+
+Satu kontak punya satu tautan hidup per akun kanal. Untuk menautkan lead seperti itu ke sebuah profil, cabut tautan stafnya lalu catat tautan yang bertumpu pada tindakan pelanggan sendiri.
+
+N2 meminta manusia yang memverifikasi profil dan tidak menyebut metodenya, jadi ini pembacaan yang lebih sempit. Apakah tautan staf suatu saat boleh dianggap cukup adalah pertanyaan terbuka bagi pemilik.

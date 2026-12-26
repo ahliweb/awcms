@@ -280,3 +280,11 @@ It decides its actor's permission and writes its own audit row (the port does ne
 - **An audit row for every refusal.** A client that keeps asking could fill the audit table.
 - **A send destination for background jobs.** `awcms_worker` has no right on the contact table and no job container has the keys. Giving it both would let one job read every contact of every tenant; that needs its own ADR. A module resolves while the request runs.
 - **A button on the lead screen now.** Issue #2336 leaves the screens alone. Until there is one, the reveal is used through the API.
+
+## Addendum 2026-12-26: a staff link is not enough for a profile (Issue #2331)
+
+ADR-0148 section 6 now admits two link methods that record an act of a staff member. A profile link (section 5, N2) still accepts evidence of the customer's own act only: `first_party_form` or `reply_to_addressed_message`. Other evidence is refused with `409 PROFILE_LINK_EVIDENCE_NOT_ACCEPTED`, and the CHECK of `sql/941` stays as it was.
+
+A contact has one live link per channel account. To link such a lead to a profile, revoke the staff link and record one that rests on the customer's own act.
+
+N2 asks for a human who verified the profile and does not name the methods, so this is the narrower reading. Whether a staff link may ever be enough is an open question for the owner.

@@ -459,6 +459,129 @@ suite("contact_link_evidence HTTP surface (Issue #1500)", () => {
     expect(count[0]!.n).toBe(0);
   });
 
+  test("#2331: a person records how a conversation and a lead came together, and the origin must be true", async () => {
+    const pipeline = await newPipeline();
+    const account = await newAccount(env.tenantId);
+    const other = await newAccount(env.tenantId);
+    const lead = async (source: Record<string, unknown>) => {
+      const res = await call(createLead, {
+        method: "POST",
+        path: `${BASE}/leads`,
+        body: { pipelineId: pipeline.id, source }
+      });
+
+      expect(res.status).toBe(201);
+      return res.body.data.id as string;
+    };
+    const record = (leadId: string, method: string, over = {}) =>
+      call(recordLink, {
+        method: "POST",
+        path: LINKS,
+        body: link(leadId, account, {
+          method,
+          contactRef: `contact:${crypto.randomUUID()}`,
+          provenanceRef: `conversation:${crypto.randomUUID()}`,
+          ...over
+        })
+      });
+    const made = await lead({ kind: "manual", channelAccountId: account });
+    const recorded = await record(made, "lead_created_from_conversation");
+
+    expect(recorded.status).toBe(201);
+    expect(recorded.body.data.method).toBe("lead_created_from_conversation");
+
+    const rows = (await admin()`
+      SELECT method, recorded_by FROM awcms_contact_link_evidence
+      WHERE id = ${recorded.body.data.id}
+    `) as { method: string; recorded_by: string }[];
+    const audits = (await admin()`
+      SELECT actor_tenant_user_id, attributes::text AS attributes
+      FROM awcms_audit_events
+      WHERE action = 'crm_leads.contact_link.record'
+        AND resource_id = ${recorded.body.data.id}
+    `) as { actor_tenant_user_id: string; attributes: string }[];
+
+    expect(rows[0]!.method).toBe("lead_created_from_conversation");
+    expect(audits).toHaveLength(1);
+    expect(audits[0]!.actor_tenant_user_id).toBe(rows[0]!.recorded_by);
+    expect(audits[0]!.attributes).toContain("lead_created_from_conversation");
+
+    // The first touch says otherwise: nothing is written.
+    for (const source of [
+      { kind: "manual" },
+      { kind: "manual", channelAccountId: other },
+      {
+        kind: "import",
+        channelAccountId: account,
+        externalEventId: "row-1"
+      }
+    ]) {
+      const id = await lead(source);
+      const refused = await record(id, "lead_created_from_conversation");
+
+      expect(refused.status, JSON.stringify(source)).toBe(409);
+      expect(refused.body.error?.code).toBe(
+        "CONTACT_LINK_METHOD_NOT_APPLICABLE"
+      );
+      // A LATER touch that fits does not change where the lead came from.
+      await admin()`
+        INSERT INTO awcms_crm_lead_source_touches
+          (tenant_id, lead_id, touch_number, source_kind, channel_account_id,
+           occurred_at)
+        VALUES (${env.tenantId}, ${id}, 2, 'manual', ${account}, now())
+      `;
+      expect((await record(id, "lead_created_from_conversation")).status).toBe(
+        409
+      );
+      // Choosing it for this conversation is what happened, and is accepted.
+      expect((await record(id, "staff_selected_existing_lead")).status).toBe(
+        201
+      );
+    }
+
+    const count = (await admin()`
+      SELECT method, count(*)::int AS n FROM awcms_contact_link_evidence
+      GROUP BY method ORDER BY method
+    `) as { method: string; n: number }[];
+
+    expect(count).toEqual([
+      { method: "lead_created_from_conversation", n: 1 },
+      { method: "staff_selected_existing_lead", n: 3 }
+    ]);
+  });
+
+  test("#2331: the database refuses a link that names nobody, or somebody of another tenant", async () => {
+    const pipeline = await newPipeline();
+    const lead = await newLead(pipeline.id);
+    const account = await newAccount(env.tenantId);
+
+    await admin()`
+      INSERT INTO awcms_tenants (id, tenant_code, tenant_name)
+      VALUES (${OTHER_TENANT}, 'links-other', 'links-other')
+    `;
+
+    const stranger = await seedUser(OTHER_TENANT, "stranger", []);
+
+    for (const method of [
+      "lead_created_from_conversation",
+      "staff_selected_existing_lead"
+    ]) {
+      const insert = (recordedBy: string | null) =>
+        rejects(
+          () => admin()`
+            INSERT INTO awcms_contact_link_evidence
+              (tenant_id, lead_id, channel_account_id, contact_ref, method,
+               provenance_ref, occurred_at, recorded_by)
+            VALUES (${env.tenantId}, ${lead.id}, ${account}, 'contact:x',
+                    ${method}, 'p:1', now(), ${recordedBy})
+          `
+        );
+
+      expect(await insert(null)).toContain('"recorded_by"');
+      expect(await insert(stranger.tenantUserId)).toContain("recorded_by_fk");
+    }
+  });
+
   test("record, replay, duplicate, elsewhere, revoke, never delete, and the row survives", async () => {
     const pipeline = await newPipeline();
     const a = await newLead(pipeline.id);
