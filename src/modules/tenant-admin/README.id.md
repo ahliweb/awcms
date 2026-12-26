@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:40f73c0524ea85b5825fc4ddccc54b8e560b072f1da8db6030a3b8dd74bfef2f -->
+<!-- i18n-source-hash: sha256:2805d4d0e92ffcde701d4d6a46b3d0fee1fa24acb549ab99b790034eda7f8c02 -->
 
 # Tenant Admin
 
@@ -19,6 +19,7 @@ Skema: `sql/002_awcms_tenant_office_schema.sql`, `sql/006_awcms_setup_wizard_sch
 
 - `GET /api/v1/setup/status` — public. `{ locked: false }` atau `{ locked: true, tenantId, lockedAt }`.
 - `POST /api/v1/setup/initialize` — public, hanya sekali. Satu transaksi: klaim lock (`INSERT ... ON CONFLICT DO NOTHING`), buat tenant, `SET LOCAL app.current_tenant_id`, tenant_settings, office (`head_office`), profile+identity+tenant_user owner, role `owner` (`is_system=true`) berisi seluruh permission yang ada saat itu, assignment owner, kunci `setup_state`. Orkestrasi di `application/platform-bootstrap.ts`.
+- Dengan `APP_ENV=production` panggilan itu butuh header `X-Setup-Bootstrap-Token` berisi nilai `SETUP_BOOTSTRAP_TOKEN` (minimal 32 karakter); kosong, terlalu pendek, atau berbeda dijawab `403 SETUP_TOKEN_REQUIRED`. Di lingkungan lain ia hanya dicek bila variabelnya diisi. Urutan: rate limit, token, body, captcha, hash password, database (`domain/setup-bootstrap-token.ts`). Langkah operator: `docs/awcms/deploy-coolify.id.md` §Setup pertama.
 
 ### Nama pemilik (Issue #1940)
 
