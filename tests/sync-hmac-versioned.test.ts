@@ -240,16 +240,16 @@ describe("verifySyncHeaders (versioned)", () => {
     }
   });
 
-  test("v1: only the exact value \"true\" opts in", () => {
+  test('v1: only the exact value "true" opts in', () => {
     const ts = freshTimestamp();
     const sig = computeSyncSignature(SECRET, ts, "{}");
 
     for (const value of ["", "TRUE", "1", "yes"]) {
       process.env.SYNC_HMAC_ALLOW_LEGACY = value;
 
-      expect(
-        verifySyncHeaders(TENANT_A, NODE, ts, sig, null, "{}").ok
-      ).toBe(false);
+      expect(verifySyncHeaders(TENANT_A, NODE, ts, sig, null, "{}").ok).toBe(
+        false
+      );
     }
   });
 

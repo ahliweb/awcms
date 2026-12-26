@@ -13705,7 +13705,7 @@ export function checkSyncLegacySignaturesRefused(
       severity,
       status: "pass",
       evidence:
-        "Sync is disabled, or SYNC_HMAC_ALLOW_LEGACY is not \"true\", so only v2 signatures can authenticate."
+        'Sync is disabled, or SYNC_HMAC_ALLOW_LEGACY is not "true", so only v2 signatures can authenticate.'
     };
   }
 
