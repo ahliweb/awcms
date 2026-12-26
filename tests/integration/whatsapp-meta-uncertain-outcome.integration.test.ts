@@ -49,6 +49,7 @@ import { resolveChannelSecretsRing } from "../../src/modules/channel-accounts/do
 import { PROVIDER_MATRIX_VERSION } from "../../src/modules/channel-accounts/domain/provider-matrix";
 import { dispatchWhatsappQueue } from "../../src/modules/whatsapp-delivery/application/whatsapp-dispatch";
 import { enqueueWhatsappMessage } from "../../src/modules/whatsapp-delivery/application/whatsapp-enqueue";
+import { eraseWhatsappRecipient } from "../../src/modules/whatsapp-delivery/application/whatsapp-recipient-erasure";
 import { handleMetaWebhook } from "../../src/modules/whatsapp-delivery/application/whatsapp-meta-webhook";
 import {
   buildRecipientHashes,
@@ -779,6 +780,53 @@ suite("whatsapp_delivery: an uncertain send through Meta (#2324)", () => {
         expect(
           (await eventTypes(id)).filter((type) => type.endsWith(".sent"))
         ).toHaveLength(1);
+        // The call was made, so its record is kept (Issue #2341).
+        expect(
+          await getAdminSql()`
+            SELECT outcome FROM awcms_whatsapp_delivery_attempts
+            WHERE message_id = ${id}
+          `
+        ).toEqual([{ outcome: "success" }]);
+      }
+    );
+
+    workerTest(
+      "a status for a message whose recipient was erased changes nothing (#2341)",
+      async () => {
+        const token = await subscribe(TENANT_A, actorA, a1, SECRET);
+        const id = await queueOne("at_most_once");
+        const meta = fakeMeta(async (n) => {
+          await withTenantOrThrow(getRuntimeSql(), TENANT_A, (tx) =>
+            eraseWhatsappRecipient(
+              tx,
+              {
+                tenantId: TENANT_A,
+                phone: PHONE,
+                legalHoldGuard: legalHoldGuardPortAdapter
+              },
+              ENV
+            )
+          );
+
+          return taken(n);
+        });
+
+        await dispatch(TENANT_A, meta.http);
+        const erased = await row(id);
+        const events = await eventTypes(id);
+        await deliverStatus(a1, token, {
+          id: "wamid.LATE2",
+          status: "delivered",
+          biz_opaque_callback_data: id
+        });
+
+        expect(erased).toMatchObject({
+          status: "failed",
+          failure_code: "outcome_unknown",
+          recipient: "[erased]"
+        });
+        expect(await row(id)).toEqual(erased);
+        expect(await eventTypes(id)).toEqual(events);
       }
     );
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:1e57148534174c73b6835c076e4433a181d9c20f57e0fd472fb2778263328c0c -->
+<!-- i18n-source-hash: sha256:22d900aa2c34f8b90812bf33b954069778eebc4e03210f77813cab48196d55e6 -->
 
 # `whatsapp_delivery`
 
@@ -75,7 +75,25 @@ Purge lebih dulu mengedaluwarsakan baris non-terminal yang basi (mengosongkan OT
 - **Pembatasan laju.** Pesan `security` punya bucket per penerima sendiri (`WHATSAPP_RATE_SECURITY_PER_RECIPIENT_PER_HOUR`, default 5), sehingga pemberitahuan tidak dapat menghabiskannya dan banjir OTP tidak dapat diarahkan ke satu nomor. Hitungannya sengaja bersifat racy saat konkurensi.
 - **Pengulangan idempoten mengabaikan payload.** `enqueue` kedua dengan `(tenant, idempotencyKey)` yang sama mengembalikan `duplicate` apa pun templat, variabel, atau penerimanya; pemanggil yang memakai ulang kunci untuk pesan lain kehilangannya secara diam-diam. Kunci harus diturunkan dari id rekaman pemanggil sendiri.
 - **Opt-out versus pesan yang sedang berjalan.** Pencabutan membatalkan baris `queued` dan `retry_wait` dan dispatcher memeriksa ulang persetujuan sebelum setiap pengiriman, tetapi baris yang sudah `sending` sedang dalam panggilan provider dan tidak dapat ditarik; jendela itu dibatasi oleh batas waktu provider.
-- **Erasure belum diimplementasikan.** Deskriptor `subjectData` menyatakan `anonymize` untuk keempat tabel, tetapi belum ada jalur eksekutor yang diuji untuknya; erasure subjek data untuk penerima WhatsApp adalah item terbuka (dan mengosongkan `recipient_hash` menghapus penekanan, sehingga tidak boleh dijalankan pada nomor yang ditekan tanpa keputusan).
+- **Penerima dapat dihapus; larangan mengirim kepadanya tetap berlaku (Issue #2341).** Lihat bagian berikutnya.
+
+## Menghapus penerima (Issue #2341)
+
+| Jalan masuk                                                       | Yang terjangkau                                                                                                    |
+| ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------ |
+| `WhatsappDeliveryPort.eraseRecipient(tx, { phone, ... })`         | semua hal tentang nomor itu, untuk siapa pun pesannya dikirim; bagi konsumen yang menghapus lead atau tamu         |
+| permintaan subjek data yang disetujui (`/admin/subject-requests`) | pesan milik profil orang itu, dan pesan ke nomornya yang tidak menyebut profil; usulan retensi tidak menjangkaunya |
+
+- **Dikosongkan:** nomor, hash, bentuk tersamar, isi, variabel, teks penyedia, dan id pesan penyedia. Status, waktu, template, dan pengirim tetap.
+- **Dihentikan:** pesan yang menunggu menjadi `cancelled` dengan `recipient_erased`. Pesan yang sedang dikirim menjadi `failed` dengan `outcome_unknown`.
+- **Disimpan:** hash berkunci dari supresi atau persetujuan yang ditarik, sehingga nomor itu tetap ditolak. Daftar admin menampilkan baris seperti itu sebagai `[erased]`. Menghapus barisnya mencabut larangan, dan tidak ada lagi yang dapat melihat milik siapa baris itu.
+- **Dilepas tautannya:** persetujuan yang masih berlaku. Pemasaran butuh persetujuan baru.
+- **Ditolak:** saat ada penahanan hukum atas pesan, percobaan kirim, atau jendela balasan (`held`, atau `409 ERASURE_BLOCKED`), dan oleh port bila `WHATSAPP_RECIPIENT_HASH_KEYS` tidak dapat dipakai (`misconfigured`). Pada keduanya tidak ada yang ditulis.
+- **Jangan mencabut kunci dari ring** selama larangan yang dibuat dengannya harus berlaku: setelah penghapusan, hash-nya tidak dapat dihitung ulang.
+
+Port hanya berjalan sebagai `awcms_app`, tidak memeriksa akses, dan menulis satu baris audit berisi hitungan. Panggil sebelum Anda melupakan nomornya, di transaksi yang sama, dan hentikan dulu pengantrean untuk orang itu. Yang tidak terjangkau (salinan di penyedia, cadangan, log dengan nomor tersamar) tercantum di [ADR-0133](../../../docs/adr/0133-generic-delivery-capability-whatsapp-promotion.id.md).
+
+**`clearContentAtEnd: true`** pada template mengosongkan isi dan variabel begitu pesan terkirim, gagal, dibatalkan, atau kedaluwarsa. Pakai untuk teks yang tidak dibutuhkan lagi sesudahnya, misalnya balasan yang diketik orang. Pesan dengan rahasia selalu melakukannya.
 
 ## Pesan yang tidak boleh tiba dua kali, dan teks yang harus tiba utuh (Issue #2324)
 

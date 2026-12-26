@@ -3717,6 +3717,9 @@ msgstr ""
 msgid ": this page covers what THIS tenant holds, and a person who belongs to several tenants has a separate request in each."
 msgstr ""
 
+msgid "This person's data is under a legal hold. Nothing was erased and the request stays pending. Approve it again after the hold is released."
+msgstr ""
+
 msgid "This should not happen — the platform tenant itself is a tenant. Check the server logs."
 msgstr ""
 

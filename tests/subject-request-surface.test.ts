@@ -334,3 +334,14 @@ describe("the surface answers per tenant, and says what it cannot answer", () =>
     }
   });
 });
+
+describe("an approval refused by a legal hold (#2341)", () => {
+  test("the page says why, in the reader's language", () => {
+    expect(PAGE).toMatch(
+      /data-decision="approve"\s+data-msg-erasure-blocked=\{t\(\s*"[^"]*legal hold[^"]*"/
+    );
+    expect(PAGE).toMatch(
+      /"ERASURE_BLOCKED"\s*\?\s*\(button\.dataset\.msgErasureBlocked/
+    );
+  });
+});
