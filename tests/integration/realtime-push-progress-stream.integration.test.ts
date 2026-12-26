@@ -39,6 +39,10 @@ import { hashSessionToken } from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { defineProgressSseRoute } from "../../src/modules/_shared/progress-sse-route";
 import { createSseConnectionRegistry } from "../../src/modules/_shared/sse-progress";
+import {
+  announceDrain,
+  resetDrainStateForTests
+} from "../../src/lib/server/drain-state";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import {
   parsePushCursor,
@@ -47,6 +51,7 @@ import {
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
 import { GET as getSnapshot } from "../../src/pages/api/v1/push/progress";
 import { GET as productionStream } from "../../src/pages/api/v1/push/progress/stream";
+import { GET as queueStream } from "../../src/pages/api/v1/push/stream";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
 
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
@@ -411,6 +416,37 @@ suite("realtime progress stream: push.delivery.progress (#1597)", () => {
     expect(handlerReady, "the handler database must be available").toBe(true);
     await resetHandlerDatabase();
     await bootstrap();
+  });
+
+  test("a server that starts to drain ends both kinds of open stream, and one opened afterwards", async () => {
+    const viewer = await seedUser(tenantId, "drain", [
+      ...PROGRESS,
+      "push_delivery.diagnostics.read"
+    ]);
+    const progress = await open(productionStream, viewer.token);
+    const queue = await open(queueStream, viewer.token);
+
+    try {
+      expect(progress.response.status).toBe(200);
+      expect(queue.response.status).toBe(200);
+      await queue.waitFor((event) => event.event === "push-queue-summary");
+
+      const started = Date.now();
+      announceDrain();
+      await Promise.all([progress.ended, queue.ended]);
+
+      // Both tick every 5 s, so this is the drain and not the next tick.
+      expect(Date.now() - started).toBeLessThan(2_000);
+      expect(progress.events.at(-1)?.event).toBe("stream-expired");
+
+      const late = await open(productionStream, viewer.token);
+      await late.ended;
+      expect(late.events.at(-1)?.event).toBe("stream-expired");
+    } finally {
+      progress.close();
+      queue.close();
+      resetDrainStateForTests();
+    }
   });
 
   test("snapshot: counts per status, ids only; permission required; another tenant's queue is invisible; a path id is not a thing", async () => {

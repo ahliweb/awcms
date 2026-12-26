@@ -77,6 +77,7 @@ import {
   installGracefulShutdown,
   resolveShutdownTimeoutMs
 } from "./graceful-shutdown";
+import { announceDrain } from "./drain-state";
 import { applyServerTimeouts, resolveServerTimeouts } from "./server-timeouts";
 import { installSupervisorStatusListener } from "./supervisor-status";
 import { runWithResponsePressure } from "./response-pressure";
@@ -172,8 +173,7 @@ export function assertStartupConfig(
  * Returns `true` when the caller must stop (the primary of an
  * `APP_PROCESS_COUNT` above 1 started its workers and serves nothing itself).
  * At the default count of 1 `loadSupervisor` is never called, so
- * `app-supervisor.ts` and `node:cluster` are never evaluated and the boot is
- * today's. A WORKER (`isPrimaryProcess()` false) falls through and serves.
+ * `app-supervisor.ts` and `node:cluster` are never evaluated. A WORKER (`isPrimaryProcess()` false) falls through and serves.
  * An invalid count throws before anything binds.
  */
 export async function maybeSupervise(
@@ -204,6 +204,8 @@ export async function maybeSupervise(
 
 async function main(): Promise<void> {
   assertStartupConfig();
+  // Before a primary forks: a bad value must stop the boot, not each worker.
+  const timeouts = resolveServerTimeouts();
 
   if (await maybeSupervise()) {
     return;
@@ -243,7 +245,7 @@ async function main(): Promise<void> {
 
   // Slow or silent clients are bounded here too, for a deployment with no
   // reverse proxy in front; see `server-timeouts.ts` for what Bun applies.
-  applyServerTimeouts(server, resolveServerTimeouts());
+  applyServerTimeouts(server, timeouts);
 
   // Drain on SIGTERM/SIGINT, in a one-process boot as in a worker of a
   // multi-process node (ADR-0172).
@@ -253,6 +255,7 @@ async function main(): Promise<void> {
     closeResources: async () =>
       (await import("../database/client")).closeDatabaseClients(),
     timeoutMs: resolveShutdownTimeoutMs(),
+    onDrainStart: announceDrain,
     log
   });
 

@@ -1,3 +1,4 @@
+import { isDraining, onDrain } from "../../lib/server/drain-state";
 import { withoutSessionActivity } from "../identity-access/application/session-activity";
 import type { APIContext, APIRoute, AstroCookies } from "astro";
 
@@ -901,6 +902,10 @@ export function defineSseTenantRoute<TSnapshot>(
 
         request.signal.addEventListener("abort", abort, { once: true });
 
+        // Ends the wait between ticks when the server starts to drain.
+        let endWait: (() => void) | null = null;
+        const offDrain = onDrain(() => endWait?.());
+
         try {
           await runSseLoop<TSnapshot>({
             authorizeAndRead,
@@ -922,18 +927,26 @@ export function defineSseTenantRoute<TSnapshot>(
                   request.signal.removeEventListener("abort", onTickAbort);
                   resolve();
                 }, config.tickIntervalMs);
+                endWait = () => {
+                  request.signal.removeEventListener("abort", onTickAbort);
+                  onTickAbort();
+                };
 
                 request.signal.addEventListener("abort", onTickAbort, {
                   once: true
                 });
               }),
             isFinished: () =>
-              closed || request.signal.aborted || Date.now() >= deadline,
+              closed ||
+              request.signal.aborted ||
+              isDraining() ||
+              Date.now() >= deadline,
             serialize: (snapshot) => JSON.stringify(snapshot),
             eventName: config.eventName
           });
         } finally {
           request.signal.removeEventListener("abort", abort);
+          offDrain();
           controller.close();
         }
       }

@@ -118,13 +118,49 @@ describe("applyServerTimeouts against node:http under Bun", () => {
   }, 20_000);
 });
 
+test("a response outlives the request and keep-alive timeouts while it is silent", async () => {
+  const server = http.createServer((req, res) => {
+    req.resume();
+    res.write("first;");
+    // Longer than both timeouts, as an event stream between heartbeats.
+    setTimeout(() => res.end("last"), 4_000);
+  });
+  applyServerTimeouts(server, {
+    headersTimeoutMs: 1_000,
+    requestTimeoutMs: 2_000,
+    keepAliveTimeoutMs: 1_000
+  });
+  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
+
+  try {
+    const { port } = server.address() as AddressInfo;
+    const answer = await fetch(`http://127.0.0.1:${port}/`);
+
+    expect(await answer.text()).toBe("first;last");
+  } finally {
+    server.closeAllConnections();
+    server.close();
+  }
+}, 20_000);
+
 describe("the standalone entry", () => {
   const source = readFileSync("src/lib/server/standalone-entry.ts", "utf8");
 
   test("applies the timeouts to the server it listens with", () => {
-    expect(source).toMatch(
-      /applyServerTimeouts\(server, resolveServerTimeouts\(\)\)/
+    expect(source).toMatch(/applyServerTimeouts\(server, timeouts\)/);
+  });
+
+  test("validates the timeouts before a primary forks its workers", () => {
+    const main = source.slice(source.indexOf("async function main("));
+
+    expect(main.indexOf("resolveServerTimeouts()")).toBeGreaterThan(-1);
+    expect(main.indexOf("resolveServerTimeouts()")).toBeLessThan(
+      main.indexOf("maybeSupervise()")
     );
+  });
+
+  test("ends the event streams when the drain starts", () => {
+    expect(source).toMatch(/onDrainStart: announceDrain/);
   });
 
   test("drains on a signal at any process count", () => {

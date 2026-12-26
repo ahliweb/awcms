@@ -5,6 +5,8 @@
  */
 import { expect, test } from "bun:test";
 
+import { installGracefulShutdown } from "../src/lib/server/graceful-shutdown";
+
 test("a one-process server finishes the request in flight on SIGTERM", async () => {
   const child = Bun.spawn(
     [
@@ -30,3 +32,26 @@ test("a one-process server finishes the request in flight on SIGTERM", async () 
   expect(await pending).toBe("done");
   expect(await child.exited).toBe(0);
 }, 20_000);
+
+test("the drain announces itself before it waits for the requests in flight", async () => {
+  const order: string[] = [];
+  const shutdown = installGracefulShutdown({
+    server: {
+      close: (callback) => {
+        order.push("close");
+        callback?.();
+      }
+    },
+    closeResources: async () => {
+      order.push("pools");
+    },
+    timeoutMs: 5_000,
+    onDrainStart: () => order.push("announce"),
+    exit: () => {},
+    signalSource: { on: () => process }
+  });
+
+  await shutdown.drain("SIGTERM");
+
+  expect(order).toEqual(["announce", "close", "pools"]);
+});

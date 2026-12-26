@@ -10,7 +10,8 @@
  *
  * ## The drain, in order
  *
- * 1. stop accepting (`server.close()`);
+ * 1. announce the drain (`onDrainStart`), so that open event streams end and
+ *    their clients reconnect elsewhere, then stop accepting (`server.close()`);
  * 2. let in-flight requests finish; connections that are idle (keep-alive
  *    between requests) are closed as they become idle, by a short sweep,
  *    because an idle keep-alive socket would otherwise hold `close()` open for
@@ -95,6 +96,8 @@ export type GracefulShutdownOptions = {
   /** Closes the database pools. Failures are logged, never block the exit. */
   closeResources: () => Promise<void>;
   timeoutMs: number;
+  /** Called once when the drain starts; ends what would not finish by itself. */
+  onDrainStart?: () => void;
   log?: (
     level: "info" | "warning" | "error",
     event: string,
@@ -118,6 +121,7 @@ export function installGracefulShutdown(
     server,
     closeResources,
     timeoutMs,
+    onDrainStart,
     log = () => {},
     exit = (code: number) => process.exit(code),
     signalSource = process
@@ -131,6 +135,7 @@ export function installGracefulShutdown(
 
     draining = true;
     log("info", "server.worker_draining", { signal, timeoutMs });
+    onDrainStart?.();
 
     pending = new Promise<void>((resolve) => {
       let finished = false;
