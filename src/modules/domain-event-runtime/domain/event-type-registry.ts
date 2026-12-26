@@ -198,7 +198,7 @@ export const CRM_LEADS_EVENT_VERSION = "1.0";
 const CRM_LEADS_EVENT_DESCRIPTIONS: readonly [string, string][] = [
   [
     "awcms.crm_leads.lead.created",
-    "A lead was created through an intake path, in the transaction that stored it. Carries the opaque lead, pipeline, revision and first-touch ids, the initial stage key and category, the source kind with its opaque channel-account and campaign references, the KINDS of contact point held (never their values), and the source's effective and recorded times; never a name, an address, a phone number or a note. A replayed intake publishes nothing."
+    "A lead was created through an intake path, in the transaction that stored it. Carries the opaque lead, pipeline, revision and first-touch ids, the initial stage key and category, the source kind with its opaque channel-account and campaign references (and, for a lead from a website form, the opaque submission id), the KINDS of contact point held (never their values), and the source's effective and recorded times; never a name, an address, a phone number or a note. A replayed intake publishes nothing."
   ],
   [
     "awcms.crm_leads.lead.stage_changed",

@@ -66,7 +66,8 @@ export const GET = defineTenantRoute({
  * method (no new method). A signed-in person only (never a machine credential),
  * `Idempotency-Key`, audited at warning with ids and the method code. A missing
  * lead, evidence or profile (including a profile of another tenant, a deleted or
- * a merged one) all answer the SAME `404`; `409 LEAD_ALREADY_LINKED` when the lead
+ * a merged one) all answer the SAME `404`; evidence recorded by a staff method is
+ * `409 PROFILE_LINK_EVIDENCE_NOT_ACCEPTED`; `409 LEAD_ALREADY_LINKED` when the lead
  * has a link to another profile; the same link replays as `200 duplicate`.
  * Requires `crm_leads.profile_links.create`.
  */
@@ -127,6 +128,14 @@ export const POST = defineTenantRoute<{
             409,
             "LEAD_MERGED",
             "This lead was merged into another; link the surviving lead."
+          );
+        }
+
+        if (result.outcome === "evidence_not_accepted") {
+          return fail(
+            409,
+            "PROFILE_LINK_EVIDENCE_NOT_ACCEPTED",
+            "A link recorded by a staff member does not verify who the person is; use evidence of the customer's own act."
           );
         }
 

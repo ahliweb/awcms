@@ -142,6 +142,7 @@ function domainStatusLabel(value: string): string {
         id="domain-create-error"
         class="admin-create-error"
         role="alert"
+        data-msg-conflict={t("This tenant already has that hostname.")}
         hidden
       />
 
@@ -190,6 +191,9 @@ function domainStatusLabel(value: string): string {
       id="domain-action-error"
       class="admin-create-error"
       role="alert"
+      data-msg-conflict={t(
+        "The DNS record was found, but this hostname is already in use, so nothing changed. Ask the platform operator if you control this domain."
+      )}
       hidden
     />
   )}
@@ -352,6 +356,11 @@ function domainStatusLabel(value: string): string {
   const createError = messageBox("domain-create-error");
   const actionError = messageBox("domain-action-error");
 
+  /** The translated conflict text that the page rendered on a message box. */
+  function conflictText(id: string): string {
+    return document.getElementById(id)?.dataset.msgConflict ?? "";
+  }
+
   /** The two high-risk transitions require the header; a fresh key per click. */
   function idempotency(): Record<string, string> {
     return { "Idempotency-Key": crypto.randomUUID() };
@@ -372,7 +381,7 @@ function domainStatusLabel(value: string): string {
         }),
       (errorCode) =>
         errorCode === "HOSTNAME_CONFLICT"
-          ? "That hostname is already mapped. Choose another."
+          ? conflictText("domain-create-error")
           : "Could not add the domain. Check the hostname and try again."
     );
   });
@@ -394,11 +403,13 @@ function domainStatusLabel(value: string): string {
       (errorCode) =>
         errorCode === "DOMAIN_NOT_VERIFIED"
           ? "The DNS TXT record was not found. Publish the record shown beside the hostname, then verify again."
-          : errorCode === "SERVICE_UNAVAILABLE"
-            ? "DNS could not be reached. Nothing changed — try again shortly."
-            : errorCode === "RATE_LIMITED"
-              ? "Too many attempts. Wait a minute, then try again."
-              : "Could not verify the domain. Try again.",
+          : errorCode === "HOSTNAME_CONFLICT"
+            ? conflictText("domain-action-error")
+            : errorCode === "SERVICE_UNAVAILABLE"
+              ? "DNS could not be reached. Nothing changed — try again shortly."
+              : errorCode === "RATE_LIMITED"
+                ? "Too many attempts. Wait a minute, then try again."
+                : "Could not verify the domain. Try again.",
       "Verifying…"
     );
   });

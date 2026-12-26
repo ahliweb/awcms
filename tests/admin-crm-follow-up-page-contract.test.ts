@@ -61,6 +61,7 @@ describe("the screens gate on keys that really exist", () => {
     expect(literalGuard(detail, "READ_GUARD")).toEqual(G.readTasks);
     expect(literalGuard(detail, "UPDATE_GUARD")).toEqual(G.updateTasks);
     expect(literalGuard(detail, "STOP_GUARD")).toEqual(G.createStopSignals);
+    expect(literalGuard(detail, "CREATE_GUARD")).toEqual(G.createTasks);
     expect(literalGuard(rules, "READ_GUARD")).toEqual(G.readRules);
     expect(literalGuard(rules, "CONFIGURE_GUARD")).toEqual(G.configureRules);
   });
@@ -73,7 +74,9 @@ describe("the screens gate on keys that really exist", () => {
           `${module.key}.${permission.activityCode}.${permission.action}`
       )
     );
-    const seed = read("sql/370_awcms_crm_follow_up_permissions.sql");
+    const seed =
+      read("sql/370_awcms_crm_follow_up_permissions.sql") +
+      read("sql/1024_awcms_crm_follow_up_task_create_permission.sql");
 
     for (const guard of Object.values(G)) {
       expect(
@@ -100,6 +103,7 @@ describe("the screens gate on keys that really exist", () => {
         `${base}/leads/[leadId]/stop-signals.ts`,
         "CRM_FOLLOW_UP_GUARDS.createStopSignals"
       ],
+      [`${base}/leads/[leadId]/tasks.ts`, "CRM_FOLLOW_UP_GUARDS.createTasks"],
       [`${base}/rules/index.ts`, "CRM_FOLLOW_UP_GUARDS.readRules"],
       [`${base}/rules/[id]/index.ts`, "CRM_FOLLOW_UP_GUARDS.readRules"],
       [`${base}/settings.ts`, "CRM_FOLLOW_UP_GUARDS.readRules"],
@@ -133,6 +137,7 @@ describe("the screens gate on keys that really exist", () => {
   test("a control is shown only when the chokepoint allows its permission", () => {
     expect(detail).toContain("updateGuard: UPDATE_GUARD");
     expect(detail).toContain("stopGuard: STOP_GUARD");
+    expect(detail).toContain("createGuard: CREATE_GUARD");
     expect(rules).toContain("configureGuard: CONFIGURE_GUARD");
     expect(list).toContain("rulesReadGuard: RULES_READ_GUARD");
     expect(loaders).toContain("await can(input.updateGuard)");
@@ -152,6 +157,7 @@ describe("the screens gate on keys that really exist", () => {
     expect(detail).toContain("{(detail.canUpdate || detail.canStop) && (");
     expect(detail).toContain("{detail.canStop && (");
     expect(detail).toContain("{detail.canUpdate && (");
+    expect(detail).toContain("{detail.canCreate && (");
     expect(rules).toContain("{data.canConfigure && (");
     expect(loaders).toContain("canStop: await can(input.stopGuard)");
     expect(loaders).toContain("canUpdate: await can(input.updateGuard)");

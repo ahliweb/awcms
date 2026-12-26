@@ -38,6 +38,8 @@ export function buildLeadCreatedPayload(facts: {
   sourceKind: SourceKind;
   channelAccountId: string | null;
   campaignRef: string | null;
+  /** The opaque id of the website submission the lead was made from; omit it for every other source (#2335). */
+  submissionId?: string;
   contactPointKinds: ContactPointKind[];
   /**
    * The owner set at intake (a staff tenant-user id, the same value
@@ -60,7 +62,10 @@ export function buildLeadCreatedPayload(facts: {
       touchId: facts.touchId,
       kind: facts.sourceKind,
       channelAccountId: facts.channelAccountId,
-      campaignRef: facts.campaignRef
+      campaignRef: facts.campaignRef,
+      ...(facts.submissionId === undefined
+        ? {}
+        : { submissionId: facts.submissionId })
     },
     contactPointKinds: facts.contactPointKinds,
     occurredAt: facts.occurredAt.toISOString(),

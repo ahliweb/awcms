@@ -37,7 +37,10 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { softDeleteParty } from "../../src/modules/profile-identity/application/party-directory";
@@ -138,7 +141,7 @@ async function seedUser(
     INSERT INTO awcms_tenant_users (tenant_id, identity_id)
     VALUES (${tenantId}, ${identity[0]!.id}) RETURNING id
   `) as { id: string }[];
-  const token = `links-${tag}-${Math.random().toString(36).slice(2)}`;
+  const token = generateSessionToken();
 
   await sql`
     INSERT INTO awcms_sessions
@@ -346,7 +349,8 @@ async function newProfile(
 async function newEvidence(
   leadId: string,
   tenantId = env.tenantId,
-  token?: string
+  token?: string,
+  method = "first_party_form"
 ): Promise<string> {
   const account = await newAccount(tenantId);
   const created = await call(recordLink, {
@@ -356,7 +360,7 @@ async function newEvidence(
       leadId,
       channelAccountId: account,
       contactRef: `contact:${crypto.randomUUID()}`,
-      method: "first_party_form",
+      method,
       provenanceRef: "submission:42",
       occurredAt: new Date(Date.now() - 60_000).toISOString()
     },
@@ -605,6 +609,42 @@ suite("lead profile link (Issue #1678)", () => {
       1
     );
     expect(await linkRows(lead.id)).toEqual([]);
+  });
+
+  test("#2331: evidence of a staff member's own act does not justify a canonical profile", async () => {
+    const pipeline = await newPipeline();
+    const lead = await newLead(pipeline.id);
+    const profile = await newProfile(env.tenantId);
+    const evidence = await newEvidence(
+      lead.id,
+      env.tenantId,
+      undefined,
+      "staff_selected_existing_lead"
+    );
+    const refused = await profileLink(lead.id, {
+      profileId: profile,
+      evidenceId: evidence
+    });
+
+    expect(refused.status).toBe(409);
+    expect(refused.body.error?.code).toBe("PROFILE_LINK_EVIDENCE_NOT_ACCEPTED");
+    expect(await linkRows(lead.id)).toHaveLength(0);
+
+    const answered = await newEvidence(
+      lead.id,
+      env.tenantId,
+      undefined,
+      "reply_to_addressed_message"
+    );
+
+    expect(
+      (
+        await profileLink(lead.id, {
+          profileId: profile,
+          evidenceId: answered
+        })
+      ).status
+    ).toBe(201);
   });
 
   test("the evidence must be live and belong to the SAME lead", async () => {

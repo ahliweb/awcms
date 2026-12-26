@@ -45,7 +45,10 @@ import {
   simulateBody,
   valuesFromDefinition
 } from "../../src/lib/ui/crm-follow-up-rule-form";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { crmFollowUpModule } from "../../src/modules/crm-follow-up/module";
@@ -75,6 +78,7 @@ import {
   GET as listStops,
   POST as createStop
 } from "../../src/pages/api/v1/crm-follow-up/leads/[leadId]/stop-signals";
+import { POST as createStaffTask } from "../../src/pages/api/v1/crm-follow-up/leads/[leadId]/tasks";
 
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
 const BASE = "/api/v1/crm-follow-up";
@@ -162,7 +166,7 @@ async function seedUser(
     INSERT INTO awcms_tenant_users (tenant_id, identity_id)
     VALUES (${tenantId}, ${identity[0]!.id}) RETURNING id
   `) as { id: string }[];
-  const token = `fu-${tag}-${Math.random().toString(36).slice(2)}`;
+  const token = generateSessionToken();
 
   await sql`
     INSERT INTO awcms_sessions
@@ -542,6 +546,18 @@ suite("crm_follow_up HTTP surface (#1165)", () => {
                 path: `${BASE}/tasks/${id}/cancel`,
                 params: { id },
                 body: { expectedVersion: 1 },
+                token: user.token
+              })
+            ).status;
+          }
+          case "crm_follow_up.tasks.create": {
+            const id = crypto.randomUUID();
+            return (
+              await call(createStaffTask, {
+                method: "POST",
+                path: `${BASE}/leads/${id}/tasks`,
+                params: { leadId: id },
+                body: { title: "Call back", dueAt: "2030-01-01T09:00:00Z" },
                 token: user.token
               })
             ).status;

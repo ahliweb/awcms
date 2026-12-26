@@ -21,8 +21,9 @@
  * - One link per entity (unique), so linking an entity that already has one is
  *   `entity_already_linked`, and the same entity to the same profile is
  *   `duplicate` (idempotent).
- * - The evidence is the caller's: `method` is a value of the closed
- *   `contact_link_evidence` method list and `provenanceRef` the opaque id of
+ * - The evidence is the caller's: `method` is one of the two
+ *   `contact_link_evidence` methods that rest on the customer's own act (the
+ *   staff methods of Issue #2331 are not accepted) and `provenanceRef` the opaque id of
  *   that evidence row. The port stores them with the actor and the time; it
  *   never resolves them (the evidence table is not its own).
  * - `unlink` DELETES the row (a link is "removed outright when it must end", and

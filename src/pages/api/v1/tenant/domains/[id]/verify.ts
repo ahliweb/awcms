@@ -5,6 +5,7 @@ import {
   jsonResponse,
   ok
 } from "../../../../../../modules/_shared/api-response";
+import { log } from "../../../../../../lib/logging/logger";
 import { getDatabaseClient } from "../../../../../../lib/database/client";
 import { withTenant } from "../../../../../../lib/database/tenant-context";
 import {
@@ -312,6 +313,39 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
         409,
         "CONFLICT",
         "This domain changed while it was being verified. Read it again and retry."
+      );
+    }
+
+    if (result.outcome === "hostname_taken") {
+      // Audited in the caller's own trail: a good proof that activates nothing
+      // is what somebody will ask about. Not stored against the idempotency
+      // key, because the holder can give the hostname up at any time.
+      await recordAuditEvent(tx, {
+        tenantId,
+        actorTenantUserId: auth.context.tenantUserId,
+        moduleKey: "tenant_domain",
+        action: "tenant_domain.domain.verification_conflict",
+        resourceType: "tenant_domain",
+        resourceId: domainId,
+        severity: "warning",
+        message:
+          "Tenant domain not activated: the DNS TXT challenge was found, but the hostname is already in use.",
+        correlationId
+      });
+      // For the operator, who is asked to settle it and cannot see the audit
+      // trail of a tenant. The record name contains the hostname.
+      log("warning", "tenant_domain.verification_conflict", {
+        moduleKey: "tenant_domain",
+        tenantId,
+        domainId,
+        recordName: begun.recordName,
+        correlationId
+      });
+
+      return fail(
+        409,
+        "HOSTNAME_CONFLICT",
+        "The DNS record was found, but this hostname is already in use, so nothing was changed. Ask the platform operator if you control this domain."
       );
     }
 

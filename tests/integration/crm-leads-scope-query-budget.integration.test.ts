@@ -33,7 +33,10 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import { countExecutedQueries } from "./query-budget";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { listLeads } from "../../src/modules/crm-leads/application/lead-directory";
 import {
@@ -123,7 +126,7 @@ async function seed(shape: Shape): Promise<void> {
     VALUES (${tenant}, ${identity[0]!.id}) RETURNING id
   `) as { id: string }[];
   const tenantUserId = tenantUser[0]!.id;
-  const token = `budget-${shape.code}-${Math.random().toString(36).slice(2)}`;
+  const token = generateSessionToken();
 
   await admin`
     INSERT INTO awcms_sessions

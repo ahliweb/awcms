@@ -5,10 +5,10 @@
  *
  * ## The method list is closed ON PURPOSE
  *
- * The list is also a CHECK constraint in `sql/464`. Adding a value is an
+ * The list is also a CHECK constraint (`sql/464`, widened by `sql/1007`). Adding a value is an
  * amendment of ADR-0148 section 6, never a code change on its own:
  * `tests/contact-link-evidence-contract.test.ts` pins the exact list and the
- * SQL CHECK, so a third method fails the build until the ADR is amended.
+ * SQL CHECK, so a further method fails the build until the ADR is amended.
  * Probabilistic, fuzzy, cross-platform or enrichment-based matching is not
  * admitted, and a username, a display name, a forward or a follow is never
  * evidence.
@@ -26,13 +26,29 @@ import {
   type Validated
 } from "./crm-leads-validation";
 import { parseRealInstant } from "../../_shared/calendar-date";
+import type { ProfileEntityLinkMethod } from "../../_shared/ports/profile-entity-link-port";
 
-/** ADR-0148 section 6: the deterministic methods, and no others. */
+/**
+ * ADR-0148 section 6: the methods, and no others. The first two record an act of
+ * the customer; the last two (Issue #2331) record an act of the signed-in person
+ * in `recorded_by`, and prove nothing about who the contact is.
+ */
 export const CONTACT_LINK_METHODS = [
   "first_party_form",
-  "reply_to_addressed_message"
+  "reply_to_addressed_message",
+  "lead_created_from_conversation",
+  "staff_selected_existing_lead"
 ] as const;
 export type ContactLinkMethod = (typeof CONTACT_LINK_METHODS)[number];
+
+/** The methods that may justify a link to a canonical profile: the customer's own act only (ADR-0153 N2). */
+export function isProfileLinkMethod(
+  method: string
+): method is ProfileEntityLinkMethod {
+  return (
+    method === "first_party_form" || method === "reply_to_addressed_message"
+  );
+}
 
 /** Why a link was revoked. A closed code, never free text. */
 export const CONTACT_LINK_REVOKE_REASONS = [

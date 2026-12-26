@@ -28,6 +28,7 @@
  * An identity with no principal link (a repair case, sql/112) has no other
  * tenant to reach; its sessions here are ended and audited locally.
  */
+import { verifyPresentedCredential } from "../../../lib/auth/presented-credential";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { advancePrincipalCredentialEpoch } from "./principal-store";
 import { sessionCredentialCurrent } from "./session-credential-epoch";
@@ -69,13 +70,15 @@ export async function resolveEverywhereCaller(
 
   const row = rows[0];
 
-  return row
-    ? {
-        identityId: row.identity_id,
-        principalId: row.principal_id,
-        tenantUserId: row.tenant_user_id
-      }
-    : null;
+  if (!row) return null;
+
+  verifyPresentedCredential(tenantId, tokenHash);
+
+  return {
+    identityId: row.identity_id,
+    principalId: row.principal_id,
+    tenantUserId: row.tenant_user_id
+  };
 }
 
 export async function endOwnSessionsEverywhere(

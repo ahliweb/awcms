@@ -5,15 +5,16 @@
  *
  * ## What this screen is, and is not
  *
- * It is the READ side of the follow-up queue: the tasks rules created from lead
- * events, with who they are assigned to, when they are due and whether they are
+ * It is the READ side of the follow-up queue: the tasks that rules created from
+ * lead events and that staff dated by hand, with who they are assigned to, when they are due and whether they are
  * overdue. "Assigned to me" is the daily worklist; "Overdue" is the overdue
  * queue. One task's history, notices and actions are on
  * `/admin/crm-follow-up/{id}`; the rules and the tenant switch are on
  * `/admin/crm-follow-up/rules`.
  *
- * It shows NOTHING about the prospect: a task carries an opaque lead id, a
- * tenant-authored title, closed codes and instants (ADR-0153: no lead copy). A
+ * It copies nothing from the lead: a task carries an opaque lead id, a title,
+ * closed codes and instants (ADR-0153: no lead copy). The title of a task that
+ * staff made is free text and may name the prospect (Issue #2337). A
  * staff member is "You" or "Another staff member", never resolved to a name.
  *
  * ## It shows exactly what the API shows
@@ -43,9 +44,10 @@ import { createCrmLeadScopePort } from "../../modules/crm-leads/application/crm-
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { getTranslatorFor } from "../../lib/i18n";
 import {
+  taskOriginLabel,
   taskStatusLabel,
   taskStatusTone,
-  triggerKindLabel
+  taskTitleText
 } from "../../lib/i18n/labels/crm-follow-up";
 import { formatUtcMinute } from "../../lib/ui/channel-accounts-screen";
 import {
@@ -158,7 +160,7 @@ const needle = query.q.toLowerCase();
 const matching = tasks.filter(
   (task) =>
     needle === "" ||
-    task.title.toLowerCase().includes(needle) ||
+    taskTitleText(t, task.title).toLowerCase().includes(needle) ||
     statusLabel(task.status).toLowerCase().includes(needle)
 );
 const page = sliceKeyset(matching, {
@@ -198,7 +200,7 @@ const summary = filtered
 <AdminLayout
   title={t("Follow-up worklist")}
   description={t(
-    "The follow-up tasks staff have to do, who they are assigned to and when they are due. Nothing about the prospect is shown."
+    "The follow-up tasks staff have to do, who they are assigned to and when they are due."
   )}
 >
   {!canRead && (
@@ -353,14 +355,16 @@ const summary = filtered
                 clearHref={clearHref}
                 title={t("No follow-up tasks")}
                 text={t(
-                  "Tasks appear here when a rule matches a lead event, such as a lead being created, entering a stage or being assigned."
+                  "Tasks appear here when a rule matches a lead event, such as a lead being created, entering a stage or being assigned, and when a member of staff adds one."
                 )}
               />
             ) : (
               page.items.map((task) => (
                 <tr data-task-id={task.id}>
                   <td data-label={t("Task")}>
-                    <a href={`${PATH}/${task.id}`}>{task.title}</a>
+                    <a href={`${PATH}/${task.id}`}>
+                      {taskTitleText(t, task.title)}
+                    </a>
                     <span class="cell-muted"> {task.leadId.slice(0, 8)}</span>
                   </td>
                   <td data-label={t("Status")} data-status={task.status}>
@@ -386,7 +390,7 @@ const summary = filtered
                     {formatUtcMinute(task.dueAt)}
                   </td>
                   <td data-label={t("Started by")}>
-                    {triggerKindLabel(t, task.triggerKind)}
+                    {taskOriginLabel(t, task)}
                   </td>
                 </tr>
               ))

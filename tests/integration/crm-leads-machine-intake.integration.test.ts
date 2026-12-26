@@ -67,6 +67,7 @@ import { POST as restoreLead } from "../../src/pages/api/v1/crm-leads/leads/[id]
 import { POST as anonymizeLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/anonymize";
 import { POST as addTouch } from "../../src/pages/api/v1/crm-leads/leads/[id]/touches";
 import { POST as mergeLeads } from "../../src/pages/api/v1/crm-leads/leads/merge";
+import { POST as recordLink } from "../../src/pages/api/v1/crm-leads/contact-link-evidence/index";
 import { POST as addNote } from "../../src/pages/api/v1/crm-leads/leads/[id]/notes/index";
 
 const fx = createCrmFixture("machine-1685");
@@ -150,6 +151,18 @@ const intake = (
     ...(key ? { idempotencyKey: key } : {}),
     headers
   });
+
+async function newChannelAccount(): Promise<string> {
+  const rows = (await getHandlerAdminSql()`
+    INSERT INTO awcms_channel_accounts
+      (tenant_id, provider, account_kind, external_id, display_name, auth_mode, status)
+    VALUES (${world.tenantId}, 'telegram', 'bot', 'bot-2331', 'Support bot',
+            'api_token', 'pending')
+    RETURNING id
+  `) as { id: string }[];
+
+  return rows[0]!.id;
+}
 
 async function leadCount(tenantId = world.tenantId): Promise<number> {
   const rows = (await getHandlerAdminSql()`
@@ -394,6 +407,60 @@ suite("crm_leads machine-credential intake (Issue #1685)", () => {
   });
 
   describe("who may call it", () => {
+    test("#2331: a machine credential records no link by a staff method, whatever it holds", async () => {
+      const wideOpen = await issue(world.svcAll, [...ALL_PERMISSIONS], {
+        write: ["create", "update"]
+      });
+      const made = await intake(
+        wide.token,
+        body(world.pipe.wide, "evt-link-2331"),
+        "k-link-2331"
+      );
+
+      const byPerson = await call(recordLink, {
+        method: "POST",
+        path: `${BASE}/contact-link-evidence`,
+        body: {
+          leadId: made.body.data!.id,
+          channelAccountId: await newChannelAccount(),
+          contactRef: "contact:2331",
+          method: "lead_created_from_conversation",
+          provenanceRef: "conversation:2331",
+          occurredAt: new Date(Date.now() - 60_000).toISOString()
+        },
+        token: world.owner.token,
+        idempotencyKey: "k-link-2331-person"
+      });
+
+      // The machine intake fills `created_by` too; the origin still says `api`.
+      expect(byPerson.body.error?.code).toBe(
+        "CONTACT_LINK_METHOD_NOT_APPLICABLE"
+      );
+
+      for (const method of [
+        "lead_created_from_conversation",
+        "staff_selected_existing_lead"
+      ]) {
+        const res = await call(recordLink, {
+          method: "POST",
+          path: `${BASE}/contact-link-evidence`,
+          body: {
+            leadId: made.body.data!.id,
+            channelAccountId: crypto.randomUUID(),
+            contactRef: "contact:2331",
+            method,
+            provenanceRef: "conversation:2331",
+            occurredAt: new Date(Date.now() - 60_000).toISOString()
+          },
+          token: wideOpen.token,
+          idempotencyKey: `k-${method}`
+        });
+
+        expect(res.status).toBe(403);
+        expect(res.body.error!.code).toBe("INTERACTIVE_SESSION_REQUIRED");
+      }
+    });
+
     test("a person, even one holding leads.create tenant-wide, is refused and nothing is written", async () => {
       const count = await leadCount();
 

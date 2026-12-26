@@ -208,7 +208,12 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // 1.3.0 (Issue #2336, ADR-0153 addendum of 26 December 2026) ADDS
     // `resolveContactDestination`: the one answer of this port that carries a
     // contact value, for a product module that sends a message.
-    crm_lead: "1.3.0",
+    // 1.4.0 (Issue #2337, ADR-0159 addendum of 26 December 2026) ADDS
+    // `listErasedLeadIds` (read-only, ids only), so that `crm_follow_up` can
+    // empty its own free text about a lead whose data was erased.
+    // 1.5.0 (Issue #2338, ADR-0189 amendment of 26 December 2026) ADDS
+    // `recordRelationshipEnd` and `identityErasedAt` in the lead state.
+    crm_lead: "1.5.0",
     // lead_consent_reference is provided by the base `crm_leads` module (Issue
     // #1676, ADR-0153 N3, owner decision of 6 December 2026), port
     // `_shared/ports/lead-consent-reference-port.ts`: the consent authority
@@ -248,6 +253,11 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // a tenant (not deleted, not revoked), a boolean out. Consumed by
     // `crm_leads`' intake-rule writer. First assigned number.
     website_source: "1.0.0",
+    // website_submission is provided by `website_engagement` (Issue #2340), port
+    // `_shared/ports/website-submission-port.ts`: withdraw one submission without
+    // a person, and the ids of the submissions that carry one of a contact's
+    // values. No consumer in this repository. First assigned number.
+    website_submission: "1.0.0",
     // telegram_bot_source is provided by `telegram_engagement` (Issue #1674), port
     // `_shared/ports/telegram-bot-source-port.ts`: whether a channel account is a
     // customer Telegram bot of a tenant (an `active` endpoint, an account neither deleted, disabled nor revoked), a boolean

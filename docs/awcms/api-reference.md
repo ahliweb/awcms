@@ -370,6 +370,12 @@ Clears the delete stamps and records restored_at/restored_by. 404 when the id is
 - **operationId**: `postSetupInitialize`
 - **Security**: none (public endpoint)
 
+**Parameters**
+
+| Name                      | In     | Required | Type   | Description                                                                                                                                                                          |
+| ------------------------- | ------ | -------- | ------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `X-Setup-Bootstrap-Token` | header | no       | string | The value of `SETUP_BOOTSTRAP_TOKEN` on the server. Required when the deployment runs with `APP_ENV=production`, and wherever that variable is set. Checked before the body is read. |
+
 **Request body** (required): object
 
 **Responses**
@@ -529,7 +535,7 @@ Gated by tenant_domain.domains.read. Non-deleted mappings only, keyset-paginated
 - **operationId**: `tenantDomainsCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by tenant_domain.domains.create. A duplicate normalized hostname always returns a generic 409 (never reveals whether the hostname belongs to another tenant). Audited.
+Gated by tenant_domain.domains.create. A second live row for a hostname this tenant already has answers 409. A hostname that another tenant uses is accepted as an unproven claim, so the answer never tells whether somebody else has it; only verification decides who gets it. Audited.
 
 **Parameters**
 
@@ -541,13 +547,13 @@ Gated by tenant_domain.domains.create. A duplicate normalized hostname always re
 
 **Responses**
 
-| Status | Description                                                     | Schema                                 |
-| ------ | --------------------------------------------------------------- | -------------------------------------- |
-| 200    | Mapping created.                                                | object                                 |
-| 400    | Validation error.                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                     | [`ApiError`](#standard-error-envelope) |
-| 409    | The hostname is already mapped to a tenant (HOSTNAME_CONFLICT). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                             | Schema                                 |
+| ------ | ----------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Mapping created.                                                        | object                                 |
+| 400    | Validation error.                                                       | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                             | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                             | [`ApiError`](#standard-error-envelope) |
+| 409    | This tenant already has a mapping for the hostname (HOSTNAME_CONFLICT). | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/tenant/domains/{id}` — Read one tenant domain mapping
 
@@ -684,7 +690,7 @@ Gated by tenant_domain.domains.verify. Requires Idempotency-Key. Resolves the TX
   - Description: Resource not found.
   - Schema: [`ApiError`](#standard-error-envelope)
 - **409**
-  - Description: The DNS TXT challenge was not found and the domain is now `failed` (DOMAIN_NOT_VERIFIED); a challenge was just issued and has not been published yet (DOMAIN_NOT_VERIFIED); the hostname is too long to carry one (DOMAIN_NOT_VERIFIABLE); the status is not verifiable (INVALID_STATUS_TRANSITION); the row changed mid-verification (CONFLICT); or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+  - Description: The DNS TXT challenge was not found and the domain is now `failed` (DOMAIN_NOT_VERIFIED); a challenge was just issued and has not been published yet (DOMAIN_NOT_VERIFIED); the hostname is too long to carry one (DOMAIN_NOT_VERIFIABLE); the status is not verifiable (INVALID_STATUS_TRANSITION); the row changed mid-verification (CONFLICT); the challenge was found but the hostname is already verified elsewhere, nothing was changed (HOSTNAME_CONFLICT); or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
   - Schema: [`ApiError`](#standard-error-envelope)
 - **429**
   - Description: Too many verification attempts for this tenant (RATE_LIMITED). Carries `Retry-After`.
@@ -695,7 +701,7 @@ Gated by tenant_domain.domains.verify. Requires Idempotency-Key. Resolves the TX
 
 ## Identity & Access
 
-Login identity, session authentication, and tenant user membership.
+Login identity, session authentication, and tenant user membership. Every operation in this document that reads a session or machine credential can answer `429 RATE_LIMITED` with `Retry-After: 1`, also when it lists no `429`: that happens while its source address keeps presenting unknown credentials.
 
 ### `GET /api/v1/abac/policies` — List the current tenant's ABAC policies (seeded-empty by default; built-in rules apply).
 
@@ -1474,7 +1480,7 @@ Audited on both the success and the failure, with the device shape and IP pseudo
 - **operationId**: `postAuthPasswordForgot`
 - **Security**: none (public endpoint)
 
-Always returns the same 200 body regardless of whether the identifier matched an eligible account. An unknown identifier, an inactive identity or tenant-user, an identity the tenant has taken off password login, and a successfully queued email are indistinguishable to the caller by response body, status code, or error code. Rate limited per client IP and tenant.
+Always returns the same 200 body regardless of whether the identifier matched an eligible account. An unknown identifier, an inactive identity or tenant-user, an identity the tenant has taken off password login, and a successfully queued email are indistinguishable to the caller by response body, status code, or error code. Once the request is accepted for processing, the answer is sent after 500 ms, or after the next multiple of 500 ms when the work took longer, whatever the outcome. Rate limited per client IP and tenant.
 
 **Parameters**
 
@@ -18040,7 +18046,7 @@ Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-
 - **operationId**: `recordCrmContactLink`
 - **Security**: bearerAuth + tenantHeader
 
-The ONE audited path by which a platform contact is linked to a CRM person (ADR-0148 section 6). `method` comes from a CLOSED deterministic list (`first_party_form`, `reply_to_addressed_message`); any other value is `400 VALIDATION_ERROR`, and the database refuses it too. `contactRef` and `provenanceRef` are OPAQUE references (never a raw provider id, number or e-mail); there is no free text. A lead that does not exist in this tenant, a deleted or anonymised lead and a channel account the tenant does not own all answer the SAME `404`. The same live link replays as `200` with `duplicate: true`; the contact already live on another lead is `409 CONTACT_ALREADY_LINKED`. High-risk (identity linkage), audited at warning with ids and the method code only. Requires `crm_leads.contact_links.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A lead outside the caller's business scope answers the same `404` as a lead that does not exist (ADR-0181).
+The ONE audited path by which a platform contact is linked to a CRM person (ADR-0148 section 6). `method` comes from a CLOSED list; any other value is `400 VALIDATION_ERROR`, and the database refuses it too. `first_party_form` and `reply_to_addressed_message` record an act of the customer; `lead_created_from_conversation` and `staff_selected_existing_lead` an act of the signed-in person, with the conversation's id as `provenanceRef` (not checked here). `lead_created_from_conversation` needs a lead whose first source is `manual` on this channel account, otherwise `409 CONTACT_LINK_METHOD_NOT_APPLICABLE`. `contactRef` and `provenanceRef` are OPAQUE references (never a raw provider id, number or e-mail); there is no free text. A lead that does not exist in this tenant, a deleted or anonymised lead and a channel account the tenant does not own all answer the SAME `404`. The same live link replays as `200` with `duplicate: true`; the contact already live on another lead is `409 CONTACT_ALREADY_LINKED`. High-risk (identity linkage), audited at warning with ids and the method code only. Requires `crm_leads.contact_links.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A lead outside the caller's business scope answers the same `404` as a lead that does not exist (ADR-0181).
 
 **Parameters**
 
@@ -18053,17 +18059,17 @@ The ONE audited path by which a platform contact is linked to a CRM person (ADR-
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The existing live link (`duplicate: true`).                                                                    | object                                 |
-| 201    | The new link.                                                                                                  | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `CONTACT_ALREADY_LINKED`, `LEAD_MERGED`.                                | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).                                    | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                           | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The existing live link (`duplicate: true`).                                                                           | object                                 |
+| 201    | The new link.                                                                                                         | object                                 |
+| 400    | Validation error.                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `CONTACT_ALREADY_LINKED`, `CONTACT_LINK_METHOD_NOT_APPLICABLE`, `LEAD_MERGED`. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.        | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).                                           | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/crm-leads/contact-link-evidence/{id}` — One contact link evidence row
 
@@ -18451,17 +18457,17 @@ Needs `expectedVersion` (`409 VERSION_CONFLICT`). A contact value is never edite
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The lead.                                                                                                      | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `VERSION_CONFLICT`, `LEAD_NOT_OPEN`.                                    | [`ApiError`](#standard-error-envelope) |
-| 422    | `CONTACT_POINT_NOT_FOUND`.                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.          | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                                             | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The lead.                                                                                                                                                                                                                                                                               | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `VERSION_CONFLICT`, `LEAD_NOT_OPEN`, `RELATIONSHIP_ENDED` (a new name or contact point on a converted lead whose relationship ended and whose retention period has passed: the next sweep would erase it; revoking a contact point still works). | [`ApiError`](#standard-error-envelope) |
+| 422    | `CONTACT_POINT_NOT_FOUND`.                                                                                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/crm-leads/leads/{id}` — Soft-delete a lead
 
@@ -18953,7 +18959,7 @@ Returns the link of one lead (`link` is `null` when there is none): ids, the evi
 - **operationId**: `linkCrmLeadToProfile`
 - **Security**: bearerAuth + tenantHeader
 
-Links the lead to a profile through `profile_identity`'s port (owner decision O6, ADR-0153 N2). The body names the profile and a LIVE (not revoked, not erased) contact link evidence row of THIS lead; the evidence id becomes the link's provenance and its method the link's method (no new method). A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). A missing lead, a missing or foreign evidence row and a missing, deleted, merged or other-tenant profile all answer the SAME `404`. `409 LEAD_ALREADY_LINKED` when the lead is linked to another profile, `409 LEAD_MERGED` for an absorbed lead, `409 CRM_LEADS_TENANT_DISABLED` when the tenant switch is off; the same link replays as `200` with `duplicate: true`. High-risk, audited at warning with ids and the method code. Requires `crm_leads.profile_links.create`. A replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Links the lead to a profile through `profile_identity`'s port (owner decision O6, ADR-0153 N2). The body names the profile and a LIVE (not revoked, not erased) contact link evidence row of THIS lead; the evidence id becomes the link's provenance and its method the link's method; evidence recorded by a staff method is `409 PROFILE_LINK_EVIDENCE_NOT_ACCEPTED`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). A missing lead, a missing or foreign evidence row and a missing, deleted, merged or other-tenant profile all answer the SAME `404`. `409 LEAD_ALREADY_LINKED` when the lead is linked to another profile, `409 LEAD_MERGED` for an absorbed lead, `409 CRM_LEADS_TENANT_DISABLED` when the tenant switch is off; the same link replays as `200` with `duplicate: true`. High-risk, audited at warning with ids and the method code. Requires `crm_leads.profile_links.create`. A replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -18967,17 +18973,17 @@ Links the lead to a profile through `profile_identity`'s port (owner decision O6
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The same link already existed (idempotent).                                                                    | object                                 |
-| 201    | The link was recorded.                                                                                         | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | Conflict: `LEAD_ALREADY_LINKED`, `LEAD_MERGED`, `CRM_LEADS_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`.           | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).                                    | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 200    | The same link already existed (idempotent).                                                                                                | object                                 |
+| 201    | The link was recorded.                                                                                                                     | object                                 |
+| 400    | Validation error.                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `LEAD_ALREADY_LINKED`, `PROFILE_LINK_EVIDENCE_NOT_ACCEPTED`, `LEAD_MERGED`, `CRM_LEADS_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                             | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).                                                                | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/crm-leads/leads/{id}/profile-link/revoke` — Remove the link between a lead and its canonical profile
 
@@ -19475,12 +19481,12 @@ Issue #1681 (ADR-0153 test T-R1, ADR-0194). Counts of the append-only lead trans
 | 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
 
-### `GET /api/v1/crm-leads/settings` — The tenant switch and merge-undo window
+### `GET /api/v1/crm-leads/settings` — The tenant switch, the merge-undo window and the converted-identity period
 
 - **operationId**: `getCrmLeadsSettings`
 - **Security**: bearerAuth + tenantHeader
 
-A tenant that never set them is OFF (`enabled: false`, `mergeUndoHours: 168`). Requires `crm_leads.leads.read`.
+A tenant that never set them is OFF (`enabled: false`, `mergeUndoHours: 168`, `retentionConvertedIdentityMonths: null`). Requires `crm_leads.leads.read`.
 
 **Parameters**
 
@@ -19498,12 +19504,12 @@ A tenant that never set them is OFF (`enabled: false`, `mergeUndoHours: 168`). R
 | 403    | Access denied by RBAC/ABAC.                                                                           | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
 
-### `PATCH /api/v1/crm-leads/settings` — Switch the module on or off for this tenant
+### `PATCH /api/v1/crm-leads/settings` — Switch the module on or off for this tenant and set its periods
 
 - **operationId**: `updateCrmLeadsSettings`
 - **Security**: bearerAuth + tenantHeader
 
-High-risk (`configure`), audited at warning with the previous and new values. Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+`retentionConvertedIdentityMonths` decides when the sweep erases the name and the contact points of a converted lead, which cannot be undone. A caller confined to a business scope cannot send it (`403 ACCESS_DENIED`), and switching it on or making it shorter needs an enrolled MFA factor (`403 MFA_ENROLMENT_REQUIRED`, audited as `crm_leads.settings.mfa_refused` at warning). Making it longer or switching it off (`null`) needs none. Nothing is erased for 30 days after it is switched on or made shorter. High-risk (`configure`), audited at warning with the previous and new values. Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -19842,7 +19848,7 @@ Oldest first. A TENANT-WIDE caller keeps the original contract: an unknown lead 
 - **operationId**: `createCrmFollowUpStopSignal`
 - **Security**: bearerAuth + tenantHeader
 
-Cancels every open or escalated task of the lead and their pending notices; no task is created for the lead afterwards (a database trigger refuses one). The answer reports notices ALREADY handed to the e-mail outbox, never claimed to be recalled. `409 CRM_FOLLOW_UP_TENANT_DISABLED` while the tenant switch is off. High-risk, audited at warning. Requires `crm_follow_up.stop_signals.create`. The lead must exist in this tenant (`404`), and a caller CONFINED to a business scope (ADR-0183) must cover its pipeline: an uncovered lead answers the same `404` as a missing one BEFORE anything is written, also for a replay of an `Idempotency-Key` that once succeeded. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
+Cancels every open or escalated task of the lead and their pending notices; no task is created for the lead afterwards (a database trigger refuses one). `reply_received` does both for the tasks of rules only: a task that staff made stays open, and staff can still make one. The answer reports notices ALREADY handed to the e-mail outbox, never claimed to be recalled. `409 CRM_FOLLOW_UP_TENANT_DISABLED` while the tenant switch is off. High-risk, audited at warning. Requires `crm_follow_up.stop_signals.create`. The lead must exist in this tenant (`404`), and a caller CONFINED to a business scope (ADR-0183) must cover its pipeline: an uncovered lead answers the same `404` as a missing one BEFORE anything is written, also for a replay of an `Idempotency-Key` that once succeeded. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -19866,6 +19872,37 @@ Cancels every open or escalated task of the lead and their pending notices; no t
 | 409    | Conflict: `CRM_FOLLOW_UP_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`.                                             | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization).                                | [`ApiError`](#standard-error-envelope) |
+
+### `POST /api/v1/crm-follow-up/leads/{leadId}/tasks` — Make a dated follow-up task for a lead
+
+- **operationId**: `createCrmFollowUpStaffTask`
+- **Security**: bearerAuth + tenantHeader
+
+A task that a person makes, for themselves or for a colleague (Issue #2337). A reply of the lead neither refuses nor cancels it. `409 CRM_FOLLOW_UP_LEAD_STOPPED` with `error.details.reason`: `lead_closed` (merged, anonymized, converted, lost or disqualified, now or by a recorded stop, so also after a reopening), `consent_withdrawn` (an opt-out is in force, or staff recorded a withdrawal or a block) or `stopped` (staff stopped the follow-up). This is decided when the task is made; a later stop other than a reply cancels it. `409 STAFF_TASK_LIMIT_REACHED` (`error.details.limit`): the lead has the most live staff tasks it may have. `422 USER_NOT_FOUND`: the assignee, the caller included, does not hold `crm_follow_up.tasks.read` and `.tasks.update` over the pipeline of the lead. `404` for a lead that does not exist or that the caller's business scope (ADR-0183) does not cover, also for a replay. The title is free text about a person: the answer does not repeat it, no notice carries it, and it is emptied when the task ends (a legal hold delays that; it is not shown meanwhile). A control or invisible character in it is `400 VALIDATION_ERROR` with `code: INVISIBLE_CHARACTER` and the `position` (code point, from 0) in `error.details`. The assignee gets a notice when the task is due, and one at once when a colleague made it. A signed-in person only (`403 ACCESS_DENIED` for a machine credential). Audited. Requires `crm_follow_up.tasks.create`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
+
+**Parameters**
+
+| Name               | In     | Required | Type          | Description                                                                                                                                                                                                     |
+| ------------------ | ------ | -------- | ------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `X-Correlation-ID` | header | no       | string        |                                                                                                                                                                                                                 |
+| `Idempotency-Key`  | header | yes      | string        | Deduplicates a retried HTTP request. 1 to 255 visible ASCII characters (0x21-0x7E); any other value is refused at the edge with `400 IDEMPOTENCY_KEY_INVALID` before the route runs, on every route (ADR-0129). |
+| `leadId`           | path   | yes      | string (uuid) |                                                                                                                                                                                                                 |
+
+**Request body** (required): [`CrmFollowUpStaffTaskCreate`](#schema-crmfollowupstafftaskcreate)
+
+**Responses**
+
+| Status | Description                                                                                                                  | Schema                                 |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 201    | The task, without its title.                                                                                                 | object                                 |
+| 400    | Validation error.                                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                  | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_FOLLOW_UP_LEAD_STOPPED`, `STAFF_TASK_LIMIT_REACHED`, `CRM_FOLLOW_UP_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`. | [`ApiError`](#standard-error-envelope) |
+| 422    | `USER_NOT_FOUND`: the assignee cannot work on this task.                                                                     | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.               | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_FOLLOW_UP_DISABLED` (deployment switch off, answered after authorization).                                              | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/crm-follow-up/rules` — The tenant's follow-up rules
 
@@ -21448,9 +21485,9 @@ Per-tenant comment configuration. Every numeric bound mirrors a CHECK constraint
 
 ### Schema: CrmContactLinkMethod
 
-The CLOSED list of deterministic link methods (ADR-0148 section 6). Adding one needs an ADR amendment.
+The CLOSED list of link methods (ADR-0148 section 6). The first two record an act of the customer, the last two an act of the signed-in person. Adding one needs an ADR amendment.
 
-Enum values: `first_party_form`, `reply_to_addressed_message`.
+Enum values: `first_party_form`, `reply_to_addressed_message`, `lead_created_from_conversation`, `staff_selected_existing_lead`.
 
 **Example**
 
@@ -21862,6 +21899,24 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
 }
 ```
 
+### Schema: CrmFollowUpStaffTaskCreate
+
+| Field                  | Type               | Required | Nullable | Description                                                                                            |
+| ---------------------- | ------------------ | -------- | -------- | ------------------------------------------------------------------------------------------------------ |
+| `title`                | string             | yes      | no       | One line, without control or invisible characters. What to do; no contact details or identity numbers. |
+| `dueAt`                | string (date-time) | yes      | no       | With an offset from UTC, in the future and within 366 days.                                            |
+| `assigneeTenantUserId` | string (uuid)      | no       | no       | Who does it. The caller when left out.                                                                 |
+
+**Example**
+
+```json
+{
+  "title": "string",
+  "dueAt": "2026-01-01T00:00:00.000Z",
+  "assigneeTenantUserId": "00000000-0000-0000-0000-000000000000"
+}
+```
+
 ### Schema: CrmFollowUpStopSignalCreate
 
 | Field        | Type                                                                    | Required | Nullable | Description                           |
@@ -21936,17 +21991,19 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
 
 ### Schema: CrmLeadsSettingsPatch
 
-| Field            | Type    | Required | Nullable | Description |
-| ---------------- | ------- | -------- | -------- | ----------- |
-| `enabled`        | boolean | no       | no       |             |
-| `mergeUndoHours` | integer | no       | no       |             |
+| Field                              | Type    | Required | Nullable | Description                                                              |
+| ---------------------------------- | ------- | -------- | -------- | ------------------------------------------------------------------------ |
+| `enabled`                          | boolean | no       | no       |                                                                          |
+| `mergeUndoHours`                   | integer | no       | no       |                                                                          |
+| `retentionConvertedIdentityMonths` | integer | no       | yes      | `null` switches the erasure off; it does not bring back what was erased. |
 
 **Example**
 
 ```json
 {
   "enabled": false,
-  "mergeUndoHours": 1
+  "mergeUndoHours": 1,
+  "retentionConvertedIdentityMonths": 1
 }
 ```
 
@@ -22182,14 +22239,14 @@ The source of a machine intake. There is no `kind`: the route fixes it to `api`.
 
 ### Schema: CrmRecordContactLinkRequest
 
-| Field              | Type                                                   | Required | Nullable | Description                                                                                                               |
-| ------------------ | ------------------------------------------------------ | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `leadId`           | string (uuid)                                          | yes      | no       |                                                                                                                           |
-| `channelAccountId` | string (uuid)                                          | yes      | no       |                                                                                                                           |
-| `contactRef`       | string                                                 | yes      | no       |                                                                                                                           |
-| `method`           | [`CrmContactLinkMethod`](#schema-crmcontactlinkmethod) | yes      | no       |                                                                                                                           |
-| `provenanceRef`    | string                                                 | yes      | no       |                                                                                                                           |
-| `occurredAt`       | string (date-time)                                     | yes      | no       | When the customer did the thing that proves the link; not in the future (4 minutes of skew; the database CHECK allows 5). |
+| Field              | Type                                                   | Required | Nullable | Description                                                                                                                                                        |
+| ------------------ | ------------------------------------------------------ | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `leadId`           | string (uuid)                                          | yes      | no       |                                                                                                                                                                    |
+| `channelAccountId` | string (uuid)                                          | yes      | no       |                                                                                                                                                                    |
+| `contactRef`       | string                                                 | yes      | no       |                                                                                                                                                                    |
+| `method`           | [`CrmContactLinkMethod`](#schema-crmcontactlinkmethod) | yes      | no       |                                                                                                                                                                    |
+| `provenanceRef`    | string                                                 | yes      | no       |                                                                                                                                                                    |
+| `occurredAt`       | string (date-time)                                     | yes      | no       | When the customer, or for a staff method the signed-in person, did the thing the method names; not in the future (4 minutes of skew; the database CHECK allows 5). |
 
 **Example**
 
@@ -26757,7 +26814,7 @@ consumer/subscriber contract in this file).
 - `awcms.crm_leads.lead.consent_changed` — The consent authority changed or cleared the OPAQUE consent reference of a lead (Issue #1676, ADR-0153 N3). Producer: `consent-reference-directory.ts`'s `recordLeadConsentReference`, reached only through the `lead_consent_reference` port (no HTTP route, job or consumer writes a reference). Payload `CrmLeadConsentChanged`: the lead id, the reference (null when cleared), the authority's code and its change id; never a consent status, a purpose, a channel, a name, a contact value or a note. A replay, a stale change and a re-statement of the same reference publish nothing. A reference is NOT a consent: a consumer asks the authority, with the reference, when it needs the answer (ADR-0153 L11).
 - `awcms.crm_leads.lead.conversion_reversed` — The customer authority reversed a conversion (a refund, a cancellation): a correction by event, never an edit of history. Producer: `lead-lifecycle.ts`'s `reverseConversion`. Payload `CrmLeadConversionReversed`.
 - `awcms.crm_leads.lead.converted` — A conversion was recorded: confirmed by the customer authority (with its opaque `externalCustomerRef`) or a flagged manual conversion (`authority_unconfirmed`). Producer: `lead-lifecycle.ts`'s `recordConversion`. Payload `CrmLeadConverted`; never a note. A replayed confirmation publishes nothing. The lead module never creates the customer.
-- `awcms.crm_leads.lead.created` — A lead was created through an intake path, in the transaction that stored it (ADR-0153, Issue #1166). Producers: `crm-leads/application/lead-directory.ts`'s `createLead` (manual, import, api) and, for a lead the event dispatcher makes under a tenant intake rule (Issue #1674), the consumers `crm-leads/application/website-form-intake-consumer.ts` (source kind `website_form`) and `crm-leads/application/inbound-message-intake-consumer.ts` (source kind `inbound_message`: the channel-account reference is the Telegram bot, the lead is made from the contact's first qualifying message and carries no contact point). The envelope `payload` is `CrmLeadCreated`: opaque lead, pipeline, revision and first-touch ids, the initial stage key and closed category, the source kind with opaque channel-account and campaign references, the KINDS of contact point held (never their values) and the effective and recorded times. A replayed intake publishes nothing. Never a name, an address, a phone number or a note.
+- `awcms.crm_leads.lead.created` — A lead was created through an intake path, in the transaction that stored it (ADR-0153, Issue #1166). Producers: `crm-leads/application/lead-directory.ts`'s `createLead` (manual, import, api) and, for a lead the event dispatcher makes under a tenant intake rule (Issue #1674), the consumers `crm-leads/application/website-form-intake-consumer.ts` (source kind `website_form`) and `crm-leads/application/inbound-message-intake-consumer.ts` (source kind `inbound_message`: the channel-account reference is the Telegram bot, the lead is made from the contact's first qualifying message and carries no contact point). The envelope `payload` is `CrmLeadCreated`: opaque lead, pipeline, revision and first-touch ids, the initial stage key and closed category, the source kind with opaque channel-account and campaign references (and, for a lead from a website form, the opaque submission id), the KINDS of contact point held (never their values) and the effective and recorded times. A replayed intake publishes nothing. Never a name, an address, a phone number or a note.
 - `awcms.crm_leads.lead.lost` — A lead ENTERED a lost or disqualified stage. Producer: `lead-events.ts`'s `appendLeadTransition`. Payload `CrmLeadLost`; a stop signal for follow-up cadences (#1165).
 - `awcms.crm_leads.lead.merge_reverted` — A lead merge was rolled back within its undo window. Producer: `lead-lifecycle.ts`'s `revertMerge`. Payload `CrmLeadMergeReverted`.
 - `awcms.crm_leads.lead.merged` — Two leads of one pipeline were merged after human review. Producer: `lead-lifecycle.ts`'s `mergeLeads`. Payload `CrmLeadMerged`: the merge, survivor and absorbed lead ids and the undo deadline; never the reviewer's note.

@@ -137,7 +137,7 @@ describe("the port: neutral ground, counts only", () => {
       "crm_follow_up_stop"
     );
     expect(CAPABILITY_CONTRACT_VERSIONS.crm_follow_up_stop).toBe("1.2.0");
-    expect(CAPABILITY_CONTRACT_VERSIONS.crm_lead).toBe("1.3.0");
+    expect(CAPABILITY_CONTRACT_VERSIONS.crm_lead).toBe("1.5.0");
   });
 
   test("the port admits the reply kind (S1) and the two consent kinds (S3, with the sql/971 CHECK)", () => {

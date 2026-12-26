@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.md)
 
-<!-- i18n-source-hash: sha256:b2dbe79211fe0ae36f70aa8c6615bb4542dc2ce540c2ac02dfa67aeff434813b -->
+<!-- i18n-source-hash: sha256:d59a4d6902f4bebd169c163ac4aab1490697a6d1f90f5dae25784fc20627ec1c -->
 
 # ADR-0189 — Lead yang melewati jendela retensinya dianonimkan SECARA OTONOM oleh fungsi definer yang dilantai di basis data, dan lead terkonversi hanya kehilangan teks bebasnya
 
@@ -8,6 +8,7 @@
 - **Tanggal:** 2026-12-08
 - **Pengambil keputusan:** pemilik. Jendela retensi (pertanyaan terbuka O4 ADR-0153) diputuskan 2026-12-06 (dialog pilihan, "terima semua rekomendasi kebijakan crm_leads") dan dipertegas 2026-12-08 05:25 WIB: lead tak terkonversi tanpa perubahan tahap selama **12 bulan** dan lead `lost` atau `disqualified` **6 bulan** setelah ditutup dianonimkan oleh sapuan (catatan, referensi bukti, dan nilai ekstensi ikut terhapus); lead terkonversi menyimpan fakta corong tetapi **kehilangan teks bebasnya 90 hari setelah konversi**; tenant boleh memperpendek jendela dan TIDAK boleh memperpanjang batas platform. Tercatat di Isu #1682 dan #1830.
 - **Dibangun di atas:** [ADR-0153](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md) (bagian 7 dan O4), [ADR-0188](0188-profiles-and-identifiers-no-account-owns-are-anonymised-autonomously-90-days-after-a-soft-delete-by-a-definer-function-floored-in-the-database.id.md) (pola yang dipakai ulang: fungsi definer milik role NOLOGIN, kebijakan RESTRICTIVE pada umur dan pada nilai yang boleh ditulis, registry perujuk, legal hold yang menjeda kelas, baris crontab yang menunggu tinjauan run pertama), [ADR-0184](0184-the-ninety-day-account-anonymization-sweep-proposes-and-a-human-checker-decides.md), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md) dan penghapusan oleh subjek data sendiri (`anonymizeLead`), yang efeknya direproduksi persis oleh sapuan ini.
+- **Diamandemen:** 2026-12-26 (Isu #2338): nama dan titik kontak lead terkonversi boleh hilang setelah masa simpan yang ditetapkan tenant. Lihat amandemen di akhir; ia menggantikan kalimat terakhir Konteks 4, bagian terkonversi pada Keputusan 4 dan 5, dan keputusan terbuka 1.
 - **Terkait:** Isu [#1682](https://github.com/ahliweb/awcms/issues/1682), [#1830](https://github.com/ahliweb/awcms/issues/1830), [#1843](https://github.com/ahliweb/awcms/issues/1843).
 
 ## Konteks
@@ -55,7 +56,51 @@ Empat fakta membentuk pembangunannya:
 
 ## Keputusan terbuka
 
-1. **Lead terkonversi: titik kontak dan nama tampilan tetap.** Pemilik berkata "teks bebasnya" untuk kelas terkonversi; sapuan menghapus persis itu. Apakah titik kontak dan nama lead terkonversi juga harus dihapus setelah jendela lebih panjang belum diputuskan.
+1. **DIPUTUSKAN pada 2026-12-26, lihat amandemen di bawah.** Lead terkonversi: titik kontak dan nama tampilan tetap. Pemilik berkata "teks bebasnya" untuk kelas terkonversi; sapuan menghapus persis itu. Apakah titik kontak dan nama lead terkonversi juga harus dihapus setelah jendela lebih panjang belum diputuskan.
 2. **Lead yang di-merge: DIPUTUSKAN orchestrator (audit PR #1874, MEDIUM-1), lihat Keputusan 13.** Ia disapu pada jamnya sendiri setelah jendela undo tutup, karena membiarkannya akan membuat merge lead basi ke lead segar memperpanjang retensinya.
 3. **Jendela tenant belum ditampilkan.** Kolomnya, CHECK-nya, dan pembacaan sapuan sudah dibangun dan diuji; `PATCH /api/v1/crm-leads/settings` dan layar pengaturan belum membawanya (perubahan OpenAPI dan layar tersendiri).
 4. **`stage_entered_at` dapat ditulis aplikasi.** Trigger yang membuatnya hanya maju bersama perubahan tahap akan mengeraskan jam lebih lanjut; ia juga mengubah cara tes memundurkan fixture. Tidak dilakukan di sini.
+
+## Amandemen 2026-12-26 — nama dan titik kontak lead terkonversi hilang setelah masa simpan yang ditetapkan tenant (Isu #2338)
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-26, untuk titik mulainya, apa yang dihapus, tenggang 30 hari, dan penolakan nama baru.
+
+### Yang diputuskan
+
+1. **Tenant boleh menetapkan masa simpan, dan bawaannya mati.** `retention_converted_identity_months` (`sql/1008`), 1 sampai 120 atau kosong. Kosong berarti seperti semula di ADR ini: lead terkonversi menyimpan nama dan titik kontaknya.
+2. **Dihitung dari akhir hubungan pelanggan yang DILAPORKAN.** Modul pemilik hubungan melaporkannya lewat port (`recordRelationshipEnd`, `crm_lead` 1.5.0), dan bisa melaporkannya aktif lagi. Tanpa laporan tidak ada yang dihapus. Tanggal konversi bukan pengganti: itu akan menghapus nama pelanggan yang masih aktif.
+3. **Hanya nama tampilan dan titik kontak yang hilang.** Tautan percakapan dan tautan profil, rujukan pelanggan dan persetujuan, nilai bertipe, bukti milestone, dan jejak sumber tetap, begitu juga salinan di modul lain. Lead tetap `open` dan terhitung di funnel seperti semula. Karena itu ia tidak anonim, dan `identity_erased_at` mencatat bahwa nama dan titik kontaknya dihapus, selama hubungannya dilaporkan berakhir.
+4. **Tiga puluh hari untuk membetulkan kekeliruan.** Ini jam pertama sapuan yang diisi pemanggil, dan boleh berada di masa lalu. Lead baru jatuh tempo bila laporan dan pengaturannya sama-sama sudah berumur 30 hari. Trigger menulis kedua cap itu; memendekkan masa simpan memulai 30 harinya lagi, memperpanjang tidak.
+5. **Lantainya tetap di basis data.** Role pemilik tetap tidak bisa menulis akhir yang dilaporkan, capnya, atau pengaturannya. Dua ekspresi WITH CHECK mendapat satu cabang masing-masing: nama kosong dari lead terkonversi yang masa simpannya lewat, dan titik kontaknya. Lantai SELECT dan USING tidak berubah, jadi lead juga belum jatuh tempo sebelum jendela teks 90 harinya lewat. Pengaturan dibandingkan apa adanya, tanpa nilai bawaan, sehingga yang kosong tidak pernah terbaca sebagai satu bulan.
+6. **Setelah masa simpan lewat, nama atau titik kontak baru ditolak** (`409 RELATIONSHIP_ENDED`), karena putaran berikutnya akan menghapusnya. Mencabut titik kontak diizinkan.
+7. **Penyetelannya dijaga seperti pengaturan lain yang tak bisa dibatalkan:** `crm_leads.pipelines.configure`, tenant-wide, dan faktor MFA terdaftar untuk menyalakan atau memendekkannya.
+8. **Legal hold menjedanya** seperti bagian sapuan lainnya.
+9. **"Aktif lagi" disimpan walaupun modulnya mati.** Sapuan berjalan apa pun posisi saklarnya, jadi koreksi yang ditolak akan membuatnya menghapus nama pelanggan yang masih aktif. Laporan yang satu ini hanya bisa menghentikan penghapusan. Ini pengecualian dari ADR-0153 bagian 1 atas keputusan pemilik; laporan AKHIR tetap ditolak selama modul mati.
+
+### Konsekuensi
+
+- **Positif:** pengendali bisa menepati batas yang ia janjikan, dan funnel tidak berubah.
+- **Negatif:** pengaturan ini tidak berbuat apa-apa sampai modul produk melaporkan akhirnya. Belum ada modul di repo ini yang melakukannya, dan konversi yang dicatat dengan tangan tidak punya modul yang bisa.
+- **Negatif:** nama yang terhapus tidak kembali bila masa simpan dikosongkan atau hubungannya dilaporkan aktif lagi. Pemulihan dari cadangan mengembalikan nama, dan juga kehilangan laporan yang masuk sesudahnya: pemilik hubungan melapor lagi. Sampai itu selesai, legal hold harus mencakup lead-nya, sebab putaran harian berikutnya akan menjalankan akhir yang dibetulkan setelah cadangan dibuat.
+- **Negatif:** port menulis lead sebagai role permintaan. Job atau konsumen event yang berjalan sebagai `awcms_worker` tidak bisa memanggilnya.
+- Lead yang diserap merge memakai jamnya sendiri (Keputusan 13) dan tidak mengikuti hubungan lead yang menyerapnya.
+- **Rollback:** kosongkan pengaturannya. Itu menghentikan penghapusan berikutnya dan tidak memulihkan apa pun.
+
+### Alternatif yang ditolak
+
+- **Memakai tanggal konversi bila tidak ada laporan.** Ditolak pemilik.
+- **Menghapus semua yang dihapus anonimisasi.** Ditolak pemilik: hanya nama dan titik kontak.
+- **Menerima nama baru dan membiarkan sapuan menghapusnya lagi.** Orang yang mengetiknya akan melihatnya hilang tanpa keterangan.
+
+### Masih terbuka
+
+- Tautan profil lead seperti ini menahan profil yang tertaut dari retensi 90 hari ADR-0188 selama lead-nya ada.
+
+## Addendum 2026-12-26: judul tugas tindak lanjut buatan staf (Issue #2337)
+
+`crm_follow_up` kini menyimpan satu teks bebas tentang lead: judul tugas buatan staf (ADR-0159, addendum hari yang sama). Sapuan ini tidak menyentuhnya dan tetap berada di dalam `crm_leads`. Judul itu dihapus di sisi pemiliknya:
+
+- ia dikosongkan dalam pernyataan yang menyelesaikan atau membatalkan tugas, jadi tidak ada yang tersisa saat tugas milik lead terkonversi ditutup. Selama legal hold mencakup catatan tindak lanjut, judul tetap di baris data, dan langkah harian mengosongkannya setelah hold berakhir;
+- satu langkah harian `crm-follow-up:retention:purge` bertanya ke `CrmLeadPort.listErasedLeadIds` (`crm_lead` 1.4.0) lead mana dari tugas staf hidupnya yang sudah dianonimkan atau tidak ada lagi, lalu mengosongkan judul-judul itu. Anonimisasi tidak menerbitkan event, siapa pun pelakunya, jadi judul seperti itu bisa bertahan sampai run harian berikutnya. Legal hold pada catatan tindak lanjut menjeda langkah ini.
+
+Lead yang terkonversi, dan karena itu tidak pernah dianonimkan, mempertahankan judul tugas staf yang hidup sampai seseorang menutup tugasnya. Konversinya sendiri mencatat penghentian yang membatalkan tugas itu.

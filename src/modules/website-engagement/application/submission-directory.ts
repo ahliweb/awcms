@@ -26,6 +26,7 @@ import {
   type ChallengeOutcome,
   type ConsentPurpose,
   type InteractionType,
+  type RecordedWithdrawalReason,
   type SubmissionKind,
   type SubmissionPrivacyClass,
   type SubmissionStatus,
@@ -69,7 +70,7 @@ export type SubmissionView = {
     challenge: ChallengeOutcome;
   };
   withdrawnAt: string | null;
-  withdrawalReason: WithdrawalReason | null;
+  withdrawalReason: RecordedWithdrawalReason | null;
 };
 
 type SubmissionRow = {
@@ -101,7 +102,7 @@ type SubmissionRow = {
   origin_via: "origin" | "referer";
   challenge_outcome: ChallengeOutcome;
   withdrawn_at: Date | null;
-  withdrawal_reason: WithdrawalReason | null;
+  withdrawal_reason: RecordedWithdrawalReason | null;
 };
 
 function toView(row: SubmissionRow): SubmissionView {

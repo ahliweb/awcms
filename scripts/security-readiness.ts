@@ -138,6 +138,7 @@ import {
   ADMITTED_TELEGRAM_POST_URL_PATTERN
 } from "../src/modules/social-publishing/domain/social-dispatch-vocabulary";
 import { withTenantOrThrow } from "../src/lib/database/tenant-context";
+import { SYSTEM_WITHDRAWAL_REASONS } from "../src/modules/_shared/ports/website-submission-port";
 import { countPushAuthSecretsByKeyId } from "../src/modules/push-delivery/application/push-auth-secret-backfill";
 import { resolvePushAuthSecretRing } from "../src/modules/push-delivery/domain/push-auth-secret";
 import { resolveProcurementIdentifierRings } from "../src/modules/procurement/domain/procurement-identifier-protection";
@@ -2341,10 +2342,11 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   awcms_newsletter_subscribers: ["DELETE"],
   // ADR-0155 (Issue #1153) -- data-lifecycle:archive-purge (sql/325): the
   // retention sweep over website submissions. DELETE to remove aged rows; SELECT
-  // is COLUMN-ONLY (id, tenant_id, received_at): see WORKER_COLUMN_GRANTS. No
-  // UPDATE and no INSERT: a submission is evidence written by the public intake
-  // on awcms_app, and a compromised job can read no identifier, hash or
-  // ciphertext.
+  // is COLUMN-ONLY: see WORKER_COLUMN_GRANTS. No INSERT: a submission is evidence
+  // written by the public intake on awcms_app. UPDATE is column-only since
+  // sql/1025 (Issue #2340) and can only erase a live row
+  // (ENGAGEMENT_SUBMISSION_WORKER_WITHDRAWAL_POLICY, ENGAGEMENT_SUBMISSION_TRIGGERS).
+  // A compromised job can read no identifier, hash or ciphertext.
   awcms_engagement_submissions: ["DELETE"],
   // ADR-0152 (Issue #1156) -- data-lifecycle:archive-purge (sql/350): the
   // retention sweep over customer Telegram receipts and outbound rows. DELETE
@@ -2906,9 +2908,31 @@ export const WORKER_COLUMN_GRANTS: Record<
   awcms_newsletter_subscribers: { SELECT: ["id", "tenant_id", "created_at"] },
   // sql/325 (Issue #1153): the generic purge's candidate selection and delete
   // subquery need the key, the tenant and the cursor, nothing about the person.
+  // sql/1025 (Issue #2340): the withdrawal without a person reads the state and
+  // what its event carries, and writes the emptied columns and the withdrawal.
+  // Never `withdrawn_by`.
   awcms_engagement_submissions: {
-    SELECT: ["id", "tenant_id", "received_at"]
+    SELECT: [
+      "id",
+      "tenant_id",
+      "received_at",
+      "status",
+      "source_id",
+      "privacy_class"
+    ],
+    UPDATE: [
+      "contact_encrypted",
+      "email_hash",
+      "phone_hash",
+      "email_masked",
+      "phone_masked",
+      "status",
+      "withdrawn_at",
+      "withdrawal_reason"
+    ]
   },
+  // sql/1025: the code of the source, for the same event. No name, no token.
+  awcms_engagement_sources: { SELECT: ["id", "tenant_id", "code"] },
   // sql/350 (Issue #1156): the generic purge (receipts, messages) and the
   // lifecycle dry-run count (endpoints, contacts, consents) need the key, the
   // tenant and the cursor only: no hash, ciphertext, label or secret reference.
@@ -3622,6 +3646,20 @@ export const EMAIL_TEST_RECIPIENT_RETENTION_FLOOR_POLICY: PinnedPolicy = {
   expression: "(created_at < (now() - '30 days'::interval))"
 };
 
+/**
+ * sql/1025 (Issue #2340): the worker's UPDATE on website submissions, pinned to
+ * its exact canonical expressions. A live row becomes a withdrawn one, now, for a
+ * reason of the system, with its five contact columns empty.
+ */
+export const ENGAGEMENT_SUBMISSION_WORKER_WITHDRAWAL_POLICY: PinnedPolicy = {
+  table: "awcms_engagement_submissions",
+  policy: "awcms_engagement_submissions_worker_withdrawal",
+  role: WORKER_ROLE,
+  command: "w",
+  expression: "(status = 'received'::text)",
+  withCheck: `((status = 'withdrawn'::text) AND (withdrawn_at = now()) AND (withdrawal_reason = ANY (${deparsedTextArray(SYSTEM_WITHDRAWAL_REASONS)})) AND (contact_encrypted IS NULL) AND (email_hash IS NULL) AND (phone_hash IS NULL) AND (email_masked IS NULL) AND (phone_masked IS NULL))`
+};
+
 /** A trigger whose function body is pinned exactly (whitespace-normalised `prosrc`). */
 export type PinnedTrigger = {
   table: string;
@@ -3689,6 +3727,22 @@ export const EMAIL_PROVIDER_EVENT_TRIGGERS: readonly PinnedTrigger[] = [
     fn: "awcms_email_provider_events_delete_floor",
     events: "delete",
     body: "BEGIN IF OLD.received_at >= now() - interval '30 days' OR (OLD.review_status = 'pending' AND OLD.received_at >= now() - interval '365 days') THEN RAISE EXCEPTION 'a provider event is deleted only by retention, past its window' USING ERRCODE = '23514'; END IF; RETURN OLD; END;"
+  }
+];
+
+/**
+ * sql/1025 (Issue #2340): the evidence guard of website submissions. Its first
+ * branch refuses a job with one message before anything is compared with the
+ * stored row. Without it, the error of an UPDATE tells a job whether a guess at a
+ * contact value is right.
+ */
+export const ENGAGEMENT_SUBMISSION_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_engagement_submissions",
+    trigger: "awcms_engagement_submissions_evidence_guard",
+    fn: "awcms_engagement_submissions_evidence_guard",
+    events: "update",
+    body: "BEGIN IF pg_has_role(current_user, 'awcms_worker', 'USAGE') AND NOT EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) AND (NEW.status IS DISTINCT FROM 'withdrawn' OR NEW.contact_encrypted IS NOT NULL OR NEW.email_hash IS NOT NULL OR NEW.phone_hash IS NOT NULL OR NEW.email_masked IS NOT NULL OR NEW.phone_masked IS NOT NULL) THEN RAISE EXCEPTION 'a job may only withdraw a website submission and empty its contact' USING ERRCODE = '42501'; END IF; IF NEW.id IS DISTINCT FROM OLD.id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id OR NEW.source_id IS DISTINCT FROM OLD.source_id OR NEW.event_id IS DISTINCT FROM OLD.event_id OR NEW.kind IS DISTINCT FROM OLD.kind OR NEW.interaction_type IS DISTINCT FROM OLD.interaction_type OR NEW.topic IS DISTINCT FROM OLD.topic OR NEW.locale IS DISTINCT FROM OLD.locale OR NEW.privacy_class IS DISTINCT FROM OLD.privacy_class OR NEW.occurred_at IS DISTINCT FROM OLD.occurred_at OR NEW.received_at IS DISTINCT FROM OLD.received_at OR NEW.consent_purposes IS DISTINCT FROM OLD.consent_purposes OR NEW.consent_copy_version IS DISTINCT FROM OLD.consent_copy_version OR NEW.consent_page_path IS DISTINCT FROM OLD.consent_page_path OR NEW.consent_at IS DISTINCT FROM OLD.consent_at OR NEW.landing_path IS DISTINCT FROM OLD.landing_path OR NEW.referrer_host IS DISTINCT FROM OLD.referrer_host OR NEW.utm_source IS DISTINCT FROM OLD.utm_source OR NEW.utm_medium IS DISTINCT FROM OLD.utm_medium OR NEW.utm_campaign IS DISTINCT FROM OLD.utm_campaign OR NEW.utm_term IS DISTINCT FROM OLD.utm_term OR NEW.utm_content IS DISTINCT FROM OLD.utm_content OR NEW.origin_host IS DISTINCT FROM OLD.origin_host OR NEW.origin_via IS DISTINCT FROM OLD.origin_via OR NEW.challenge_outcome IS DISTINCT FROM OLD.challenge_outcome OR NEW.contract_version IS DISTINCT FROM OLD.contract_version THEN RAISE EXCEPTION 'a website submission is evidence; only its withdrawal may change' USING ERRCODE = '23514'; END IF; -- The identifiers (blob, hashes, masked values) change only BY a withdrawal, -- which erases them; until then, and after it, they are immutable. The shape -- CHECK additionally forces them to NULL on a withdrawn row. IF (NEW.contact_encrypted IS DISTINCT FROM OLD.contact_encrypted OR NEW.email_hash IS DISTINCT FROM OLD.email_hash OR NEW.phone_hash IS DISTINCT FROM OLD.phone_hash OR NEW.email_masked IS DISTINCT FROM OLD.email_masked OR NEW.phone_masked IS DISTINCT FROM OLD.phone_masked) AND NOT (OLD.status = 'received' AND NEW.status = 'withdrawn') THEN RAISE EXCEPTION 'a website submission is evidence; only its withdrawal may change' USING ERRCODE = '23514'; END IF; IF OLD.status = 'withdrawn' AND (NEW.status IS DISTINCT FROM OLD.status OR NEW.withdrawn_at IS DISTINCT FROM OLD.withdrawn_at OR NEW.withdrawal_reason IS DISTINCT FROM OLD.withdrawal_reason OR NEW.withdrawn_by IS DISTINCT FROM OLD.withdrawn_by) THEN RAISE EXCEPTION 'a withdrawal is one-way' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
   }
 ];
 
@@ -3877,6 +3931,79 @@ export const CRM_FOLLOW_UP_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
     body: "BEGIN IF OLD.status = 'pending' OR OLD.terminal_at IS NULL OR OLD.terminal_at >= now() - interval '365 days' OR NOT EXISTS ( SELECT 1 FROM awcms_crm_follow_up_tasks t WHERE t.tenant_id = OLD.tenant_id AND t.id = OLD.task_id AND t.status IN ('completed', 'cancelled') AND t.terminal_at < now() - interval '365 days' ) THEN RAISE EXCEPTION 'awcms_crm_follow_up: a notification is deleted only with its closed task, by retention, once settled for the whole window' USING ERRCODE = '23514'; END IF; RETURN OLD; END;"
   }
 ];
+
+/**
+ * sql/1023 (Issue #2337): the unattended worker makes tasks of rules only. A
+ * staff task survives a reply, so a job that could make one would be a way
+ * around the stop.
+ */
+export const CRM_FOLLOW_UP_STAFF_TASK_POLICIES: readonly PinnedPolicy[] = [
+  {
+    table: "awcms_crm_follow_up_tasks",
+    policy: "awcms_crm_follow_up_tasks_worker_rule_source",
+    role: WORKER_ROLE,
+    command: "a",
+    expression: "",
+    withCheck: "(source = 'rule'::text)"
+  }
+];
+
+/**
+ * sql/1023 (Issue #2337): the free-text title of a staff task does not outlive the
+ * task unless a legal hold covers it, whoever writes the closing statement; no
+ * path inserts a task that a stop or an opt-out refuses; and the source, the maker
+ * and the words of a task never change.
+ */
+export const CRM_FOLLOW_UP_STAFF_TASK_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_crm_follow_up_tasks",
+    trigger: "awcms_crm_follow_up_tasks_title_erasure",
+    fn: "awcms_crm_follow_up_task_title_erasure",
+    events: "insert_update",
+    body: "BEGIN IF TG_OP = 'INSERT' THEN NEW.title_erased_at := NULL; RETURN NEW; END IF; IF OLD.source = 'staff' AND NEW.title IS NOT NULL AND OLD.status NOT IN ('completed', 'cancelled') AND NEW.status IN ('completed', 'cancelled') AND NOT awcms_crm_follow_up_record_held(NEW.tenant_id) THEN NEW.title := NULL; END IF; NEW.title_erased_at := CASE WHEN OLD.title IS NOT NULL AND NEW.title IS NULL THEN now() ELSE OLD.title_erased_at END; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_crm_follow_up_tasks",
+    trigger: "awcms_crm_follow_up_tasks_insert_guard",
+    fn: "awcms_crm_follow_up_task_insert_guard",
+    events: "insert",
+    body: "BEGIN IF NEW.status <> 'open' OR NEW.version <> 1 THEN RAISE EXCEPTION 'awcms_crm_follow_up: a task is created open at version 1' USING ERRCODE = '23514'; END IF; IF awcms_crm_follow_up_stop_applies( NEW.tenant_id, NEW.lead_id, true, NEW.source_event_sequence, NEW.source) THEN RAISE EXCEPTION 'awcms_crm_follow_up: CRM_FOLLOW_UP_LEAD_STOPPED' USING ERRCODE = '23514'; END IF; -- An opt-out in force holds a cadence that would start, and a staff task too: -- fail-closed here, whatever path inserts the task. IF awcms_crm_follow_up_contact_opted_out(NEW.tenant_id, NEW.lead_id) THEN RAISE EXCEPTION 'awcms_crm_follow_up: CRM_FOLLOW_UP_CONSENT_HOLD' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_crm_follow_up_tasks",
+    trigger: "awcms_crm_follow_up_tasks_update_guard",
+    fn: "awcms_crm_follow_up_task_update_guard",
+    events: "update",
+    body: "BEGIN IF NEW.id IS DISTINCT FROM OLD.id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id OR NEW.lead_id IS DISTINCT FROM OLD.lead_id OR NEW.source IS DISTINCT FROM OLD.source OR NEW.created_by IS DISTINCT FROM OLD.created_by OR NEW.rule_id IS DISTINCT FROM OLD.rule_id OR NEW.rule_revision_id IS DISTINCT FROM OLD.rule_revision_id OR NEW.source_event_id IS DISTINCT FROM OLD.source_event_id OR NEW.trigger_kind IS DISTINCT FROM OLD.trigger_kind OR (NEW.title IS DISTINCT FROM OLD.title AND NOT (OLD.source = 'staff' AND NEW.title IS NULL)) OR NEW.assignee_mode IS DISTINCT FROM OLD.assignee_mode OR NEW.due_at IS DISTINCT FROM OLD.due_at OR NEW.escalate_at IS DISTINCT FROM OLD.escalate_at OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN RAISE EXCEPTION 'awcms_crm_follow_up: the identity of a task is immutable (%)', OLD.id USING ERRCODE = '23514'; END IF; IF OLD.status IN ('completed', 'cancelled') THEN IF NOT (OLD.title IS NOT NULL AND NEW.title IS NULL AND to_jsonb(NEW) - ARRAY['title', 'title_erased_at'] = to_jsonb(OLD) - ARRAY['title', 'title_erased_at']) THEN RAISE EXCEPTION 'awcms_crm_follow_up: a closed task is frozen (%)', OLD.id USING ERRCODE = '23514'; END IF; RETURN NEW; END IF; IF NEW.status IS DISTINCT FROM OLD.status AND NOT ( (OLD.status = 'open' AND NEW.status IN ('escalated', 'completed', 'cancelled')) OR (OLD.status = 'escalated' AND NEW.status IN ('completed', 'cancelled')) ) THEN RAISE EXCEPTION 'awcms_crm_follow_up: transition % -> % is not allowed', OLD.status, NEW.status USING ERRCODE = '23514'; END IF; IF NEW.version <> OLD.version + 1 THEN RAISE EXCEPTION 'awcms_crm_follow_up: a task change must bump its version by one' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  }
+];
+
+/** sql/1023 (Issue #2337): what those triggers ask. */
+export const CRM_FOLLOW_UP_STAFF_TASK_FUNCTIONS: readonly PinnedInvokerFunction[] =
+  [
+    {
+      signature: "awcms_crm_follow_up_record_held(uuid)",
+      returns: "boolean",
+      volatility: "v",
+      language: "plpgsql",
+      executors: [WORKER_ROLE, LEAST_PRIVILEGE_APP_ROLE],
+      body: "BEGIN PERFORM pg_advisory_xact_lock_shared(890417234, hashtext(p_tenant_id::text)); RETURN EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = p_tenant_id AND h.status = 'active' AND (h.descriptor_key IS NULL OR h.descriptor_key IN ('crm_follow_up.tasks', 'crm_follow_up.task_actions', 'crm_follow_up.notifications')) ); END;"
+    },
+    {
+      signature: "awcms_crm_follow_up_stop_covers(text,text)",
+      returns: "boolean",
+      volatility: "i",
+      executors: [WORKER_ROLE, LEAST_PRIVILEGE_APP_ROLE],
+      body: "SELECT p_kind IS DISTINCT FROM 'reply_received' OR p_task_source IS DISTINCT FROM 'staff'"
+    },
+    {
+      signature:
+        "awcms_crm_follow_up_stop_applies(uuid,uuid,boolean,bigint,text)",
+      returns: "boolean",
+      executors: [WORKER_ROLE, LEAST_PRIVILEGE_APP_ROLE],
+      body: "SELECT EXISTS ( SELECT 1 FROM awcms_crm_follow_up_stop_signals s WHERE s.tenant_id = p_tenant_id AND s.lead_id = p_lead_id AND awcms_crm_follow_up_stop_covers(s.kind, p_task_source) AND (p_task_source IS NOT DISTINCT FROM 'staff' OR s.source_event_sequence IS NULL OR awcms_crm_follow_up_cadence_start( p_tenant_id, p_lead_id, p_has_candidate, p_candidate) IS NULL OR s.source_event_sequence > awcms_crm_follow_up_cadence_start( p_tenant_id, p_lead_id, p_has_candidate, p_candidate)) AND (s.source <> 'inbound_event' OR s.kind NOT IN ('consent_withdrawn', 'sender_blocked') OR awcms_crm_follow_up_contact_opted_out(p_tenant_id, p_lead_id)) )"
+    }
+  ];
 
 /**
  * sql/500 (ADR-0177, audit INFO-1 of PR #1662): the trigger that makes a worker's
@@ -4420,6 +4547,10 @@ export type PinnedInvokerFunction = {
   /** `regprocedure` text, e.g. `awcms_x(uuid,uuid)`. */
   signature: string;
   returns: "boolean" | "SETOF uuid";
+  /** `pg_proc.provolatile`; STABLE when left out. */
+  volatility?: "i" | "s" | "v";
+  /** `sql` when left out. */
+  language?: "plpgsql";
   executors: readonly string[];
   body: string;
 };
@@ -4483,8 +4614,14 @@ export async function pinInvokerFunction(
   const differences: string[] = [];
 
   if (row.definer) differences.push("is SECURITY DEFINER");
-  if (row.volatility !== "s") differences.push("not STABLE");
-  if (row.language !== "sql") differences.push("not sql");
+  if (row.volatility !== (pin.volatility ?? "s")) {
+    differences.push(
+      pin.volatility ? `volatility is ${row.volatility}` : "not STABLE"
+    );
+  }
+  if (row.language !== (pin.language ?? "sql")) {
+    differences.push(`not ${pin.language ?? "sql"}`);
+  }
   if (row.result !== pin.returns) {
     differences.push(`returns ${row.result}, expected ${pin.returns}`);
   }
@@ -4735,6 +4872,21 @@ export const DOMAIN_EVENTS_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
 
 export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   {
+    // sql/1008 (Issue #2338): the relationship-end stamp decides when the
+    // identity of a converted lead may be erased; nothing may rewrite it later.
+    table: "awcms_crm_leads",
+    triggers: [
+      "awcms_crm_leads_consent_ref_erasure",
+      "awcms_crm_leads_conversion_consistency",
+      "awcms_crm_leads_relationship_end_stamp",
+      "awcms_crm_leads_stage_guard"
+    ]
+  },
+  {
+    table: "awcms_crm_leads_settings",
+    triggers: ["awcms_crm_leads_settings_identity_stamp"]
+  },
+  {
     // sql/985 (Issue #1933): the deletion-clock stamp and the worker's UPDATE
     // guard. No other trigger may sit beside them.
     table: "awcms_comments_reports",
@@ -4742,6 +4894,11 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
       "awcms_comments_reports_resolved_stamp",
       "awcms_comments_reports_worker_guard"
     ]
+  },
+  {
+    // sql/1025 (Issue #2340): no trigger may run beside the evidence guard.
+    table: "awcms_engagement_submissions",
+    triggers: ["awcms_engagement_submissions_evidence_guard"]
   },
   {
     table: "awcms_data_lifecycle_legal_holds",
@@ -4876,7 +5033,7 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   {
     // sql/369 (insert/update guards), sql/466 (terminal stamp + DELETE floor),
     // sql/750 (pipeline stamp, the one SECURITY DEFINER among them),
-    // sql/970 (sequence guard).
+    // sql/970 (sequence guard), sql/1023 (the end of a staff title).
     table: "awcms_crm_follow_up_tasks",
     triggers: [
       "awcms_crm_follow_up_tasks_delete_floor",
@@ -4884,6 +5041,7 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
       "awcms_crm_follow_up_tasks_pipeline_stamp",
       "awcms_crm_follow_up_tasks_sequence_guard",
       "awcms_crm_follow_up_tasks_terminal_stamp",
+      "awcms_crm_follow_up_tasks_title_erasure",
       "awcms_crm_follow_up_tasks_update_guard"
     ]
   },
@@ -6597,7 +6755,7 @@ export const CRM_LEAD_RETENTION_FUNCTIONS: readonly PinnedDefinerFunction[] = [
     owner: CRM_LEAD_RETAINER_ROLE,
     executors: [WORKER_ROLE, CRM_LEAD_RETAINER_ROLE],
     returns: "set",
-    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); v_unconverted integer; v_closed integer; v_text integer; BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not an -- empty answer that reads as \"nothing is due\". IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'lead retention is read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; -- A legal hold that reaches the class pauses all of it (fail closed). IF EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = p_tenant_id AND h.status = 'active' AND (h.descriptor_key IS NULL OR h.descriptor_key LIKE 'crm\\_leads.%') ) THEN RETURN; END IF; -- The tenant's windows, never longer than the platform's (the CHECKs say so -- too). No settings row, or a row never changed, is the platform limit. SELECT s.retention_unconverted_months, s.retention_closed_months, s.retention_converted_text_days INTO v_unconverted, v_closed, v_text FROM awcms_crm_leads_settings s WHERE s.tenant_id = p_tenant_id; v_unconverted := GREATEST(LEAST(COALESCE(v_unconverted, 12), 12), 1); v_closed := GREATEST(LEAST(COALESCE(v_closed, 6), 6), 1); v_text := GREATEST(LEAST(COALESCE(v_text, 90), 90), 7); RETURN QUERY ( SELECT 'anonymize'::text, l.id, l.stage_entered_at FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.status = 'open' AND ( ( l.stage_category IN ('new', 'working', 'qualified') AND l.stage_entered_at <= now() - make_interval(months => v_unconverted) ) OR ( l.stage_category IN ('lost', 'disqualified') AND l.stage_entered_at <= now() - make_interval(months => v_closed) ) ) ORDER BY l.stage_entered_at, l.id LIMIT p_limit ) UNION ALL ( -- A MERGED lead keeps its personal data like any other (merging a stale lead -- into a fresh one must not extend its retention). It is due on its OWN -- clock, once its merge can no longer be undone: the merge wrote the lead's -- `updated_at`, the undo window is at most 720 hours (sql/342 CHECK), so a -- lead not written for 30 days is past it. Any later write only delays. SELECT 'anonymize_merged'::text, l.id, l.stage_entered_at FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.status = 'merged' AND l.updated_at <= now() - interval '30 days' AND ( ( l.stage_category IN ('new', 'working', 'qualified') AND l.stage_entered_at <= now() - make_interval(months => v_unconverted) ) OR ( l.stage_category IN ('lost', 'disqualified') AND l.stage_entered_at <= now() - make_interval(months => v_closed) ) ) ORDER BY l.stage_entered_at, l.id LIMIT p_limit ) UNION ALL ( -- A converted lead is due only while some free text is left on it, so a -- lead already cleaned is never counted, never starves one that is not, -- and a note written after the first clean is caught by the next pass. SELECT 'erase_text'::text, l.id, l.stage_entered_at FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.status = 'open' AND l.stage_category = 'converted' AND l.stage_entered_at <= now() - make_interval(days => v_text) AND ( EXISTS ( SELECT 1 FROM awcms_crm_lead_transitions t WHERE t.tenant_id = l.tenant_id AND t.lead_id = l.id AND t.reason IS NOT NULL ) OR EXISTS ( SELECT 1 FROM awcms_crm_lead_conversions c WHERE c.tenant_id = l.tenant_id AND c.lead_id = l.id AND c.note IS NOT NULL ) OR EXISTS ( SELECT 1 FROM awcms_crm_lead_notes n WHERE n.tenant_id = l.tenant_id AND n.lead_id = l.id AND n.erased_at IS NULL ) OR EXISTS ( SELECT 1 FROM awcms_crm_lead_merges m WHERE m.tenant_id = l.tenant_id AND l.id IN (m.survivor_lead_id, m.absorbed_lead_id) AND m.note IS NOT NULL ) ) ORDER BY l.stage_entered_at, l.id LIMIT p_limit ); END;"
+    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); v_unconverted integer; v_closed integer; v_text integer; BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not an -- empty answer that reads as \"nothing is due\". IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'lead retention is read only for the transaction tenant' USING ERRCODE = '42501'; END IF; IF p_limit IS NULL OR p_limit < 1 THEN p_limit := 1; ELSIF p_limit > 1000 THEN p_limit := 1000; END IF; -- A legal hold that reaches the class pauses all of it (fail closed). IF EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = p_tenant_id AND h.status = 'active' AND (h.descriptor_key IS NULL OR h.descriptor_key LIKE 'crm\\_leads.%') ) THEN RETURN; END IF; -- The tenant's windows, never longer than the platform's (the CHECKs say so -- too). No settings row, or a row never changed, is the platform limit. SELECT s.retention_unconverted_months, s.retention_closed_months, s.retention_converted_text_days INTO v_unconverted, v_closed, v_text FROM awcms_crm_leads_settings s WHERE s.tenant_id = p_tenant_id; v_unconverted := GREATEST(LEAST(COALESCE(v_unconverted, 12), 12), 1); v_closed := GREATEST(LEAST(COALESCE(v_closed, 6), 6), 1); v_text := GREATEST(LEAST(COALESCE(v_text, 90), 90), 7); RETURN QUERY ( SELECT 'anonymize'::text, l.id, l.stage_entered_at FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.status = 'open' AND ( ( l.stage_category IN ('new', 'working', 'qualified') AND l.stage_entered_at <= now() - make_interval(months => v_unconverted) ) OR ( l.stage_category IN ('lost', 'disqualified') AND l.stage_entered_at <= now() - make_interval(months => v_closed) ) ) ORDER BY l.stage_entered_at, l.id LIMIT p_limit ) UNION ALL ( -- A MERGED lead keeps its personal data like any other (merging a stale lead -- into a fresh one must not extend its retention). It is due on its OWN -- clock, once its merge can no longer be undone: the merge wrote the lead's -- `updated_at`, the undo window is at most 720 hours (sql/342 CHECK), so a -- lead not written for 30 days is past it. Any later write only delays. SELECT 'anonymize_merged'::text, l.id, l.stage_entered_at FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.status = 'merged' AND l.updated_at <= now() - interval '30 days' AND ( ( l.stage_category IN ('new', 'working', 'qualified') AND l.stage_entered_at <= now() - make_interval(months => v_unconverted) ) OR ( l.stage_category IN ('lost', 'disqualified') AND l.stage_entered_at <= now() - make_interval(months => v_closed) ) ) ORDER BY l.stage_entered_at, l.id LIMIT p_limit ) UNION ALL ( -- A converted lead is due only while some free text is left on it, so a -- lead already cleaned is never counted, never starves one that is not, -- and a note written after the first clean is caught by the next pass. SELECT 'erase_text'::text, l.id, l.stage_entered_at FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.status = 'open' AND l.stage_category = 'converted' AND l.stage_entered_at <= now() - make_interval(days => v_text) AND ( EXISTS ( SELECT 1 FROM awcms_crm_lead_transitions t WHERE t.tenant_id = l.tenant_id AND t.lead_id = l.id AND t.reason IS NOT NULL ) OR EXISTS ( SELECT 1 FROM awcms_crm_lead_conversions c WHERE c.tenant_id = l.tenant_id AND c.lead_id = l.id AND c.note IS NOT NULL ) OR EXISTS ( SELECT 1 FROM awcms_crm_lead_notes n WHERE n.tenant_id = l.tenant_id AND n.lead_id = l.id AND n.erased_at IS NULL ) OR EXISTS ( SELECT 1 FROM awcms_crm_lead_merges m WHERE m.tenant_id = l.tenant_id AND l.id IN (m.survivor_lead_id, m.absorbed_lead_id) AND m.note IS NOT NULL ) ) ORDER BY l.stage_entered_at, l.id LIMIT p_limit ) UNION ALL ( -- The NAME and the CONTACT POINTS of a converted lead (Issue #2338). Off -- until the tenant sets a period, and never without a reported end of the -- relationship. No COALESCE and no GREATEST around the setting: either would -- turn \"off\" (NULL) into a number. Only once the text window has passed too, -- because the floors do not show the lead to this role before that. A -- REVOKED contact point still holds its value, so what counts is `erased_at`. SELECT 'erase_identity'::text, l.id, l.relationship_ended_at FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.status = 'open' AND l.stage_category = 'converted' AND l.stage_entered_at <= now() - make_interval(days => v_text) AND EXISTS ( SELECT 1 FROM awcms_crm_leads_settings s WHERE s.tenant_id = l.tenant_id AND s.retention_converted_identity_months BETWEEN 1 AND 120 AND s.retention_converted_identity_changed_at <= now() - interval '30 days' AND l.relationship_end_recorded_at <= now() - interval '30 days' AND l.relationship_ended_at <= now() - make_interval(months => s.retention_converted_identity_months) ) AND ( l.display_name IS NOT NULL OR EXISTS ( SELECT 1 FROM awcms_crm_lead_contact_points c WHERE c.tenant_id = l.tenant_id AND c.lead_id = l.id AND c.erased_at IS NULL ) ) ORDER BY l.relationship_ended_at, l.id LIMIT p_limit ); END;"
   },
   {
     signature: "awcms_crm_lead_retention_held(uuid)",
@@ -6612,7 +6770,7 @@ export const CRM_LEAD_RETENTION_FUNCTIONS: readonly PinnedDefinerFunction[] = [
     executors: [WORKER_ROLE],
     volatility: "v",
     returns: "set",
-    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); v_candidates uuid[]; v_text_candidates uuid[]; v_anonymize uuid[]; v_text uuid[]; v_anonymized integer := 0; v_texts integer := 0; v_merged integer := 0; BEGIN -- Only the transaction's own tenant, checked HERE and not left to the due -- function (see the profile sweep of sql/940 for why). IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'lead retention is applied only for the transaction tenant' USING ERRCODE = '42501'; END IF; -- The guard triggers of the lead tables include two DEFERRED constraint -- triggers; run them inside this function (as the owner role) and not at -- commit (as the worker, which holds no table privilege). SET CONSTRAINTS awcms_crm_leads_conversion_consistency, awcms_crm_lead_conversions_consistency IMMEDIATE; SELECT coalesce(array_agg(d.lead_id) FILTER (WHERE d.action IN ('anonymize', 'anonymize_merged')), '{}'), coalesce(array_agg(d.lead_id) FILTER (WHERE d.action = 'erase_text'), '{}') INTO v_candidates, v_text_candidates FROM awcms_crm_lead_retention_due(p_tenant_id, p_limit) d; -- Lock the rows and re-check them: the SELECT ... FOR UPDATE goes through the -- UPDATE floor, so a lead that moved stage (or was anonymised by a person) -- since the list was read is no longer returned and nothing is erased for it. SELECT coalesce(array_agg(x.id), '{}'), count(*) FILTER (WHERE x.status = 'merged')::integer INTO v_anonymize, v_merged FROM ( SELECT l.id, l.status FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.id = ANY (v_candidates) AND l.status IN ('open', 'merged') AND l.stage_category <> 'converted' ORDER BY l.id FOR UPDATE ) x; SELECT coalesce(array_agg(x.id), '{}') INTO v_text FROM ( SELECT l.id FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.id = ANY (v_text_candidates) AND l.status = 'open' AND l.stage_category = 'converted' ORDER BY l.id FOR UPDATE ) x; IF cardinality(v_anonymize) > 0 THEN UPDATE awcms_crm_lead_contact_points SET value_encrypted = NULL, value_hash = NULL, value_masked = NULL, erased_at = now() WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize) AND erased_at IS NULL; -- The contact link is revoked (no person revokes it: `revoked_by` stays -- NULL, which sql/980 allows for this one code) and its reference erased. UPDATE awcms_contact_link_evidence SET contact_ref = NULL, erased_at = now(), revoked_at = COALESCE(revoked_at, now()), revoke_reason = COALESCE(revoke_reason, 'lead_anonymized') WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize) AND erased_at IS NULL; UPDATE awcms_crm_lead_extensions SET value_text = NULL, value_number = NULL, value_date = NULL, value_boolean = NULL, updated_at = now(), updated_by = NULL WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize) AND num_nonnulls(value_text, value_number, value_date, value_boolean) > 0; END IF; IF cardinality(v_text) > 0 THEN UPDATE awcms_crm_lead_notes SET body = NULL, erased_at = now(), erase_reason = 'retention_sweep' WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_text) AND erased_at IS NULL; END IF; IF cardinality(v_anonymize) + cardinality(v_text) > 0 THEN UPDATE awcms_crm_lead_transitions SET reason = NULL WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize || v_text) AND reason IS NOT NULL; UPDATE awcms_crm_lead_conversions SET note = NULL WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize || v_text) AND note IS NOT NULL; UPDATE awcms_crm_lead_merges SET note = NULL WHERE tenant_id = p_tenant_id AND (survivor_lead_id = ANY (v_anonymize || v_text) OR absorbed_lead_id = ANY (v_anonymize || v_text)) AND note IS NOT NULL; END IF; IF cardinality(v_anonymize) > 0 THEN -- A merged lead keeps its pointer only while it is `merged`; an erased lead -- is never a rollback target (as in the person's own erasure). WITH done AS ( UPDATE awcms_crm_leads SET display_name = NULL, status = 'anonymized', merged_into_lead_id = NULL, anonymized_at = now(), version = version + 1, updated_at = now(), updated_by = NULL WHERE tenant_id = p_tenant_id AND id = ANY (v_anonymize) AND status IN ('open', 'merged') RETURNING 1 ) SELECT count(*)::integer INTO v_anonymized FROM done; -- AFTER the lead says `anonymized`: the milestone guard (sql/821) and the -- floor of the notes allow these changes only for an anonymised lead. UPDATE awcms_crm_lead_notes SET body = NULL, erased_at = now(), erase_reason = 'lead_anonymized' WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize) AND erased_at IS NULL; UPDATE awcms_crm_lead_milestones SET evidence_ref = NULL WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize) AND evidence_ref IS NOT NULL; END IF; v_texts := cardinality(v_text); -- A hold placed by another session while this pass ran makes the floors refuse -- the writes that came after it: the pass would then have erased the contact -- points of a lead it did not anonymise. Roll the whole transaction back -- (serialization_failure) rather than commit half an erasure; with a hold -- present from the start the due list is empty and nothing reaches here. IF cardinality(v_candidates) + cardinality(v_text_candidates) > 0 AND EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = p_tenant_id AND h.status = 'active' AND (h.descriptor_key IS NULL OR h.descriptor_key LIKE 'crm\\_leads.%') ) THEN RAISE EXCEPTION 'a legal hold appeared while the lead retention pass ran' USING ERRCODE = '40001'; END IF; SET CONSTRAINTS awcms_crm_leads_conversion_consistency, awcms_crm_lead_conversions_consistency DEFERRED; RETURN QUERY SELECT v_anonymized, v_texts, v_merged; END;"
+    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); v_candidates uuid[]; v_text_candidates uuid[]; v_identity_candidates uuid[]; v_anonymize uuid[]; v_text uuid[]; v_identity uuid[]; v_anonymized integer := 0; v_texts integer := 0; v_merged integer := 0; v_identities integer := 0; BEGIN -- Only the transaction's own tenant, checked HERE and not left to the due -- function (see the profile sweep of sql/940 for why). IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'lead retention is applied only for the transaction tenant' USING ERRCODE = '42501'; END IF; -- The guard triggers of the lead tables include two DEFERRED constraint -- triggers; run them inside this function (as the owner role) and not at -- commit (as the worker, which holds no table privilege). SET CONSTRAINTS awcms_crm_leads_conversion_consistency, awcms_crm_lead_conversions_consistency IMMEDIATE; SELECT coalesce(array_agg(d.lead_id) FILTER (WHERE d.action IN ('anonymize', 'anonymize_merged')), '{}'), coalesce(array_agg(d.lead_id) FILTER (WHERE d.action = 'erase_text'), '{}'), coalesce(array_agg(d.lead_id) FILTER (WHERE d.action = 'erase_identity'), '{}') INTO v_candidates, v_text_candidates, v_identity_candidates FROM awcms_crm_lead_retention_due(p_tenant_id, p_limit) d; -- Lock the rows and re-check them: the SELECT ... FOR UPDATE goes through the -- UPDATE floor, so a lead that moved stage (or was anonymised by a person) -- since the list was read is no longer returned and nothing is erased for it. SELECT coalesce(array_agg(x.id), '{}'), count(*) FILTER (WHERE x.status = 'merged')::integer INTO v_anonymize, v_merged FROM ( SELECT l.id, l.status FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.id = ANY (v_candidates) AND l.status IN ('open', 'merged') AND l.stage_category <> 'converted' ORDER BY l.id FOR UPDATE ) x; SELECT coalesce(array_agg(x.id), '{}') INTO v_text FROM ( SELECT l.id FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.id = ANY (v_text_candidates) AND l.status = 'open' AND l.stage_category = 'converted' ORDER BY l.id FOR UPDATE ) x; -- The same lock for the name and the contact points, with the WHOLE condition -- repeated: a relationship reported as active again since the list was read is -- skipped here, instead of failing the pass at the floor. SELECT coalesce(array_agg(x.id), '{}') INTO v_identity FROM ( SELECT l.id FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.id = ANY (v_identity_candidates) AND l.status = 'open' AND l.stage_category = 'converted' AND EXISTS ( SELECT 1 FROM awcms_crm_leads_settings s WHERE s.tenant_id = l.tenant_id AND s.retention_converted_identity_months BETWEEN 1 AND 120 AND s.retention_converted_identity_changed_at <= now() - interval '30 days' AND l.relationship_end_recorded_at <= now() - interval '30 days' AND l.relationship_ended_at <= now() - make_interval(months => s.retention_converted_identity_months) ) ORDER BY l.id FOR UPDATE ) x; IF cardinality(v_identity) > 0 THEN UPDATE awcms_crm_lead_contact_points SET value_encrypted = NULL, value_hash = NULL, value_masked = NULL, erased_at = now() WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_identity) AND erased_at IS NULL; -- The lead stays open and converted: the stage, the conversion and every -- funnel fact are untouched. `identity_erased_at` says what happened. WITH done AS ( UPDATE awcms_crm_leads SET display_name = NULL, identity_erased_at = now(), version = version + 1, updated_at = now(), updated_by = NULL WHERE tenant_id = p_tenant_id AND id = ANY (v_identity) RETURNING 1 ) SELECT count(*)::integer INTO v_identities FROM done; END IF; IF cardinality(v_anonymize) > 0 THEN UPDATE awcms_crm_lead_contact_points SET value_encrypted = NULL, value_hash = NULL, value_masked = NULL, erased_at = now() WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize) AND erased_at IS NULL; -- The contact link is revoked (no person revokes it: `revoked_by` stays -- NULL, which sql/980 allows for this one code) and its reference erased. UPDATE awcms_contact_link_evidence SET contact_ref = NULL, erased_at = now(), revoked_at = COALESCE(revoked_at, now()), revoke_reason = COALESCE(revoke_reason, 'lead_anonymized') WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize) AND erased_at IS NULL; UPDATE awcms_crm_lead_extensions SET value_text = NULL, value_number = NULL, value_date = NULL, value_boolean = NULL, updated_at = now(), updated_by = NULL WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize) AND num_nonnulls(value_text, value_number, value_date, value_boolean) > 0; END IF; IF cardinality(v_text) > 0 THEN UPDATE awcms_crm_lead_notes SET body = NULL, erased_at = now(), erase_reason = 'retention_sweep' WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_text) AND erased_at IS NULL; END IF; IF cardinality(v_anonymize) + cardinality(v_text) > 0 THEN UPDATE awcms_crm_lead_transitions SET reason = NULL WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize || v_text) AND reason IS NOT NULL; UPDATE awcms_crm_lead_conversions SET note = NULL WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize || v_text) AND note IS NOT NULL; UPDATE awcms_crm_lead_merges SET note = NULL WHERE tenant_id = p_tenant_id AND (survivor_lead_id = ANY (v_anonymize || v_text) OR absorbed_lead_id = ANY (v_anonymize || v_text)) AND note IS NOT NULL; END IF; IF cardinality(v_anonymize) > 0 THEN -- A merged lead keeps its pointer only while it is `merged`; an erased lead -- is never a rollback target (as in the person's own erasure). WITH done AS ( UPDATE awcms_crm_leads SET display_name = NULL, status = 'anonymized', merged_into_lead_id = NULL, anonymized_at = now(), version = version + 1, updated_at = now(), updated_by = NULL WHERE tenant_id = p_tenant_id AND id = ANY (v_anonymize) AND status IN ('open', 'merged') RETURNING 1 ) SELECT count(*)::integer INTO v_anonymized FROM done; -- AFTER the lead says `anonymized`: the milestone guard (sql/821) and the -- floor of the notes allow these changes only for an anonymised lead. UPDATE awcms_crm_lead_notes SET body = NULL, erased_at = now(), erase_reason = 'lead_anonymized' WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize) AND erased_at IS NULL; UPDATE awcms_crm_lead_milestones SET evidence_ref = NULL WHERE tenant_id = p_tenant_id AND lead_id = ANY (v_anonymize) AND evidence_ref IS NOT NULL; END IF; v_texts := cardinality(v_text); -- A hold placed by another session while this pass ran makes the floors refuse -- the writes that came after it: the pass would then have erased the contact -- points of a lead it did not anonymise. Roll the whole transaction back -- (serialization_failure) rather than commit half an erasure; with a hold -- present from the start the due list is empty and nothing reaches here. IF cardinality(v_candidates) + cardinality(v_text_candidates) + cardinality(v_identity_candidates) > 0 AND EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = p_tenant_id AND h.status = 'active' AND (h.descriptor_key IS NULL OR h.descriptor_key LIKE 'crm\\_leads.%') ) THEN RAISE EXCEPTION 'a legal hold appeared while the lead retention pass ran' USING ERRCODE = '40001'; END IF; SET CONSTRAINTS awcms_crm_leads_conversion_consistency, awcms_crm_lead_conversions_consistency DEFERRED; RETURN QUERY SELECT v_anonymized, v_texts, v_merged, v_identities; END;"
   }
 ];
 
@@ -6653,7 +6811,7 @@ export const CRM_LEAD_RETAINER_FLOOR_POLICIES: readonly PinnedPolicy[] = [
     expression:
       "((EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_contact_points.tenant_id) AND (l.id = awcms_crm_lead_contact_points.lead_id)))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_crm_lead_contact_points.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key ~~ 'crm\\_leads.%'::text)))))))",
     withCheck:
-      "((value_encrypted IS NULL) AND (value_hash IS NULL) AND (value_masked IS NULL) AND (erased_at = now()) AND (EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_contact_points.tenant_id) AND (l.id = awcms_crm_lead_contact_points.lead_id) AND (l.stage_category <> 'converted'::text)))))"
+      "((value_encrypted IS NULL) AND (value_hash IS NULL) AND (value_masked IS NULL) AND (erased_at = now()) AND (EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE ((l.tenant_id = awcms_crm_lead_contact_points.tenant_id) AND (l.id = awcms_crm_lead_contact_points.lead_id) AND ((l.stage_category <> 'converted'::text) OR ((l.status = 'open'::text) AND (EXISTS ( SELECT 1 FROM awcms_crm_leads_settings s WHERE ((s.tenant_id = l.tenant_id) AND ((s.retention_converted_identity_months >= 1) AND (s.retention_converted_identity_months <= 120)) AND (s.retention_converted_identity_changed_at <= (now() - '30 days'::interval)) AND (l.relationship_end_recorded_at <= (now() - '30 days'::interval)) AND (l.relationship_ended_at <= (now() - make_interval(months => s.retention_converted_identity_months))))))))))))"
   },
   {
     table: "awcms_crm_lead_contact_points",
@@ -6779,7 +6937,7 @@ export const CRM_LEAD_RETAINER_FLOOR_POLICIES: readonly PinnedPolicy[] = [
     expression:
       "((((status = 'open'::text) AND (((stage_category = ANY (ARRAY['new'::text, 'working'::text, 'qualified'::text])) AND (stage_entered_at <= (now() - make_interval(months => GREATEST(LEAST(COALESCE(( SELECT s.retention_unconverted_months FROM awcms_crm_leads_settings s WHERE (s.tenant_id = awcms_crm_leads.tenant_id)), 12), 12), 1))))) OR ((stage_category = ANY (ARRAY['lost'::text, 'disqualified'::text])) AND (stage_entered_at <= (now() - make_interval(months => GREATEST(LEAST(COALESCE(( SELECT s.retention_closed_months FROM awcms_crm_leads_settings s WHERE (s.tenant_id = awcms_crm_leads.tenant_id)), 6), 6), 1))))) OR ((stage_category = 'converted'::text) AND (stage_entered_at <= (now() - make_interval(days => GREATEST(LEAST(COALESCE(( SELECT s.retention_converted_text_days FROM awcms_crm_leads_settings s WHERE (s.tenant_id = awcms_crm_leads.tenant_id)), 90), 90), 7))))))) OR ((status = 'merged'::text) AND (updated_at <= (now() - '30 days'::interval)) AND (((stage_category = ANY (ARRAY['new'::text, 'working'::text, 'qualified'::text])) AND (stage_entered_at <= (now() - make_interval(months => GREATEST(LEAST(COALESCE(( SELECT s.retention_unconverted_months FROM awcms_crm_leads_settings s WHERE (s.tenant_id = awcms_crm_leads.tenant_id)), 12), 12), 1))))) OR ((stage_category = ANY (ARRAY['lost'::text, 'disqualified'::text])) AND (stage_entered_at <= (now() - make_interval(months => GREATEST(LEAST(COALESCE(( SELECT s.retention_closed_months FROM awcms_crm_leads_settings s WHERE (s.tenant_id = awcms_crm_leads.tenant_id)), 6), 6), 1)))))))) AND (NOT (EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE ((h.tenant_id = awcms_crm_leads.tenant_id) AND (h.status = 'active'::text) AND ((h.descriptor_key IS NULL) OR (h.descriptor_key ~~ 'crm\\_leads.%'::text)))))))",
     withCheck:
-      "((status = 'anonymized'::text) AND (display_name IS NULL) AND (merged_into_lead_id IS NULL) AND (anonymized_at = now()) AND (updated_at = now()) AND (updated_by IS NULL) AND (((stage_category = ANY (ARRAY['new'::text, 'working'::text, 'qualified'::text])) AND (stage_entered_at <= (now() - make_interval(months => GREATEST(LEAST(COALESCE(( SELECT s.retention_unconverted_months FROM awcms_crm_leads_settings s WHERE (s.tenant_id = awcms_crm_leads.tenant_id)), 12), 12), 1))))) OR ((stage_category = ANY (ARRAY['lost'::text, 'disqualified'::text])) AND (stage_entered_at <= (now() - make_interval(months => GREATEST(LEAST(COALESCE(( SELECT s.retention_closed_months FROM awcms_crm_leads_settings s WHERE (s.tenant_id = awcms_crm_leads.tenant_id)), 6), 6), 1)))))))"
+      "(((status = 'anonymized'::text) AND (display_name IS NULL) AND (merged_into_lead_id IS NULL) AND (anonymized_at = now()) AND (updated_at = now()) AND (updated_by IS NULL) AND (((stage_category = ANY (ARRAY['new'::text, 'working'::text, 'qualified'::text])) AND (stage_entered_at <= (now() - make_interval(months => GREATEST(LEAST(COALESCE(( SELECT s.retention_unconverted_months FROM awcms_crm_leads_settings s WHERE (s.tenant_id = awcms_crm_leads.tenant_id)), 12), 12), 1))))) OR ((stage_category = ANY (ARRAY['lost'::text, 'disqualified'::text])) AND (stage_entered_at <= (now() - make_interval(months => GREATEST(LEAST(COALESCE(( SELECT s.retention_closed_months FROM awcms_crm_leads_settings s WHERE (s.tenant_id = awcms_crm_leads.tenant_id)), 6), 6), 1))))))) OR ((status = 'open'::text) AND (stage_category = 'converted'::text) AND (display_name IS NULL) AND (merged_into_lead_id IS NULL) AND (anonymized_at IS NULL) AND (identity_erased_at = now()) AND (updated_at = now()) AND (updated_by IS NULL) AND (EXISTS ( SELECT 1 FROM awcms_crm_leads_settings s WHERE ((s.tenant_id = awcms_crm_leads.tenant_id) AND ((s.retention_converted_identity_months >= 1) AND (s.retention_converted_identity_months <= 120)) AND (s.retention_converted_identity_changed_at <= (now() - '30 days'::interval)) AND (awcms_crm_leads.relationship_end_recorded_at <= (now() - '30 days'::interval)) AND (awcms_crm_leads.relationship_ended_at <= (now() - make_interval(months => s.retention_converted_identity_months))))))))"
   },
   {
     table: "awcms_crm_leads",
@@ -6792,10 +6950,30 @@ export const CRM_LEAD_RETAINER_FLOOR_POLICIES: readonly PinnedPolicy[] = [
 ];
 
 /**
+ * sql/1008 (Issue #2338): the only writers of the two stamps a converted lead's
+ * erasure waits 30 days on, whoever writes the row. Without them a caller could
+ * backdate a report or a setting and the name would go at the next daily pass.
+ */
+export const CRM_LEAD_RELATIONSHIP_END_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_crm_leads",
+    trigger: "awcms_crm_leads_relationship_end_stamp",
+    fn: "awcms_crm_leads_relationship_end_stamp",
+    body: "BEGIN IF NEW.stage_category <> 'converted' OR NEW.status = 'anonymized' THEN -- A report is about a live conversion. After a reversal the next conversion -- starts with none, and an anonymised lead carries no reference. NEW.relationship_ended_at := NULL; NEW.relationship_end_change_ref := NULL; NEW.relationship_end_occurred_at := NULL; END IF; IF NEW.relationship_ended_at IS NULL THEN NEW.relationship_end_recorded_at := NULL; NEW.identity_erased_at := NULL; ELSIF TG_OP = 'INSERT' OR OLD.relationship_ended_at IS DISTINCT FROM NEW.relationship_ended_at THEN NEW.relationship_end_recorded_at := now(); ELSE NEW.relationship_end_recorded_at := OLD.relationship_end_recorded_at; END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_crm_leads_settings",
+    trigger: "awcms_crm_leads_settings_identity_stamp",
+    fn: "awcms_crm_leads_settings_identity_stamp",
+    body: "BEGIN IF NEW.retention_converted_identity_months IS NULL THEN NEW.retention_converted_identity_changed_at := NULL; ELSIF TG_OP = 'INSERT' OR OLD.retention_converted_identity_months IS NULL OR NEW.retention_converted_identity_months < OLD.retention_converted_identity_months THEN NEW.retention_converted_identity_changed_at := now(); ELSE -- Unchanged or longer: nothing becomes due sooner. NEW.retention_converted_identity_changed_at := OLD.retention_converted_identity_changed_at; END IF; RETURN NEW; END;"
+  }
+];
+
+/**
  * sql/981: every privilege the owner role holds, EXACTLY. All column-scoped, no
  * table-level grant, and UPDATE only on the columns an erasure overwrites: never
- * `stage_entered_at`, `stage_category`, `deleted_at`, a settings column or a
- * legal hold, never DELETE. A function body that is ever edited to reach further
+ * `stage_entered_at`, `stage_category`, `deleted_at`, a reported end of the
+ * relationship (sql/1008), a settings column or a legal hold, never DELETE. A function body that is ever edited to reach further
  * still cannot, because the role cannot.
  */
 export const CRM_LEAD_RETAINER_COLUMN_GRANTS: Readonly<
@@ -6881,7 +7059,10 @@ export const CRM_LEAD_RETAINER_COLUMN_GRANTS: Readonly<
       "display_name",
       "external_customer_ref",
       "id",
+      "identity_erased_at",
       "merged_into_lead_id",
+      "relationship_end_recorded_at",
+      "relationship_ended_at",
       "stage_category",
       "stage_entered_at",
       "status",
@@ -6893,6 +7074,7 @@ export const CRM_LEAD_RETAINER_COLUMN_GRANTS: Readonly<
     UPDATE: [
       "anonymized_at",
       "display_name",
+      "identity_erased_at",
       "merged_into_lead_id",
       "status",
       "updated_at",
@@ -6903,6 +7085,8 @@ export const CRM_LEAD_RETAINER_COLUMN_GRANTS: Readonly<
   awcms_crm_leads_settings: {
     SELECT: [
       "retention_closed_months",
+      "retention_converted_identity_changed_at",
+      "retention_converted_identity_months",
       "retention_converted_text_days",
       "retention_unconverted_months",
       "tenant_id"
@@ -7166,10 +7350,15 @@ export async function checkCrmLeadWorkerGrants(db: Bun.SQL): Promise<string[]> {
  *   - AS `awcms_worker`: it holds no privilege on the lead table, with an active
  *     legal hold nothing is due and nothing is erased, a tenant other than the
  *     transaction's is refused, and after the hold is released the sweep
- *     reports (2, 1) and then (0, 0);
- *   - afterwards exactly the two due leads are anonymised, the converted lead
- *     is open with its text erased and its name kept, and the young and foreign
- *     leads are untouched.
+ *     reports (2, 2, 1) and then (0, 0, 0): anonymised, texts, identities;
+ *   - sql/1008, Issue #2338: a second converted lead whose relationship was
+ *     reported as ended 13 months ago, under a period of 12 months, loses its
+ *     name and contact point and stays open (the positive control), and the
+ *     owner role is refused the same erasure on the first converted lead, which
+ *     has no such report;
+ *   - afterwards exactly the two due leads are anonymised, the first converted
+ *     lead is open with its text erased and its name kept, and the young and
+ *     foreign leads are untouched.
  *
  * Returns `{ ran: false }` when the checking connection is not a superuser.
  */
@@ -7300,8 +7489,23 @@ export async function probeCrmLeadRetention(
       const young = await seed(tenant, "lost", "5 months");
       const unconverted = await seed(tenant, "working", "13 months");
       const converted = await seed(tenant, "converted", "100 days");
+      const formerCustomer = await seed(tenant, "converted", "14 months");
       const foreign = await seed(other, "lost", "7 months");
 
+      await tx`
+        UPDATE awcms_crm_leads
+        SET relationship_ended_at = now() - interval '13 months',
+            relationship_end_recorded_at = now() - interval '31 days',
+            relationship_end_change_ref = 'probe',
+            relationship_end_occurred_at = now() - interval '13 months'
+        WHERE id = ${formerCustomer.lead}
+      `;
+      await tx`
+        INSERT INTO awcms_crm_leads_settings
+          (tenant_id, retention_converted_identity_months,
+           retention_converted_identity_changed_at)
+        VALUES (${tenant}, 12, now() - interval '31 days')
+      `;
       await tx`SET LOCAL session_replication_role = origin`;
       await tx`SELECT set_config('app.current_tenant_id', ${tenant}, true)`;
 
@@ -7311,14 +7515,19 @@ export async function probeCrmLeadRetention(
       const seen = (
         (await tx`SELECT id FROM awcms_crm_leads`) as { id: string }[]
       ).map((row) => row.id);
-      const wantSeen = [due.lead, unconverted.lead, converted.lead].sort();
+      const wantSeen = [
+        due.lead,
+        unconverted.lead,
+        converted.lead,
+        formerCustomer.lead
+      ].sort();
 
       if (
         seen.length !== wantSeen.length ||
         [...seen].sort().some((id, index) => id !== wantSeen[index])
       ) {
         unexpected.push(
-          `the owner role sees ${seen.length} lead(s), not exactly the three past their window`
+          `the owner role sees ${seen.length} lead(s), not exactly the four past their window`
         );
       }
 
@@ -7354,6 +7563,21 @@ export async function probeCrmLeadRetention(
               sp`UPDATE awcms_crm_leads SET display_name = NULL, status = 'anonymized',
                    anonymized_at = now(), updated_at = now()
                  WHERE id = ${converted.lead}`
+          ),
+        () =>
+          tx.savepoint(
+            (sp) =>
+              sp`UPDATE awcms_crm_leads SET display_name = NULL,
+                   identity_erased_at = now(), updated_at = now(), updated_by = NULL
+                 WHERE id = ${converted.lead}`
+          ),
+        () =>
+          tx.savepoint(
+            (sp) =>
+              sp`UPDATE awcms_crm_lead_contact_points
+                 SET value_encrypted = NULL, value_hash = NULL,
+                     value_masked = NULL, erased_at = now()
+                 WHERE lead_id = ${converted.lead}`
           )
       ]) {
         let refused = false;
@@ -7445,11 +7669,15 @@ export async function probeCrmLeadRetention(
         await tx.unsafe("SET LOCAL ROLE awcms_worker");
 
         const held = (await tx`
-          SELECT leads_anonymized AS a, converted_texts_erased AS t
+          SELECT leads_anonymized AS a, converted_texts_erased AS t,
+                 converted_identities_erased AS i
           FROM awcms_crm_lead_retention_sweep(${tenant}, 10)
-        `) as { a: number; t: number }[];
+        `) as { a: number; t: number; i: number }[];
 
-        if (Number(held[0]!.a) !== 0 || Number(held[0]!.t) !== 0) {
+        if (
+          Number(held[0]!.a) + Number(held[0]!.t) + Number(held[0]!.i) !==
+          0
+        ) {
           unexpected.push(
             "the sweep erased something under an active legal hold"
           );
@@ -7465,22 +7693,26 @@ export async function probeCrmLeadRetention(
         await tx.unsafe("SET LOCAL ROLE awcms_worker");
 
         const first = (await tx`
-          SELECT leads_anonymized AS a, converted_texts_erased AS t
+          SELECT leads_anonymized AS a, converted_texts_erased AS t,
+                 converted_identities_erased AS i
           FROM awcms_crm_lead_retention_sweep(${tenant}, 10)
-        `) as { a: number; t: number }[];
+        `) as { a: number; t: number; i: number }[];
         const second = (await tx`
-          SELECT leads_anonymized AS a, converted_texts_erased AS t
+          SELECT leads_anonymized AS a, converted_texts_erased AS t,
+                 converted_identities_erased AS i
           FROM awcms_crm_lead_retention_sweep(${tenant}, 10)
-        `) as { a: number; t: number }[];
+        `) as { a: number; t: number; i: number }[];
 
         if (
           Number(first[0]!.a) !== 2 ||
-          Number(first[0]!.t) !== 1 ||
+          Number(first[0]!.t) !== 2 ||
+          Number(first[0]!.i) !== 1 ||
           Number(second[0]!.a) !== 0 ||
-          Number(second[0]!.t) !== 0
+          Number(second[0]!.t) !== 0 ||
+          Number(second[0]!.i) !== 0
         ) {
           unexpected.push(
-            `the sweep reported (${first[0]!.a}, ${first[0]!.t}) then (${second[0]!.a}, ${second[0]!.t}); it must report (2, 1) and then (0, 0)`
+            `the sweep reported (${first[0]!.a}, ${first[0]!.t}, ${first[0]!.i}) then (${second[0]!.a}, ${second[0]!.t}, ${second[0]!.i}); it must report (2, 2, 1) and then (0, 0, 0)`
           );
         }
 
@@ -7526,6 +7758,30 @@ export async function probeCrmLeadRetention(
         if (conversionNote[0]!.note !== null) {
           unexpected.push("the free text of a converted lead was not erased");
         }
+
+        const former = (await tx`
+          SELECT l.status, l.display_name,
+                 l.identity_erased_at IS NOT NULL AS marked,
+                 (SELECT count(*)::int FROM awcms_crm_lead_contact_points c
+                  WHERE c.lead_id = l.id AND c.value_encrypted IS NOT NULL) AS contacts
+          FROM awcms_crm_leads l WHERE l.id = ${formerCustomer.lead}
+        `) as {
+          status: string;
+          display_name: string | null;
+          marked: boolean;
+          contacts: number;
+        }[];
+
+        if (
+          former[0]?.status !== "open" ||
+          former[0].display_name !== null ||
+          !former[0].marked ||
+          former[0].contacts !== 0
+        ) {
+          unexpected.push(
+            "the name or a contact point of a converted lead past its period was not erased, or the lead did not stay open"
+          );
+        }
       }
 
       throw new RollbackProbe();
@@ -7542,7 +7798,7 @@ export async function probeCrmLeadRetention(
   if (unexpected.length > 0) {
     return {
       ran: true,
-      finding: `the autonomous lead retention sweep does not behave as sql/981 requires (${unexpected.join("; ")})`
+      finding: `the autonomous lead retention sweep does not behave as sql/981 and sql/1008 require (${unexpected.join("; ")})`
     };
   }
 
@@ -11427,6 +11683,26 @@ export async function checkWorkerSetupRoleGrants(
         if (finding) findings.push(finding);
       }
 
+      // sql/1023 (Issue #2337): who may make a staff task, the guards of the
+      // table, the end of a staff title, and the functions they ask.
+      for (const pin of CRM_FOLLOW_UP_STAFF_TASK_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of CRM_FOLLOW_UP_STAFF_TASK_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of CRM_FOLLOW_UP_STAFF_TASK_FUNCTIONS) {
+        const finding = await pinInvokerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
       for (const pin of OMES_ENROLLMENT_SCHEME_TRIGGERS) {
         const finding = await pinTriggerFunction(sql, pin);
 
@@ -11628,6 +11904,19 @@ export async function checkWorkerSetupRoleGrants(
       );
 
       if (testRecipientFloor) findings.push(testRecipientFloor);
+
+      const submissionWithdrawal = await pinPolicyExpression(
+        sql,
+        ENGAGEMENT_SUBMISSION_WORKER_WITHDRAWAL_POLICY
+      );
+
+      if (submissionWithdrawal) findings.push(submissionWithdrawal);
+
+      for (const pin of ENGAGEMENT_SUBMISSION_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
 
       for (const pin of EMAIL_TEST_RECIPIENT_TRIGGERS) {
         const finding = await pinTriggerFunction(sql, pin);
@@ -16071,11 +16360,14 @@ export const EVERY_PINNED_TRIGGER_FAMILY: Readonly<
   CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS,
   COMMENTS_REPORTS_RETENTION_TRIGGERS,
   CRM_FOLLOW_UP_RETENTION_TRIGGERS,
+  CRM_FOLLOW_UP_STAFF_TASK_TRIGGERS,
+  CRM_LEAD_RELATIONSHIP_END_TRIGGERS,
   DEACTIVATION_CLOCK_TRIGGERS,
   DOMAIN_EVENTS_RETENTION_TRIGGERS,
   EMAIL_PROVIDER_EVENT_TRIGGERS,
   EMAIL_TEST_RECIPIENT_TRIGGERS,
   EMAIL_WORKER_GUARD_TRIGGERS,
+  ENGAGEMENT_SUBMISSION_TRIGGERS,
   LEGAL_HOLD_GUARD_TRIGGERS,
   MEDIA_REGISTRY_RETENTION_TRIGGERS,
   OMES_ENROLLMENT_SCHEME_TRIGGERS,
@@ -17002,6 +17294,12 @@ export async function checkCrmLeadRetentionSweep(): Promise<SecurityCheckResult>
       if (finding) findings.push(finding);
     }
 
+    for (const pin of CRM_LEAD_RELATIONSHIP_END_TRIGGERS) {
+      const finding = await pinTriggerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
     findings.push(...(await checkCrmLeadRetainerPrivileges(sql)));
     findings.push(...(await checkCrmLeadWorkerGrants(sql)));
 
@@ -17014,7 +17312,7 @@ export async function checkCrmLeadRetentionSweep(): Promise<SecurityCheckResult>
           name,
           severity,
           status: "pass",
-          evidence: `The lead retention functions and ${CRM_LEAD_RETAINER_FLOOR_POLICIES.length} floors match their pins, ${CRM_LEAD_RETAINER_ROLE} holds exactly its reviewed privileges${probe.ran ? ", and the rolled-back probe behaved as sql/981 requires" : " (the behavioural probe needs a superuser connection and was skipped)"}.`
+          evidence: `The lead retention functions and ${CRM_LEAD_RETAINER_FLOOR_POLICIES.length} floors match their pins, ${CRM_LEAD_RETAINER_ROLE} holds exactly its reviewed privileges${probe.ran ? ", and the rolled-back probe behaved as sql/981 and sql/1008 require" : " (the behavioural probe needs a superuser connection and was skipped)"}.`
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {

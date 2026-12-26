@@ -41,7 +41,10 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { crmLeadsModule } from "../../src/modules/crm-leads/module";
@@ -165,7 +168,7 @@ async function seedUser(
     INSERT INTO awcms_tenant_users (tenant_id, identity_id)
     VALUES (${tenantId}, ${identity[0]!.id}) RETURNING id
   `) as { id: string }[];
-  const token = `crm-${tag}-${Math.random().toString(36).slice(2)}`;
+  const token = generateSessionToken();
 
   await sql`
     INSERT INTO awcms_sessions
@@ -1105,6 +1108,9 @@ suite("crm_leads HTTP surface (Issue #1166)", () => {
     for (const event of events) {
       expect(event.payload.privacyClass).toBe("pseudonymous");
     }
+    // A lead made by hand has no submission to name (#2335).
+    expect(events[0]!.payload.source).toMatchObject({ kind: "manual" });
+    expect(events[0]!.payload.source).not.toHaveProperty("submissionId");
 
     const ciphertext = (await admin()`
       SELECT count(*)::int AS n FROM awcms_crm_lead_contact_points
