@@ -36,7 +36,7 @@ function walk(dir: string, out: string[] = []): string[] {
 }
 
 const POSTING_FORM =
-  /(?<!`)<form\b(?:"[^"]*"|\{(?:[^{}]|\{[^{}]*\})*\}|[^>"{])*>/g;
+  /(?<!`)<form\b(?:"[^"]*"|'[^']*'|\{(?:[^{}]|\{[^{}]*\})*\}|[^>"'{])*>/gi;
 
 describe("no native form POST survives Astro's origin check", () => {
   const posting = new Map<string, { source: string; tags: string[] }>();
@@ -44,7 +44,7 @@ describe("no native form POST survives Astro's origin check", () => {
   for (const file of walk(SRC_ROOT)) {
     const source = stripComments(readFileSync(file, "utf8"));
     const tags = (source.match(POSTING_FORM) ?? []).filter((tag) =>
-      /\smethod="post"/.test(tag)
+      /\smethod\s*=\s*["']?post\b/i.test(tag)
     );
     if (tags.length > 0) {
       posting.set(relative(REPO_ROOT, file), { source, tags });
@@ -58,7 +58,7 @@ describe("no native form POST survives Astro's origin check", () => {
   test("only the switcher form names an action", () => {
     const withAction = [...posting]
       .filter(([, { tags }]) =>
-        tags.some((tag) => /\s(?:form)?action\s*=/.test(tag))
+        tags.some((tag) => /\s(?:form)?action\s*=/i.test(tag))
       )
       .map(([file]) => file);
 
@@ -68,7 +68,9 @@ describe("no native form POST survives Astro's origin check", () => {
   test("a screen with a form carries a script", () => {
     const scriptless = [...posting]
       .filter(([file]) => file.endsWith(".astro"))
-      .filter(([, { source }]) => !/<(?:script|AdminFormScript)\b/.test(source))
+      .filter(
+        ([, { source }]) => !/<(?:script|AdminFormScript)\b/i.test(source)
+      )
       .map(([file]) => file)
       .sort();
 

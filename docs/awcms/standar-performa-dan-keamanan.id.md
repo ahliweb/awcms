@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](standar-performa-dan-keamanan.md)
 
-<!-- i18n-source-hash: sha256:cd186352dfdaa25399112a36848b2eb1d60f4643b4280fecc3c4f6120d524c76 -->
+<!-- i18n-source-hash: sha256:3d469d37b6c419fe8103cf83e13a79c58df75a2ff051e61c73dc8013c4b3b922 -->
 
 # awcms — Standar Performa dan Keamanan
 

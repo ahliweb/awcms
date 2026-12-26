@@ -86,16 +86,17 @@ function formsIn(file: string): Form[] {
   const source = readFileSync(path.join(ROOT, file), "utf8");
   const forms: Form[] = [];
 
-  for (const match of source.matchAll(/(?<!`)<form(?=[\s>])/g)) {
+  for (const match of source.matchAll(/(?<!`)<form(?=[\s>])/gi)) {
     const start = match.index;
     const end = tagEnd(source, start);
     const tag = source.slice(start, end);
-    const close = source.indexOf("</form>", end);
+    const close = source.toLowerCase().indexOf("</form>", end);
 
     forms.push({
       file,
       line: source.slice(0, start).split("\n").length,
-      method: /\smethod="([^"]*)"/.exec(tag)?.[1]?.toLowerCase() ?? "",
+      method:
+        /\smethod\s*=\s*["']?([a-z]*)/i.exec(tag)?.[1]?.toLowerCase() ?? "",
       body: source.slice(start, close === -1 ? source.length : close)
     });
   }
@@ -144,5 +145,36 @@ describe("every form declares a method that keeps its fields out of the address"
     ).map((form) => `${form.file}:${form.line}`);
 
     expect(offenders).toEqual([]);
+  });
+});
+
+/** Pages that read what a request carries, with the reason each one may. */
+const PAGES_READING_A_REQUEST: Record<string, string> = {
+  "src/pages/api/v1/auth/preferences.ts":
+    "an API endpoint, not a page; the locale switcher posts JSON to it"
+};
+
+describe("nothing turns a submit into something else", () => {
+  test("no element overrides the action or method of its form", () => {
+    const offenders = SOURCE_FILES.filter((file) =>
+      /\bform(?:action|method)\s*=/i.test(
+        readFileSync(path.join(ROOT, file), "utf8")
+      )
+    );
+
+    expect(offenders).toEqual([]);
+  });
+
+  // What makes `method="post"` on a screen safe: its render ignores the body.
+  test("no page reads the request method or a form body", () => {
+    const readers = SOURCE_FILES.filter(
+      (file) =>
+        file.startsWith("src/pages/") &&
+        /\brequest\s*\.\s*method\b|\bformData\s*\(/i.test(
+          readFileSync(path.join(ROOT, file), "utf8")
+        )
+    );
+
+    expect(readers).toEqual(Object.keys(PAGES_READING_A_REQUEST));
   });
 });

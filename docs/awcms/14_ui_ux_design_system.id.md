@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](14_ui_ux_design_system.md)
 
-<!-- i18n-source-hash: sha256:2f01d30e210c8223142b14e8e69624692c10a26ee1c05cf0e2140bc1a3b1f839 -->
+<!-- i18n-source-hash: sha256:f5235742821769ea1fbe50057f2abf79d6f08ed3ca822138944b60e43ceb4028 -->
 
 # Bagian 14 — UI/UX Design System dan Spesifikasi Layar
 

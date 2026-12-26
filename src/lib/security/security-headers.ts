@@ -139,17 +139,6 @@ const BASE_CSP_DIRECTIVES = [
 ] as const;
 
 /**
- * `script-src` is now ALWAYS present, because the admin shell's theme-init
- * script is `is:inline` and needs its SHA-256 explicitly allowed (see
- * `theme-init-script.ts` for why that one script cannot be an Astro-bundled
- * external module like every other script here).
- *
- * This does NOT widen the policy the way `'unsafe-inline'` would: a hash
- * authorises one exact byte sequence. `'self'` is re-stated because naming
- * `script-src` at all stops the fall-through to `default-src`, and the
- * Astro-bundled admin/login clients still have to load from this origin.
- */
-/**
  * The pre-session pages whose every form is sent by the page script. Before
  * that script runs, a submission has nowhere valid to go, so the browser is
  * told to send nothing and what the person typed stays on the page. Every other
@@ -160,6 +149,17 @@ const BASE_CSP_DIRECTIVES = [
 const SCRIPT_ONLY_FORM_PATH =
   /^\/(?:[a-z]{2}(?:-[A-Za-z0-9]+)?\/)?(?:login|register|forgot-password|reset-password|accept-invitation)\/?$/;
 
+/**
+ * `script-src` is now ALWAYS present, because the admin shell's theme-init
+ * script is `is:inline` and needs its SHA-256 explicitly allowed (see
+ * `theme-init-script.ts` for why that one script cannot be an Astro-bundled
+ * external module like every other script here).
+ *
+ * This does NOT widen the policy the way `'unsafe-inline'` would: a hash
+ * authorises one exact byte sequence. `'self'` is re-stated because naming
+ * `script-src` at all stops the fall-through to `default-src`, and the
+ * Astro-bundled admin/login clients still have to load from this origin.
+ */
 function scriptSrcSources(
   turnstileEnabled: boolean,
   challengeOrigins: readonly string[]
