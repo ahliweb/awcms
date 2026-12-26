@@ -699,3 +699,62 @@ describe("buildSecurityHeaders — XML document policy (Issue #1798)", () => {
     expect(source).toContain('response.headers.get("content-type")');
   });
 });
+
+describe("form-action on the pages whose every form is sent by script", () => {
+  const SCRIPT_ONLY_PATHS = [
+    "/login",
+    "/register",
+    "/forgot-password",
+    "/reset-password",
+    "/accept-invitation"
+  ];
+
+  function formActionFor(pathname?: string): string | undefined {
+    const policy = buildSecurityHeaders({
+      isProduction: true,
+      pathname
+    }).find(([name]) => name === "Content-Security-Policy")![1];
+
+    return policy
+      .split("; ")
+      .find((directive) => directive.startsWith("form-action "));
+  }
+
+  test("is 'none' there, with or without a locale prefix or trailing slash", () => {
+    for (const pathname of SCRIPT_ONLY_PATHS) {
+      for (const variant of [pathname, `${pathname}/`, `/id${pathname}`]) {
+        expect([variant, formActionFor(variant)]).toEqual([
+          variant,
+          "form-action 'none'"
+        ]);
+      }
+    }
+  });
+
+  test("stays 'self' everywhere else, so native forms keep working", () => {
+    for (const pathname of [
+      undefined,
+      "/",
+      "/search",
+      "/admin/account",
+      "/admin/login",
+      "/blog/acme/login",
+      "/login-help"
+    ]) {
+      expect([pathname, formActionFor(pathname)]).toEqual([
+        pathname,
+        "form-action 'self'"
+      ]);
+    }
+  });
+
+  test("those pages hold only forms with no action of their own", () => {
+    for (const pathname of SCRIPT_ONLY_PATHS) {
+      const source = readFileSync(`src/pages${pathname}.astro`, "utf8");
+      const tags = source.match(/(?<!`)<form\b[^>]*>/g) ?? [];
+
+      expect([pathname, tags.length > 0]).toEqual([pathname, true]);
+      expect(tags.filter((tag) => /\s(?:form)?action=/.test(tag))).toEqual([]);
+    }
+  });
+});

@@ -185,6 +185,7 @@ const messages = {
 
   {canRead && !loadError && showForm && (
     <form
+      method="post"
       id="resource-form"
       class="admin-create-form fade-in-up"
       data-resource-id={editing?.id ?? ""}
@@ -622,7 +623,7 @@ const messages = {
       </p>
 
       {canCreate && (
-        <form id="pool-create-form" class="admin-create-form">
+        <form method="post" id="pool-create-form" class="admin-create-form">
           <p class="form-legend">{t("Create a pool")}</p>
           <p
             id="pool-create-error"

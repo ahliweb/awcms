@@ -238,7 +238,11 @@ const colCount = canConfigure ? 5 : 4;
   )}
 
   {canConfigure && !loadError && (
-    <form id="role-create-form" class="admin-create-form fade-in-up">
+    <form
+      method="post"
+      id="role-create-form"
+      class="admin-create-form fade-in-up"
+    >
       <p class="form-legend">{t("Create a role")}</p>
       <p
         id="role-create-error"
@@ -409,6 +413,7 @@ const colCount = canConfigure ? 5 : 4;
                       </ul>
                       {availableCount > 0 && (
                         <form
+                          method="post"
                           class="admin-create-form"
                           data-role-grant-form
                           data-role-id={role.id}

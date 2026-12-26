@@ -766,7 +766,11 @@ const selectedTask = selectedInstanceId
       </div>
 
       {canCreateDelegation && (
-        <form id="delegation-create-form" class="admin-create-form">
+        <form
+          method="post"
+          id="delegation-create-form"
+          class="admin-create-form"
+        >
           <p class="form-legend">{t("Delegate your decisions")}</p>
           <p
             id="delegation-create-error"

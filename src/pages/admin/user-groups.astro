@@ -116,7 +116,11 @@ const colCount = canMutate ? 6 : 5;
   )}
 
   {canCreate && !loadError && (
-    <form id="user-group-create-form" class="admin-create-form fade-in-up">
+    <form
+      method="post"
+      id="user-group-create-form"
+      class="admin-create-form fade-in-up"
+    >
       <p class="form-legend">{t("Create a group")}</p>
       <p
         id="user-group-create-error"

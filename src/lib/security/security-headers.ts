@@ -149,6 +149,17 @@ const BASE_CSP_DIRECTIVES = [
  * `script-src` at all stops the fall-through to `default-src`, and the
  * Astro-bundled admin/login clients still have to load from this origin.
  */
+/**
+ * The pre-session pages whose every form is sent by the page script. Before
+ * that script runs, a submission has nowhere valid to go, so the browser is
+ * told to send nothing and what the person typed stays on the page. Every other
+ * page keeps `'self'`, which native filter and search forms need.
+ * `tests/security-headers-csp.test.ts` holds these pages to forms without an
+ * `action`.
+ */
+const SCRIPT_ONLY_FORM_PATH =
+  /^\/(?:[a-z]{2}(?:-[A-Za-z0-9]+)?\/)?(?:login|register|forgot-password|reset-password|accept-invitation)\/?$/;
+
 function scriptSrcSources(
   turnstileEnabled: boolean,
   challengeOrigins: readonly string[]
@@ -294,9 +305,14 @@ function buildContentSecurityPolicy(
   mediaPublicBaseUrl: string,
   uploadAccountId: string,
   uploadEndpointOverride: string,
-  challengeOrigins: readonly string[]
+  challengeOrigins: readonly string[],
+  scriptOnlyForms: boolean
 ): string {
-  const directives: string[] = [...BASE_CSP_DIRECTIVES];
+  const directives: string[] = BASE_CSP_DIRECTIVES.map((directive) =>
+    scriptOnlyForms && directive === "form-action 'self'"
+      ? "form-action 'none'"
+      : directive
+  );
 
   directives.push(
     `script-src ${scriptSrcSources(turnstileEnabled, challengeOrigins)}`
@@ -372,6 +388,11 @@ export type SecurityHeaderOptions = {
    * derive it with `documentKindForContentType`.
    */
   documentKind?: DocumentKind;
+  /**
+   * The request path, so the pages in `SCRIPT_ONLY_FORM_PATH` get
+   * `form-action 'none'`. Omit it for a response that is not a page.
+   */
+  pathname?: string;
   /** Gates `Strict-Transport-Security` — only meaningful once TLS is real. */
   isProduction: boolean;
   /**
@@ -455,7 +476,8 @@ export function buildSecurityHeaders(
             options.mediaUploadEndpoint ?? "",
             (options.challengeWidgetOrigins ?? []).filter((origin) =>
               CHALLENGE_ORIGIN_SHAPE.test(origin)
-            )
+            ),
+            SCRIPT_ONLY_FORM_PATH.test(options.pathname ?? "")
           )
     ],
     ["X-Content-Type-Options", "nosniff"],

@@ -615,7 +615,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
               <h3 id="inventory-threshold-heading">
                 {t("Set a low-stock threshold")}
               </h3>
-              <form id="threshold-form" class="admin-create-form">
+              <form method="post" id="threshold-form" class="admin-create-form">
                 <p class="admin-card-hint">
                   {t(
                     "A balance at or below its threshold is flagged and published as a low-stock signal. Leave the threshold empty to remove it."
@@ -784,7 +784,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
           {data.canRebuild && (
             <section aria-labelledby="inventory-rebuild-heading">
               <h3 id="inventory-rebuild-heading">{t("Rebuild balances")}</h3>
-              <form id="rebuild-form" class="admin-create-form">
+              <form method="post" id="rebuild-form" class="admin-create-form">
                 <p class="admin-card-hint">
                   {t(
                     "Repairs drifted balances from the movement ledger: each stored balance is reset to the sum of its movements. It never accepts a quantity, so it cannot assert a balance. Run the reconciliation first; the repair is audited."
@@ -985,6 +985,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
                             movement.reversedByMovementId === null && (
                               <>
                                 <form
+                                  method="post"
                                   id={`reverse-form-${movement.id}`}
                                   class="js-reversal-form"
                                   data-movement-id={movement.id}
@@ -1038,7 +1039,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
           {data.canAdjust && (
             <section aria-labelledby="inventory-adjust-heading">
               <h3 id="inventory-adjust-heading">{t("Post an adjustment")}</h3>
-              <form id="adjust-form" class="admin-create-form">
+              <form method="post" id="adjust-form" class="admin-create-form">
                 <p class="admin-card-hint">
                   {t(
                     "An adjustment changes stock without a business document behind it, so its reason is the audit trail. Use a negative quantity to remove stock."
@@ -1139,7 +1140,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
           {data.canTransfer && (
             <section aria-labelledby="inventory-transfer-heading">
               <h3 id="inventory-transfer-heading">{t("Transfer stock")}</h3>
-              <form id="transfer-form" class="admin-create-form">
+              <form method="post" id="transfer-form" class="admin-create-form">
                 <p class="admin-card-hint">
                   {t(
                     "Moves stock between two locations as a balanced pair: one movement out and one in, posted together or not at all."
@@ -1279,7 +1280,11 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
                     )}
               </p>
               {data.canConfigurePolicy ? (
-                <form id="tenant-policy-form" class="admin-create-form">
+                <form
+                  method="post"
+                  id="tenant-policy-form"
+                  class="admin-create-form"
+                >
                   <label for="tenant-policy">
                     {t("Default policy")}
                     <select
@@ -1315,7 +1320,7 @@ const REASON_CODES: readonly { value: string; label: string }[] = [
               <h3 id="inventory-location-add-heading">
                 {t("Register a location")}
               </h3>
-              <form id="location-form" class="admin-create-form">
+              <form method="post" id="location-form" class="admin-create-form">
                 <label for="location-code">
                   {t("Code")}
                   <input

@@ -108,7 +108,7 @@ const profile: SiteProfileView | null =
         </p>
       </section>
 
-      <form id="site-profile-form" class="admin-create-form">
+      <form method="post" id="site-profile-form" class="admin-create-form">
         <fieldset class="admin-fieldset" disabled={!canUpdate}>
           <legend>{t("Masthead and footer")}</legend>
 

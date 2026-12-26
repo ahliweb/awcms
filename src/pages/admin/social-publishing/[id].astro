@@ -494,7 +494,11 @@ const messages = {
           )}
 
           {showSchedule && (
-            <form id="social-publication-schedule-form" class="admin-form">
+            <form
+              method="post"
+              id="social-publication-schedule-form"
+              class="admin-form"
+            >
               <label
                 class="field-label"
                 for="social-publication-schedule-input"
@@ -530,7 +534,11 @@ const messages = {
           )}
 
           {showCancel && (
-            <form id="social-publication-cancel-form" class="admin-form">
+            <form
+              method="post"
+              id="social-publication-cancel-form"
+              class="admin-form"
+            >
               <label class="field-label" for="social-publication-cancel-reason">
                 {t("Reason for cancelling (optional)")}
               </label>

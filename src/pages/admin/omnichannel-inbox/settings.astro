@@ -312,6 +312,7 @@ function weekText(policy: SlaPolicyView): string {
 
         {data.canConfigurePolicies && (
           <form
+            method="post"
             id="omnichannel-policy-form"
             class="admin-form"
             aria-labelledby="omnichannel-policy-form-title"
@@ -546,6 +547,7 @@ function weekText(policy: SlaPolicyView): string {
 
           {data.canConfigureTags && (
             <form
+              method="post"
               id="omnichannel-tag-form"
               class="admin-form"
               aria-labelledby="omnichannel-tag-form-title"

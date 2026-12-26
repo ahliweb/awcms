@@ -159,7 +159,13 @@ const identity = resolveProductIdentity(process.env);
             </p>
           </div>
 
-          <form id="login-form" class="auth-form" novalidate {...formMessages}>
+          <form
+            method="post"
+            id="login-form"
+            class="auth-form"
+            novalidate
+            {...formMessages}
+          >
             <p id="login-error" class="auth-error" role="alert" hidden></p>
 
             {singleTenant && (
@@ -262,7 +268,7 @@ const identity = resolveProductIdentity(process.env);
             </button>
           </form>
 
-          <form id="mfa-form" class="auth-form" novalidate hidden>
+          <form method="post" id="mfa-form" class="auth-form" novalidate hidden>
             <p class="auth-subtitle" id="mfa-intro">
               {tx(
                 "login",
@@ -303,7 +309,13 @@ const identity = resolveProductIdentity(process.env);
               factor and this person has none yet. The grant lives in script
               memory only; the secret is the QR plus the manual key, nothing
               else, and both are cleared when the step ends. */}
-          <form id="enrol-form" class="auth-form" novalidate hidden>
+          <form
+            method="post"
+            id="enrol-form"
+            class="auth-form"
+            novalidate
+            hidden
+          >
             <p class="auth-subtitle" id="enrol-intro">
               {tx(
                 "login",
