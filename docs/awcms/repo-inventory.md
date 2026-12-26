@@ -8,7 +8,7 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 439   |
+| Migrations                          | 440   |
 | `awcms_*` tables                    | 302   |
 | Tables with `FORCE` RLS             | 280   |
 | RLS-free tables (global, by design) | 22    |
@@ -500,10 +500,11 @@
 | 433 | `sql/1004_awcms_whatsapp_attachment.sql`                               |
 | 434 | `sql/1005_awcms_channel_reply_role.sql`                                |
 | 435 | `sql/1006_awcms_channel_app_webhook_accounts.sql`                      |
-| 436 | `sql/1020_awcms_crm_follow_up_consent_ledgers.sql`                     |
-| 437 | `sql/1021_awcms_crm_lead_contact_reveal_budgets.sql`                   |
-| 438 | `sql/1022_awcms_crm_leads_contact_reveal_permission.sql`               |
-| 439 | `sql/1025_awcms_website_engagement_system_withdrawal.sql`              |
+| 436 | `sql/1007_awcms_contact_link_evidence_staff_methods.sql`               |
+| 437 | `sql/1020_awcms_crm_follow_up_consent_ledgers.sql`                     |
+| 438 | `sql/1021_awcms_crm_lead_contact_reveal_budgets.sql`                   |
+| 439 | `sql/1022_awcms_crm_leads_contact_reveal_permission.sql`               |
+| 440 | `sql/1025_awcms_website_engagement_system_withdrawal.sql`              |
 
 ### Tables & Row-Level Security
 

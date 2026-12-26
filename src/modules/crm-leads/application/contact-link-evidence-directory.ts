@@ -83,6 +83,7 @@ export type RecordResult =
   | { outcome: "duplicate"; id: string; method: ContactLinkMethod }
   | { outcome: "not_found" }
   | { outcome: "lead_merged" }
+  | { outcome: "method_not_applicable" }
   | { outcome: "contact_linked_elsewhere" };
 
 /**
@@ -125,6 +126,19 @@ export async function recordContactLink(
   if (!account[0]) return { outcome: "not_found" };
 
   if (row.status === "merged") return { outcome: "lead_merged" };
+
+  // The origin is read from the FIRST source touch, which is append-only.
+  // `created_by` would not do: the machine intake fills it as well (#2331).
+  if (input.method === "lead_created_from_conversation") {
+    const origin = (await tx`
+      SELECT 1 AS present FROM awcms_crm_lead_source_touches
+      WHERE tenant_id = ${tenantId} AND lead_id = ${input.leadId}
+        AND touch_number = 1 AND source_kind = 'manual'
+        AND channel_account_id = ${input.channelAccountId}
+    `) as { present: number }[];
+
+    if (!origin[0]) return { outcome: "method_not_applicable" };
+  }
 
   const inserted = (await tx`
     INSERT INTO awcms_contact_link_evidence

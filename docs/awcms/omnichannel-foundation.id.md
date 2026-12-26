@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](omnichannel-foundation.md)
 
-<!-- i18n-source-hash: sha256:fa1a1d85013b933b8cd11e11c879c917148da1208124926e3b03e83a91cf3052 -->
+<!-- i18n-source-hash: sha256:da2452bb1f1ad463580a9764f607538440fba40d7ef8a0f509becfc884851282 -->
 
 # Fondasi omnichannel — paket kesiapan (v1, 24 Oktober 2026)
 
@@ -56,7 +56,7 @@ Job publikasi mereferensikan `channel_account` dan baris kapabilitas, tidak pern
 
 Envelope event: `tenant_id`, `channel_account_id`, `provider_event_id`, `provider_conversation_id`, pengirim dan penerima (id berskala platform), `privacy_class`, `occurred_at`, asal-usul terautentikasi, `correlation_id`. Kunci idempotensi adalah `(channel_account_id, provider_event_id)`.
 
-`contact_link_evidence` (hanya saat kontak platform ditautkan ke orang CRM): kedua id, **metode** dari daftar tertutup (`first_party_form` bila pelanggan mengetik identifier, `reply_to_addressed_message`), asal-usul, siapa dan kapan, dan pencabutan. Tidak ada metode probabilistik, lintas platform, atau berbasis pengayaan dalam daftar.
+`contact_link_evidence` (hanya saat kontak platform ditautkan ke orang CRM): kedua id, **metode** dari daftar tertutup (`first_party_form` bila pelanggan mengetik identifier, `reply_to_addressed_message`, dan dua untuk tautan yang dibuat staf yang masuk: `lead_created_from_conversation`, `staff_selected_existing_lead`), asal-usul, siapa dan kapan, dan pencabutan. Tidak ada metode probabilistik, lintas platform, atau berbasis pengayaan dalam daftar.
 
 ### 2.5 Consent
 

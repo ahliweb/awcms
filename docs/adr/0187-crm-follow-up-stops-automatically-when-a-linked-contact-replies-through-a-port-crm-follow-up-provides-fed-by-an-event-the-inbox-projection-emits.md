@@ -15,7 +15,7 @@ ADR-0159 section 5 defines seven stop kinds. Three (`converted`, `lost`, `merged
 - **The write exists and is correct.** `recordStopSignal` (`crm-follow-up/application/task-engine.ts`) takes the per-(tenant, lead) advisory lock, inserts the append-only stop fact, cancels every open or escalated task and every pending notice with reason `stop_<kind>`, and a trigger refuses a task insert for a stopped lead (`sql/369`). A lead-event stop is unique on `(tenant, source event, kind)`.
 - **The table cannot hold an automatic reply stop.** `awcms_crm_follow_up_stop_signals` has a CHECK that allows `source = 'lead_event'` only for `converted`/`lost`/`merged` and `source = 'staff'` only with a `recorded_by` and no source event. A `reply_received` row from an event satisfies neither branch.
 - **The inbox is a System module and knows no lead.** `omnichannel_inbox` is `type: "system"`, depends on `channel_accounts`, and projects verified inbound envelopes into one conversation per (source kind, opaque reference): the account-scoped Telegram contact id or the website submission id. It has an interpretation worth keeping in one place: what is an inbound after the last answer, a customer-state change applies only if its event sequence is newer, a withdrawal is terminal. It publishes **no** domain event today.
-- **Contact to lead is a deterministic, revocable link.** `contact_link_evidence` (`crm_leads`, `sql/464`) binds a lead, a channel account and an opaque contact reference with a method from a **closed** list (`first_party_form`, `reply_to_addressed_message`), revocable in place and severed by erasure. ADR-0148 section 6 and I7 forbid any fuzzy, username-based or enrichment-based match.
+- **Contact to lead is a deterministic, revocable link.** `contact_link_evidence` (`crm_leads`, `sql/464`) binds a lead, a channel account and an opaque contact reference with a method from a **closed** list (`first_party_form`, `reply_to_addressed_message`; two staff methods since Issue #2331, see the last addendum), revocable in place and severed by erasure. ADR-0148 section 6 and I7 forbid any fuzzy, username-based or enrichment-based match.
 - **The direction rule.** A System module consumes no domain capability (ADR-0013; the header of `media-library/module.ts` records the same rule for its own port). The inbox therefore cannot call `crm_follow_up` or `crm_leads`, whatever the port is called. `crm_follow_up` is a domain module that already consumes `crm_lead` and already subscribes to another module's events.
 - **Time hazards on record.** A "withdrawal wins" order that uses `now()` is wrong; it must use a monotone commit-order value taken under a lock. The identity of a sequence is visible at COMMIT, not at INSERT, so a consumer cannot assume it sees every lower sequence (ADR-0077).
 
@@ -108,7 +108,7 @@ Role-bound tests log in as the real worker role, not a superuser.
 
 - **Append right.** The dispatcher role may lack the right to append events; S2 verifies it and, if refused, the design falls back to option C rather than weakening a grant.
 - **Poison events.** The isolation claim rests on the runtime's behaviour; S1 proves it before use.
-- **Wrong link.** A wrong `contact_link_evidence` stops the wrong cadence. Revocation is the remedy and the link method list is closed on purpose.
+- **Wrong link.** A wrong `contact_link_evidence` stops the wrong cadence. Revocation is the remedy and the link method list is closed on purpose. _Corrected by the last addendum: revocation ends future effects only._
 - **Event volume.** One event per inbound message adds outbox rows even where no lead exists; the retention rules of the event log apply and the emission is skipped when no `crm_follow_up` consumer is active for the deployment.
 - **Dependency order.** Waits for the crm scope chain; shipping before it would stamp stops without the pipeline column ADR-0183 adds.
 
@@ -190,3 +190,13 @@ Rejected:
 - **A neutral table of holds written through a port.** It copies a state its owner already keeps, and a copy that misses one write either loses an opt-out or never lifts one. The runtime roles would have to write it. Slice S3 chose the ledger over the event log for the same reason.
 - **Holding when a ledger fails.** It is as safe for the person, but the lead event would be consumed and audited as an opt-out that never happened, and the cadence would be lost without a trace of the fault.
 - **A declaration in the module descriptor.** The rule is evaluated in SQL, by a trigger too, where a descriptor cannot be read. A second list would have to be kept equal to the first.
+
+## Addendum 2026-12-26: a link a staff member made, and what revoking it does (Issue #2331)
+
+A link recorded with `lead_created_from_conversation` or `staff_selected_existing_lead` (ADR-0148 section 6, as amended) stops a cadence exactly like the other two methods. No reader filters on the method. A person can choose the wrong lead, so what a revocation does is written down here.
+
+- **From the revocation on**, a reply or an opt-out of that contact no longer reaches the lead, and a consent hold that rested on the link is lifted.
+- **A reply stop recorded while the link was live stays.** Stop signals are append-only and permanent (section 5), so no rule creates another task for that lead. Tasks already cancelled stay cancelled. A person follows the lead up by hand.
+- **While the wrong link is live, the right lead is not stopped.** A contact has one live link per channel account, so its replies and opt-outs reach the wrong lead only. Revoke first, then record the right link.
+
+Lifting a recorded reply stop when its link is revoked was not chosen: it would make a permanent stop conditional, which the owner's answer to O3 excludes for v1. It needs its own decision.
