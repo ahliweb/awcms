@@ -72,6 +72,21 @@ describe("guardPublicSearchPage", () => {
     expect(await guardPublicSearchPage(request(), "198.51.100.13")).toBeNull();
   });
 
+  test("addresses in one IPv6 /64 share an allowance, another /64 has its own", async () => {
+    let allowed = 0;
+
+    for (let i = 1; i <= 80; i += 1) {
+      const address = `2001:db8:5ea:1::${i.toString(16)}`;
+
+      if (!(await guardPublicSearchPage(request(), address))) allowed += 1;
+    }
+
+    expect(allowed).toBe(60);
+    expect(
+      await guardPublicSearchPage(request(), "2001:db8:5ea:2::1")
+    ).toBeNull();
+  });
+
   test("the pages have a bucket of their own, apart from the JSON endpoint", async () => {
     const address = "198.51.100.14";
 

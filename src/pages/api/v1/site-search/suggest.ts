@@ -7,6 +7,7 @@ import {
 } from "../../../../lib/observability/metrics-port";
 import {
   checkSharedRateLimit,
+  rateLimitKeyForIp,
   resolveClientIp
 } from "../../../../lib/security/rate-limit";
 import { parsePositiveIntSetting } from "../../../../lib/security/env-thresholds";
@@ -44,7 +45,7 @@ export const GET: APIRoute = async ({ request, url, clientAddress }) => {
   const started = Date.now();
   const clientIp = resolveClientIp(request, clientAddress);
   const rateLimit = await checkSharedRateLimit(
-    `site-search:suggest:${clientIp}`,
+    `site-search:suggest:${rateLimitKeyForIp(clientIp)}`,
     {
       maxAttempts: RATE_LIMIT_MAX,
       windowMs: RATE_LIMIT_WINDOW_SEC * 1000

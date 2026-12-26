@@ -4,6 +4,7 @@ import { getDatabaseClient } from "../../../../../lib/database/client";
 import { recordCounter } from "../../../../../lib/observability/metrics-port";
 import {
   checkSharedRateLimit,
+  rateLimitKeyForIp,
   resolveClientIp
 } from "../../../../../lib/security/rate-limit";
 import {
@@ -46,10 +47,13 @@ export const POST: APIRoute = async ({ request, clientAddress, params }) => {
     return fail(400, "VALIDATION_ERROR", "Invalid comment id.");
 
   const clientIp = resolveClientIp(request, clientAddress);
-  const rate = await checkSharedRateLimit(`comments:report:${clientIp}`, {
-    maxAttempts: 30,
-    windowMs: 60 * 60 * 1000
-  });
+  const rate = await checkSharedRateLimit(
+    `comments:report:${rateLimitKeyForIp(clientIp)}`,
+    {
+      maxAttempts: 30,
+      windowMs: 60 * 60 * 1000
+    }
+  );
   if (!rate.allowed) {
     return fail(
       429,
