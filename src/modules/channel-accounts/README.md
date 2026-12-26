@@ -72,6 +72,16 @@ Three layers, all default-deny: the tenant-wide permission; the **assignment** g
 
 Refresh is guarded by a **lease** (`acquireRefreshLease`, a compare-and-set on the connection row: of N racers one wins), `completeRefresh` accepts only the holder's lease version, and `failRefresh` backs off exponentially (bounded) or, on a permanent failure, expires the grant and degrades its accounts. A revoked grant is terminal (trigger-enforced), clears and deletes its credentials, and revokes its accounts.
 
+## The reply role `awcms_channel_reply` (Issue #2333)
+
+`ChannelReplyCredentialPort` (capability `channel_account` 1.7.0) gives a job that replies the access token of ONE account, in memory, with the account's provider, kind and external id. **Closed by default:** the role cannot log in and nothing composes `createChannelReplyCredentialAdapter`.
+
+- **Who is answered.** A `connected` Facebook Page or Instagram professional account with a `granted` `reply` capability and a live grant. The resolver checks the full verdict, evidence and matrix version included; the row policies of `sql/1005` decide separately what the role can see.
+- **Everyone else gets a reason, never a value.** `NOT_THE_REPLY_ROLE` means the job connected as another role. `CONNECTION_EXPIRED` and `SECRET_STORE_UNAVAILABLE` can pass: hold the job and ask again.
+- **To activate it,** the module that sends replies adds its own job and connection string, checks at start that it is connected as the role (`assertConnectedAsDedicatedRole`), and gets the key ring in `scripts/jobs-env-allowlist.ts`. An operator then gives the role LOGIN and a password.
+- **Readiness.** `security:readiness` pins the grants, the four policies, the timeouts and the absence of memberships, and probes the role. Its login must be able to assume the role, like the other dedicated roles.
+- **Limits.** The database cannot tell a token's reply permission from its publish permission. `awcms_app` can still read channel ciphertext (Issue #2352).
+
 ## The token role `awcms_social_token` (ADR-0174 slice S1, Issue #1473)
 
 ADR-0174 (owner decision Q1 (a)): the jobs that will exchange an authorisation code for a token and refresh it (`social-publishing:token-exchange`, `social-publishing:token-refresh`, slices S2 and S3) run as a THIRD social-credential role, never as `awcms_app` or a widened `awcms_social_dispatch`. Slice S1 ships the role and its bounds only; nothing connects as it yet, and no provider is called.
