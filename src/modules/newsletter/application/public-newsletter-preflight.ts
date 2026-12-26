@@ -25,6 +25,7 @@
  */
 import {
   checkSharedRateLimit,
+  rateLimitKeyForIp,
   resolveClientIp
 } from "../../../lib/security/rate-limit";
 import {
@@ -74,7 +75,7 @@ export async function newsletterPreflightResponse(
   }
 
   const budget = await checkSharedRateLimit(
-    `${limiterKey}:${resolveClientIp(request, clientAddress)}`,
+    `${limiterKey}:${rateLimitKeyForIp(resolveClientIp(request, clientAddress))}`,
     limits
   );
 

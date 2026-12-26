@@ -156,26 +156,47 @@ function sourceFiles(dir: string): string[] {
   });
 }
 
-describe("auth routes key their limiters through the helper", () => {
-  test("no auth or setup route puts the raw client address in a bucket key", () => {
-    const roots = ["src/pages/api/v1/auth", "src/pages/api/v1/setup"];
-    // A template-literal bucket key holding the raw address, e.g.
-    // `auth-profile:${resolveClientIp(...)}` or `setup:${clientIp}`.
-    const rawKey = /`[a-z-]+:\$\{(?:clientIp|resolveClientIp\()/;
-    const offenders: string[] = [];
+describe("every per-source limiter keys through the helper", () => {
+  /** Files under `src` that charge or refund a limiter bucket. */
+  const limiterFiles = sourceFiles("src")
+    .map((file) => ({ file, text: readFileSync(file, "utf8") }))
+    .filter(({ text }) =>
+      /\b(?:check(?:Shared)?RateLimit|refundSharedRateLimit)\(/.test(text)
+    );
 
-    for (const root of roots) {
-      for (const file of sourceFiles(root)) {
-        const lines = readFileSync(file, "utf8").split("\n");
+  function offenders(pattern: RegExp): string[] {
+    return limiterFiles.flatMap(({ file, text }) =>
+      text
+        .split("\n")
+        .flatMap((line, index) =>
+          pattern.test(line) && !/^\s*(?:\/\/|\*)/.test(line)
+            ? [`${file}:${index + 1}`]
+            : []
+        )
+    );
+  }
 
-        lines.forEach((line, index) => {
-          if (rawKey.test(line) && !line.trimStart().startsWith("//")) {
-            offenders.push(`${file}:${index + 1}`);
-          }
-        });
-      }
-    }
+  test("the scan reads the limiters it is meant to guard", () => {
+    const files = limiterFiles.map(({ file }) => file);
 
-    expect(offenders).toEqual([]);
+    expect(files.length).toBeGreaterThan(40);
+    expect(files).toContain("src/lib/security/public-search-guard.ts");
+    expect(files).toContain("src/pages/api/v1/comments/index.ts");
+    expect(files).toContain("src/pages/api/v1/auth/session.ts");
+  });
+
+  test("no template-literal key holds the raw client address", () => {
+    // `comments:list:${clientIp}` or `omes-worker-poll-ip:${resolveClientIp(…)}`.
+    expect(
+      offenders(/`[^`]*\$\{\s*(?:[\w.]*\bclientIp\b|resolveClientIp\()/)
+    ).toEqual([]);
+  });
+
+  test("the raw address is only ever held under the name `clientIp`", () => {
+    // The webhook handlers pass their bucket identity around as `client`, which
+    // the pattern above cannot follow. A raw address must not get that name.
+    expect(
+      offenders(/\b(?:const|let)\s+(?!clientIp\b)\w+\s*=\s*resolveClientIp\(/)
+    ).toEqual([]);
   });
 });
