@@ -309,6 +309,8 @@ export function channelAccountKindLabel(t: T, kind: string): string {
       return t("Profile");
     case "creator_account":
       return t("Creator account");
+    case "business_account":
+      return t("Business account");
     case "channel":
       return t("Channel");
     case "organization_page":

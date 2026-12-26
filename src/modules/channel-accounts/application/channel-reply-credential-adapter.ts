@@ -7,7 +7,7 @@
  *
  * Nothing composes this file, the role cannot log in, and no job holds the key
  * ring for it. The module that sends replies composes it in its own job. It is
- * apart from `channel-sender-credential-adapter.ts` because those jobs pass that
+ * apart from the sender credential adapter because those jobs pass that
  * whole object around, and none of them may answer a reply.
  *
  * ## Two layers that do not depend on each other

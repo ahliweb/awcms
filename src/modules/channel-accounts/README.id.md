@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:50935a30d1f037e1cc756d02cc7014cca8073777ed75b94204517acd9920a242 -->
+<!-- i18n-source-hash: sha256:23037180ac632884f7eb70cc488924353e304355dd85ddb000868aa43c2ed9c4 -->
 
 # `channel_accounts`
 
@@ -39,6 +39,8 @@ _Kolom:_ Invarian — Ditegakkan oleh
 `domain/provider-matrix.ts` adalah cermin kode dari bagian 3 paket kesiapan (v1). `tests/channel-accounts-provider-matrix.test.ts` mem-parse tabel dokumentasi dan gagal bila ada sel yang berbeda. Sel adalah `candidate`, `restricted` (hanya dapat dipakai dengan bukti `contract_reference` atau `written_authorization`), `not_offered`, `unverified`, `not_applicable`, atau `barred`. `GET /api/v1/channel-accounts/providers` menyajikannya.
 
 Sembilan baris **berfase-gerbang** (Issue #1152, paket §3.1): X, LINE Official Account, Pinterest, dan Google Business Profile (P3), Discord, Bluesky, Mastodon, Snapchat, dan Reddit (P4). Baris-baris itu mencatat apa yang dinyatakan dokumentasi resmi tiap penyedia saat dibaca pada 11 November 2026; masing-masing membawa `phase`, tidak dapat didaftarkan, tidak mendeklarasikan jenis akun maupun mode autentikasi, dan `cellGrantability` menolak setiap selnya (`PROVIDER_UNVERIFIED`) apa pun isi selnya. API mengembalikan `phase` dan layar menampilkannya sebagai berfase-gerbang, tidak pernah dengan aksi Hubungkan. Sebuah penyedia keluar dari fasenya hanya lewat ADR penerimaannya sendiri. Penambahan ini tidak mengubah sel mana pun yang sudah ada, sehingga `PROVIDER_MATRIX_VERSION` tetap 1.
+
+Sebuah **jenis** akun dapat ditolak untuk kapabilitas yang diizinkan sel penyedianya (`denied`, disajikan sebagai `deniedCapabilities` oleh `GET providers`): bot Telegram tidak menerbitkan, akun kreator TikTok tidak punya percakapan, dan akun TikTok Business (Issue #2334) punya percakapan tetapi tidak menerbitkan di sini.
 
 ## API (`/api/v1/channel-accounts`, OpenAPI `openapi/modules/channel-accounts.openapi.yaml`)
 
