@@ -9,6 +9,7 @@
  * token; the old session is revoked). A refresh of an already-aal2 session's
  * step-up stamp does not rotate — no privilege rise occurs.
  */
+import { verifyPresentedCredential } from "../../../lib/auth/presented-credential";
 import type { AstroCookies } from "astro";
 
 import { fail } from "../../_shared/api-response";
@@ -83,6 +84,8 @@ export async function resolveSessionAssurance(
   if (!row) return null;
   if (row.revoked_at) return null;
   if (new Date(row.expires_at).getTime() <= now.getTime()) return null;
+
+  verifyPresentedCredential(tenantId, tokenHash);
 
   return {
     sessionId: row.id,

@@ -7,14 +7,17 @@
  *   converted lead, 90 days after it converted         -> its free text erased
  *                                                         (the lead is never
  *                                                         anonymised or deleted)
+ *   converted lead, N months after the relationship    -> its name and contact
+ *   was REPORTED as ended (Issue #2338, off until the     points erased (it stays
+ *   tenant sets N)                                        open and converted)
  *
  * A tenant may SHORTEN a window (`awcms_crm_leads_settings.retention_*`, CHECKed)
- * and never lengthen it. There is no checker: what bounds the sweep is the
+ * and never lengthen it; the last one has no platform limit. There is no checker: what bounds the sweep is the
  * database, not this file. `sql/981` makes the two functions below the only
  * writers, owned by a role whose privileges are column-scoped and whose
  * RESTRICTIVE policies allow it to reach only the rows of a lead past its
- * window, to write only the erasure values, and never to touch a converted
- * lead's own row; a legal hold on the tenant or on a `crm_leads.*` descriptor
+ * window, to write only the erasure values, and to touch a converted lead's own
+ * row only for its due name (`sql/1008`); a legal hold on the tenant or on a `crm_leads.*` descriptor
  * pauses it.
  *
  * "Due" is one SQL function (`awcms_crm_lead_retention_due`), read by the job,
@@ -23,7 +26,7 @@
 
 import { lockTenantRetentionShared } from "../../../lib/database/tenant-retention-lock";
 
-/** Documentation constants: the intervals live in sql/981, the only place they are applied. */
+/** Documentation constants: the intervals live in sql/981 and sql/1008, the only place they are applied. */
 export const LEAD_RETENTION_PLATFORM_LIMITS = {
   unconvertedMonths: 12,
   closedMonths: 6,
@@ -36,6 +39,8 @@ export type LeadRetentionCounts = {
   convertedTextsErased: number;
   /** Of `leadsAnonymized`, the leads that were MERGED away (their undo window closed). */
   mergedAnonymized: number;
+  /** Converted leads whose name and contact points were erased (Issue #2338). */
+  convertedIdentitiesErased: number;
 };
 
 /** One pass for one tenant: at most `limit` leads of each kind. */
@@ -53,18 +58,21 @@ export async function sweepLeadRetention(
   await lockTenantRetentionShared(tx, tenantId);
 
   const rows = (await tx`
-    SELECT leads_anonymized, converted_texts_erased, merged_anonymized
+    SELECT leads_anonymized, converted_texts_erased, merged_anonymized,
+           converted_identities_erased
     FROM awcms_crm_lead_retention_sweep(${tenantId}, ${limit})
   `) as {
     leads_anonymized: number;
     converted_texts_erased: number;
     merged_anonymized: number;
+    converted_identities_erased: number;
   }[];
 
   return {
     leadsAnonymized: Number(rows[0]?.leads_anonymized ?? 0),
     convertedTextsErased: Number(rows[0]?.converted_texts_erased ?? 0),
-    mergedAnonymized: Number(rows[0]?.merged_anonymized ?? 0)
+    mergedAnonymized: Number(rows[0]?.merged_anonymized ?? 0),
+    convertedIdentitiesErased: Number(rows[0]?.converted_identities_erased ?? 0)
   };
 }
 
@@ -90,7 +98,10 @@ export async function countDueLeadRetention(
     convertedTextsErased: Number(
       rows.find((row) => row.action === "erase_text")?.n ?? 0
     ),
-    mergedAnonymized: merged
+    mergedAnonymized: merged,
+    convertedIdentitiesErased: Number(
+      rows.find((row) => row.action === "erase_identity")?.n ?? 0
+    )
   };
 }
 

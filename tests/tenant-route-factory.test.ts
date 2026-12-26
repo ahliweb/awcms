@@ -39,6 +39,7 @@ import {
   expect,
   test
 } from "bun:test";
+import { generateSessionToken } from "../src/lib/auth/session-token";
 import type { APIContext, APIRoute, AstroCookies } from "astro";
 
 import {
@@ -91,7 +92,7 @@ async function call(
 function authHeaders(): Record<string, string> {
   return {
     "x-awcms-tenant-id": TENANT_ID,
-    authorization: "Bearer unit-test-session-token"
+    authorization: `Bearer ${generateSessionToken()}`
   };
 }
 
@@ -153,7 +154,7 @@ describe("defineTenantRoute — the opening it replaces", () => {
           return new Response("unreachable");
         }
       }),
-      { authorization: "Bearer t" }
+      { authorization: `Bearer ${generateSessionToken()}` }
     );
 
     expect(result.status).toBe(400);

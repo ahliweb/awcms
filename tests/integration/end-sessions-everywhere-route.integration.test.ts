@@ -24,15 +24,18 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { hashPassword } from "../../src/lib/auth/password";
 import { POST as endEverywherePOST } from "../../src/pages/api/v1/auth/sessions/end-everywhere";
 
 const TENANT_A = "c8888888-8888-4888-8888-888888888888";
 const TENANT_B = "c9999999-9999-4999-8999-999999999999";
-const CURRENT = "route-everywhere-current";
-const OTHER_B = "route-everywhere-other-b";
-const STRANGER_B = "route-everywhere-stranger-b";
+const CURRENT = generateSessionToken();
+const OTHER_B = generateSessionToken();
+const STRANGER_B = generateSessionToken();
 const PASSWORD = "synthetic-correct-password";
 
 let handlerReady = false;
@@ -197,7 +200,7 @@ describeOrSkip("POST /api/v1/auth/sessions/end-everywhere", () => {
   test("an unknown token and another tenant's token get the same 401", async () => {
     if (!handlerReady) return;
 
-    const unknown = await call("key-x", "no-such-token");
+    const unknown = await call("key-x", generateSessionToken());
     const foreign = await call("key-y", STRANGER_B);
 
     expect(unknown.status).toBe(401);

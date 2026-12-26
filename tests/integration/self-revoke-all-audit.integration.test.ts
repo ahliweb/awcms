@@ -28,7 +28,10 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import {
   revokeOtherOwnSessions,
   SELF_REVOKED_ALL_AUDIT_ACTION
@@ -37,7 +40,7 @@ import {
 const TENANT = "c4444444-4444-4444-8444-444444444444";
 const USER = "c4000000-0000-4000-8000-000000000001";
 
-const CURRENT = "self-revoke-current-token";
+const CURRENT = generateSessionToken();
 const OTHERS = ["self-revoke-other-1", "self-revoke-other-2"];
 
 let identityId = "";

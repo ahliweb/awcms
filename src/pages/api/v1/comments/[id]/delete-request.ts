@@ -1,5 +1,6 @@
 import type { APIRoute } from "astro";
 
+import { isCredentialShaped } from "../../../../../lib/auth/presented-credential";
 import { hashSessionToken } from "../../../../../lib/auth/session-token";
 import { SESSION_COOKIE_NAME } from "../../../../../lib/auth/ssr-session";
 import { getDatabaseClient } from "../../../../../lib/database/client";
@@ -31,7 +32,10 @@ export const POST: APIRoute = async ({
   const now = new Date();
   const clientIp = resolveClientIp(request, clientAddress);
   const sessionToken = cookies.get(SESSION_COOKIE_NAME)?.value ?? null;
-  const tokenHash = sessionToken ? hashSessionToken(sessionToken) : null;
+  const tokenHash =
+    sessionToken && isCredentialShaped(sessionToken)
+      ? hashSessionToken(sessionToken)
+      : null;
 
   const result = await withCommentsTenant(sql, request, async (tx, tenant) => {
     const author = await resolveOptionalRegisteredAuthor(

@@ -72,6 +72,18 @@ export const PROCESS_SINGLETONS: Record<string, SingletonRegistryEntry> = {
     "The auth_hash gate caps THIS process's concurrent argon2id work; its size is the node's vCPUs divided by APP_PROCESS_COUNT, so the processes on a node together run at most one hash per vCPU (Issue #1962).",
     "Gerbang auth_hash membatasi kerja argon2id serentak di proses INI; ukurannya jumlah vCPU node dibagi APP_PROCESS_COUNT, sehingga proses-proses di satu node bersama-sama menjalankan paling banyak satu hash per vCPU (Issue #1962)."
   ),
+  "src/lib/auth/presented-credential.ts#verified": bounded(
+    "Hashes of credentials this process verified in the last 15 minutes, at most 10,000. An entry only skips the wait of a slowed source; the database lookup still decides, so a revoked credential is refused in every process.",
+    "Hash kredensial yang diverifikasi proses ini dalam 15 menit terakhir, paling banyak 10.000. Sebuah entri hanya melewati antrean sumber yang diperlambat; pembacaan basis data tetap yang memutuskan, sehingga kredensial yang dicabut ditolak di setiap proses."
+  ),
+  "src/lib/auth/presented-credential.ts#slowed": bounded(
+    "Sources this process slows for the rest of a one-minute window. It protects this process's own connection pool, so another process that has not seen the failures yet starts slowing on its own count.",
+    "Sumber yang diperlambat proses ini selama sisa jendela satu menit. Yang dilindungi adalah pool koneksi proses ini sendiri, sehingga proses lain yang belum melihat kegagalannya mulai memperlambat menurut hitungannya sendiri."
+  ),
+  "src/lib/auth/presented-credential.ts#lanes": pure(
+    "One request at a time per slowed source in THIS process; a capacity gate of this process's pool, like the work-class gates.",
+    "Satu permintaan pada satu waktu per sumber yang diperlambat di proses INI; gerbang kapasitas pool proses ini, seperti gerbang work-class."
+  ),
   "src/lib/database/circuit-breaker.ts#providerCircuitBreakers": bounded(
     "One breaker per provider per process; each opens on its own failure sample and half-open lets one probe per process. Accepted by design in ADR-0172; processes may disagree for seconds.",
     "Satu breaker per provider per proses; masing-masing membuka dari sampel kegagalannya sendiri dan half-open meloloskan satu probe per proses. Diterima oleh desain di ADR-0172; proses dapat berbeda pendapat beberapa detik."
