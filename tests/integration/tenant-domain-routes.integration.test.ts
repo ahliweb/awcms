@@ -287,6 +287,22 @@ suite("tenant domain API: one hostname, two tenants", () => {
     expect((await verify(second, claim.body.data!.id)).status).toBe(200);
   });
 
+  test("a row from before this rule, unproved but with an old proof date, holds nothing when paused", async () => {
+    if (!ready) return;
+
+    const former = await create(first, "shop.example.com");
+    await getHandlerAdminSql()`
+      UPDATE awcms_tenant_domains SET status = 'failed', verified_at = now()
+      WHERE id = ${former.body.data!.id}
+    `;
+    const paused = await patch(first, former.body.data!.id, "suspended");
+    expect(paused.body.data!.verifiedAt).toBeNull();
+
+    const claim = await create(second, "shop.example.com");
+    publish(claim.body.data);
+    expect((await verify(second, claim.body.data!.id)).status).toBe(200);
+  });
+
   test("pausing a verified mapping keeps the hostname", async () => {
     if (!ready) return;
 
