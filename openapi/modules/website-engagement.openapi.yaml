@@ -947,7 +947,17 @@ components:
           type: string
           nullable: true
           enum:
-            [data_subject_request, consent_withdrawn, controller_decision, null]
+            [
+              data_subject_request,
+              consent_withdrawn,
+              controller_decision,
+              consent_not_confirmed,
+              erasure_request_executed,
+              null
+            ]
+          description: >-
+            The last two are the system's (Issue #2340): a module withdrew the
+            submission without a person. They are not accepted in a request.
     WebsiteEngagementSource:
       type: object
       properties:

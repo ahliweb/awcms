@@ -335,6 +335,8 @@ describe("who may consult the legal hold guard", () => {
     "src/modules/sync-storage/application/sync-retention-purge.ts",
     "src/modules/telegram-delivery/application/telegram-queue-purge.ts",
     "src/modules/visitor-analytics/application/retention-purge.ts",
+    // Not a sweep: one withdrawal asks, and erases in the same transaction (#2340).
+    "src/modules/website-engagement/application/website-submission-withdrawal-port-adapter.ts",
     "src/modules/whatsapp-delivery/application/whatsapp-queue-purge.ts",
     // Not a sweep: an erasure asks, and writes in the same transaction (#2341).
     "src/modules/whatsapp-delivery/application/whatsapp-recipient-erasure.ts"
