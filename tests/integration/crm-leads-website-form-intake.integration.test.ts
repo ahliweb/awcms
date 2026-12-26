@@ -382,9 +382,14 @@ suite("crm_leads website-form intake (Issue #1674, sql/720)", () => {
     `) as { payload: Record<string, any> }[];
 
     expect(events).toHaveLength(1);
-    expect(events[0]!.payload.source).toMatchObject({
+    // Ids only (#2335): the consumer joins on `submissionId`, and nothing the
+    // visitor wrote travels with the event.
+    expect(events[0]!.payload.source).toEqual({
+      touchId: expect.any(String),
       kind: "website_form",
-      channelAccountId: SOURCE
+      channelAccountId: SOURCE,
+      campaignRef: null,
+      submissionId: id
     });
     expect(events[0]!.payload.contactPointKinds).toEqual([]);
 
