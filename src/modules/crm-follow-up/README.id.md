@@ -1,12 +1,12 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:d49a950899dbfad0c20ec9fa5245c2fbb537ba3498650565f80f4523a417d39f -->
+<!-- i18n-source-hash: sha256:6eeec57dd084b49e22cb0ef91b2a7fd48ba4a8680c4bce041d9d2e96b0106dd7 -->
 
 # `crm_follow_up`
 
-**Tugas tindak lanjut untuk staf** berbasis aturan berversi, dipicu event `crm_leads` (Issue #1165, [ADR-0159](../../../docs/adr/0159-crm-follow-up-is-a-rule-versioned-staff-task-cadence-that-stops-on-lead-signals-and-notifies-only-through-the-existing-email-port.id.md), **Diterima** 2026-11-11, memperluas [ADR-0153](../../../docs/adr/0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.id.md) N5). Modul ini mengubah event lead menjadi daftar kerja, mengeskalasi yang terlambat, memberi tahu staf lewat e-mail, dan menghentikan semuanya begitu lead berkonversi, hilang, digabung, membalas, menarik consent, atau memblokir pengirim.
+**Tugas tindak lanjut untuk staf**: yang berbasis aturan berversi, dipicu event `crm_leads` (Issue #1165, [ADR-0159](../../../docs/adr/0159-crm-follow-up-is-a-rule-versioned-staff-task-cadence-that-stops-on-lead-signals-and-notifies-only-through-the-existing-email-port.id.md), **Diterima** 2026-11-11, memperluas [ADR-0153](../../../docs/adr/0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.id.md) N5), dan yang bertanggal buatan staf (Issue #2337, di bawah). Modul ini mengubah event lead menjadi daftar kerja, mengeskalasi yang terlambat, memberi tahu staf lewat e-mail, dan menghentikan semuanya begitu lead berkonversi, hilang, digabung, membalas, menarik consent, atau memblokir pengirim.
 
-Ia **tidak pernah mengirim apa pun ke lead**, **tidak menyimpan salinan lead** (tugas hanya membawa id lead yang opak), **bukan engine workflow kedua** (tanpa graf, persetujuan, atau bahasa ekspresi), dan **tidak punya facade lintas kanal** (ADR-0139): notifikasi staf hanya lewat `WorkflowNotificationPort` yang sudah ada (adapter `email`).
+Ia **tidak pernah mengirim apa pun ke lead**, **tidak menyimpan salinan lead** (tugas membawa id lead yang opak; judul tugas buatan staf adalah teks bebas dan berakhir bersama tugasnya), **bukan engine workflow kedua** (tanpa graf, persetujuan, atau bahasa ekspresi), dan **tidak punya facade lintas kanal** (ADR-0139): notifikasi staf hanya lewat `WorkflowNotificationPort` yang sudah ada (adapter `email`).
 
 ## Status
 
@@ -23,12 +23,12 @@ _Kolom:_ Layar — Permission — Fungsinya
   - Fungsinya: Daftar kerja. Tampilan bawaan adalah pekerjaan yang masih hidup (terbuka dan dieskalasi, digabung menurut urutan tenggat); filter status, "ditugaskan kepada saya" (daftar harian, diselesaikan dari sesi), dan terlambat; keyset, muatan terbatas
 - **`/admin/crm-follow-up/{id}`**
   - Permission: `tasks.read`
-  - Fungsinya: Satu tugas: ringkasan, riwayat append-only, pemberitahuan staf beserta penyelesaiannya yang tertutup, sinyal penghentian prospek. `tasks.update` menambah selesaikan (hasil tertutup) dan batalkan; `stop_signals.create` menambah "hentikan untuk prospek ini"
+  - Fungsinya: Satu tugas: ringkasan, riwayat append-only, pemberitahuan staf beserta penyelesaiannya yang tertutup, sinyal penghentian prospek. `tasks.update` menambah selesaikan (hasil tertutup) dan batalkan; `stop_signals.create` menambah "hentikan untuk prospek ini"; `tasks.create` menambah formulir untuk membuat tugas bertanggal pada prospek ini, untuk diri sendiri (Issue #2337)
 - **`/admin/crm-follow-up/rules`**
   - Permission: `rules.read`
   - Fungsinya: Katalog aturan dan, dengan `?rule=`, definisi satu aturan beserta riwayat revisinya yang tak dapat diubah. `rules.configure` menambah saklar tenant, editor aturan (membuat aturan, menerbitkan revisi tak-berubah berikutnya dari formulir yang diisi revisi saat ini, mengarsipkan dengan konfirmasi; masing-masing diaudit pada level warning, `Idempotency-Key` stabil per isi permintaan, `expectedVersion` yang dilihat orangnya) dan formulir simulasi (`rules.read`: mengevaluasi draf di formulir terhadap peristiwa contoh dan tidak menulis apa pun)
 
-Setiap penulisan membawa `Idempotency-Key`; penulisan tugas membawa `expectedVersion` (staf kedua mendapat `VERSION_CONFLICT`, bukan penimpaan diam-diam). Selama saklar tenant mati, kontrol dinonaktifkan beserta alasannya. "Tugaskan ulang" ditampilkan nonaktif: tak ada endpoint yang memindahkan tugas secara manual. Staf tampil sebagai "Anda" atau "Staf lain", bukan nama, dan tak ada data prospek yang dirender (memang tak disimpan). Layar bertanya ke `CrmLeadScopePort` yang sama dengan rute API (lihat "Business scope" di bawah), sehingga pemirsa yang terkurung pada satu brand hanya melihat pekerjaan brand itu dan id yang tidak boleh dijangkaunya "tidak ditemukan", persis seperti id yang tidak ada. Satu penyimpangan yang disengaja dari "apa yang ditampilkan API": status saklar tenant ditampilkan kepada pemegang `tasks.read` meski `GET /settings` menuntut `rules.read`; ia hanya satu boolean yang menjelaskan mengapa penulisan ditolak, dan pemegang `tasks.update` mengetahuinya dari `409 CRM_FOLLOW_UP_TENANT_DISABLED`.
+Setiap penulisan membawa `Idempotency-Key`; penulisan tugas membawa `expectedVersion` (staf kedua mendapat `VERSION_CONFLICT`, bukan penimpaan diam-diam). Selama saklar tenant mati, kontrol dinonaktifkan beserta alasannya. "Tugaskan ulang" ditampilkan nonaktif: tak ada endpoint yang memindahkan tugas secara manual. Staf tampil sebagai "Anda" atau "Staf lain", bukan nama. Tidak ada yang disalin dari lead; judul tugas buatan staf ditampilkan selama tugasnya hidup dan bisa menyebut nama prospek. Layar bertanya ke `CrmLeadScopePort` yang sama dengan rute API (lihat "Business scope" di bawah), sehingga pemirsa yang terkurung pada satu brand hanya melihat pekerjaan brand itu dan id yang tidak boleh dijangkaunya "tidak ditemukan", persis seperti id yang tidak ada. Satu penyimpangan yang disengaja dari "apa yang ditampilkan API": status saklar tenant ditampilkan kepada pemegang `tasks.read` meski `GET /settings` menuntut `rules.read`; ia hanya satu boolean yang menjelaskan mengapa penulisan ditolak, dan pemegang `tasks.update` mengetahuinya dari `409 CRM_FOLLOW_UP_TENANT_DISABLED`.
 
 ## Cara kerja
 
@@ -38,17 +38,17 @@ _Kolom:_ Bagian — Fungsinya
 - **Kalender kerja (`domain/working-calendar`):** Zona IANA, hari kerja ISO, jendela harian, tanggal libur; konversi lokal ke UTC per hari, tidak pernah memakai zona host
 - **Simulasi (`POST /rules/simulate`):** Baca-saja: pencocokan dan perencanaan yang sama dengan consumer, ditambah sinyal berhenti dan tugas hidup lead; tidak menulis apa pun
 - **Consumer `crm_follow_up.lead_signals`:** `lead.created` / `lead.stage_changed` / `lead.assigned` membuat tugas (satu per aturan dan event sumber); `lead.assigned` memindahkan tugas `lead_owner` yang hidup; `lead.converted` / `lead.lost` / `lead.merged` mencatat sinyal berhenti
-- **Sinyal berhenti:** Append-only; membatalkan tugas terbuka/tereskalasi lead dan notifikasi tertundanya; tidak ada tugas yang dibuat untuk lead yang dihentikan (advisory lock per lead + trigger database)
+- **Sinyal berhenti:** Append-only; membatalkan tugas terbuka/tereskalasi lead dan notifikasi tertundanya; tidak ada tugas yang dibuat untuk lead yang dihentikan (advisory lock per lead + trigger database). Balasan melakukan keduanya hanya untuk tugas aturan (Issue #2337)
 - **`bun run crm-follow-up:dispatch`:** Mengeskalasi tugas terlambat; memeriksa ulang tiap notifikasi jatuh tempo (tugas hidup, tanpa sinyal berhenti, penerima masih penanggung jawab dan AKTIF, jam kerja, batas per jam) lalu menyerahkannya ke outbox e-mail, atau membatalkan, menekan, atau menundanya
 
 `lead.created` kini membawa `ownerTenantUserId` (field aditif kontrak `crm_leads`): intake dengan owner menulis baris penugasan tetapi tidak menerbitkan `lead.assigned`.
 
 ## Keamanan
 
-- Default-deny: `crm_follow_up.rules.read`, `.rules.configure` (berisiko tinggi, diaudit pada warning), `.tasks.read`, `.tasks.update` (diaudit), `.stop_signals.create` (berisiko tinggi, diaudit pada warning); di-seed `sql/370`, masing-masing ditegakkan rutenya. Setiap mutasi butuh `Idempotency-Key` dan orang yang sedang masuk; penulisan tugas dan aturan memakai `expectedVersion`.
-- RLS `FORCE` pada ketujuh tabel dengan foreign key tenant komposit; `awcms_app` tidak memegang `DELETE` dan tidak memegang `UPDATE` pada revisi, aksi, atau sinyal berhenti; `awcms_worker` tidak pernah menulis aturan atau revisi dan tidak pernah menghapus. Trigger menjaga revisi, aksi, dan sinyal berhenti tetap append-only, identitas tugas tetap, transisinya di graf yang diizinkan, tugas tertutup dibekukan, dan notifikasi yang selesai dibekukan.
-- Allow-list kategori e-mail worker (`sql/302`) dilebarkan tepat `crm.follow_up_assigned`, `crm.follow_up_due`, `crm.follow_up_escalated` (`sql/371`), dengan variabel `userName`, `taskTitle`, `dueAt`, `taskReference`: tidak ada slot untuk apa pun tentang lead.
-- Atribut audit dan variabel notifikasi hanya membawa id, kode tertutup, hitungan, dan judul tugas yang ditulis tenant.
+- Default-deny: `crm_follow_up.rules.read`, `.rules.configure` (berisiko tinggi, diaudit pada warning), `.tasks.read`, `.tasks.update` (diaudit), `.tasks.create` (diaudit), `.stop_signals.create` (berisiko tinggi, diaudit pada warning); di-seed `sql/370` dan `sql/1024`, masing-masing ditegakkan rutenya. Setiap mutasi butuh `Idempotency-Key` dan orang yang sedang masuk; penulisan tugas dan aturan memakai `expectedVersion`.
+- RLS `FORCE` pada ketujuh tabel dengan foreign key tenant komposit; `awcms_app` tidak memegang `DELETE` dan tidak memegang `UPDATE` pada revisi, aksi, atau sinyal berhenti; `awcms_worker` tidak pernah menulis aturan atau revisi, tidak pernah membuat tugas staf, dan hanya menghapus yang melewati retensi. Trigger menjaga revisi, aksi, dan sinyal berhenti tetap append-only, identitas tugas tetap, transisinya di graf yang diizinkan, tugas tertutup dibekukan, dan notifikasi yang selesai dibekukan.
+- Allow-list kategori e-mail worker (`sql/302`) dilebarkan tepat `crm.follow_up_assigned`, `crm.follow_up_due`, `crm.follow_up_escalated` (`sql/371`), dengan variabel `userName`, `taskTitle`, `dueAt`, `taskReference`: tidak ada slot untuk apa pun tentang lead. Untuk tugas buatan staf, `taskTitle` berisi referensi tugas, bukan judulnya.
+- Atribut audit dan variabel notifikasi hanya membawa id, kode tertutup, hitungan, dan judul tugas aturan yang ditulis tenant, tidak pernah judul tugas buatan staf.
 
 ## Keputusan terbuka (pemilik)
 
@@ -89,6 +89,18 @@ Sinyal berhenti `reply_received` tidak lagi membutuhkan orang. `crm_follow_up` *
 - **Grant.** `awcms_worker` mendapat grant kolom BACA-saja (`sql/970`): `awcms_contact_link_evidence (lead_id, channel_account_id, contact_ref, revoked_at, erased_at)` dan `awcms_crm_leads (tenant_id, id, status, deleted_at)`. Tidak pernah method, provenance, penulis, nama, atau titik kontak; tidak pernah tulis. `security:readiness` memin keduanya.
 - **Jeda.** Balasan sampai ke cadence setelah proyeksi dan dispatcher berjalan; sebelum itu notifikasi yang jatuh tempo masih bisa terkirim dan pengecekan ulang dispatch tidak melihat balasan (ia membaca penghentian, bukan inbox). Diterima dan dinyatakan (ADR-0187 bagian 6).
 - **Scope.** Penghentian dicap pipeline lead oleh DATABASE (trigger `awcms_crm_follow_up_pipeline_stamp`, ADR-0183, sql/750); consumer tidak menulis `pipeline_id`, dan pemanggil terkurung brand lain tidak pernah melihatnya (diuji, dan mutasi "lewati stempel" memerah). Bagian "Implementasi, irisan S1" di ADR-0187 mencatat sisanya.
+
+## Tugas buatan staf (Issue #2337, addendum ADR-0159, `sql/1023`)
+
+Setelah ada balasan, tidak ada aturan yang membuat tugas lagi untuk lead itu. "Telepon kembali hari Selasa", yang disepakati dalam percakapan itu, adalah tugas yang dibuat orang.
+
+- **`POST /api/v1/crm-follow-up/leads/{leadId}/tasks`** (`crm_follow_up.tasks.create`, orang yang sedang masuk, `Idempotency-Key`): `title` (satu baris, paling banyak 120 karakter), `dueAt` (dengan offset dari UTC, di masa depan, paling lama 366 hari), dan opsional `assigneeTenantUserId` (bawaan: pemanggil). Jawabannya memuat id dan tidak mengulang judul. Di halaman tugas, formulirnya membuat tugas untuk diri sendiri; untuk rekan, atau untuk lead yang belum pernah punya tugas, dipakai API.
+- **Yang menolaknya:** `409 CRM_FOLLOW_UP_LEAD_STOPPED` dengan `details.reason`: `lead_closed` (juga lead yang dibuka kembali), `consent_withdrawn`, `stopped` (oleh staf). Balasan tidak menolaknya. `409 STAFF_TASK_LIMIT_REACHED`: sepuluh tugas staf hidup per lead. `422 USER_NOT_FOUND`: penerima tugas tidak memegang `tasks.read` dan `tasks.update` atas pipeline lead.
+- **Yang membatalkannya sesudah itu:** setiap penghentian kecuali balasan. Penghentian mana menjangkau sumber mana dinyatakan satu fungsi SQL, `awcms_crm_follow_up_stop_covers`.
+- **Judulnya data pribadi** dan hanya ada di tugas. Database mengosongkannya dalam pernyataan yang menyelesaikan atau membatalkan tugas (`title_erased_at`). Job harian `crm-follow-up:retention:purge` mengosongkannya untuk tugas hidup yang lead-nya sudah dianonimkan atau tidak ada lagi. Legal hold atas catatan tindak lanjut menunda keduanya: tugas yang ditutup sementara itu mempertahankan judulnya di baris data, tidak ditampilkan di mana pun, dan langkah harian mengosongkannya setelah hold berakhir.
+- **Pencarian di daftar kerja** adalah `GET` dengan `?q=` dan mencocokkan judul, jadi nama yang diketik di sana masuk ke URL, riwayat peramban, dan log akses.
+- **Urutan pembaruan: migrasi, lalu snapshot job di setiap host, lalu aplikasi web. Berikan `tasks.create`, atau jalankan `identity-access:permissions:backfill`, hanya sesudah itu.** Dispatcher yang lebih lama mengirim judul teks bebas tugas staf lewat e-mail, atau menyelesaikan pengingatnya sebagai "lead dihentikan" untuk selamanya bila lead pernah membalas. Tenant yang dibuat setelah `sql/1024` langsung memberi kunci ini ke peran owner-nya.
+- **Untuk kembali ke rilis sebelumnya:** aplikasi web lebih dulu, lalu batalkan setiap tugas staf yang terbuka, pastikan tidak ada yang tersisa di tenant mana pun, dan baru job-nya (ADR-0159, Rollback, memuat kuerinya).
 
 ## Pemilih di editor aturan (Issue #1486)
 

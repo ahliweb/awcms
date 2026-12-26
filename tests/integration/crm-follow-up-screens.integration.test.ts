@@ -80,6 +80,7 @@ const UPDATE_TASKS = "crm_follow_up.tasks.update";
 const READ_RULES = "crm_follow_up.rules.read";
 const CONFIGURE_RULES = "crm_follow_up.rules.configure";
 const CREATE_STOP = "crm_follow_up.stop_signals.create";
+const CREATE_TASK = "crm_follow_up.tasks.create";
 
 const G = (
   activityCode: string,
@@ -94,7 +95,8 @@ const SCREEN = {
   updateTasks: G("tasks", "update"),
   readRules: G("rules", "read"),
   configureRules: G("rules", "configure"),
-  createStop: G("stop_signals", "create")
+  createStop: G("stop_signals", "create"),
+  createTask: G("tasks", "create")
 };
 
 type Envelope<T = unknown> = {
@@ -383,6 +385,7 @@ const detailOf = (token: string, taskId: string | null, tenant = tenantId) =>
         readGuard: SCREEN.readTasks,
         updateGuard: SCREEN.updateTasks,
         stopGuard: SCREEN.createStop,
+        createGuard: SCREEN.createTask,
         can
       }),
     tenant
@@ -685,6 +688,10 @@ suite("crm_follow_up screens (#1165, ADR-0159)", () => {
       READ_TASKS,
       CREATE_STOP
     ]);
+    const createOnly = await seedUser(tenantId, "create-only", [
+      READ_TASKS,
+      CREATE_TASK
+    ]);
     const readOnly = await seedUser(tenantId, "read-only", [READ_TASKS]);
     const withRules = await seedUser(tenantId, "with-rules", [
       READ_TASKS,
@@ -697,11 +704,18 @@ suite("crm_follow_up screens (#1165, ADR-0159)", () => {
     // stop_signals.create never shows the close controls.
     expect(await detailOf(updateOnly.token, task.taskId)).toMatchObject({
       canUpdate: true,
-      canStop: false
+      canStop: false,
+      canCreate: false
     });
     expect(await detailOf(stopOnly.token, task.taskId)).toMatchObject({
       canUpdate: false,
-      canStop: true
+      canStop: true,
+      canCreate: false
+    });
+    expect(await detailOf(createOnly.token, task.taskId)).toMatchObject({
+      canUpdate: false,
+      canStop: false,
+      canCreate: true
     });
     expect(await detailOf(readOnly.token, task.taskId)).toMatchObject({
       canUpdate: false,
@@ -933,7 +947,7 @@ suite("crm_follow_up screens (#1165, ADR-0159)", () => {
     ).toMatchObject({ stopSignals: [] });
   });
 
-  test("the module declares exactly the five permissions the screens use", () => {
+  test("the module declares exactly the six permissions the screens use", () => {
     expect(
       (crmFollowUpModule.permissions ?? [])
         .map((p) => `crm_follow_up.${p.activityCode}.${p.action}`)
@@ -944,7 +958,8 @@ suite("crm_follow_up screens (#1165, ADR-0159)", () => {
         UPDATE_TASKS,
         READ_RULES,
         CONFIGURE_RULES,
-        CREATE_STOP
+        CREATE_STOP,
+        CREATE_TASK
       ].sort()
     );
   });

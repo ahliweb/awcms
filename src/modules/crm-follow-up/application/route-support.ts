@@ -33,6 +33,7 @@ import {
 } from "../domain/crm-follow-up-constants";
 import { isUuid, type Validated } from "../domain/crm-follow-up-validation";
 import { fetchSettings } from "./settings-directory";
+import type { StaffTaskOutcome } from "./staff-task";
 
 type AuthLike = {
   context: { viaMachineCredential?: boolean; tenantUserId: string };
@@ -202,6 +203,38 @@ export function unknownUsers(): Response {
     "USER_NOT_FOUND",
     "A user the rule names is not an active user of this tenant."
   );
+}
+
+/** The refusals of a task that a member of staff makes (Issue #2337). */
+export function staffTaskRefusal(
+  result: Exclude<StaffTaskOutcome, { outcome: "created" }>
+): Response {
+  switch (result.outcome) {
+    case "not_found":
+      return notFound("Lead");
+    case "refused":
+      return fail(
+        409,
+        "CRM_FOLLOW_UP_LEAD_STOPPED",
+        "Follow-up for this lead is stopped; no task was created.",
+        {},
+        { reason: result.reason }
+      );
+    case "limit_reached":
+      return fail(
+        409,
+        "STAFF_TASK_LIMIT_REACHED",
+        "This lead already has as many open staff tasks as it may have.",
+        {},
+        { limit: result.limit }
+      );
+    case "assignee_not_eligible":
+      return fail(
+        422,
+        "USER_NOT_FOUND",
+        "The assignee is not an active user who can work on this lead's follow-up tasks."
+      );
+  }
 }
 
 export async function auditCrmFollowUp(

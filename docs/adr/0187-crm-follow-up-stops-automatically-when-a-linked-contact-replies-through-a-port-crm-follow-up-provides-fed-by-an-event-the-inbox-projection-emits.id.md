@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0187-crm-follow-up-stops-automatically-when-a-linked-contact-replies-through-a-port-crm-follow-up-provides-fed-by-an-event-the-inbox-projection-emits.md)
 
-<!-- i18n-source-hash: sha256:0b7ca5cab01362cc3d50d870692d68ab2dc448752aae98e8a0285b00b437e2fc -->
+<!-- i18n-source-hash: sha256:67f8b6a9df8fd54252755180da4b4dfab0a292b8d830e48f0a0bc6470db599e3 -->
 
 # ADR-0187 — Follow-up CRM berhenti otomatis ketika kontak yang tertaut membalas, lewat port yang disediakan `crm_follow_up`, diumpan oleh event yang dipancarkan proyeksi inbox
 
@@ -202,3 +202,12 @@ Tautan yang dicatat dengan `lead_created_from_conversation` atau `staff_selected
 - **Selama tautan yang salah masih hidup, lead yang benar tidak berhenti.** Satu kontak punya satu tautan hidup per akun kanal, jadi balasan dan opt-out-nya hanya sampai ke lead yang salah. Cabut dulu, lalu catat tautan yang benar.
 
 Mencabut stop karena balasan ketika tautannya dicabut tidak dipilih: itu membuat stop permanen menjadi bersyarat, yang dikecualikan jawaban pemilik atas O3 untuk v1. Itu butuh keputusan tersendiri.
+
+## Adendum 2026-12-26: balasan menghentikan tugas aturan, bukan tugas staf (Issue #2337)
+
+Sejak hari yang sama ADR-0159 punya sumber tugas kedua: tugas bertanggal buatan staf. Dua pernyataan ADR ini kini lebih sempit (`sql/1023`).
+
+- **Balasan yang berlaku** membatalkan setiap tugas hidup **milik aturan** dan memblokir setiap event pemicu sesudahnya. Tugas buatan staf tetap terbuka beserta pengingatnya, dan staf masih bisa membuatnya untuk lead yang membalas. Pencabutan consent, pemblokiran, dan setiap penghentian lain menjangkau keduanya.
+- **Awal sebuah cadence** hanya menghitung tugas aturan. Tugas staf tidak membawa urutan event, dan tugas tanpa urutan membuat awalnya tidak diketahui, sehingga setiap penghentian berlaku. Tanpa aturan ini, satu tugas staf akan mengubah balasan mana yang menghentikan aturan pada lead itu.
+
+Aturan urutan tidak ditanyakan untuk tugas staf: setiap penghentian yang menjangkaunya berlaku, kapan pun dicatat. Penghentian consent dari event masuk tetap hanya berlaku selama opt-out-nya berlaku, dan opt-out yang berlaku menolak tugas staf sebagaimana ia menahan cadence. Opt-out yang urutannya sebelum awal cadence tidak pernah dicatat sebagai penghentian, jadi ia membatalkan pengingat tugas staf yang terbuka dan membiarkan tugasnya terbuka.

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0159-crm-follow-up-is-a-rule-versioned-staff-task-cadence-that-stops-on-lead-signals-and-notifies-only-through-the-existing-email-port.md)
 
-<!-- i18n-source-hash: sha256:1d99e7bea603c44aa5b97dcb9139f34bdb982ac1c4f00dd94b9b121bceb0be41 -->
+<!-- i18n-source-hash: sha256:8ad097eca74a27e5233d72e2ce5e29e04e2868d3a7610e0f1c9df8d978d7a6cc -->
 
 # ADR-0159 — `crm_follow_up` adalah kadens tugas STAF berbasis aturan berversi yang dipicu event lead; berhenti pada sinyal lead, tidak mengirim apa pun ke lead, dan memberi notifikasi staf hanya lewat port e-mail yang sudah ada
 
@@ -95,3 +95,47 @@ Pemilik menyetujui rekomendasi orchestrator pada 24 November 2026 (persetujuan m
 - **O2: `CrmFollowUpStopPort` diadmisi bersama produsen pertamanya (K19.7),** lebih dulu event balasan omnichannel, lalu pencabutan consent kanal.
 - **O4: task tertutup dan notifikasi yang selesai dihapus setelah 12 bulan (K19.8),** selaras ADR-0153 O4. Deskriptor sweep siklus hidup menggantikan entri `BOUNDED_BY_DESIGN`.
 - O3, O5 dan O6 tidak dijawab oleh catatan ini.
+
+## Addendum 2026-12-26: tugas bertanggal buatan staf (Issue #2337)
+
+Balasan menghentikan cadence, dan sesudahnya tidak ada event lead yang membuat tugas lagi. Itu benar untuk otomatisasinya, tetapi "telepon kembali hari Selasa", yang disepakati dalam percakapan yang sama, tidak punya tempat. Pemilik menyetujui arah issue itu pada 26 Desember 2026 dan menjawab tiga pertanyaan pada hari yang sama: judulnya teks bebas yang dikosongkan saat tugas berakhir, legal hold menang atas pengosongan itu, dan formulir adminnya kecil di halaman tugas. `sql/1023` dan `sql/1024` menerapkannya. Addendum ini mengamandemen bagian 2, 3, 4, 5, dan 7.
+
+- **Sebuah tugas punya sumber.** `rule` adalah yang dijelaskan ADR ini sampai sekarang. `staff` adalah tugas yang dibuat seseorang untuk satu lead, dengan judul dan waktu jatuh tempo, untuk dirinya sendiri atau rekannya (`POST /api/v1/crm-follow-up/leads/{leadId}/tasks`). Ia tidak punya aturan, revisi, pemicu, event sumber, atau eskalasi, dan mencatat siapa yang membuatnya. Satu CHECK database menjaga kedua bentuk itu. Waktu jatuh temponya bebas asal di masa depan dan paling lama 366 hari; tidak ada kalender yang berlaku padanya.
+- **Penghentian mana menjangkau sumber mana.** Balasan hanya menjangkau tugas `rule`: ia tidak menolak dan tidak membatalkan tugas staf. Setiap penghentian lain melakukan keduanya, untuk kedua sumber, termasuk yang manual.
+
+  | Penghentian                           | Tugas `rule`           | Tugas `staff`          |
+  | ------------------------------------- | ---------------------- | ---------------------- |
+  | `reply_received`                      | ditolak dan dibatalkan | **tidak berpengaruh**  |
+  | `converted`, `lost`, `merged`         | ditolak dan dibatalkan | ditolak dan dibatalkan |
+  | `consent_withdrawn`, `sender_blocked` | ditolak dan dibatalkan | ditolak dan dibatalkan |
+  | `manual`                              | ditolak dan dibatalkan | ditolak dan dibatalkan |
+
+  `awcms_crm_follow_up_stop_covers(kind, source)` adalah satu-satunya tempat yang menyatakannya. Predikat penghentian (pembuatan, penjaga insert, pemeriksaan ulang saat dispatch) dan pembatalan menanyakannya. Aturan urutan ADR-0187 tidak ditanyakan untuk tugas staf, karena aturan itu membandingkan penghentian dengan awal sebuah cadence.
+
+- **Lead yang tertutup ditolak saat tugas dibuat.** Lead harus terbuka, di tahap yang bukan `converted`, `lost`, atau `disqualified`, dan tanpa penghentian `converted`, `lost`, atau `merged` yang tercatat. Penghentian bersifat permanen (bagian 5), jadi lead yang dibuka kembali tetap ditolak. Memindahkan lead ke tahap `lost` atau `disqualified` sesudahnya mencatat penghentian `lost`, yang membatalkan tugas staf yang masih terbuka.
+- **Penolakan yang bisa dibaca program.** `409 CRM_FOLLOW_UP_LEAD_STOPPED` dengan `details.reason` `lead_closed`, `consent_withdrawn`, atau `stopped`; `409 STAFF_TASK_LIMIT_REACHED` untuk lebih dari sepuluh tugas staf hidup pada satu lead; `422 USER_NOT_FOUND` untuk penerima tugas yang tidak akan bisa membuka dan menutup tugas itu (`tasks.read` dan `tasks.update`, mencakup pipeline lead), termasuk pemanggilnya sendiri; `404` untuk lead yang tidak ada atau yang tidak boleh dilihat pemanggil.
+- **Izin tersendiri, `crm_follow_up.tasks.create`.** Tidak diberikan ke peran mana pun yang sudah ada. Berikan hanya setelah `crm-follow-up:dispatch` menjalankan rilis ini. Dispatcher yang lebih lama tidak mengenal tugas staf: bila lead punya balasan yang tercatat, ia menyelesaikan pengingatnya sebagai "lead dihentikan" untuk selamanya, dan bila tidak, ia **mengirim judul teks bebas itu lewat e-mail**. Tenant yang dibuat setelah `sql/1024` langsung memberi kunci ini ke peran owner-nya (`platform-bootstrap.ts`), jadi urutannya: jalankan migrasi, perbarui snapshot job di setiap host, baru jalankan aplikasi web yang baru. Jangan pula menjalankan `identity-access:permissions:backfill` sebelum itu: perintah tersebut memberi kunci ini ke peran owner setiap tenant.
+- **Tidak ada job tanpa pengawasan yang boleh membuatnya.** Sebuah policy RESTRICTIVE menolak insert `staff` oleh `awcms_worker`, dan rutenya menolak kredensial mesin (`403 ACCESS_DENIED`).
+- **Judulnya data pribadi.** Bagian 7 menyebut judul tugas sebagai konfigurasi. Itu berlaku untuk aturan; judul staf adalah teks bebas yang cepat atau lambat menyebut nama orangnya. Ia ada di tugas dan tidak di event, baris audit, log, notifikasi, atau jawaban mana pun: notifikasinya membawa referensi tugas delapan karakter di tempat judul pada notifikasi aturan. Sebuah trigger mengosongkannya dalam pernyataan yang menyelesaikan atau membatalkan tugas dan mencap `title_erased_at`. Job harian `crm-follow-up:retention:purge` mengosongkannya untuk tugas hidup yang lead-nya sudah dianonimkan atau tidak ada lagi (ADR-0189). Judul tidak boleh berisi karakter kontrol atau format (Unicode `Cc`, `Cf`, `Cs`, `Zl`, `Zp`), kecuali penyambung di dalam satu emoji: `400` menyebut posisinya.
+- **Legal hold menang (keputusan pemilik, 26 Desember 2026).** Selama hold mencakup catatan tindak lanjut (satu untuk semua catatan, atau untuk salah satu dari tiga deskriptor siklus hidup modul ini), menyelesaikan atau membatalkan tugas mempertahankan judulnya di baris data, siapa pun yang melakukannya. Trigger mengambil kunci retensi bersama milik tenant sebelum membaca hold, seperti setiap sapuan retensi, jadi pemasangan hold dan penutupan tugas saling menunggu. Langkah harian mengosongkan judul itu begitu tidak ada hold yang mencakupnya. Tidak ada yang melihat judul yang dipertahankan di modul ini: tugas staf yang tertutup tidak punya judul di API dan di layar, dan API tidak mengatakan bahwa ada judul yang dipertahankan, karena itu akan memberi tahu setiap pembaca tugas tentang hold tersebut. Karena alasan yang sama, langkah harian membiarkan versi dan `updatedAt` tugas yang tertutup seperti semula.
+- **Notifikasi.** Satu saat penerimanya seorang rekan, satu saat jatuh tempo, dengan pemeriksaan ulang bagian 6. Jam kerja tidak menundanya, karena tidak ada kalender; batas per jam menundanya.
+
+Batas yang dinyatakan:
+
+- **Judul yang berakhir sebelum hold dipasang** sudah hilang; hold hanya mempertahankan yang masih ada.
+- **Opt-out yang berlaku tanpa baris penghentian** membatalkan pengingat saat dispatch sebagai `lead_stopped`. Tugasnya tetap terbuka sampai sapuan consent mencatat penghentian atau seseorang menutupnya. Opt-out yang urutannya sebelum awal cadence otomatis lead tidak pernah dicatat sebagai penghentian (ADR-0187), jadi tugas seperti itu tetap terbuka, tanpa pengingat, sampai seseorang atau penghentian lain menutupnya.
+- **Lead yang dihapus lunak** bisa dipulihkan, jadi tugas staf yang hidup mempertahankan judulnya sampai lead dianonimkan atau hilang.
+- **Ekspor data seseorang** tidak memuat baris apa pun dari modul ini: tabelnya dinyatakan tidak bisa diekspor, jadi tugas yang dibuat seorang staf maupun judul yang ditulis tentang seorang prospek tidak ada di dalamnya. Modul ini hanya mengenal lead dari id-nya.
+- **Satu orang bisa membuat banyak tugas untuk satu rekan**, masing-masing dengan notifikasi seketika. Tidak ada batas per pasangan orang, karena membagikan daftar telepon sehari memang tujuan fitur ini. Batas per jam per penerima (20 kecuali tenant mengubahnya) membatasi e-mailnya, setiap pembuatan diaudit beserta pembuatnya, dan sepuluh tugas staf hidup adalah batas untuk satu lead. Yang tersisa: notifikasi tindak lanjut lain milik rekan itu bisa tertunda oleh kumpulan tugas seperti ini.
+- **Pemanggil yang izinnya hanya berasal dari grant berlingkup** tidak bisa menugaskan ke dirinya sendiri bila ia tidak terkurung pada lingkup itu, dengan alasan yang sama dispatcher akan menekan notifikasinya (`422`).
+
+**Rollback.** Dengan urutan ini, karena dispatcher sebelumnya bisa mengirim judul tugas staf yang masih terbuka lewat e-mail:
+
+1. kembalikan aplikasi web ke rilis sebelumnya, supaya tidak ada yang bisa membuat tugas staf baru;
+2. batalkan setiap tugas staf yang terbuka (`POST /api/v1/crm-follow-up/tasks/{id}/cancel`), yang juga membatalkan notifikasinya yang belum terkirim;
+3. pastikan tidak ada yang tersisa di tenant mana pun, dengan peran yang melihat semua tenant: `SELECT tenant_id, count(*) FROM awcms_crm_follow_up_tasks WHERE source = 'staff' AND status IN ('open', 'escalated') GROUP BY tenant_id` tidak mengembalikan baris;
+4. baru kembalikan snapshot job ke rilis sebelumnya di setiap host.
+
+Migrasinya tetap. Rilis sebelumnya gagal merender daftar kerja bila kata pencarian diisi dan daftarnya memuat tugas tanpa judul, dan ia menampilkan judul yang dipertahankan legal hold. Job-nya juga tidak mengosongkan judul seperti itu; judul itu hilang bersama tugasnya, paling cepat 365 hari setelah tugas ditutup.
+
+Ditolak: satu aturan semu per tenant sebagai pemilik tugas staf (setiap pembaca aturan harus mengenalinya, dan revisi punya menit kerja, bukan tanggal); tabel terpisah (daftar kerja kedua, dispatcher kedua, dan purge kedua); daftar tertutup tujuan sebagai ganti judul (lebih kecil dan tanpa data pribadi; pemilik memilih teks bebas).
