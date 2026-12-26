@@ -1,4 +1,7 @@
-import { stripComments } from "../../../scripts/lib/source-text";
+import {
+  stripComments,
+  withRememberedSources
+} from "../../../scripts/lib/source-text";
 import type { ModuleDescriptor } from "./module-contract";
 import { isPayrollTable } from "./payroll-data-boundary";
 import {
@@ -717,6 +720,17 @@ export function evaluateSensitiveReadCoverage(
   sources: readonly string[],
   sourceNames: readonly string[] = [],
   options: SensitiveReadCoverageOptions = {}
+): SensitiveReadCoverageResult {
+  return withRememberedSources(() =>
+    evaluateRules(modules, sources, sourceNames, options)
+  );
+}
+
+function evaluateRules(
+  modules: readonly ModuleDescriptor[],
+  sources: readonly string[],
+  sourceNames: readonly string[],
+  options: SensitiveReadCoverageOptions
 ): SensitiveReadCoverageResult {
   const policies = options.policies ?? SENSITIVE_READ_POLICIES;
   const notSensitive = options.notSensitive ?? NOT_SENSITIVE_READS;
