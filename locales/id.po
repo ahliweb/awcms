@@ -13780,8 +13780,14 @@ msgstr "Aksi lainnya untuk {name}"
 msgid "Open leads by stage under these filters:"
 msgstr "Prospek terbuka per tahap dengan filter ini:"
 
-msgid "There are more leads than this screen loads. Showing the newest {count}. The filters and the counts above cover every lead; the search covers only these. The API lists the rest."
-msgstr "Prospek lebih banyak daripada yang dimuat layar ini. Menampilkan {count} terbaru. Filter dan hitungan di atas mencakup semua prospek; pencarian hanya mencakup yang dimuat. API menampilkan sisanya."
+msgid "There are more leads than this screen loads. Showing the newest {count}. The search, the filters and the counts above cover every lead. The API lists the rest."
+msgstr "Prospek lebih banyak daripada yang dimuat layar ini. Menampilkan {count} terbaru. Pencarian, filter, dan hitungan di atas mencakup semua prospek. API menampilkan sisanya."
+
+msgid "Nothing was searched for. Type at least {count} characters of the name."
+msgstr "Pencarian tidak dijalankan. Ketik paling sedikit {count} karakter dari namanya."
+
+msgid "Search by name"
+msgstr "Cari menurut nama"
 
 msgid "Allow email to this address again? Delivery to it was stopped because of a bounce or a complaint."
 msgstr "Izinkan email ke alamat ini lagi? Pengiriman ke alamat ini dihentikan karena pantulan atau pengaduan."
