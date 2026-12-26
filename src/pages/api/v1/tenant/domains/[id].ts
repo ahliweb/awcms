@@ -15,7 +15,6 @@ import {
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import {
   fetchActiveTenantDomain,
-  isHostnameConflict,
   softDeleteTenantDomain,
   updateTenantDomain
 } from "../../../../../modules/tenant-domain/application/tenant-domain-directory";
@@ -145,25 +144,13 @@ export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
 
     const input = validation.value;
 
-    let domain;
-
-    try {
-      domain = await tx.savepoint((sp) =>
-        updateTenantDomain(
-          sp,
-          tenantId,
-          auth.context.tenantUserId,
-          domainId,
-          input
-        )
-      );
-    } catch (error) {
-      if (isHostnameConflict(error)) {
-        return fail(409, "HOSTNAME_CONFLICT", "This hostname is in use.");
-      }
-
-      throw error;
-    }
+    const domain = await updateTenantDomain(
+      tx,
+      tenantId,
+      auth.context.tenantUserId,
+      domainId,
+      input
+    );
 
     if (!domain) {
       return fail(404, "RESOURCE_NOT_FOUND", "Tenant domain not found.");

@@ -44,6 +44,7 @@ type DomainBody = {
     status: string;
     verificationRecordName: string;
     verificationRecordValue: string;
+    verifiedAt: string | null;
   };
   error?: { code: string; message: string };
 };

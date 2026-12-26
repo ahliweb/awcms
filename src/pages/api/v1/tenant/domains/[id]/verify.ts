@@ -5,6 +5,7 @@ import {
   jsonResponse,
   ok
 } from "../../../../../../modules/_shared/api-response";
+import { log } from "../../../../../../lib/logging/logger";
 import { getDatabaseClient } from "../../../../../../lib/database/client";
 import { withTenant } from "../../../../../../lib/database/tenant-context";
 import {
@@ -329,6 +330,15 @@ export const POST: APIRoute = async ({ request, params, cookies, locals }) => {
         severity: "warning",
         message:
           "Tenant domain not activated: the DNS TXT challenge was found, but the hostname is already in use.",
+        correlationId
+      });
+      // For the operator, who is asked to settle it and cannot see the audit
+      // trail of a tenant. The record name contains the hostname.
+      log("warning", "tenant_domain.verification_conflict", {
+        moduleKey: "tenant_domain",
+        tenantId,
+        domainId,
+        recordName: begun.recordName,
         correlationId
       });
 

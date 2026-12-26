@@ -112,8 +112,8 @@ function toView(row: TenantDomainRow): TenantDomainView {
  * - `..._tenant_hostname_dedup`: one live row per hostname in ONE tenant. Hit by
  *   `createTenantDomain`; the other row is always the caller's own.
  * - `..._verified_hostname_dedup`: one VERIFIED row per hostname in the whole
- *   deployment (`active`, or `suspended` after a proof). Hit by the update that
- *   would make a second one. The other row may belong to another tenant, so a
+ *   deployment (`active`, or `suspended` after a proof). Hit by the verification
+ *   that would make a second one. The other row may belong to another tenant, so a
  *   response must not say whose it is.
  */
 export function isHostnameConflict(error: unknown): boolean {
@@ -290,9 +290,12 @@ export async function listTenantDomains(
  * `status` can only reach
  * non-`active` values here — see `UpdateTenantDomainInput`'s own docblock.
  *
- * Can throw `isHostnameConflict`: a row that was verified once, left that state
- * and is now set to `suspended` would hold its hostname again, and another
- * tenant may have verified it in between.
+ * `verified_at` is kept only while the row goes on holding its hostname (pausing
+ * an active or already suspended mapping). A row that leaves the verified state
+ * loses it, and so does one that reaches `suspended` from there: holding the
+ * hostname again takes a new proof. This update can therefore never hit the
+ * verified index of `sql/1040`, and its answer says nothing about other tenants.
+ * The earlier proof stays in the audit trail.
  */
 export async function updateTenantDomain(
   tx: Bun.SQL,
@@ -306,6 +309,13 @@ export async function updateTenantDomain(
     SET domain_type = COALESCE(${input.domainType ?? null}, domain_type),
         route_mode = COALESCE(${input.routeMode ?? null}, route_mode),
         status = COALESCE(${input.status ?? null}, status),
+        verified_at = CASE
+          WHEN ${input.status ?? null}::text IN ('pending_verification', 'failed')
+            THEN NULL
+          WHEN ${input.status ?? null}::text = 'suspended'
+            AND status IN ('pending_verification', 'failed') THEN NULL
+          ELSE verified_at
+        END,
         redirect_to_primary = COALESCE(${input.redirectToPrimary ?? null}, redirect_to_primary),
         updated_by = ${actorTenantUserId},
         updated_at = now()

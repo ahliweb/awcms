@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:b88f4e4185600f6448e96ec6fff9ee9e8cec43f2d428173117536c831349f6b1 -->
+<!-- i18n-source-hash: sha256:73e751f6272053029b8999d36267da498ba997ae0913df9ebb4d51a191dd3225 -->
 
 # tenant_domain
 
@@ -171,6 +171,20 @@ Yang tersisa: hostname terverifikasi tetap milik tenantnya sampai tenant itu
 menghapus pemetaannya, juga setelah domainnya dijual. Pemilik baru domain itu
 mendapat `409 HOSTNAME_CONFLICT` saat verify, dan operator menyelesaikannya dengan
 tenant lama. Buktinya tidak diulang setelah aktivasi.
+Baris log `tenant_domain.verification_conflict` menyebut tenant yang ditolak dan
+hostname-nya.
+
+Baris yang diaktifkan sebelum ADR-0106 tidak pernah dibuktikan lewat DNS, dan
+tetap memegang hostname-nya. Kueri ini, dijalankan sebagai operator, menampilkan
+baris seperti itu:
+
+```sql
+SELECT id, tenant_id, normalized_hostname, status
+FROM awcms_tenant_domains
+WHERE deleted_at IS NULL AND status IN ('active', 'suspended')
+  AND (verification_method IS DISTINCT FROM 'dns_txt'
+    OR verification_record_value IS NULL);
+```
 
 ## Pengujian
 

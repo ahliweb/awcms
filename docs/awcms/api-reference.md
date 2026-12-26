@@ -591,14 +591,13 @@ Gated by tenant_domain.domains.update. Idempotent by construction. `hostname`/`i
 
 **Responses**
 
-| Status | Description                                                                                                                                                      | Schema                                 |
-| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | Mapping updated.                                                                                                                                                 | object                                 |
-| 400    | Validation error.                                                                                                                                                | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                                                                      | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 409    | Setting `suspended` on a mapping that was verified before would hold its hostname again, but the hostname has been verified elsewhere since (HOSTNAME_CONFLICT). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                 | Schema                                 |
+| ------ | --------------------------- | -------------------------------------- |
+| 200    | Mapping updated.            | object                                 |
+| 400    | Validation error.           | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session. | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC. | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.         | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/tenant/domains/{id}` — Soft-delete a tenant domain mapping
 

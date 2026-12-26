@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0106-domain-verification-proves-control-of-the-zone.md)
 
-<!-- i18n-source-hash: sha256:340f22f4c7fda95bf42138400fa0b3d880ce96668635e5acce25dd6dc892db10 -->
+<!-- i18n-source-hash: sha256:f95cd5178e885daf800237d909fb1b690a7c0e409a4bc09778f0bdb3a0cb776a -->
 
 # ADR-0106 — Verifikasi domain membuktikan penguasaan zona, dan tantangannya kita yang mencetak
 
@@ -107,6 +107,7 @@ Akibatnya:
 
 - **Membuat pemetaan tidak pernah memberi tahu apakah tenant lain memiliki hostname itu.** `409 HOSTNAME_CONFLICT` kini berarti "Anda sudah memilikinya".
 - **Verifikasi yang memutuskan.** Bila rekaman TXT ditemukan tetapi baris lain memegang hostname itu sebagai terverifikasi, jawabannya `409 HOSTNAME_CONFLICT`, barisnya tetap seperti semula, dan percobaan itu ditulis di jejak audit pemanggil sendiri. Jawaban itu tidak menyebut siapa pemegangnya, dan hanya diberikan kepada yang sudah membuktikan kendali atas zonanya. Ia tidak disimpan pada `Idempotency-Key`, karena pemegangnya bisa melepas hostname kapan saja.
+- **Meninggalkan keadaan terverifikasi berarti melepas hostname.** `PATCH` ke `pending_verification` atau `failed` mengosongkan `verified_at`, dan `suspended` mempertahankannya hanya bila baris itu masih memegang hostname-nya. Tanpa ini sebuah baris bisa memegang hostname-nya lagi tanpa bukti baru. Bukti yang lama tetap ada di jejak audit.
 - **Dua bukti pada saat yang sama:** indeks unik meloloskan satu; yang lain menunggu transaksi itu lalu menerima `409` yang sama.
 - **Fungsi pencarian hanya mengembalikan baris `active`.** Dulu ia mengembalikan semua baris hidup dan pemanggilnya membaca yang pertama, yang hanya aman selama paling banyak ada satu.
 

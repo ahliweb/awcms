@@ -38490,12 +38490,6 @@ paths:
           $ref: "#/components/responses/Forbidden"
         "404":
           $ref: "#/components/responses/NotFound"
-        "409":
-          description: Setting `suspended` on a mapping that was verified before would hold its hostname again, but the hostname has been verified elsewhere since (HOSTNAME_CONFLICT).
-          content:
-            application/json:
-              schema:
-                $ref: "#/components/schemas/ApiError"
     delete:
       tags:
         - Tenant Domains

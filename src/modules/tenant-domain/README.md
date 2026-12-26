@@ -156,6 +156,19 @@ What remains: a verified hostname stays with its tenant until that tenant delete
 the mapping, also after the domain itself was sold. The new owner of the domain
 gets `409 HOSTNAME_CONFLICT` at verify, and the operator settles it with the old
 tenant. The proof is not repeated after activation.
+The log line `tenant_domain.verification_conflict` names the refused tenant and
+the hostname.
+
+A row activated before ADR-0106 was never proved by DNS, and still holds its
+hostname. This query, run as an operator, lists such rows:
+
+```sql
+SELECT id, tenant_id, normalized_hostname, status
+FROM awcms_tenant_domains
+WHERE deleted_at IS NULL AND status IN ('active', 'suspended')
+  AND (verification_method IS DISTINCT FROM 'dns_txt'
+    OR verification_record_value IS NULL);
+```
 
 ## Tests
 
