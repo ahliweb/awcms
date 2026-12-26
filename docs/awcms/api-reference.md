@@ -3750,7 +3750,7 @@ A full replace, not a merge: the payload IS the arrangement, so an omitted overr
 
 ## Sync Storage
 
-Offline-first sync node registration, HMAC-signed push/pull, conflict tracking, and the object sync upload queue. Server-to-node replication is DECLARED EMPTY, not missing (ADR-0077): POST /api/v1/sync/pull reads awcms_domain_events — this repo's one transactional outbox — filtered by an explicit allow-list of replicable event types that currently contains none, so it answers 200 with an empty list. A node polling it is up to date with everything the server has chosen to replicate, which today is nothing. Two things block the first entry, both stated in src/modules/sync-storage/domain/sync-replication.ts: a per-event-type payload projection (a node is HMAC-authenticated, not a session), and commit-visibility safety (event_sequence is assigned at INSERT and visible at COMMIT, so a plain cursor can skip a late-committing event). The push direction (node to server) is fully implemented and unaffected. The operation's own description is unchanged because the pre-migration contract snapshot is frozen, so this notice lives here.
+Offline-first sync node registration, HMAC-signed push/pull, conflict tracking, and the object sync upload queue. Server-to-node replication is DECLARED EMPTY, not missing (ADR-0077): POST /api/v1/sync/pull reads awcms_domain_events — this repo's one transactional outbox — filtered by an explicit allow-list of replicable event types that currently contains none, so it answers 200 with an empty list. A node polling it is up to date with everything the server has chosen to replicate, which today is nothing. Two things block the first entry, both stated in src/modules/sync-storage/domain/sync-replication.ts: a per-event-type payload projection (a node is HMAC-authenticated, not a session), and commit-visibility safety (event_sequence is assigned at INSERT and visible at COMMIT, so a plain cursor can skip a late-committing event). The push direction (node to server) is fully implemented and unaffected. The operation's own description is unchanged because the pre-migration contract snapshot is frozen, so this notice lives here. Signed requests carry X-AWCMS-Signature-Version: 2, whose signature covers `v2:<tenantId>:<nodeCode>:<timestamp>:<body>`; the `<timestamp>.<body>` form named on the shared X-AWCMS-Signature texts is v1, refused unless the server opts in. Those texts are unchanged because the pre-migration contract snapshot is frozen.
 
 ### `GET /api/v1/sync/conflicts` — List sync conflicts for the tenant (bearer session, not HMAC).
 
@@ -3891,11 +3891,26 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 
 **Parameters**
 
-| Name                | In     | Required | Type   | Description                                                                          |
-| ------------------- | ------ | -------- | ------ | ------------------------------------------------------------------------------------ |
-| `X-AWCMS-Node-ID`   | header | yes      | string | Node code identifying the calling sync node (auto-registers on first contact).       |
-| `X-AWCMS-Timestamp` | header | yes      | string | ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay). |
-| `X-AWCMS-Signature` | header | yes      | string | HMAC-SHA256 signature over "<timestamp>.<body>".                                     |
+- **`X-AWCMS-Node-ID`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: Node code identifying the calling sync node (auto-registers on first contact).
+- **`X-AWCMS-Timestamp`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay).
+- **`X-AWCMS-Signature`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: HMAC-SHA256 signature over "<timestamp>.<body>".
+- **`X-AWCMS-Signature-Version`**
+  - In: header
+  - Required: no
+  - Type: enum(`2`)
+  - Description: Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true.
 
 **Request body** (required): object
 
@@ -3916,11 +3931,26 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 
 **Parameters**
 
-| Name                | In     | Required | Type   | Description                                                                          |
-| ------------------- | ------ | -------- | ------ | ------------------------------------------------------------------------------------ |
-| `X-AWCMS-Node-ID`   | header | yes      | string | Node code identifying the calling sync node (auto-registers on first contact).       |
-| `X-AWCMS-Timestamp` | header | yes      | string | ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay). |
-| `X-AWCMS-Signature` | header | yes      | string | HMAC-SHA256 signature over "<timestamp>.<body>".                                     |
+- **`X-AWCMS-Node-ID`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: Node code identifying the calling sync node (auto-registers on first contact).
+- **`X-AWCMS-Timestamp`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay).
+- **`X-AWCMS-Signature`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: HMAC-SHA256 signature over "<timestamp>.<body>".
+- **`X-AWCMS-Signature-Version`**
+  - In: header
+  - Required: no
+  - Type: enum(`2`)
+  - Description: Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true.
 
 **Responses**
 
@@ -3937,11 +3967,26 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 
 **Parameters**
 
-| Name                | In     | Required | Type   | Description                                                                          |
-| ------------------- | ------ | -------- | ------ | ------------------------------------------------------------------------------------ |
-| `X-AWCMS-Node-ID`   | header | yes      | string | Node code identifying the calling sync node (auto-registers on first contact).       |
-| `X-AWCMS-Timestamp` | header | yes      | string | ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay). |
-| `X-AWCMS-Signature` | header | yes      | string | HMAC-SHA256 signature over "<timestamp>.<body>".                                     |
+- **`X-AWCMS-Node-ID`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: Node code identifying the calling sync node (auto-registers on first contact).
+- **`X-AWCMS-Timestamp`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay).
+- **`X-AWCMS-Signature`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: HMAC-SHA256 signature over "<timestamp>.<body>".
+- **`X-AWCMS-Signature-Version`**
+  - In: header
+  - Required: no
+  - Type: enum(`2`)
+  - Description: Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true.
 
 **Request body** (optional): object
 
@@ -3962,11 +4007,26 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 
 **Parameters**
 
-| Name                | In     | Required | Type   | Description                                                                          |
-| ------------------- | ------ | -------- | ------ | ------------------------------------------------------------------------------------ |
-| `X-AWCMS-Node-ID`   | header | yes      | string | Node code identifying the calling sync node (auto-registers on first contact).       |
-| `X-AWCMS-Timestamp` | header | yes      | string | ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay). |
-| `X-AWCMS-Signature` | header | yes      | string | HMAC-SHA256 signature over "<timestamp>.<body>".                                     |
+- **`X-AWCMS-Node-ID`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: Node code identifying the calling sync node (auto-registers on first contact).
+- **`X-AWCMS-Timestamp`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay).
+- **`X-AWCMS-Signature`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: HMAC-SHA256 signature over "<timestamp>.<body>".
+- **`X-AWCMS-Signature-Version`**
+  - In: header
+  - Required: no
+  - Type: enum(`2`)
+  - Description: Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true.
 
 **Request body** (required): object
 
@@ -3987,11 +4047,26 @@ Human override of the automatic exponential-backoff schedule. Only `failed` entr
 
 **Parameters**
 
-| Name                | In     | Required | Type   | Description                                                                          |
-| ------------------- | ------ | -------- | ------ | ------------------------------------------------------------------------------------ |
-| `X-AWCMS-Node-ID`   | header | yes      | string | Node code identifying the calling sync node (auto-registers on first contact).       |
-| `X-AWCMS-Timestamp` | header | yes      | string | ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay). |
-| `X-AWCMS-Signature` | header | yes      | string | HMAC-SHA256 signature over "<timestamp>.<body>".                                     |
+- **`X-AWCMS-Node-ID`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: Node code identifying the calling sync node (auto-registers on first contact).
+- **`X-AWCMS-Timestamp`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: ISO-8601 timestamp of the request, validated against the allowed skew (anti-replay).
+- **`X-AWCMS-Signature`**
+  - In: header
+  - Required: yes
+  - Type: string
+  - Description: HMAC-SHA256 signature over "<timestamp>.<body>".
+- **`X-AWCMS-Signature-Version`**
+  - In: header
+  - Required: no
+  - Type: enum(`2`)
+  - Description: Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true.
 
 **Responses**
 

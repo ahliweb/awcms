@@ -91,6 +91,17 @@ describe("validateEnv", () => {
     );
   });
 
+  test("the sync skew window is capped at 600 seconds", () => {
+    const skewProblems = (value: string) =>
+      validateEnv({ ...base, AWCMS_SYNC_MAX_SKEW_SEC: value }).filter((p) =>
+        p.startsWith("AWCMS_SYNC_MAX_SKEW_SEC")
+      );
+
+    expect(skewProblems("600")).toEqual([]);
+    expect(skewProblems("601")).toHaveLength(1);
+    expect(skewProblems("abc")).toHaveLength(1);
+  });
+
   test("a set edge-cache purge token must be at least 32 characters", () => {
     const tokenProblems = (token: string | undefined) =>
       validateEnv({ ...base, EDGE_CACHE_PURGE_TOKEN: token }).filter((p) =>

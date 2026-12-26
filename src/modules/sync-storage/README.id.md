@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:f3460214fac1e7b31d6e8e96e3a9e2aaf20249b4e6bc47a27f728b4d73f7e4fd -->
+<!-- i18n-source-hash: sha256:75c400d617e9d360dd6f904e2824a322b0d101ddd67016b15920760a435b437f -->
 
 # Sync Storage
 
@@ -97,7 +97,7 @@ memakai bearer token/sesi. Semuanya berautentikasi lewat header HMAC
 (`X-AWCMS-Node-ID`, `X-AWCMS-Timestamp`, `X-AWCMS-Signature`,
 `X-AWCMS-Signature-Version`) dengan satu secret se-deployment dari
 environment (`AWCMS_SYNC_HMAC_SECRET`), diverifikasi dengan perbandingan
-timing-safe terhadap skew maksimum (`AWCMS_SYNC_MAX_SKEW_SEC`, default 300 detik)
+timing-safe terhadap skew maksimum (`AWCMS_SYNC_MAX_SKEW_SEC`, default 300 detik, paling besar 600)
 demi anti-replay. `X-AWCMS-Tenant-ID` wajib demi isolasi tenant.
 
 ### Versi tanda tangan (advisory keamanan GHSA-c972-3q5p-g3h4)
@@ -116,14 +116,15 @@ demi anti-replay. `X-AWCMS-Tenant-ID` wajib demi isolasi tenant.
   `verifySyncSignatureV2` gagal tertutup pada tenant non-UUID. Format materinya
   tidak berubah (`nodeCode` tidak dibatasi), jadi ini transparan bagi node yang
   sudah ada.
-- **v1 (legacy, RENTAN)** — `HMAC-SHA256("<timestamp>.<body>")`, dipakai ketika
-  header `X-AWCMS-Signature-Version` tidak dikirim. Baik tenant maupun node tidak
-  diikat, sehingga ia **dapat dipalsukan lintas-tenant** dan dipertahankan hanya
-  agar node yang sudah ter-deploy tetap bekerja selama migrasi. Ia diterima selama
-  `SYNC_HMAC_ALLOW_LEGACY` tidak bernilai `false` (env, default mengizinkan).
-  **Set `SYNC_HMAC_ALLOW_LEGACY=false` begitu setiap node sudah pindah ke v2 untuk
-  menolak v1 dan menutup lubang lintas-tenant sepenuhnya.** Advisory itu baru
-  tertutup penuh ketika legacy dinonaktifkan DAN setiap node berada di v2.
+- **v1 (legacy)** — `HMAC-SHA256("<timestamp>.<body>")`, dipakai ketika header
+  `X-AWCMS-Signature-Version: 2` tidak dikirim. Baik tenant maupun node tidak
+  diikat, sehingga ia **ditolak secara bawaan**. `SYNC_HMAC_ALLOW_LEGACY=true`
+  menerimanya selama node lama dipindah ke v2; `security:readiness` gagal di
+  production selama itu aktif.
+
+**Urutan upgrade.** Perbarui setiap node agar mengirim v2 (header dan materi v2)
+sebelum meng-upgrade server. Node yang belum bisa diperbarui membutuhkan
+`SYNC_HMAC_ALLOW_LEGACY=true` di server sampai selesai.
 
 Endpoint mengembalikan `403` ketika `AWCMS_SYNC_ENABLED` bukan `true`, dan `403`
 untuk node mana pun yang statusnya bukan `active`. Node kontak-pertama kini

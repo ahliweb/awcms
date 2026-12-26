@@ -24,6 +24,7 @@ import {
   checkRouteRateLimitMode,
   checkSecurityHeadersBuilt,
   checkSyncHmacSecretNotDefault,
+  checkSyncLegacySignaturesRefused,
   printReport,
   scanLineForHardcodedSecret,
   type SecurityCheckResult
@@ -138,6 +139,40 @@ describe("checkSyncHmacSecretNotDefault", () => {
     });
 
     expect(result.status).toBe("pass");
+  });
+});
+
+describe("checkSyncLegacySignaturesRefused", () => {
+  const enabled = {
+    AWCMS_SYNC_ENABLED: "true",
+    SYNC_HMAC_ALLOW_LEGACY: "true"
+  };
+
+  test("fails as critical when production sync accepts v1 signatures", () => {
+    const result = checkSyncLegacySignaturesRefused({
+      ...enabled,
+      APP_ENV: "production"
+    });
+
+    expect(result.severity).toBe("critical");
+    expect(result.status).toBe("fail");
+  });
+
+  test("warns outside production", () => {
+    const result = checkSyncLegacySignaturesRefused(enabled);
+
+    expect(result.severity).toBe("warning");
+    expect(result.status).toBe("fail");
+  });
+
+  test("passes when v1 is refused or sync is off", () => {
+    for (const env of [
+      { APP_ENV: "production", AWCMS_SYNC_ENABLED: "true" },
+      { ...enabled, APP_ENV: "production", SYNC_HMAC_ALLOW_LEGACY: "false" },
+      { ...enabled, APP_ENV: "production", AWCMS_SYNC_ENABLED: "false" }
+    ]) {
+      expect(checkSyncLegacySignaturesRefused(env).status).toBe("pass");
+    }
   });
 });
 

@@ -3,12 +3,10 @@ import { createHmac, timingSafeEqual } from "node:crypto";
 /**
  * Versioned sync HMAC signatures (security advisory GHSA-c972-3q5p-g3h4).
  *
- * v1 (legacy, VULNERABLE): `HMAC(secret, "<timestamp>.<body>")`. Neither the
- * tenant nor the node is part of the signed material, so — combined with a
- * single deployment-wide secret — a signature computed for one tenant is
- * byte-for-byte valid for *every* tenant. It is kept only so already-deployed
- * nodes keep working during migration, and only while
- * `SYNC_HMAC_ALLOW_LEGACY` is not `false`.
+ * v1 (legacy): `HMAC(secret, "<timestamp>.<body>")`. Neither the tenant nor the
+ * node is part of the signed material, so with one deployment-wide secret a
+ * signature is not tied to a tenant. Refused unless the operator sets
+ * `SYNC_HMAC_ALLOW_LEGACY=true` while moving older nodes to v2.
  *
  * v2 (canonical): binds tenant + node into the signed material with an explicit
  * version tag:
@@ -142,6 +140,23 @@ export function verifySyncSignatureV2(
     computeSyncSignatureV2(secret, tenantId, nodeCode, timestamp, body),
     providedSignature
   );
+}
+
+export const DEFAULT_SYNC_MAX_SKEW_SECONDS = 300;
+export const MAX_SYNC_MAX_SKEW_SECONDS = 600;
+
+/**
+ * The skew window from `AWCMS_SYNC_MAX_SKEW_SEC`. `config:validate` refuses a
+ * bad value, but the server does not run it at boot, so the runtime bounds it
+ * too: anything that is not a positive number means the default, and a larger
+ * number means the cap.
+ */
+export function resolveSyncMaxSkewSeconds(raw: string | undefined): number {
+  const seconds = Number(raw);
+
+  return seconds > 0
+    ? Math.min(seconds, MAX_SYNC_MAX_SKEW_SECONDS)
+    : DEFAULT_SYNC_MAX_SKEW_SECONDS;
 }
 
 export function isTimestampWithinSkew(

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](05_openapi_asyncapi_detail.md)
 
-<!-- i18n-source-hash: sha256:f43d6a16b569a712abf5680073b34c8300c61ed1c77c12b86bee7c184c43d486 -->
+<!-- i18n-source-hash: sha256:58e0c0068397f5d9d5d849d3bb00b25bcd1558199a787a8400a28f035d02a392 -->
 
 # Bagian 5 — OpenAPI dan AsyncAPI Detail
 
@@ -64,7 +64,9 @@ Response error:
 | `X-AWCMS-Node-ID`           |               Ya untuk sync | Sync node                                                                           |
 | `X-AWCMS-Timestamp`         |        Ya untuk signed sync | Anti replay                                                                         |
 | `X-AWCMS-Signature`         |               Ya untuk sync | HMAC signature                                                                      |
-| `X-AWCMS-Signature-Version` |  Disarankan untuk sync (v2) | Versi skema signature; `"2"` mengikat tenant+node (GHSA-c972)                       |
+| `X-AWCMS-Signature-Version` |               Ya untuk sync | Kirim `2`; tanpanya request adalah v1, ditolak secara bawaan                        |
+
+Tanda tangan sync: `X-AWCMS-Signature` adalah HMAC-SHA256 atas `v2:<tenantId>:<nodeCode>:<timestamp>:<body>`. Materi v1 `<timestamp>.<body>` diterima hanya bila server memasang `SYNC_HMAC_ALLOW_LEGACY=true`, dan setiap node yang masih memakainya dicatat di log (`sync.legacy_signature_accepted`).
 
 ## Soft delete API standard
 

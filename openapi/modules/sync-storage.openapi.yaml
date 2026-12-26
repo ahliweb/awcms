@@ -298,6 +298,14 @@ paths:
         - $ref: "#/components/parameters/SyncNodeId"
         - $ref: "#/components/parameters/SyncTimestamp"
         - $ref: "#/components/parameters/SyncSignature"
+        - name: X-AWCMS-Signature-Version
+          in: header
+          required: false
+          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          schema:
+            type: string
+            enum:
+              - "2"
       requestBody:
         required: true
         content:
@@ -365,6 +373,14 @@ paths:
         - $ref: "#/components/parameters/SyncNodeId"
         - $ref: "#/components/parameters/SyncTimestamp"
         - $ref: "#/components/parameters/SyncSignature"
+        - name: X-AWCMS-Signature-Version
+          in: header
+          required: false
+          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          schema:
+            type: string
+            enum:
+              - "2"
       responses:
         "200":
           description: Non-sent object sync queue entries for this node (limit 100), oldest first.
@@ -401,6 +417,14 @@ paths:
         - $ref: "#/components/parameters/SyncNodeId"
         - $ref: "#/components/parameters/SyncTimestamp"
         - $ref: "#/components/parameters/SyncSignature"
+        - name: X-AWCMS-Signature-Version
+          in: header
+          required: false
+          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          schema:
+            type: string
+            enum:
+              - "2"
       requestBody:
         required: false
         content:
@@ -456,6 +480,14 @@ paths:
         - $ref: "#/components/parameters/SyncNodeId"
         - $ref: "#/components/parameters/SyncTimestamp"
         - $ref: "#/components/parameters/SyncSignature"
+        - name: X-AWCMS-Signature-Version
+          in: header
+          required: false
+          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          schema:
+            type: string
+            enum:
+              - "2"
       requestBody:
         required: true
         content:
@@ -539,6 +571,14 @@ paths:
         - $ref: "#/components/parameters/SyncNodeId"
         - $ref: "#/components/parameters/SyncTimestamp"
         - $ref: "#/components/parameters/SyncSignature"
+        - name: X-AWCMS-Signature-Version
+          in: header
+          required: false
+          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          schema:
+            type: string
+            enum:
+              - "2"
       responses:
         "200":
           description: Sync node status.

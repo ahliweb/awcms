@@ -34,7 +34,7 @@ tags:
   - name: Module Management
     description: Database-backed module registry, tenant module lifecycle, settings, permission sync, jobs, and health.
   - name: Sync Storage
-    description: "Offline-first sync node registration, HMAC-signed push/pull, conflict tracking, and the object sync upload queue. Server-to-node replication is DECLARED EMPTY, not missing (ADR-0077): POST /api/v1/sync/pull reads awcms_domain_events — this repo's one transactional outbox — filtered by an explicit allow-list of replicable event types that currently contains none, so it answers 200 with an empty list. A node polling it is up to date with everything the server has chosen to replicate, which today is nothing. Two things block the first entry, both stated in src/modules/sync-storage/domain/sync-replication.ts: a per-event-type payload projection (a node is HMAC-authenticated, not a session), and commit-visibility safety (event_sequence is assigned at INSERT and visible at COMMIT, so a plain cursor can skip a late-committing event). The push direction (node to server) is fully implemented and unaffected. The operation's own description is unchanged because the pre-migration contract snapshot is frozen, so this notice lives here."
+    description: "Offline-first sync node registration, HMAC-signed push/pull, conflict tracking, and the object sync upload queue. Server-to-node replication is DECLARED EMPTY, not missing (ADR-0077): POST /api/v1/sync/pull reads awcms_domain_events — this repo's one transactional outbox — filtered by an explicit allow-list of replicable event types that currently contains none, so it answers 200 with an empty list. A node polling it is up to date with everything the server has chosen to replicate, which today is nothing. Two things block the first entry, both stated in src/modules/sync-storage/domain/sync-replication.ts: a per-event-type payload projection (a node is HMAC-authenticated, not a session), and commit-visibility safety (event_sequence is assigned at INSERT and visible at COMMIT, so a plain cursor can skip a late-committing event). The push direction (node to server) is fully implemented and unaffected. The operation's own description is unchanged because the pre-migration contract snapshot is frozen, so this notice lives here. Signed requests carry X-AWCMS-Signature-Version: 2, whose signature covers `v2:<tenantId>:<nodeCode>:<timestamp>:<body>`; the `<timestamp>.<body>` form named on the shared X-AWCMS-Signature texts is v1, refused unless the server opts in. Those texts are unchanged because the pre-migration contract snapshot is frozen."
   - name: Workflow Approval
     description: Managed, versioned graph-based approval workflows — definition lifecycle, approval inbox/decisions, delegation, escalation, and administrative recovery.
   - name: Email
@@ -36527,6 +36527,14 @@ paths:
         - $ref: "#/components/parameters/SyncNodeId"
         - $ref: "#/components/parameters/SyncTimestamp"
         - $ref: "#/components/parameters/SyncSignature"
+        - name: X-AWCMS-Signature-Version
+          in: header
+          required: false
+          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          schema:
+            type: string
+            enum:
+              - "2"
       requestBody:
         required: true
         content:
@@ -36594,6 +36602,14 @@ paths:
         - $ref: "#/components/parameters/SyncNodeId"
         - $ref: "#/components/parameters/SyncTimestamp"
         - $ref: "#/components/parameters/SyncSignature"
+        - name: X-AWCMS-Signature-Version
+          in: header
+          required: false
+          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          schema:
+            type: string
+            enum:
+              - "2"
       responses:
         "200":
           description: Non-sent object sync queue entries for this node (limit 100), oldest first.
@@ -36630,6 +36646,14 @@ paths:
         - $ref: "#/components/parameters/SyncNodeId"
         - $ref: "#/components/parameters/SyncTimestamp"
         - $ref: "#/components/parameters/SyncSignature"
+        - name: X-AWCMS-Signature-Version
+          in: header
+          required: false
+          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          schema:
+            type: string
+            enum:
+              - "2"
       requestBody:
         required: false
         content:
@@ -36685,6 +36709,14 @@ paths:
         - $ref: "#/components/parameters/SyncNodeId"
         - $ref: "#/components/parameters/SyncTimestamp"
         - $ref: "#/components/parameters/SyncSignature"
+        - name: X-AWCMS-Signature-Version
+          in: header
+          required: false
+          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          schema:
+            type: string
+            enum:
+              - "2"
       requestBody:
         required: true
         content:
@@ -36763,6 +36795,14 @@ paths:
         - $ref: "#/components/parameters/SyncNodeId"
         - $ref: "#/components/parameters/SyncTimestamp"
         - $ref: "#/components/parameters/SyncSignature"
+        - name: X-AWCMS-Signature-Version
+          in: header
+          required: false
+          description: "Signature scheme. Send 2: X-AWCMS-Signature is then HMAC-SHA256 over `v2:<tenantId>:<nodeCode>:<timestamp>:<body>` (the tenant id and node code from the request headers), which binds the request to that tenant and node. A request without this header is verified against the v1 material `<timestamp>.<body>`, which the server refuses with 401 unless its operator sets SYNC_HMAC_ALLOW_LEGACY=true."
+          schema:
+            type: string
+            enum:
+              - "2"
       responses:
         "200":
           description: Sync node status.
