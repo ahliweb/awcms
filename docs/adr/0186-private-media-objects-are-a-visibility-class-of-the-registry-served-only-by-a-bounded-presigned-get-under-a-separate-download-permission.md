@@ -126,3 +126,7 @@ The owner accepted this ADR on 2026-12-08 with the recommendation on each of the
 2. **Owner decision 2.** A separate private R2 bucket, not a key prefix (section 3).
 3. **Owner decision 3.** Rate limit 30 mints per minute per principal and tenant, and 10 per minute per object (section 6).
 4. **Owner decision 4.** Existing tenants follow the `sql/152` treatment, with no backfill (section 5).
+
+## Amendments
+
+- **2026-12-26: finalize stores a copy.** For both classes, the bytes finalize verified are written to a new key in the row's own bucket, the row is switched to it in the transaction that marks it `verified`, and the upload is deleted afterwards (or later by reconciliation). An upload URL stays valid for its TTL, so a row must not keep naming the key that URL can write to. Rejected: a conditional or single-use upload (a presigned PUT has no such property), and a later job that compares checksums (it finds a replacement after it was served). The private key pair already signs the uploads, so it needs no new permission. No migration: rows verified earlier keep their key.

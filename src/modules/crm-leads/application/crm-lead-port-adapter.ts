@@ -28,6 +28,7 @@ import {
 } from "./contact-link-evidence-directory";
 import { readLead } from "./lead-directory";
 import { recordConversion, reverseConversion } from "./lead-lifecycle";
+import { recordRelationshipEnd } from "./relationship-end-directory";
 
 /**
  * `ring` is an ARGUMENT and never read here: jobs import this file, and no job
@@ -48,6 +49,10 @@ export function createCrmLeadPortAdapter(ring?: KeyRing): CrmLeadPort {
         WHERE tenant_id = ${tenantId} AND lead_id = ${lead.id}
           AND touch_number = 1
       `) as { id: string; source_kind: string }[];
+      const erased = (await tx`
+        SELECT identity_erased_at FROM awcms_crm_leads
+        WHERE tenant_id = ${tenantId} AND id = ${lead.id}
+      `) as { identity_erased_at: Date | null }[];
 
       return {
         leadId: lead.id,
@@ -60,6 +65,7 @@ export function createCrmLeadPortAdapter(ring?: KeyRing): CrmLeadPort {
         firstSourceKind: first[0]?.source_kind ?? null,
         firstTouchId: first[0]?.id ?? null,
         externalCustomerRef: lead.externalCustomerRef,
+        identityErasedAt: erased[0]?.identity_erased_at ?? null,
         version: lead.version
       };
     },
@@ -263,6 +269,14 @@ export function createCrmLeadPortAdapter(ring?: KeyRing): CrmLeadPort {
       return result.outcome === "reversed" || result.outcome === "replayed"
         ? { outcome: result.outcome, conversionId: result.conversionId }
         : { outcome: result.outcome };
-    }
+    },
+
+    recordRelationshipEnd: (
+      tx,
+      tenantId,
+      actor,
+      request,
+      correlationId = null
+    ) => recordRelationshipEnd(tx, tenantId, actor, request, correlationId)
   };
 }

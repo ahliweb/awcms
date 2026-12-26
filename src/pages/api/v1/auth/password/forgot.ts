@@ -13,6 +13,7 @@ import {
   bodyTooLargeResponse,
   readJsonBody
 } from "../../../../../lib/security/request-body-limit";
+import { pacedResponse } from "../../../../../lib/security/paced-response";
 import {
   enforcePublicFormCaptcha,
   PUBLIC_FORM_NAMES
@@ -36,6 +37,12 @@ const RATE_LIMIT_WINDOW_SEC = Number(
 );
 
 /**
+ * An eligible account costs a few milliseconds more than an unknown one, so the
+ * answer leaves at a fixed pace instead. The work takes a few milliseconds.
+ */
+const ANSWER_STEP_MS = 500;
+
+/**
  * The ONE body this endpoint ever returns on a well-formed request. Success,
  * unknown identifier, inactive account, SSO-only identity and a tenant with no
  * email template all produce this exact response.
@@ -47,8 +54,8 @@ const GENERIC_MESSAGE =
  * `POST /api/v1/auth/password/forgot` (Wave 2 delta auth, adapted from
  * awcms-micro Issue #496).
  *
- * Account-enumeration-safe by construction: the response never varies with what
- * the server found. This is `login.ts`'s "generalize the deny reason" precedent
+ * Account-enumeration-safe by construction: neither the response nor the time it
+ * takes (`ANSWER_STEP_MS`) varies with what the server found. This is `login.ts`'s "generalize the deny reason" precedent
  * (see `identity-access/README.md`) applied to a 200 instead of a 401.
  *
  * The AUDIT event does record which case occurred, and that asymmetry is the
@@ -134,56 +141,62 @@ export const POST: APIRoute = async ({ request, clientAddress, locals }) => {
     userAgent: summarizeUserAgent(request)
   };
 
-  return withPublicAuthTenant(
-    sql,
-    tenantId,
-    { workClass: "interactive" },
-    async (tx) => {
-      const result = await requestPasswordReset(
-        tx,
-        tenantId,
-        validation.value.loginIdentifier,
-        now,
-        {
-          tokenTtlMinutes: TOKEN_TTL_MIN,
-          resetUrlBase: `${appUrl}/reset-password`,
-          notifications: createEmailAuthNotificationAdapter(),
-          correlationId
-        }
-      );
+  return pacedResponse(ANSWER_STEP_MS, () =>
+    withPublicAuthTenant(
+      sql,
+      tenantId,
+      { workClass: "interactive" },
+      async (tx) => {
+        const result = await requestPasswordReset(
+          tx,
+          tenantId,
+          validation.value.loginIdentifier,
+          now,
+          {
+            tokenTtlMinutes: TOKEN_TTL_MIN,
+            resetUrlBase: `${appUrl}/reset-password`,
+            notifications: createEmailAuthNotificationAdapter(),
+            correlationId
+          }
+        );
 
-      // A tenant that never seeded its `auth.password_reset` template has a
-      // recovery flow that silently reaches nobody. That is an operator
-      // problem, not a caller problem, so it is loud in the logs and invisible
-      // in the response.
-      if (result.outcome === "delivery_unavailable") {
-        log("warning", "identity_access.password_reset.delivery_unavailable", {
+        // A tenant that never seeded its `auth.password_reset` template has a
+        // recovery flow that silently reaches nobody. That is an operator
+        // problem, not a caller problem, so it is loud in the logs and invisible
+        // in the response.
+        if (result.outcome === "delivery_unavailable") {
+          log(
+            "warning",
+            "identity_access.password_reset.delivery_unavailable",
+            {
+              moduleKey: "identity_access",
+              correlationId
+            }
+          );
+        }
+
+        await recordAuditEvent(tx, {
+          tenantId,
+          // No `actorTenantUserId`: this is an unauthenticated self-service
+          // request. `result.identityId` is an identity id, not a tenant_user id,
+          // so it belongs in `resourceId`, not that field.
           moduleKey: "identity_access",
+          action: "password_reset_requested",
+          resourceType: "identity",
+          resourceId: result.identityId,
+          severity:
+            result.outcome === "delivery_unavailable" ? "warning" : "info",
+          message: `Password reset requested: ${result.outcome}.`,
+          // `loginIdentifier` is deliberately absent — it is typically an email
+          // address, and persisting an attacker-supplied one on a miss is exactly
+          // the leak this endpoint's generic response exists to prevent. Same
+          // rule `login.ts`'s audit context follows.
+          attributes: { outcome: result.outcome, ...source },
           correlationId
         });
+
+        return ok({ requested: true, message: GENERIC_MESSAGE });
       }
-
-      await recordAuditEvent(tx, {
-        tenantId,
-        // No `actorTenantUserId`: this is an unauthenticated self-service
-        // request. `result.identityId` is an identity id, not a tenant_user id,
-        // so it belongs in `resourceId`, not that field.
-        moduleKey: "identity_access",
-        action: "password_reset_requested",
-        resourceType: "identity",
-        resourceId: result.identityId,
-        severity:
-          result.outcome === "delivery_unavailable" ? "warning" : "info",
-        message: `Password reset requested: ${result.outcome}.`,
-        // `loginIdentifier` is deliberately absent — it is typically an email
-        // address, and persisting an attacker-supplied one on a miss is exactly
-        // the leak this endpoint's generic response exists to prevent. Same
-        // rule `login.ts`'s audit context follows.
-        attributes: { outcome: result.outcome, ...source },
-        correlationId
-      });
-
-      return ok({ requested: true, message: GENERIC_MESSAGE });
-    }
+    )
   );
 };

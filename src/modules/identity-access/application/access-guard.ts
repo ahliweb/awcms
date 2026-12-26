@@ -68,6 +68,7 @@ import {
   isMachineCredentialToken,
   parseMachineCredentialToken
 } from "../../../lib/auth/machine-credential-token";
+import { presentCredential } from "../../../lib/auth/presented-credential";
 import { isPrincipalSelectionHash } from "../../../lib/auth/principal-selection-token";
 import { isDelegatedAccessCodeHash } from "../../../lib/auth/delegated-access-code";
 import {
@@ -90,6 +91,13 @@ import {
  * any privilege. A malformed machine token resolves to a null tenant and is
  * refused — never silently retried as a session token.
  *
+ * ## A value that cannot be a credential
+ *
+ * It is returned as `token: null`, so every caller answers `401` as it does for
+ * a missing token, before it opens a transaction. A bad header does not fall
+ * back to the cookie: the header is what the caller chose to present.
+ * `presented` tells the two apart where the order of the answers needs it.
+ *
  * The canonical header for human sessions stays `x-awcms-tenant-id`. No alias
  * is accepted: every future route would have to honour every spelling, and an
  * alias missed in one route is a confusing 400 rather than an obvious failure.
@@ -97,26 +105,49 @@ import {
 export function resolveAuthInputs(
   request: Request,
   cookies: AstroCookies
-): { tenantId: string | null; token: string | null } {
-  const token =
+): { tenantId: string | null; token: string | null; presented: boolean } {
+  const raw = readBearer(request, cookies);
+
+  return {
+    presented: raw !== null,
+    tenantId: tenantIdFor(raw, request, cookies),
+    token: raw === null ? null : presentCredential(raw)
+  };
+}
+
+/**
+ * The tenant alone, for an endpoint that authenticates a registered client
+ * instead of a session or a machine credential. Presents no credential.
+ */
+export function resolveTenantInput(
+  request: Request,
+  cookies: AstroCookies
+): string | null {
+  return tenantIdFor(readBearer(request, cookies), request, cookies);
+}
+
+function readBearer(request: Request, cookies: AstroCookies): string | null {
+  return (
     extractBearerToken(request.headers.get("authorization")) ??
     cookies.get(SESSION_COOKIE_NAME)?.value ??
-    null;
+    null
+  );
+}
 
-  if (token !== null && isMachineCredentialToken(token)) {
-    return {
-      tenantId: parseMachineCredentialToken(token)?.tenantId ?? null,
-      token
-    };
+function tenantIdFor(
+  bearer: string | null,
+  request: Request,
+  cookies: AstroCookies
+): string | null {
+  if (bearer !== null && isMachineCredentialToken(bearer)) {
+    return parseMachineCredentialToken(bearer)?.tenantId ?? null;
   }
 
-  const tenantId = normalizeTenantId(
+  return normalizeTenantId(
     request.headers.get("x-awcms-tenant-id") ??
       cookies.get(TENANT_COOKIE_NAME)?.value ??
       null
   );
-
-  return { tenantId, token };
 }
 
 export type AuthorizeResult =

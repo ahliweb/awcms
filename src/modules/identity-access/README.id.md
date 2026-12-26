@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:be6b5086a3a42c592a92c9df7a80f0a2301bbff27bf0385b0c8a14098a7388ba -->
+<!-- i18n-source-hash: sha256:4c13155724522cb6f2f28efb7f5e228d1bdde6cda7cee642b0cbd5783aede13c -->
 
 # Identity & Access
 
@@ -125,6 +125,8 @@ Orang yang boleh membagikan peran tidak dapat membagikan lebih dari yang ia pega
 ## Auth flow
 
 `POST /api/v1/auth/login` — header `X-AWCMS-Tenant-ID` wajib, rate limit per `clientIp:tenantId` (backstop di luar lockout per-identity), verifikasi password, set cookie httpOnly (`awcms_session`/`awcms_tenant_id`) + kembalikan token untuk klien API. `POST /api/v1/auth/logout` merevoke sesi. `GET /api/v1/auth/me` hanya menerima bearer token.
+
+**Biaya sebuah kredensial sebelum terverifikasi** (`lib/auth/presented-credential.ts`, pembaruan ADR-0066 2026-12-26). `resolveAuthInputs`, halaman admin, dan setiap tempat lain yang membaca sesi atau kredensial mesin memeriksa BENTUKNYA dulu: nilai yang bukan token sesi 43 karakter dan bukan token mesin yang utuh dijawab seperti token yang tidak ada (`401 AUTH_REQUIRED`, atau alihan ke `/login`) sebelum transaksi dibuka. Kredensial yang bentuknya benar tetapi ternyata tidak dikenal dihitung untuk alamat asalnya, juga bila jawabannya bukan `401`: stream yang berakhir dengan penolakan, atau `403 TENANT_SUSPENDED` dari rute swalayan (sesi hidup milik tenant yang ditangguhkan tidak dihitung). Setelah 30 kali dalam 60 detik, kredensial TAK DIKENAL berikutnya dari alamat itu dicari satu per satu, dengan paling banyak 20 yang menunggu sampai 2 detik; di atas itu jawabannya `429 RATE_LIMITED` dengan `Retry-After: 1`. Kredensial yang diverifikasi proses ini untuk tenant yang sama dalam 15 menit terakhir tidak pernah menunggu dan tidak pernah ditolak, apa pun yang dilakukan alamat itu; login baru di sana mendapat gilirannya di antrean. Halaman admin yang harus menunggu menjawab `429` dengan `Refresh` dan membiarkan cookie. Penghitungnya per proses, karena yang dilindungi adalah pool koneksi proses itu. Kode baru yang membaca kredensial wajib lewat `presentCredential` (atau `isCredentialShaped` bila kredensialnya opsional), dan kueri yang menemukan sesi hidup lewat hash tokennya wajib memanggil `verifyPresentedCredential`; bila tidak, `tests/presented-credential.test.ts` gagal.
 
 `POST /api/v1/auth/sessions/revoke-all` (swalayan "keluarkan saya dari semua sesi lain") **diaudit** sejak #1643: `revokeOtherOwnSessions` menulis satu entri `identity_access` / `own_sessions.revoked_all` (`severity: info`, `resource_type: identity`, aktor = tenant user pemanggil sendiri) di transaksi yang sama dengan pencabutannya, juga saat tidak ada sesi lain yang hidup. Atributnya hanya id dan hitungan — `revokedCount`, `revokedSessionIds` (paling banyak 100) dan `revokedSessionIdsTruncated`; tidak pernah token, hash token, IP, atau User-Agent. Mencabut satu sesi sendiri (`DELETE /api/v1/auth/sessions/{id}`) tetap tidak diaudit.
 
@@ -346,7 +348,10 @@ Diadaptasi dari awcms-micro Issue #496. Dua endpoint publik + dua halaman:
   dan identifier yang bukan alamat email; route selalu membalas 200 dengan body
   yang sama. Perbedaannya hanya hidup di audit log (tenant-scoped, RLS,
   tak pernah jadi bagian response). `login.ts` sudah memakai prinsip yang sama
-  untuk 401-nya.
+  untuk 401-nya. WAKTUNYA juga sama: akun yang memenuhi syarat memakan beberapa
+  milidetik lebih lama, jadi jawaban dikirim pada kelipatan 500 ms
+  (`ANSWER_STEP_MS`, `lib/security/paced-response.ts`), setelah transaksinya
+  selesai.
 - **Sisi gagal juga generik** — `PASSWORD_RESET_INVALID` untuk not-found,
   expired, already-used, identity dinonaktifkan setelah token terbit, dan
   password-login dimatikan setelah token terbit. Endpoint ini karena itu bukan

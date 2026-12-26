@@ -1093,6 +1093,8 @@ export const RULES: readonly Rule[] = [
     type: "string",
     secret: true
   },
+  // Read by the Varnish compose overlay only, never by the application.
+  { name: "VARNISH_PUBLISH_ADDRESS", required: false, type: "string" },
   { name: "EDGE_CACHE_MAX_TTL_SECONDS", required: false, type: "int", min: 0 },
   {
     name: "EDGE_CACHE_STALE_WHILE_REVALIDATE_SECONDS",

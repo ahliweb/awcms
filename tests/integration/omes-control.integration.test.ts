@@ -46,7 +46,10 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { authorizeInTransaction } from "../../src/modules/identity-access/application/access-guard";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { OMES_GUARDS } from "../../src/modules/omes-control/domain/permissions";
@@ -81,8 +84,8 @@ const TENANT_B = "e1000000-0000-4000-8000-0000000000b1";
 const OWNER_ROLE_A = "e1000000-0000-4000-8000-0000000000c1";
 const OWNER_USER_A = "e1000000-0000-4000-8000-0000000000d1";
 const NO_PERMISSION_USER_A = "e1000000-0000-4000-8000-0000000000e1";
-const OWNER_SESSION = "omes-it-owner-session";
-const NO_PERMISSION_SESSION = "omes-it-no-permission-session";
+const OWNER_SESSION = generateSessionToken();
+const NO_PERMISSION_SESSION = generateSessionToken();
 
 async function seedTenant(id: string, code: string): Promise<void> {
   await getAdminSql()`

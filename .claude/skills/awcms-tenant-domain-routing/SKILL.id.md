@@ -5,12 +5,12 @@ description: Modul tenant_domain SUDAH di-port ke repo ini (dari awcms-micro epi
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:a28c2c507c59e2e5d7feeed383b2d02953dd01b5673a28bf23f474b282efbf5e -->
+<!-- i18n-source-hash: sha256:590cd67af8ab279de83e6aa987ec794737a3144a7533d1e60e418fcb1e0ba72c -->
 
 # AWCMS — Tenant Domain & Host-Based Public Routing
 
 Modul `tenant_domain` memetakan hostname/subdomain publik ke sebuah tenant,
-membuktikan kepemilikan (manual-first), dan memilih satu domain **primary**
+membuktikan kepemilikan (rekaman DNS TXT), dan memilih satu domain **primary**
 aktif per tenant. Ia adalah seam data + resolver yang akan dibaca oleh rute
 konten publik ber-resolusi host di masa depan untuk menjawab "Host header ini
 milik tenant mana?" TANPA `tenantCode` di path.
@@ -48,10 +48,12 @@ lanjutan tidak meregresi keputusan desain yang mengikat.
 
 - `hostname` (raw, case dipertahankan) + `normalized_hostname`
   (`lower(btrim(hostname))`, dijaga CHECK
-  `awcms_tenant_domains_normalized_hostname_matches_check`). Unique index
-  `awcms_tenant_domains_normalized_hostname_dedup` pada `normalized_hostname
-WHERE deleted_at IS NULL` bersifat **GLOBAL (lintas-tenant)** — satu hostname
-  cuma boleh milik satu tenant. Soft delete membebaskannya untuk dipakai ulang.
+  `awcms_tenant_domains_normalized_hostname_matches_check`). Dua unique index
+  parsial (`sql/1040`, amandemen 1 ADR-0106): `..._tenant_hostname_dedup`, satu
+  baris hidup per hostname di dalam satu tenant, dan
+  `..._verified_hostname_dedup`, satu baris TERVERIFIKASI per hostname di seluruh
+  deployment (`active`, atau `suspended` dengan `verified_at`). Klaim yang belum
+  terbukti tidak menahan apa pun. Soft delete membebaskan hostname.
 - `domain_type` (`subdomain`|`custom_domain`), `route_mode`
   (`canonical`|`legacy_blog` — kolom disiapkan, belum dikonsumsi resolver).
 - `status` (`pending_verification`|`active`|`suspended`|`failed`); soft delete
@@ -103,7 +105,8 @@ NOBYPASSRLS`, dibuat idempoten (pola sama sql/019/022, cluster-scoped). Fungsi
   dari policy RLS).
 - Pagar tambahan (bukan sumber utama keamanan, tapi wajib): (1) badan fungsi SQL
   statis, hanya me-return 8 kolom non-sensitif untuk satu `normalized_hostname`
-  terparameterkan + `deleted_at IS NULL` — **daftar kolom** itu batasnya, tak
+  terparameterkan, hanya baris `active` sejak `sql/1040` (klaim tenant lain tidak
+  boleh menutupi pemetaannya) — **daftar kolom** itu batasnya, tak
   bisa membaca `verification_token_hash`/`verification_record_value`/`hostname`
   mentah walau policy mengizinkan SELECT seluruh tabel; (2) `EXECUTE` di-`REVOKE`
   dari `PUBLIC`, di-`GRANT` hanya ke `awcms_app`. `awcms_app` tetap tidak bisa
@@ -154,7 +157,7 @@ POST   /api/v1/tenant/domains              create
 GET    /api/v1/tenant/domains/{id}         read one
 PATCH  /api/v1/tenant/domains/{id}         partial update
 DELETE /api/v1/tenant/domains/{id}         soft delete (reason wajib)
-POST   /api/v1/tenant/domains/{id}/verify        manual-first verify (Idempotency-Key)
+POST   /api/v1/tenant/domains/{id}/verify        DNS TXT proof (Idempotency-Key)
 POST   /api/v1/tenant/domains/{id}/set-primary   atomic primary swap (Idempotency-Key)
 ```
 
@@ -163,23 +166,21 @@ Keputusan mengikat:
 - `hostname` **immutable** setelah create (re-point = delete + create ulang);
   `is_primary` tak pernah settable lewat `PATCH` generik (satu-satunya jalur =
   `set-primary`); `PATCH` tak pernah bisa set `status: "active"` (pakai verify).
-- Duplikat normalized hostname → `409 HOSTNAME_CONFLICT` generik, tak pernah
-  membocorkan apakah milik tenant lain. Unknown/cross-tenant/deleted id → `404`
+- `409 HOSTNAME_CONFLICT`: saat create, tenant ini sudah punya hostname itu
+  (hostname tenant lain diterima sebagai klaim, tanpa petunjuk); saat verify,
+  buktinya benar tetapi hostname sudah terverifikasi di tempat lain dan tidak ada
+  yang berubah. Unknown/cross-tenant/deleted id → `404`
   generik (filter `tenant_id`/`deleted_at IS NULL` + RLS FORCE).
 - `verify`/`set_primary` wajib `Idempotency-Key` (scope
   `tenant_domain_verify`/`tenant_domain_set_primary`) dan diaudit, meski
   keduanya **tidak** `HIGH_RISK` (union `AccessAction` diperluas dengan
   `set_primary`; `verify` sudah ada dari news_portal — modul itu kini dilebur ke
-  `blog_content`, ADR-0044/#300). `verify` manual-first,
-  tanpa panggilan DNS/HTTP keluar.
-- ⚠️ **RISIKO RESIDUAL M1 (dangling-DNS takeover) — gerbangi sebelum
-  self-service custom domain tak-tepercaya.** `verify` mengaktifkan domain tanpa
-  bukti kepemilikan outbound; hostname yang di-soft-delete bisa didaftar ulang
-  tenant lain (unique index `WHERE deleted_at IS NULL`). Untuk `custom_domain`
-  bersama: pertahankan aktivasi **digerbangi operator/manual**, ATAU wire bukti
-  DNS-token (`verification_token_hash` + cek TXT/CNAME via `checkVerificationStatus`)
-  sebelum mengizinkan verifikasi self-service. Lihat README modul §Security
-  residual risk + follow-up di `docs/awcms/absorb-awcms-micro-roadmap.md`.
+  `blog_content`, ADR-0044/#300). `verify` mencari
+  rekaman TXT di luar transaksi mana pun.
+- `verify` hanya mengaktifkan bila nilai TXT buatan server milik baris itu
+  ditemukan (ADR-0106), jadi hostname yang dihapus tidak bisa diambil alih dengan
+  menambahkannya lagi. Hostname terverifikasi tetap milik tenantnya sampai
+  pemetaannya dihapus; lihat README modul §Kepemilikan hostname.
 - `set-primary` atomic (unset-lama-lalu-set-baru dalam satu transaksi); race
   first-time-primary konkuren dipetakan ke `409 CONCURRENT_UPDATE`
   (`setPrimaryTenantDomain` menangkap pelanggaran

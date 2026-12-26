@@ -52,6 +52,19 @@ const RESERVED_TOKEN_PREFIXES = [
   DELEGATED_ACCESS_CODE_PREFIX
 ] as const;
 
+const SESSION_TOKEN_PATTERN = /^[A-Za-z0-9_-]{43}$/;
+
+/**
+ * Whether `token` has the one shape `generateSessionToken` has ever produced:
+ * 32 bytes in base64url, not starting with another kind's prefix.
+ */
+export function isSessionTokenShaped(token: string): boolean {
+  return (
+    SESSION_TOKEN_PATTERN.test(token) &&
+    !RESERVED_TOKEN_PREFIXES.some((prefix) => token.startsWith(prefix))
+  );
+}
+
 /**
  * Hashes a BEARER token into its kind-tagged namespace (ADR-0049 §4).
  *

@@ -30,7 +30,10 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { resetRateLimitForTests } from "../../src/lib/security/rate-limit";
 import { setRouteRateLimitFenceGapForTests } from "../../src/modules/_shared/route-rate-limit";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
@@ -149,7 +152,7 @@ suite(
 
       await sql`INSERT INTO awcms_tenant_users (tenant_id, identity_id) VALUES (${tenantId}, ${identity[0]!.id})`;
 
-      noRoleToken = `rl-${Math.random().toString(36).slice(2)}`;
+      noRoleToken = generateSessionToken();
 
       await sql`
       INSERT INTO awcms_sessions (tenant_id, identity_id, token_hash, expires_at)
