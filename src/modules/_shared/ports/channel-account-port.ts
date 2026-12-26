@@ -233,6 +233,46 @@ export interface ChannelPublisherCredentialPort {
 }
 
 // ---------------------------------------------------------------------------
+// Reply credential (Issue #2333; capability `channel_account` 1.7.0, additive)
+// ---------------------------------------------------------------------------
+
+export type ReplyCredentialUnavailableReason =
+  | SenderUnavailableReason
+  /**
+   * Not a kind of account a reply can be sent from through this port. The role
+   * does not even see other providers (they answer `ACCOUNT_NOT_FOUND`), so this
+   * is the second layer, for a role policy that is wider than this port.
+   */
+  | "NOT_A_REPLY_SENDER"
+  /** The connection did not log in as `awcms_channel_reply`: a wiring mistake, never a state of the account. */
+  | "NOT_THE_REPLY_ROLE";
+
+export type ResolveReplyCredentialResult =
+  | {
+      ok: true;
+      credential: string;
+      /** The account's own address, so a caller never takes it from a request. */
+      account: { provider: string; accountKind: string; externalId: string };
+    }
+  | { ok: false; reason: ReplyCredentialUnavailableReason };
+
+export interface ChannelReplyCredentialPort {
+  /**
+   * REPLY JOB ONLY, on a connection that logged in as `awcms_channel_reply`.
+   * Whether `accountId` of `tenantId` may reply right now and, if so, its access
+   * token, decrypted in memory. The value must not be logged, stored, evented,
+   * audited or put in a job payload (ADR-0148 I3).
+   *
+   * `SECRET_STORE_UNAVAILABLE` and `CONNECTION_EXPIRED` can pass: the caller
+   * holds its job and asks again.
+   */
+  resolveReplyCredential(
+    tx: Bun.SQL,
+    input: { tenantId: string; accountId: string }
+  ): Promise<ResolveReplyCredentialResult>;
+}
+
+// ---------------------------------------------------------------------------
 // Publisher verification (Issue #1157; capability `channel_account` 1.5.0,
 // additive)
 // ---------------------------------------------------------------------------

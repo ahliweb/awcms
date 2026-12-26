@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 433   |
+| Migrations                          | 434   |
 | `awcms_*` tables                    | 300   |
 | Tables with `FORCE` RLS             | 278   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1385  |
+| Test files                          | 1387  |
 | Route files                         | 751   |
 | ADR                                 | 400   |
 
@@ -497,7 +497,8 @@
 | 430 | `sql/1001_awcms_tenants_app_column_update.sql`                         |
 | 431 | `sql/1002_awcms_whatsapp_delivery_policy.sql`                          |
 | 432 | `sql/1003_awcms_whatsapp_clear_content_at_end.sql`                     |
-| 433 | `sql/1020_awcms_crm_follow_up_consent_ledgers.sql`                     |
+| 433 | `sql/1005_awcms_channel_reply_role.sql`                                |
+| 434 | `sql/1020_awcms_crm_follow_up_consent_ledgers.sql`                     |
 
 ### Tables & Row-Level Security
 
@@ -808,9 +809,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 959        |
+| `(root)`      | 960        |
 | `e2e`         | 46         |
-| `integration` | 378        |
+| `integration` | 379        |
 | `unit`        | 2          |
 
 ### Routes

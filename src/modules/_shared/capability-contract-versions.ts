@@ -176,8 +176,10 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // interfaces, no signature changed. `1.6.0` (Issue #2323) ADDS the exported
     // `ChannelWebhookTokenPort` (is the token of a Meta webhook good, asked
     // before a large body is read). Additive: a new interface, no signature
-    // changed.
-    channel_account: "1.6.0",
+    // changed. `1.7.0` (Issue #2333) ADDS the exported
+    // `ChannelReplyCredentialPort` (the access token of an account that may
+    // reply, for the role `awcms_channel_reply`). Additive.
+    channel_account: "1.7.0",
     // social_publishing is provided by the base `social_publishing` module
     // (Issue #1145, ADR-0157), port `_shared/ports/social-publishing-port.ts`,
     // which `blog_content` already consumed (optional) while the provider was a
