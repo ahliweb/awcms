@@ -78,6 +78,7 @@ import {
   GET as listStops,
   POST as createStop
 } from "../../src/pages/api/v1/crm-follow-up/leads/[leadId]/stop-signals";
+import { POST as createStaffTask } from "../../src/pages/api/v1/crm-follow-up/leads/[leadId]/tasks";
 
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
 const BASE = "/api/v1/crm-follow-up";
@@ -545,6 +546,18 @@ suite("crm_follow_up HTTP surface (#1165)", () => {
                 path: `${BASE}/tasks/${id}/cancel`,
                 params: { id },
                 body: { expectedVersion: 1 },
+                token: user.token
+              })
+            ).status;
+          }
+          case "crm_follow_up.tasks.create": {
+            const id = crypto.randomUUID();
+            return (
+              await call(createStaffTask, {
+                method: "POST",
+                path: `${BASE}/leads/${id}/tasks`,
+                params: { leadId: id },
+                body: { title: "Call back", dueAt: "2030-01-01T09:00:00Z" },
                 token: user.token
               })
             ).status;

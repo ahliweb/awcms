@@ -17,7 +17,7 @@ export const TASKS_ACTIVITY_CODE = "tasks";
 export const STOP_SIGNALS_ACTIVITY_CODE = "stop_signals";
 
 /**
- * The route guards (`sql/370`). Written out literally: the enforcement gate
+ * The route guards (`sql/370`, `sql/1024`). Written out literally: the enforcement gate
  * reads these object literals.
  */
 export const CRM_FOLLOW_UP_GUARDS = {
@@ -36,6 +36,12 @@ export const CRM_FOLLOW_UP_GUARDS = {
     activityCode: TASKS_ACTIVITY_CODE,
     action: "read" as const
   },
+  /** Making a task by hand (`sql/1024`); `updateTasks` only closes one. */
+  createTasks: {
+    moduleKey: CRM_FOLLOW_UP_MODULE_KEY,
+    activityCode: TASKS_ACTIVITY_CODE,
+    action: "create" as const
+  },
   updateTasks: {
     moduleKey: CRM_FOLLOW_UP_MODULE_KEY,
     activityCode: TASKS_ACTIVITY_CODE,
@@ -48,7 +54,22 @@ export const CRM_FOLLOW_UP_GUARDS = {
   }
 } as const;
 
-/** What starts a task (ADR-0159 section 3). */
+/**
+ * Who made a task (`sql/1023`, Issue #2337): a rule, from a lead event, or a
+ * member of staff. A reply stops the first and not the second.
+ */
+export const TASK_SOURCES = ["rule", "staff"] as const;
+export type TaskSource = (typeof TASK_SOURCES)[number];
+
+/** Why a staff task is refused for a lead (`details.reason` of the 409). */
+export const STAFF_TASK_REFUSALS = [
+  "lead_closed",
+  "consent_withdrawn",
+  "stopped"
+] as const;
+export type StaffTaskRefusal = (typeof STAFF_TASK_REFUSALS)[number];
+
+/** What starts a RULE's task (ADR-0159 section 3). */
 export const TRIGGER_KINDS = [
   "lead_created",
   "stage_entered",
@@ -150,6 +171,10 @@ export const NOTIFICATION_TEMPLATE_KEYS: Readonly<
 export const MAX_DUE_AFTER_MINUTES = 43200;
 export const MAX_ESCALATE_AFTER_MINUTES = 43200;
 export const MAX_OPEN_PER_LEAD = 5;
+/** Live staff tasks one lead may hold: a person adds them one at a time. */
+export const MAX_LIVE_STAFF_TASKS_PER_LEAD = 10;
+/** How far ahead a member of staff may date a task. */
+export const MAX_STAFF_TASK_DAYS_AHEAD = 366;
 export const MAX_HOLIDAYS = 366;
 export const MAX_TITLE_LENGTH = 120;
 export const MAX_NAME_LENGTH = 120;

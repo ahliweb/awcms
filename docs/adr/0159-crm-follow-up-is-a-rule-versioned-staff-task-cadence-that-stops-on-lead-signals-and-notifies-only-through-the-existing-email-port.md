@@ -93,3 +93,47 @@ The owner approved the orchestrator's recommendations on 24 November 2026 (mass 
 - **O2: `CrmFollowUpStopPort` is admitted together with its first producer (K19.7),** first the omnichannel reply event, then channel consent revocation.
 - **O4: closed tasks and completed notifications are deleted after 12 months (K19.8),** in line with ADR-0153 O4. A lifecycle sweep descriptor replaces the `BOUNDED_BY_DESIGN` entry.
 - O3, O5 and O6 are not answered by this note.
+
+## Addendum 2026-12-26: a dated task that staff make (Issue #2337)
+
+A reply stops the cadence, and after it no lead event creates a task again. That is right for the automation, but "call back on Tuesday", agreed in that same conversation, had no place. The owner approved the direction of the issue on 26 December 2026 and answered three questions the same day: the title is free text that is emptied when the task ends, a legal hold wins over that, and the admin form is a small one on the task page. `sql/1023` and `sql/1024` implement it. It amends sections 2, 3, 4, 5 and 7.
+
+- **A task has a source.** `rule` is what this ADR described until now. `staff` is a task a person makes for one lead, with a title and a due time, for themselves or for a colleague (`POST /api/v1/crm-follow-up/leads/{leadId}/tasks`). It has no rule, revision, trigger, source event or escalation, and it records who made it. One database CHECK holds both shapes. The due time is any moment in the future and within 366 days; no calendar applies to it.
+- **Which stop reaches which source.** A reply reaches `rule` tasks only: it neither refuses nor cancels a staff task. Every other stop does both, for both sources, a manual one included.
+
+  | Stop                                  | `rule` task           | `staff` task          |
+  | ------------------------------------- | --------------------- | --------------------- |
+  | `reply_received`                      | refused and cancelled | **no effect**         |
+  | `converted`, `lost`, `merged`         | refused and cancelled | refused and cancelled |
+  | `consent_withdrawn`, `sender_blocked` | refused and cancelled | refused and cancelled |
+  | `manual`                              | refused and cancelled | refused and cancelled |
+
+  `awcms_crm_follow_up_stop_covers(kind, source)` is the one place that says so. The stop predicate (creation, insert guard, dispatch re-check) and the cancellation ask it. The order rule of ADR-0187 is not asked for a staff task, because it compares a stop with the start of a cadence.
+
+- **A closed lead is refused when the task is made.** The lead must be open, in a stage that is not `converted`, `lost` or `disqualified`, and without a recorded `converted`, `lost` or `merged` stop. A stop is permanent (section 5), so a lead that was reopened stays refused. Moving a lead to a `lost` or `disqualified` stage afterwards records a `lost` stop, which cancels the staff tasks that are open.
+- **Refusals a program can read.** `409 CRM_FOLLOW_UP_LEAD_STOPPED` with `details.reason` `lead_closed`, `consent_withdrawn` or `stopped`; `409 STAFF_TASK_LIMIT_REACHED` for more than ten live staff tasks of one lead; `422 USER_NOT_FOUND` for an assignee who could not open and close the task (`tasks.read` and `tasks.update`, covering the lead's pipeline), the caller included; `404` for a lead that does not exist or that the caller may not see.
+- **Its own permission, `crm_follow_up.tasks.create`.** It is granted to no existing role. Grant it only once `crm-follow-up:dispatch` runs this release. An older dispatcher does not know staff tasks: when the lead has a recorded reply it settles the reminder as "lead stopped" for good, and otherwise it **mails the free-text title**. A tenant created after `sql/1024` gives its owner role the key at once (`platform-bootstrap.ts`), so upgrade first: run the migrations, refresh the jobs snapshot on every host, and only then start the new web application. Do not run `identity-access:permissions:backfill` before that either: it gives the key to the owner role of every tenant.
+- **No unattended job may make one.** A RESTRICTIVE policy refuses a `staff` insert by `awcms_worker`, and the route refuses a machine credential (`403 ACCESS_DENIED`).
+- **The title is personal data.** Section 7 said a task title is configuration. That holds for a rule; a staff title is free text that will name the person sooner or later. It is in the task and in no event, audit row, log, notice or answer: the notice carries the eight-character task reference where a rule's notice carries the title. A trigger empties it in the statement that completes or cancels the task and stamps `title_erased_at`. The daily `crm-follow-up:retention:purge` empties it for a live task whose lead was anonymized or no longer exists (ADR-0189). A title has no control or format character (Unicode `Cc`, `Cf`, `Cs`, `Zl`, `Zp`), except the joiner inside one emoji: `400` names the position.
+- **A legal hold wins (owner decision, 26 December 2026).** While a hold covers the follow-up records (one on every record, or on any of the three lifecycle descriptors of this module), closing or cancelling a task keeps its title in the row, whoever does it. The trigger takes the tenant's shared retention lock before it reads the holds, as every retention sweep does, so placing a hold and closing a task wait for each other. The daily step empties the title once no hold covers it. Nobody sees a kept title in this module: a closed staff task has no title in the API and on the screens, and the API does not say that one was kept, because that would tell every reader of a task about the hold. For the same reason the daily step leaves the version and `updatedAt` of a closed task as they were.
+- **Notices.** One when a colleague is the assignee, one when the task is due, with the re-checks of section 6. Working hours do not defer them, since there is no calendar; the hourly cap does.
+
+Stated limits:
+
+- **A title that ended before a hold was placed** is gone; a hold keeps only what is still there.
+- **An opt-out that is in force without a stop row** cancels the reminder at dispatch as `lead_stopped`. The task stays open until the consent sweep records the stop or a person closes it. An opt-out ordered before the start of the lead's automatic cadence is never recorded as a stop (ADR-0187), so such a task stays open, without its reminder, until a person or another stop closes it.
+- **A soft-deleted lead** can be restored, so a live staff task keeps its title until the lead is anonymized or gone.
+- **The export of a person's data** has no row of this module: its tables are declared as not exportable, so neither the tasks a staff member made nor the titles written about a prospect are in it. The module knows the lead only by its id.
+- **One person can make many tasks for one colleague**, each with a notice at once. There is no cap per pair of people, because handing out a day's calls is what the feature is for. The hourly cap per recipient (20 unless the tenant changed it) bounds the mail, every creation is audited with its maker, and ten live staff tasks per lead is the limit for one lead. What remains: a colleague's other follow-up notices can be delayed by such a batch.
+- **A caller whose key comes only from a scoped grant** cannot assign to themselves when they are not confined to that scope, for the same reason a dispatcher would suppress the notice (`422`).
+
+**Rollback.** In this order, because the previous dispatcher can mail the title of an open staff task:
+
+1. go back to the previous web application, so that nobody can make a new staff task;
+2. cancel every open staff task (`POST /api/v1/crm-follow-up/tasks/{id}/cancel`), which also cancels its notices that were not sent;
+3. check that none is left in any tenant, as a role that sees every tenant: `SELECT tenant_id, count(*) FROM awcms_crm_follow_up_tasks WHERE source = 'staff' AND status IN ('open', 'escalated') GROUP BY tenant_id` returns no row;
+4. only then go back to the previous jobs snapshot on every host.
+
+The migrations stay. The previous release fails to render the worklist when a search term is set and the list has a task without a title, and it shows a title that a legal hold kept. Its jobs do not empty such a title either; it goes with the task, at the earliest 365 days after the task was closed.
+
+Rejected: a new pseudo-rule per tenant that owns staff tasks (every reader of rules would have to know it, and a revision has working minutes and no date); a separate table (a second worklist, a second dispatcher and a second purge); a closed list of purposes instead of a title (smaller and without personal data; the owner chose free text).

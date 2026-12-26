@@ -30,7 +30,7 @@ export const SCRIPT_TEXT_AWAITING_TRANSLATION: Readonly<
   "src/pages/admin/blog.astro": 42,
   "src/pages/admin/business-scope.astro": 17,
   "src/pages/admin/comments.astro": 10,
-  "src/pages/admin/crm-follow-up/[id].astro": 8,
+  "src/pages/admin/crm-follow-up/[id].astro": 7,
   "src/pages/admin/crm-follow-up/rules.astro": 7,
   "src/pages/admin/data-lifecycle.astro": 12,
   "src/pages/admin/domain-events.astro": 2,

@@ -322,6 +322,8 @@ describe("who may consult the legal hold guard", () => {
     "src/lib/retention/manual-purge-legal-hold.ts",
     "src/modules/comments/application/comment-retention.ts",
     "src/modules/crm-follow-up/application/crm-follow-up-retention-purge.ts",
+    // Empties titles, in the transaction that asked (#2337).
+    "src/modules/crm-follow-up/application/staff-title-erasure.ts",
     "src/modules/domain-event-runtime/application/delivery-retention-purge.ts",
     "src/modules/domain-event-runtime/application/event-retention-purge.ts",
     "src/modules/email/application/email-queue-purge.ts",

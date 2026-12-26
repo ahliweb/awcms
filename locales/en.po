@@ -11956,7 +11956,7 @@ msgstr ""
 msgid "Follow-up worklist"
 msgstr ""
 
-msgid "The follow-up tasks staff have to do, who they are assigned to and when they are due. Nothing about the prospect is shown."
+msgid "The follow-up tasks staff have to do, who they are assigned to and when they are due."
 msgstr ""
 
 msgid "You do not have permission to view follow-up tasks."
@@ -11998,13 +11998,13 @@ msgstr ""
 msgid "No follow-up tasks"
 msgstr ""
 
-msgid "Tasks appear here when a rule matches a lead event, such as a lead being created, entering a stage or being assigned."
+msgid "Tasks appear here when a rule matches a lead event, such as a lead being created, entering a stage or being assigned, and when a member of staff adds one."
 msgstr ""
 
 msgid "Follow-up task"
 msgstr ""
 
-msgid "State, history and actions of one follow-up task. Nothing about the prospect is shown."
+msgid "State, history and actions of one follow-up task."
 msgstr ""
 
 msgid "Back to the worklist"
@@ -12049,7 +12049,7 @@ msgstr ""
 msgid "Stop follow-up for this lead"
 msgstr ""
 
-msgid "A stop is permanent. It cancels every open task of this lead and its waiting notices, and no new task is created for the lead."
+msgid "A stop is permanent. It cancels the open tasks of this lead and their waiting notices, and no new task is created for it. A reply stops only the tasks that rules create: a task that staff made stays, and staff can still add one."
 msgstr ""
 
 msgid "Record stop"
@@ -14240,4 +14240,58 @@ msgid "Two stages have the same key."
 msgstr ""
 
 msgid "Your access is limited to part of the business, so you cannot create a pipeline for the whole tenant."
+msgstr ""
+
+msgid "Staff task (title no longer shown)"
+msgstr ""
+
+msgid "Created by staff"
+msgstr ""
+
+msgid "Stop follow-up for this lead? A stop is permanent. It cancels the open tasks of this lead and their waiting notices. After a reply, only the tasks that rules created are cancelled."
+msgstr ""
+
+msgid "Not available: a task that staff made stays with the person it was made for."
+msgstr ""
+
+msgid "Add a task for this lead"
+msgstr ""
+
+msgid "The task is assigned to you. You get an e-mail when it is due. A reply from the lead does not cancel it."
+msgstr ""
+
+msgid "Follow-up is switched off for this organisation, so no task can be added."
+msgstr ""
+
+msgid "Enter a title and a time that is in the future and within a year."
+msgstr ""
+
+msgid "The title has a hidden character at position {position}. Type the title again instead of pasting it."
+msgstr ""
+
+msgid "This lead is closed or was closed before, so no task can be added."
+msgstr ""
+
+msgid "The contact withdrew consent or was blocked, so no task can be added for this lead."
+msgstr ""
+
+msgid "Staff stopped the follow-up of this lead, so no task can be added."
+msgstr ""
+
+msgid "This lead already has the most open staff tasks it may have. Close one first."
+msgstr ""
+
+msgid "To make a task for yourself you need permission to read and to close the follow-up tasks of this lead."
+msgstr ""
+
+msgid "The task could not be added. Please try again."
+msgstr ""
+
+msgid "Say what to do, for example: Call back about the offer. Do not write contact details or an identity number. The title is no longer shown once the task ends."
+msgstr ""
+
+msgid "Your local time. It must be in the future and within a year."
+msgstr ""
+
+msgid "Add task"
 msgstr ""
