@@ -26,12 +26,12 @@ import {
   lookupHashCandidates,
   resolveWebsiteEngagementRings
 } from "../domain/engagement-config";
-import { declaresWebsiteSubmission } from "../domain/submission-port-consumer";
 import {
   SUBMISSION_EMAIL_HASH_PURPOSE,
   SUBMISSION_PHONE_HASH_PURPOSE,
   WEBSITE_ENGAGEMENT_MODULE_KEY
 } from "../domain/website-engagement-constants";
+import { isDeclaredCaller, requireTenantScope } from "./submission-port-caller";
 
 /** The distinct normalized values, or `null` when one of them could not have been stored. */
 function normalizeAll(
@@ -56,9 +56,10 @@ export function createWebsiteSubmissionLookupPort(deps: {
 }): WebsiteSubmissionLookupPort {
   return {
     async findIdsByContact(tx, input) {
-      const { tenantId, requestingModule } = input;
+      const { requestingModule } = input;
+      const tenantId = await requireTenantScope(tx, input.tenantId);
 
-      if (!declaresWebsiteSubmission(deps.modules, requestingModule)) {
+      if (!isDeclaredCaller(deps.modules, requestingModule)) {
         return { outcome: "refused", reason: "CALLER_NOT_DECLARED" };
       }
 
@@ -124,6 +125,7 @@ export function createWebsiteSubmissionLookupPort(deps: {
 
       await recordAuditEvent(tx, {
         tenantId,
+        actorTenantUserId: input.actorTenantUserId ?? undefined,
         moduleKey: WEBSITE_ENGAGEMENT_MODULE_KEY,
         action: "website_engagement.submission.contact_lookup",
         resourceType: "website_engagement_submission",

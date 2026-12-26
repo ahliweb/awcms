@@ -224,7 +224,7 @@ export const websiteEngagementModule = defineModule({
       exportable: false,
       erasure: "retain_under_obligation",
       rationale:
-        "What a visitor typed into a website form, held under the explicit consent recorded on the same row (the purpose, the exact consent copy version, the page and the moment). Personal data, and `retain_under_obligation` here means 'until the controller-set retention window, or a withdrawal by the controller which stops downstream use at once': the registry cannot find a visitor by tenant user, so a subject request is answered through the keyed email/phone hashes (the `website_submission` port) and a withdrawal, then removed by retention.",
+        "What a visitor typed into a website form, held under the explicit consent recorded on the same row (the purpose, the exact consent copy version, the page and the moment). Personal data, and `retain_under_obligation` here means 'until the controller-set retention window, or a withdrawal by the controller which stops downstream use at once': the registry cannot find a visitor by tenant user, so a subject request can be answered by a module that uses the keyed email/phone hashes (the `website_submission` port) and a withdrawal; the row is then removed by retention.",
       redactedColumns: [
         "contact_encrypted",
         "email_hash",

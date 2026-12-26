@@ -5,22 +5,26 @@
  *
  * `website_engagement` PROVIDES it. A module that uses it declares it in its own
  * descriptor (`capabilities.consumes`, `providedBy: "website_engagement"`), and
- * its composition root builds the adapters:
+ * its composition root (a route or a job script) gets the port from:
  *
- *   - `website-engagement/application/website-submission-withdrawal-port-adapter.ts`
- *     (needs the legal-hold guard; reads no key, so a job needs no new variable);
- *   - `website-engagement/application/website-submission-lookup-port-adapter.ts`
- *     (needs the module's key rings; runs on a request, never in a job).
+ *   - `src/lib/retention/website-submission-withdrawal.ts` (binds the real
+ *     legal-hold guard; reads no key, so a job needs no new variable);
+ *   - `src/lib/retention/website-submission-lookup.ts` (needs the module's key
+ *     rings; runs on a request, never in a job).
  *
  * Neutral ground: this file imports nothing from any module.
  *
  * ## Both methods
  *
- * - `tx` is the CALLER's transaction and must already be scoped to `tenantId`.
- *   Nothing is opened or committed here. If the caller rolls back, the erasure,
- *   the event and the audit row go with it.
+ * - `tx` is the CALLER's transaction, READ COMMITTED (the default), and must
+ *   already be scoped to `tenantId`: another scope, or none, throws. Nothing is
+ *   opened or committed here. If the caller rolls back, the erasure, the event and
+ *   the audit row go with it.
  * - Every answer that is not a success leaves the transaction usable. A database
  *   error throws.
+ * - `held` and `refused` write no audit row. The caller records them where its
+ *   own request or task is kept: the erasure was asked for and did not happen.
+ * - A caller that is not declared is one line in the log, with its module key.
  * - No access check: the caller's own module has decided that this may happen.
  *   `requestingModule` is a DECLARATION, checked against the descriptors and
  *   written to the audit log. It is not a lock: code in the same process could
@@ -102,6 +106,8 @@ export type FindSubmissionsByContactInput = {
   phones?: readonly string[];
   /** The key of the module that asks. Named in the audit row. */
   requestingModule: string;
+  /** The person on whose request this runs, when there is one. The audit row's actor. */
+  actorTenantUserId?: string | null;
   correlationId?: string | null;
 };
 
@@ -134,7 +140,8 @@ export type WebsiteSubmissionLookupPort = {
    * no contact, no message, and nothing is decrypted.
    *
    * One audit row per search, also when nothing is found, with the number of
-   * matches and never a value or an id.
+   * matches and never a value or an id. Commit before using the ids: a rollback
+   * takes the audit row away, and the search would leave no trace.
    *
    * Only for `awcms_app`. A job (`awcms_worker`) may not read a hash, so there
    * this throws. A withdrawn submission has no hash and is not found.

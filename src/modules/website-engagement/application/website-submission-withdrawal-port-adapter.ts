@@ -7,8 +7,8 @@
  * not write `withdrawn_by` at all (`sql/1025`). What the two DO share is the
  * payload builder and the event constants, so a consumer sees one event.
  *
- * A composition root passes the module list and the legal-hold guard; neither is
- * imported here (ADR-0011).
+ * `src/lib/retention/website-submission-withdrawal.ts` passes the module list and
+ * the legal-hold guard; neither is imported here (ADR-0011).
  */
 import type { ModuleDescriptor } from "../../_shared/module-contract";
 import type { LegalHoldGuardPort } from "../../_shared/ports/legal-hold-guard-port";
@@ -19,7 +19,6 @@ import {
 import { appendDomainEvent } from "../../domain-event-runtime/application/append-domain-event";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { buildSubmissionWithdrawnPayload } from "../domain/engagement-events";
-import { declaresWebsiteSubmission } from "../domain/submission-port-consumer";
 import {
   SUBMISSIONS_LIFECYCLE_KEY,
   WEBSITE_ENGAGEMENT_EVENT_VERSION,
@@ -29,9 +28,11 @@ import {
   type SubmissionPrivacyClass,
   type SubmissionStatus
 } from "../domain/website-engagement-constants";
-
-const UUID_PATTERN =
-  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+import {
+  UUID_PATTERN,
+  isDeclaredCaller,
+  requireTenantScope
+} from "./submission-port-caller";
 
 async function statusOf(
   tx: Bun.SQL,
@@ -46,10 +47,16 @@ async function statusOf(
   return rows[0]?.status ?? null;
 }
 
-const settled = (status: SubmissionStatus | null) =>
-  status === null
-    ? ({ outcome: "not_found" } as const)
-    : ({ outcome: "already_withdrawn" } as const);
+function settled(status: SubmissionStatus | null) {
+  if (status === null) return { outcome: "not_found" } as const;
+  if (status === "withdrawn") return { outcome: "already_withdrawn" } as const;
+
+  // The UPDATE changed no row and the row is live: something in the database
+  // stopped it. "Already withdrawn" would be false, and the contact is still there.
+  throw new Error(
+    "website_submission: the submission is still received after its withdrawal."
+  );
+}
 
 export function createWebsiteSubmissionWithdrawalPort(deps: {
   modules: readonly ModuleDescriptor[];
@@ -57,14 +64,15 @@ export function createWebsiteSubmissionWithdrawalPort(deps: {
 }): WebsiteSubmissionWithdrawalPort {
   return {
     async withdrawBySystem(tx, input) {
-      const { tenantId, reason, requestingModule } = input;
+      const { reason, requestingModule } = input;
       const correlationId = input.correlationId ?? null;
+      const tenantId = await requireTenantScope(tx, input.tenantId);
 
       if (!SYSTEM_WITHDRAWAL_REASONS.includes(reason)) {
         return { outcome: "refused", reason: "REASON_NOT_ALLOWED" };
       }
 
-      if (!declaresWebsiteSubmission(deps.modules, requestingModule)) {
+      if (!isDeclaredCaller(deps.modules, requestingModule)) {
         return { outcome: "refused", reason: "CALLER_NOT_DECLARED" };
       }
 
