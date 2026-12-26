@@ -32,6 +32,7 @@ import type {
   SubjectPlanMatch
 } from "../domain/subject-data-plan";
 import { erasureTargets } from "../domain/subject-data-plan";
+import { legalHoldGuardPortAdapter } from "./legal-hold-guard-port-adapter";
 
 /** `[a-z_][a-z0-9_]*` and nothing else. See this file's header. */
 const SAFE_IDENTIFIER = /^[a-z_][a-z0-9_]*$/;
@@ -629,9 +630,66 @@ export type SubjectErasureResult = {
    * Returned rather than swallowed. An erasure that silently skipped a column
    * would report success while leaving the very value the descriptor's author
    * singled out as the personal one.
+   *
+   * Also what a module's own eraser could not reach, as a fixed code (#2341).
    */
   skippedColumns: readonly string[];
 };
+
+/**
+ * A module's eraser failed. It carries no message and no `cause` of the original
+ * error: PostgreSQL quotes the failing row, which holds what is being erased.
+ */
+export class SubjectEraserError extends Error {
+  constructor(key: string, error: unknown) {
+    const name =
+      error instanceof Error && /^[A-Za-z]{1,64}$/.test(error.name)
+        ? error.name
+        : "unknown";
+    const state =
+      error instanceof Bun.SQL.PostgresError &&
+      /^[0-9A-Z]{5}$/.test(error.errno ?? "")
+        ? ` (${error.errno})`
+        : "";
+
+    super(`The eraser of ${key} failed: ${name}${state}.`);
+    this.name = "SubjectEraserError";
+  }
+}
+
+async function runEraser<T>(key: string, run: () => Promise<T>): Promise<T> {
+  try {
+    return await run();
+  } catch (error) {
+    throw new SubjectEraserError(key, error);
+  }
+}
+
+/**
+ * Why this erasure must not run now, as a fixed code, or `null` (Issue #2341).
+ *
+ * The approval route asks BEFORE it claims the request, so a refusal leaves the
+ * request pending and it can be approved again. The holds are read under the
+ * tenant's retention lock, which stays until the transaction ends.
+ */
+export async function findSubjectErasureBlock(
+  tx: Bun.TransactionSQL,
+  plan: SubjectPlan
+): Promise<string | null> {
+  for (const entry of erasureTargets(plan)) {
+    const eraser = entry.eraser;
+
+    if (!eraser) continue;
+
+    const block = await runEraser(entry.key, () =>
+      eraser.run.blockedBy(tx, eraser.subject, legalHoldGuardPortAdapter)
+    );
+
+    if (block !== null) return block;
+  }
+
+  return null;
+}
 
 /**
  * Run the erasure.
@@ -643,7 +701,7 @@ export type SubjectErasureResult = {
  * stamp columns and destroy the tenant's own record of who did what.
  */
 export async function runSubjectErasure(
-  tx: Bun.SQL,
+  tx: Bun.TransactionSQL,
   tenantId: string,
   plan: SubjectPlan,
   columnTypes: ReadonlyMap<string, ColumnType[]>,
@@ -664,6 +722,35 @@ export async function runSubjectErasure(
 
   const outcomes: SubjectErasureOutcome[] = [];
   const skipped: string[] = [];
+  const block = await findSubjectErasureBlock(tx, plan);
+
+  if (block !== null) {
+    throw new Error(`The erasure must not run now: ${block}.`);
+  }
+
+  // Before every generic write: an eraser may need what those overwrite (the
+  // phone number of the profile).
+  const erasedByModule = new Map<string, number>();
+
+  for (const entry of erasureTargets(plan)) {
+    const eraser = entry.eraser;
+
+    if (!eraser) continue;
+
+    const result = await runEraser(entry.key, () =>
+      eraser.run.erase(tx, eraser.subject)
+    );
+
+    skipped.push(...result.notReached);
+    erasedByModule.set(entry.key, result.rowsAffected[entry.key] ?? 0);
+    for (const other of eraser.alsoWrites) {
+      outcomes.push({
+        ...other,
+        erasure: "anonymize",
+        rowsAffected: result.rowsAffected[other.key] ?? 0
+      });
+    }
+  }
 
   for (const entry of erasureTargets(plan)) {
     if (entry.via) {
@@ -803,7 +890,8 @@ export async function runSubjectErasure(
       key: entry.key,
       tableName: entry.tableName,
       erasure: entry.erasure,
-      rowsAffected
+      // The generic write only repeats rows the eraser already counted.
+      rowsAffected: Math.max(rowsAffected, erasedByModule.get(entry.key) ?? 0)
     });
   }
 

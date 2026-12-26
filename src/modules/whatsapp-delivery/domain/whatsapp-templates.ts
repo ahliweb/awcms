@@ -69,6 +69,8 @@ export type WhatsappTemplateDefinition = {
    * parameter is a single line.
    */
   multilineVariables?: readonly string[];
+  /** Empties body and variables when the message ends, as for a secret. Copied to the row at enqueue. */
+  clearContentAtEnd?: boolean;
 };
 
 const KEY_PATTERN = /^[a-z][a-z0-9_]*\.[a-z][a-z0-9_]*$/;
@@ -139,6 +141,15 @@ export function registerWhatsappTemplate(
   ) {
     throw new WhatsappTemplateRegistrationError(
       `Template "${definition.key}" has an unknown delivery policy.`
+    );
+  }
+
+  if (
+    definition.clearContentAtEnd !== undefined &&
+    typeof definition.clearContentAtEnd !== "boolean"
+  ) {
+    throw new WhatsappTemplateRegistrationError(
+      `Template "${definition.key}" must say clearContentAtEnd with true or false.`
     );
   }
 

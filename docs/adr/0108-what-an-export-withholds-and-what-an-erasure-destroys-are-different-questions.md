@@ -75,3 +75,17 @@ It was `anonymize` and named nothing, and its own rationale explains why: _"It c
 - **Anonymising every text column of an `anonymize` table.** Rejected. `awcms_tenant_auth_policies.allowed_email_domains` is the tenant's policy, not the subject's data — a blanket rule would destroy a tenant's configuration during a person's erasure. The owning module decides what is personal (ADR-0013 §6); the engine's job is to do what it is told and to refuse being told nothing.
 - **Declaring uniqueness on the descriptor.** Rejected — see above. Derived beats declared wherever the database already knows.
 - **Deleting the rows instead of anonymising them.** Rejected for the reason the vocabulary already records: these ids are FK targets of audit events, decision logs and the record of the erasure itself.
+
+## Addendum 2026-12-26: a module may add what the generic erasure cannot do (Issue #2341)
+
+The executor overwrites declared columns of rows that carry one of the person's ids. For WhatsApp that is not enough. A message to a bare number carries no id, a waiting message would still be sent to `[erased]`, and a consent row must be treated by its status.
+
+1. **`SubjectDataDescriptor.eraser`** (module contract 4.27.0, `_shared/subject-data-eraser-contract.ts`) is optional and only allowed with `erasure: "anonymize"`. It ADDS to the generic erasure of its table, which still runs, so `anonymizedColumns` stays true and stays gated.
+2. **Every eraser runs before every generic write**, in the approval's transaction, as the runtime role. It may need the phone number that the generic erasure of the profile is about to overwrite.
+3. **It writes only its own module's tables** and names them in `alsoWrites`. `subject-data:registry:check` refuses a table of another module and one the runtime role may not update. The person who approves sees these tables in the preview.
+4. **`blockedBy` is asked before the request is claimed.** A legal hold answers `409 ERASURE_BLOCKED` and the request stays pending. `runSubjectErasure` asks again and refuses to run.
+5. **What could not be reached is reported** as a fixed code in `skippedColumns`, for example `whatsapp_delivery.recipient_hash_keys_unavailable`. An error of an eraser is reduced to its name and SQLSTATE, because PostgreSQL quotes the failing row.
+
+ADR-0018 and ADR-0040 chose descriptors without functions, for data a generic engine can process. This is the other case: what to do depends on the state of the row and on a keyed hash only the owning module can compute. A descriptor with a function has precedents in `domainEventConsumers` and `whatsappInboundHandlers`; like those, it loads its implementation when it is called.
+
+Rejected: calling `whatsapp_delivery` from `data_lifecycle` (the engine would learn one module after another); a declarative language for conditions (one user, and it would still need the hash); letting the eraser replace the generic write (a column added later would be erased by nobody).
