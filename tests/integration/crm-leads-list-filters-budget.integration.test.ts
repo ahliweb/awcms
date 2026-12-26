@@ -303,6 +303,44 @@ suite(
       expect(out.reads).toBeLessThan(SMALL * 4 + 40);
     });
 
+    test("a confined caller's name search and its count read only the covered pipeline (Issue #2339)", async () => {
+      const listed = await measured((tx) =>
+        listLeads(tx, TENANT, {
+          ...baseFilter,
+          name: "lead 40",
+          pipelineIds: [smallPipeline]
+        })
+      );
+      const counted = await measured((tx) =>
+        countLeadsByStage(tx, TENANT, {
+          pipelineId: null,
+          ownerTenantUserId: null,
+          name: "lead 40",
+          pipelineIds: [smallPipeline]
+        })
+      );
+
+      expect(listed.result.items.map((l) => l.displayName)).toEqual([
+        "Budget lead 40"
+      ]);
+      expect(counted.result.total).toBe(1);
+      for (const out of [listed, counted]) {
+        expect(out.seqScans).toBe(0);
+        expect(out.reads).toBeLessThan(SMALL * 4 + 40);
+      }
+    });
+
+    test("why the name search has no index: under RLS an index cannot serve ILIKE (Issue #2339)", async () => {
+      // `texticlike` is not leakproof, so PostgreSQL runs it only after the
+      // tenant policy, and an index condition would run before it. If a later
+      // PostgreSQL version changes this, a trigram index is worth measuring.
+      const [row] = (await getAdminSql()`
+        SELECT proleakproof FROM pg_proc WHERE oid = 'texticlike(text, text)'::regprocedure
+      `) as { proleakproof: boolean }[];
+
+      expect(row!.proleakproof).toBe(false);
+    });
+
     test("a caller who covers nothing runs no statement and gets zeros", async () => {
       const runtime = await getRuntimeSql().reserve();
 
