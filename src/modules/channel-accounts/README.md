@@ -38,6 +38,8 @@ _Columns:_ Invariant — Enforced by
 
 Nine rows are **phase-gated** (Issue #1152, pack §3.1): X, LINE Official Account, Pinterest and Google Business Profile (P3), Discord, Bluesky, Mastodon, Snapchat and Reddit (P4). They record what each provider's official documentation was read to say on 11 November 2026; they carry a `phase`, are not registrable, declare no account kind or authentication mode, and `cellGrantability` refuses every one of their cells (`PROVIDER_UNVERIFIED`) whatever the cell reads. The API returns the `phase` and the screen shows them as phase-gated, never with a Connect action. A provider leaves its phase only through its own admission ADR. Adding them changed no existing cell, so `PROVIDER_MATRIX_VERSION` stays 1.
 
+A **kind** can be refused a capability that its provider's cell allows (`denied`, served as `deniedCapabilities` by `GET providers`): a Telegram bot does not publish, a TikTok creator account has no conversation, and a TikTok Business account (Issue #2334) has conversation but does not publish here.
+
 ## API (`/api/v1/channel-accounts`, OpenAPI `openapi/modules/channel-accounts.openapi.yaml`)
 
 | Route                                                             | Permission                                         | Notes                                                                                                                                                         |
