@@ -6,6 +6,7 @@ import {
   withTenant,
   normalizeTenantId
 } from "../../../../../../lib/database/tenant-context";
+import { presentCredential } from "../../../../../../lib/auth/presented-credential";
 import { hashSessionToken } from "../../../../../../lib/auth/session-token";
 import { log } from "../../../../../../lib/logging/logger";
 import { extractBearerToken } from "../../../../../../modules/identity-access/application/session-lookup";
@@ -48,7 +49,7 @@ export const POST: APIRoute = async ({ request, params, locals }) => {
 
   const token = extractBearerToken(request.headers.get("authorization"));
 
-  if (!token) {
+  if (!token || !presentCredential(token)) {
     return fail(401, "AUTH_REQUIRED", "Authentication required.");
   }
 

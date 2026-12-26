@@ -32,7 +32,10 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { authorizeInTransaction } from "../../src/modules/identity-access/application/access-guard";
 import { runOwnerPermissionBackfill } from "../../src/modules/identity-access/application/owner-permission-backfill-job";
 import { resetPolicyCache } from "../../src/modules/identity-access/application/policy-cache";
@@ -42,7 +45,7 @@ const OWNER_USER = "e0000000-0000-4000-8000-000000000001";
 const OWNER_ROLE = "e0000000-0000-4000-8000-0000000000a1";
 const CUSTOM_ROLE = "e0000000-0000-4000-8000-0000000000a2";
 
-const SESSION_TOKEN = "backfill-owner-session";
+const SESSION_TOKEN = generateSessionToken();
 
 /** Stamped BEFORE the role: an original grant, so removing it is deliberate. */
 const OLD_PERMISSION = {

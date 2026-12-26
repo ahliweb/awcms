@@ -54,7 +54,10 @@ import {
 } from "../../src/modules/identity-access/application/sod-exception-service";
 import { runBusinessScopeExpiry } from "../../src/modules/identity-access/application/business-scope-expiry-job";
 import { authorizeInTransaction } from "../../src/modules/identity-access/application/access-guard";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import type { TenantContext } from "../../src/modules/identity-access/domain/access-control";
 import {
   createDummyBusinessScopeHierarchyResolver,
@@ -373,7 +376,7 @@ suite("segregation of duties (Issue #181)", () => {
     await admin`INSERT INTO awcms_access_policies (tenant_id, tenant_user_id, role_id, scope_type, scope_id) VALUES (${TENANT_A}, ${A_SUBJECT}, ${roleId}, 'tenant', ${TENANT_A})`;
 
     // A live session for the subject.
-    const token = `sod-${crypto.randomUUID()}`;
+    const token = generateSessionToken();
     const identityRows = (await admin`
       SELECT identity_id FROM awcms_tenant_users WHERE id = ${A_SUBJECT}
     `) as { identity_id: string }[];

@@ -16,6 +16,7 @@
  * That is the fourth instance of an established pattern, not a way around a
  * gate.
  */
+import { verifyPresentedCredential } from "../../../lib/auth/presented-credential";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { sessionCredentialCurrent } from "./session-credential-epoch";
@@ -66,6 +67,8 @@ export async function loadSwitchSource(
 
       const row = rows[0];
 
+      // Live, whether or not this person can switch.
+      if (row) verifyPresentedCredential(tenantId, tokenHash);
       if (!row?.principal_id) return null;
 
       return {

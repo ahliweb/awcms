@@ -34,14 +34,17 @@ import {
   teardownHandlerDatabase
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { GET as listUsersRoute } from "../../src/pages/api/v1/users/index";
 
 const TENANT = "f1727a00-0000-4000-8000-000000000001";
-const NONE_TOKEN = "users-http-no-permission-session";
-const READ_ONLY_TOKEN = "users-http-read-only-session";
-const FULL_TOKEN = "users-http-names-session";
+const NONE_TOKEN = generateSessionToken();
+const READ_ONLY_TOKEN = generateSessionToken();
+const FULL_TOKEN = generateSessionToken();
 
 let handlerReady = false;
 

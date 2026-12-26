@@ -701,7 +701,7 @@ Gated by tenant_domain.domains.verify. Requires Idempotency-Key. Resolves the TX
 
 ## Identity & Access
 
-Login identity, session authentication, and tenant user membership.
+Login identity, session authentication, and tenant user membership. Every operation in this document that reads a session or machine credential can answer `429 RATE_LIMITED` with `Retry-After: 1`, also when it lists no `429`: that happens while its source address keeps presenting unknown credentials.
 
 ### `GET /api/v1/abac/policies` — List the current tenant's ABAC policies (seeded-empty by default; built-in rules apply).
 
@@ -1480,7 +1480,7 @@ Audited on both the success and the failure, with the device shape and IP pseudo
 - **operationId**: `postAuthPasswordForgot`
 - **Security**: none (public endpoint)
 
-Always returns the same 200 body regardless of whether the identifier matched an eligible account. An unknown identifier, an inactive identity or tenant-user, an identity the tenant has taken off password login, and a successfully queued email are indistinguishable to the caller by response body, status code, or error code. Rate limited per client IP and tenant.
+Always returns the same 200 body regardless of whether the identifier matched an eligible account. An unknown identifier, an inactive identity or tenant-user, an identity the tenant has taken off password login, and a successfully queued email are indistinguishable to the caller by response body, status code, or error code. Once the request is accepted for processing, the answer is sent after 500 ms, or after the next multiple of 500 ms when the work took longer, whatever the outcome. Rate limited per client IP and tenant.
 
 **Parameters**
 
