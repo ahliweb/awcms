@@ -7,6 +7,8 @@
  * credential" from "revoked" from "expired" — the same anti-oracle posture the
  * session path already has.
  */
+import { verifyPresentedCredential } from "../../../lib/auth/presented-credential";
+
 export type ActiveMachineCredential = {
   id: string;
   tenantId: string;
@@ -58,6 +60,8 @@ export async function resolveActiveMachineCredential(
   if (!credential) return null;
   if (credential.revoked_at) return null;
   if (new Date(credential.expires_at).getTime() <= now.getTime()) return null;
+
+  verifyPresentedCredential(tokenHash);
 
   const lastUsed = credential.last_used_at
     ? new Date(credential.last_used_at).getTime()

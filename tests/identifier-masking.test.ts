@@ -1,5 +1,6 @@
 import { afterAll, describe, expect, mock, test } from "bun:test";
 
+import { generateSessionToken } from "../src/lib/auth/session-token";
 import * as realDatabaseClient from "../src/lib/database/client";
 import * as realTenantContext from "../src/lib/database/tenant-context";
 import * as realAccessGuard from "../src/modules/identity-access/application/access-guard";
@@ -338,7 +339,7 @@ describe("POST /api/v1/profiles/{id}/identifiers — duplicate maps to 409 (Issu
         headers: {
           "content-type": "application/json",
           "x-awcms-tenant-id": TENANT_ID,
-          authorization: "Bearer token"
+          authorization: `Bearer ${generateSessionToken()}`
         },
         body: JSON.stringify({
           identifierType: "email",
@@ -400,7 +401,7 @@ describe("POST /api/v1/profiles/{id}/identifiers — duplicate maps to 409 (Issu
               headers: {
                 "content-type": "application/json",
                 "x-awcms-tenant-id": TENANT_ID,
-                authorization: "Bearer token"
+                authorization: `Bearer ${generateSessionToken()}`
               },
               body: JSON.stringify({
                 identifierType,

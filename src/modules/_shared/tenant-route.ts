@@ -24,6 +24,7 @@ import type { WorkClass } from "../../lib/database/work-class";
 import {
   authorizeInTransaction,
   resolveAuthInputs,
+  resolveTenantInput,
   type AuthorizeResult,
   type OwnershipGrant
 } from "../identity-access/application/access-guard";
@@ -675,7 +676,7 @@ export function defineClientCredentialTenantRoute(
   config: ClientCredentialTenantRouteConfig
 ): APIRoute {
   return async ({ request, cookies, url, params, locals, clientAddress }) => {
-    const { tenantId } = resolveAuthInputs(request, cookies);
+    const tenantId = resolveTenantInput(request, cookies);
 
     if (!tenantId) return config.onMissingTenant();
 

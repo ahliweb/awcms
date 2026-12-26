@@ -54,7 +54,10 @@ import {
 import { MAX_COVERED_PIPELINES } from "../../src/modules/crm-leads/application/lead-scope";
 import { loadAdminScreen } from "../../src/lib/auth/admin-screen";
 import type { SsrContext } from "../../src/lib/auth/ssr-session";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { createCrmLeadScopePort } from "../../src/modules/crm-leads/application/crm-lead-scope-port-adapter";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
@@ -300,7 +303,7 @@ async function seedCaller(
     VALUES (${tenantId}, ${identity[0]!.id}) RETURNING id
   `) as { id: string }[];
   const tenantUserId = tenantUser[0]!.id;
-  const token = `fu-${tag}-${Math.random().toString(36).slice(2)}`;
+  const token = generateSessionToken();
 
   await sql`
     INSERT INTO awcms_sessions

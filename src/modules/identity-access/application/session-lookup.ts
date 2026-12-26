@@ -1,3 +1,4 @@
+import { verifyPresentedCredential } from "../../../lib/auth/presented-credential";
 import { sessionCredentialCurrent } from "./session-credential-epoch";
 import { currentRequestCountsAsActivity } from "./session-activity";
 import {
@@ -50,6 +51,8 @@ export async function resolveActiveSession(
   }
   if (session.revoked_at) return null;
   if (new Date(session.expires_at).getTime() <= now.getTime()) return null;
+
+  verifyPresentedCredential(tokenHash);
 
   const countsAsActivity =
     options.countsAsActivity ?? currentRequestCountsAsActivity();

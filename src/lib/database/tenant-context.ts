@@ -1,5 +1,6 @@
 import { fail, jsonResponse } from "../../modules/_shared/api-response";
 import { IdempotencyRaceLostError } from "../../modules/_shared/idempotency";
+import { admitPresentedCredential } from "../auth/presented-credential";
 import { log } from "../logging/logger";
 import { isPgBouncerMode, resolveStatementTimeoutMs } from "./client";
 import { getDatabaseCircuitBreaker } from "./circuit-breaker";
@@ -31,6 +32,7 @@ const DEFAULT_QUEUE_TIMEOUT_MS = 2000;
  */
 const CIRCUIT_OPEN_RETRY_AFTER_SECONDS = 30;
 const WORK_CLASS_BUSY_RETRY_AFTER_SECONDS = 2;
+const CREDENTIAL_LANE_RETRY_AFTER_SECONDS = 1;
 
 /** Postgres SQLSTATE classes that reflect bad/malformed CALLER INPUT, not a
  * database/infra failure, so they must not count against the shared circuit
@@ -237,6 +239,45 @@ async function applyPgBouncerStatementTimeout(
 }
 
 /**
+ * The entry of every tenant transaction. An unknown credential from a source
+ * that keeps failing waits for its turn here, before it holds a breaker permit,
+ * a work-class slot or a connection (`lib/auth/presented-credential.ts`).
+ * Everything else passes straight through.
+ */
+async function runGatedTransaction<T>(
+  sql: Bun.SQL,
+  tenantIdForLog: string | null,
+  work: (tx: Bun.TransactionSQL) => Promise<T>,
+  options?: WithTenantOptions
+): Promise<TenantWorkOutcome<T>> {
+  const admission = await admitPresentedCredential();
+
+  if (!admission.admitted) {
+    const message =
+      "Too many failed sign-in checks from this address. Try again in a moment.";
+
+    return {
+      status: "rejected",
+      response: fail(429, "RATE_LIMITED", message, {}, undefined, {
+        "Retry-After": String(CREDENTIAL_LANE_RETRY_AFTER_SECONDS),
+        "Cache-Control": "no-store"
+      }),
+      cause: {
+        kind: "busy",
+        message,
+        retryAfterSeconds: CREDENTIAL_LANE_RETRY_AFTER_SECONDS
+      }
+    };
+  }
+
+  try {
+    return await runSlottedTransaction(sql, tenantIdForLog, work, options);
+  } finally {
+    admission.release();
+  }
+}
+
+/**
  * The gate + breaker + transaction + verdict skeleton shared by every tenant
  * transaction. `work` is responsible for binding the tenant context (and
  * running the caller's `fn`) as the FIRST thing it does in the transaction;
@@ -247,7 +288,7 @@ async function applyPgBouncerStatementTimeout(
  * `tenantIdForLog` is `null` only when the tenant is not known until `work`
  * resolves it (the by-code entry point).
  */
-async function runGatedTransaction<T>(
+async function runSlottedTransaction<T>(
   sql: Bun.SQL,
   tenantIdForLog: string | null,
   work: (tx: Bun.TransactionSQL) => Promise<T>,
