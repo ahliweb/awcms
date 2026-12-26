@@ -1199,6 +1199,7 @@ suite("crm_follow_up business-scope confinement (#1813, ADR-0183)", () => {
             readGuard: SCREEN.readTasks,
             updateGuard: SCREEN.updateTasks,
             stopGuard: SCREEN.createStop,
+            createGuard: { ...SCREEN.updateTasks, action: "create" },
             can
           })
         );

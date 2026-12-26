@@ -57,12 +57,12 @@ export async function simulateRevision(
     // A cadence held by an opt-out in force (ADR-0187 slice S3) is reported as a
     // stopped lead: the answer the engine would give (it creates no task).
     const stopped =
-      (await leadStopApplies(tx, tenantId, input.leadId, null)) ||
+      (await leadStopApplies(tx, tenantId, input.leadId, null, "rule")) ||
       (await contactConsentHolds(tx, tenantId, input.leadId));
     const rows = (await tx`
       SELECT count(*)::int AS n FROM awcms_crm_follow_up_tasks
       WHERE tenant_id = ${tenantId} AND lead_id = ${input.leadId}
-        AND status IN ('open', 'escalated')
+        AND source = 'rule' AND status IN ('open', 'escalated')
     `) as { n: number }[];
     const liveTasks = Number(rows[0]?.n ?? 0);
 
@@ -70,7 +70,8 @@ export async function simulateRevision(
 
     if (stopped) blockedBy.push("lead_stopped");
     // A draft belongs to no rule yet, so the per-rule cap is judged against
-    // every live task of the lead: the conservative reading.
+    // every live RULE task of the lead: the conservative reading. A task that
+    // staff made counts against no rule.
     if (liveTasks >= input.definition.maxOpenPerLead) blockedBy.push("capped");
   }
 

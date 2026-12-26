@@ -340,7 +340,9 @@ contracts:
     # `listActiveContactLinks`.
     # 1.3.0 (#2336, ADR-0153 addendum of 26 December 2026) adds
     # `resolveContactDestination`, the one answer that carries a contact value.
-    crm_lead: "1.3.0"
+    # 1.4.0 (#2337, ADR-0159 addendum of 26 December 2026) adds the read-only
+    # `listErasedLeadIds`.
+    crm_lead: "1.4.0"
     # lead_consent_reference is owned (provided) by the base `crm_leads` module
     # (#1676, ADR-0153 N3), port `_shared/ports/lead-consent-reference-port.ts`:
     # the consent authority (downstream, ADR-0148 section 2.5) stores an OPAQUE
