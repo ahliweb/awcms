@@ -28,7 +28,7 @@ import type {
   InteractionType,
   SubmissionKind,
   SubmissionPrivacyClass,
-  WithdrawalReason
+  RecordedWithdrawalReason
 } from "./website-engagement-constants";
 import { SUBMISSION_CONTRACT_VERSION } from "./website-engagement-constants";
 
@@ -107,7 +107,7 @@ export type SubmissionWithdrawnFacts = {
   submissionId: string;
   sourceId: string;
   sourceCode: string;
-  reason: WithdrawalReason;
+  reason: RecordedWithdrawalReason;
   withdrawnAt: Date;
   privacyClass: SubmissionPrivacyClass;
 };

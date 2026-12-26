@@ -30,7 +30,12 @@
  *
  * Pure module: no database, no I/O.
  */
-import { normalizeIdentifierValue } from "../../profile-identity/domain/identifier";
+import {
+  MAX_EMAIL_LENGTH,
+  MAX_PHONE_LENGTH,
+  normalizeSubmissionEmail,
+  normalizeSubmissionPhone
+} from "./contact-normalization";
 import {
   CONSENT_PURPOSES,
   INTERACTION_TYPES,
@@ -99,7 +104,6 @@ export const MAX_NAME_LENGTH = 120;
 export const MAX_COMPANY_LENGTH = 120;
 export const MAX_SUBJECT_LENGTH = 150;
 export const MAX_MESSAGE_LENGTH = 2000;
-export const MAX_EMAIL_LENGTH = 254;
 export const MAX_PATH_LENGTH = 200;
 export const MAX_UTM_LENGTH = 100;
 export const MAX_CHALLENGE_TOKEN_LENGTH = 2048;
@@ -151,7 +155,6 @@ const UUID_PATTERN =
 const LOCALE_PATTERN = /^[a-z]{2}(-[A-Z]{2})?$/;
 const TOPIC_PATTERN = /^[a-z][a-z0-9_.-]{0,59}$/;
 const COPY_VERSION_PATTERN = /^[A-Za-z0-9._-]{1,32}$/;
-const EMAIL_SHAPE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const UTM_PATTERN = /^[A-Za-z0-9 _.\-]{1,100}$/;
 const HOST_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 /** Control characters other than tab/newline, and the bidi override/isolate range. */
@@ -301,9 +304,16 @@ function readContact(
     MAX_EMAIL_LENGTH,
     errors
   );
-  const phone = readText(value, "phone", "contact.phone", 32, errors);
+  const phone = readText(
+    value,
+    "phone",
+    "contact.phone",
+    MAX_PHONE_LENGTH,
+    errors
+  );
+  const emailResult = email === null ? null : normalizeSubmissionEmail(email);
 
-  if (email !== null && !EMAIL_SHAPE.test(email)) {
+  if (emailResult && !emailResult.valid) {
     errors.push({
       field: "contact.email",
       message: "email is not an address."
@@ -313,27 +323,22 @@ function readContact(
   let phoneNormalized: string | null = null;
 
   if (phone !== null) {
-    phoneNormalized = normalizeIdentifierValue("phone", phone);
-    const digits = phoneNormalized.replace(/\D/g, "");
+    const result = normalizeSubmissionPhone(phone);
 
-    if (
-      digits.length < 6 ||
-      digits.length > 16 ||
-      !/^\+?\d+$/.test(phoneNormalized)
-    ) {
+    if (result.valid) {
+      phoneNormalized = result.value;
+    } else {
       errors.push({
         field: "contact.phone",
         message: "phone is not a phone number."
       });
-      phoneNormalized = null;
     }
   }
 
   return {
     name,
     email,
-    emailNormalized:
-      email !== null ? normalizeIdentifierValue("email", email) : null,
+    emailNormalized: emailResult?.value ?? null,
     phone,
     phoneNormalized,
     company,

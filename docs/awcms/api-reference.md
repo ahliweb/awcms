@@ -18040,7 +18040,7 @@ Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-
 - **operationId**: `recordCrmContactLink`
 - **Security**: bearerAuth + tenantHeader
 
-The ONE audited path by which a platform contact is linked to a CRM person (ADR-0148 section 6). `method` comes from a CLOSED deterministic list (`first_party_form`, `reply_to_addressed_message`); any other value is `400 VALIDATION_ERROR`, and the database refuses it too. `contactRef` and `provenanceRef` are OPAQUE references (never a raw provider id, number or e-mail); there is no free text. A lead that does not exist in this tenant, a deleted or anonymised lead and a channel account the tenant does not own all answer the SAME `404`. The same live link replays as `200` with `duplicate: true`; the contact already live on another lead is `409 CONTACT_ALREADY_LINKED`. High-risk (identity linkage), audited at warning with ids and the method code only. Requires `crm_leads.contact_links.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A lead outside the caller's business scope answers the same `404` as a lead that does not exist (ADR-0181).
+The ONE audited path by which a platform contact is linked to a CRM person (ADR-0148 section 6). `method` comes from a CLOSED list; any other value is `400 VALIDATION_ERROR`, and the database refuses it too. `first_party_form` and `reply_to_addressed_message` record an act of the customer; `lead_created_from_conversation` and `staff_selected_existing_lead` an act of the signed-in person, with the conversation's id as `provenanceRef` (not checked here). `lead_created_from_conversation` needs a lead whose first source is `manual` on this channel account, otherwise `409 CONTACT_LINK_METHOD_NOT_APPLICABLE`. `contactRef` and `provenanceRef` are OPAQUE references (never a raw provider id, number or e-mail); there is no free text. A lead that does not exist in this tenant, a deleted or anonymised lead and a channel account the tenant does not own all answer the SAME `404`. The same live link replays as `200` with `duplicate: true`; the contact already live on another lead is `409 CONTACT_ALREADY_LINKED`. High-risk (identity linkage), audited at warning with ids and the method code only. Requires `crm_leads.contact_links.create`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry the contact reference (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`. A lead outside the caller's business scope answers the same `404` as a lead that does not exist (ADR-0181).
 
 **Parameters**
 
@@ -18053,17 +18053,17 @@ The ONE audited path by which a platform contact is linked to a CRM person (ADR-
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The existing live link (`duplicate: true`).                                                                    | object                                 |
-| 201    | The new link.                                                                                                  | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `CONTACT_ALREADY_LINKED`, `LEAD_MERGED`.                                | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).                                    | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                           | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The existing live link (`duplicate: true`).                                                                           | object                                 |
+| 201    | The new link.                                                                                                         | object                                 |
+| 400    | Validation error.                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                           | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                   | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `CONTACT_ALREADY_LINKED`, `CONTACT_LINK_METHOD_NOT_APPLICABLE`, `LEAD_MERGED`. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.        | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).                                           | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/crm-leads/contact-link-evidence/{id}` — One contact link evidence row
 
@@ -18921,7 +18921,7 @@ Returns the link of one lead (`link` is `null` when there is none): ids, the evi
 - **operationId**: `linkCrmLeadToProfile`
 - **Security**: bearerAuth + tenantHeader
 
-Links the lead to a profile through `profile_identity`'s port (owner decision O6, ADR-0153 N2). The body names the profile and a LIVE (not revoked, not erased) contact link evidence row of THIS lead; the evidence id becomes the link's provenance and its method the link's method (no new method). A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). A missing lead, a missing or foreign evidence row and a missing, deleted, merged or other-tenant profile all answer the SAME `404`. `409 LEAD_ALREADY_LINKED` when the lead is linked to another profile, `409 LEAD_MERGED` for an absorbed lead, `409 CRM_LEADS_TENANT_DISABLED` when the tenant switch is off; the same link replays as `200` with `duplicate: true`. High-risk, audited at warning with ids and the method code. Requires `crm_leads.profile_links.create`. A replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+Links the lead to a profile through `profile_identity`'s port (owner decision O6, ADR-0153 N2). The body names the profile and a LIVE (not revoked, not erased) contact link evidence row of THIS lead; the evidence id becomes the link's provenance and its method the link's method; evidence recorded by a staff method is `409 PROFILE_LINK_EVIDENCE_NOT_ACCEPTED`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). A missing lead, a missing or foreign evidence row and a missing, deleted, merged or other-tenant profile all answer the SAME `404`. `409 LEAD_ALREADY_LINKED` when the lead is linked to another profile, `409 LEAD_MERGED` for an absorbed lead, `409 CRM_LEADS_TENANT_DISABLED` when the tenant switch is off; the same link replays as `200` with `duplicate: true`. High-risk, audited at warning with ids and the method code. Requires `crm_leads.profile_links.create`. A replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -18935,17 +18935,17 @@ Links the lead to a profile through `profile_identity`'s port (owner decision O6
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The same link already existed (idempotent).                                                                    | object                                 |
-| 201    | The link was recorded.                                                                                         | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | Conflict: `LEAD_ALREADY_LINKED`, `LEAD_MERGED`, `CRM_LEADS_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`.           | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).                                    | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                | Schema                                 |
+| ------ | ------------------------------------------------------------------------------------------------------------------------------------------ | -------------------------------------- |
+| 200    | The same link already existed (idempotent).                                                                                                | object                                 |
+| 201    | The link was recorded.                                                                                                                     | object                                 |
+| 400    | Validation error.                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                        | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `LEAD_ALREADY_LINKED`, `PROFILE_LINK_EVIDENCE_NOT_ACCEPTED`, `LEAD_MERGED`, `CRM_LEADS_TENANT_DISABLED`, `IDEMPOTENCY_CONFLICT`. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                             | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization).                                                                | [`ApiError`](#standard-error-envelope) |
 
 ### `POST /api/v1/crm-leads/leads/{id}/profile-link/revoke` — Remove the link between a lead and its canonical profile
 
@@ -21396,9 +21396,9 @@ Per-tenant comment configuration. Every numeric bound mirrors a CHECK constraint
 
 ### Schema: CrmContactLinkMethod
 
-The CLOSED list of deterministic link methods (ADR-0148 section 6). Adding one needs an ADR amendment.
+The CLOSED list of link methods (ADR-0148 section 6). The first two record an act of the customer, the last two an act of the signed-in person. Adding one needs an ADR amendment.
 
-Enum values: `first_party_form`, `reply_to_addressed_message`.
+Enum values: `first_party_form`, `reply_to_addressed_message`, `lead_created_from_conversation`, `staff_selected_existing_lead`.
 
 **Example**
 
@@ -22132,14 +22132,14 @@ The source of a machine intake. There is no `kind`: the route fixes it to `api`.
 
 ### Schema: CrmRecordContactLinkRequest
 
-| Field              | Type                                                   | Required | Nullable | Description                                                                                                               |
-| ------------------ | ------------------------------------------------------ | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------- |
-| `leadId`           | string (uuid)                                          | yes      | no       |                                                                                                                           |
-| `channelAccountId` | string (uuid)                                          | yes      | no       |                                                                                                                           |
-| `contactRef`       | string                                                 | yes      | no       |                                                                                                                           |
-| `method`           | [`CrmContactLinkMethod`](#schema-crmcontactlinkmethod) | yes      | no       |                                                                                                                           |
-| `provenanceRef`    | string                                                 | yes      | no       |                                                                                                                           |
-| `occurredAt`       | string (date-time)                                     | yes      | no       | When the customer did the thing that proves the link; not in the future (4 minutes of skew; the database CHECK allows 5). |
+| Field              | Type                                                   | Required | Nullable | Description                                                                                                                                                        |
+| ------------------ | ------------------------------------------------------ | -------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `leadId`           | string (uuid)                                          | yes      | no       |                                                                                                                                                                    |
+| `channelAccountId` | string (uuid)                                          | yes      | no       |                                                                                                                                                                    |
+| `contactRef`       | string                                                 | yes      | no       |                                                                                                                                                                    |
+| `method`           | [`CrmContactLinkMethod`](#schema-crmcontactlinkmethod) | yes      | no       |                                                                                                                                                                    |
+| `provenanceRef`    | string                                                 | yes      | no       |                                                                                                                                                                    |
+| `occurredAt`       | string (date-time)                                     | yes      | no       | When the customer, or for a staff method the signed-in person, did the thing the method names; not in the future (4 minutes of skew; the database CHECK allows 5). |
 
 **Example**
 
@@ -26707,7 +26707,7 @@ consumer/subscriber contract in this file).
 - `awcms.crm_leads.lead.consent_changed` — The consent authority changed or cleared the OPAQUE consent reference of a lead (Issue #1676, ADR-0153 N3). Producer: `consent-reference-directory.ts`'s `recordLeadConsentReference`, reached only through the `lead_consent_reference` port (no HTTP route, job or consumer writes a reference). Payload `CrmLeadConsentChanged`: the lead id, the reference (null when cleared), the authority's code and its change id; never a consent status, a purpose, a channel, a name, a contact value or a note. A replay, a stale change and a re-statement of the same reference publish nothing. A reference is NOT a consent: a consumer asks the authority, with the reference, when it needs the answer (ADR-0153 L11).
 - `awcms.crm_leads.lead.conversion_reversed` — The customer authority reversed a conversion (a refund, a cancellation): a correction by event, never an edit of history. Producer: `lead-lifecycle.ts`'s `reverseConversion`. Payload `CrmLeadConversionReversed`.
 - `awcms.crm_leads.lead.converted` — A conversion was recorded: confirmed by the customer authority (with its opaque `externalCustomerRef`) or a flagged manual conversion (`authority_unconfirmed`). Producer: `lead-lifecycle.ts`'s `recordConversion`. Payload `CrmLeadConverted`; never a note. A replayed confirmation publishes nothing. The lead module never creates the customer.
-- `awcms.crm_leads.lead.created` — A lead was created through an intake path, in the transaction that stored it (ADR-0153, Issue #1166). Producers: `crm-leads/application/lead-directory.ts`'s `createLead` (manual, import, api) and, for a lead the event dispatcher makes under a tenant intake rule (Issue #1674), the consumers `crm-leads/application/website-form-intake-consumer.ts` (source kind `website_form`) and `crm-leads/application/inbound-message-intake-consumer.ts` (source kind `inbound_message`: the channel-account reference is the Telegram bot, the lead is made from the contact's first qualifying message and carries no contact point). The envelope `payload` is `CrmLeadCreated`: opaque lead, pipeline, revision and first-touch ids, the initial stage key and closed category, the source kind with opaque channel-account and campaign references, the KINDS of contact point held (never their values) and the effective and recorded times. A replayed intake publishes nothing. Never a name, an address, a phone number or a note.
+- `awcms.crm_leads.lead.created` — A lead was created through an intake path, in the transaction that stored it (ADR-0153, Issue #1166). Producers: `crm-leads/application/lead-directory.ts`'s `createLead` (manual, import, api) and, for a lead the event dispatcher makes under a tenant intake rule (Issue #1674), the consumers `crm-leads/application/website-form-intake-consumer.ts` (source kind `website_form`) and `crm-leads/application/inbound-message-intake-consumer.ts` (source kind `inbound_message`: the channel-account reference is the Telegram bot, the lead is made from the contact's first qualifying message and carries no contact point). The envelope `payload` is `CrmLeadCreated`: opaque lead, pipeline, revision and first-touch ids, the initial stage key and closed category, the source kind with opaque channel-account and campaign references (and, for a lead from a website form, the opaque submission id), the KINDS of contact point held (never their values) and the effective and recorded times. A replayed intake publishes nothing. Never a name, an address, a phone number or a note.
 - `awcms.crm_leads.lead.lost` — A lead ENTERED a lost or disqualified stage. Producer: `lead-events.ts`'s `appendLeadTransition`. Payload `CrmLeadLost`; a stop signal for follow-up cadences (#1165).
 - `awcms.crm_leads.lead.merge_reverted` — A lead merge was rolled back within its undo window. Producer: `lead-lifecycle.ts`'s `revertMerge`. Payload `CrmLeadMergeReverted`.
 - `awcms.crm_leads.lead.merged` — Two leads of one pipeline were merged after human review. Producer: `lead-lifecycle.ts`'s `mergeLeads`. Payload `CrmLeadMerged`: the merge, survivor and absorbed lead ids and the undo deadline; never the reviewer's note.

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md)
 
-<!-- i18n-source-hash: sha256:99098aeb318f3eb1a0aff7932f44cff5ea3f42442356a26c393df256ac264a04 -->
+<!-- i18n-source-hash: sha256:13c720f8be329aed74dcc94f6cd333d175e72e7e922d34d9a9eabe10a67e2114 -->
 
 # ADR-0153 — Pipeline lead/prospek yang dapat dipakai ulang diadmisi sebagai konteks pra-pelanggan `crm_leads` dengan katalog tahap yang ditentukan tenant dan berversi; ia tidak pernah memiliki pelanggan, identitas, atau consent
 
@@ -59,7 +59,7 @@ Admisi **modul sistem `crm_leads`** (nama kerja; O1) dengan namespace izinnya se
 ### 4. Intake, atribusi sumber, dan aturan duplikat
 
 - **Jalur intake** adalah daftar tertutup: `website_form` (#1153), `inbound_message` (hanya aturan tenant eksplisit, #1144), `import`, `manual`, `api`. Masing-masing membawa `source_kind`, `channel_account_id` opsional (#1140), referensi kampanye opak, dan field atribusi terbatas.
-- **Seam situs web (ADR-0155).** Jalur situs web adalah **subscription event**, bukan tabel bersama: `crm_leads` mengonsumsi `website_engagement.submission.received` (referensi submission opak, `source_id`, `event_id`, provenance, blok consent, dan atribusi) dan membaca detail lewat port resmi ADR-0155 dengan izinnya sendiri. Kunci intake jalur ini adalah `(tenant, source_id website_engagement, event_id)`, kunci replay yang sama dengan yang ditetapkan ADR-0155, sehingga submission yang diputar ulang menghasilkan lead yang sama. Sebuah source dipetakan ke pipeline hanya oleh aturan tenant eksplisit (source tanpa aturan tidak membuat lead; `kind` `contact` dan `interaction` tidak membuat lead kecuali aturan menyatakannya). Blok consent submission **direferensikan** sebagai bukti consent (N3), tidak pernah disalin menjadi pemberian. Bila ADR-0155 diamandemen atau ditolak, hanya paragraf ini dan jenis sumber `website_form` yang berubah; sisa ADR ini tidak bergantung padanya.
+- **Seam situs web (ADR-0155).** Jalur situs web adalah **subscription event**, bukan tabel bersama: `crm_leads` mengonsumsi `website_engagement.submission.received` (referensi submission opak, `source_id`, `event_id`, provenance, blok consent, dan atribusi) dan membaca detail lewat port resmi ADR-0155 dengan izinnya sendiri. Kunci intake jalur ini adalah `(tenant, source_id website_engagement, event_id)`, kunci replay yang sama dengan yang ditetapkan ADR-0155, sehingga submission yang diputar ulang menghasilkan lead yang sama. Sebuah source dipetakan ke pipeline hanya oleh aturan tenant eksplisit (source tanpa aturan tidak membuat lead; `kind` `contact` dan `interaction` tidak membuat lead kecuali aturan menyatakannya). Blok consent submission **direferensikan** sebagai bukti consent (N3), tidak pernah disalin menjadi pemberian. Bila ADR-0155 diamandemen atau ditolak, hanya paragraf ini dan jenis sumber `website_form` yang berubah; sisa ADR ini tidak bergantung padanya. _Sejak Issue #2335 (26 Desember 2026) event `lead.created` lead seperti itu membawa id opak submission-nya (`source.submissionId`); isi submission-nya tetap di luar event._
 - **Sentuhan pertama imutabel**; sentuhan berikutnya ditambahkan. Lead menyimpan sumber pembuatannya selamanya, dan kontak ulang dari kanal lain menambah sentuhan, bukan lead baru, **hanya bila aturan identitas §5 menyatakan itu lead yang sama**.
 - **Aturan duplikat intake terpisah dari aturan identitas.** Intake idempoten pada `(tenant, source_kind, account, external_event_id)`: webhook yang diputar ulang, formulir yang dikirim ganda, atau baris CSV yang diunggah ulang menghasilkan pembuatan lead yang **sama**, tidak pernah dua. Apakah dua event _berbeda_ menggambarkan orang yang sama adalah §5, dan tidak pernah diputuskan diam-diam.
 - **Waktu.** Semua instan adalah `timestamptz` (UTC). Fakta punya `occurred_at` (efektif, dari sumber) dan `recorded_at` (saat kita mengetahuinya); koreksi adalah event baru yang merujuk event yang dikoreksi. Bucket "hari", "minggu", dan kohort memakai **zona waktu IANA business scope**, disimpan pada scope, sehingga laporan dapat direproduksi apa pun zona penampilnya.
@@ -282,6 +282,14 @@ Ia memutuskan izin aktornya dan menulis baris auditnya sendiri (port tidak melak
 - **Baris audit untuk setiap penolakan.** Klien yang terus bertanya bisa memenuhi tabel audit.
 - **Tujuan kirim untuk job latar.** `awcms_worker` tidak punya hak pada tabel kontak dan tidak ada container job yang memegang kuncinya. Memberikan keduanya akan membuat satu job bisa membaca setiap kontak setiap tenant; itu butuh ADR sendiri. Modul meminta tujuannya selagi request berjalan.
 - **Tombol di layar lead sekarang.** Issue #2336 tidak menyentuh layar. Sampai ada, reveal dipakai lewat API.
+
+## Adendum 2026-12-26: tautan buatan staf tidak cukup untuk sebuah profil (Issue #2331)
+
+ADR-0148 bagian 6 kini menerima dua metode tautan yang mencatat tindakan staf. Tautan profil (bagian 5, N2) tetap hanya menerima bukti tindakan pelanggan sendiri: `first_party_form` atau `reply_to_addressed_message`. Bukti lain ditolak dengan `409 PROFILE_LINK_EVIDENCE_NOT_ACCEPTED`, dan CHECK di `sql/941` tidak berubah.
+
+Satu kontak punya satu tautan hidup per akun kanal. Untuk menautkan lead seperti itu ke sebuah profil, cabut tautan stafnya lalu catat tautan yang bertumpu pada tindakan pelanggan sendiri.
+
+N2 meminta manusia yang memverifikasi profil dan tidak menyebut metodenya, jadi ini pembacaan yang lebih sempit. Apakah tautan staf suatu saat boleh dianggap cukup adalah pertanyaan terbuka bagi pemilik.
 
 ## Adendum 2026-12-26 — satu laporan port disimpan walaupun modulnya mati (Issue #2338)
 

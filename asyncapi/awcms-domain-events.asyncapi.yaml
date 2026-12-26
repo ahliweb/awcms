@@ -956,7 +956,8 @@ channels:
       point). The envelope
       `payload` is `CrmLeadCreated`: opaque lead, pipeline, revision and
       first-touch ids, the initial stage key and closed category, the source
-      kind with opaque channel-account and campaign references, the KINDS of
+      kind with opaque channel-account and campaign references (and, for a
+      lead from a website form, the opaque submission id), the KINDS of
       contact point held (never their values) and the effective and recorded
       times. A replayed intake publishes nothing. Never a name, an address,
       a phone number or a note.
@@ -1728,6 +1729,8 @@ components:
       type: object
       description: >-
         The `payload` of `awcms.website_engagement.submission.withdrawn`, eventVersion 1.0.
+        `consent_not_confirmed` and `erasure_request_executed` mean that a module
+        withdrew it without a person (Issue #2340).
       required:
         [
           contractVersion,
@@ -1746,7 +1749,14 @@ components:
         reason:
           {
             type: string,
-            enum: [data_subject_request, consent_withdrawn, controller_decision]
+            enum:
+              [
+                data_subject_request,
+                consent_withdrawn,
+                controller_decision,
+                consent_not_confirmed,
+                erasure_request_executed
+              ]
           }
         withdrawnAt: { type: string, format: date-time }
         privacyClass: { type: string, enum: [personal, anonymous] }
@@ -1938,6 +1948,15 @@ components:
               }
             channelAccountId: { type: string, format: uuid, nullable: true }
             campaignRef: { type: string, nullable: true }
+            submissionId:
+              type: string
+              format: uuid
+              description: >-
+                Only for kind `website_form`, absent otherwise: the opaque
+                `submissionId` of the
+                `awcms.website_engagement.submission.received` event the lead
+                was made from. Additive since Issue #2335; events published
+                before it do not carry it.
         contactPointKinds:
           type: array
           items: { type: string, enum: [email, phone, platform_id] }

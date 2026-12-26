@@ -152,6 +152,7 @@ export async function handleWebsiteSubmissionReceived(
         sourceKind: "website_form",
         channelAccountId: s.sourceId,
         campaignRef: null,
+        submissionId: s.submissionId,
         contactPointKinds: [],
         ownerTenantUserId: null,
         occurredAt: new Date(row.o_occurred_at!),
