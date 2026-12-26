@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:23037180ac632884f7eb70cc488924353e304355dd85ddb000868aa43c2ed9c4 -->
+<!-- i18n-source-hash: sha256:87a2c4224059b7f448be330b4d1807ad8ec7ae34ef82e18b8c873adc3677a18c -->
 
 # `channel_accounts`
 
@@ -26,12 +26,12 @@ Status: `active` dan **mati secara bawaan** (`CHANNEL_ACCOUNTS_ENABLED`; layar l
 
 _Kolom:_ Invarian — Ditegakkan oleh
 
-- **I1 tenant lebih dulu:** RLS `ENABLE` + `FORCE` dengan `USING` dan `WITH CHECK` pada delapan tabel, foreign key komposit `(tenant_id, id)`, RBAC/ABAC default-deny pada tiap rute. Brand adalah **business scope** `(business_scope_type, business_scope_id)`; tidak ada atribut ABAC baru. `404` seragam untuk akun yang tidak ada, milik tenant lain, atau tidak di-assign (tanpa oracle IDOR)
+- **I1 tenant lebih dulu:** RLS `ENABLE` + `FORCE` dengan `USING` dan `WITH CHECK` pada setiap tabel, foreign key komposit `(tenant_id, id)`, RBAC/ABAC default-deny pada tiap rute. Brand adalah **business scope** `(business_scope_type, business_scope_id)`; tidak ada atribut ABAC baru. `404` seragam untuk akun yang tidak ada, milik tenant lain, atau tidak di-assign (tanpa oracle IDOR)
 - **I1 satu akun eksternal, satu tenant:** Diamandemen ADR-0170: unik per **klaim**, bukan per id live. Unique index parsial `(provider, account_kind, external_id)` atas baris live yang memegang klaim (`claim_basis = 'registration'`, atau `status IN ('connected','degraded')`), **lintas tenant**, ditambah unique per tenant atas semua baris live (JENIS akun adalah bagian dari kedua kunci). Bentuk id divalidasi per jenis (`422 EXTERNAL_ID_INVALID`). Duplikat yang ditolak adalah `409 ACCOUNT_ALREADY_REGISTERED` baik milik sendiri maupun milik orang lain. Akun yang dihapus melepas klaim. Lihat "Klaim id eksternal" di bawah
 - **I2 kapabilitas fail-closed per akun:** `evaluateCapability` (`domain/provider-matrix.ts`): sel matriks, baris `granted` tersimpan, bukti, versi matriks saat ini, akun `connected`, koneksi `active`. Baris yang tidak ada ditolak. Error yang dilempar wajib diperlakukan sebagai penolakan
 - **I3 secret lewat referensi:** `awcms_channel_secrets` (AES-256-GCM lewat helper bersama, AAD = purpose + tenant + id secret). `CHECK` hanya menerima envelope `v2:`. Tidak ada view, respons, baris audit, log, atau catatan idempotensi yang memuat nilai atau referensi
 - **I7 data member LinkedIn dilarang:** Sel matriks `barred` (tidak pernah dapat diberikan, apa pun buktinya); barisnya tidak dapat didaftarkan
-- **I9 inbound terverifikasi:** `awcms_channel_webhook_subscriptions`: `CHECK (verification_mode <> 'unauthenticated' OR accepts_content_events = false)`. Token callback disimpan sebagai hash. Belum ada rute yang membaca tabel ini
+- **I9 inbound terverifikasi:** `awcms_channel_webhook_subscriptions`: `CHECK (verification_mode <> 'unauthenticated' OR accepts_content_events = false)`. Token callback disimpan sebagai hash. Dibaca oleh webhook WhatsApp dan oleh verifikator tingkat app (#2332)
 - **I13 aditif, hanya maju:** Hanya tabel baru di `sql/318`-`320`; tidak ada perubahan perilaku untuk deployment yang tidak mengonfigurasi apa pun
 
 ## Matriks penyedia (cermin kode)
@@ -175,6 +175,17 @@ Matriks provider memberi jenis `channel` `telegram` `parentKind: "bot"` dan jeni
 - `disconnect` dan `delete` mencabut langganan akun DAN menghapus permanen ciphertext secret penandatangannya, sama seperti rotasi (tinjauan keamanan M-3).
 - Akun OAuth menyimpan tokennya di KONEKSI. Bila `disconnect` atau `delete` mengeluarkan akun hidup terakhir (pending, connected, degraded, atau disabled) dari koneksinya, koneksi itu ikut dicabut dan ciphertext access, refresh, pending-code, dan PKCE-nya dihapus permanen (`connectionRevoked`; tinjauan keamanan jalur kredensial #1145, MEDIUM-4). Koneksi yang masih melayani akun lain mempertahankan grant-nya. Baris koneksi dikunci sebelum akun, sehingga dua disconnect akun bersaudara berurutan dan yang kedua mencabutnya.
 - Belum dikerjakan: layar untuk langganan (`webhooks.configure` ada di `NOT_YET_SCREENED`).
+
+## Webhook yang ditandatangani dengan secret app (Issue #2332)
+
+Untuk Facebook Page, akun profesional Instagram, dan akun TikTok Business. **Belum ada rute atau penghubung yang memakainya**, dan belum ada yang dicoba dengan app sungguhan.
+
+- **`createAppWebhookSubscription`** menyimpan secret app (tujuan `webhook_signing_secret`), mengembalikan token callback satu kali, dan mendaftar akun yang dicakupnya di `awcms_channel_webhook_subscription_accounts` (`sql/1006`, paling banyak 50). Ia menanyakan setiap akun ke `authorizeAccount`. App-nya **milik tenant sendiri**: jangan pernah mendaftarkan app milik deployment di sini (ADR-0174 Q5).
+- **Rotasi** mengakhiri langganan sebelumnya dan menghapus secret-nya. Rotasi ditolak dengan `SUBSCRIPTION_COVERS_OTHERS` bila langganan itu mencakup akun yang tidak ada di daftar baru, termasuk akun yang sejak itu dinonaktifkan. `revokeAppWebhookSubscription` mengakhirinya; fungsi itu juga menanyakan setiap akun yang dicakup.
+- **Saat sebuah akun berakhir** (diputus, dihapus, klaimnya dilepas, atau koneksinya dicabut), ia keluar dari daftar. Langganan berakhir bersama akun terakhirnya.
+- **`ChannelAppWebhookPort`** (kapabilitas `channel_account` 1.8.0, `application/app-webhook-verifier.ts`) memeriksa token, tanda tangan atas byte persisnya, dan untuk TikTok waktunya (lima menit ke dua arah). Ia mengembalikan bagian per akun, di memori. Akun yang tidak terdaftar, belum pernah terhubung, dinonaktifkan, atau sudah berakhir dihitung di `droppedItems`. Akun `degraded` tetap menerima: pesan yang sudah dijawab tidak pernah dikirim lagi.
+- **Yang masih menjadi tugas penghubung:** rute dengan batas laju, batas body, dan satu `401` untuk setiap penolakan; izin, step-up, `Idempotency-Key`, dan audit untuk membuat langganan; tanda terima terhadap pengulangan, dengan kunci akun dan `bodySha256`, serta penolakan `entry` Meta yang `time`-nya lebih tua dari tanda terima yang disimpan, karena kiriman lama selalu lolos verifikasi; validasi setiap payload; dan penolakan app milik deployment lewat client id-nya.
+- **Yang harus diperiksa dulu dengan app sungguhan:** secret mana yang menandatangani webhook Instagram (app punya secret Meta dan secret Instagram); apakah `entry[].id` dan `user_openid` TikTok sama dengan external id yang tersimpan; bentuk persis header TikTok; dan apakah TikTok menandatangani waktu baru saat mengulang kiriman.
 
 ## Retensi dan jawaban subjek data
 

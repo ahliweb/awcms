@@ -24,12 +24,12 @@ Status: `active` and **off by default** (`CHANNEL_ACCOUNTS_ENABLED`; the screen 
 
 _Columns:_ Invariant — Enforced by
 
-- **I1 tenant first:** RLS `ENABLE` + `FORCE` with `USING` and `WITH CHECK` on all eight tables, composite `(tenant_id, id)` foreign keys, RBAC/ABAC default-deny on every route. A brand is a **business scope** `(business_scope_type, business_scope_id)`; no ABAC attribute was added. A uniform `404` for unknown, foreign and unassigned accounts (no IDOR oracle)
+- **I1 tenant first:** RLS `ENABLE` + `FORCE` with `USING` and `WITH CHECK` on every table, composite `(tenant_id, id)` foreign keys, RBAC/ABAC default-deny on every route. A brand is a **business scope** `(business_scope_type, business_scope_id)`; no ABAC attribute was added. A uniform `404` for unknown, foreign and unassigned accounts (no IDOR oracle)
 - **I1 one external account, one tenant:** Amended by ADR-0170: unique per **claim**, not per live id. A partial unique index on `(provider, account_kind, external_id)` over live rows that hold the claim (`claim_basis = 'registration'`, or `status IN ('connected','degraded')`), **across tenants**, plus a per-tenant unique over every live row (the KIND is part of both keys). The shape of an id is validated per kind (`422 EXTERNAL_ID_INVALID`). A refused duplicate is `409 ACCOUNT_ALREADY_REGISTERED` for "yours" and "someone else's" alike. A deleted account releases the claim. See "External-id claim" below
 - **I2 capability fail-closed per account:** `evaluateCapability` (`domain/provider-matrix.ts`): matrix cell, a stored `granted` row, evidence, current matrix version, account `connected`, connection `active`. An absent row is denied. A thrown error must be treated as a denial
 - **I3 secrets by reference:** `awcms_channel_secrets` (AES-256-GCM through the shared helper, AAD = purpose + tenant + secret id). A `CHECK` accepts only the `v2:` envelope. No view, response, audit row, log or idempotency record carries a value or a reference
 - **I7 LinkedIn member data barred:** Matrix cell `barred` (never grantable, whatever the evidence); the row is not registrable
-- **I9 verified inbound:** `awcms_channel_webhook_subscriptions`: `CHECK (verification_mode <> 'unauthenticated' OR accepts_content_events = false)`. Callback tokens are stored hashed. No route reads this table yet
+- **I9 verified inbound:** `awcms_channel_webhook_subscriptions`: `CHECK (verification_mode <> 'unauthenticated' OR accepts_content_events = false)`. Callback tokens are stored hashed. Read by the WhatsApp webhook and by the app-level verifier (#2332)
 - **I13 additive, forward-only:** New tables in `sql/318`-`320` only; no behaviour changes for a deployment that configures nothing
 
 ## The provider matrix (a code mirror)
@@ -173,6 +173,17 @@ The provider matrix gives the `telegram` `channel` kind `parentKind: "bot"` and 
 - `disconnect` and `delete` revoke the account's subscriptions AND hard-delete their signing-secret ciphertext, like rotation (security review M-3).
 - An OAuth account keeps its token on its CONNECTION. When `disconnect` or `delete` takes out of service the last live account (pending, connected, degraded or disabled) on its connection, the connection is revoked too and its access, refresh, pending-code and PKCE ciphertexts are hard-deleted (`connectionRevoked`; the #1145 credential-path review, MEDIUM-4). A connection still serving another account keeps its grant. The connection row is locked before the account, so two sibling disconnects serialise and the second one revokes.
 - Not done: a screen for the subscription (`webhooks.configure` is in `NOT_YET_SCREENED`).
+
+## Webhooks signed with an app's secret (Issue #2332)
+
+For a Facebook Page, an Instagram professional account and a TikTok Business account. **No route or connector uses this yet**, and nothing was tried with a real app.
+
+- **`createAppWebhookSubscription`** stores the app secret (purpose `webhook_signing_secret`), returns the callback token once, and lists the accounts it covers in `awcms_channel_webhook_subscription_accounts` (`sql/1006`, at most 50). It asks `authorizeAccount` about every account. The app is the **tenant's own**: never register the deployment's app here (ADR-0174 Q5).
+- **Rotation** ends the earlier subscription and erases its secret. It is refused with `SUBSCRIPTION_COVERS_OTHERS` when that subscription covers an account the new list leaves out, also one that was disabled since. `revokeAppWebhookSubscription` ends it; that too asks about every account it covers.
+- **When an account ends** (disconnect, delete, claim release, or its connection is revoked) it leaves the list. The subscription ends with its last account.
+- **`ChannelAppWebhookPort`** (capability `channel_account` 1.8.0, `application/app-webhook-verifier.ts`) checks token, signature over the exact bytes, and for TikTok the time (five minutes either way). It returns the parts per account, in memory. Accounts that are not listed, never connected, disabled or ended are counted in `droppedItems`. A `degraded` account still receives: an acknowledged message is never sent again.
+- **What a connector still owes:** the route with its rate limit, body limit and one `401` for every refusal; permission, step-up, `Idempotency-Key` and audit for creating a subscription; a receipt against repeats, keyed on the account and `bodySha256`, and refusal of a Meta `entry` whose `time` is older than the receipts, because an old delivery always verifies; validation of each payload; and refusal of the deployment's own app by its client id.
+- **To check with a real app first:** which secret signs Instagram webhooks (the app has a Meta secret and an Instagram secret); whether `entry[].id` and TikTok's `user_openid` equal the stored external id; the exact form of TikTok's header; and whether TikTok signs a new time when it repeats a delivery.
 
 ## Retention and data-subject answers
 
