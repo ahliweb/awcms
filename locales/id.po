@@ -5854,6 +5854,12 @@ msgstr "Konfirmasi"
 msgid "Delete {host}?"
 msgstr "Hapus {host}?"
 
+msgid "This tenant already has that hostname."
+msgstr "Tenant ini sudah memiliki hostname itu."
+
+msgid "The DNS record was found, but this hostname is already in use, so nothing changed. Ask the platform operator if you control this domain."
+msgstr "Catatan DNS ditemukan, tetapi hostname ini sudah dipakai, jadi tidak ada yang berubah. Hubungi operator platform bila Anda mengendalikan domain ini."
+
 msgid "The hostname becomes reusable by any tenant once deleted."
 msgstr "Nama host menjadi bisa dipakai ulang oleh tenant mana pun setelah dihapus."
 

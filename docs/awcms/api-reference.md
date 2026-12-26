@@ -535,7 +535,7 @@ Gated by tenant_domain.domains.read. Non-deleted mappings only, keyset-paginated
 - **operationId**: `tenantDomainsCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by tenant_domain.domains.create. A duplicate normalized hostname always returns a generic 409 (never reveals whether the hostname belongs to another tenant). Audited.
+Gated by tenant_domain.domains.create. A second live row for a hostname this tenant already has answers 409. A hostname that another tenant uses is accepted as an unproven claim, so the answer never tells whether somebody else has it; only verification decides who gets it. Audited.
 
 **Parameters**
 
@@ -547,13 +547,13 @@ Gated by tenant_domain.domains.create. A duplicate normalized hostname always re
 
 **Responses**
 
-| Status | Description                                                     | Schema                                 |
-| ------ | --------------------------------------------------------------- | -------------------------------------- |
-| 200    | Mapping created.                                                | object                                 |
-| 400    | Validation error.                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                     | [`ApiError`](#standard-error-envelope) |
-| 409    | The hostname is already mapped to a tenant (HOSTNAME_CONFLICT). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                             | Schema                                 |
+| ------ | ----------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Mapping created.                                                        | object                                 |
+| 400    | Validation error.                                                       | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                             | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                             | [`ApiError`](#standard-error-envelope) |
+| 409    | This tenant already has a mapping for the hostname (HOSTNAME_CONFLICT). | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/tenant/domains/{id}` — Read one tenant domain mapping
 
@@ -690,7 +690,7 @@ Gated by tenant_domain.domains.verify. Requires Idempotency-Key. Resolves the TX
   - Description: Resource not found.
   - Schema: [`ApiError`](#standard-error-envelope)
 - **409**
-  - Description: The DNS TXT challenge was not found and the domain is now `failed` (DOMAIN_NOT_VERIFIED); a challenge was just issued and has not been published yet (DOMAIN_NOT_VERIFIED); the hostname is too long to carry one (DOMAIN_NOT_VERIFIABLE); the status is not verifiable (INVALID_STATUS_TRANSITION); the row changed mid-verification (CONFLICT); or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+  - Description: The DNS TXT challenge was not found and the domain is now `failed` (DOMAIN_NOT_VERIFIED); a challenge was just issued and has not been published yet (DOMAIN_NOT_VERIFIED); the hostname is too long to carry one (DOMAIN_NOT_VERIFIABLE); the status is not verifiable (INVALID_STATUS_TRANSITION); the row changed mid-verification (CONFLICT); the challenge was found but the hostname is already verified elsewhere, nothing was changed (HOSTNAME_CONFLICT); or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
   - Schema: [`ApiError`](#standard-error-envelope)
 - **429**
   - Description: Too many verification attempts for this tenant (RATE_LIMITED). Carries `Retry-After`.
