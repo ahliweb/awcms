@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:22d900aa2c34f8b90812bf33b954069778eebc4e03210f77813cab48196d55e6 -->
+<!-- i18n-source-hash: sha256:3cac2c615824b6865f5a0d9604fe82d8dd7cb994f64e6be5a228876a29332bf6 -->
 
 # `whatsapp_delivery`
 
@@ -116,6 +116,33 @@ Untuk `at_most_once`:
 Dokumentasi Meta (dibaca 26 Desember 2026) menyebut field ini di changelog Cloud API ("free-form messages", maksimal 512 karakter) dan di webhook status, tetapi tidak menampilkan contoh permintaan kirim yang memuatnya dan tidak menyebut apakah status `failed` mengembalikannya. Karena itu field ini hanya dikirim untuk pesan `at_most_once`. Kirim satu pesan lewat nomor uji sebelum template semacam itu pertama kali dipakai, dan mulai ulang `whatsapp:dispatch` dengan versi ini lebih dulu: dispatcher lama mengabaikan kebijakan ini.
 
 **Panjang teks.** Tidak ada yang dipotong. Satu variabel boleh 1.000 karakter dan teks utuh 4.096; lebih dari itu ditolak saat enqueue sebagai `TEXT_TOO_LONG` dan tidak ada yang diantrekan. **`multilineVariables`** menyebut variabel yang mempertahankan ganti baris dan boleh memakai seluruh 4.096 karakter. Ini tidak dapat digabung dengan `providerTemplate`, yang parameternya satu baris di sini.
+
+## Balasan dengan satu berkas (Issue #2342)
+
+Satu PDF (maksimal 16 MB), JPEG, atau PNG (maksimal 5 MB) dengan teks opsional maksimal 1.024 karakter. Hanya lewat nomor Meta milik tenant, hanya di dalam jendela 24 jam, hanya dengan `WHATSAPP_ATTACHMENTS_ENABLED=true` (bawaan mati). Fonnte, StarSender, dan pengirim deployment menjawab `ATTACHMENT_NOT_SUPPORTED`.
+
+**Yang dikerjakan modul pemilik berkas:**
+
+1. Mendeklarasikan template dengan key sendiri, `attachment: "required"`, dan `deliveryPolicy: "at_most_once"`. Isinya menjadi teks di bawah berkas.
+2. Mendeklarasikan sumber di `whatsappAttachmentSources`. Kewajibannya tertulis pada `ModuleWhatsappAttachmentSource` di [`whatsapp-attachment-contract.ts`](../_shared/whatsapp-attachment-contract.ts).
+3. Memindai berkas dari malware. `scannedClean: true` adalah pernyataan modul itu; di sini tidak ada pemindaian.
+4. Memanggil `enqueue` dengan `attachment`, dan menyimpan berkas sampai pesan berakhir.
+
+**Yang dikerjakan dispatcher**, sesudah teks semua tenant, satu berkas setiap kali, maksimal 60 detik per run: memeriksa pengirim, persetujuan, dan jendela; meminta berkas ke sumber (20 detik); membandingkan ukuran, jenis menurut isi, dan SHA-256; mengunggah ke Meta (60 detik); memeriksa pengirim, persetujuan, dan jendela **sekali lagi**; mengirim satu pesan. Pembacaan dan pengunggahan diulang setelah gagal, karena keduanya bukan pesan. Pesannya sendiri tidak pernah dikirim dua kali.
+
+| Kode kegagalan            | Artinya                                                                                |
+| ------------------------- | -------------------------------------------------------------------------------------- |
+| `attachment_unavailable`  | sumber menjawab `null`, tidak lagi dideklarasikan, atau modulnya dimatikan             |
+| `attachment_mismatch`     | berkas bukan yang diantrekan                                                           |
+| `attachment_rejected`     | Meta menolak berkas                                                                    |
+| `attachment_unsupported`  | penyedia pengirim ini tidak menerima berkas                                            |
+| `attachment_source_error` | sumber melempar galat atau terlalu lama; dicoba lagi, tetapi tidak dalam run yang sama |
+
+- **Yang disimpan:** referensi, hash, dan nama berkas hilang pada setiap akhir pesan, untuk setiap role (trigger, `sql/1004`). Sumber, jenis, dan ukuran tetap ada. Meta menerima nama berkas hanya bersama pesan, tidak saat unggahan.
+- **Di Meta:** berkas yang pesannya tidak jadi dikirim dihapus di sana, sejauh Meta menjawab. Selain itu Meta menghapusnya setelah 30 hari.
+- **Unggahan punya circuit breaker sendiri**, sehingga gangguan penyimpanan berkas Meta tidak menghentikan teks.
+- **Menyalakan:** migrasi, deploy web dan job, lalu nyalakan sakelarnya. Dispatcher lama mengirim teks tanpa berkas. **Kembali:** matikan sakelar, tunggu sampai tidak ada pesan berberkas yang menunggu, lalu deploy versi lama.
+- Pesan yang berkasnya sedang diunggah dapat dihapus tetapi tidak dapat dibatalkan, sama seperti teks yang sedang dikirim.
 
 ## Perutean pengirim (Issue #1141)
 

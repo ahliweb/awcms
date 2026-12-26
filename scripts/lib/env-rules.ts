@@ -535,6 +535,8 @@ export const RULES: readonly Rule[] = [
   // are per DEPLOYMENT, never per tenant. `WHATSAPP_PROVIDER` lists only the
   // adapters that exist.
   { name: "WHATSAPP_ENABLED", required: false, type: "bool" },
+  // Issue #2342: files with a reply. Off by default.
+  { name: "WHATSAPP_ATTACHMENTS_ENABLED", required: false, type: "bool" },
   {
     name: "WHATSAPP_PROVIDER",
     required: false,

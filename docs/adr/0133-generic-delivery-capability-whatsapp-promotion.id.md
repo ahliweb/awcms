@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0133-generic-delivery-capability-whatsapp-promotion.md)
 
-<!-- i18n-source-hash: sha256:7065f58f83cbf61d813552f78f69a798e19710287815507d1cd3a1b53822a1df -->
+<!-- i18n-source-hash: sha256:99a9039cdd3aafa25f399c8c8e4dcd0104ef244d8815ae033d6a9c3da32cb49c -->
 
 # ADR-0133 — Pengiriman WhatsApp dipromosikan menjadi kapabilitas upstream generik (`whatsapp_delivery`); Telegram dan orkestrasi ditunda
 
@@ -264,3 +264,19 @@ Yang tidak terjangkau: salinan di Meta atau penyedia lain; cadangan dan write-ah
 Kunci pada ring penerima wajib tetap ada di ring selama larangan yang dibuat dengannya harus berlaku. Setelah penghapusan, tidak ada yang dapat menghitung ulang hash itu dengan kunci yang lebih baru.
 
 Ditolak: menghapus supresi bersama orangnya (kampanye berikutnya akan menjangkaunya); menyimpan hash persetujuan yang masih berlaku (hash yang hanya mengizinkan pesan tidak punya kegunaan setelah orangnya dihapus); menghapus meskipun ada penahanan lalu melaporkannya (tidak dapat dibatalkan).
+
+## Adendum 2026-12-26: balasan dapat membawa satu berkas (Issue #2342)
+
+Adendum ini memperluas bagian 4 dan 5 serta port pada bagian 8 (kini 1.6.0). Keputusan pemilik, dialog baku, 26 Desember 2026: "Setujui arah di issue (Disarankan)".
+
+1. **Antrean tidak menyimpan berkas.** Yang disimpan adalah tempat modul pemilik menaruhnya (sumber yang dideklarasikan dan referensi buram) dan ciri yang harus dipenuhi (jenis, ukuran, SHA-256). Modul mendeklarasikan sumbernya di deskriptor (`whatsappAttachmentSources`, kontrak modul 4.28.0, model [ADR-0164](0164-descriptor-declared-email-categories-whatsapp-templates-and-a-data-driven-worker-category-allow-list.id.md)). Sumber tidak mendapat pool database, hanya penjalan transaksi pendek untuk satu tenant itu.
+2. **Hanya dalam percakapan yang sudah berjalan:** nomor Meta milik tenant, jendela 24 jam, template `transactional` dan `at_most_once`. Tabel menolak selain itu (`sql/1004`).
+3. **Unggahan bukan pesan.** Ia boleh diulang apa pun hasilnya; satu pesan sesudahnya mengikuti bagian 5.5 sebagaimana diamendemen untuk Issue #2324.
+4. **Izin kirim ditanyakan dua kali**, sebelum berkas dibaca dan sesudah diunggah, karena orang bisa meminta berhenti di antaranya. Kepemilikan baris dibuktikan sekali lagi oleh pernyataan yang menandai mulainya kiriman.
+5. **Berkas dikirim sesudah teks semua tenant**, satu setiap kali, dengan batas waktu per run. Berkas butuh hitungan detik, teks milidetik, dan teks itu bisa berupa kode sekali pakai.
+6. **Referensi, hash, dan nama berkas tidak hidup lebih lama daripada pesannya.** Trigger mengosongkannya pada setiap status akhir dan untuk setiap role, sehingga tidak ada jalur yang bisa lupa. Teks galat Meta tidak disimpan untuk pesan semacam itu.
+7. **Bawaan mati** (`WHATSAPP_ATTACHMENTS_ENABLED`), dibaca saat enqueue: dispatcher versi lama akan mengirim teks tanpa berkasnya.
+
+Yang tidak dilakukan: memindai malware (`scannedClean: true` adalah pernyataan pemanggil); mengirim template dengan berkas di header; menerima berkas untuk Fonnte, StarSender, atau pengirim deployment. Batas 16 MB untuk PDF adalah batas kita, karena dispatcher menampung berkas di memori; Meta mengizinkan 100 MB. Meta menyimpan berkas unggahan sampai 30 hari; berkas yang pesannya tidak jadi dikirim dihapus di sana sebisanya. Sumber yang membutuhkan kredensial penyimpanan di job memerlukan keputusan keamanan tersendiri.
+
+Ditolak: tautan yang diunduh Meta (berkas privat menjadi terjangkau tanpa login); menyimpan berkas di antrean (salinan kedua dokumen pelanggan, di setiap cadangan); menyimpan id media Meta untuk percobaan berikutnya (tidak berguna sesudah pesan, dan menambah satu hal yang harus dihapus).

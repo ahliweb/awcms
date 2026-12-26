@@ -110,8 +110,10 @@ import {
   resolveWhatsappSenderRatePerDay,
   resolveWhatsappSenderRatePerHour,
   resolveWhatsappSenderRevalidateEveryRows,
+  whatsappMediaBreakerKey,
   whatsappSenderBreakerKey
 } from "../domain/whatsapp-config";
+import { matchesWhatsappAttachment } from "../domain/whatsapp-attachment";
 import { decideEligibility } from "../domain/whatsapp-eligibility";
 import {
   WHATSAPP_MESSAGE_EXPIRED_EVENT_TYPE,
@@ -120,7 +122,8 @@ import {
 } from "../domain/whatsapp-events";
 import {
   OUTCOME_UNKNOWN_FAILURE_CODE,
-  type WhatsappProvider
+  type WhatsappProvider,
+  type WhatsappSendRequest
 } from "../domain/whatsapp-provider-contract";
 import { evaluateWhatsappRetry } from "../domain/whatsapp-retry";
 import {
@@ -133,6 +136,7 @@ import {
   getWhatsappTemplate,
   type WhatsappDeliveryPolicy
 } from "../domain/whatsapp-templates";
+import { META_MEDIA_UPLOAD_TIMEOUT_MS } from "../infrastructure/meta-cloud-provider";
 import { loadChannelAccountPort } from "../infrastructure/channel-account-port-loader";
 import { resolveWhatsappProvider } from "../infrastructure/whatsapp-provider-resolver";
 import {
@@ -140,6 +144,10 @@ import {
   isWhatsappMetaApiVersionValid,
   type BuildSenderProviderInput
 } from "../infrastructure/whatsapp-sender-providers";
+import {
+  fetchWhatsappAttachment,
+  type DeclaredWhatsappAttachmentSource
+} from "./whatsapp-attachment-sources";
 import { senderAllowance } from "./whatsapp-sender-directory";
 import {
   ERASED_RECIPIENT,
@@ -210,9 +218,29 @@ type ClaimedRow = {
   sender_container_external_id: string | null;
   /** Issue #2324. */
   delivery_policy: WhatsappDeliveryPolicy;
+  /** Issue #2342. The reference, hash and name are read later, just before the file is. */
+  attachment_source: string | null;
+  attachment_mime_type: string | null;
+  attachment_size_bytes: number | null;
+};
+
+/** What one attachment run shares between its passes (Issue #2342, `whatsapp-attachment-run.ts`). */
+export type WhatsappAttachmentPhase = {
+  sources: readonly DeclaredWhatsappAttachmentSource[];
+  fetchTimeoutMs: number;
+  /** Sources that threw or took too long: not asked again in this run, their messages wait. */
+  failedSources: Set<string>;
+  /** Senders Meta answered with a rate limit or a refused credential: they wait for the next run. */
+  pausedSenders: Set<string>;
+  isOver: () => boolean;
 };
 
 export type DispatchWhatsappQueueOptions = {
+  /**
+   * Issue #2342. Given: this pass serves ONLY messages with a file, at most one
+   * per sender. Omitted: only messages without one.
+   */
+  attachments?: WhatsappAttachmentPhase;
   limit?: number;
   now?: Date;
   correlationId?: string;
@@ -268,6 +296,23 @@ export type DispatchWhatsappQueueResult = {
   senders: WhatsappSenderPassSummary[];
 };
 
+/** The rows of this pass's phase (Issue #2342): a text pass never sees a message with a file, which it would send without the file. */
+function phaseFilter(
+  tx: Bun.SQL,
+  attachments: WhatsappAttachmentPhase | undefined
+) {
+  if (!attachments) return tx`attachment_source IS NULL`;
+
+  // Neither value can hold a comma: a source key is checked at enqueue and by
+  // the table, a sender id is a uuid.
+  const sources = [...attachments.failedSources].join(",");
+  const paused = [...attachments.pausedSenders].join(",");
+
+  return tx`(attachment_source IS NOT NULL
+    AND attachment_source <> ALL(string_to_array(${sources}, ','))
+    AND sender_account_id::text <> ALL(string_to_array(${paused}, ',')))`;
+}
+
 type Terminal = "failed" | "expired" | "cancelled";
 
 /** What lane discovery found: the lanes this pass serves, and the lanes that wait on their own quota. */
@@ -296,7 +341,8 @@ async function discoverLanes(
   sql: Bun.SQL,
   tenantId: string,
   now: Date,
-  env: NodeJS.ProcessEnv
+  env: NodeJS.ProcessEnv,
+  attachments: WhatsappAttachmentPhase | undefined
 ): Promise<DiscoveredLanes> {
   const ratePerHour = resolveWhatsappSenderRatePerHour(env);
   const ratePerDay = resolveWhatsappSenderRatePerDay(env);
@@ -308,6 +354,7 @@ async function discoverLanes(
         SELECT sender_account_id, min(created_at) AS oldest
         FROM awcms_whatsapp_messages
         WHERE tenant_id = ${tenantId}
+          AND ${phaseFilter(tx, attachments)}
           AND (
             (status IN ('queued', 'retry_wait')
               AND (next_attempt_at IS NULL OR next_attempt_at <= ${now}))
@@ -379,7 +426,8 @@ async function claimEligibleMessages(
   share: number,
   leaseMsFor: (take: number) => number,
   laneSenderId: string | null,
-  quotaEnv: NodeJS.ProcessEnv | null
+  quotaEnv: NodeJS.ProcessEnv | null,
+  attachments: WhatsappAttachmentPhase | undefined
 ): Promise<{ rows: ClaimedRow[]; take: number; quotaReached: boolean }> {
   return withTenantOrThrow(
     sql,
@@ -428,6 +476,7 @@ async function claimEligibleMessages(
         WITH due AS MATERIALIZED (
           SELECT id FROM awcms_whatsapp_messages
           WHERE tenant_id = ${tenantId}
+            AND ${phaseFilter(tx, attachments)}
             AND (
               (status IN ('queued', 'retry_wait')
                 AND (next_attempt_at IS NULL OR next_attempt_at <= ${now}))
@@ -464,7 +513,9 @@ async function claimEligibleMessages(
                   t.variables, t.contains_secret, t.clear_content_at_end,
                   t.expires_at, t.retry_count,
                   t.created_at, t.sender_external_id,
-                  t.sender_container_external_id, t.delivery_policy
+                  t.sender_container_external_id, t.delivery_policy,
+                  t.attachment_source, t.attachment_mime_type,
+                  t.attachment_size_bytes
       `;
 
       // `UPDATE ... RETURNING` does not preserve the CTE's ORDER BY, so the
@@ -523,10 +574,11 @@ async function renewLease(
   sql: Bun.SQL,
   tenantId: string,
   messageId: string,
-  at: Date
+  at: Date,
+  extraMs: number
 ): Promise<{ until: Date; sendStarted: boolean } | null> {
   const until = new Date(
-    at.getTime() + WHATSAPP_DISPATCH_LEASE_MINUTES * 60_000
+    at.getTime() + WHATSAPP_DISPATCH_LEASE_MINUTES * 60_000 + extraMs
   );
   const rows = await withTenantOrThrow(
     sql,
@@ -574,6 +626,39 @@ async function markSendStarted(
   return (rows as unknown[]).length > 0;
 }
 
+/** Provider text of these rows may repeat what must not stay: the content, or the name of the file. */
+function keepsNoProviderText(
+  row: Pick<ClaimedRow, "contains_secret"> &
+    Partial<Pick<ClaimedRow, "clear_content_at_end" | "attachment_source">>
+): boolean {
+  return Boolean(
+    row.contains_secret || row.clear_content_at_end || row.attachment_source
+  );
+}
+
+/** The file of a row this pass still owns: erased, cancelled or taken over in the meantime gives `null`. */
+async function readAttachment(
+  sql: Bun.SQL,
+  tenantId: string,
+  messageId: string,
+  leaseUntil: Date
+): Promise<{ reference: string; sha256: string; name: string } | null> {
+  const rows = (await withTenantOrThrow(
+    sql,
+    tenantId,
+    (tx) => tx`
+      SELECT attachment_reference AS reference, attachment_sha256 AS sha256,
+             attachment_name AS name
+      FROM awcms_whatsapp_messages
+      WHERE tenant_id = ${tenantId} AND id = ${messageId}
+        AND status = 'sending' AND next_attempt_at = ${leaseUntil}
+    `,
+    { workClass: "background_sync" }
+  )) as { reference: string; sha256: string; name: string }[];
+
+  return rows[0] ?? null;
+}
+
 /**
  * Provider text is stored, logged and shown to operators, and a provider may
  * echo what it was sent (audit F6). A row whose content must not outlive the
@@ -584,10 +669,10 @@ async function markSendStarted(
 export function sanitizeProviderError(
   error: string,
   row: Pick<ClaimedRow, "body" | "variables" | "contains_secret"> &
-    Partial<Pick<ClaimedRow, "clear_content_at_end">>,
+    Partial<Pick<ClaimedRow, "clear_content_at_end" | "attachment_source">>,
   failureCode: string
 ): string {
-  if (row.contains_secret || row.clear_content_at_end) {
+  if (keepsNoProviderText(row)) {
     return `Provider reported ${failureCode}.`;
   }
 
@@ -816,6 +901,8 @@ type OwnedRow = {
   lease: Date | null;
   /** Issue #2324: an `at_most_once` row whose provider call has begun. */
   mayHaveBeenSent: boolean;
+  /** Issue #2342: takes the uploaded file back. Set while no message uses it. */
+  discardMedia: (() => Promise<void>) | null;
 };
 
 type RowGate =
@@ -840,6 +927,13 @@ export async function dispatchWhatsappQueue(
   const now = options.now ?? new Date();
   const limit = options.limit ?? WHATSAPP_DISPATCH_DEFAULT_LIMIT;
   const correlationId = options.correlationId ?? crypto.randomUUID();
+  const attachments = options.attachments;
+  // One lease for the whole way of a file: read, upload, send.
+  const attachmentMs = attachments
+    ? attachments.fetchTimeoutMs +
+      META_MEDIA_UPLOAD_TIMEOUT_MS +
+      resolveWhatsappSendTimeoutMs(env)
+    : 0;
   const maxRetries = resolveWhatsappSendMaxRetries(env);
   const breaker = getProviderCircuitBreaker(WHATSAPP_CIRCUIT_BREAKER_KEY);
   const breakerOpen = !breaker.wouldAllowAttempt(now);
@@ -891,7 +985,7 @@ export async function dispatchWhatsappQueue(
 
   const startedAt = Date.now();
   const clock = () => new Date(now.getTime() + (Date.now() - startedAt));
-  const discovered = await discoverLanes(sql, tenantId, now, env);
+  const discovered = await discoverLanes(sql, tenantId, now, env, attachments);
   const lanes = discovered.servable;
 
   // A sender waiting on its own quota claims nothing and is not part of the fair
@@ -916,7 +1010,9 @@ export async function dispatchWhatsappQueue(
   // Fair share: no lane can take the whole pass from the others. The deployment
   // lane counts only while its breaker is closed.
   const servable = lanes.filter((lane) => lane !== null || !breakerOpen);
-  const share = Math.max(1, Math.floor(limit / Math.max(1, servable.length)));
+  const share = attachments
+    ? 1
+    : Math.max(1, Math.floor(limit / Math.max(1, servable.length)));
   const revalidateEveryRows =
     options.senderRevalidateEveryRows !== undefined &&
     Number.isFinite(options.senderRevalidateEveryRows)
@@ -925,6 +1021,8 @@ export async function dispatchWhatsappQueue(
   let channelPort: ChannelAccountPort | null | undefined;
 
   for (const laneSenderId of lanes) {
+    if (attachments?.isOver()) break;
+
     const summary: WhatsappSenderPassSummary = {
       senderAccountId: laneSenderId,
       claimed: 0,
@@ -1009,9 +1107,11 @@ export async function dispatchWhatsappQueue(
       share,
       (take) =>
         take * resolveWhatsappSendTimeoutMs(env) +
+        attachmentMs +
         WHATSAPP_DISPATCH_LEASE_MINUTES * 60_000,
       laneSenderId,
-      enforceQuota ? env : null
+      enforceQuota ? env : null,
+      attachments
     );
 
     if (claimed.quotaReached) {
@@ -1044,7 +1144,11 @@ export async function dispatchWhatsappQueue(
     });
 
     for (const entry of claimed.rows) {
-      const owned: OwnedRow = { lease: null, mayHaveBeenSent: false };
+      const owned: OwnedRow = {
+        lease: null,
+        mayHaveBeenSent: false,
+        discardMedia: null
+      };
 
       try {
         await processRow(entry, owned, lane, summary);
@@ -1085,6 +1189,8 @@ export async function dispatchWhatsappQueue(
           }
         }
       }
+
+      await owned.discardMedia?.();
     }
   }
 
@@ -1385,7 +1491,13 @@ export async function dispatchWhatsappQueue(
     const messageCorrelationId = entry.correlation_id ?? correlationId;
 
     // 0. Renew and VERIFY the lease before anything else (audit F2).
-    const lease = await renewLease(sql, tenantId, entry.id, clock());
+    const lease = await renewLease(
+      sql,
+      tenantId,
+      entry.id,
+      clock(),
+      attachmentMs
+    );
 
     if (!lease) {
       log("warning", "whatsapp.dispatch.lease_lost", {
@@ -1469,231 +1581,30 @@ export async function dispatchWhatsappQueue(
       return;
     }
 
-    // 2. Expiry: expired, never retried late.
-    if (
-      entry.expires_at &&
-      new Date(entry.expires_at).getTime() <= clock().getTime()
-    ) {
-      await terminal(
-        "expired",
-        retryCount,
-        "expired",
-        "Message passed its expiry before it was sent."
-      );
-      result.expired += 1;
+    let cleared = await clearToSend();
 
-      return;
+    if (!cleared) return;
+
+    // 4c. The file (Issue #2342): read, checked and uploaded. That takes time,
+    //     so everything above is asked again afterwards, from fresh answers.
+    let media: WhatsappSendRequest["media"];
+
+    if (entry.attachment_source !== null) {
+      media = (await uploadAttachment(cleared.provider)) ?? undefined;
+
+      if (!media) return;
+
+      lane.rowsSinceRevalidation = revalidateEveryRows;
+      cleared = await clearToSend();
+
+      if (!cleared) return;
     }
 
-    // 2b. The sender (Issue #1141). A sender that cannot send now never sends
-    //     through anything else: terminal for a sender that is gone or was never
-    //     approved, a hold (the row waits, retry count untouched) for one that
-    //     is only unavailable for now. No other sender, number or provider.
-    const gate = await gateRow(lane, entry);
-
-    if (!gate.ok) {
-      if (gate.kind === "hold" && BOUNDED_HOLD_REASONS.has(gate.reason)) {
-        // Retry with backoff and COUNT the attempt, so a sender whose credential
-        // stays rejected (or a deployment that stays misconfigured) ends in a
-        // terminal failure instead of waiting forever. No send was attempted
-        // this time, so no delivery attempt is recorded.
-        const retry = evaluateWhatsappRetry(retryCount, maxRetries, now);
-
-        if (retry.eligible && retry.nextAttemptAt) {
-          const delay = retry.nextAttemptAt.getTime() - now.getTime();
-
-          await scheduleRetry(
-            sql,
-            tenantId,
-            entry.id,
-            retryCount + 1,
-            new Date(clock().getTime() + delay),
-            SENDER_UNAVAILABLE_FAILURE_CODE,
-            `The sender cannot send this message yet (${gate.reason}).`,
-            leaseUntil
-          );
-          result.retried += 1;
-          summary.retried += 1;
-
-          return;
-        }
-
-        await terminal(
-          "failed",
-          retryCount + 1,
-          SENDER_UNAVAILABLE_FAILURE_CODE,
-          `The sender cannot send this message (${gate.reason}).`
-        );
-        log("warning", "whatsapp.dispatch.sender_unavailable", {
-          correlationId: messageCorrelationId,
-          tenantId,
-          moduleKey: MODULE_KEY,
-          senderAccountId: lane.senderAccountId,
-          reason: gate.reason
-        });
-        result.failed += 1;
-        summary.failed += 1;
-
-        return;
-      }
-
-      if (gate.kind === "hold") {
-        await holdMessage(
-          sql,
-          tenantId,
-          entry.id,
-          new Date(clock().getTime() + (gate.holdMs ?? SENDER_HOLD_MS)),
-          leaseUntil
-        );
-        result.held += 1;
-        summary.held += 1;
-
-        return;
-      }
-
-      await terminal(
-        "failed",
-        retryCount,
-        SENDER_UNAVAILABLE_FAILURE_CODE,
-        `The sender cannot send this message (${gate.reason}).`
-      );
-      log("warning", "whatsapp.dispatch.sender_unavailable", {
-        correlationId: messageCorrelationId,
-        tenantId,
-        moduleKey: MODULE_KEY,
-        senderAccountId: lane.senderAccountId,
-        reason: gate.reason
-      });
-      result.failed += 1;
-      summary.failed += 1;
-
-      return;
-    }
-
-    const { provider, providerName, metaWabaId } = gate;
-
-    // 3. Eligibility, read again immediately before the send, under EVERY ring key.
-    //    Keyed by the recipient, never by the sender (ADR-0148 section 4); a
-    //    marketing consent must still cover the row's SNAPSHOTTED business
-    //    scope (Issue #1231 M4): coverage can only have narrowed since enqueue
-    //    (a withdrawal clears every brand), never be widened for this row.
-    const hashes = buildRecipientHashes(
-      tenantId,
-      entry.recipient,
-      ring as Extract<RecipientKeyRing, { ok: true }>
-    );
-    const messageScope =
-      entry.business_scope_type && entry.business_scope_id
-        ? { type: entry.business_scope_type, id: entry.business_scope_id }
-        : null;
-    const decision = decideEligibility(
-      entry.purpose as "transactional" | "security" | "marketing",
-      await withTenantOrThrow(
-        sql,
-        tenantId,
-        (tx) => readEligibilityFacts(tx, tenantId, hashes, messageScope),
-        { workClass: "background_sync" }
-      )
-    );
-
-    if (!decision.eligible) {
-      const code =
-        decision.kind === "consent_required"
-          ? "consent_required"
-          : decision.kind === "consent_scope_required"
-            ? "consent_scope_required"
-            : decision.reason === "hard_failure"
-              ? "suppressed"
-              : "consent_withdrawn";
-
-      await terminal(
-        "cancelled",
-        retryCount,
-        code,
-        "Recipient is no longer eligible to receive this message."
-      );
-      result.cancelled += 1;
-
-      return;
-    }
-
-    // 4. The template must still be registered (a module may have been removed
-    //    since enqueue); an unknown key is terminal, not retryable.
-    const template = getWhatsappTemplate(entry.template_key);
-
-    if (!template) {
-      const reason = "Template is no longer registered.";
-
-      await recordDeliveryAttempt(
-        sql,
-        tenantId,
-        entry.id,
-        attemptNo,
-        "failure",
-        providerName,
-        null,
-        reason
-      );
-      await terminal("failed", retryCount + 1, "template_unknown", reason);
-      result.failed += 1;
-      summary.failed += 1;
-
-      return;
-    }
-
+    const { provider, providerName, hashes, template, serviceWindowOpen } =
+      cleared;
     const variables = entry.variables ?? {};
 
-    // 4b. Meta's own rules for a TENANT-OWNED Meta number (Issue #1143), read
-    //     again immediately before the send: the template must still be
-    //     approved on THIS sender's WABA (a webhook may have paused it), or a
-    //     free-text row must still be inside the recipient's 24-hour window
-    //     with THIS number. Terminal, never free text instead of a template,
-    //     never another number.
-    let serviceWindowOpen = false;
-
-    if (metaWabaId !== null && lane.senderAccountId !== null) {
-      const senderAccountId = lane.senderAccountId;
-      const meta = await withTenantOrThrow(
-        sql,
-        tenantId,
-        (tx) =>
-          decideMetaSendForMessage(tx, {
-            tenantId,
-            senderAccountId,
-            wabaId: metaWabaId,
-            purpose: entry.purpose as
-              "transactional" | "security" | "marketing",
-            providerTemplate: template.providerTemplate,
-            hashes,
-            now: clock()
-          }),
-        { workClass: "background_sync" }
-      );
-
-      if (!meta.ok) {
-        const code =
-          meta.reason === "TEMPLATE_NOT_APPROVED"
-            ? "template_not_approved"
-            : "outside_service_window";
-
-        await terminal(
-          "failed",
-          retryCount,
-          code,
-          meta.reason === "TEMPLATE_NOT_APPROVED"
-            ? "The template is not approved on this sender's WABA."
-            : "The recipient's 24-hour service window with this sender is closed."
-        );
-        result.failed += 1;
-        summary.failed += 1;
-
-        return;
-      }
-
-      serviceWindowOpen = meta.mode === "session";
-    }
-
-    // 4c. From here on the message may be out (Issue #2324).
+    // 4d. From here on the message may be out (Issue #2324).
     if (atMostOnce) {
       if (!(await markSendStarted(sql, tenantId, entry.id, leaseUntil))) {
         result.leaseLost += 1;
@@ -1703,6 +1614,10 @@ export async function dispatchWhatsappQueue(
 
       owned.mayHaveBeenSent = true;
     }
+
+    const discardMedia = owned.discardMedia;
+
+    owned.discardMedia = null;
 
     // 5. SEND — outside any transaction.
     const sendResult = await provider.send({
@@ -1716,8 +1631,21 @@ export async function dispatchWhatsappQueue(
       parameters: template.variables.map((name) => variables[name] ?? ""),
       correlationId: messageCorrelationId,
       ...(atMostOnce ? { messageId: entry.id } : {}),
-      ...(serviceWindowOpen ? { serviceWindowOpen: true } : {})
+      ...(serviceWindowOpen ? { serviceWindowOpen: true } : {}),
+      ...(media ? { media } : {})
     });
+
+    if (
+      !sendResult.ok &&
+      (sendResult.skipped ||
+        sendResult.recipientInvalid ||
+        sendResult.outcome === "not_sent" ||
+        sendResult.outcome === "confirmed_failed")
+    ) {
+      // Meta proved that no message uses the file. Otherwise it stays: the
+      // person may be about to open it.
+      owned.discardMedia = discardMedia;
+    }
 
     if (!sendResult.ok && sendResult.skipped) {
       // The breaker refused the call (open, or its one half-open probe is held
@@ -1787,7 +1715,7 @@ export async function dispatchWhatsappQueue(
       attemptNo,
       "failure",
       providerName,
-      entry.contains_secret || entry.clear_content_at_end ? null : safeError,
+      keepsNoProviderText(entry) ? null : safeError,
       safeError
     );
 
@@ -1801,12 +1729,14 @@ export async function dispatchWhatsappQueue(
       // without another call; the credential or the pairing is the tenant's to
       // fix, and no other sender, device or credential is tried.
       lane.credentialRejected = true;
+      attachments?.pausedSenders.add(lane.senderAccountId);
     }
 
     if (sendResult.failureCode === "rate_limited" && lane.senderAccountId) {
       // Issue #1143: back off THIS sender for the rest of the pass; the row
       // itself is retried with backoff below. No other sender is tried.
       lane.rateLimited = true;
+      attachments?.pausedSenders.add(lane.senderAccountId);
     }
 
     if (sendResult.recipientInvalid) {
@@ -1918,6 +1848,399 @@ export async function dispatchWhatsappQueue(
     summary.failed += 1;
 
     return;
+
+    /**
+     * Everything that decides whether this row may be sent NOW. `null`: it may
+     * not, and the row has been ended, held or scheduled here.
+     */
+    async function clearToSend() {
+      // 2. Expiry: expired, never retried late.
+      if (
+        entry.expires_at &&
+        new Date(entry.expires_at).getTime() <= clock().getTime()
+      ) {
+        await terminal(
+          "expired",
+          retryCount,
+          "expired",
+          "Message passed its expiry before it was sent."
+        );
+        result.expired += 1;
+
+        return null;
+      }
+
+      // 2b. The sender (Issue #1141). A sender that cannot send now never sends
+      //     through anything else: terminal for a sender that is gone or was never
+      //     approved, a hold (the row waits, retry count untouched) for one that
+      //     is only unavailable for now. No other sender, number or provider.
+      const gate = await gateRow(lane, entry);
+
+      if (!gate.ok) {
+        if (gate.kind === "hold" && BOUNDED_HOLD_REASONS.has(gate.reason)) {
+          // Retry with backoff and COUNT the attempt, so a sender whose credential
+          // stays rejected (or a deployment that stays misconfigured) ends in a
+          // terminal failure instead of waiting forever. No send was attempted
+          // this time, so no delivery attempt is recorded.
+          const retry = evaluateWhatsappRetry(retryCount, maxRetries, now);
+
+          if (retry.eligible && retry.nextAttemptAt) {
+            const delay = retry.nextAttemptAt.getTime() - now.getTime();
+
+            await scheduleRetry(
+              sql,
+              tenantId,
+              entry.id,
+              retryCount + 1,
+              new Date(clock().getTime() + delay),
+              SENDER_UNAVAILABLE_FAILURE_CODE,
+              `The sender cannot send this message yet (${gate.reason}).`,
+              leaseUntil
+            );
+            result.retried += 1;
+            summary.retried += 1;
+
+            return null;
+          }
+
+          await terminal(
+            "failed",
+            retryCount + 1,
+            SENDER_UNAVAILABLE_FAILURE_CODE,
+            `The sender cannot send this message (${gate.reason}).`
+          );
+          log("warning", "whatsapp.dispatch.sender_unavailable", {
+            correlationId: messageCorrelationId,
+            tenantId,
+            moduleKey: MODULE_KEY,
+            senderAccountId: lane.senderAccountId,
+            reason: gate.reason
+          });
+          result.failed += 1;
+          summary.failed += 1;
+
+          return null;
+        }
+
+        if (gate.kind === "hold") {
+          await holdMessage(
+            sql,
+            tenantId,
+            entry.id,
+            new Date(clock().getTime() + (gate.holdMs ?? SENDER_HOLD_MS)),
+            leaseUntil
+          );
+          result.held += 1;
+          summary.held += 1;
+
+          return null;
+        }
+
+        await terminal(
+          "failed",
+          retryCount,
+          SENDER_UNAVAILABLE_FAILURE_CODE,
+          `The sender cannot send this message (${gate.reason}).`
+        );
+        log("warning", "whatsapp.dispatch.sender_unavailable", {
+          correlationId: messageCorrelationId,
+          tenantId,
+          moduleKey: MODULE_KEY,
+          senderAccountId: lane.senderAccountId,
+          reason: gate.reason
+        });
+        result.failed += 1;
+        summary.failed += 1;
+
+        return null;
+      }
+
+      const { metaWabaId } = gate;
+
+      // 3. Eligibility, read again immediately before the send, under EVERY ring key.
+      //    Keyed by the recipient, never by the sender (ADR-0148 section 4); a
+      //    marketing consent must still cover the row's SNAPSHOTTED business
+      //    scope (Issue #1231 M4): coverage can only have narrowed since enqueue
+      //    (a withdrawal clears every brand), never be widened for this row.
+      const hashes = buildRecipientHashes(
+        tenantId,
+        entry.recipient,
+        ring as Extract<RecipientKeyRing, { ok: true }>
+      );
+      const messageScope =
+        entry.business_scope_type && entry.business_scope_id
+          ? { type: entry.business_scope_type, id: entry.business_scope_id }
+          : null;
+      const decision = decideEligibility(
+        entry.purpose as "transactional" | "security" | "marketing",
+        await withTenantOrThrow(
+          sql,
+          tenantId,
+          (tx) => readEligibilityFacts(tx, tenantId, hashes, messageScope),
+          { workClass: "background_sync" }
+        )
+      );
+
+      if (!decision.eligible) {
+        const code =
+          decision.kind === "consent_required"
+            ? "consent_required"
+            : decision.kind === "consent_scope_required"
+              ? "consent_scope_required"
+              : decision.reason === "hard_failure"
+                ? "suppressed"
+                : "consent_withdrawn";
+
+        await terminal(
+          "cancelled",
+          retryCount,
+          code,
+          "Recipient is no longer eligible to receive this message."
+        );
+        result.cancelled += 1;
+
+        return null;
+      }
+
+      // 4. The template must still be registered (a module may have been removed
+      //    since enqueue); an unknown key is terminal, not retryable.
+      const template = getWhatsappTemplate(entry.template_key);
+
+      if (!template) {
+        const reason = "Template is no longer registered.";
+
+        await recordDeliveryAttempt(
+          sql,
+          tenantId,
+          entry.id,
+          attemptNo,
+          "failure",
+          gate.providerName,
+          null,
+          reason
+        );
+        await terminal("failed", retryCount + 1, "template_unknown", reason);
+        result.failed += 1;
+        summary.failed += 1;
+
+        return null;
+      }
+
+      // 4b. Meta's own rules for a TENANT-OWNED Meta number (Issue #1143), read
+      //     again immediately before the send: the template must still be
+      //     approved on THIS sender's WABA (a webhook may have paused it), or a
+      //     free-text row must still be inside the recipient's 24-hour window
+      //     with THIS number. Terminal, never free text instead of a template,
+      //     never another number.
+      let serviceWindowOpen = false;
+
+      if (metaWabaId !== null && lane.senderAccountId !== null) {
+        const senderAccountId = lane.senderAccountId;
+        const meta = await withTenantOrThrow(
+          sql,
+          tenantId,
+          (tx) =>
+            decideMetaSendForMessage(tx, {
+              tenantId,
+              senderAccountId,
+              wabaId: metaWabaId,
+              purpose: entry.purpose as
+                "transactional" | "security" | "marketing",
+              providerTemplate: template.providerTemplate,
+              hashes,
+              now: clock()
+            }),
+          { workClass: "background_sync" }
+        );
+
+        if (!meta.ok) {
+          const code =
+            meta.reason === "TEMPLATE_NOT_APPROVED"
+              ? "template_not_approved"
+              : "outside_service_window";
+
+          await terminal(
+            "failed",
+            retryCount,
+            code,
+            meta.reason === "TEMPLATE_NOT_APPROVED"
+              ? "The template is not approved on this sender's WABA."
+              : "The recipient's 24-hour service window with this sender is closed."
+          );
+          result.failed += 1;
+          summary.failed += 1;
+
+          return null;
+        }
+
+        serviceWindowOpen = meta.mode === "session";
+      }
+
+      return { ...gate, hashes, template, serviceWindowOpen };
+    }
+
+    /** `null`: there is nothing to send, and the row has been ended, held or scheduled here. */
+    async function uploadAttachment(
+      provider: WhatsappProvider
+    ): Promise<WhatsappSendRequest["media"] | null> {
+      const phase = attachments!;
+      const sourceKey = entry.attachment_source!;
+      const mimeType = entry.attachment_mime_type!;
+      const end = async (code: string, text: string) => {
+        await terminal("failed", retryCount + 1, code, text);
+        result.failed += 1;
+        summary.failed += 1;
+
+        return null;
+      };
+      // Repeated whatever happened: neither step is a message, so nobody can
+      // get it twice.
+      const again = async (code: string, text: string) => {
+        const retry = evaluateWhatsappRetry(retryCount, maxRetries, now);
+
+        if (!retry.eligible || !retry.nextAttemptAt) return end(code, text);
+
+        await scheduleRetry(
+          sql,
+          tenantId,
+          entry.id,
+          retryCount + 1,
+          new Date(
+            clock().getTime() + retry.nextAttemptAt.getTime() - now.getTime()
+          ),
+          code,
+          text,
+          leaseUntil
+        );
+        result.retried += 1;
+        summary.retried += 1;
+
+        return null;
+      };
+      const hold = async () => {
+        await holdMessage(
+          sql,
+          tenantId,
+          entry.id,
+          new Date(clock().getTime() + SENDER_HOLD_MS),
+          leaseUntil
+        );
+        result.held += 1;
+        summary.held += 1;
+
+        return null;
+      };
+
+      if (!provider.uploadMedia) {
+        return end(
+          "attachment_unsupported",
+          "This sender's provider sends no files."
+        );
+      }
+
+      // Before the file is read: it would be read for nothing.
+      if (
+        !getProviderCircuitBreaker(
+          whatsappMediaBreakerKey(lane.breakerKey)
+        ).wouldAllowAttempt(clock())
+      ) {
+        return hold();
+      }
+
+      const file = await readAttachment(sql, tenantId, entry.id, leaseUntil);
+
+      if (!file) {
+        result.leaseLost += 1;
+
+        return null;
+      }
+
+      const fetched = await fetchWhatsappAttachment(sql, phase.sources, {
+        tenantId,
+        sourceKey,
+        reference: file.reference,
+        maxBytes: Number(entry.attachment_size_bytes),
+        timeoutMs: phase.fetchTimeoutMs
+      });
+
+      if (fetched.kind === "unavailable") {
+        return end(
+          "attachment_unavailable",
+          "The file is no longer available from the module that owns it."
+        );
+      }
+
+      if (fetched.kind === "error") {
+        phase.failedSources.add(sourceKey);
+        log("warning", "whatsapp.dispatch.attachment_source_error", {
+          correlationId: messageCorrelationId,
+          tenantId,
+          moduleKey: MODULE_KEY,
+          attachmentSource: sourceKey,
+          error: fetched.errorName
+        });
+
+        return again(
+          "attachment_source_error",
+          "The module that owns the file could not hand it over."
+        );
+      }
+
+      if (
+        !matchesWhatsappAttachment(fetched.bytes, {
+          mimeType,
+          sizeBytes: Number(entry.attachment_size_bytes),
+          sha256: file.sha256
+        })
+      ) {
+        return end(
+          "attachment_mismatch",
+          "The file is not the one this message was queued with."
+        );
+      }
+
+      const uploaded = await provider.uploadMedia({
+        bytes: fetched.bytes,
+        mimeType
+      });
+
+      if (uploaded.ok) {
+        owned.discardMedia = async () =>
+          provider.deleteMedia?.(uploaded.mediaId);
+
+        return {
+          id: uploaded.mediaId,
+          kind: mimeType === "application/pdf" ? "document" : "image",
+          fileName: file.name
+        };
+      }
+
+      if (uploaded.skipped) return hold();
+
+      if (
+        uploaded.failureCode === "unauthorized" ||
+        uploaded.failureCode === "rate_limited"
+      ) {
+        phase.pausedSenders.add(lane.senderAccountId!);
+      }
+
+      const text = `The file could not be uploaded (${uploaded.failureCode}).`;
+
+      await recordDeliveryAttempt(
+        sql,
+        tenantId,
+        entry.id,
+        attemptNo,
+        "failure",
+        lane.provider!.providerName,
+        null,
+        text
+      );
+
+      return uploaded.retryable
+        ? again(uploaded.failureCode, text)
+        : end(uploaded.failureCode, text);
+    }
   }
 }
 

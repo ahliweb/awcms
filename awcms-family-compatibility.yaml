@@ -216,7 +216,7 @@ contracts:
   # DIHAPUS dari union `ModuleDeploymentProfile` — union yang menyempit adalah
   # penarikan kemampuan, jadi MAJOR (preseden 2.0.0, yang menghapus tipe
   # ekspor). Nilai ini di-cross-check gerbang terhadap MODULE_CONTRACT_VERSION.
-  moduleDescriptorContractVersion: "4.27.0"
+  moduleDescriptorContractVersion: "4.28.0"
   # Per-capability port SemVer for capabilities OWNED BY A BASE MODULE (matches
   # CAPABILITY_CONTRACT_VERSIONS). Only capabilities whose owning module actually
   # ships in this base belong here. `party_directory` is owned by the base
@@ -289,8 +289,10 @@ contracts:
     # TEMPLATE_NOT_APPROVED and OUTSIDE_SERVICE_WINDOW for a tenant-owned Meta
     # Cloud API sender, additively. 1.4.0 (#2324) adds the refusal TEXT_TOO_LONG,
     # additively: a value over its limit is refused instead of cut. 1.5.0
-    # (#2341) adds the method eraseRecipient, additively.
-    whatsapp_delivery: "1.5.0"
+    # (#2341) adds the method eraseRecipient, additively. 1.6.0 (#2342) adds the
+    # optional input attachment and the refusals ATTACHMENT_INVALID and
+    # ATTACHMENT_NOT_SUPPORTED, additively.
+    whatsapp_delivery: "1.6.0"
     # channel_account is owned (provided) by the base `channel_accounts` module
     # (#1141, ADR-0148 capability C1): the port a channel module asks whether a
     # tenant-owned account may send now. Consumed (optional) by
