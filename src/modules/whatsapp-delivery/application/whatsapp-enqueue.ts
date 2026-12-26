@@ -72,6 +72,7 @@ import {
   renderWhatsappTemplate
 } from "../domain/whatsapp-templates";
 import type { BusinessScopeHierarchyPort } from "../../_shared/ports/business-scope-hierarchy-port";
+import { eraseWhatsappRecipient } from "./whatsapp-recipient-erasure";
 import { whatsappBusinessScopeResolver } from "../infrastructure/business-scope-resolver";
 import { loadChannelAccountPort } from "../infrastructure/channel-account-port-loader";
 import { readEligibilityFacts } from "./whatsapp-consent-directory";
@@ -368,7 +369,7 @@ export async function enqueueWhatsappMessage(
        expires_at, next_attempt_at, created_by, sender_account_id,
        sender_selection, sender_policy_version, business_scope_type,
        business_scope_id, sender_external_id, sender_container_external_id,
-       delivery_policy)
+       delivery_policy, clear_content_at_end)
     VALUES (
       ${input.tenantId}, ${input.idempotencyKey}, ${input.correlationId ?? null},
       ${template.key}, ${template.version}, ${template.purpose},
@@ -380,7 +381,8 @@ export async function enqueueWhatsappMessage(
       ${sender.businessScope?.type ?? null}, ${sender.businessScope?.id ?? null},
       ${sender.resolved?.externalId ?? null},
       ${sender.resolved?.containerExternalId ?? null},
-      ${template.deliveryPolicy ?? "at_least_once"}
+      ${template.deliveryPolicy ?? "at_least_once"},
+      ${template.clearContentAtEnd ?? false}
     )
     ON CONFLICT ON CONSTRAINT awcms_whatsapp_messages_idempotency_unique
     DO NOTHING
@@ -494,8 +496,10 @@ export async function cancelWhatsappByCorrelation(
     UPDATE awcms_whatsapp_messages
     SET status = 'cancelled', next_attempt_at = NULL,
         failure_code = 'cancelled',
-        body = CASE WHEN contains_secret THEN '' ELSE body END,
-        variables = CASE WHEN contains_secret THEN '{}'::jsonb ELSE variables END,
+        body = CASE WHEN contains_secret OR clear_content_at_end
+                        THEN '' ELSE body END,
+        variables = CASE WHEN contains_secret OR clear_content_at_end
+                        THEN '{}'::jsonb ELSE variables END,
         updated_at = now()
     WHERE tenant_id = ${tenantId} AND correlation_id = ${correlationId}
       AND status IN ('queued', 'retry_wait')
@@ -523,8 +527,10 @@ export async function cancelWhatsappMessage(
     UPDATE awcms_whatsapp_messages
     SET status = 'cancelled', next_attempt_at = NULL,
         failure_code = 'cancelled',
-        body = CASE WHEN contains_secret THEN '' ELSE body END,
-        variables = CASE WHEN contains_secret THEN '{}'::jsonb ELSE variables END,
+        body = CASE WHEN contains_secret OR clear_content_at_end
+                        THEN '' ELSE body END,
+        variables = CASE WHEN contains_secret OR clear_content_at_end
+                        THEN '{}'::jsonb ELSE variables END,
         updated_at = now()
     WHERE tenant_id = ${tenantId} AND id = ${messageId}
       AND status IN ('queued', 'retry_wait')
@@ -540,5 +546,6 @@ export async function cancelWhatsappMessage(
 export const whatsappDeliveryPortAdapter: WhatsappDeliveryPort = {
   enqueue: (tx, input) => enqueueWhatsappMessage(tx, input),
   getStatusByCorrelation: getWhatsappStatusByCorrelation,
-  cancelByCorrelation: cancelWhatsappByCorrelation
+  cancelByCorrelation: cancelWhatsappByCorrelation,
+  eraseRecipient: (tx, input) => eraseWhatsappRecipient(tx, input)
 };

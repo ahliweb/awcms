@@ -205,6 +205,16 @@ export function validateWhatsappTemplateDeclarations(
         });
       }
 
+      if (
+        template.clearContentAtEnd !== undefined &&
+        typeof template.clearContentAtEnd !== "boolean"
+      ) {
+        issues.push({
+          moduleKey: module.key,
+          message: `${label} must say clearContentAtEnd with true or false.`
+        });
+      }
+
       for (const name of template.multilineVariables ?? []) {
         if (!template.variables.includes(name)) {
           issues.push({

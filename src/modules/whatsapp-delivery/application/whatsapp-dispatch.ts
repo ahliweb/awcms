@@ -142,6 +142,7 @@ import {
 } from "../infrastructure/whatsapp-sender-providers";
 import { senderAllowance } from "./whatsapp-sender-directory";
 import {
+  ERASED_RECIPIENT,
   buildRecipientHashes,
   parseRecipientHashKeys,
   type RecipientKeyRing
@@ -199,6 +200,8 @@ type ClaimedRow = {
   body: string;
   variables: Record<string, string> | null;
   contains_secret: boolean;
+  /** Issue #2341. */
+  clear_content_at_end: boolean;
   expires_at: Date | string | null;
   retry_count: string | number;
   created_at: Date | string;
@@ -458,7 +461,8 @@ async function claimEligibleMessages(
                   t.business_scope_type, t.business_scope_id,
                   t.correlation_id, t.template_key, t.purpose,
                   t.recipient, t.recipient_hash, t.recipient_masked, t.body,
-                  t.variables, t.contains_secret, t.expires_at, t.retry_count,
+                  t.variables, t.contains_secret, t.clear_content_at_end,
+                  t.expires_at, t.retry_count,
                   t.created_at, t.sender_external_id,
                   t.sender_container_external_id, t.delivery_policy
       `;
@@ -572,16 +576,18 @@ async function markSendStarted(
 
 /**
  * Provider text is stored, logged and shown to operators, and a provider may
- * echo what it was sent (audit F6). A row that carries a secret keeps NO provider
- * detail at all; any other row has the exact values of its own body and
- * variables redacted first.
+ * echo what it was sent (audit F6). A row whose content must not outlive the
+ * message (a secret, or `clearContentAtEnd`) keeps NO provider detail at all;
+ * any other row has the exact values of its own body and variables redacted
+ * first.
  */
 export function sanitizeProviderError(
   error: string,
-  row: Pick<ClaimedRow, "body" | "variables" | "contains_secret">,
+  row: Pick<ClaimedRow, "body" | "variables" | "contains_secret"> &
+    Partial<Pick<ClaimedRow, "clear_content_at_end">>,
   failureCode: string
 ): string {
-  if (row.contains_secret) {
+  if (row.contains_secret || row.clear_content_at_end) {
     return `Provider reported ${failureCode}.`;
   }
 
@@ -597,6 +603,11 @@ export function sanitizeProviderError(
   return text;
 }
 
+/**
+ * With the message locked: a row that was erased during the call (Issue #2341)
+ * gets no provider text back. Not bound to the lease: the attempt is over,
+ * also when a status webhook ended the row first.
+ */
 async function recordDeliveryAttempt(
   sql: Bun.SQL,
   tenantId: string,
@@ -614,8 +625,12 @@ async function recordDeliveryAttempt(
       INSERT INTO awcms_whatsapp_delivery_attempts
         (tenant_id, message_id, attempt_no, outcome, provider_name,
          provider_response_snippet, error_message)
-      VALUES (${tenantId}, ${messageId}, ${attemptNo}, ${outcome},
-              ${providerName}, ${snippet}, ${errorMessage})
+      SELECT ${tenantId}, id, ${attemptNo}, ${outcome}, ${providerName},
+             ${snippet}, ${errorMessage}
+      FROM awcms_whatsapp_messages
+      WHERE tenant_id = ${tenantId} AND id = ${messageId}
+        AND recipient <> ${ERASED_RECIPIENT}
+      FOR UPDATE
       ON CONFLICT ON CONSTRAINT awcms_whatsapp_delivery_attempts_unique_attempt
       DO NOTHING
     `,
@@ -640,8 +655,10 @@ async function finalizeSent(
         SET status = 'sent', sent_at = now(), next_attempt_at = NULL,
             updated_at = now(), provider_name = ${providerName},
             provider_message_id = ${providerMessageId ?? null},
-            body = CASE WHEN contains_secret THEN '' ELSE body END,
-            variables = CASE WHEN contains_secret THEN '{}'::jsonb
+            body = CASE WHEN contains_secret OR clear_content_at_end
+                        THEN '' ELSE body END,
+            variables = CASE WHEN contains_secret OR clear_content_at_end
+                        THEN '{}'::jsonb
                              ELSE variables END
         WHERE tenant_id = ${tenantId} AND id = ${row.id} AND status = 'sending'
           AND next_attempt_at = ${leaseUntil}
@@ -698,8 +715,10 @@ async function finalizeTerminal(
         SET status = ${status}, retry_count = ${retryCount},
             next_attempt_at = NULL, failure_code = ${failureCode},
             last_error = ${errorMessage}, updated_at = now(),
-            body = CASE WHEN contains_secret THEN '' ELSE body END,
-            variables = CASE WHEN contains_secret THEN '{}'::jsonb
+            body = CASE WHEN contains_secret OR clear_content_at_end
+                        THEN '' ELSE body END,
+            variables = CASE WHEN contains_secret OR clear_content_at_end
+                        THEN '{}'::jsonb
                              ELSE variables END
         WHERE tenant_id = ${tenantId} AND id = ${row.id} AND status = 'sending'
           AND next_attempt_at = ${leaseUntil}
@@ -1768,7 +1787,7 @@ export async function dispatchWhatsappQueue(
       attemptNo,
       "failure",
       providerName,
-      entry.contains_secret ? null : safeError,
+      entry.contains_secret || entry.clear_content_at_end ? null : safeError,
       safeError
     );
 
@@ -1797,13 +1816,25 @@ export async function dispatchWhatsappQueue(
       await withTenantOrThrow(
         sql,
         tenantId,
-        (tx) =>
-          recordHardFailureSuppression(
+        async (tx) => {
+          // Not for a recipient erased during the call (Issue #2341): the
+          // masked number would come back.
+          const known = (await tx`
+            SELECT id FROM awcms_whatsapp_messages
+            WHERE tenant_id = ${tenantId} AND id = ${entry.id}
+              AND recipient <> ${ERASED_RECIPIENT}
+            FOR UPDATE
+          `) as unknown[];
+
+          if (known.length === 0) return;
+
+          await recordHardFailureSuppression(
             tx,
             tenantId,
             hashes,
             entry.recipient_masked
-          ),
+          );
+        },
         { workClass: "background_sync" }
       );
       await terminal(

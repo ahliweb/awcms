@@ -919,3 +919,82 @@ describe("an EXPORTABLE descriptor must classify its columns too (Issue #1845, c
     expect(problems.join(" ")).toContain("redactedColumns");
   });
 });
+
+describe("a module's own eraser (#2341)", () => {
+  const eraser = (...alsoWrites: string[]) => ({
+    alsoWrites,
+    blockedBy: async () => null,
+    erase: async () => ({ rowsAffected: {}, notReached: [] })
+  });
+  const writing: SubjectDataDescriptor = {
+    ...VALID,
+    erasure: "anonymize",
+    anonymizedColumns: ["name"]
+  };
+  const check = (
+    descriptor: SubjectDataDescriptor,
+    privileges: string[] = ["SELECT", "UPDATE"],
+    otherModule = "m"
+  ) =>
+    findSubjectRegistryProblems({
+      modules: [
+        { key: "m", subjectData: [SEVERANCE_ANCHOR, descriptor] },
+        {
+          key: otherModule === "m" ? "unused" : otherModule,
+          subjectData: []
+        },
+        {
+          key: otherModule,
+          subjectData: [
+            {
+              ...VALID,
+              key: `${otherModule}.more`,
+              tableName: "awcms_more",
+              ownerModuleKey: otherModule
+            }
+          ]
+        }
+      ],
+      columns: new Map([
+        ["awcms_things", new Set(["tenant_id", "tenant_user_id", "name"])],
+        ["awcms_more", new Set(["tenant_id", "tenant_user_id"])],
+        ["awcms_identities", COLUMNS.get("awcms_identities")!]
+      ]),
+      foreignKeys: FOREIGN_KEYS,
+      appRolePrivileges: new Map([
+        ["awcms_things", ALL_PRIVILEGES],
+        ["awcms_more", new Set(privileges)],
+        ["awcms_identities", ALL_PRIVILEGES]
+      ])
+    })
+      .map((problem) => problem.message)
+      .filter((message) => message.includes("eraser"));
+
+  test("another table of the same module that the runtime role may update is accepted", () => {
+    expect(check({ ...writing, eraser: eraser("m.more") })).toEqual([]);
+  });
+
+  test("it only adds to `anonymize`", () => {
+    expect(check({ ...VALID, eraser: eraser() }).join(" ")).toContain(
+      "only `anonymize`"
+    );
+  });
+
+  test("an unknown key, its own key and a table of another module are refused", () => {
+    for (const [key, owner] of [
+      ["m.nothing", "m"],
+      ["m.things", "m"],
+      ["other.more", "other"]
+    ] as const) {
+      expect(
+        check({ ...writing, eraser: eraser(key) }, undefined, owner).join(" ")
+      ).toContain("not another descriptor of the same module");
+    }
+  });
+
+  test("a table the runtime role may not update is refused", () => {
+    expect(
+      check({ ...writing, eraser: eraser("m.more") }, ["SELECT"]).join(" ")
+    ).toContain("may not UPDATE");
+  });
+});

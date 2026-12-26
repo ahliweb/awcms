@@ -449,6 +449,7 @@ describe("the contract version records the addition", () => {
     // nothing here.
     // 4.25.0 (Issue #2323) adds `ModuleDescriptor.whatsappInboundHandlers`; likewise nothing here.
     // 4.26.0 (Issue #2324) adds two optional fields to `whatsappTemplates`; likewise nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.26.0");
+    // 4.27.0 (Issue #2341) adds `SubjectDataDescriptor.eraser`, which adds to `anonymize` and never replaces it.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.27.0");
   });
 });

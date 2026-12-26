@@ -53,6 +53,7 @@ import { createSuppression } from "../../src/modules/whatsapp-delivery/applicati
 import {
   cancelWhatsappByCorrelation,
   enqueueWhatsappMessage,
+  whatsappDeliveryPortAdapter,
   getWhatsappStatusByCorrelation
 } from "../../src/modules/whatsapp-delivery/application/whatsapp-enqueue";
 
@@ -91,7 +92,8 @@ let sequence = 0;
 const whatsapp: WhatsappDeliveryPort = {
   enqueue: (tx, input) => enqueueWhatsappMessage(tx, input, { env }),
   getStatusByCorrelation: getWhatsappStatusByCorrelation,
-  cancelByCorrelation: cancelWhatsappByCorrelation
+  cancelByCorrelation: cancelWhatsappByCorrelation,
+  eraseRecipient: whatsappDeliveryPortAdapter.eraseRecipient
 };
 
 /** Resolves every customer ref to the same phone, and records what it was asked. */

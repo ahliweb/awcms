@@ -3707,6 +3707,9 @@ msgstr "Ini PATCH, bukan penggantian. Kunci yang Anda tulis di sini digabungkan 
 msgid ": this page covers what THIS tenant holds, and a person who belongs to several tenants has a separate request in each."
 msgstr ": halaman ini mencakup apa yang dipegang tenant INI, dan orang yang tergabung di beberapa tenant punya permintaan terpisah di masing-masing."
 
+msgid "This person's data is under a legal hold. Nothing was erased and the request stays pending. Approve it again after the hold is released."
+msgstr "Data orang ini berada dalam penahanan hukum. Tidak ada yang dihapus dan permintaannya tetap menunggu. Setujui lagi setelah penahanan dilepas."
+
 msgid "This should not happen — the platform tenant itself is a tenant. Check the server logs."
 msgstr "Ini seharusnya tidak terjadi — tenant platform itu sendiri adalah sebuah tenant. Periksa log server."
 
