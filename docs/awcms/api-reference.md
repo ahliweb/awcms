@@ -535,7 +535,7 @@ Gated by tenant_domain.domains.read. Non-deleted mappings only, keyset-paginated
 - **operationId**: `tenantDomainsCreate`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by tenant_domain.domains.create. A duplicate normalized hostname always returns a generic 409 (never reveals whether the hostname belongs to another tenant). Audited.
+Gated by tenant_domain.domains.create. A second live row for a hostname this tenant already has answers 409. A hostname that another tenant uses is accepted as an unproven claim, so the answer never tells whether somebody else has it; only verification decides who gets it. Audited.
 
 **Parameters**
 
@@ -547,13 +547,13 @@ Gated by tenant_domain.domains.create. A duplicate normalized hostname always re
 
 **Responses**
 
-| Status | Description                                                     | Schema                                 |
-| ------ | --------------------------------------------------------------- | -------------------------------------- |
-| 200    | Mapping created.                                                | object                                 |
-| 400    | Validation error.                                               | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                     | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                     | [`ApiError`](#standard-error-envelope) |
-| 409    | The hostname is already mapped to a tenant (HOSTNAME_CONFLICT). | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                             | Schema                                 |
+| ------ | ----------------------------------------------------------------------- | -------------------------------------- |
+| 200    | Mapping created.                                                        | object                                 |
+| 400    | Validation error.                                                       | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                             | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                             | [`ApiError`](#standard-error-envelope) |
+| 409    | This tenant already has a mapping for the hostname (HOSTNAME_CONFLICT). | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/tenant/domains/{id}` — Read one tenant domain mapping
 
@@ -690,7 +690,7 @@ Gated by tenant_domain.domains.verify. Requires Idempotency-Key. Resolves the TX
   - Description: Resource not found.
   - Schema: [`ApiError`](#standard-error-envelope)
 - **409**
-  - Description: The DNS TXT challenge was not found and the domain is now `failed` (DOMAIN_NOT_VERIFIED); a challenge was just issued and has not been published yet (DOMAIN_NOT_VERIFIED); the hostname is too long to carry one (DOMAIN_NOT_VERIFIABLE); the status is not verifiable (INVALID_STATUS_TRANSITION); the row changed mid-verification (CONFLICT); or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
+  - Description: The DNS TXT challenge was not found and the domain is now `failed` (DOMAIN_NOT_VERIFIED); a challenge was just issued and has not been published yet (DOMAIN_NOT_VERIFIED); the hostname is too long to carry one (DOMAIN_NOT_VERIFIABLE); the status is not verifiable (INVALID_STATUS_TRANSITION); the row changed mid-verification (CONFLICT); the challenge was found but the hostname is already verified elsewhere, nothing was changed (HOSTNAME_CONFLICT); or the Idempotency-Key was reused with a different request (IDEMPOTENCY_CONFLICT).
   - Schema: [`ApiError`](#standard-error-envelope)
 - **429**
   - Description: Too many verification attempts for this tenant (RATE_LIMITED). Carries `Retry-After`.
@@ -18425,17 +18425,17 @@ Needs `expectedVersion` (`409 VERSION_CONFLICT`). A contact value is never edite
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The lead.                                                                                                      | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `VERSION_CONFLICT`, `LEAD_NOT_OPEN`.                                    | [`ApiError`](#standard-error-envelope) |
-| 422    | `CONTACT_POINT_NOT_FOUND`.                                                                                     | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
-| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.          | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                                                                                                                                             | Schema                                 |
+| ------ | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The lead.                                                                                                                                                                                                                                                                               | object                                 |
+| 400    | Validation error.                                                                                                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 409    | Conflict: `CRM_LEADS_TENANT_DISABLED`, `VERSION_CONFLICT`, `LEAD_NOT_OPEN`, `RELATIONSHIP_ENDED` (a new name or contact point on a converted lead whose relationship ended and whose retention period has passed: the next sweep would erase it; revoking a contact point still works). | [`ApiError`](#standard-error-envelope) |
+| 422    | `CONTACT_POINT_NOT_FOUND`.                                                                                                                                                                                                                                                              | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                                                                                          | [`ApiError`](#standard-error-envelope) |
+| 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`.                                                                                                                                                                                   | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/crm-leads/leads/{id}` — Soft-delete a lead
 
@@ -19429,12 +19429,12 @@ Issue #1681 (ADR-0153 test T-R1, ADR-0194). Counts of the append-only lead trans
 | 404    | Resource not found.                                                         | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization). | [`ApiError`](#standard-error-envelope) |
 
-### `GET /api/v1/crm-leads/settings` — The tenant switch and merge-undo window
+### `GET /api/v1/crm-leads/settings` — The tenant switch, the merge-undo window and the converted-identity period
 
 - **operationId**: `getCrmLeadsSettings`
 - **Security**: bearerAuth + tenantHeader
 
-A tenant that never set them is OFF (`enabled: false`, `mergeUndoHours: 168`). Requires `crm_leads.leads.read`.
+A tenant that never set them is OFF (`enabled: false`, `mergeUndoHours: 168`, `retentionConvertedIdentityMonths: null`). Requires `crm_leads.leads.read`.
 
 **Parameters**
 
@@ -19452,12 +19452,12 @@ A tenant that never set them is OFF (`enabled: false`, `mergeUndoHours: 168`). R
 | 403    | Access denied by RBAC/ABAC.                                                                           | [`ApiError`](#standard-error-envelope) |
 | 503    | `CRM_LEADS_DISABLED` (deployment switch off, answered after authorization) or `KEY_RING_UNAVAILABLE`. | [`ApiError`](#standard-error-envelope) |
 
-### `PATCH /api/v1/crm-leads/settings` — Switch the module on or off for this tenant
+### `PATCH /api/v1/crm-leads/settings` — Switch the module on or off for this tenant and set its periods
 
 - **operationId**: `updateCrmLeadsSettings`
 - **Security**: bearerAuth + tenantHeader
 
-High-risk (`configure`), audited at warning with the previous and new values. Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
+`retentionConvertedIdentityMonths` decides when the sweep erases the name and the contact points of a converted lead, which cannot be undone. A caller confined to a business scope cannot send it (`403 ACCESS_DENIED`), and switching it on or making it shorter needs an enrolled MFA factor (`403 MFA_ENROLMENT_REQUIRED`, audited as `crm_leads.settings.mfa_refused` at warning). Making it longer or switching it off (`null`) needs none. Nothing is erased for 30 days after it is switched on or made shorter. High-risk (`configure`), audited at warning with the previous and new values. Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential); a replay of the same `Idempotency-Key` answers the stored response, a different body with it `409 IDEMPOTENCY_CONFLICT`. Mutation responses never carry `displayName` or a contact point's `masked` form (the stored replay body must not outlive an erasure). Bodies above 32 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -21939,17 +21939,19 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
 
 ### Schema: CrmLeadsSettingsPatch
 
-| Field            | Type    | Required | Nullable | Description |
-| ---------------- | ------- | -------- | -------- | ----------- |
-| `enabled`        | boolean | no       | no       |             |
-| `mergeUndoHours` | integer | no       | no       |             |
+| Field                              | Type    | Required | Nullable | Description                                                              |
+| ---------------------------------- | ------- | -------- | -------- | ------------------------------------------------------------------------ |
+| `enabled`                          | boolean | no       | no       |                                                                          |
+| `mergeUndoHours`                   | integer | no       | no       |                                                                          |
+| `retentionConvertedIdentityMonths` | integer | no       | yes      | `null` switches the erasure off; it does not bring back what was erased. |
 
 **Example**
 
 ```json
 {
   "enabled": false,
-  "mergeUndoHours": 1
+  "mergeUndoHours": 1,
+  "retentionConvertedIdentityMonths": 1
 }
 ```
 

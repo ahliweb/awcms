@@ -174,6 +174,9 @@ export function crmLeadWriteMessages(t: T): Record<string, string> {
       "A contact point to revoke is no longer part of this lead. Reload the page and try again."
     ),
     LEAD_NOT_OPEN: t("This lead can no longer be changed."),
+    RELATIONSHIP_ENDED: t(
+      "This customer relationship has ended and its retention period has passed, so a new name or contact would be erased again."
+    ),
     LEAD_ALREADY_DELETED: t("This lead is already deleted."),
     LEAD_NOT_DELETED: t("This lead is not deleted."),
     PIPELINE_MISMATCH: t("Only leads of the same pipeline can be merged."),

@@ -646,26 +646,49 @@ export function validatePublishRevision(
   }));
 }
 
-export type SettingsPatch = { enabled?: boolean; mergeUndoHours?: number };
+export type SettingsPatch = {
+  enabled?: boolean;
+  mergeUndoHours?: number;
+  /** Issue #2338: `null` switches the erasure off. */
+  retentionConvertedIdentityMonths?: number | null;
+};
 
 export function validateSettingsPatch(raw: unknown): Validated<SettingsPatch> {
   if (!isRecord(raw)) return notAnObject();
 
   const reader = new Reader(raw);
-  reader.closed(["enabled", "mergeUndoHours"]);
+  reader.closed([
+    "enabled",
+    "mergeUndoHours",
+    "retentionConvertedIdentityMonths"
+  ]);
   const enabled = reader.bool("enabled");
   const mergeUndoHours = reader.positiveInt("mergeUndoHours", {
     min: 1,
     max: 720
   });
+  const identityMonths =
+    raw.retentionConvertedIdentityMonths === null
+      ? null
+      : reader.positiveInt("retentionConvertedIdentityMonths", {
+          min: 1,
+          max: 120
+        });
 
-  if (enabled === undefined && mergeUndoHours === undefined) {
+  if (
+    enabled === undefined &&
+    mergeUndoHours === undefined &&
+    identityMonths === undefined
+  ) {
     reader.error("body", "Nothing to change.");
   }
 
   return result(reader, () => ({
     ...(enabled !== undefined ? { enabled } : {}),
-    ...(mergeUndoHours !== undefined ? { mergeUndoHours } : {})
+    ...(mergeUndoHours !== undefined ? { mergeUndoHours } : {}),
+    ...(identityMonths !== undefined
+      ? { retentionConvertedIdentityMonths: identityMonths }
+      : {})
   }));
 }
 

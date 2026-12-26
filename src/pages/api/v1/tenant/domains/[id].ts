@@ -172,7 +172,7 @@ export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
   });
 };
 
-/** `DELETE /api/v1/tenant/domains/{id}` — soft-delete only, `reason` required. Never hard-deletes; frees the normalized hostname for reuse (migration 046's partial unique index). */
+/** `DELETE /api/v1/tenant/domains/{id}` — soft-delete only, `reason` required. Never hard-deletes; frees the normalized hostname for reuse (the partial unique indexes of `sql/1040`). */
 export const DELETE: APIRoute = async ({
   request,
   params,

@@ -21,7 +21,7 @@ Turnstile / CSP guarantees are unchanged.
 
 | Area            | Detail                                                                                                                                                                                                                                                                       |
 | --------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Schema          | `awcms_tenant_domains` (migration **046**) — tenant-scoped, `ENABLE`+`FORCE ROW LEVEL SECURITY`, global case-insensitive hostname uniqueness, one primary/tenant.                                                                                                            |
+| Schema          | `awcms_tenant_domains` (migration **046**) — tenant-scoped, `ENABLE`+`FORCE ROW LEVEL SECURITY`, one primary/tenant; migration **1040**: one verified row per hostname in the deployment, one live row per hostname and tenant (case-insensitive).                           |
 | Permissions     | migration **047** — `tenant_domain.domains.{read,create,update,delete,verify,set_primary}`.                                                                                                                                                                                  |
 | Host lookup     | migration **048** — `awcms_resolve_tenant_domain_lookup(text)` `SECURITY DEFINER`, owned by a dedicated `NOLOGIN`/`NOSUPERUSER`/`NOBYPASSRLS` `awcms_domain_bootstrap` role with a scoped `FOR SELECT` policy; `EXECUTE` revoked from `PUBLIC`, granted only to `awcms_app`. |
 | Management API  | `GET/POST /api/v1/tenant/domains`, `GET/PATCH/DELETE .../{id}`, `POST .../{id}/verify`, `POST .../{id}/set-primary`.                                                                                                                                                         |
@@ -32,9 +32,12 @@ Turnstile / CSP guarantees are unchanged.
 ## Data model (`awcms_tenant_domains`)
 
 - `hostname` (raw, case preserved) + `normalized_hostname` (`lower(btrim(...))`,
-  kept in sync by a CHECK). The unique index on `normalized_hostname WHERE
-deleted_at IS NULL` is **global (cross-tenant)** — a hostname maps to at most
-  one tenant. A soft delete frees it for reuse.
+  kept in sync by a CHECK). Two partial unique indexes (migration 1040): one live
+  row per hostname **within a tenant**, and one **verified** row per hostname in
+  the whole deployment (`active`, or `suspended` with `verified_at`). A claim
+  that is `pending_verification` or `failed` holds nothing: another tenant may
+  add the same hostname, and whoever proves control of the zone gets it. A soft
+  delete frees the hostname.
 - `domain_type` (`subdomain`|`custom_domain`), `route_mode`
   (`canonical`|`legacy_blog`, laid down for forward compatibility, not consumed
   by any resolver yet).
@@ -63,13 +66,15 @@ explicit `tenant_id` filter) — **never** through the `SECURITY DEFINER` functi
   and `is_primary` is never settable through the generic `PATCH` — the only path
   to primary is the atomic `POST .../set-primary`. `PATCH` can never set
   `status: "active"` (use verify).
-- A duplicate normalized hostname → generic `409 HOSTNAME_CONFLICT`, never
-  revealing whether it belongs to another tenant. Unknown/cross-tenant/deleted
-  ids → generic `404`.
+- `409 HOSTNAME_CONFLICT` on create means this tenant already has the hostname; a
+  hostname another tenant uses is accepted as a claim, with no hint. On verify it
+  means the DNS proof is good but the hostname is verified elsewhere: nothing
+  changes, the attempt is audited, and it can be repeated after the holder gives
+  the hostname up. Unknown/cross-tenant/deleted ids → generic `404`.
 - `verify` and `set-primary` require an `Idempotency-Key` and are audited, even
   though neither is classified `HIGH_RISK` (same posture as other status-flip
-  actions). `verify` is manual-first — it flips `status` to `active` from the
-  row's own fields, with **no outbound DNS/HTTP call**.
+  actions). `verify` looks up the server-minted TXT record outside any
+  transaction and activates only on an exact match (ADR-0106).
 - `set-primary` is atomic (unset-old-then-set-new inside one transaction) and
   maps the concurrent first-time-primary race to `409 CONCURRENT_UPDATE`.
 
@@ -140,27 +145,30 @@ The worker holds `SELECT` only on `awcms_tenant_domains` (`sql/069`) — the job
 writes nothing back, so a compromised worker cannot alter the hostname->tenant
 mapping that decides whose content a visitor is served.
 
-## Security residual risk — gate before untrusted self-service (M1)
+## Ownership of a hostname, and what remains
 
-`verify` currently activates a domain from in-row fields **without an outbound
-ownership proof** (manual-first; the DNS-token machinery —
-`verification_token_hash` + the Cloudflare/DNS adapter — exists but is not wired).
-Because the global-unique hostname index is scoped `WHERE deleted_at IS NULL`, a
-soft-deleted hostname is re-registerable by another tenant. If untrusted
-multi-tenant self-service verification of shared **`custom_domain`s** is enabled,
-this combination allows a **dangling-DNS domain takeover**: tenant A deletes a
-mapping but leaves DNS pointed at the platform, tenant B re-registers and
-`verify`s the same hostname with no proof, and traffic to the dangling host now
-resolves to tenant B.
+A hostname goes to the tenant that proves control of its DNS zone (ADR-0106):
+the TXT value is minted by the server for each row, so a deleted hostname cannot
+be taken over by a tenant that merely adds it again, also when its DNS still
+points at the platform. A claim that proves nothing blocks nobody.
 
-Mitigations already in place: `verify` is **default-deny** (privileged, seeded)
-and **audited**; subdomains under the platform root are not affected (they are not
-delegated to tenants). **Required before go-live of untrusted self-service custom
-domains:** either keep `custom_domain` activation **operator/manual-gated**, or
-wire real DNS-token ownership proof (write a CSPRNG token to
-`verification_token_hash`, require the tenant to publish the matching TXT/CNAME,
-and confirm it in `verify` via `checkVerificationStatus`). Tracked as the
-tenant-domain hardening follow-up in `docs/awcms/absorb-awcms-micro-roadmap.md`.
+What remains: a verified hostname stays with its tenant until that tenant deletes
+the mapping, also after the domain itself was sold. The new owner of the domain
+gets `409 HOSTNAME_CONFLICT` at verify, and the operator settles it with the old
+tenant. The proof is not repeated after activation.
+The log line `tenant_domain.verification_conflict` names the refused tenant and
+the hostname.
+
+A row activated before ADR-0106 was never proved by DNS, and still holds its
+hostname. This query, run as an operator, lists such rows:
+
+```sql
+SELECT id, tenant_id, normalized_hostname, status
+FROM awcms_tenant_domains
+WHERE deleted_at IS NULL AND status IN ('active', 'suspended')
+  AND (verification_method IS DISTINCT FROM 'dns_txt'
+    OR verification_record_value IS NULL);
+```
 
 ## Tests
 
@@ -172,7 +180,9 @@ tenant-domain hardening follow-up in `docs/awcms/absorb-awcms-micro-roadmap.md`.
 - `tests/public-host-tenant-resolver.test.ts` — `normalizePublicHost` +
   resolution-order branching (mocked deps, no DB).
 - `tests/integration/tenant-domain.integration.test.ts` — DB-gated: directory
-  CRUD/verify/set-primary, cross-tenant global uniqueness, soft-delete reuse,
+  CRUD/verify/set-primary, unproven claims and the one verified row, soft-delete reuse,
   one-primary-per-tenant, and **RLS proven under `awcms_app`** (direct SELECT
   returns 0 rows without tenant context; the `SECURITY DEFINER` lookup resolves
   an active domain and never exposes a secret column).
+- `tests/integration/tenant-domain-routes.integration.test.ts` — DB-gated: the
+  real handlers with two tenants that want one hostname.

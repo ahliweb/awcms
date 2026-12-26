@@ -91,3 +91,22 @@ The `Idempotency-Key` requirement is not a rate limit; a caller mints a fresh on
 **Verification now depends on DNS resolution from the application host.** A deployment with no outbound DNS cannot verify domains, and will say so with a `503` rather than pretending. `tenant-domain-dns-verify` joins the provider circuit breakers already reported by `/api/v1/database/pool/health`.
 
 **`verification_token_hash` is still written by nothing.** The challenge is not a secret — it is published in DNS, and its security property is unguessability before publication, not confidentiality after — so it lives in `verification_record_value`, a public column, exactly as the schema intended.
+
+## Amendment 1 (2026-12-26): only a proven hostname is held
+
+`sql/046` made a hostname unique over all live rows, from before this ADR, when a claim and an activation were nearly the same thing. After it, a claim proves nothing, yet it still kept every other tenant from adding the hostname, without an end date, and the refusal told them that somebody had it.
+
+**A hostname is held by a proof, not by a claim.** `sql/1040` replaces the one index with two:
+
+- One live row per hostname **within a tenant**.
+- One **verified** row per hostname in the whole deployment: `active`, or `suspended` with `verified_at` set. Suspending pauses a mapping, it does not give the hostname away. The `verified_at` condition is there because `PATCH` can move a never-verified row to `suspended`.
+
+What follows from it:
+
+- **Creating a mapping never tells whether another tenant has the hostname.** `409 HOSTNAME_CONFLICT` now means "you already have it".
+- **Verification decides.** If the TXT record is found but another row holds the hostname as verified, the answer is `409 HOSTNAME_CONFLICT`, the row stays as it was, and the attempt is written to the caller's own audit trail. The answer does not say who holds it. It is given only to somebody who proved control of the zone. It is not stored against the `Idempotency-Key`, because the holder can give the hostname up at any time.
+- **Leaving the verified state gives the hostname up.** `PATCH` to `pending_verification` or `failed` clears `verified_at`, and `suspended` keeps it only when the row still held the hostname. Without this a row could hold its hostname again without a new proof. The earlier proof stays in the audit trail.
+- **Two proofs at the same moment:** the unique index lets one through; the other waits for that transaction and then gets the same `409`.
+- **The lookup function returns the `active` row only.** It used to return every live row and its callers read the first one, which was safe only while there was at most one.
+
+Not chosen: an expiry for unproven claims (a job that deletes customers' rows, for claims that now block nobody), a cap per tenant (same reason), and letting a new proof take a verified hostname over automatically. A takeover would switch a running site to another tenant on the strength of one DNS answer. When a domain changes hands, the old holder deletes its mapping.

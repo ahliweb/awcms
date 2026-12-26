@@ -204,9 +204,9 @@ describe("the send destination", () => {
   });
 
   test("the port is a new minor version", () => {
-    expect(CAPABILITY_CONTRACT_VERSIONS.crm_lead).toBe("1.4.0");
+    expect(CAPABILITY_CONTRACT_VERSIONS.crm_lead).toBe("1.5.0");
     expect(readFileSync("awcms-family-compatibility.yaml", "utf8")).toContain(
-      '    crm_lead: "1.4.0"'
+      '    crm_lead: "1.5.0"'
     );
   });
 });
