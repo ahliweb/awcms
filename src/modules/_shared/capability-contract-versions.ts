@@ -248,6 +248,11 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // a tenant (not deleted, not revoked), a boolean out. Consumed by
     // `crm_leads`' intake-rule writer. First assigned number.
     website_source: "1.0.0",
+    // website_submission is provided by `website_engagement` (Issue #2340), port
+    // `_shared/ports/website-submission-port.ts`: withdraw one submission without
+    // a person, and the ids of the submissions that carry one of a contact's
+    // values. No consumer in this repository. First assigned number.
+    website_submission: "1.0.0",
     // telegram_bot_source is provided by `telegram_engagement` (Issue #1674), port
     // `_shared/ports/telegram-bot-source-port.ts`: whether a channel account is a
     // customer Telegram bot of a tenant (an `active` endpoint, an account neither deleted, disabled nor revoked), a boolean

@@ -1915,7 +1915,10 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
           tx`SELECT * FROM awcms_engagement_submissions`,
         (tx: Bun.TransactionSQL) =>
           tx`SELECT token_hash FROM awcms_engagement_sources`,
-        (tx: Bun.TransactionSQL) => tx`SELECT id FROM awcms_engagement_sources`,
+        // sql/1025 (Issue #2340) opened `id`, `tenant_id` and `code`, and no more.
+        (tx: Bun.TransactionSQL) =>
+          tx`SELECT name FROM awcms_engagement_sources`,
+        (tx: Bun.TransactionSQL) => tx`SELECT * FROM awcms_engagement_sources`,
         (tx: Bun.TransactionSQL) =>
           tx`SELECT tenant_id FROM awcms_engagement_source_domains`,
         (tx: Bun.TransactionSQL) =>

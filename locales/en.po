@@ -11420,6 +11420,12 @@ msgstr ""
 msgid "Controller decision"
 msgstr ""
 
+msgid "Consent not confirmed in time"
+msgstr ""
+
+msgid "Erasure request carried out"
+msgstr ""
+
 msgid "Origin header"
 msgstr ""
 

@@ -11373,6 +11373,12 @@ msgstr "Persetujuan ditarik"
 msgid "Controller decision"
 msgstr "Keputusan pengendali"
 
+msgid "Consent not confirmed in time"
+msgstr "Persetujuan tidak dikonfirmasi tepat waktu"
+
+msgid "Erasure request carried out"
+msgstr "Permintaan penghapusan dilaksanakan"
+
 msgid "Origin header"
 msgstr "Header Origin"
 
