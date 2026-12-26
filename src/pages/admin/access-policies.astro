@@ -173,6 +173,7 @@ const scopeOf = (policy: AbacPolicyRecord): string =>
   {canRead && canAnalyze && (
     <section class="fade-in-up" aria-labelledby="simulate-legend">
       <form
+        method="post"
         id="policy-simulate-form"
         class="admin-create-form"
         data-verdict-allow={t("Allow")}

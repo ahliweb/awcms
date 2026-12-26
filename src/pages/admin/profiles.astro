@@ -101,6 +101,7 @@ const canCreate = screen.state === "allowed" && screen.data.canCreate;
 
   {canCreate && (
     <form
+      method="post"
       id="profile-create-form"
       class="admin-create-form fade-in-up"
       novalidate

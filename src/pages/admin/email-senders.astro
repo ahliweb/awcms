@@ -757,7 +757,12 @@ function laneText(lane: EmailSenderLane | null): string {
               </span>
             </p>
           ) : (
-            <form id="email-test-send-form" class="admin-form" novalidate>
+            <form
+              method="post"
+              id="email-test-send-form"
+              class="admin-form"
+              novalidate
+            >
               <label for="email-test-send-sender">{t("Sender")}</label>
               <select id="email-test-send-sender" name="sender" required>
                 {readySenders.map((sender) => (
@@ -878,7 +883,12 @@ function laneText(lane: EmailSenderLane | null): string {
                 </tbody>
               </table>
             </div>
-            <form id="email-recipient-add-form" class="admin-form" novalidate>
+            <form
+              method="post"
+              id="email-recipient-add-form"
+              class="admin-form"
+              novalidate
+            >
               <label for="email-recipient-add-input">
                 {t("Add an address")}
               </label>

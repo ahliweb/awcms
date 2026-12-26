@@ -728,7 +728,11 @@ const monthAgo =
           {data.canConfigure && (
             <section aria-labelledby="tax-draft-heading">
               <h3 id="tax-draft-heading">{t("Create a draft version")}</h3>
-              <form id="rule-version-form" class="admin-create-form">
+              <form
+                method="post"
+                id="rule-version-form"
+                class="admin-create-form"
+              >
                 <p class="admin-card-hint">
                   {t(
                     "A draft changes nothing until it is published. Using an existing profile code adds the next version of that profile; a new code starts a new profile. This product ships no country profile: the rates and categories are yours to supply and verify."

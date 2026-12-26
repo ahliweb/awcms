@@ -612,7 +612,7 @@ const decidedColumns = canRevokeException ? 7 : 6;
           {canCreateAssignment && (
             <>
               <h3>{t("Assign a scope")}</h3>
-              <form id="assign-scope-form" class="admin-form">
+              <form method="post" id="assign-scope-form" class="admin-form">
                 <p class="admin-card-hint">
                   {t(
                     "Ids, not pickers: a selectable list of every tenant user is a directory this module gates separately, and"
@@ -808,7 +808,11 @@ const decidedColumns = canRevokeException ? 7 : 6;
             ) : (
               <>
                 <h3>{t("Request an exception")}</h3>
-                <form id="request-exception-form" class="admin-form">
+                <form
+                  method="post"
+                  id="request-exception-form"
+                  class="admin-form"
+                >
                   <p class="admin-card-hint">
                     {t(
                       "Filing one grants nothing: it is `pending` until a DIFFERENT person approves it, and it expires on its own."

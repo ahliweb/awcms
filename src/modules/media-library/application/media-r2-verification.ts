@@ -64,7 +64,13 @@ export type NewsMediaR2VerificationRejectionReason =
   | "checksum_mismatch";
 
 export type NewsMediaR2VerificationResult =
-  | { outcome: "accepted"; sizeBytes: number; checksumSha256: string }
+  | {
+      outcome: "accepted";
+      sizeBytes: number;
+      checksumSha256: string;
+      /** The very bytes that were checked; the caller stores these, not the key's current content. */
+      bytes: Uint8Array;
+    }
   | { outcome: "rejected"; reason: NewsMediaR2VerificationRejectionReason }
   | { outcome: "provider_error"; error: string };
 
@@ -134,6 +140,7 @@ export async function verifyNewsMediaR2Object(
     // Authoritative — the length of the bytes actually read in step 2,
     // never `head.sizeBytes`.
     sizeBytes: get.bytes.byteLength,
-    checksumSha256: computedChecksumSha256
+    checksumSha256: computedChecksumSha256,
+    bytes: get.bytes
   };
 }

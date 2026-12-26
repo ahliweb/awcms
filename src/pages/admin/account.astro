@@ -331,7 +331,7 @@ const themeOptions = [
       )}
     </p>
 
-    <form id="account-profile-form" class="admin-form">
+    <form method="post" id="account-profile-form" class="admin-form">
       <div class="admin-field">
         <label for="account-display-name">{t("Display name")}</label>
         <input
@@ -398,7 +398,7 @@ const themeOptions = [
       )}
     </p>
 
-    <form id="account-preferences-form" class="admin-form">
+    <form method="post" id="account-preferences-form" class="admin-form">
       <div class="admin-field">
         <label for="account-locale">{t("Language")}</label>
         <select id="account-locale" name="locale">
@@ -501,7 +501,7 @@ const themeOptions = [
   >
     <h2 id="account-password-heading">{t("Password")}</h2>
 
-    <form id="account-password-form" class="admin-form">
+    <form method="post" id="account-password-form" class="admin-form">
       <div class="admin-field">
         <label for="account-current-password">{t("Current password")}</label>
         <input
@@ -592,7 +592,7 @@ const themeOptions = [
         the password is posted to `enroll/start` and never stored client-side.
         Not `required`: a person who signs in through an identity provider has no
         password to type and the server answers what they need to do instead. */}
-    <form id="account-mfa-start-form" class="admin-form" hidden>
+    <form method="post" id="account-mfa-start-form" class="admin-form" hidden>
       <p class="admin-card-hint">
         {t(
           "For your security, confirm your current password before setting up two-factor authentication. You will get an email telling you it was added."
@@ -625,7 +625,7 @@ const themeOptions = [
       <p class="account-secret">
         <code id="account-mfa-secret"></code>
       </p>
-      <form id="account-mfa-verify-form" class="admin-form">
+      <form method="post" id="account-mfa-verify-form" class="admin-form">
         <div class="admin-field">
           <label for="account-mfa-code">{t("Six-digit code")}</label>
           <input

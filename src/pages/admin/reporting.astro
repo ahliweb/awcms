@@ -794,7 +794,7 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
       </div>
 
       {canConfigureExports && projectionKeys.length > 0 && (
-        <form id="export-create-form" class="admin-create-form">
+        <form method="post" id="export-create-form" class="admin-create-form">
           <p class="form-legend">{t("Schedule a new export")}</p>
           <p
             id="export-create-error"
@@ -844,7 +844,7 @@ const exportConfigColumns = canConfigureExports ? 6 : 5;
       )}
 
       {showExportActions && (
-        <form id="export-trigger-form" class="admin-create-form">
+        <form method="post" id="export-trigger-form" class="admin-create-form">
           <p class="form-legend">{t("Export once, now")}</p>
           <p
             id="export-trigger-error"

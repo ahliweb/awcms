@@ -13803,6 +13803,34 @@ export function checkSyncHmacSecretNotDefault(
   };
 }
 
+export function checkSyncLegacySignaturesRefused(
+  env: NodeJS.ProcessEnv = process.env
+): SecurityCheckResult {
+  const name = "Sync refuses legacy v1 signatures";
+  const severity = env.APP_ENV === "production" ? "critical" : "warning";
+
+  if (
+    env.AWCMS_SYNC_ENABLED !== "true" ||
+    env.SYNC_HMAC_ALLOW_LEGACY !== "true"
+  ) {
+    return {
+      name,
+      severity,
+      status: "pass",
+      evidence:
+        'Sync is disabled, or SYNC_HMAC_ALLOW_LEGACY is not "true", so only v2 signatures can authenticate.'
+    };
+  }
+
+  return {
+    name,
+    severity,
+    status: "fail",
+    evidence:
+      "AWCMS_SYNC_ENABLED=true and SYNC_HMAC_ALLOW_LEGACY=true: v1 signatures, which are not bound to a tenant or a node, are accepted. Move every node to X-AWCMS-Signature-Version: 2, then unset the variable."
+  };
+}
+
 // ---------------------------------------------------------------------------
 // MFA TOTP secret encryption key is configured when MFA is enabled (critical)
 // ---------------------------------------------------------------------------
@@ -18713,6 +18741,7 @@ export async function runSecurityReadinessChecks(): Promise<
     checkEnvConfigValid(),
     await checkPayrollAddendumOnRecord(),
     checkSyncHmacSecretNotDefault(),
+    checkSyncLegacySignaturesRefused(),
     checkMfaEncryptionKeyConfigured(),
     checkMfaRecoveryPepperConfigured(),
     checkSsoCredentialEncryptionKeyConfigured(),

@@ -131,6 +131,9 @@ export const CENTRAL_WRITE_WAVE: readonly string[] = [
   // a defect makes the attempt succeed. That is the case it exists to catch.
   "api-authorization-first.e2e.ts",
   "api-body-auth-boundary.e2e.ts",
+  // Submits forms with the page scripts blocked. The admin case sends a POST the
+  // app ignores, which the read-wave fixture would still refuse.
+  "forms-before-script.e2e.ts",
   "admin-email-templates-create.e2e.ts",
   "admin-modules-toggle.e2e.ts",
   // Issue #1221 — drives the media uploader with an oversize JPEG and GIF. The

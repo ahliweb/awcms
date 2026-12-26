@@ -377,7 +377,11 @@ const hasTenantWideHold = holds.some(
           "Counts what a purge WOULD do for one tenant-scoped table, right now. Read-only by construction: it writes nothing, not even a run record, and an active legal hold is applied before anything is reported purgeable."
         )}
       </p>
-      <form id="data-lifecycle-plan-form" class="admin-create-form">
+      <form
+        method="post"
+        id="data-lifecycle-plan-form"
+        class="admin-create-form"
+      >
         <p
           id="data-lifecycle-plan-error"
           class="admin-create-error"
@@ -476,7 +480,11 @@ const hasTenantWideHold = holds.some(
           "A hold overrides ordinary retention and purge and cannot be bypassed by tenant policy. Leave the table unset for a tenant-wide hold that covers every registered table. Both the reason and the authority reference are recorded as the evidence that later justifies withholding this data."
         )}
       </p>
-      <form id="data-lifecycle-hold-form" class="admin-create-form">
+      <form
+        method="post"
+        id="data-lifecycle-hold-form"
+        class="admin-create-form"
+      >
         <p
           id="data-lifecycle-hold-error"
           class="admin-create-error"
@@ -626,6 +634,7 @@ const hasTenantWideHold = holds.some(
                 <details class="hold-release">
                   <summary>{t("Release")}</summary>
                   <form
+                    method="post"
                     class="admin-create-form"
                     data-release-form
                     data-hold-id={hold.id}

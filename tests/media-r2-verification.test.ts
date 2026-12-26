@@ -31,6 +31,9 @@ function unusedListObjects(): never {
     "listObjects should not be called by verifyNewsMediaR2Object"
   );
 }
+function unusedPutObject(): never {
+  throw new Error("putObject should not be called by verifyNewsMediaR2Object");
+}
 function unusedDeleteObject(): never {
   throw new Error(
     "deleteObject should not be called by verifyNewsMediaR2Object"
@@ -53,6 +56,7 @@ function fakeClient(overrides: {
     getObject: async () =>
       overrides.get ?? { ok: true, sizeExceeded: false, bytes: JPEG_BYTES },
     listObjects: unusedListObjects,
+    putObject: unusedPutObject,
     deleteObject: unusedDeleteObject
   };
 }
@@ -69,6 +73,7 @@ describe("verifyNewsMediaR2Object (Issue #634)", () => {
         return { ok: true, sizeExceeded: false, bytes: JPEG_BYTES };
       },
       listObjects: unusedListObjects,
+      putObject: unusedPutObject,
       deleteObject: unusedDeleteObject
     };
 
@@ -99,6 +104,7 @@ describe("verifyNewsMediaR2Object (Issue #634)", () => {
         return { ok: true, sizeExceeded: false, bytes: JPEG_BYTES };
       },
       listObjects: unusedListObjects,
+      putObject: unusedPutObject,
       deleteObject: unusedDeleteObject
     };
 
