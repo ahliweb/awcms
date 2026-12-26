@@ -34,6 +34,8 @@ import {
   PATCH as patchLead
 } from "../../src/pages/api/v1/crm-leads/leads/[id]/index";
 import { POST as anonymizeLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/anonymize";
+import { POST as convertLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/conversions";
+import { POST as moveLead } from "../../src/pages/api/v1/crm-leads/leads/[id]/move";
 import { POST as createLead } from "../../src/pages/api/v1/crm-leads/leads/index";
 import { POST as mergeLeads } from "../../src/pages/api/v1/crm-leads/leads/merge";
 
@@ -204,6 +206,62 @@ suite("crm_lead port: the destination of a send (Issue #2336, AC4)", () => {
     }
   });
 
+  test("an erased contact point is no_contact", async () => {
+    const lead = await makeLead([{ kind: "phone", value: PHONE }]);
+    const [phone] = await pointsOf(lead.id, "phone");
+
+    // An erasure of the module empties the whole lead; this is the one condition
+    // alone, on a lead that is still open.
+    await admin().begin(async (tx) => {
+      await tx`SET LOCAL session_replication_role = replica`;
+      await tx`
+        UPDATE awcms_crm_lead_contact_points
+        SET erased_at = now(), value_encrypted = NULL, value_hash = NULL,
+            value_masked = NULL
+        WHERE id = ${phone!}
+      `;
+    });
+
+    for (const contactPointId of [undefined, phone!]) {
+      expect(
+        await resolve({
+          leadId: lead.id,
+          kind: "phone",
+          ...(contactPointId ? { contactPointId } : {})
+        })
+      ).toEqual({ outcome: "no_contact" });
+    }
+  });
+
+  test("a converted lead is still a destination", async () => {
+    const lead = await makeLead([{ kind: "phone", value: PHONE }]);
+    const moved = await call(moveLead, {
+      method: "POST",
+      path: `${BASE}/leads/${lead.id}/move`,
+      params: { id: lead.id },
+      body: { expectedVersion: lead.version, toStageKey: "contacted" },
+      token: world.owner.token
+    });
+    const converted = await call(convertLead, {
+      method: "POST",
+      path: `${BASE}/leads/${lead.id}/conversions`,
+      params: { id: lead.id },
+      body: {
+        mode: "authority_confirmed",
+        expectedVersion: moved.body.data.version,
+        externalCustomerRef: "cust-destination-2336",
+        evidenceRef: "invoice-destination-2336"
+      },
+      token: world.owner.token
+    });
+
+    expect(converted.status, JSON.stringify(converted.body)).toBe(201);
+    expect(await resolve({ leadId: lead.id, kind: "phone" })).toMatchObject({
+      outcome: "resolved",
+      value: PHONE
+    });
+  });
+
   test("unknown and deleted leads are not_found; merged and anonymised ones are not_open", async () => {
     const deleted = await makeLead([{ kind: "phone", value: PHONE }]);
     const survivor = await makeLead([]);
@@ -242,20 +300,27 @@ suite("crm_lead port: the destination of a send (Issue #2336, AC4)", () => {
     expect(await outcome(erased.id)).toBe("not_open");
   });
 
-  test("a lead of another tenant is not_found", async () => {
+  test("a lead of another tenant is not_found: by the tenant argument alone, and by the transaction's tenant alone", async () => {
     const lead = await makeLead([{ kind: "phone", value: PHONE }]);
-    const answer = await withTenantOrThrow(
-      getHandlerDatabaseClient(),
-      crypto.randomUUID(),
-      (tx) =>
-        createCrmLeadContactPortAdapter().resolveContactDestination(
-          tx,
-          crypto.randomUUID(),
-          { leadId: lead.id, kind: "phone" }
-        )
-    );
+    const other = crypto.randomUUID();
+    // As the request role: the role the tests connect with is above row level
+    // security, which is the half that the second case is about.
+    const ask = (transaction: string, argument: string) =>
+      withTenantOrThrow(getHandlerDatabaseClient(), transaction, async (tx) => {
+        await tx`SET LOCAL ROLE awcms_app`;
 
-    expect(answer).toEqual({ outcome: "not_found" });
+        return createCrmLeadContactPortAdapter().resolveContactDestination(
+          tx,
+          argument,
+          { leadId: lead.id, kind: "phone" }
+        );
+      });
+
+    expect((await ask(world.tenantId, world.tenantId)).outcome).toBe(
+      "resolved"
+    );
+    expect(await ask(world.tenantId, other)).toEqual({ outcome: "not_found" });
+    expect(await ask(other, world.tenantId)).toEqual({ outcome: "not_found" });
   });
 
   test("a malformed request is input_invalid, and an adapter without a key ring or with another one never answers a value", async () => {

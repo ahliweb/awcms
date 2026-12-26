@@ -11,6 +11,8 @@
  *   - read before writing the refusal's audit stamp         -> "one statement" fails;
  *   - read a key ring inside the shared port adapter        -> "jobs" fails;
  *   - import the decrypting adapter anywhere unreviewed     -> "importers" fails;
+ *   - give the shared adapter a key ring somewhere else     -> "key ring" fails;
+ *   - ask for `leads.read` after the attempt, or not at all -> "order" fails;
  *   - grant the permission to a role in the migration       -> "seed" fails.
  */
 import { readFileSync } from "node:fs";
@@ -48,7 +50,7 @@ const importsOf = (text: string) =>
 const DECRYPTING_ADAPTER_IMPORTERS: readonly string[] = [];
 
 describe("contact reveal: permission (Issue #2336)", () => {
-  test("its own high-risk key, declared once, seeded, and given to no existing role", () => {
+  test("its own high-risk key, declared once, seeded, and given to no role by the migration", () => {
     const guard = CRM_LEADS_GUARDS.revealContactPoints;
 
     expect(
@@ -94,13 +96,15 @@ describe("contact reveal: the route", () => {
     }
   });
 
-  test("order: switch, keys, id shape, attempt, then BOTH decisions and the lookup, and only then the value and its audit row", () => {
+  test("order: switch, leads.read, keys, id shape, attempt, then BOTH decisions and the lookup, and only then the value and its audit row", () => {
     const steps = [
       "mutationRefusal(auth)",
+      "authorizeInTransaction(",
+      "return read.denied",
       "requireRings()",
       "badId(",
       "takeRevealSlot(",
-      "CRM_LEADS_GUARDS.readLeads",
+      "CRM_LEADS_GUARDS.readLeads,\n      leadId",
       "CRM_LEADS_GUARDS.revealContactPoints,\n      leadId",
       "readRevealableContact(",
       "decryptFieldToString(",
@@ -178,6 +182,25 @@ describe("the send destination", () => {
     }
 
     expect(importers.sort()).toEqual([...DECRYPTING_ADAPTER_IMPORTERS].sort());
+  });
+
+  test("the shared adapter gets a key ring from the decrypting adapter only", () => {
+    const callers: string[] = [];
+
+    for (const root of ["src", "scripts"]) {
+      for (const file of new Bun.Glob("**/*.{ts,tsx,mjs,astro}").scanSync(
+        root
+      )) {
+        const path = `${root}/${file}`;
+
+        if (path === SHARED_ADAPTER) continue;
+        if (/\bcreateCrmLeadPortAdapter\(\s*[^\s)]/.test(source(path))) {
+          callers.push(path);
+        }
+      }
+    }
+
+    expect(callers).toEqual([DECRYPTING_ADAPTER]);
   });
 
   test("the port is a new minor version", () => {

@@ -193,6 +193,10 @@ const forge = (work: (tx: Bun.TransactionSQL) => Promise<unknown>) =>
  * The statements one request EXECUTES, in order, as their SQL text without
  * values. The pool the route itself uses is wrapped for the duration, so nothing
  * the route does inside its transaction is out of sight.
+ *
+ * The stamp of the session's last use is left out: it is written at most once
+ * per interval, so whether a request writes it depends on the clock and not on
+ * the ids that were asked for.
  */
 async function statementsOf(work: () => Promise<unknown>): Promise<string[]> {
   const pool = getHandlerDatabaseClient() as unknown as {
@@ -219,7 +223,11 @@ async function statementsOf(work: () => Promise<unknown>): Promise<string[]> {
         query.then = (...thenArgs: unknown[]) => {
           if (!counted) {
             counted = true;
-            seen.push(text(args));
+            const statement = text(args);
+
+            if (!statement.includes("SET last_seen_at = now()")) {
+              seen.push(statement);
+            }
           }
 
           return then(...thenArgs);
@@ -449,13 +457,48 @@ suite("crm_leads contact reveal (Issue #2336)", () => {
       expect(await attemptsOf(reader)).toBe(0);
     });
 
-    test("contact_points.reveal alone is not enough: the lead must be readable too", async () => {
-      const lead = await makeLead(world.pipe.wide);
-      const revealer = await newPerson({ tenantWideKeys: [REVEAL] });
-      const res = await reveal(revealer.token, lead.id, lead.points[0]!);
+    // The rollback switch of ADR-0181 makes the scope decision answer yes for
+    // everybody, so `leads.read` must be asked for on its own as well.
+    describe.each([
+      ["with the scope enforced", undefined],
+      ["with the scope switched off", "false"]
+    ])("%s", (_name, enforced) => {
+      beforeEach(() => {
+        if (enforced !== undefined) {
+          process.env.CRM_LEADS_SCOPE_ENFORCED = enforced;
+        }
+      });
 
-      expect(res.status).toBe(404);
-      expect(await attemptsOf(revealer)).toBe(1);
+      afterEach(() => {
+        delete process.env.CRM_LEADS_SCOPE_ENFORCED;
+      });
+
+      test("contact_points.reveal alone is 403, the same for every id, and nothing is counted", async () => {
+        const lead = await makeLead(world.pipe.wide);
+        const revealer = await newPerson({ tenantWideKeys: [REVEAL] });
+        const res = await reveal(revealer.token, lead.id, lead.points[0]!);
+        const unknown = await reveal(
+          revealer.token,
+          crypto.randomUUID(),
+          crypto.randomUUID()
+        );
+
+        expect(res.status, JSON.stringify(res.body)).toBe(403);
+        expect(res.body.error!.code).toBe("ACCESS_DENIED");
+        expect(shape(unknown)).toEqual(shape(res));
+        expect(await attemptsOf(revealer)).toBe(0);
+        expect(await auditRows(REVEAL_ACTION, revealer)).toHaveLength(0);
+      });
+
+      test("a holder of both keys gets the value, counted and audited", async () => {
+        const lead = await makeLead(world.pipe.wide);
+        const res = await reveal(person.token, lead.id, lead.points[0]!);
+
+        expect(res.status, JSON.stringify(res.body)).toBe(200);
+        expect(res.body.data).toMatchObject({ value: EMAIL });
+        expect(await attemptsOf(person)).toBe(1);
+        expect(await auditRows(REVEAL_ACTION, person)).toHaveLength(1);
+      });
     });
 
     test("either key held only for one office limits the reveal to that office", async () => {
@@ -750,6 +793,10 @@ suite("crm_leads contact reveal (Issue #2336)", () => {
       expect(wideUnknown.length).toBeGreaterThan(5);
 
       for (const lead of [deleted, revoked, anonymised]) {
+        // The session's stamp falls due between two of the requests.
+        await admin()`
+          UPDATE awcms_sessions SET last_seen_at = now() - interval '10 minutes'
+        `;
         expect(await trace(person, lead.id, lead.points[0]!)).toEqual(
           wideUnknown
         );
