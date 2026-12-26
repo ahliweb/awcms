@@ -42,32 +42,25 @@ signature = HMAC-SHA256(secret, "v2:<tenantId>:<nodeCode>:<timestamp>:<body>")
 - Implementasi kanonik ada di repo **awcms** (`domain/sync-hmac.ts`
   `computeSyncSignatureV2` / `verifySyncSignatureV2`).
 
-### v1 — legacy, RENTAN (transisi saja)
+### v1 — legacy, ditolak secara bawaan
 
 ```text
 signature = HMAC-SHA256(secret, "<timestamp>.<body>")
 ```
 
-- Dipakai bila node **tidak** mengirim `X-AWCMS-Signature-Version`.
-- Tenant & node tidak terikat → **masih bisa dipalsukan lintas-tenant**. Ada
-  hanya supaya node lama tetap jalan selama migrasi.
-- Diterima **hanya** selama env `SYNC_HMAC_ALLOW_LEGACY` bukan `false`
-  (default: mengizinkan). Operator men-set `SYNC_HMAC_ALLOW_LEGACY=false`
-  setelah semua node pindah ke v2 untuk menolak v1 sepenuhnya.
-- **Celah tertutup penuh hanya saat `SYNC_HMAC_ALLOW_LEGACY=false` DAN semua
-  node memakai v2.** Jangan klaim advisory tertutup sebelum kedua syarat itu.
+- Dipakai ketika node **tidak** mengirim `X-AWCMS-Signature-Version: 2`.
+- Tenant dan node tidak diikat, sehingga ia **ditolak secara bawaan**.
+- `SYNC_HMAC_ALLOW_LEGACY=true` (persis) menerimanya selama node lama dipindah ke
+  v2. `security:readiness` gagal di production selama itu aktif.
+- Urutan upgrade: node mengirim v2 dulu, baru server di-upgrade.
 
 ### Koordinasi lintas-repo
 
 v2 kanonik di **awcms** (base ini), dan sejak ADR-0055 tidak ada repo keluarga
-lain yang memikul implementasi node. Syaratnya karena itu dinyatakan ulang
-terhadap deployment NYATA, bukan terhadap repo arsip: **setiap node sync yang
-benar-benar berjalan** wajib memakai material v2 yang persis sama sebelum
-`SYNC_HMAC_ALLOW_LEGACY=false` diaktifkan. (Kalimat sebelumnya menggantungkan
-saklar ini pada pembaruan **awcms-mini** — repo arsip yang tidak akan pernah
-diperbarui, sehingga syaratnya tidak akan pernah terpenuhi dan celah v1 tidak
-akan pernah bisa dinyatakan tertutup.) Idealnya
-lanjutkan ke **secret per-node** (saran advisory ke-3) — di luar scope patch ini.
+lain yang membawa implementasi node. Karena itu syaratnya dinyatakan terhadap
+deployment NYATA: **setiap node sync yang benar-benar berjalan** harus mengirim
+materi v2 yang persis sama sebelum servernya di-upgrade ke rilis yang menolak v1.
+Secret per node belum diimplementasikan.
 
 ## Registrasi node — default `inactive` + approve admin
 
@@ -89,10 +82,10 @@ terapan.)
 ## Aturan validasi
 
 1. Signature **wajib** ada; tolak jika kosong.
-2. Timestamp valid; **max skew default 300 detik** (anti replay).
+2. Timestamp valid; **max skew default 300 detik, paling besar 600** (anti replay).
 3. **Timing-safe compare** untuk signature (kedua versi).
 4. v2: material mengikat tenant+node — tenant-swap otomatis invalid.
-5. v1 diterima hanya bila `SYNC_HMAC_ALLOW_LEGACY` ≠ `false`.
+5. v1 diterima hanya bila `SYNC_HMAC_ALLOW_LEGACY` = `true`.
 6. Node **inactive** ditolak (`node.status !== "active"` → 403); node baru
    auto-register `inactive` dan wajib approve admin.
 7. Duplicate event idempotent (tidak dobel) — lihat `awcms-idempotency`.
@@ -121,7 +114,7 @@ sequenceDiagram
 ## Verifikasi (test)
 
 - v2 tenant-swap ditolak (material beda → HMAC beda).
-- v1 diterima saat `SYNC_HMAC_ALLOW_LEGACY=true`, ditolak saat `false`.
+- v1 ditolak secara bawaan, diterima saat `SYNC_HMAC_ALLOW_LEGACY=true`.
 - Node auto-register `inactive` → pull ditolak; node `active` tetap jalan.
 - HMAC valid diterima; invalid/expired ditolak.
 - Duplicate batch idempotent; checkpoint updated.

@@ -224,7 +224,61 @@ describe("verifySyncHeaders (versioned)", () => {
     }
   });
 
-  test("v1: accepted while legacy is allowed (default)", () => {
+  test("v1: refused by default, with the header that v2 needs named", () => {
+    const ts = freshTimestamp();
+    const body = "{}";
+    const sig = computeSyncSignature(SECRET, ts, body);
+
+    for (const version of [null, "1", "3"]) {
+      const result = verifySyncHeaders(TENANT_A, NODE, ts, sig, version, body);
+
+      expect(result.ok).toBe(false);
+      if (!result.ok) {
+        expect(result.status).toBe(401);
+        expect(result.message).toContain("X-AWCMS-Signature-Version: 2");
+      }
+    }
+  });
+
+  test("v1: only the exact value \"true\" opts in", () => {
+    const ts = freshTimestamp();
+    const sig = computeSyncSignature(SECRET, ts, "{}");
+
+    for (const value of ["", "TRUE", "1", "yes"]) {
+      process.env.SYNC_HMAC_ALLOW_LEGACY = value;
+
+      expect(
+        verifySyncHeaders(TENANT_A, NODE, ts, sig, null, "{}").ok
+      ).toBe(false);
+    }
+  });
+
+  test.each([
+    ["not-a-number", 301, false],
+    ["not-a-number", 299, true],
+    ["", 299, true],
+    ["-5", 299, true],
+    ["0", 299, true],
+    ["Infinity", 601, false],
+    ["999999999", 601, false],
+    ["999999999", 599, true],
+    ["60", 61, false],
+    ["60", 59, true]
+  ])(
+    "skew setting %p with a timestamp %p s old is accepted: %p",
+    (setting, ageSeconds, accepted) => {
+      process.env.AWCMS_SYNC_MAX_SKEW_SEC = setting;
+      const ts = new Date(Date.now() - ageSeconds * 1000).toISOString();
+      const sig = computeSyncSignatureV2(SECRET, TENANT_A, NODE, ts, "{}");
+
+      expect(verifySyncHeaders(TENANT_A, NODE, ts, sig, "2", "{}").ok).toBe(
+        accepted
+      );
+    }
+  );
+
+  test("v1: accepted while legacy is explicitly allowed", () => {
+    process.env.SYNC_HMAC_ALLOW_LEGACY = "true";
     const ts = freshTimestamp();
     const body = "{}";
     const sig = computeSyncSignature(SECRET, ts, body);

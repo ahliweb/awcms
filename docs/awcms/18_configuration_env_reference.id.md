@@ -372,12 +372,12 @@ meloloskan 3 MB di jalur itu.
 
 ### Sync & node
 
-| Var                       | Wajib     | Default | Sensitif | Fungsi                                                                                                    |
-| ------------------------- | --------- | ------- | -------- | --------------------------------------------------------------------------------------------------------- |
-| `AWCMS_SYNC_ENABLED`      | –         | `false` | –        | Aktifkan sync hybrid (offline-first outbox)                                                               |
-| `AWCMS_SYNC_HMAC_SECRET`  | bila sync | –       | Ya       | Signature HMAC                                                                                            |
-| `AWCMS_SYNC_MAX_SKEW_SEC` | –         | `300`   | –        | Toleransi anti-replay                                                                                     |
-| `SYNC_HMAC_ALLOW_LEGACY`  | –         | `true`  | –        | Terima signature v1 (tak mengikat tenant/node, rentan GHSA-c972); set `false` setelah semua node kirim v2 |
+| Var                       | Wajib     | Default | Sensitif | Fungsi                                                                                                                                                                                |
+| ------------------------- | --------- | ------- | -------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `AWCMS_SYNC_ENABLED`      | –         | `false` | –        | Aktifkan sync hybrid (offline-first outbox)                                                                                                                                           |
+| `AWCMS_SYNC_HMAC_SECRET`  | bila sync | –       | Ya       | Signature HMAC                                                                                                                                                                        |
+| `AWCMS_SYNC_MAX_SKEW_SEC` | –         | `300`   | –        | Toleransi anti-replay dalam detik, 1 sampai 600. Runtime membatasi nilai lebih besar ke 600 dan membaca bukan-angka sebagai 300                                                       |
+| `SYNC_HMAC_ALLOW_LEGACY`  | –         | `false` | –        | Terima signature v1, yang tidak mengikat tenant atau node. Ditolak secara bawaan; `true` hanya selama node lama dipindah ke v2. `security:readiness` gagal di production selama aktif |
 
 Identitas node direncanakan berasal dari tabel `awcms_sync_nodes` (DB),
 teregistrasi otomatis lewat header/HMAC saat request sync pertama — bukan
@@ -628,7 +628,7 @@ AUTH_SSO_MAX_PROVIDERS_PER_TENANT=20
 AWCMS_SYNC_ENABLED=false
 AWCMS_SYNC_HMAC_SECRET=change-me
 AWCMS_SYNC_MAX_SKEW_SEC=300
-SYNC_HMAC_ALLOW_LEGACY=true
+SYNC_HMAC_ALLOW_LEGACY=false
 
 # Storage
 OBJECT_SYNC_UPLOAD_TIMEOUT_MS=10000

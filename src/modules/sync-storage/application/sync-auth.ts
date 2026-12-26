@@ -1,5 +1,6 @@
 import {
   isTimestampWithinSkew,
+  resolveSyncMaxSkewSeconds,
   SYNC_SIGNATURE_VERSION_V2,
   verifySyncSignature,
   verifySyncSignatureV2
@@ -17,17 +18,13 @@ export type SyncAuthSuccess = {
   node: { id: string; status: string };
 };
 
-const DEFAULT_MAX_SKEW_SECONDS = 300;
-
 /**
- * Whether legacy (v1) sync signatures are still accepted. Default `true` so
- * already-deployed nodes keep working during the v2 migration. Operators close
- * the cross-tenant hole (GHSA-c972-3q5p-g3h4) completely by setting
- * `SYNC_HMAC_ALLOW_LEGACY=false` once every node has moved to v2 — v1 remains
- * cross-tenant forgeable while it is accepted.
+ * Whether legacy (v1) sync signatures are accepted. Refused unless the operator
+ * opts in with exactly `SYNC_HMAC_ALLOW_LEGACY=true`, for the time it takes to
+ * move older nodes to v2: a v1 signature is not bound to a tenant or a node.
  */
 function legacyAllowed(): boolean {
-  return process.env.SYNC_HMAC_ALLOW_LEGACY !== "false";
+  return process.env.SYNC_HMAC_ALLOW_LEGACY === "true";
 }
 
 /**
@@ -37,8 +34,8 @@ function legacyAllowed(): boolean {
  * `X-AWCMS-Signature-Version: 2` is verified against the v2 material only —
  * there is no v1 fallback for it, so swapping `X-AWCMS-Tenant-ID` invalidates
  * the signature. A request without that header (or with version `1`) is a
- * legacy v1 request and is accepted only while `SYNC_HMAC_ALLOW_LEGACY` is not
- * `false`.
+ * legacy v1 request and is accepted only when `SYNC_HMAC_ALLOW_LEGACY` is
+ * `true`.
  */
 export function verifySyncHeaders(
   tenantId: string,
@@ -77,8 +74,8 @@ export function verifySyncHeaders(
     };
   }
 
-  const maxSkewSeconds = Number(
-    process.env.AWCMS_SYNC_MAX_SKEW_SEC ?? DEFAULT_MAX_SKEW_SECONDS
+  const maxSkewSeconds = resolveSyncMaxSkewSeconds(
+    process.env.AWCMS_SYNC_MAX_SKEW_SEC
   );
 
   if (!isTimestampWithinSkew(timestamp, new Date(), maxSkewSeconds)) {
@@ -112,16 +109,15 @@ export function verifySyncHeaders(
     return { ok: true };
   }
 
-  // No (or v1) version header: legacy signature. Reject entirely once the
-  // operator has disabled legacy — this is the switch that fully closes the
-  // cross-tenant hole for a fleet that has finished migrating to v2.
+  // No (or another) version header: legacy signature, refused unless the
+  // operator opted in.
   if (!legacyAllowed()) {
     return {
       ok: false,
       status: 401,
       code: "AUTH_REQUIRED",
       message:
-        "Legacy sync signatures are disabled; send X-AWCMS-Signature-Version: 2."
+        "Legacy sync signatures are not accepted; send X-AWCMS-Signature-Version: 2."
     };
   }
 

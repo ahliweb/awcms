@@ -40,32 +40,25 @@ signature = HMAC-SHA256(secret, "v2:<tenantId>:<nodeCode>:<timestamp>:<body>")
 - The canonical implementation lives in the **awcms** repo (`domain/sync-hmac.ts`
   `computeSyncSignatureV2` / `verifySyncSignatureV2`).
 
-### v1 — legacy, VULNERABLE (transition only)
+### v1 — legacy, refused by default
 
 ```text
 signature = HMAC-SHA256(secret, "<timestamp>.<body>")
 ```
 
-- Used when the node does **not** send `X-AWCMS-Signature-Version`.
-- Tenant & node are not bound → **it can still be forged across tenants**. It exists
-  only so old nodes keep working during migration.
-- Accepted **only** while the env `SYNC_HMAC_ALLOW_LEGACY` is not `false`
-  (default: allow). The operator sets `SYNC_HMAC_ALLOW_LEGACY=false`
-  once all nodes have moved to v2, to reject v1 entirely.
-- **The hole is fully closed only when `SYNC_HMAC_ALLOW_LEGACY=false` AND every
-  node uses v2.** Do not claim the advisory is closed before both conditions hold.
+- Used when the node does **not** send `X-AWCMS-Signature-Version: 2`.
+- Tenant & node are not bound, so it is **refused by default**.
+- `SYNC_HMAC_ALLOW_LEGACY=true` (exactly) accepts it while older nodes move to
+  v2. `security:readiness` fails in production while it is set.
+- Upgrade order: nodes send v2 first, then the server is upgraded.
 
 ### Cross-repo coordination
 
 v2 is canonical in **awcms** (this base), and since ADR-0055 no other family repo
-carries a node implementation. The condition is therefore restated
-against REAL deployments, not against archive repos: **every sync node that is
-actually running** must use exactly the same v2 material before
-`SYNC_HMAC_ALLOW_LEGACY=false` is switched on. (The previous wording hung this
-switch on an update to **awcms-mini** — an archive repo that will never be
-updated, so the condition could never be met and the v1 hole could never
-be declared closed.) Ideally
-continue on to **per-node secrets** (the advisory's 3rd suggestion) — out of scope for this patch.
+carries a node implementation. The condition is therefore stated against REAL
+deployments: **every sync node that is actually running** must send exactly the
+same v2 material before its server is upgraded to a release that refuses v1.
+Per-node secrets are not implemented.
 
 ## Node registration — default `inactive` + admin approval
 
@@ -87,10 +80,10 @@ migration.)
 ## Validation rules
 
 1. The signature **must** be present; reject if empty.
-2. Timestamp valid; **max skew defaults to 300 seconds** (anti-replay).
+2. Timestamp valid; **max skew defaults to 300 seconds, at most 600** (anti-replay).
 3. **Timing-safe compare** for the signature (both versions).
 4. v2: the material binds tenant+node — a tenant swap is automatically invalid.
-5. v1 accepted only when `SYNC_HMAC_ALLOW_LEGACY` ≠ `false`.
+5. v1 accepted only when `SYNC_HMAC_ALLOW_LEGACY` = `true`.
 6. **Inactive** nodes are rejected (`node.status !== "active"` → 403); a new node
    auto-registers as `inactive` and requires admin approval.
 7. Duplicate events are idempotent (no double apply) — see `awcms-idempotency`.
@@ -119,7 +112,7 @@ sequenceDiagram
 ## Verification (tests)
 
 - v2 tenant-swap is rejected (different material → different HMAC).
-- v1 accepted when `SYNC_HMAC_ALLOW_LEGACY=true`, rejected when `false`.
+- v1 rejected by default, accepted when `SYNC_HMAC_ALLOW_LEGACY=true`.
 - A node auto-registered as `inactive` → pull rejected; an `active` node still works.
 - Valid HMAC accepted; invalid/expired rejected.
 - Duplicate batch idempotent; checkpoint updated.

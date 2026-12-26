@@ -91,6 +91,17 @@ describe("validateEnv", () => {
     );
   });
 
+  test("the sync skew window is capped at 600 seconds", () => {
+    const skewProblems = (value: string) =>
+      validateEnv({ ...base, AWCMS_SYNC_MAX_SKEW_SEC: value }).filter((p) =>
+        p.startsWith("AWCMS_SYNC_MAX_SKEW_SEC")
+      );
+
+    expect(skewProblems("600")).toEqual([]);
+    expect(skewProblems("601")).toHaveLength(1);
+    expect(skewProblems("abc")).toHaveLength(1);
+  });
+
   /**
    * The defect this pins is NOT "`false` is rejected" — that always worked, and
    * the test above already covers it. It is the state the old rule could not
