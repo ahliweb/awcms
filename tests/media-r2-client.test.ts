@@ -42,6 +42,68 @@ describe("createNewsMediaR2Client (Issue #634)", () => {
     expect(url).not.toContain(BASE_CONFIG.secretAccessKey);
   });
 
+  test("putObject sends exactly the given bytes and type to the given key", async () => {
+    const received: { path: string; type: string | null; bytes: number[] }[] =
+      [];
+    const server = Bun.serve({
+      port: 0,
+      async fetch(request) {
+        received.push({
+          path: `${request.method} ${new URL(request.url).pathname}`,
+          type: request.headers.get("content-type"),
+          bytes: [...new Uint8Array(await request.arrayBuffer())]
+        });
+        return new Response("", { status: 200 });
+      }
+    });
+
+    try {
+      const client = createNewsMediaR2Client({
+        ...BASE_CONFIG,
+        endpoint: `http://127.0.0.1:${server.port}`
+      });
+      expect(
+        await client.putObject({
+          objectKey: "news-media/tenant/2026/07/copy.png",
+          bytes: new Uint8Array([1, 2, 3]),
+          mimeType: "image/png"
+        })
+      ).toEqual({ ok: true });
+      expect(received).toEqual([
+        {
+          path: `PUT /${BASE_CONFIG.bucket}/news-media/tenant/2026/07/copy.png`,
+          type: "image/png",
+          bytes: [1, 2, 3]
+        }
+      ]);
+    } finally {
+      server.stop(true);
+    }
+  });
+
+  test("putObject reports a refusal by the provider and does not throw", async () => {
+    const server = Bun.serve({
+      port: 0,
+      fetch: () => new Response("", { status: 403 })
+    });
+
+    try {
+      const client = createNewsMediaR2Client({
+        ...BASE_CONFIG,
+        endpoint: `http://127.0.0.1:${server.port}`
+      });
+      expect(
+        await client.putObject({
+          objectKey: "k.png",
+          bytes: new Uint8Array([1]),
+          mimeType: "image/png"
+        })
+      ).toMatchObject({ ok: false });
+    } finally {
+      server.stop(true);
+    }
+  });
+
   test("headObject: exists=false for a key the fake server reports as missing", async () => {
     const server = Bun.serve({
       port: 0,

@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "a72fcb39a9640ca363b88f2be2dc5e8ef4c83d9dd83dbb0333aa85e3d7dcc3e4",
-  "contentSha256": "3405fd1c1d864723f3461d583d9ea9440d3d0d8c803cafa2cdf5db692cc258a7",
+  "contractSha256": "6a871270e63fc7a3531c77db6d6d0273123a8cc735f6d2ec2f85b36ed022193a",
+  "contentSha256": "d72c2355210c3f5ec6e0ebd7ea340df81d8033064ed5d382ac7bfa697ade708c",
   "summary": {
     "operations": 792,
     "fixtures": 1970,
@@ -20125,6 +20125,7 @@
             "data": {
               "enabled": true,
               "mergeUndoHours": 1,
+              "retentionConvertedIdentityMonths": 1,
               "updatedAt": "2026-01-01T00:00:00Z"
             },
             "meta": {}
@@ -20167,6 +20168,7 @@
             "data": {
               "enabled": true,
               "mergeUndoHours": 1,
+              "retentionConvertedIdentityMonths": 1,
               "updatedAt": "2026-01-01T00:00:00Z"
             },
             "meta": {}
@@ -20206,7 +20208,8 @@
         "source": "generated",
         "value": {
           "enabled": true,
-          "mergeUndoHours": 1
+          "mergeUndoHours": 1,
+          "retentionConvertedIdentityMonths": 1
         }
       }
     },

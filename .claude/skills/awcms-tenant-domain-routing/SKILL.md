@@ -8,7 +8,7 @@ description: The tenant_domain module HAS ALREADY been ported into this repo (fr
 # AWCMS — Tenant Domain & Host-Based Public Routing
 
 The `tenant_domain` module maps public hostnames/subdomains to a tenant, proves
-ownership (manual-first), and selects one active **primary** domain per tenant.
+ownership (a DNS TXT record), and selects one active **primary** domain per tenant.
 It is the data seam + resolver that future host-resolved public content routes
 will read in order to answer "which tenant does this Host header belong to?"
 WITHOUT a `tenantCode` in the path.
@@ -47,10 +47,11 @@ the binding design decisions.
 
 - `hostname` (raw, case preserved) + `normalized_hostname`
   (`lower(btrim(hostname))`, enforced by CHECK
-  `awcms_tenant_domains_normalized_hostname_matches_check`). The unique index
-  `awcms_tenant_domains_normalized_hostname_dedup` on `normalized_hostname
-WHERE deleted_at IS NULL` is **GLOBAL (cross-tenant)** — one hostname may
-  belong to exactly one tenant. Soft delete frees it for reuse.
+  `awcms_tenant_domains_normalized_hostname_matches_check`). Two partial unique
+  indexes (`sql/1040`, ADR-0106 amendment 1): `..._tenant_hostname_dedup`, one
+  live row per hostname within a tenant, and `..._verified_hostname_dedup`, one
+  VERIFIED row per hostname in the deployment (`active`, or `suspended` with
+  `verified_at`). An unproven claim holds nothing. Soft delete frees the hostname.
 - `domain_type` (`subdomain`|`custom_domain`), `route_mode`
   (`canonical`|`legacy_blog` — the column is prepared, not yet consumed by the
   resolver).
@@ -106,7 +107,8 @@ awcms_domain_bootstrap` → it executes as this role. NOLOGIN + **no members**
   privileges are separate from RLS policies).
 - Additional fences (not the primary source of security, but mandatory): (1) the
   function body is static SQL, returning only 8 non-sensitive columns for a
-  single parameterised `normalized_hostname` + `deleted_at IS NULL` — that
+  single parameterised `normalized_hostname`, `active` rows only since `sql/1040`
+  (another tenant's claim must never hide the mapping) — that
   **column list** is the boundary, it cannot read raw
   `verification_token_hash`/`verification_record_value`/`hostname` even if the
   policy allowed SELECT over the whole table; (2) `EXECUTE` is `REVOKE`d from
@@ -160,7 +162,7 @@ POST   /api/v1/tenant/domains              create
 GET    /api/v1/tenant/domains/{id}         read one
 PATCH  /api/v1/tenant/domains/{id}         partial update
 DELETE /api/v1/tenant/domains/{id}         soft delete (reason required)
-POST   /api/v1/tenant/domains/{id}/verify        manual-first verify (Idempotency-Key)
+POST   /api/v1/tenant/domains/{id}/verify        DNS TXT proof (Idempotency-Key)
 POST   /api/v1/tenant/domains/{id}/set-primary   atomic primary swap (Idempotency-Key)
 ```
 
@@ -169,23 +171,21 @@ Binding decisions:
 - `hostname` is **immutable** after create (re-pointing = delete + create again);
   `is_primary` is never settable through the generic `PATCH` (the only path is
   `set-primary`); `PATCH` can never set `status: "active"` (use verify).
-- A duplicate normalized hostname → a generic `409 HOSTNAME_CONFLICT`, never
-  leaking whether it belongs to another tenant. Unknown/cross-tenant/deleted id →
+- `409 HOSTNAME_CONFLICT`: on create, this tenant already has the hostname (a
+  hostname of another tenant is accepted as a claim, with no hint); on verify,
+  the proof is good but the hostname is verified elsewhere and nothing changes.
+  Unknown/cross-tenant/deleted id →
   a generic `404` (the `tenant_id`/`deleted_at IS NULL` filter + FORCE RLS).
 - `verify`/`set_primary` require `Idempotency-Key` (scopes
   `tenant_domain_verify`/`tenant_domain_set_primary`) and are audited, even
   though neither is **`HIGH_RISK`** (the `AccessAction` union is extended with
   `set_primary`; `verify` already existed from news_portal — that module is now
-  merged into `blog_content`, ADR-0044/#300). `verify` is manual-first, with no
-  outbound DNS/HTTP call.
-- ⚠️ **RESIDUAL RISK M1 (dangling-DNS takeover) — gate it before untrusted
-  self-service custom domains.** `verify` activates a domain without outbound
-  proof of ownership; a soft-deleted hostname can be re-registered by another
-  tenant (unique index `WHERE deleted_at IS NULL`). For shared `custom_domain`:
-  keep activation **operator/manual gated**, OR wire DNS-token proof
-  (`verification_token_hash` + a TXT/CNAME check via `checkVerificationStatus`)
-  before allowing self-service verification. See the module README §Security
-  residual risk + the follow-up in `docs/awcms/absorb-awcms-micro-roadmap.md`.
+  merged into `blog_content`, ADR-0044/#300). `verify` looks up
+  the TXT record outside any transaction.
+- `verify` activates only on the server-minted TXT value of that row (ADR-0106),
+  so a deleted hostname cannot be taken over by adding it again. A verified
+  hostname stays with its tenant until that tenant deletes the mapping; see the
+  module README §Ownership of a hostname.
 - `set-primary` is atomic (unset-old-then-set-new in a single transaction); a
   concurrent first-time-primary race maps to `409 CONCURRENT_UPDATE`
   (`setPrimaryTenantDomain` catches violations of

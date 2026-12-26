@@ -34,9 +34,11 @@ backend default {
     }
 }
 
-# Only these may issue a BAN. The token check below is the real authentication;
-# this ACL is defence in depth so a leaked token is not, by itself, enough from
-# the public internet.
+# Only these addresses may purge. This is a coarse network filter, not proof of
+# who is calling: behind a reverse proxy or container NAT every request arrives
+# from a private address, the public ones included. The token check below is
+# then the only control, so the public router must not forward the purge path
+# (`/__edge-cache-purge`) or the `BAN` method at all.
 acl purge_clients {
     "localhost";
     "127.0.0.1";
@@ -70,6 +72,9 @@ sub vcl_recv {
 
         # `std.getenv` keeps the shared secret out of this file and out of the
         # image. Empty env => no BAN is ever accepted, which fails closed.
+        #
+        # The token is the only control here, so it must be long and random: at
+        # least 32 characters.
         if (std.getenv("EDGE_CACHE_PURGE_TOKEN") == ""
             || req.http.X-Edge-Purge-Token != std.getenv("EDGE_CACHE_PURGE_TOKEN")) {
             return (synth(403, "Bad purge token"));
@@ -82,6 +87,12 @@ sub vcl_recv {
         if (req.http.X-Edge-Purge-Key !~ "^[A-Za-z0-9:._-]{1,512}$") {
             return (synth(400, "Bad purge key"));
         }
+
+        # A dot is allowed in a key and means "any character" in a regex, so it
+        # is turned into the class `[.]`: a ban for `t:a.b` must leave `t:aXb`
+        # alone. The other allowed characters have no special meaning here.
+        set req.http.X-Edge-Purge-Key-Pattern =
+            regsuball(req.http.X-Edge-Purge-Key, "\.", "[.]");
 
         # `(^|[[:space:]])` / `([[:space:]]|$)` anchor the match to a whole
         # space-separated token, so banning tenant `t:abc` cannot also ban
@@ -108,7 +119,7 @@ sub vcl_recv {
         # if nobody repairs the expression. Varnish's own reason goes to the
         # log (`varnishlog -g raw -i VCL_Log`) and into the answer, where the
         # person running `curl -X BAN` by hand reads it.
-        if (!std.ban("obj.http.Surrogate-Key ~ (^|[[:space:]])" + req.http.X-Edge-Purge-Key + "([[:space:]]|$)")) {
+        if (!std.ban("obj.http.Surrogate-Key ~ (^|[[:space:]])" + req.http.X-Edge-Purge-Key-Pattern + "([[:space:]]|$)")) {
             std.log("edge-cache purge refused: " + std.ban_error());
 
             return (synth(500, "Ban refused: " + std.ban_error()));

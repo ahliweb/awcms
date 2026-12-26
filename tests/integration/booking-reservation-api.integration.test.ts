@@ -39,7 +39,10 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { bookingModule } from "../../src/modules/booking/module";
@@ -158,7 +161,7 @@ async function seedUser(
     VALUES (${tenantId}, ${identity[0]!.id})
     RETURNING id
   `) as { id: string }[];
-  const token = `bk-${tag}-${Math.random().toString(36).slice(2)}`;
+  const token = generateSessionToken();
 
   await sql`
     INSERT INTO awcms_sessions (tenant_id, identity_id, token_hash, expires_at)

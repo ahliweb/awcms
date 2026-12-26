@@ -177,6 +177,29 @@ export const RULES: readonly Rule[] = [
   { name: "APP_PROCESS_COUNT", required: false, type: "string" },
   // Hard timeout of the drain (#1505, ADR-0172); bounds checked by the cross-rule below.
   { name: "APP_SHUTDOWN_TIMEOUT_MS", required: false, type: "string" },
+  // Connection timeouts of the standalone server; the boot refuses the same
+  // bounds (`src/lib/server/server-timeouts.ts`, held equal by a test).
+  {
+    name: "APP_HEADERS_TIMEOUT_MS",
+    required: false,
+    type: "int",
+    min: 1000,
+    max: 12000
+  },
+  {
+    name: "APP_REQUEST_TIMEOUT_MS",
+    required: false,
+    type: "int",
+    min: 45000,
+    max: 600000
+  },
+  {
+    name: "APP_KEEP_ALIVE_TIMEOUT_MS",
+    required: false,
+    type: "int",
+    min: 1000,
+    max: 600000
+  },
   { name: "TRUSTED_PROXY_ENABLED", required: false, type: "bool" },
   { name: "TRUSTED_PROXY_HOP_COUNT", required: false, type: "int", min: 1 },
   {
@@ -1076,6 +1099,8 @@ export const RULES: readonly Rule[] = [
     type: "string",
     secret: true
   },
+  // Read by the Varnish compose overlay only, never by the application.
+  { name: "VARNISH_PUBLISH_ADDRESS", required: false, type: "string" },
   { name: "EDGE_CACHE_MAX_TTL_SECONDS", required: false, type: "int", min: 0 },
   {
     name: "EDGE_CACHE_STALE_WHILE_REVALIDATE_SECONDS",

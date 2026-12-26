@@ -299,6 +299,32 @@ describe("the shipped VCL agrees with the origin", () => {
     expect(banCall).not.toContain("( |$)");
   });
 
+  test("default.vcl matches a dot in a purge key literally", async () => {
+    // `.` is the one character the key charset allows that a regex reads as
+    // "any character": unescaped, a ban for `t:a.b` also drops `t:aXb`. The
+    // behavior in a real Varnish was checked with the pinned image; this holds
+    // the file to the shape that was checked.
+    const code = vclCode(await Bun.file("infra/varnish/default.vcl").text());
+    const banCall = code.split("\n").find((line) => line.includes("std.ban("));
+
+    expect(code).toContain(
+      'regsuball(req.http.X-Edge-Purge-Key, "\\.", "[.]")'
+    );
+    expect(banCall).toContain("req.http.X-Edge-Purge-Key-Pattern");
+    expect(banCall).not.toMatch(/X-Edge-Purge-Key\b(?!-)/);
+  });
+
+  test("the overlay publishes the cache on loopback unless told otherwise", async () => {
+    const compose = await Bun.file(
+      "infra/varnish/docker-compose.varnish.yml"
+    ).text();
+    const ports = compose.split("\n").filter((line) => /:80"\s*$/.test(line));
+
+    expect(ports).toEqual([
+      '      - "${VARNISH_PUBLISH_ADDRESS:-127.0.0.1}:8080:80"'
+    ]);
+  });
+
   test("default.vcl reports a ban that Varnish refused (Issue #2225)", async () => {
     // The `ban()` action cannot say that Varnish refused the expression, so the
     // handler answered 200 for a ban that never existed and the queue marked

@@ -30,7 +30,7 @@ tags:
   - name: Tenant Domains
     description: Tenant domain/subdomain mapping for host-based public routing (tenant_domain module, ported from awcms-micro) — tenant-scoped, RLS-protected CRUD over hostname mappings plus verification (dns_txt/dns_cname/file/manual) and primary-host selection. A hostname only serves a tenant once it is verified and active; the optional DNS provider adapter is env-gated and never stores a provider credential in the database. verify and set-primary change which host answers for a tenant, so both are ABAC-gated, idempotency-keyed, and audited.
   - name: Identity & Access
-    description: Login identity, session authentication, and tenant user membership.
+    description: "Login identity, session authentication, and tenant user membership. Every operation in this document that reads a session or machine credential can answer `429 RATE_LIMITED` with `Retry-After: 1`, also when it lists no `429`: that happens while its source address keeps presenting unknown credentials."
   - name: Profile Identity
     description: Canonical person/organization profile lifecycle, identifiers, and entity links.
   - name: Logging & Audit

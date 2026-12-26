@@ -309,6 +309,18 @@ function getNamedDatabaseClient(kind: ClientKind): Bun.SQL {
  * memo is cleared first so a later call cannot double-close.
  */
 export async function closeDatabaseClients(): Promise<void> {
+  const counts = await Promise.all(
+    [...poolClosers()].map((closeOwn) => closeOwn())
+  );
+  const failed = counts.reduce((total, count) => total + count, 0);
+
+  if (failed > 0) {
+    throw new Error(`${failed} database pool(s) failed to close`);
+  }
+}
+
+/** Closes the pools of this copy of the module; answers how many failed. */
+async function closeOwnPools(): Promise<number> {
   const clients = [...sharedClients.values()];
 
   if (directAppClient) clients.push(directAppClient);
@@ -319,12 +331,24 @@ export async function closeDatabaseClients(): Promise<void> {
   const results = await Promise.allSettled(
     clients.map((client) => client.close())
   );
-  const failed = results.filter((r) => r.status === "rejected").length;
-
-  if (failed > 0) {
-    throw new Error(`${failed} database pool(s) failed to close`);
-  }
+  return results.filter((r) => r.status === "rejected").length;
 }
+
+/**
+ * One closer per copy of this module, on `globalThis` under a `Symbol.for` key:
+ * the server entry and the application are two bundles, and the entry has to
+ * close on drain what the application opened.
+ */
+function poolClosers(): Set<() => Promise<number>> {
+  const key = Symbol.for("awcms.database.poolClosers");
+  const holder = globalThis as typeof globalThis & {
+    [key: symbol]: Set<() => Promise<number>> | undefined;
+  };
+
+  return (holder[key] ??= new Set());
+}
+
+poolClosers().add(closeOwnPools);
 
 /** The "web runtime" connection (role `awcms_app`, `sql/019`) — every ordinary HTTP request. */
 export function getDatabaseClient(): Bun.SQL {

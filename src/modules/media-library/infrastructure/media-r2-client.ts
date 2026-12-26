@@ -131,6 +131,14 @@ export type NewsMediaR2ListObjectsResult =
     }
   | { ok: false; error: string };
 
+export type NewsMediaR2PutInput = {
+  objectKey: string;
+  bytes: Uint8Array;
+  mimeType: string;
+};
+
+export type NewsMediaR2PutResult = { ok: true } | { ok: false; error: string };
+
 export type NewsMediaR2DeleteResult =
   { ok: true } | { ok: false; error: string };
 
@@ -170,6 +178,13 @@ export type NewsMediaR2Client = {
    * swapped object is a normal rejection outcome, not an error path.
    */
   getObject(objectKey: string, maxBytes: number): Promise<NewsMediaR2GetResult>;
+  /**
+   * Writes one object from bytes this process holds. Finalize uses it to store
+   * the bytes it verified under a key no upload URL was ever signed for. It is
+   * the same S3 operation, with the same credentials, that `presignUploadUrl`
+   * signs, so it needs no permission the bucket's key pair does not have.
+   */
+  putObject(input: NewsMediaR2PutInput): Promise<NewsMediaR2PutResult>;
   /**
    * Lists (up to) `input.maxKeys` (R2/S3 default 1000) objects under
    * `input.prefix` — Issue #690's reconciliation job always scopes this to
@@ -342,6 +357,32 @@ export function createNewsMediaR2Client(
         }
 
         return { ok: true, sizeExceeded: false, bytes };
+      } catch (error) {
+        breaker.recordFailure(new Date());
+        const message = error instanceof Error ? error.message : String(error);
+        return { ok: false, error: truncateError(message) };
+      }
+    },
+
+    async putObject({ objectKey, bytes, mimeType }) {
+      const attemptedAt = new Date();
+
+      if (!breaker.tryAcquire(attemptedAt)) {
+        return {
+          ok: false,
+          error: "News media R2 circuit breaker is open; skipping attempt."
+        };
+      }
+
+      try {
+        await withTimeout(
+          client.write(objectKey, bytes, { type: mimeType }),
+          timeoutMs,
+          `news-media-r2 PUT ${objectKey}`
+        );
+
+        breaker.recordSuccess(new Date());
+        return { ok: true };
       } catch (error) {
         breaker.recordFailure(new Date());
         const message = error instanceof Error ? error.message : String(error);

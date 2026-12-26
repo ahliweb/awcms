@@ -349,6 +349,7 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "awcms_crm_lead_notes",
       "awcms_crm_lead_transitions",
       "awcms_crm_leads",
+      "awcms_crm_leads_settings",
       "awcms_crm_pipeline_revisions",
       "awcms_crm_pipeline_stages",
       "awcms_crm_pipelines"
@@ -361,7 +362,8 @@ export const DOCUMENTED_EXCEPTIONS: readonly DocumentedException[] = [
       "triggers suspended only while seeding (`session_replication_role`, " +
       "superuser-only and restored before the role switch), and proves as the " +
       "owner role and as `awcms_worker` that sql/981 anonymises exactly the due " +
-      "leads and erases only the free text of a converted one. The same table " +
+      "leads and erases only the free text of a converted one, or its name and " +
+      "contacts when the tenant set a period (Issue #2338). The same table " +
       "names also appear in the pinned BODY of the sweep function (a string the " +
       "scanner reads as SQL). Nothing it writes is ever committed, so it is a " +
       "behavioural probe, not a second writer of these tables."

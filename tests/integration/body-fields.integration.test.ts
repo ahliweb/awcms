@@ -19,7 +19,10 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { PUT as replacePolicy } from "../../src/pages/api/v1/access/policies/[id]";
 import { POST as createPolicy } from "../../src/pages/api/v1/access/policies/index";
 import { POST as authLogin } from "../../src/pages/api/v1/auth/login";
@@ -31,7 +34,7 @@ import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize
 
 // Built at runtime: GitGuardian scans every committed literal.
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
-const COLLEAGUE_TOKEN = randomBytes(24).toString("hex");
+const COLLEAGUE_TOKEN = generateSessionToken();
 
 const ROUTES: Record<string, [path: string, handler: APIRoute, table: string]> =
   {
