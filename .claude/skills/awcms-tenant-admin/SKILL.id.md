@@ -5,7 +5,7 @@ description: Kelola modul tenant_admin AWCMS — tenant root, hierarki office (C
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:99e57e1a82d3ff62843bd0c9913d94d5d669b46fa666c73d4dca0134b654ba72 -->
+<!-- i18n-source-hash: sha256:df98fa68ccc574e62d1d0c4711e59051eb3e5b550eb240e585bb91382317b027 -->
 
 # AWCMS — Tenant Admin (office, tenant settings, setup wizard)
 
@@ -37,6 +37,8 @@ jelas dari sekadar membaca satu file migration.
   sengaja jadi composition-root function berdiri sendiri, bukan edge
   `dependencies` modul (`dependencies` statis di situ akan salah menyiratkan
   `tenant_admin` tidak bisa berfungsi sama sekali tanpa dua modul lain aktif).
+  Dengan `APP_ENV=production` panggilan itu butuh header `X-Setup-Bootstrap-Token`
+  yang sama dengan `SETUP_BOOTSTRAP_TOKEN` (adendum ADR-0054 2026-12-26).
   Invariant: `awcms_setup_state` (`id boolean PRIMARY KEY DEFAULT true`, tanpa
   `tenant_id`/RLS) dikunci PERMANEN setelah sukses sekali (`INSERT ... ON
 CONFLICT (id) DO NOTHING RETURNING id` — 0 baris = sudah terinisialisasi,

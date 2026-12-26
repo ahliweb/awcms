@@ -160,6 +160,14 @@ export const RULES: readonly Rule[] = [
   // Deadline (an ISO date) after which a production profile still in `report`
   // mode is a security:readiness finding. Set it to the step-1 deploy date + 60 days.
   { name: "ROUTE_RATE_LIMIT_REPORT_UNTIL", required: false, type: "string" },
+  // Production setup refuses to run without it; an installation that is already
+  // set up no longer needs it, so its absence is a warning, not an error.
+  {
+    name: "SETUP_BOOTSTRAP_TOKEN",
+    required: false,
+    type: "string",
+    secret: true
+  },
   { name: "SETUP_RATE_LIMIT_MAX", required: false, type: "int", min: 1 },
   { name: "SETUP_RATE_LIMIT_WINDOW_SEC", required: false, type: "int", min: 1 },
   { name: "APP_INSTANCE_COUNT", required: false, type: "int", min: 1 },

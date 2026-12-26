@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "9737fbb09b99330c56282d323dc2a806afb32e8fdea235cdbb021865507a24cd",
-  "contentSha256": "252eb372dfb6d26d5eea1f0b1c5adc88138419ed9f45ff4fb96e2f3631614f91",
+  "contractSha256": "f8a242b4bf2312127f63a64f86450f4bd0c7f20720f2753c3df4749a40ae76a9",
+  "contentSha256": "9566d6d8a7391ceb7c6afb22ae991422a48a37e4953ab9371ea0998af57d3f63",
   "summary": {
     "operations": 792,
     "fixtures": 1970,
-    "declared": 82,
-    "generated": 1888,
+    "declared": 83,
+    "generated": 1887,
     "skipped": 8
   },
   "sharedResponses": {
@@ -38814,16 +38814,12 @@
         },
         "403": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "code": "ACCESS_DENIED",
+              "message": "Setup has already been completed."
             }
           }
         },
