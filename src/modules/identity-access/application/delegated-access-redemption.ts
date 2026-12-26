@@ -29,6 +29,7 @@
  * bisa terbitkan. Tanpa itu, siapa pun yang memegang kode bisa menjadi anggota
  * dengan nama siapa pun.
  */
+import { verifyPresentedCredential } from "../../../lib/auth/presented-credential";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { redeemDelegatedAccess } from "./delegated-access-store";
@@ -71,6 +72,9 @@ export async function loadRedeemer(
           AND s.expires_at > ${now}
           AND ${sessionCredentialCurrent(tx)}
       `) as { principal_id: string | null }[];
+
+      // Live, whether or not this person can redeem.
+      if (rows[0]) verifyPresentedCredential(sourceTenantId, tokenHash);
 
       const principalId = rows[0]?.principal_id;
       if (!principalId) return null;

@@ -39,7 +39,10 @@ import {
   resetHandlerDatabase,
   teardownHandlerDatabase
 } from "./harness";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { grantRolePolicy } from "../../src/modules/identity-access/application/access-policy-writer";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
@@ -139,7 +142,7 @@ async function seedCaller(
 ): Promise<{ token: string; tenantUserId: string; roleId: string }> {
   const person = await seedPerson(label);
   const sql = admin();
-  const token = `pb-${label}-${Math.random().toString(36).slice(2)}`;
+  const token = generateSessionToken();
 
   await sql`
     INSERT INTO awcms_sessions (tenant_id, identity_id, token_hash, expires_at)

@@ -48,7 +48,10 @@ import {
   teardownIntegrationDatabase
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
-import { hashSessionToken } from "../../src/lib/auth/session-token";
+import {
+  generateSessionToken,
+  hashSessionToken
+} from "../../src/lib/auth/session-token";
 import { listTenantUsers } from "../../src/modules/identity-access/application/access-directory";
 import { resolveTenantPrincipalForTenantUser } from "../../src/modules/identity-access/application/auth-context";
 import { resolveSoDAssignmentFacts } from "../../src/modules/identity-access/application/business-scope-facts";
@@ -63,7 +66,7 @@ const OWNER_USER = "d4000000-0000-4000-8000-000000000001";
 const SECOND_OWNER = "d4000000-0000-4000-8000-000000000002";
 const OWNER_ROLE = "d4000000-0000-4000-8000-0000000000a1";
 
-const OWNER_SESSION = "grant-reader-owner-session";
+const OWNER_SESSION = generateSessionToken();
 
 /** `blog_content.posts.read` — a real catalogue key, so SoD sees a real fact. */
 const GRANTED_KEY = "blog_content.posts.read";

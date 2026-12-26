@@ -8,6 +8,7 @@
  */
 
 /** What a person may see about their own session. Never a token, never a raw IP or User-Agent. */
+import { verifyPresentedCredential } from "../../../lib/auth/presented-credential";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import {
   currentCredentialEpoch,
@@ -61,7 +62,11 @@ async function resolveCallerIdentity(
       AND ${sessionCredentialCurrent(tx)}
   `) as { identity_id: string }[];
 
-  return rows[0]?.identity_id ?? null;
+  if (!rows[0]) return null;
+
+  verifyPresentedCredential(tenantId, tokenHash);
+
+  return rows[0].identity_id;
 }
 
 /** Live sessions for the caller's own identity, newest first. `null` when the caller has none. */
