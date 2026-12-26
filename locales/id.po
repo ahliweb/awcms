@@ -11535,6 +11535,9 @@ msgstr "Tahap itu tidak lagi menjadi bagian pipeline. Muat ulang halaman lalu co
 msgid "You cannot be made the owner of this lead."
 msgstr "Anda tidak dapat dijadikan pemilik prospek ini."
 
+msgid "This customer relationship has ended and its retention period has passed, so a new name or contact would be erased again."
+msgstr "Hubungan pelanggan ini sudah berakhir dan masa simpannya sudah lewat, sehingga nama atau kontak baru akan terhapus lagi."
+
 msgid "This lead can no longer be changed."
 msgstr "Prospek ini tidak dapat diubah lagi."
 

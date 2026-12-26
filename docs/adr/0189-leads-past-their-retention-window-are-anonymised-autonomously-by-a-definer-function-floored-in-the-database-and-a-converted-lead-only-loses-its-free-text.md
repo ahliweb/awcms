@@ -6,6 +6,7 @@
 - **Date:** 2026-12-08
 - **Decision maker:** the owner. The retention windows (open question O4 of ADR-0153) were decided on 2026-12-06 (choice dialogue, "accept all recommendations of the crm_leads policy") and made exact on 2026-12-08 05:25 WIB: an unconverted lead with no stage change for **12 months** and a `lost` or `disqualified` lead **6 months** after it closed are anonymised by the sweep (notes, evidence references and extension values included); a converted lead keeps the facts of the funnel and **loses its free text 90 days after it converted**; a tenant may shorten a window and may NOT lengthen the platform's. Recorded on Issue #1682 and #1830.
 - **Builds on:** [ADR-0153](0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md) (section 7 and O4), [ADR-0188](0188-profiles-and-identifiers-no-account-owns-are-anonymised-autonomously-90-days-after-a-soft-delete-by-a-definer-function-floored-in-the-database.md) (the pattern reused: a definer function owned by a NOLOGIN role, RESTRICTIVE policies on age and on the values it may write, a referrer registry, a legal hold that pauses the class, a crontab line that waits for a first-run review), [ADR-0184](0184-the-ninety-day-account-anonymization-sweep-proposes-and-a-human-checker-decides.md), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md) and the data subject's own erasure (`anonymizeLead`), whose effect this sweep reproduces exactly.
+- **Amended:** 2026-12-26 (Issue #2338): the name and the contact points of a converted lead may go after a period the tenant sets. See the amendment at the end; it replaces the last sentence of Context 4, the converted part of Decisions 4 and 5, and open decision 1.
 - **Related:** Issue [#1682](https://github.com/ahliweb/awcms/issues/1682), [#1830](https://github.com/ahliweb/awcms/issues/1830), [#1843](https://github.com/ahliweb/awcms/issues/1843).
 
 ## Context
@@ -53,7 +54,40 @@ Four facts shape the build:
 
 ## Open decisions
 
-1. **Converted leads: contact points and display name stay.** The owner said "teks bebasnya" (free text) for the converted class; the sweep erases exactly that. Whether a converted lead's contact points and name should also go after a longer window is not decided.
+1. **DECIDED on 2026-12-26, see the amendment below.** Converted leads: contact points and display name stay. The owner said "teks bebasnya" (free text) for the converted class; the sweep erases exactly that. Whether a converted lead's contact points and name should also go after a longer window is not decided.
 2. **Merged leads: DECIDED by the orchestrator (audit of PR #1874, MEDIUM-1), see Decision 13.** They are swept on their own clock once the undo window is closed, because leaving them out would let a merge of a stale lead into a fresh one extend its retention.
 3. **The tenant's windows are not yet exposed.** The columns, their CHECKs and the sweep's reading of them are built and tested; `PATCH /api/v1/crm-leads/settings` and the settings screen do not carry them yet (an OpenAPI and screen change of its own).
 4. **`stage_entered_at` is application-writable.** A trigger that makes it move only forward with a stage change would harden the clock further; it would also change how tests back-date fixtures. Not done here.
+
+## Amendment 2026-12-26 — the name and the contact points of a converted lead go after a period the tenant sets (Issue #2338)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-26, for the starting point, for what is erased, for the 30 days of grace and for the refusal of a new name.
+
+### What is decided
+
+1. **A tenant may set a period, and it is off by default.** `retention_converted_identity_months` (`sql/1008`), 1 to 120 or empty. Empty means what this ADR said before: a converted lead keeps its name and contact points.
+2. **It counts from the REPORTED end of the customer relationship.** The module that owns the relationship reports it through the port (`recordRelationshipEnd`, `crm_lead` 1.5.0), and can report it active again. Without a report nothing is erased. The conversion date is not a substitute: it would erase the name of a customer who is still active.
+3. **Only the display name and the contact points go.** The conversation links and the profile link, the customer and consent references, typed values, milestone evidence and source touches stay, and so does a copy in another module. The lead stays `open` and counts in the funnel as before. It is therefore not anonymous, and `identity_erased_at` says exactly what was erased.
+4. **Thirty days to correct a mistake.** This is the first clock of the sweep that a caller supplies, and it may lie in the past. A lead is due only when the report and the setting have both stood for 30 days. Triggers write both stamps; shortening the period starts its 30 days again, lengthening it does not.
+5. **The floor stays in the database.** The owner role still cannot write the reported end, the stamps or the setting. Two WITH CHECK expressions gain one branch each: the empty name of a converted lead whose period is over, and its contact points. The SELECT and USING floors are unchanged, so a lead is also not due before its 90-day text window has passed. The setting is compared as it is, without a default, so an empty one can never read as one month.
+6. **After the period a new name or contact point is refused** (`409 RELATIONSHIP_ENDED`), because the next pass would erase it. Revoking a contact point is allowed.
+7. **Setting it is guarded like other irreversible settings:** `crm_leads.pipelines.configure`, tenant-wide, and an enrolled MFA factor to switch it on or shorten it.
+8. **A legal hold pauses it** like the rest of the sweep.
+
+### Consequences
+
+- **Positive:** a controller can keep a limit it has promised, and the funnel does not change.
+- **Negative:** the setting does nothing until a product module reports ends. No module in this repository does, and a conversion recorded by hand has no module that could.
+- **Negative:** an erased name does not come back when the period is emptied or the relationship is reported active again. A restore from a backup brings back the names, and also loses the reports made since: the owner of the relationship reports again.
+- A lead absorbed by a merge keeps its own clock (Decision 13) and does not follow the relationship of the lead that absorbed it.
+- **Rollback:** empty the setting. That stops further erasure and restores nothing.
+
+### Rejected alternatives
+
+- **Fall back to the conversion date when nothing was reported.** Decided against by the owner.
+- **Erase everything the anonymisation erases.** Decided against by the owner: only the name and the contact points.
+- **Accept a new name and let the sweep erase it again.** The person who typed it would see it vanish without a word.
+
+### Still open
+
+- The profile link of such a lead keeps the linked profile out of the 90-day retention of ADR-0188 for as long as the lead exists.

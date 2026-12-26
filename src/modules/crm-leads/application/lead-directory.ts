@@ -1105,7 +1105,35 @@ export function writeRefusal(
 export type UpdateLeadResult =
   | { outcome: "updated"; lead: LeadView; changed: string[] }
   | LeadWriteRefusal
-  | { outcome: "contact_point_not_found" };
+  | { outcome: "contact_point_not_found" }
+  | { outcome: "relationship_ended" };
+
+/**
+ * Whether the tenant's period for this lead's name and contact points has
+ * passed, so that the sweep erases them and a new one must not be stored. The
+ * condition is the one of `awcms_crm_lead_retention_due` (`sql/1008`), without
+ * the text window. `false` for every lead with no reported end and for every
+ * tenant that set no period.
+ */
+async function isIdentityPeriodOver(
+  tx: Sql,
+  tenantId: string,
+  leadId: string
+): Promise<boolean> {
+  const rows = (await tx`
+    SELECT 1 AS present
+    FROM awcms_crm_leads l
+    JOIN awcms_crm_leads_settings s ON s.tenant_id = l.tenant_id
+    WHERE l.tenant_id = ${tenantId} AND l.id = ${leadId}
+      AND s.retention_converted_identity_months BETWEEN 1 AND 120
+      AND s.retention_converted_identity_changed_at <= now() - interval '30 days'
+      AND l.relationship_end_recorded_at <= now() - interval '30 days'
+      AND l.relationship_ended_at
+          <= now() - make_interval(months => s.retention_converted_identity_months)
+  `) as unknown[];
+
+  return rows.length > 0;
+}
 
 export async function updateLead(
   tx: Sql,
@@ -1119,6 +1147,16 @@ export async function updateLead(
   const refused = writeRefusal(lead, input.expectedVersion);
 
   if (refused) return refused;
+
+  // Issue #2338: the sweep erases the name and the contact points of this lead,
+  // so a new one would only disappear again at its next pass. Taking data away
+  // stays possible.
+  if (
+    (input.displayName || input.addContactPoints.length > 0) &&
+    (await isIdentityPeriodOver(tx, tenantId, leadId))
+  ) {
+    return { outcome: "relationship_ended" };
+  }
 
   if (input.revokeContactPointIds.length > 0) {
     const live = (await tx`

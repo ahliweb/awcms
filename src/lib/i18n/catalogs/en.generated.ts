@@ -9,5 +9,5 @@
 import type { CompiledCatalog } from "../catalog";
 
 export const EN_CATALOG: CompiledCatalog = {
-
+  "This customer relationship has ended and its retention period has passed, so a new name or contact would be erased again.": ["This customer relationship has ended and its retention period has passed, so a new name or contact would be erased again."]
 };

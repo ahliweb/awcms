@@ -28,10 +28,10 @@ paths:
       operationId: getCrmLeadsSettings
       tags:
         - CRM Leads
-      summary: The tenant switch and merge-undo window
+      summary: The tenant switch, the merge-undo window and the converted-identity period
       description:
         "A tenant that never set them is OFF (`enabled: false`, `mergeUndoHours:
-        168`). Requires `crm_leads.leads.read`."
+        168`, `retentionConvertedIdentityMonths: null`). Requires `crm_leads.leads.read`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       responses:
@@ -68,8 +68,14 @@ paths:
       operationId: updateCrmLeadsSettings
       tags:
         - CRM Leads
-      summary: Switch the module on or off for this tenant
-      description:
+      summary: Switch the module on or off for this tenant and set its periods
+      description: >-
+        `retentionConvertedIdentityMonths` decides when the sweep erases the name and the contact
+        points of a converted lead, which cannot be undone. A caller confined to a business scope
+        cannot send it (`403 ACCESS_DENIED`), and switching it on or making it shorter needs an
+        enrolled MFA factor (`403 MFA_ENROLMENT_REQUIRED`, audited as
+        `crm_leads.settings.mfa_refused` at warning). Making it longer or switching it off (`null`)
+        needs none. Nothing is erased for 30 days after it is switched on or made shorter.
         High-risk (`configure`), audited at warning with the previous and new values.
         Requires `crm_leads.pipelines.configure`. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED`
         for a machine credential); a replay of the same `Idempotency-Key` answers the stored
@@ -1181,7 +1187,7 @@ paths:
                   meta:
                     type: object
         "409":
-          description: "Conflict: `CRM_LEADS_TENANT_DISABLED`, `VERSION_CONFLICT`, `LEAD_NOT_OPEN`."
+          description: "Conflict: `CRM_LEADS_TENANT_DISABLED`, `VERSION_CONFLICT`, `LEAD_NOT_OPEN`, `RELATIONSHIP_ENDED` (a new name or contact point on a converted lead whose relationship ended and whose retention period has passed: the next sweep would erase it; revoking a contact point still works)."
           content:
             application/json:
               schema:
@@ -4699,6 +4705,12 @@ components:
           type: boolean
         mergeUndoHours:
           type: integer
+        retentionConvertedIdentityMonths:
+          type: integer
+          nullable: true
+          description: >-
+            Months after the reported end of the customer relationship after which the name and the
+            contact points of a converted lead are erased. `null` is off, the default.
         updatedAt:
           type: string
           format: date-time
@@ -4714,6 +4726,13 @@ components:
           type: integer
           minimum: 1
           maximum: 720
+        retentionConvertedIdentityMonths:
+          type: integer
+          nullable: true
+          minimum: 1
+          maximum: 120
+          description: >-
+            `null` switches the erasure off; it does not bring back what was erased.
     CrmStage:
       type: object
       additionalProperties: false

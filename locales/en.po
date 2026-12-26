@@ -11582,6 +11582,9 @@ msgstr ""
 msgid "You cannot be made the owner of this lead."
 msgstr ""
 
+msgid "This customer relationship has ended and its retention period has passed, so a new name or contact would be erased again."
+msgstr "This customer relationship has ended and its retention period has passed, so a new name or contact would be erased again."
+
 msgid "This lead can no longer be changed."
 msgstr ""
 
