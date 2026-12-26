@@ -11,3 +11,4 @@ hardening(sync)!: legacy v1 sync signatures are refused by default, and the sign
 - A `.env` copied from an earlier `.env.example` contains `SYNC_HMAC_ALLOW_LEGACY=true` and keeps accepting v1. Remove that line or set it to `false`.
 - `bun run security:readiness` now fails in production when sync is enabled and v1 is allowed.
 - `AWCMS_SYNC_MAX_SKEW_SEC` accepts 1 to 600. `config:validate` refuses a larger value; the running server caps it at 600 and reads a non-number as 300.
+- Each accepted v1 request is logged as `sync.legacy_signature_accepted` with the node code (at most once per node per hour and process), which shows which nodes are left.
