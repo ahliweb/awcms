@@ -302,7 +302,7 @@ suite("POST /crm-follow-up/leads/{leadId}/tasks (#2337)", () => {
             {
               name: "staff task machine",
               tenantUserId: person.tenantUserId,
-              allowedPermissionKeys: ["crm_leads.leads.create"],
+              allowedPermissionKeys: [CREATE],
               allowedWriteActions: ["create"],
               allowedIpCidrs: ["127.0.0.1/32"],
               expiresAt: new Date(Date.now() + DAY)

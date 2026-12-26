@@ -1148,6 +1148,7 @@ suite("a follow-up task made by staff (#2337)", () => {
           ["a reply after", "reply_received", "after", false],
           ["an opt-out before, lifted", "consent_withdrawn", "before", false],
           ["an opt-out after, lifted", "consent_withdrawn", "after", false],
+          ["an opt-out before, in force", "consent_withdrawn", "before", true],
           ["an opt-out after, in force", "consent_withdrawn", "after", true],
           ["a block after, in force", "sender_blocked", "after", true]
         ].map((entry) => [...entry]) as never;
@@ -1206,6 +1207,7 @@ suite("a follow-up task made by staff (#2337)", () => {
         "a reply after": false,
         "an opt-out before, lifted": false,
         "an opt-out after, lifted": false,
+        "an opt-out before, in force": true,
         "an opt-out after, in force": true,
         "a block after, in force": true
       });
