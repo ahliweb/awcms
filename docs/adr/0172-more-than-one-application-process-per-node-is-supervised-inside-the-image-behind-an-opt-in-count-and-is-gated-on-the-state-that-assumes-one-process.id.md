@@ -133,3 +133,12 @@ Pemilik menyetujui setiap rekomendasi di "Pertanyaan terbuka". Bagian Keputusan 
 7. **Q7, jumlah bawaan:** nilai produksi yang direkomendasikan tetap 1 proses sampai baseline mirip-produksi (#1281) ada.
 
 Diterimanya ADR tidak mengangkat gerbang apa pun: jumlah baru boleh melebihi 1 di mana pun setelah Keputusan 3 dan rencana pengukuran lulus. Implementasi dipecah menjadi issue di bawah #1454.
+
+## Adendum 26 Desember 2026: timeout sambungan dan drain pada satu proses
+
+Keputusan 1 menyatakan jumlah bawaan 1 tidak mengubah apa pun. Dua hal kini berlaku untuk setiap proses yang melayani, termasuk boot satu proses:
+
+1. `headersTimeout`, `requestTimeout` dan `keepAliveTimeout` dipasang pada server dari `APP_HEADERS_TIMEOUT_MS`, `APP_REQUEST_TIMEOUT_MS` dan `APP_KEEP_ALIVE_TIMEOUT_MS`, dengan `connectionsCheckingInterval` 1 detik. Terukur pada Bun 1.4.5: ketiganya berlaku, tetapi dua yang pertama hanya pada setiap pemeriksaan; Bun juga menutup sendiri header request yang belum lengkap pada sekitar 12 detik, sehingga itulah batas atas timeout header yang diterima.
+2. Drain Keputusan 3.4 juga dipasang pada jumlah 1. Penghentian kini menunggu request yang sedang berjalan, paling lama `APP_SHUTDOWN_TIMEOUT_MS`, bukan memutusnya.
+
+Supervisor tetap tidak dimuat pada jumlah 1.

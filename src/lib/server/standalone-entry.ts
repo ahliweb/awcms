@@ -77,6 +77,7 @@ import {
   installGracefulShutdown,
   resolveShutdownTimeoutMs
 } from "./graceful-shutdown";
+import { applyServerTimeouts, resolveServerTimeouts } from "./server-timeouts";
 import { installSupervisorStatusListener } from "./supervisor-status";
 import { runWithResponsePressure } from "./response-pressure";
 
@@ -240,20 +241,20 @@ async function main(): Promise<void> {
         )
       : http.createServer(listener);
 
-  // Drain on SIGTERM ONLY in a worker of a multi-process node (Issue #1505,
-  // ADR-0172). `maybeSupervise` returned false for a count above 1 only when
-  // this is a worker, so the count is the discriminator; at 1 no handler is
-  // added and the one-process boot stays exactly today's.
-  if (resolveAppProcessCount() > 1) {
-    installGracefulShutdown({
-      server,
-      // Dynamic: the one-process boot and the primary never load the pool module for this.
-      closeResources: async () =>
-        (await import("../database/client")).closeDatabaseClients(),
-      timeoutMs: resolveShutdownTimeoutMs(),
-      log
-    });
-  }
+  // Slow or silent clients are bounded here too, for a deployment with no
+  // reverse proxy in front; see `server-timeouts.ts` for what Bun applies.
+  applyServerTimeouts(server, resolveServerTimeouts());
+
+  // Drain on SIGTERM/SIGINT, in a one-process boot as in a worker of a
+  // multi-process node (ADR-0172).
+  installGracefulShutdown({
+    server,
+    // Dynamic: the boot does not load the pool module for this.
+    closeResources: async () =>
+      (await import("../database/client")).closeDatabaseClients(),
+    timeoutMs: resolveShutdownTimeoutMs(),
+    log
+  });
 
   server.listen(port, host, () => {
     log("info", "server.listening", { host, port });

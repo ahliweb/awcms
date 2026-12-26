@@ -1,12 +1,12 @@
 /**
- * Worker-side drain and the shutdown timeout knob (Issue #1505, ADR-0172
- * Decision 3.4).
+ * The drain of a serving process and the shutdown timeout knob (Issue #1505,
+ * ADR-0172 Decision 3.4).
  *
  * ## Scope
  *
- * Installed ONLY in a worker of an `APP_PROCESS_COUNT` above 1
- * (`standalone-entry.ts`). At the default count of 1 no handler is added: the
- * one-process boot is today's, byte for byte (ADR-0172 Decision 2).
+ * Installed in every process that serves (`standalone-entry.ts`): the single
+ * process of a default boot and each worker of an `APP_PROCESS_COUNT` above 1
+ * (ADR-0172, addendum of 2026-12-26).
  *
  * ## The drain, in order
  *
