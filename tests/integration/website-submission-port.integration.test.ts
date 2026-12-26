@@ -965,6 +965,20 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
       });
     });
 
+    test("only the kind that was searched can make the answer incomplete", async () => {
+      await submit({ email: "sari@example.com" });
+      setEnv({ WEBSITE_ENGAGEMENT_HASH_KEYS: `h2:${keyBytes(9)}` });
+
+      expect(await find({ phones: [PLUS_FORM] })).toEqual({
+        outcome: "found",
+        submissionIds: []
+      });
+      expect(await find({ emails: ["sari@example.com"] })).toMatchObject({
+        outcome: "found_incomplete",
+        unsearchable: true
+      });
+    });
+
     test("without usable keys it says so, and does not answer that there is nothing", async () => {
       await submit({ phone: PLUS_FORM });
       setEnv({ WEBSITE_ENGAGEMENT_HASH_KEYS: undefined });
