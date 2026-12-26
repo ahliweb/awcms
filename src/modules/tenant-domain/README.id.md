@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:9114bd649f90ca56ec7de4f2cf2593bad5e3fb0508d129f8c328afe6a43b515c -->
+<!-- i18n-source-hash: sha256:b88f4e4185600f6448e96ec6fff9ee9e8cec43f2d428173117536c831349f6b1 -->
 
 # tenant_domain
 
@@ -24,7 +24,7 @@ per-rute-publik, jadi jaminan login / Turnstile / CSP tidak berubah.
 
 | Area            | Detail                                                                                                                                                                                                                                                                                     |
 | --------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
-| Skema           | `awcms_tenant_domains` (migrasi **046**) — bercakupan tenant, `ENABLE`+`FORCE ROW LEVEL SECURITY`, keunikan hostname global yang tak peka huruf besar-kecil, satu primary per tenant.                                                                                                      |
+| Skema           | `awcms_tenant_domains` (migrasi **046**) — bercakupan tenant, `ENABLE`+`FORCE ROW LEVEL SECURITY`, satu primary per tenant; migrasi **1040**: satu baris terverifikasi per hostname di seluruh deployment, satu baris hidup per hostname dan tenant (tak peka huruf besar-kecil).          |
 | Izin            | migrasi **047** — `tenant_domain.domains.{read,create,update,delete,verify,set_primary}`.                                                                                                                                                                                                  |
 | Pencarian host  | migrasi **048** — `awcms_resolve_tenant_domain_lookup(text)` `SECURITY DEFINER`, dimiliki oleh peran khusus `awcms_domain_bootstrap` ber-`NOLOGIN`/`NOSUPERUSER`/`NOBYPASSRLS` dengan policy `FOR SELECT` bercakupan; `EXECUTE` dicabut dari `PUBLIC`, hanya diberikan kepada `awcms_app`. |
 | API manajemen   | `GET/POST /api/v1/tenant/domains`, `GET/PATCH/DELETE .../{id}`, `POST .../{id}/verify`, `POST .../{id}/set-primary`.                                                                                                                                                                       |
@@ -35,10 +35,13 @@ per-rute-publik, jadi jaminan login / Turnstile / CSP tidak berubah.
 ## Model data (`awcms_tenant_domains`)
 
 - `hostname` (mentah, huruf besar-kecil dipertahankan) + `normalized_hostname`
-  (`lower(btrim(...))`, dijaga tetap sinkron oleh sebuah CHECK). Indeks unik pada
-  `normalized_hostname WHERE deleted_at IS NULL` bersifat **global
-  (lintas-tenant)** — satu hostname memetakan ke paling banyak satu tenant.
-  Sebuah soft delete membebaskannya untuk dipakai ulang.
+  (`lower(btrim(...))`, dijaga tetap sinkron oleh sebuah CHECK). Dua indeks unik
+  parsial (migrasi 1040): satu baris hidup per hostname **di dalam satu tenant**,
+  dan satu baris **terverifikasi** per hostname di seluruh deployment (`active`,
+  atau `suspended` dengan `verified_at`). Klaim berstatus `pending_verification`
+  atau `failed` tidak menahan apa pun: tenant lain boleh menambahkan hostname
+  yang sama, dan yang membuktikan kendali atas zonanya yang mendapatkannya.
+  Soft delete membebaskan hostname.
 - `domain_type` (`subdomain`|`custom_domain`), `route_mode`
   (`canonical`|`legacy_blog`, diletakkan untuk kompatibilitas ke depan, belum
   dikonsumsi resolver mana pun).
@@ -68,14 +71,16 @@ atas filter `tenant_id` eksplisit) — **tidak pernah** lewat fungsi
   hapus + buat ulang) dan `is_primary` tidak pernah bisa disetel lewat `PATCH`
   generik — satu-satunya jalan menuju primary adalah `POST .../set-primary` yang
   atomik. `PATCH` tidak pernah bisa menyetel `status: "active"` (pakai verify).
-- Hostname ternormalisasi yang duplikat → `409 HOSTNAME_CONFLICT` generik, tidak
-  pernah mengungkap apakah ia milik tenant lain. Id yang tak
-  dikenal/lintas-tenant/terhapus → `404` generik.
+- `409 HOSTNAME_CONFLICT` saat create berarti tenant ini sudah punya hostname itu;
+  hostname yang dipakai tenant lain diterima sebagai klaim, tanpa petunjuk apa
+  pun. Saat verify artinya bukti DNS benar tetapi hostname sudah terverifikasi di
+  tempat lain: tidak ada yang berubah, percobaan diaudit, dan bisa diulang setelah
+  pemegangnya melepas hostname. Id yang tak dikenal/lintas-tenant/terhapus →
+  `404` generik.
 - `verify` dan `set-primary` membutuhkan `Idempotency-Key` dan diaudit, meski
   keduanya tidak diklasifikasikan `HIGH_RISK` (postur yang sama dengan aksi
-  pembalik-status lainnya). `verify` bersifat manual-dulu — ia membalik `status`
-  menjadi `active` dari field milik baris itu sendiri, **tanpa panggilan DNS/HTTP
-  keluar**.
+  pembalik-status lainnya). `verify` mencari rekaman TXT buatan server di luar
+  transaksi mana pun dan hanya mengaktifkan bila cocok persis (ADR-0106).
 - `set-primary` bersifat atomik (lepas-yang-lama-lalu-setel-yang-baru di dalam
   satu transaksi) dan memetakan balapan primary-pertama-kali yang konkuren ke
   `409 CONCURRENT_UPDATE`.
@@ -154,29 +159,18 @@ tidak menulis balik apa pun, jadi worker yang dikompromikan tidak bisa mengubah
 pemetaan hostname->tenant yang memutuskan konten milik siapa yang disajikan
 kepada seorang pengunjung.
 
-## Risiko sisa keamanan — gerbangi sebelum swalayan tak tepercaya (M1)
+## Kepemilikan hostname, dan yang tersisa
 
-`verify` saat ini mengaktifkan sebuah domain dari field di dalam baris **tanpa
-bukti kepemilikan keluar** (manual-dulu; mesin token-DNS —
-`verification_token_hash` + adapter Cloudflare/DNS — ada tetapi belum
-disambungkan). Karena indeks hostname global-unik bercakupan
-`WHERE deleted_at IS NULL`, hostname yang ter-soft-delete bisa didaftarkan ulang
-oleh tenant lain. Bila verifikasi swalayan multi-tenant yang tak tepercaya untuk
-**`custom_domain`** bersama diaktifkan, kombinasi ini memungkinkan
-**pengambilalihan domain lewat DNS menggantung**: tenant A menghapus sebuah
-pemetaan tetapi meninggalkan DNS menunjuk ke platform, tenant B mendaftarkan
-ulang dan meng-`verify` hostname yang sama tanpa bukti, dan trafik ke host yang
-menggantung itu kini meresolusi ke tenant B.
+Hostname menjadi milik tenant yang membuktikan kendali atas zona DNS-nya
+(ADR-0106): nilai TXT dibuat server untuk setiap baris, jadi hostname yang sudah
+dihapus tidak bisa diambil alih tenant yang sekadar menambahkannya lagi, juga
+ketika DNS-nya masih menunjuk ke platform. Klaim yang tidak membuktikan apa pun
+tidak menghalangi siapa pun.
 
-Mitigasi yang sudah ada: `verify` bersifat **default-deny** (berprivilese,
-ter-seed) dan **diaudit**; subdomain di bawah akar platform tidak terpengaruh
-(mereka tidak didelegasikan ke tenant). **Wajib sebelum go-live swalayan domain
-kustom yang tak tepercaya:** entah pertahankan aktivasi `custom_domain`
-**digerbangi operator/manual**, atau sambungkan bukti kepemilikan token-DNS yang
-sungguhan (tulis token CSPRNG ke `verification_token_hash`, tuntut tenant
-mempublikasikan TXT/CNAME yang cocok, dan konfirmasikan itu di `verify` lewat
-`checkVerificationStatus`). Dilacak sebagai tindak lanjut pengerasan
-tenant-domain di `docs/awcms/absorb-awcms-micro-roadmap.md`.
+Yang tersisa: hostname terverifikasi tetap milik tenantnya sampai tenant itu
+menghapus pemetaannya, juga setelah domainnya dijual. Pemilik baru domain itu
+mendapat `409 HOSTNAME_CONFLICT` saat verify, dan operator menyelesaikannya dengan
+tenant lama. Buktinya tidak diulang setelah aktivasi.
 
 ## Pengujian
 
@@ -188,8 +182,10 @@ tenant-domain di `docs/awcms/absorb-awcms-micro-roadmap.md`.
 - `tests/public-host-tenant-resolver.test.ts` — `normalizePublicHost` +
   percabangan urutan resolusi (dependensi di-mock, tanpa DB).
 - `tests/integration/tenant-domain.integration.test.ts` — digerbangi DB: CRUD
-  direktori/verify/set-primary, keunikan global lintas-tenant, pemakaian ulang
+  direktori/verify/set-primary, klaim tak terbukti dan satu baris terverifikasi, pemakaian ulang
   setelah soft-delete, satu-primary-per-tenant, dan **RLS dibuktikan di bawah
   `awcms_app`** (SELECT langsung mengembalikan 0 baris tanpa konteks tenant;
   pencarian `SECURITY DEFINER` meresolusi domain aktif dan tidak pernah
   mengekspos kolom rahasia).
+- `tests/integration/tenant-domain-routes.integration.test.ts` — digerbangi DB:
+  handler nyata dengan dua tenant yang menginginkan satu hostname.

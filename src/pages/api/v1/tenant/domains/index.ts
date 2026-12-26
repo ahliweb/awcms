@@ -15,6 +15,7 @@ import {
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import {
   createTenantDomain,
+  isHostnameConflict,
   listTenantDomains
 } from "../../../../../modules/tenant-domain/application/tenant-domain-directory";
 import { validateCreateTenantDomainInput } from "../../../../../modules/tenant-domain/domain/tenant-domain-validation";
@@ -79,12 +80,10 @@ export const GET: APIRoute = async ({ request, cookies, url }) => {
 };
 
 /**
- * `POST /api/v1/tenant/domains` — add a domain/subdomain mapping. A duplicate
- * normalized hostname is caught here and mapped to a generic 409 — never
- * distinguishes "you already have this hostname" from "another tenant already
- * has this hostname" (do not leak whether a hostname belongs to another
- * tenant), because the unique index is global, not tenant-scoped (migration
- * 046).
+ * `POST /api/v1/tenant/domains` — add a domain/subdomain mapping. A second live
+ * row for a hostname THIS tenant already has answers 409. A hostname another
+ * tenant uses is accepted as an unproven claim, with the same answer as any
+ * other: nothing here tells whether somebody else has it (`sql/1040`).
  */
 export const POST: APIRoute = async ({ request, cookies, locals }) => {
   const { tenantId, token } = resolveAuthInputs(request, cookies);
@@ -142,13 +141,11 @@ export const POST: APIRoute = async ({ request, cookies, locals }) => {
         createTenantDomain(sp, tenantId, auth.context.tenantUserId, input)
       );
     } catch (error) {
-      const message = error instanceof Error ? error.message : String(error);
-
-      if (message.includes("awcms_tenant_domains_normalized_hostname_dedup")) {
+      if (isHostnameConflict(error)) {
         return fail(
           409,
           "HOSTNAME_CONFLICT",
-          "This hostname is already mapped to a tenant."
+          "This tenant already has a mapping for this hostname."
         );
       }
 

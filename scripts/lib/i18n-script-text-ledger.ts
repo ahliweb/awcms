@@ -72,7 +72,7 @@ export const SCRIPT_TEXT_AWAITING_TRANSLATION: Readonly<
   "src/pages/admin/subject-requests.astro": 18,
   "src/pages/admin/sync.astro": 11,
   "src/pages/admin/telegram.astro": 18,
-  "src/pages/admin/tenant/domains.astro": 9,
+  "src/pages/admin/tenant/domains.astro": 8,
   "src/pages/admin/tenants.astro": 4,
   "src/pages/admin/theming.astro": 19,
   "src/pages/admin/user-groups.astro": 6,

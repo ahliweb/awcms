@@ -15,6 +15,7 @@ import {
 import { recordAuditEvent } from "../../../../../modules/logging/application/audit-log";
 import {
   fetchActiveTenantDomain,
+  isHostnameConflict,
   softDeleteTenantDomain,
   updateTenantDomain
 } from "../../../../../modules/tenant-domain/application/tenant-domain-directory";
@@ -144,13 +145,25 @@ export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
 
     const input = validation.value;
 
-    const domain = await updateTenantDomain(
-      tx,
-      tenantId,
-      auth.context.tenantUserId,
-      domainId,
-      input
-    );
+    let domain;
+
+    try {
+      domain = await tx.savepoint((sp) =>
+        updateTenantDomain(
+          sp,
+          tenantId,
+          auth.context.tenantUserId,
+          domainId,
+          input
+        )
+      );
+    } catch (error) {
+      if (isHostnameConflict(error)) {
+        return fail(409, "HOSTNAME_CONFLICT", "This hostname is in use.");
+      }
+
+      throw error;
+    }
 
     if (!domain) {
       return fail(404, "RESOURCE_NOT_FOUND", "Tenant domain not found.");
@@ -172,7 +185,7 @@ export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
   });
 };
 
-/** `DELETE /api/v1/tenant/domains/{id}` — soft-delete only, `reason` required. Never hard-deletes; frees the normalized hostname for reuse (migration 046's partial unique index). */
+/** `DELETE /api/v1/tenant/domains/{id}` — soft-delete only, `reason` required. Never hard-deletes; frees the normalized hostname for reuse (the partial unique indexes of `sql/1040`). */
 export const DELETE: APIRoute = async ({
   request,
   params,

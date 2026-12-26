@@ -5,9 +5,9 @@
  *
  *   - the directory CRUD + verify + set-primary flows through the module's own
  *     application services inside `withTenant`;
- *   - the GLOBAL (cross-tenant) case-insensitive unique index on
- *     `normalized_hostname` — a hostname can map to only one tenant, and a soft
- *     delete frees it for reuse;
+ *   - a hostname has at most one VERIFIED row across all tenants and one live
+ *     row per tenant (case-insensitive); an unproven claim holds nothing, and a
+ *     soft delete frees the hostname;
  *   - at-most-one active primary per tenant, and the atomic unset-then-set swap;
  *   - FORCE ROW LEVEL SECURITY tenant isolation, proven under the non-superuser
  *     `awcms_app` role (a direct SELECT without tenant context returns zero
@@ -29,6 +29,7 @@ import {
 import {
   appRoleActivated,
   assertRejected,
+  createRuntimePool,
   getAdminSql,
   getAppRoleSql,
   getRuntimeSql,
@@ -145,25 +146,176 @@ suite("tenant_domain module (integration)", () => {
     expect(page.nextCursor).toBeNull();
   });
 
-  test("normalized_hostname is globally unique across tenants (case-insensitive)", async () => {
+  test("a tenant has at most one live row per hostname (case-insensitive)", async () => {
     const runtime = getRuntimeSql();
     await withTenantOrThrow(runtime, TENANT_A, (tx) =>
-      createTenantDomain(tx, TENANT_A, ACTOR, createInput("shared.example.com"))
+      createTenantDomain(tx, TENANT_A, ACTOR, createInput("mine.example.com"))
     );
     const error = await assertRejected(
-      withTenantOrThrow(runtime, TENANT_B, (tx) =>
-        createTenantDomain(
+      withTenantOrThrow(runtime, TENANT_A, (tx) =>
+        createTenantDomain(tx, TENANT_A, ACTOR, createInput("MINE.example.com"))
+      ),
+      "a duplicate normalized hostname in the same tenant"
+    );
+    expect(error.message).toContain(
+      "awcms_tenant_domains_tenant_hostname_dedup"
+    );
+  });
+
+  test("a claim nobody proved does not hold the hostname, whatever its status", async () => {
+    const runtime = getRuntimeSql();
+
+    for (const status of [
+      "pending_verification",
+      "failed",
+      "suspended"
+    ] as const) {
+      const hostname = `${status.replace("_", "-")}.example.com`;
+      const claim = await withTenantOrThrow(runtime, TENANT_A, (tx) =>
+        createTenantDomain(tx, TENANT_A, ACTOR, createInput(hostname))
+      );
+      await withTenantOrThrow(runtime, TENANT_A, (tx) =>
+        updateTenantDomain(tx, TENANT_A, ACTOR, claim.id, { status })
+      );
+
+      const other = await withTenantOrThrow(runtime, TENANT_B, (tx) =>
+        createTenantDomain(tx, TENANT_B, ACTOR, createInput(hostname))
+      );
+      const verified = await activateByVerification(
+        runtime,
+        TENANT_B,
+        other.id
+      );
+
+      expect(`${status}: ${verified.outcome}`).toBe(`${status}: verified`);
+    }
+  });
+
+  test("a verified hostname has one tenant: a second proof is refused and changes nothing", async () => {
+    const runtime = getRuntimeSql();
+    const holder = await withTenantOrThrow(runtime, TENANT_A, (tx) =>
+      createTenantDomain(tx, TENANT_A, ACTOR, createInput("held.example.com"))
+    );
+    await activateByVerification(runtime, TENANT_A, holder.id);
+
+    const claim = await withTenantOrThrow(runtime, TENANT_B, (tx) =>
+      createTenantDomain(tx, TENANT_B, ACTOR, createInput("HELD.example.com"))
+    );
+
+    // The refusal leaves the caller's transaction usable: the read after it
+    // runs in the same one.
+    const { refused, after } = await withTenantOrThrow(
+      runtime,
+      TENANT_B,
+      async (tx) => ({
+        refused: await completeTenantDomainVerification(
           tx,
           TENANT_B,
           ACTOR,
-          createInput("SHARED.example.com")
-        )
-      ),
-      "a duplicate normalized hostname in another tenant"
+          claim.id,
+          claim.verificationRecordValue!,
+          true
+        ),
+        after: await fetchActiveTenantDomain(tx, TENANT_B, claim.id)
+      })
     );
-    expect(error.message).toContain(
-      "awcms_tenant_domains_normalized_hostname_dedup"
+    expect(refused.outcome).toBe("hostname_taken");
+    expect(after?.status).toBe("pending_verification");
+    expect(after?.verifiedAt).toBeNull();
+
+    // Suspending pauses the mapping, it does not give the hostname away.
+    await withTenantOrThrow(runtime, TENANT_A, (tx) =>
+      updateTenantDomain(tx, TENANT_A, ACTOR, holder.id, {
+        status: "suspended"
+      })
     );
+    expect(
+      (await activateByVerification(runtime, TENANT_B, claim.id)).outcome
+    ).toBe("hostname_taken");
+
+    // Deleting it does.
+    await withTenantOrThrow(runtime, TENANT_A, (tx) =>
+      softDeleteTenantDomain(tx, TENANT_A, ACTOR, holder.id, "moved off")
+    );
+    expect(
+      (await activateByVerification(runtime, TENANT_B, claim.id)).outcome
+    ).toBe("verified");
+  });
+
+  test("two tenants proving one hostname at the same time: exactly one gets it", async () => {
+    const pool = createRuntimePool(2);
+
+    try {
+      for (let round = 0; round < 5; round += 1) {
+        const hostname = `race-${round}.example.com`;
+        const claims = await Promise.all(
+          [TENANT_A, TENANT_B].map((tenantId) =>
+            withTenantOrThrow(pool, tenantId, (tx) =>
+              createTenantDomain(tx, tenantId, ACTOR, createInput(hostname))
+            )
+          )
+        );
+        // Both transactions hold their write until both have made it, so the
+        // second one really waits on the first one's index entry.
+        let arrived = 0;
+        const outcomes = await Promise.all(
+          claims.map((claim) =>
+            withTenantOrThrow(pool, claim.tenantId, async (tx) => {
+              arrived += 1;
+              while (arrived < 2) await Bun.sleep(1);
+              const result = await completeTenantDomainVerification(
+                tx,
+                claim.tenantId,
+                ACTOR,
+                claim.id,
+                claim.verificationRecordValue!,
+                true
+              );
+              await Bun.sleep(20);
+              return result.outcome;
+            })
+          )
+        );
+
+        expect(outcomes.sort()).toEqual(["hostname_taken", "verified"]);
+      }
+    } finally {
+      await pool.end();
+    }
+  });
+
+  test("another tenant's claim never hides an active mapping from the lookup", async () => {
+    const runtime = getRuntimeSql();
+
+    // One claim older than the mapping, one younger.
+    await withTenantOrThrow(runtime, TENANT_B, (tx) =>
+      createTenantDomain(tx, TENANT_B, ACTOR, createInput("site.example.com"))
+    );
+    const mapping = await withTenantOrThrow(runtime, TENANT_A, (tx) =>
+      createTenantDomain(tx, TENANT_A, ACTOR, createInput("site.example.com"))
+    );
+    await activateByVerification(runtime, TENANT_A, mapping.id);
+    await withTenantOrThrow(runtime, TENANT_INACTIVE, (tx) =>
+      createTenantDomain(
+        tx,
+        TENANT_INACTIVE,
+        ACTOR,
+        createInput("site.example.com")
+      )
+    );
+
+    const app = appRoleActivated ? getAppRoleSql() : runtime;
+    const rows = (await app`
+      SELECT tenant_id, domain_status
+      FROM awcms_resolve_tenant_domain_lookup('site.example.com')
+    `) as { tenant_id: string; domain_status: string }[];
+
+    expect([...rows]).toEqual([
+      { tenant_id: TENANT_A, domain_status: "active" }
+    ]);
+    expect(
+      (await resolvePublicTenantByHost(app, "site.example.com"))?.tenantId
+    ).toBe(TENANT_A);
   });
 
   test("soft delete frees the normalized hostname for reuse (even by another tenant)", async () => {

@@ -5863,6 +5863,12 @@ msgstr ""
 msgid "Delete {host}?"
 msgstr ""
 
+msgid "This tenant already has that hostname."
+msgstr ""
+
+msgid "The DNS record was found, but this hostname is already in use, so nothing changed. Ask the platform operator if you control this domain."
+msgstr ""
+
 msgid "The hostname becomes reusable by any tenant once deleted."
 msgstr ""
 

@@ -107,12 +107,31 @@ function toView(row: TenantDomainRow): TenantDomainView {
 }
 
 /**
- * Throws on a constraint violation — the route layer catches this and maps
- * `awcms_tenant_domains_normalized_hostname_dedup` to a generic 409. The unique
- * index is global (not tenant-scoped, migration 046), so this can throw whether
- * the conflicting row belongs to this tenant or another one — the route must
- * not distinguish the two in its response (never reveal whether a hostname
- * belongs to another tenant).
+ * True for the two unique indexes that decide who may use a hostname (`sql/1040`):
+ *
+ * - `..._tenant_hostname_dedup`: one live row per hostname in ONE tenant. Hit by
+ *   `createTenantDomain`; the other row is always the caller's own.
+ * - `..._verified_hostname_dedup`: one VERIFIED row per hostname in the whole
+ *   deployment (`active`, or `suspended` after a proof). Hit by the update that
+ *   would make a second one. The other row may belong to another tenant, so a
+ *   response must not say whose it is.
+ */
+export function isHostnameConflict(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : String(error);
+
+  return (
+    message.includes("awcms_tenant_domains_tenant_hostname_dedup") ||
+    message.includes("awcms_tenant_domains_verified_hostname_dedup")
+  );
+}
+
+/**
+ * Throws on a constraint violation — the route layer catches it (see
+ * `isHostnameConflict`). Only the tenant's OWN live row for the same hostname
+ * conflicts here: a new row is an unproven claim, and a claim holds nothing.
+ * Whether another tenant uses the hostname is therefore not observable at this
+ * point; it is answered at verification, to a caller who proved control of the
+ * zone.
  */
 export async function createTenantDomain(
   tx: Bun.SQL,
@@ -270,6 +289,10 @@ export async function listTenantDomains(
  *
  * `status` can only reach
  * non-`active` values here — see `UpdateTenantDomainInput`'s own docblock.
+ *
+ * Can throw `isHostnameConflict`: a row that was verified once, left that state
+ * and is now set to `suspended` would hold its hostname again, and another
+ * tenant may have verified it in between.
  */
 export async function updateTenantDomain(
   tx: Bun.SQL,
@@ -440,7 +463,12 @@ export type CompleteTenantDomainVerificationResult =
    * challenge re-minted. A proof of the OLD challenge must not activate the
    * new one.
    */
-  | { outcome: "stale" };
+  | { outcome: "stale" }
+  /**
+   * The proof is good, but another row already holds this hostname as verified.
+   * This row is unchanged.
+   */
+  | { outcome: "hostname_taken" };
 
 /**
  * Phase two: record what the lookup found. Runs inside a SECOND tenant
@@ -462,16 +490,26 @@ export type CompleteTenantDomainVerificationResult =
  * Leaving the status alone would also make `failed` unreachable — a declared
  * state nothing can produce is precisely the shape of defect this repo has
  * spent three PRs removing.
+ *
+ * A proof of a hostname that is already verified elsewhere answers
+ * `hostname_taken`: `awcms_tenant_domains_verified_hostname_dedup` lets exactly
+ * one row hold it, also when two tenants prove it at the same moment (the second
+ * update waits for the first transaction, then fails). The savepoint undoes this
+ * row's update and leaves the caller's transaction usable.
  */
 export async function completeTenantDomainVerification(
-  tx: Bun.SQL,
+  tx: Bun.TransactionSQL,
   tenantId: string,
   actorTenantUserId: string,
   id: string,
   provenRecordValue: string,
   passed: boolean
 ): Promise<CompleteTenantDomainVerificationResult> {
-  const rows = (await tx`
+  let rows: TenantDomainRow[];
+
+  try {
+    rows = (await tx.savepoint(
+      (sp) => sp`
     UPDATE awcms_tenant_domains
     SET status = ${passed ? "active" : "failed"},
         verified_at = CASE WHEN ${passed} THEN now() ELSE verified_at END,
@@ -485,7 +523,13 @@ export async function completeTenantDomainVerification(
       is_primary, redirect_to_primary, verification_method, verification_record_name,
       verification_record_value, verified_at, last_checked_at, created_at, updated_at,
       created_by, updated_by
-  `) as TenantDomainRow[];
+  `
+    )) as TenantDomainRow[];
+  } catch (error) {
+    if (isHostnameConflict(error)) return { outcome: "hostname_taken" };
+
+    throw error;
+  }
 
   const row = rows[0];
 

@@ -1,12 +1,12 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "1d33f1a072cde4fd57d1d18d65912b2d318e6f428608aca65d4523c9e1d7b3ae",
-  "contentSha256": "2131f19806d141f5b7d97de3ce4dd818af0011e817608a29b9e5f547122b46a8",
+  "contractSha256": "46bf7d4ae4ead55cf7b0f342a23f1bd06c6fc6e610b6e3f7b7e82daa53fafba0",
+  "contentSha256": "a07da25500bf8e57f96cfecab91bfc4cbc2356687ab89007d21e95a3cc983606",
   "summary": {
     "operations": 791,
-    "fixtures": 1965,
-    "declared": 81,
+    "fixtures": 1966,
+    "declared": 82,
     "generated": 1884,
     "skipped": 8
   },
@@ -38712,16 +38712,12 @@
         },
         "403": {
           "contentType": "application/json",
-          "source": "generated",
+          "source": "declared",
           "value": {
             "success": false,
             "error": {
-              "code": "example",
-              "message": "example"
-            },
-            "meta": {
-              "correlationId": "example",
-              "requestId": "example"
+              "code": "ACCESS_DENIED",
+              "message": "Setup has already been completed."
             }
           }
         },
@@ -43590,6 +43586,21 @@
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         }
       },
       "operationId": "tenantDomainsUpdate",
