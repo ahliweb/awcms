@@ -44,6 +44,7 @@ import {
   useCrmEnv,
   type Caller
 } from "./crm-leads-fixture";
+import { resetRateLimitForTests } from "../../src/lib/security/rate-limit";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { setLogSink } from "../../src/lib/logging/logger";
 import {
@@ -266,6 +267,8 @@ suite("crm_leads contact reveal (Issue #2336)", () => {
   });
 
   beforeEach(async () => {
+    // Every test logs a new person in, more often than one address may.
+    resetRateLimitForTests();
     person = await newPerson();
   });
 
