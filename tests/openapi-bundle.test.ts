@@ -546,7 +546,15 @@ describe("openapi bundle — contract equivalence to pre-migration monolith", ()
         // transaction holding the aggregate rows it had advanced. `minItems: 1`
         // in the same schema documents a refusal that already existed.
         "/api/v1/sync/push":
-          "maxItems: 500 on events — a deliberate NARROWING, not an addition; matches the /sync/pull page cap",
+          "maxItems: 500 on events — a deliberate NARROWING, not an addition; matches the /sync/pull page cap; optional X-AWCMS-Signature-Version header (a new inline optional parameter; the frozen parameters are unchanged)",
+        "/api/v1/sync/objects":
+          "optional X-AWCMS-Signature-Version header (a new inline optional parameter; the frozen parameters are unchanged)",
+        "/api/v1/sync/objects/status":
+          "optional X-AWCMS-Signature-Version header (a new inline optional parameter; the frozen parameters are unchanged)",
+        "/api/v1/sync/pull":
+          "optional X-AWCMS-Signature-Version header (a new inline optional parameter; the frozen parameters are unchanged)",
+        "/api/v1/sync/status":
+          "optional X-AWCMS-Signature-Version header (a new inline optional parameter; the frozen parameters are unchanged)",
         // ADR-0182 release N (#1704) documents a 503
         // IDENTIFIER_PROTECTION_UNCONFIGURED for a national_id/tax_id sent to a
         // deployment without the profile_identity key rings, an operation

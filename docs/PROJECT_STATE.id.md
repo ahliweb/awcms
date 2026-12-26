@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:71beb024fdf49f23fb287084bf8051a545fea2d54be304de990728d9a815462f -->
+<!-- i18n-source-hash: sha256:1cbc898678d5d0764ae3326da3e7a3134eb9d6cf00116d695c8cb619baaa8764 -->
 
 # AWCMS — Project State & Continuation
 
@@ -6250,6 +6250,8 @@ process.env`, `env: NodeJS.ProcessEnv = process.env`) alih-alih mencocokkan
      cross-tenant forgeable, GHSA-c972-3q5p-g3h4), tetapi membaliknya memutus
      node v1 yang sudah ter-deploy di instalasi lain; laten di sini karena sync
      mati. Butuh keputusan sadar, bukan efek samping putaran ini.
+
+     Tindak lanjut, 26 Desember 2026: sudah diputuskan dan dikerjakan. v1 kini ditolak kecuali `SYNC_HMAC_ALLOW_LEGACY=true`.
 
   **Batas yang WAJIB dibaca.** Gerbang env yang kini melihat 173 variabel TETAP
   buta terhadap pembacaan terkomputasi (`process.env[prefix + suffix]`). Dan

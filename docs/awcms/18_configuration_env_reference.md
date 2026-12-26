@@ -381,12 +381,12 @@ that path.
 
 ### Sync & node
 
-| Var                       | Required | Default | Sensitive | Purpose                                                                                                        |
-| ------------------------- | -------- | ------- | --------- | -------------------------------------------------------------------------------------------------------------- |
-| `AWCMS_SYNC_ENABLED`      | –        | `false` | –         | Enable hybrid sync (offline-first outbox)                                                                      |
-| `AWCMS_SYNC_HMAC_SECRET`  | if sync  | –       | Yes       | HMAC signature                                                                                                 |
-| `AWCMS_SYNC_MAX_SKEW_SEC` | –        | `300`   | –         | Anti-replay tolerance                                                                                          |
-| `SYNC_HMAC_ALLOW_LEGACY`  | –        | `true`  | –         | Accept v1 signatures (not bound to tenant/node, vulnerable to GHSA-c972); set `false` once every node sends v2 |
+| Var                       | Required | Default | Sensitive | Purpose                                                                                                                                                                              |
+| ------------------------- | -------- | ------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `AWCMS_SYNC_ENABLED`      | –        | `false` | –         | Enable hybrid sync (offline-first outbox)                                                                                                                                            |
+| `AWCMS_SYNC_HMAC_SECRET`  | if sync  | –       | Yes       | HMAC signature                                                                                                                                                                       |
+| `AWCMS_SYNC_MAX_SKEW_SEC` | –        | `300`   | –         | Anti-replay tolerance in seconds, 1 to 600. The runtime caps a larger value at 600 and reads a non-number as 300                                                                     |
+| `SYNC_HMAC_ALLOW_LEGACY`  | –        | `false` | –         | Accept v1 signatures, which are not bound to a tenant or node. Refused by default; `true` only while older nodes move to v2. `security:readiness` fails in production while it is on |
 
 Node identity is planned to come from the `awcms_sync_nodes` table (DB),
 registered automatically through the header/HMAC on the first sync request —
@@ -638,7 +638,7 @@ AUTH_SSO_MAX_PROVIDERS_PER_TENANT=20
 AWCMS_SYNC_ENABLED=false
 AWCMS_SYNC_HMAC_SECRET=change-me
 AWCMS_SYNC_MAX_SKEW_SEC=300
-SYNC_HMAC_ALLOW_LEGACY=true
+SYNC_HMAC_ALLOW_LEGACY=false
 
 # Storage
 OBJECT_SYNC_UPLOAD_TIMEOUT_MS=10000

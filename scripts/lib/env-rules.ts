@@ -385,7 +385,13 @@ export const RULES: readonly Rule[] = [
     type: "string",
     secret: true
   },
-  { name: "AWCMS_SYNC_MAX_SKEW_SEC", required: false, type: "int", min: 1 },
+  {
+    name: "AWCMS_SYNC_MAX_SKEW_SEC",
+    required: false,
+    type: "int",
+    min: 1,
+    max: 600
+  },
   { name: "SYNC_HMAC_ALLOW_LEGACY", required: false, type: "bool" },
 
   {
