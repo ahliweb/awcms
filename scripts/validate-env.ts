@@ -1238,7 +1238,7 @@ export function validateEnv(
   // The purge token is the only proof of who may purge the edge cache (the VCL
   // address list cannot tell callers behind a proxy apart), and the VCL limits
   // no attempts, so a short one is refused. The value is never echoed.
-  const purgeToken = env.EDGE_CACHE_PURGE_TOKEN ?? "";
+  const purgeToken = (env.EDGE_CACHE_PURGE_TOKEN ?? "").trim();
   if (purgeToken !== "" && purgeToken.length < 32) {
     problems.push(
       "EDGE_CACHE_PURGE_TOKEN must be at least 32 random characters (for example `openssl rand -hex 32`), on the app and on the cache."

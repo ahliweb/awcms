@@ -73,9 +73,8 @@ sub vcl_recv {
         # `std.getenv` keeps the shared secret out of this file and out of the
         # image. Empty env => no BAN is ever accepted, which fails closed.
         #
-        # VCL compares strings with no constant-time guarantee and limits no
-        # attempts, so the protection of this check is the length and randomness
-        # of the token: at least 32 characters (`config:validate` asks for it).
+        # The token is the only control here, so it must be long and random: at
+        # least 32 characters.
         if (std.getenv("EDGE_CACHE_PURGE_TOKEN") == ""
             || req.http.X-Edge-Purge-Token != std.getenv("EDGE_CACHE_PURGE_TOKEN")) {
             return (synth(403, "Bad purge token"));

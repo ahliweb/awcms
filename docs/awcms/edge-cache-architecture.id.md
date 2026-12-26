@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](edge-cache-architecture.md)
 
-<!-- i18n-source-hash: sha256:422a86d6c21e98ab8112ee17dc5b0f8bd244d819c353b441056599287ca67e7c -->
+<!-- i18n-source-hash: sha256:0b474db9d90167e5dd4087406af13f89d40210592dfb880daa9c1266ded99745 -->
 
 # Arsitektur cache tepi (Varnish)
 
@@ -61,6 +61,16 @@ Arahkan `EDGE_CACHE_PURGE_ENDPOINT` ke Varnish lewat jaringan internal, bukan ke
 domain publik. Overlay compose memublikasikan port 8080 hanya di `127.0.0.1`;
 set `VARNISH_PUBLISH_ADDRESS` ke alamat privat bila terminator TLS tidak berada
 di host yang sama.
+
+**Proxy di container lain juga tidak bisa mencapai port loopback**, walaupun
+berjalan di host yang sama: `127.0.0.1` miliknya adalah dirinya sendiri.
+Utamakan menaruh proxy dan Varnish di satu jaringan Docker dan arahkan proxy ke
+`http://varnish:80`; bila tidak bisa, set `VARNISH_PUBLISH_ADDRESS` ke alamat
+host pada bridge Docker. **Periksa upstream proxy sebelum membuat ulang
+container Varnish**, atau situs ikut mati. Alamat IPv6 ditulis dalam kurung siku
+(`[::1]`). `0.0.0.0` memublikasikan di semua antarmuka IPv4, termasuk yang
+publik, dan front end firewall host belum tentu menyaring port yang
+dipublikasikan Docker.
 
 > **Verifikasi dengan `X-Cache`, jangan percaya exit code.** Seluruh jalur ini
 > punya kebiasaan gagal sambil melaporkan sukses. Tiga bug nyata terbukti begitu

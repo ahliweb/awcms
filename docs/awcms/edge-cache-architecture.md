@@ -58,6 +58,16 @@ the public domain. The compose overlay publishes port 8080 on `127.0.0.1` only;
 set `VARNISH_PUBLISH_ADDRESS` to a private address when the TLS terminator is not
 on the same host.
 
+**A proxy in another container cannot reach the loopback port either**, also when
+it runs on the same host: its `127.0.0.1` is its own. Prefer putting the proxy
+and Varnish on a shared Docker network and pointing the proxy at
+`http://varnish:80`; if that is not possible, set `VARNISH_PUBLISH_ADDRESS` to
+the address of the host on the Docker bridge. **Check the proxy's upstream before
+you recreate the Varnish container**, or the site goes down with it. Write an
+IPv6 address in brackets (`[::1]`). `0.0.0.0` publishes on every IPv4 interface,
+a public one included, and a host firewall front end does not necessarily filter
+a port that Docker publishes.
+
 > **Verify with `X-Cache`, do not trust the exit code.** This whole path has a
 > habit of failing while reporting success. Three real bugs proved exactly that
 > when this layer was first genuinely run in staging

@@ -100,6 +100,8 @@ describe("validateEnv", () => {
     expect(tokenProblems("a".repeat(31))).toHaveLength(1);
     expect(tokenProblems("a".repeat(31))[0]).not.toContain("a".repeat(31));
     expect(tokenProblems("a".repeat(32))).toEqual([]);
+    // The application trims the value before it sends it.
+    expect(tokenProblems(`   ${"a".repeat(31)}   `)).toHaveLength(1);
     // Unset means no purge is accepted or sent; that is not a weak token.
     expect(tokenProblems(undefined)).toEqual([]);
     expect(tokenProblems("")).toEqual([]);
