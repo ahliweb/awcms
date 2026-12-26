@@ -775,6 +775,7 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
         provider: string;
         registrable: boolean;
         phase: string | null;
+        accountKinds: { kind: string; deniedCapabilities: string[] }[];
         capabilityCells: Record<string, string>;
       }[];
     }>(getProviders, { path: `${BASE}/providers` });
@@ -787,6 +788,20 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
 
     expect(member.registrable).toBe(false);
     expect(member.capabilityCells.leads).toBe("barred");
+
+    // What a KIND cannot do is served too: the cell belongs to the provider.
+    const tiktok = response.body.data!.providers.find(
+      (p) => p.provider === "tiktok"
+    )!;
+
+    expect(
+      Object.fromEntries(
+        tiktok.accountKinds.map((k) => [k.kind, k.deniedCapabilities])
+      )
+    ).toEqual({
+      creator_account: ["reply", "dm", "inbound", "comments"],
+      business_account: ["publish"]
+    });
 
     // A phase-gated provider (Issue #1152) is served with its phase and is
     // never registrable; an admitted one has a null phase.
@@ -1351,6 +1366,55 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
         allowed: false,
         code: "ACCOUNT_NOT_USABLE"
       });
+    });
+
+    test("a TikTok Business account can be given a conversation capability with contract evidence, a creator account cannot (#2334)", async () => {
+      if (!handlerReady) return;
+
+      const [connection] = (await admin()`
+        INSERT INTO awcms_channel_provider_connections
+          (tenant_id, provider, auth_mode, grant_state)
+        VALUES (${env.tenantId}, 'tiktok', 'oauth2', 'active') RETURNING id
+      `) as { id: string }[];
+      const account = async (accountKind: string, externalId: string) => {
+        const [row] = (await admin()`
+          INSERT INTO awcms_channel_accounts
+            (tenant_id, provider, account_kind, external_id, display_name,
+             auth_mode, connection_id, access_mode)
+          VALUES (${env.tenantId}, 'tiktok', ${accountKind}, ${externalId},
+                  ${externalId}, 'oauth2', ${connection!.id}, 'tenant_wide')
+          RETURNING id
+        `) as { id: string }[];
+
+        return row!.id;
+      };
+      const put = (id: string, evidenceKind: string) =>
+        call(putCapability, {
+          method: "PUT",
+          path: `${BASE}/accounts/${id}/capabilities/dm`,
+          params: { id, capability: "dm" },
+          body: { state: "granted", evidenceKind, evidenceRef: "review-1" }
+        });
+      const business = await account("business_account", "tt-business");
+      const creator = await account("creator_account", "tt-creator");
+
+      expect((await put(business, "scope_list_hash")).body.error?.code).toBe(
+        "PROVIDER_RESTRICTED"
+      );
+      expect((await put(business, "contract_reference")).status).toBe(200);
+      expect((await put(creator, "contract_reference")).body.error?.code).toBe(
+        "CAPABILITY_NOT_GRANTABLE"
+      );
+
+      const stored = await admin()`
+        SELECT account_id, capability, state
+        FROM awcms_channel_account_capabilities
+        WHERE account_id IN (${business}, ${creator})
+      `;
+
+      expect([...stored]).toEqual([
+        { account_id: business, capability: "dm", state: "granted" }
+      ]);
     });
 
     test("health is read-only and null until a connector reports", async () => {

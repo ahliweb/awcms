@@ -9640,6 +9640,9 @@ msgstr ""
 msgid "Professional account"
 msgstr ""
 
+msgid "Business account"
+msgstr ""
+
 msgid "Creator account"
 msgstr ""
 
