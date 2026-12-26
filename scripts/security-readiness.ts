@@ -4735,6 +4735,21 @@ export const DOMAIN_EVENTS_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
 
 export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   {
+    // sql/1008 (Issue #2338): the relationship-end stamp decides when the
+    // identity of a converted lead may be erased; nothing may rewrite it later.
+    table: "awcms_crm_leads",
+    triggers: [
+      "awcms_crm_leads_consent_ref_erasure",
+      "awcms_crm_leads_conversion_consistency",
+      "awcms_crm_leads_relationship_end_stamp",
+      "awcms_crm_leads_stage_guard"
+    ]
+  },
+  {
+    table: "awcms_crm_leads_settings",
+    triggers: ["awcms_crm_leads_settings_identity_stamp"]
+  },
+  {
     // sql/985 (Issue #1933): the deletion-clock stamp and the worker's UPDATE
     // guard. No other trigger may sit beside them.
     table: "awcms_comments_reports",
