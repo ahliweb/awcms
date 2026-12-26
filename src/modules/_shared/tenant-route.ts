@@ -16,6 +16,7 @@ import {
   runWithOutsideWork,
   type OutsideTransactionWork
 } from "../../lib/auth/outside-transaction-work";
+import { rejectPresentedCredential } from "../../lib/auth/presented-credential";
 import { hashSessionToken } from "../../lib/auth/session-token";
 import { isMachineCredentialToken } from "../../lib/auth/machine-credential-token";
 import { getDatabaseClient } from "../../lib/database/client";
@@ -507,8 +508,11 @@ export function defineSelfServiceTenantRoute<
     clientAddress,
     routePattern
   }) => {
-    const { tenantId, token } = resolveAuthInputs(request, cookies);
+    const { tenantId, token, presented } = resolveAuthInputs(request, cookies);
 
+    // Something was presented but no tenant is known: that is what is missing,
+    // also when the value itself is no credential (a malformed machine token).
+    if (presented && !tenantId) return config.onUnauthenticated("tenant");
     if (!token) return config.onUnauthenticated("token");
     if (!tenantId) return config.onUnauthenticated("tenant");
 
@@ -556,9 +560,22 @@ export function defineSelfServiceTenantRoute<
             config.allowedWhileTenantSuspended
           );
 
-          if (suspended) return suspended;
-
           const tokenHash = hashSessionToken(token);
+
+          if (suspended) {
+            // This `403` does not say whether the credential is real, and an
+            // unknown one has to count. The lookup reports a live session.
+            await resolveActiveSession(
+              tx,
+              tenantId,
+              tokenHash,
+              requestContext.now,
+              { countsAsActivity: false }
+            );
+            rejectPresentedCredential();
+
+            return suspended;
+          }
 
           // ADR-0193: charge once per request (not again on the second pass of
           // outside work). The principal is the session's identity (ONE query,
@@ -865,6 +882,9 @@ export function defineSseTenantRoute<TSnapshot>(
             );
 
             if (!auth.allowed) {
+              // The stream itself is a `200`, so nobody else sees this `401`.
+              if (auth.denied.status === 401) rejectPresentedCredential();
+
               return { state: "denied", status: auth.denied.status };
             }
 

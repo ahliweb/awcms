@@ -250,7 +250,7 @@ async function runGatedTransaction<T>(
   work: (tx: Bun.TransactionSQL) => Promise<T>,
   options?: WithTenantOptions
 ): Promise<TenantWorkOutcome<T>> {
-  const admission = await admitPresentedCredential();
+  const admission = await admitPresentedCredential(tenantIdForLog);
 
   if (!admission.admitted) {
     const message =

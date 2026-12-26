@@ -96,6 +96,7 @@ import {
  * It is returned as `token: null`, so every caller answers `401` as it does for
  * a missing token, before it opens a transaction. A bad header does not fall
  * back to the cookie: the header is what the caller chose to present.
+ * `presented` tells the two apart where the order of the answers needs it.
  *
  * The canonical header for human sessions stays `x-awcms-tenant-id`. No alias
  * is accepted: every future route would have to honour every spelling, and an
@@ -104,10 +105,11 @@ import {
 export function resolveAuthInputs(
   request: Request,
   cookies: AstroCookies
-): { tenantId: string | null; token: string | null } {
+): { tenantId: string | null; token: string | null; presented: boolean } {
   const raw = readBearer(request, cookies);
 
   return {
+    presented: raw !== null,
     tenantId: tenantIdFor(raw, request, cookies),
     token: raw === null ? null : presentCredential(raw)
   };

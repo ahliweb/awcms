@@ -55,6 +55,8 @@ const SLOWED_MAX_ENTRIES = 10_000;
 
 type Presented = {
   hash: string;
+  /** Its key in `verified` for the tenant asked last; `null` before that. */
+  knownAs: string | null;
   verified: boolean;
   rejected: boolean;
   releaseLane: (() => void) | null;
@@ -63,7 +65,7 @@ type RequestScope = { source: () => string; presented: Presented | null };
 type Lane = { queue: (() => void)[] };
 
 const scope = new AsyncLocalStorage<RequestScope>();
-/** Credential hash to the instant it was last verified, oldest first. */
+/** Tenant and credential hash to the instant of the last verification, oldest first. */
 const verified = new Map<string, number>();
 /** Source to the instant its lane stops applying. */
 const slowed = new Map<string, number>();
@@ -110,6 +112,7 @@ export function presentCredential(token: string): string | null {
     if (current.presented?.hash !== hash) {
       current.presented = {
         hash,
+        knownAs: null,
         verified: false,
         rejected: false,
         releaseLane: null
@@ -120,15 +123,24 @@ export function presentCredential(token: string): string | null {
   return token;
 }
 
-/** Reported by a credential lookup that found a live row. */
-export function verifyPresentedCredential(tokenHash: string): void {
+function knownKey(tenantId: string | null, tokenHash: string): string {
+  return `${tenantId?.toLowerCase() ?? ""}:${tokenHash}`;
+}
+
+/** Reported by a credential lookup that found a live row in that tenant. */
+export function verifyPresentedCredential(
+  tenantId: string,
+  tokenHash: string
+): void {
   const presented = scope.getStore()?.presented;
 
   if (!presented || presented.verified || presented.hash !== tokenHash) return;
 
+  const key = knownKey(tenantId, tokenHash);
+
   presented.verified = true;
-  verified.delete(tokenHash);
-  verified.set(tokenHash, Date.now());
+  verified.delete(key);
+  verified.set(key, Date.now());
 
   if (verified.size > VERIFIED_MAX_ENTRIES) {
     verified.delete(verified.keys().next().value!);
@@ -147,7 +159,7 @@ export function rejectPresentedCredential(): void {
   }
 
   presented.rejected = true;
-  verified.delete(presented.hash);
+  if (presented.knownAs !== null) verified.delete(presented.knownAs);
 
   const now = Date.now();
   const source = current.source();
@@ -197,9 +209,9 @@ const FREE: { admitted: true; release: () => void } = {
  * Asked before a transaction is opened. Resolves at once for everything except
  * an unknown credential from a slowed source, which waits for its lane.
  */
-export async function admitPresentedCredential(): Promise<
-  { admitted: true; release: () => void } | { admitted: false }
-> {
+export async function admitPresentedCredential(
+  tenantId: string | null
+): Promise<{ admitted: true; release: () => void } | { admitted: false }> {
   const current = scope.getStore();
   const presented = current?.presented;
 
@@ -208,11 +220,12 @@ export async function admitPresentedCredential(): Promise<
   }
 
   const now = Date.now();
+  presented.knownAs = knownKey(tenantId, presented.hash);
 
   // Cheapest question first: no source is slowed on an ordinary day.
   if (slowed.size === 0) return FREE;
 
-  const verifiedAt = verified.get(presented.hash);
+  const verifiedAt = verified.get(presented.knownAs);
 
   if (verifiedAt !== undefined && now - verifiedAt < VERIFIED_TTL_MS) {
     return FREE;

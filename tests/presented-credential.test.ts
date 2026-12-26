@@ -30,6 +30,7 @@ import { resetDatabaseCircuitBreakerForTests } from "../src/lib/database/circuit
 import { withTenant } from "../src/lib/database/tenant-context";
 import { resetRateLimitForTests } from "../src/lib/security/rate-limit";
 import { resolveAuthInputs } from "../src/modules/identity-access/application/access-guard";
+import { defineSelfServiceTenantRoute } from "../src/modules/_shared/tenant-route";
 
 const TENANT = randomUUID();
 
@@ -69,17 +70,18 @@ function request(
   source: string,
   token: string,
   valid: boolean,
-  lookupMs = 0
+  lookupMs = 0,
+  tenant: string = TENANT
 ): Promise<Response> {
   return runWithCredentialSource(
     () => source,
     async () => {
       if (!presentCredential(token)) return UNAUTHORIZED();
 
-      return withTenant<Response>(pool, TENANT, async () => {
+      return withTenant<Response>(pool, tenant, async () => {
         await Bun.sleep(lookupMs);
         if (!valid) return UNAUTHORIZED();
-        verifyPresentedCredential(hashSessionToken(token));
+        verifyPresentedCredential(tenant, hashSessionToken(token));
 
         return new Response(null, { status: 200 });
       });
@@ -147,11 +149,13 @@ describe("credential shape", () => {
 
     expect(resolveAuthInputs(withHeader(token), noCookies)).toEqual({
       tenantId: TENANT,
-      token
+      token,
+      presented: true
     });
     expect(resolveAuthInputs(withHeader("nonsense"), noCookies)).toEqual({
       tenantId: TENANT,
-      token: null
+      token: null,
+      presented: true
     });
     // The header still wins: a bad header does not fall back to the cookie.
     expect(
@@ -165,7 +169,48 @@ describe("credential shape", () => {
         new Request("http://localhost/"),
         cookies({ awcms_session: "nonsense", awcms_tenant_id: TENANT })
       )
-    ).toEqual({ tenantId: TENANT, token: null });
+    ).toEqual({ tenantId: TENANT, token: null, presented: true });
+  });
+});
+
+describe("a self-service route without a usable credential", () => {
+  const reasonFor = async (headers: Record<string, string>) => {
+    const reasons: string[] = [];
+    const route = defineSelfServiceTenantRoute({
+      workClass: "interactive",
+      onUnauthenticated: (reason) => {
+        reasons.push(reason);
+
+        return UNAUTHORIZED();
+      },
+      handler: () => new Response(null, { status: 200 })
+    });
+    await route({
+      request: new Request("http://localhost/", { headers }),
+      cookies: noCookies
+    } as never);
+
+    return reasons;
+  };
+  const tenant = { "x-awcms-tenant-id": TENANT };
+  const bearer = (value: string) => ({ authorization: `Bearer ${value}` });
+  const machine = generateMachineCredentialToken(TENANT);
+
+  test.each([
+    ["nothing at all", {}, "token"],
+    ["a tenant only", tenant, "token"],
+    ["a value that is no credential", { ...tenant, ...bearer("x") }, "token"],
+    ["such a value and no tenant", bearer("x"), "tenant"],
+    ["a session token and no tenant", bearer(generateSessionToken()), "tenant"],
+    [
+      "a malformed machine credential, which names no tenant",
+      { ...tenant, ...bearer(machine.slice(0, -1)) },
+      "tenant"
+    ]
+  ])("%s", async (_case, headers, expected) => {
+    expect(await reasonFor(headers as Record<string, string>)).toEqual([
+      expected
+    ]);
   });
 });
 
@@ -271,7 +316,7 @@ describe("a source that keeps presenting unknown credentials", () => {
         presentCredential(slow);
 
         return withTenant<Response>(sql, TENANT, async () => {
-          verifyPresentedCredential(hashSessionToken(slow));
+          verifyPresentedCredential(TENANT, hashSessionToken(slow));
           await held;
 
           return new Response(null, { status: 200 });
@@ -321,6 +366,28 @@ describe("a source that keeps presenting unknown credentials", () => {
     expect(state.peak).toBe(1);
   });
 
+  test("a credential verified for one tenant is not known to another", async () => {
+    const { sql, state } = countingPool();
+    const token = generateSessionToken();
+    await request(sql, "203.0.113.7", token, true);
+    await failRepeatedly(sql, "203.0.113.7");
+    const peakFor = async (tenant: string) => {
+      state.peak = 0;
+      await Promise.all(
+        Array.from({ length: 5 }, () =>
+          request(sql, "203.0.113.7", token, true, 1, tenant)
+        )
+      );
+
+      return state.peak;
+    };
+
+    expect(await peakFor(randomUUID())).toBe(1);
+    // Being unknown there changes nothing where it was verified.
+    expect(await peakFor(TENANT)).toBe(5);
+    expect(await peakFor(TENANT.toUpperCase())).toBe(5);
+  });
+
   test("a verified caller whose request is refused with 401 is not counted", async () => {
     const { sql, state } = countingPool();
     const token = generateSessionToken();
@@ -330,7 +397,7 @@ describe("a source that keeps presenting unknown credentials", () => {
         () => "203.0.113.7",
         async () => {
           presentCredential(token);
-          verifyPresentedCredential(hashSessionToken(token));
+          verifyPresentedCredential(TENANT, hashSessionToken(token));
 
           return UNAUTHORIZED();
         }
@@ -385,5 +452,54 @@ describe("every place that reads a credential", () => {
 
     expect(readers.length).toBeGreaterThan(5);
     expect(unchecked).toEqual([]);
+  });
+
+  /**
+   * Functions that filter `awcms_sessions` by a token hash without deciding
+   * whether the credential is live, each with the reason it does not report.
+   */
+  const DECIDES_NOTHING: Record<string, string> = {
+    "session-lookup.ts#revokeIfIdle":
+      "Stamps a row the lookup already refused as no longer current.",
+    "session-directory.ts#revokeOwnSession":
+      "Runs after resolveCallerIdentity, which reports.",
+    "session-directory.ts#restampOwnSessionAfterCredentialChange":
+      "Updates the row of a caller the route already identified.",
+    "admin-session-directory.ts#revokeSessionsForTenantUser":
+      "Asks whether the administrator is among the targets, after the guard identified them.",
+    "current-password.ts#verifyCurrentPassword":
+      "Charges the budget of a session the caller already resolved."
+  };
+
+  test("a session found live by its token hash is reported as verified", async () => {
+    const silent: string[] = [];
+    const reporting: string[] = [];
+
+    for await (const file of new Glob("src/**/*.{ts,astro}").scan(".")) {
+      const source = (await Bun.file(file).text()).replace(
+        /\/\*[\s\S]*?\*\/|^\s*\/\/.*$/gm,
+        ""
+      );
+
+      for (const body of source.split(
+        /^(?=(?:export )?(?:async )?function )/m
+      )) {
+        const statements = body.match(/`[^`]*\bawcms_sessions\b[^`]*`/g) ?? [];
+        const reads = statements.some((statement) =>
+          /\btoken_hash = \$\{/.test(statement)
+        );
+        if (!reads) continue;
+
+        const name = /function (\w+)/.exec(body)?.[1] ?? "(top level)";
+        const report = body.lastIndexOf("verifyPresentedCredential(");
+        const afterTheRead = report > body.search(/\btoken_hash = \$\{/);
+        (report >= 0 && afterTheRead ? reporting : silent).push(
+          `${file.split("/").pop()}#${name}`
+        );
+      }
+    }
+
+    expect(silent.sort()).toEqual(Object.keys(DECIDES_NOTHING).sort());
+    expect(reporting.length).toBeGreaterThan(5);
   });
 });

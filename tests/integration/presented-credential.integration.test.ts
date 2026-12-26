@@ -43,6 +43,9 @@ import { GET as meGET } from "../../src/pages/api/v1/auth/me";
 import { POST as logoutPOST } from "../../src/pages/api/v1/auth/logout";
 import { POST as submitReviewPOST } from "../../src/pages/api/v1/blog/posts/[id]/submit-review";
 import { GET as preferencesGET } from "../../src/pages/api/v1/auth/preferences";
+import { GET as introspectGET } from "../../src/pages/api/v1/auth/session";
+import { GET as ownSessionsGET } from "../../src/pages/api/v1/auth/sessions/index";
+import { GET as pushStreamGET } from "../../src/pages/api/v1/push/stream";
 import {
   createCookieJar,
   ensureHandlerDatabaseReady,
@@ -60,6 +63,8 @@ mock.module("astro:middleware", () => ({
 const suite = integrationEnabled ? describe : describe.skip;
 
 const TENANT = "66666666-6666-4666-8666-666666666666";
+const SUSPENDED_TENANT = "67676767-6767-4767-8767-676767676767";
+const ABSENT_TENANT = "68686868-6868-4868-8868-686868686868";
 const SHARED_ADDRESS = "203.0.113.40";
 
 type Handler = (context: never) => Response | Promise<Response>;
@@ -71,12 +76,18 @@ type OnRequest = (
 let onRequest: OnRequest;
 let sessionToken: string;
 let machineToken: string;
+let suspendedToken: string;
 
 /** One request through the middleware, as Astro runs it. */
 async function send(
   handler: Handler,
   path: string,
-  options: { bearer?: string; cookie?: string; method?: string } = {}
+  options: {
+    bearer?: string;
+    cookie?: string;
+    method?: string;
+    tenant?: string;
+  } = {}
 ): Promise<Response> {
   const cookies = createCookieJar();
   if (options.cookie !== undefined) {
@@ -88,7 +99,7 @@ async function send(
     request: new Request(url, {
       method: options.method ?? "GET",
       headers: {
-        "x-awcms-tenant-id": TENANT,
+        "x-awcms-tenant-id": options.tenant ?? TENANT,
         ...(options.bearer ? { authorization: `Bearer ${options.bearer}` } : {})
       }
     }),
@@ -119,6 +130,57 @@ function flood(count: number): Promise<number[]> {
           })
         ).status
     )
+  );
+}
+
+/**
+ * Runs `work` while one lookup of the shared address does not end. If that
+ * address is slowed, every other unknown credential is refused until then,
+ * however fast or slow the machine is; if it is not, nothing is.
+ */
+async function whileLaneIsHeld<T>(work: () => Promise<T>): Promise<T> {
+  let end = () => {};
+  const ended = new Promise<void>((resolve) => (end = resolve));
+  let holder: Promise<unknown> = Promise.resolve();
+  await new Promise<void>((entered) => {
+    holder = runWithCredentialSource(
+      () => rateLimitKeyForIp(SHARED_ADDRESS),
+      async () => {
+        presentCredential(generateSessionToken());
+
+        return withTenant(getHandlerDatabaseClient(), TENANT, () => {
+          entered();
+
+          return ended;
+        });
+      }
+    );
+  });
+
+  try {
+    return await work();
+  } finally {
+    end();
+    await holder;
+  }
+}
+
+/** Whether the shared address is slowed, asked with one unknown credential. */
+async function isSlowed(): Promise<boolean> {
+  const [status] = await whileLaneIsHeld(() => flood(1));
+
+  return status === 429;
+}
+
+/** One more than the limit of requests, each read to its end. */
+async function repeat(send: () => Promise<Response>): Promise<Response[]> {
+  return Promise.all(
+    Array.from({ length: FAILED_CREDENTIAL_LIMIT + 1 }, async () => {
+      const response = await send();
+      await response.clone().text();
+
+      return response;
+    })
   );
 }
 
@@ -159,6 +221,32 @@ suite("a presented credential, through the middleware", () => {
     await admin`
       INSERT INTO awcms_sessions (tenant_id, identity_id, token_hash, expires_at)
       VALUES (${TENANT}, ${identity}, ${hashSessionToken(sessionToken)},
+              ${new Date(Date.now() + 3_600_000)})
+    `;
+    suspendedToken = generateSessionToken();
+    const [suspendedProfile, suspendedIdentity] = [
+      crypto.randomUUID(),
+      crypto.randomUUID()
+    ];
+    await admin`
+      INSERT INTO awcms_tenants
+        (id, tenant_code, tenant_name, legal_name, status, default_locale, default_theme)
+      VALUES (${SUSPENDED_TENANT}, 'stopped', 'Stopped', 'Stopped', 'suspended', 'en', 'light')
+    `;
+    await admin`
+      INSERT INTO awcms_profiles (id, tenant_id, profile_type, display_name, status)
+      VALUES (${suspendedProfile}, ${SUSPENDED_TENANT}, 'person', 'Member', 'active')
+    `;
+    await admin`
+      INSERT INTO awcms_identities
+        (id, tenant_id, profile_id, login_identifier, password_hash, status)
+      VALUES (${suspendedIdentity}, ${SUSPENDED_TENANT}, ${suspendedProfile},
+              'member@example.com', 'x', 'active')
+    `;
+    await admin`
+      INSERT INTO awcms_sessions (tenant_id, identity_id, token_hash, expires_at)
+      VALUES (${SUSPENDED_TENANT}, ${suspendedIdentity},
+              ${hashSessionToken(suspendedToken)},
               ${new Date(Date.now() + 3_600_000)})
     `;
     await admin`
@@ -231,15 +319,12 @@ suite("a presented credential, through the middleware", () => {
     expect([200, 403]).toContain(machineStatus);
 
     await flood(FAILED_CREDENTIAL_LIMIT + 1);
-    const flooding = flood(100);
-    const colleagues = await Promise.all([
-      session(),
-      machine(),
-      screen(),
-      session(),
-      screen()
-    ]);
-    const statuses = await flooding;
+    const [colleagues, flooding] = await whileLaneIsHeld(() =>
+      Promise.all([
+        Promise.all([session(), machine(), screen(), session(), screen()]),
+        flood(FAILED_CREDENTIAL_QUEUE_LIMIT + 40)
+      ])
+    );
 
     expect(colleagues.map((response) => response.status)).toEqual([
       200,
@@ -248,35 +333,18 @@ suite("a presented credential, through the middleware", () => {
       200,
       200
     ]);
-    expect(statuses.filter((status) => status === 401)).toHaveLength(
-      1 + FAILED_CREDENTIAL_QUEUE_LIMIT
-    );
-    expect(statuses.filter((status) => status === 429)).toHaveLength(
-      99 - FAILED_CREDENTIAL_QUEUE_LIMIT
-    );
+    // Nobody unknown got past the lookup that did not end.
+    expect(new Set(flooding)).toEqual(new Set([429]));
+    expect(await flood(1)).toEqual([401]);
   });
 
   test("an admin page that has to wait says so instead of signing the user out", async () => {
     await flood(FAILED_CREDENTIAL_LIMIT + 1);
-    // One lookup that does not end, so the queue behind it fills up and stays.
-    let end = () => {};
-    const ended = new Promise<void>((resolve) => (end = resolve));
-    const holder = runWithCredentialSource(
-      () => rateLimitKeyForIp(SHARED_ADDRESS),
-      async () => {
-        presentCredential(generateSessionToken());
-
-        return withTenant(getHandlerDatabaseClient(), TENANT, () => ended);
-      }
+    const first = await whileLaneIsHeld(() =>
+      send(page, "/admin", { cookie: sessionToken })
     );
-    const waiting = flood(FAILED_CREDENTIAL_QUEUE_LIMIT);
-    const overflow = await flood(1);
-    const first = await send(page, "/admin", { cookie: sessionToken });
-    end();
-    await Promise.all([holder, waiting]);
     const again = await send(page, "/admin", { cookie: sessionToken });
 
-    expect(overflow).toEqual([429]);
     expect(first.status).toBe(429);
     expect(first.headers.get("refresh")).toBe("1");
     expect(first.headers.get("set-cookie")).toBeNull();
@@ -290,6 +358,77 @@ suite("a presented credential, through the middleware", () => {
       )
     );
 
-    expect(await flood(60)).toContain(429);
+    expect(await isSlowed()).toBe(true);
   });
+
+  test("an unknown credential counts when the answer is a stream that ends at once", async () => {
+    const responses = await repeat(() =>
+      send(pushStreamGET as Handler, "/api/v1/push/stream", {
+        bearer: generateSessionToken()
+      })
+    );
+
+    expect(responses.map((response) => response.status)).toEqual(
+      Array(FAILED_CREDENTIAL_LIMIT + 1).fill(200)
+    );
+    expect(await isSlowed()).toBe(true);
+  });
+
+  test("a signed-in person whose stream is refused for lack of permission does not count", async () => {
+    const responses = await repeat(() =>
+      send(pushStreamGET as Handler, "/api/v1/push/stream", {
+        bearer: sessionToken
+      })
+    );
+
+    expect(await responses[0]!.text()).toContain("403");
+    expect(await isSlowed()).toBe(false);
+  });
+
+  test.each([
+    ["does not exist", ABSENT_TENANT],
+    ["is suspended", SUSPENDED_TENANT]
+  ])(
+    "an unknown credential counts when its tenant %s",
+    async (_state, tenant) => {
+      const responses = await repeat(() =>
+        send(preferencesGET as Handler, "/api/v1/auth/preferences", {
+          bearer: generateSessionToken(),
+          tenant
+        })
+      );
+
+      expect(responses[0]!.status).toBe(403);
+      expect(await isSlowed()).toBe(true);
+    }
+  );
+
+  test("a real session of a suspended tenant is refused and does not count", async () => {
+    const responses = await repeat(() =>
+      send(preferencesGET as Handler, "/api/v1/auth/preferences", {
+        bearer: suspendedToken,
+        tenant: SUSPENDED_TENANT
+      })
+    );
+
+    expect(responses[0]!.status).toBe(403);
+    expect(((await responses[0]!.json()) as any).error.code).toBe(
+      "TENANT_SUSPENDED"
+    );
+    expect(await isSlowed()).toBe(false);
+  });
+
+  test.each([
+    ["/api/v1/auth/session", introspectGET as Handler],
+    ["/api/v1/auth/sessions", ownSessionsGET as Handler]
+  ])(
+    "somebody who only uses %s stays known at a slowed address",
+    async (path, handler) => {
+      const own = () => send(handler, path, { bearer: sessionToken });
+      expect((await own()).status).toBe(200);
+      await flood(FAILED_CREDENTIAL_LIMIT + 1);
+
+      expect((await whileLaneIsHeld(own)).status).toBe(200);
+    }
+  );
 });

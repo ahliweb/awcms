@@ -52,7 +52,7 @@ export async function resolveActiveSession(
   if (session.revoked_at) return null;
   if (new Date(session.expires_at).getTime() <= now.getTime()) return null;
 
-  verifyPresentedCredential(tokenHash);
+  verifyPresentedCredential(tenantId, tokenHash);
 
   const countsAsActivity =
     options.countsAsActivity ?? currentRequestCountsAsActivity();

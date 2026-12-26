@@ -61,7 +61,7 @@ export async function resolveActiveMachineCredential(
   if (credential.revoked_at) return null;
   if (new Date(credential.expires_at).getTime() <= now.getTime()) return null;
 
-  verifyPresentedCredential(tokenHash);
+  verifyPresentedCredential(tenantId, tokenHash);
 
   const lastUsed = credential.last_used_at
     ? new Date(credential.last_used_at).getTime()

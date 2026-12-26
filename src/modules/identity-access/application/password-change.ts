@@ -83,6 +83,7 @@
  * lock order to login, so a change and a login completing for the same person
  * could deadlock. Locking the principal first removes that.
  */
+import { verifyPresentedCredential } from "../../../lib/auth/presented-credential";
 import { setPrincipalCredential } from "./principal-store";
 import {
   hashNewPassword,
@@ -359,5 +360,9 @@ async function findLiveSessionIdentity(
       AND ${sessionCredentialCurrent(tx)}
   `) as { identity_id: string }[];
 
-  return sessionRows[0]?.identity_id;
+  if (!sessionRows[0]) return undefined;
+
+  verifyPresentedCredential(tenantId, tokenHash);
+
+  return sessionRows[0].identity_id;
 }
