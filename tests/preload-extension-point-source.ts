@@ -29,3 +29,10 @@ installExtensionPointSource(listModules);
  */
 process.env.EMAIL_RECIPIENT_HASH_KEYS ??= `k1:${randomBytes(32).toString("base64")}`;
 installEmailRecipientRingFromEnv();
+
+/**
+ * A setup token in the developer's own `.env` would refuse the setup call of
+ * every suite that starts from an empty database. The suite about the token
+ * passes its own environment.
+ */
+delete process.env.SETUP_BOOTSTRAP_TOKEN;

@@ -178,7 +178,8 @@ async function down(runId: string): Promise<void> {
       "LT_DB_APP_PASSWORD",
       "LT_DB_SETUP_PASSWORD",
       "LT_APP_SECRET",
-      "LT_IDEMPOTENCY_SECRET"
+      "LT_IDEMPOTENCY_SECRET",
+      "LT_SETUP_TOKEN"
     ].map((k) => [k, k.endsWith("_PORT") ? "1" : "x"])
   );
   await run(
@@ -238,6 +239,7 @@ async function up(): Promise<void> {
       LT_DB_SETUP_PASSWORD: setupDbPassword,
       LT_APP_SECRET: secret(),
       LT_IDEMPOTENCY_SECRET: secret() + secret(),
+      LT_SETUP_TOKEN: secret() + secret(),
       LT_EDGE_CACHE_MODE: arg("edge-cache") ?? "off",
       LT_APP_PROCESS_COUNT: processCount,
       LT_APP_CPUS: appCpus
@@ -286,6 +288,7 @@ async function up(): Promise<void> {
       baseUrl,
       runId,
       password: ownerCredential,
+      setupToken: ctx.env.LT_SETUP_TOKEN!,
       postCount: posts
     });
 

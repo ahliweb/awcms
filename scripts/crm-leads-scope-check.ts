@@ -136,8 +136,6 @@ export const LOADER_SCOPE_HELPERS: readonly string[] = [
 export const SCOPE_EXEMPTIONS: Readonly<Record<string, string>> = {
   "settings.ts#GET":
     "the tenant's own on/off switch and merge window: tenant configuration, no lead.",
-  "settings.ts#PATCH":
-    "the tenant's own on/off switch and merge window: tenant configuration, no lead.",
   "pipelines/index.ts#GET":
     "the pipeline CATALOGUE (names, codes, scope): configuration read by anyone who may read leads; it carries no lead. Narrowing it by scope is a separate decision (ADR-0181 section 8).",
   "pipelines/[id]/index.ts#GET":

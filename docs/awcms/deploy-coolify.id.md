@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](deploy-coolify.md)
 
-<!-- i18n-source-hash: sha256:5d98e404d15575c999ca71d021dee15516bbf19c519c161a45d82a07f2484377 -->
+<!-- i18n-source-hash: sha256:f4b8e7b2b167c7196df034b1bc3317593372b33917b228abe81269dab8aba300 -->
 
 # Deploy Coolify
 
@@ -203,14 +203,15 @@ tanpa AVX).
 
 Nilai berikut wajib disuntikkan lewat Coolify environment variable (bukan dibakar ke image) untuk setiap aplikasi/deployment. Lihat `.env.example` (menyusul) untuk daftar lengkap dan komentar tiap variabel:
 
-| Variabel                                               | Wajib       | Catatan                                                                                                                                                                                                                                                                                |
-| ------------------------------------------------------ | ----------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `DATABASE_URL`                                         | Ya          | Role app least-privilege (`awcms_app` atau setara), **bukan** role migrasi. Hostname internal bila app+DB satu network.                                                                                                                                                                |
-| `APP_URL`                                              | Ya          | URL publik aplikasi. Wajib menurut `scripts/validate-env.ts` bersama `APP_ENV` dan `DATABASE_URL` — dan hanya ketiganya.                                                                                                                                                               |
-| `AUTH_COOKIE_SECURE`                                   | Ya          | `true` untuk deployment Coolify (selalu di belakang HTTPS).                                                                                                                                                                                                                            |
-| `IDEMPOTENCY_HMAC_SECRET`                              | Ya          | Minimal 32 karakter, mis. `openssl rand -base64 48` (ADR-0145). Me-key HMAC setiap request hash idempotency. Produksi menolak boot, dan `config:validate` gagal, tanpa ini.                                                                                                            |
-| `APP_ENV`                                              | Ya          | Deployment repo ini: selalu `production`. Sebuah environment kedua yang berdiri di samping produksi juga memakai `production` — yang memisahkannya adalah database/secret/integrasi keluar, bukan label — dan environment yang berbeda **tidak pernah** berbagi app Coolify yang sama. |
-| `AWCMS_SYNC_HMAC_SECRET`, `AWCMS_SYNC_ENABLED`, `R2_*` | Kondisional | Wajib diisi bila sync/R2 dipakai — lihat `bun run config:validate` (`deployment-profiles.md` §Validasi konfigurasi) yang menegakkan aturan kondisional ini saat boot.                                                                                                                  |
+| Variabel                                               | Wajib                 | Catatan                                                                                                                                                                                                                                                                                |
+| ------------------------------------------------------ | --------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `DATABASE_URL`                                         | Ya                    | Role app least-privilege (`awcms_app` atau setara), **bukan** role migrasi. Hostname internal bila app+DB satu network.                                                                                                                                                                |
+| `APP_URL`                                              | Ya                    | URL publik aplikasi. Wajib menurut `scripts/validate-env.ts` bersama `APP_ENV` dan `DATABASE_URL` — dan hanya ketiganya.                                                                                                                                                               |
+| `AUTH_COOKIE_SECURE`                                   | Ya                    | `true` untuk deployment Coolify (selalu di belakang HTTPS).                                                                                                                                                                                                                            |
+| `IDEMPOTENCY_HMAC_SECRET`                              | Ya                    | Minimal 32 karakter, mis. `openssl rand -base64 48` (ADR-0145). Me-key HMAC setiap request hash idempotency. Produksi menolak boot, dan `config:validate` gagal, tanpa ini.                                                                                                            |
+| `SETUP_BOOTSTRAP_TOKEN`                                | Sampai setup berjalan | Minimal 32 karakter, mis. `openssl rand -hex 32`. Lihat §Setup pertama.                                                                                                                                                                                                                |
+| `APP_ENV`                                              | Ya                    | Deployment repo ini: selalu `production`. Sebuah environment kedua yang berdiri di samping produksi juga memakai `production` — yang memisahkannya adalah database/secret/integrasi keluar, bukan label — dan environment yang berbeda **tidak pernah** berbagi app Coolify yang sama. |
+| `AWCMS_SYNC_HMAC_SECRET`, `AWCMS_SYNC_ENABLED`, `R2_*` | Kondisional           | Wajib diisi bila sync/R2 dipakai — lihat `bun run config:validate` (`deployment-profiles.md` §Validasi konfigurasi) yang menegakkan aturan kondisional ini saat boot.                                                                                                                  |
 
 `bun run config:validate` menolak dengan pesan jelas bila variabel wajib hilang atau kondisional tidak konsisten — jalankan sendiri sebelum mengandalkan deploy Coolify pertama kali, **dari checkout repo**, bukan dari dalam container app (image runtime tidak mengirim `scripts/` — lihat §Dispatcher terjadwal). Ia juga bisa memeriksa berkas env langsung: `bun scripts/validate-env.ts --file <path>`.
 
@@ -231,6 +232,30 @@ Di Coolify, jalankan migrasi sebagai langkah terpisah **sebelum** deploy pertama
 - **CI job terpisah** sebelum trigger deploy Coolify, bila pipeline CI/CD registry sudah disiapkan operator (di luar scope dokumen ini).
 
 Setiap aplikasi/database pada topologi multi-app punya migrasi one-shot sendiri — jangan menjalankan migrasi satu aplikasi terhadap database aplikasi lain.
+
+### Setup pertama
+
+Database baru belum punya tenant dan akun. `POST /api/v1/setup/initialize` membuat yang pertama, satu kali saja. Di produksi ia hanya berjalan untuk pemegang `SETUP_BOOTSTRAP_TOKEN` server itu:
+
+1. Buat token (`openssl rand -hex 32`), isi sebagai `SETUP_BOOTSTRAP_TOKEN` di aplikasi, lalu deploy.
+2. Tulis masukan setup ke `setup.json` (mode 600, berisi password owner): `tenantCode`, `tenantName`, `officeCode`, `officeName`, `ownerDisplayName`, `ownerLoginIdentifier`, `ownerPassword`.
+3. Kirim keduanya. `read` menunggu token tanpa menampilkannya, dan header dibaca dari berkas, sehingga token tidak masuk riwayat shell dan daftar proses:
+
+```bash
+umask 077
+read -rs SETUP_BOOTSTRAP_TOKEN
+printf 'X-Setup-Bootstrap-Token: %s\n' "$SETUP_BOOTSTRAP_TOKEN" > setup-header
+curl --fail-with-body -X POST "$APP_URL/api/v1/setup/initialize" \
+  -H "Content-Type: application/json" -H @setup-header -d @setup.json
+rm setup-header setup.json
+unset SETUP_BOOTSTRAP_TOKEN
+```
+
+4. Hapus `SETUP_BOOTSTRAP_TOKEN` dari aplikasi. Ia tidak dipakai lagi.
+
+`403 SETUP_TOKEN_REQUIRED` berarti token tidak ada, terlalu pendek, atau berbeda. Baris log server `setup.bootstrap_token.refused` menyebut apakah server tidak punya token yang bisa dipakai (`not_configured`) atau kedua nilai berbeda (`mismatch`). Deployment yang setup-nya sudah berjalan tidak perlu apa pun dari bagian ini.
+
+Nyalakan penyedia captcha setelah setup, bukan sebelumnya: repo ini tidak punya halaman setup yang bisa menjawab tantangannya.
 
 ### Drift skema: versi app yang berjalan harus cocok dengan migrasi yang diterapkan (Issue #1733)
 
