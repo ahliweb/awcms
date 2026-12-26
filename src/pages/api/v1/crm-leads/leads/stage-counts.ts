@@ -16,7 +16,7 @@ import {
  * leads sit in each stage category (always every one of the six, `0` where
  * none), and, when `pipelineId` names a pipeline, in each stage key of it. The
  * numbers of the lead list screen: the same filters as `GET /leads` (pipeline,
- * owner or `unassigned`, first `sourceKind`) minus the stage category and the
+ * owner or `unassigned`, first `sourceKind`, part of the `name`) minus the stage category and the
  * paging, counted in SQL.
  *
  * Needs `leads.read`. ADR-0181 section 5: a count of a scope the caller is

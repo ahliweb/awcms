@@ -18400,21 +18400,53 @@ Issue #1674 (O8). A rule says that the events of ONE source become leads in `pip
 - **operationId**: `listCrmLeads`
 - **Security**: bearerAuth + tenantHeader
 
-Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-range values are rejected, not clamped). The filters, all decided in SQL, are `pipelineId`, `stageCategory`, `ownerTenantUserId` or `unassigned`, `sourceKind`. Contact points are MASKED; no read path decrypts. `includeDeleted=true` additionally requires `crm_leads.leads.restore` or `crm_leads.leads.delete` (`403` otherwise). Requires `crm_leads.leads.read`. A caller confined to business scopes (a brand or an office) is shown ONLY the leads of the pipelines whose scope they cover (exact or descendant, never an ancestor) - the filter is part of the page query itself, so the cursor and `nextCursor` are over the filtered set, and a pipeline that is not covered is an empty page, like one with no leads. A lead of a pipeline with no scope is never a confined caller's (ADR-0181).
+Keyset-paginated (`cursor` from `nextCursor`, `limit` 1-100, default 25; out-of-range values are rejected, not clamped). The filters, all decided in SQL, are `pipelineId`, `stageCategory`, `ownerTenantUserId` or `unassigned`, `sourceKind`, and `name` (a part of the display name). Contact points are MASKED; no read path decrypts. `includeDeleted=true` additionally requires `crm_leads.leads.restore` or `crm_leads.leads.delete` (`403` otherwise). Requires `crm_leads.leads.read`. A caller confined to business scopes (a brand or an office) is shown ONLY the leads of the pipelines whose scope they cover (exact or descendant, never an ancestor) - the filter is part of the page query itself, so the cursor and `nextCursor` are over the filtered set, and a pipeline that is not covered is an empty page, like one with no leads. A lead of a pipeline with no scope is never a confined caller's (ADR-0181).
 
 **Parameters**
 
-| Name                | In     | Required | Type                                           | Description                                                                                                                                                          |
-| ------------------- | ------ | -------- | ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `X-Correlation-ID`  | header | no       | string                                         |                                                                                                                                                                      |
-| `pipelineId`        | query  | no       | string (uuid)                                  |                                                                                                                                                                      |
-| `stageCategory`     | query  | no       | [`CrmStageCategory`](#schema-crmstagecategory) |                                                                                                                                                                      |
-| `ownerTenantUserId` | query  | no       | string (uuid)                                  |                                                                                                                                                                      |
-| `unassigned`        | query  | no       | boolean                                        | Only leads with no owner (Issue #1673). `true` together with `ownerTenantUserId` is a `400`: a lead has an owner or none. Decided in SQL, served by a partial index. |
-| `sourceKind`        | query  | no       | [`CrmSourceKind`](#schema-crmsourcekind)       | Only leads whose FIRST source touch has this kind (Issue #1673); a later touch of another kind does not change a lead's source. Decided in SQL.                      |
-| `includeDeleted`    | query  | no       | boolean                                        |                                                                                                                                                                      |
-| `cursor`            | query  | no       | string                                         |                                                                                                                                                                      |
-| `limit`             | query  | no       | integer                                        |                                                                                                                                                                      |
+- **`X-Correlation-ID`**
+  - In: header
+  - Required: no
+  - Type: string
+- **`pipelineId`**
+  - In: query
+  - Required: no
+  - Type: string (uuid)
+- **`stageCategory`**
+  - In: query
+  - Required: no
+  - Type: [`CrmStageCategory`](#schema-crmstagecategory)
+- **`ownerTenantUserId`**
+  - In: query
+  - Required: no
+  - Type: string (uuid)
+- **`unassigned`**
+  - In: query
+  - Required: no
+  - Type: boolean
+  - Description: Only leads with no owner (Issue #1673). `true` together with `ownerTenantUserId` is a `400`: a lead has an owner or none. Decided in SQL, served by a partial index.
+- **`sourceKind`**
+  - In: query
+  - Required: no
+  - Type: [`CrmSourceKind`](#schema-crmsourcekind)
+  - Description: Only leads whose FIRST source touch has this kind (Issue #1673); a later touch of another kind does not change a lead's source. Decided in SQL.
+- **`name`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: Only leads whose display name contains this text, in any case (Issue #2339): 3 to 120 characters after trimming and Unicode composition, none of them a control or invisible character; anything else is a `400` that does not repeat the value. `%`, `_` and `\\` are plain characters. Decided in SQL over every lead the caller may see. A lead whose name was erased never matches. The value is part of the URL, so a proxy in front of the application may log it.
+- **`includeDeleted`**
+  - In: query
+  - Required: no
+  - Type: boolean
+- **`cursor`**
+  - In: query
+  - Required: no
+  - Type: string
+- **`limit`**
+  - In: query
+  - Required: no
+  - Type: integer
 
 **Responses**
 
@@ -19155,7 +19187,7 @@ The first touch never changes. A replay of the same source key on the same lead 
 - **operationId**: `exportCrmLeads`
 - **Security**: bearerAuth + tenantHeader
 
-Issue #1675, ADR-0153 section 4 and L9. Requires `crm_leads.leads.export` AND `crm_leads.leads.read` (neither implies the other), and a signed-in person (a machine credential is refused with `403 INTERACTIVE_SESSION_REQUIRED`). The same filters as `GET /leads` (`pipelineId`, `stageCategory`, `ownerTenantUserId` or `unassigned`, `sourceKind`), decided in SQL; an unknown query parameter is a `400`. Soft-deleted leads are never exported. The columns are a closed set in this order: `id`, `pipeline_id`, `pipeline_name`, `stage_key`, `stage_category`, `status`, `owner_tenant_user_id`, `first_source_kind`, `created_at`, `updated_at`, `contact_points` (the lead's live contact points as `kind:mask` joined by `;`, in their stored MASKED form). The display name, notes, extension values and every decrypted contact value are never exported. EVERY cell, the header included, is formula-neutralised: a cell that begins with `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading single quote. At most 5,000 rows: a longer result is refused with `422 EXPORT_TOO_LARGE`, never cut, so narrow it with the filters. ADR-0181: a caller confined to business scopes gets only the leads of the pipelines they cover under BOTH keys (decided in the query), and a pipeline outside the cover is an empty file, like one with no leads. Audited at warning with counts only (rows, contact points, filters). Import is not part of this route.
+Issue #1675, ADR-0153 section 4 and L9. Requires `crm_leads.leads.export` AND `crm_leads.leads.read` (neither implies the other), and a signed-in person (a machine credential is refused with `403 INTERACTIVE_SESSION_REQUIRED`). The filters of `GET /leads` except `name` (`pipelineId`, `stageCategory`, `ownerTenantUserId` or `unassigned`, `sourceKind`), decided in SQL; an unknown query parameter is a `400`. Soft-deleted leads are never exported. The columns are a closed set in this order: `id`, `pipeline_id`, `pipeline_name`, `stage_key`, `stage_category`, `status`, `owner_tenant_user_id`, `first_source_kind`, `created_at`, `updated_at`, `contact_points` (the lead's live contact points as `kind:mask` joined by `;`, in their stored MASKED form). The display name, notes, extension values and every decrypted contact value are never exported. EVERY cell, the header included, is formula-neutralised: a cell that begins with `=`, `+`, `-`, `@`, a tab or a carriage return is written with a leading single quote. At most 5,000 rows: a longer result is refused with `422 EXPORT_TOO_LARGE`, never cut, so narrow it with the filters. ADR-0181: a caller confined to business scopes gets only the leads of the pipelines they cover under BOTH keys (decided in the query), and a pipeline outside the cover is an empty file, like one with no leads. Audited at warning with counts only (rows, contact points, filters). Import is not part of this route.
 
 **Parameters**
 
@@ -19239,17 +19271,37 @@ Both leads must be open, live and in the same pipeline, at the versions the revi
 - **operationId**: `countCrmLeadsByStage`
 - **Security**: bearerAuth + tenantHeader
 
-Issue #1673. How many OPEN, live leads sit in each stage category (always all six, `0` where none) and, when `pipelineId` names a pipeline, in each stage key of it (`byStage`, which is `null` otherwise). The numbers of the lead list screen: the same filters as `GET /leads` (`pipelineId`, `ownerTenantUserId` or `unassigned`, `sourceKind`) minus the stage category and the paging, counted in SQL. Requires `crm_leads.leads.read`. ADR-0181 section 5: a caller confined to business scopes is counted ONLY over the pipelines whose scope they cover (the covered pipelines are a predicate of the counting statement itself; a caller who covers nothing runs no statement and gets zeros), and naming a pipeline outside the cover answers all zeros and `byStage: []`, exactly like naming one that does not exist.
+Issue #1673. How many OPEN, live leads sit in each stage category (always all six, `0` where none) and, when `pipelineId` names a pipeline, in each stage key of it (`byStage`, which is `null` otherwise). The numbers of the lead list screen: the same filters as `GET /leads` (`pipelineId`, `ownerTenantUserId` or `unassigned`, `sourceKind`, `name`) minus the stage category and the paging, counted in SQL. Requires `crm_leads.leads.read`. ADR-0181 section 5: a caller confined to business scopes is counted ONLY over the pipelines whose scope they cover (the covered pipelines are a predicate of the counting statement itself; a caller who covers nothing runs no statement and gets zeros), and naming a pipeline outside the cover answers all zeros and `byStage: []`, exactly like naming one that does not exist.
 
 **Parameters**
 
-| Name                | In     | Required | Type                                     | Description                                                                    |
-| ------------------- | ------ | -------- | ---------------------------------------- | ------------------------------------------------------------------------------ |
-| `X-Correlation-ID`  | header | no       | string                                   |                                                                                |
-| `pipelineId`        | query  | no       | string (uuid)                            |                                                                                |
-| `ownerTenantUserId` | query  | no       | string (uuid)                            |                                                                                |
-| `unassigned`        | query  | no       | boolean                                  | Only leads with no owner. `true` together with `ownerTenantUserId` is a `400`. |
-| `sourceKind`        | query  | no       | [`CrmSourceKind`](#schema-crmsourcekind) | Only leads whose FIRST source touch has this kind.                             |
+- **`X-Correlation-ID`**
+  - In: header
+  - Required: no
+  - Type: string
+- **`pipelineId`**
+  - In: query
+  - Required: no
+  - Type: string (uuid)
+- **`ownerTenantUserId`**
+  - In: query
+  - Required: no
+  - Type: string (uuid)
+- **`unassigned`**
+  - In: query
+  - Required: no
+  - Type: boolean
+  - Description: Only leads with no owner. `true` together with `ownerTenantUserId` is a `400`.
+- **`sourceKind`**
+  - In: query
+  - Required: no
+  - Type: [`CrmSourceKind`](#schema-crmsourcekind)
+  - Description: Only leads whose FIRST source touch has this kind.
+- **`name`**
+  - In: query
+  - Required: no
+  - Type: string
+  - Description: Only leads whose display name contains this text, in any case (Issue #2339): 3 to 120 characters after trimming and Unicode composition, none of them a control or invisible character; anything else is a `400` that does not repeat the value. `%`, `_` and `\\` are plain characters. Decided in SQL over every lead the caller may see. A lead whose name was erased never matches. Send it with the same value as to `GET /leads`.
 
 **Responses**
 

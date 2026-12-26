@@ -24,8 +24,9 @@
  * The list runs, through `loadLeadList`, the SAME `listLeads` the route uses,
  * for the session's tenant only (RLS and an explicit tenant predicate). The
  * pipeline, stage category, owner (a person, or nobody: Issue #1673) and first
- * source filters are all pushed to SQL; only the free-text search runs on the
- * loaded rows and matches what the page shows. The stage counts above the table
+ * source filters and the search by name (Issue #2339) are all decided in SQL, so
+ * they find a lead that is not among the loaded rows. The search box takes a
+ * part of the name, three characters or more. The stage counts above the table
  * (Issue #1673) are counted in SQL under the same filters, over the pipelines a
  * confined viewer covers (ADR-0181 section 5): they cover every lead, not the
  * loaded 200.
@@ -43,6 +44,10 @@ import DataListToolbar from "../../components/admin/DataListToolbar.astro";
 import KeysetPager from "../../components/admin/KeysetPager.astro";
 import SortableHeader from "../../components/admin/SortableHeader.astro";
 import "../../styles/admin-screens.css";
+import {
+  leadNameSearch,
+  nameSearchText
+} from "../../modules/crm-leads/domain/crm-leads-validation";
 import { loadAdminScreen } from "../../lib/auth/admin-screen";
 import { logAdminPageError } from "../../lib/logging/error-log";
 import { getTranslatorFor } from "../../lib/i18n";
@@ -71,6 +76,7 @@ import {
 } from "../../modules/crm-leads/application/screen-loaders";
 import {
   SOURCE_KINDS,
+  MIN_NAME_SEARCH_LENGTH,
   STAGE_CATEGORIES
 } from "../../modules/crm-leads/domain/crm-leads-constants";
 
@@ -117,8 +123,11 @@ const SPEC: DataPageSpec = {
 const parsedQuery = parseDataPageQuery(Astro.url.searchParams, SPEC);
 // Only the filters the query really applies (Issue #1830, audit L7): an unknown
 // value is dropped by the loader, so it must not show as a chip or a selection.
+// The same for a text too short to search for: the page says so instead.
+const nameSearch = leadNameSearch(nameSearchText(parsedQuery.q));
 const query = {
   ...parsedQuery,
+  q: nameSearch ?? "",
   filters: effectiveLeadListFilters(parsedQuery.filters)
 };
 const filtered = hasActiveFilters(query);
@@ -144,7 +153,7 @@ const screen = await loadAdminScreen({
         request: Astro.request,
         clientAddress: Astro.clientAddress
       },
-      filters: query.filters,
+      filters: { ...query.filters, name: nameSearch },
       configureGuard: CONFIGURE_GUARD,
       writeGuards: { create: CREATE_GUARD, restore: RESTORE_GUARD },
       can
@@ -176,20 +185,8 @@ function ownerText(owner: string | null): string {
   return owner === data?.me ? t("You") : t("Another staff member");
 }
 
-// The search runs on the loaded rows and matches what the page SHOWS: name,
-// stage, category, source and pipeline labels. Every filter is already in SQL.
-const needle = query.q.toLowerCase();
-const matching = leads.filter(
-  (lead) =>
-    needle === "" ||
-    (lead.displayName ?? "").toLowerCase().includes(needle) ||
-    lead.stageKey.toLowerCase().includes(needle) ||
-    categoryLabel(lead.stageCategory).toLowerCase().includes(needle) ||
-    sourceLabel(lead.sourceKind).toLowerCase().includes(needle) ||
-    pipelineName(lead.pipelineId).toLowerCase().includes(needle)
-);
 const stageCounts = data?.stageCounts ?? null;
-const page = sliceKeyset(matching, {
+const page = sliceKeyset(leads, {
   sortValue: (lead) =>
     query.sort === "entered"
       ? lead.stageEnteredAt
@@ -302,7 +299,7 @@ const summary = filtered
       {data.more && (
         <p class="state-notice" id="crm-leads-truncated">
           {t(
-            "There are more leads than this screen loads. Showing the newest {count}. The filters and the counts above cover every lead; the search covers only these. The API lists the rest.",
+            "There are more leads than this screen loads. Showing the newest {count}. The search, the filters and the counts above cover every lead. The API lists the rest.",
             { count: leads.length }
           )}
         </p>
@@ -323,12 +320,21 @@ const summary = filtered
         </p>
       )}
 
+      {parsedQuery.q !== "" && nameSearch === null && (
+        <p class="state-notice" id="crm-leads-name-too-short">
+          {t(
+            "Nothing was searched for. Type at least {count} characters of the name.",
+            { count: MIN_NAME_SEARCH_LENGTH }
+          )}
+        </p>
+      )}
+
       <DataListToolbar
         action={PATH}
         idPrefix="crm-leads"
         landmarkLabel={t("Search leads")}
-        searchLabel={t("Search")}
-        q={query.q}
+        searchLabel={t("Search by name")}
+        q={parsedQuery.q}
         filters={[
           {
             name: "pipeline",

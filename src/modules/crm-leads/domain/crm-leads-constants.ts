@@ -419,6 +419,8 @@ export const MAX_LEAD_NOTE_LENGTH = 2000;
 /** Live notes per lead (Issue #1677): the bound of the list, enforced under the lead's row lock. */
 export const MAX_LIVE_NOTES_PER_LEAD = 200;
 export const MAX_DISPLAY_NAME_LENGTH = 120;
+/** The shortest part of a name a person or a client may search for (Issue #2339). */
+export const MIN_NAME_SEARCH_LENGTH = 3;
 export const CRM_LEADS_BODY_LIMIT_BYTES = 32 * 1024;
 
 /**

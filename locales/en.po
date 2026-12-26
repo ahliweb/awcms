@@ -13850,7 +13850,13 @@ msgstr ""
 msgid "Open leads by stage under these filters:"
 msgstr ""
 
-msgid "There are more leads than this screen loads. Showing the newest {count}. The filters and the counts above cover every lead; the search covers only these. The API lists the rest."
+msgid "There are more leads than this screen loads. Showing the newest {count}. The search, the filters and the counts above cover every lead. The API lists the rest."
+msgstr ""
+
+msgid "Nothing was searched for. Type at least {count} characters of the name."
+msgstr ""
+
+msgid "Search by name"
 msgstr ""
 
 msgid "Allow email to this address again? Delivery to it was stopped because of a bounce or a complaint."
