@@ -102,20 +102,25 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 # escalation instant has passed (status, action row, an escalation notice for
 # the rule's recipient) and hands due staff notices to the
 # workflow_notification port (e-mail outbox) after re-checking that the task
-# is live, the lead has no stop signal, the recipient is still the assignee
-# and an ACTIVE user who still covers the business scope of the task's
-# pipeline (otherwise suppressed `scope_lost`, or `permission_missing` when
-# the recipient lacks the key that opens a task, ADR-0183, Issue #1877), the
-# notice is inside the rule's working hours and the recipient is under the
-# tenant's hourly cap; otherwise the notice is cancelled, suppressed or
-# deferred. Never sends anything to a lead.
+# is live, the lead has no stop signal that reaches this task (a reply does
+# not reach one that staff made), the recipient is still the assignee and an
+# ACTIVE user who still covers the business scope of the task's pipeline
+# (otherwise suppressed `scope_lost`, or `permission_missing` when the
+# recipient lacks the key that opens a task, ADR-0183, Issue #1877), the
+# notice is inside the rule's working hours (a staff task has no rule and is
+# reminded at its own time) and the recipient is under the tenant's hourly
+# cap; otherwise the notice is cancelled, suppressed or deferred. Never sends
+# anything to a lead.
 * * * * * AWCMS_JOB_INTERVAL_SECONDS=60 /usr/bin/flock -n -E 111 $AWCMS_LOCK/crm-follow-up-dispatch.lock $AWCMS_RUN_JOB crm-follow-up:dispatch >> $AWCMS_JOB_LOG/crm-follow-up-dispatch.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED crm-follow-up:dispatch: the previous run still holds the lock" >> $AWCMS_JOB_LOG/crm-follow-up-dispatch.log; else exit $s; fi; }
 
 # crm_follow_up — Delete whole CLOSED follow-up tasks (actions, then
 # notifications, then the task) that have been closed for the retention window
 # (default and minimum 365 days, owner decision K19.8), for every tenant
 # (legal-hold gated, bounded batches). Never deletes an open or escalated
-# task, a stop signal, a rule or a revision.
+# task, a stop signal, a rule or a revision. Then empties the free-text title
+# of every open staff task whose lead was anonymized or no longer exists,
+# asked of crm_leads through its port, and of every closed one that a legal
+# hold kept until now (Issue #2337, same legal-hold gate).
 45 4 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/crm-follow-up-retention-purge.lock $AWCMS_RUN_JOB crm-follow-up:retention:purge >> $AWCMS_JOB_LOG/crm-follow-up-retention-purge.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED crm-follow-up:retention:purge: the previous run still holds the lock" >> $AWCMS_JOB_LOG/crm-follow-up-retention-purge.log; else exit $s; fi; }
 
 # crm_leads — Refreshes the lead funnel reporting projection (Issue #1681,

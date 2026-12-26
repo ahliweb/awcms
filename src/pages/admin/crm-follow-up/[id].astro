@@ -5,11 +5,12 @@
  *
  * ## What it shows
  *
- * Only what the module holds: a tenant-authored title, closed codes, instants,
- * the opaque lead id, the append-only action history, the staff notices and
- * their closed settlement, and the lead's stop signals. A staff member is
- * "You" or "Another staff member", never resolved to a name. Nothing about the
- * prospect is stored, so nothing about the prospect can be shown.
+ * Only what the module holds: a title, closed codes, instants, the opaque lead
+ * id, the append-only action history, the staff notices and their closed
+ * settlement, and the lead's stop signals. A staff member is "You" or "Another
+ * staff member", never resolved to a name. Nothing is copied from the lead; the
+ * title of a task that staff made is free text and is removed when the task ends
+ * (Issue #2337).
  *
  * ## The actions, and why each one is there
  *
@@ -18,7 +19,9 @@
  * authority):
  *
  *   - complete (with a closed outcome) and cancel need `tasks.update`;
- *   - "stop follow-up for this lead" needs `stop_signals.create` (high-risk).
+ *   - "stop follow-up for this lead" needs `stop_signals.create` (high-risk);
+ *   - "add a task for this lead" needs `tasks.create`. It is for oneself: a task
+ *     for a colleague, or for a lead that never had one, is made through the API.
  *
  * Every write carries an `Idempotency-Key`; the task writes also carry
  * `expectedVersion`, so two staff acting on one task get exactly one winner and
@@ -40,10 +43,11 @@ import {
   noticeStatusLabel,
   reasonLabel,
   stopKindLabel,
+  taskOriginLabel,
   taskOutcomeLabel,
   taskStatusLabel,
   taskStatusTone,
-  triggerKindLabel
+  taskTitleText
 } from "../../../lib/i18n/labels/crm-follow-up";
 import { createCrmLeadScopePort } from "../../../modules/crm-leads/application/crm-lead-scope-port-adapter";
 import { formatUtcMinute } from "../../../lib/ui/channel-accounts-screen";
@@ -51,6 +55,7 @@ import { asUuid } from "../../../modules/crm-follow-up/application/route-support
 import { loadTaskDetail } from "../../../modules/crm-follow-up/application/screen-loaders";
 import {
   LIVE_TASK_STATUSES,
+  MAX_TITLE_LENGTH,
   STAFF_STOP_KINDS,
   TASK_OUTCOMES
 } from "../../../modules/crm-follow-up/domain/crm-follow-up-constants";
@@ -61,7 +66,7 @@ const LIST_PATH = "/admin/crm-follow-up";
 const taskId = asUuid(Astro.params.id);
 
 /**
- * The three guards of this screen, spelled out as literals so
+ * The four guards of this screen, spelled out as literals so
  * `admin:screen-coverage:check` (which reads source text) sees the permissions
  * it claims; the page-contract test holds each equal to
  * `CRM_FOLLOW_UP_GUARDS` and to the endpoint that enforces it.
@@ -79,6 +84,12 @@ const UPDATE_GUARD = {
 const STOP_GUARD = {
   moduleKey: "crm_follow_up",
   activityCode: "stop_signals",
+  action: "create"
+} as const;
+
+const CREATE_GUARD = {
+  moduleKey: "crm_follow_up",
+  activityCode: "tasks",
   action: "create"
 } as const;
 
@@ -111,6 +122,7 @@ const screen = await loadAdminScreen({
       readGuard: READ_GUARD,
       updateGuard: UPDATE_GUARD,
       stopGuard: STOP_GUARD,
+      createGuard: CREATE_GUARD,
       can
     }),
   onError: (error) => {
@@ -150,9 +162,7 @@ const assigneeText =
 
 <AdminLayout
   title={t("Follow-up task")}
-  description={t(
-    "State, history and actions of one follow-up task. Nothing about the prospect is shown."
-  )}
+  description={t("State, history and actions of one follow-up task.")}
 >
   <p class="admin-card-hint">
     <a href={LIST_PATH}>{t("Back to the worklist")}</a>
@@ -191,9 +201,12 @@ const assigneeText =
         data-task-id={task.id}
         data-lead-id={task.leadId}
         data-version={task.version}
+        data-msg-confirm-stop={t(
+          "Stop follow-up for this lead? A stop is permanent. It cancels the open tasks of this lead and their waiting notices. After a reply, only the tasks that rules created are cancelled."
+        )}
       >
         <h2 class="admin-section-title" id="crm-follow-up-task-title">
-          {task.title}
+          {taskTitleText(t, task.title)}
         </h2>
 
         <p
@@ -224,10 +237,12 @@ const assigneeText =
           <dt>{t("Assignee")}</dt>
           <dd>
             {assigneeText}
-            <span class="cell-muted">
-              {" "}
-              ({assigneeModeLabel(t, task.assigneeMode)})
-            </span>
+            {task.source === "rule" && (
+              <span class="cell-muted">
+                {" "}
+                ({assigneeModeLabel(t, task.assigneeMode)})
+              </span>
+            )}
           </dd>
           <dt>{t("Due")}</dt>
           <dd>{formatUtcMinute(task.dueAt)}</dd>
@@ -240,7 +255,7 @@ const assigneeText =
               : formatUtcMinute(task.escalateAt)}
           </dd>
           <dt>{t("Started by")}</dt>
-          <dd>{triggerKindLabel(t, task.triggerKind)}</dd>
+          <dd>{taskOriginLabel(t, task)}</dd>
           <dt>{t("Lead")}</dt>
           <dd>
             <span class="cell-muted">{task.leadId}</span>
@@ -348,9 +363,13 @@ const assigneeText =
                 </button>
               </p>
               <p class="cell-muted" id="crm-follow-up-reassign-why">
-                {t(
-                  "Not available: a task follows the lead's owner (or the rule's fixed person). Change the lead's owner to move it."
-                )}
+                {task.source === "staff"
+                  ? t(
+                      "Not available: a task that staff made stays with the person it was made for."
+                    )
+                  : t(
+                      "Not available: a task follows the lead's owner (or the rule's fixed person). Change the lead's owner to move it."
+                    )}
               </p>
             </>
           )}
@@ -376,7 +395,7 @@ const assigneeText =
               </select>
               <p class="cell-muted">
                 {t(
-                  "A stop is permanent. It cancels every open task of this lead and its waiting notices, and no new task is created for the lead."
+                  "A stop is permanent. It cancels the open tasks of this lead and their waiting notices, and no new task is created for it. A reply stops only the tasks that rules create: a task that staff made stays, and staff can still add one."
                 )}
               </p>
               <button
@@ -388,6 +407,113 @@ const assigneeText =
               </button>
             </form>
           )}
+        </section>
+      )}
+
+      {detail.canCreate && (
+        <section
+          class="admin-section fade-in-up"
+          aria-labelledby="crm-follow-up-new-title"
+        >
+          <h2 class="admin-section-title" id="crm-follow-up-new-title">
+            {t("Add a task for this lead")}
+          </h2>
+          <p class="admin-card-hint">
+            {t(
+              "The task is assigned to you. You get an e-mail when it is due. A reply from the lead does not cancel it."
+            )}
+          </p>
+          {!detail.tenantEnabled && (
+            <p class="state-notice" id="crm-follow-up-new-tenant-off">
+              {t(
+                "Follow-up is switched off for this organisation, so no task can be added."
+              )}
+            </p>
+          )}
+          <p
+            id="crm-follow-up-new-error-box"
+            class="admin-create-error"
+            role="alert"
+            hidden
+          />
+          <form
+            id="crm-follow-up-new-form"
+            class="admin-form"
+            data-follow-up-form="new"
+            data-msg-busy={t("Please wait…")}
+            data-msg-invalid={t(
+              "Enter a title and a time that is in the future and within a year."
+            )}
+            data-msg-hidden-character={t(
+              "The title has a hidden character at position {position}. Type the title again instead of pasting it."
+            )}
+            data-msg-lead-closed={t(
+              "This lead is closed or was closed before, so no task can be added."
+            )}
+            data-msg-consent-withdrawn={t(
+              "The contact withdrew consent or was blocked, so no task can be added for this lead."
+            )}
+            data-msg-stopped={t(
+              "Staff stopped the follow-up of this lead, so no task can be added."
+            )}
+            data-msg-limit={t(
+              "This lead already has the most open staff tasks it may have. Close one first."
+            )}
+            data-msg-assignee={t(
+              "To make a task for yourself you need permission to read and to close the follow-up tasks of this lead."
+            )}
+            data-msg-tenant-off={t(
+              "Follow-up is switched off for this organisation, so no task can be added."
+            )}
+            data-msg-gone={t("That lead is no longer available.")}
+            data-msg-failed={t(
+              "The task could not be added. Please try again."
+            )}
+          >
+            <label class="field-label" for="crm-follow-up-new-task-title">
+              {t("Title")}
+            </label>
+            <input
+              class="field-input"
+              id="crm-follow-up-new-task-title"
+              name="title"
+              type="text"
+              maxlength={MAX_TITLE_LENGTH}
+              autocomplete="off"
+              required
+              disabled={!detail.tenantEnabled}
+              aria-describedby="crm-follow-up-new-title-help"
+            />
+            <p class="cell-muted" id="crm-follow-up-new-title-help">
+              {t(
+                "Say what to do, for example: Call back about the offer. Do not write contact details or an identity number. The title is no longer shown once the task ends."
+              )}
+            </p>
+            <label class="field-label" for="crm-follow-up-new-due">
+              {t("Due")}
+            </label>
+            <input
+              class="field-input"
+              id="crm-follow-up-new-due"
+              name="dueAt"
+              type="datetime-local"
+              required
+              disabled={!detail.tenantEnabled}
+              aria-describedby="crm-follow-up-new-due-help"
+            />
+            <p class="cell-muted" id="crm-follow-up-new-due-help">
+              {t(
+                "Your local time. It must be in the future and within a year."
+              )}
+            </p>
+            <button
+              class="btn btn-primary"
+              type="submit"
+              disabled={!detail.tenantEnabled}
+            >
+              {t("Add task")}
+            </button>
+          </form>
         </section>
       )}
 
@@ -582,11 +708,16 @@ const assigneeText =
   // import forces Astro to emit this EXTERNAL, where the app's
   // `default-src 'self'` CSP allows it.
   import {
+    field,
+    holdForNavigation,
+    localDateTimeToInstant,
+    lockElement,
     messageBox,
     mutateAndReload,
     onAction,
     onSubmit,
-    sendJson
+    sendJson,
+    sendJsonRequest
   } from "../../../lib/ui/admin-form-client";
   import { createIdempotencyKeySource } from "../../../lib/ui/admin-idempotency-key";
   import { confirmAction } from "../../../lib/ui/confirm-dialog-client";
@@ -662,11 +793,7 @@ const assigneeText =
   onSubmit("crm-follow-up-stop-form", async ({ data, submit }) => {
     const url = `${BASE}/leads/${leadId}/stop-signals`;
 
-    if (
-      !(await confirmAction(
-        "Stop follow-up for this lead? A stop is permanent: it cancels every open task and waiting notice of the lead."
-      ))
-    ) {
+    if (!(await confirmAction(root?.dataset.msgConfirmStop ?? ""))) {
       return;
     }
 
@@ -676,5 +803,84 @@ const assigneeText =
       () => post(url, { kind: String(data.get("kind") ?? "") }),
       failure
     );
+  });
+
+  const newError = messageBox("crm-follow-up-new-error-box");
+
+  /** The page's own sentence for a refusal, by its code and closed reason. */
+  function newTaskFailure(
+    messages: DOMStringMap,
+    code: string | null,
+    details: unknown
+  ): string | undefined {
+    const reason = (details as { reason?: unknown } | undefined)?.reason;
+
+    switch (code) {
+      case "VALIDATION_ERROR": {
+        const hidden = Array.isArray(details)
+          ? (details as { code?: string; position?: number }[]).find(
+              (error) => error.code === "INVISIBLE_CHARACTER"
+            )
+          : undefined;
+
+        // People count from one.
+        return hidden
+          ? messages.msgHiddenCharacter?.replace(
+              "{position}",
+              String((hidden.position ?? 0) + 1)
+            )
+          : messages.msgInvalid;
+      }
+      case "CRM_FOLLOW_UP_LEAD_STOPPED":
+        return reason === "lead_closed"
+          ? messages.msgLeadClosed
+          : reason === "consent_withdrawn"
+            ? messages.msgConsentWithdrawn
+            : messages.msgStopped;
+      case "STAFF_TASK_LIMIT_REACHED":
+        return messages.msgLimit;
+      case "USER_NOT_FOUND":
+        return messages.msgAssignee;
+      case "CRM_FOLLOW_UP_TENANT_DISABLED":
+        return messages.msgTenantOff;
+      case "RESOURCE_NOT_FOUND":
+        return messages.msgGone;
+      default:
+        return messages.msgFailed;
+    }
+  }
+
+  onSubmit("crm-follow-up-new-form", async ({ form, data, submit }) => {
+    const url = `${BASE}/leads/${leadId}/tasks`;
+    const body = {
+      title: field(data, "title"),
+      dueAt: localDateTimeToInstant("crm-follow-up-new-due")
+    };
+
+    newError.clear();
+    const unlock = submit
+      ? lockElement(submit, form.dataset.msgBusy ?? "")
+      : () => {};
+    const result = await sendJsonRequest("POST", url, body, {
+      "Idempotency-Key": keyFor({ url, body })
+    });
+
+    if (result.ok) {
+      // The new task has its own page; this one would look unchanged.
+      const { id } = result.payload?.data as { id: string };
+
+      holdForNavigation();
+      window.location.assign(`/admin/crm-follow-up/${id}`);
+      return;
+    }
+
+    newError.show(
+      newTaskFailure(
+        form.dataset,
+        result.errorCode,
+        result.payload?.error?.details
+      ) ?? ""
+    );
+    unlock();
   });
 </script>

@@ -36,6 +36,8 @@ obvious from merely reading one migration file.
   deliberately a standalone composition-root function, not a module
   `dependencies` edge (a static `dependencies` there would wrongly imply that
   `tenant_admin` cannot function at all without the other two modules active).
+  With `APP_ENV=production` the call needs the header `X-Setup-Bootstrap-Token`
+  equal to `SETUP_BOOTSTRAP_TOKEN` (ADR-0054 addendum of 2026-12-26).
   Invariant: `awcms_setup_state` (`id boolean PRIMARY KEY DEFAULT true`, no
   `tenant_id`/RLS) is locked PERMANENTLY after one success (`INSERT ... ON
 CONFLICT (id) DO NOTHING RETURNING id` — 0 rows = already initialized,
