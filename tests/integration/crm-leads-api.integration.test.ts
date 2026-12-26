@@ -1105,6 +1105,9 @@ suite("crm_leads HTTP surface (Issue #1166)", () => {
     for (const event of events) {
       expect(event.payload.privacyClass).toBe("pseudonymous");
     }
+    // A lead made by hand has no submission to name (#2335).
+    expect(events[0]!.payload.source).toMatchObject({ kind: "manual" });
+    expect(events[0]!.payload.source).not.toHaveProperty("submissionId");
 
     const ciphertext = (await admin()`
       SELECT count(*)::int AS n FROM awcms_crm_lead_contact_points
