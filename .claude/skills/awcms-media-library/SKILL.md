@@ -27,6 +27,9 @@ description: The media_library module EXISTS in this repo (ADR-0036 INVERSION, m
 - **Upload flow**, presigned direct-to-R2: `POST /api/v1/media/news-images/upload-sessions`
   (create), `.../{id}/finalize` (real R2 GET + magic-byte MIME sniff + SHA-256,
   high-risk + `Idempotency-Key`), `.../{id}/cancel`. Guard: `media_library.media.*`.
+  Finalize stores the verified bytes under a NEW key and switches the row to it, so
+  a `verified` row never names a key an upload URL was signed for
+  (`markNewsMediaObjectVerified` requires the new `objectKey`).
 - **Domain**: `media-r2-config.ts` (`NEWS_MEDIA_R2_*` — env names KEPT, must be
   SEPARATE from sync-storage's own `R2_*`), `media-mime-sniffer.ts`,
   `media-object-key.ts` (object prefix `news-media/{tenantId}/...` KEPT),

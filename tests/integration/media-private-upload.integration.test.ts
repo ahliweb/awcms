@@ -254,6 +254,11 @@ function recordingClient(
 
       return { ok: true, sizeExceeded: false, bytes: PNG_BYTES };
     },
+    putObject: async ({ objectKey }: { objectKey: string }) => {
+      calls.push(`${label}:put:${objectKey}`);
+
+      return { ok: true };
+    },
     listObjects: async () => ({ ok: true, isTruncated: false, objects: [] }),
     deleteObject: async (key: string) => {
       calls.push(`${label}:delete:${key}`);
