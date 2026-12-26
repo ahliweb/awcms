@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0187-crm-follow-up-stops-automatically-when-a-linked-contact-replies-through-a-port-crm-follow-up-provides-fed-by-an-event-the-inbox-projection-emits.md)
 
-<!-- i18n-source-hash: sha256:ede0112f8658a3f118ac7674b236e841d96f84e8dbc1f620e623ce4df6ed03ff -->
+<!-- i18n-source-hash: sha256:67f8b6a9df8fd54252755180da4b4dfab0a292b8d830e48f0a0bc6470db599e3 -->
 
 # ADR-0187 — Follow-up CRM berhenti otomatis ketika kontak yang tertaut membalas, lewat port yang disediakan `crm_follow_up`, diumpan oleh event yang dipancarkan proyeksi inbox
 
@@ -17,7 +17,7 @@ ADR-0159 bagian 5 mendefinisikan tujuh jenis stop. Tiga (`converted`, `lost`, `m
 - **Penulisnya ada dan benar.** `recordStopSignal` (`crm-follow-up/application/task-engine.ts`) mengambil advisory lock per-(tenant, lead), menyisipkan fakta stop append-only, membatalkan setiap task open atau escalated dan setiap notice pending dengan alasan `stop_<kind>`, dan sebuah trigger menolak insert task untuk lead yang sudah berhenti (`sql/369`). Stop dari event lead unik pada `(tenant, source event, kind)`.
 - **Tabelnya tidak dapat memuat stop balasan otomatis.** `awcms_crm_follow_up_stop_signals` punya CHECK yang membolehkan `source = 'lead_event'` hanya untuk `converted`/`lost`/`merged` dan `source = 'staff'` hanya dengan `recorded_by` tanpa source event. Baris `reply_received` dari event tidak memenuhi kedua cabang.
 - **Inbox adalah modul System dan tidak mengenal lead.** `omnichannel_inbox` bertipe `system`, bergantung pada `channel_accounts`, dan memproyeksikan envelope inbound terverifikasi menjadi satu percakapan per (jenis sumber, referensi opak): id kontak Telegram yang berlingkup akun atau id submission website. Ia punya interpretasi yang layak tetap di satu tempat: apa itu inbound setelah jawaban terakhir, perubahan customer-state hanya berlaku bila sequence event-nya lebih baru, penarikan bersifat terminal. Ia **tidak** menerbitkan domain event apa pun hari ini.
-- **Kontak ke lead adalah tautan deterministik yang dapat dicabut.** `contact_link_evidence` (`crm_leads`, `sql/464`) mengikat lead, akun kanal, dan referensi kontak opak dengan metode dari daftar **tertutup** (`first_party_form`, `reply_to_addressed_message`), dapat dicabut di tempat dan diputus oleh erasure. ADR-0148 bagian 6 dan I7 melarang pencocokan fuzzy, berbasis username, atau berbasis enrichment.
+- **Kontak ke lead adalah tautan deterministik yang dapat dicabut.** `contact_link_evidence` (`crm_leads`, `sql/464`) mengikat lead, akun kanal, dan referensi kontak opak dengan metode dari daftar **tertutup** (`first_party_form`, `reply_to_addressed_message`; dua metode staf sejak Issue #2331, lihat adendum terakhir), dapat dicabut di tempat dan diputus oleh erasure. ADR-0148 bagian 6 dan I7 melarang pencocokan fuzzy, berbasis username, atau berbasis enrichment.
 - **Aturan arah.** Modul System tidak mengonsumsi kapabilitas domain (ADR-0013; header `media-library/module.ts` mencatat aturan yang sama untuk port-nya sendiri). Karena itu inbox tidak dapat memanggil `crm_follow_up` atau `crm_leads`, apa pun nama port-nya. `crm_follow_up` adalah modul domain yang sudah mengonsumsi `crm_lead` dan sudah berlangganan event modul lain.
 - **Bahaya waktu yang tercatat.** Urutan "penarikan menang" yang memakai `now()` itu salah; ia harus memakai nilai monoton urutan-commit yang diambil di bawah kunci. Identity sebuah sequence terlihat saat COMMIT, bukan saat INSERT, sehingga consumer tidak boleh mengira ia melihat setiap sequence yang lebih rendah (ADR-0077).
 
@@ -110,7 +110,7 @@ Tes terikat role login sebagai role worker sungguhan, bukan superuser.
 
 - **Hak append.** Role dispatcher mungkin tak punya hak menambah event; S2 memverifikasinya dan, bila ditolak, desain kembali ke opsi C alih-alih melemahkan grant.
 - **Poison event.** Klaim isolasi bertumpu pada perilaku runtime; S1 membuktikannya sebelum dipakai.
-- **Tautan salah.** `contact_link_evidence` yang salah menghentikan cadence yang salah. Pencabutan adalah obatnya dan daftar metode tautan sengaja tertutup.
+- **Tautan salah.** `contact_link_evidence` yang salah menghentikan cadence yang salah. Pencabutan adalah obatnya dan daftar metode tautan sengaja tertutup. _Dikoreksi oleh adendum terakhir: pencabutan hanya mengakhiri efek berikutnya._
 - **Volume event.** Satu event per pesan inbound menambah baris outbox bahkan di tempat tak ada lead; aturan retensi log event berlaku dan pemancaran dilewati bila tak ada consumer `crm_follow_up` yang aktif untuk deployment.
 - **Urutan ketergantungan.** Menunggu rantai scope crm; mengirim lebih dulu berarti menstempel stop tanpa kolom pipeline yang ditambahkan ADR-0183.
 
@@ -193,7 +193,17 @@ Ditolak:
 - **Menahan ketika sebuah ledger gagal.** Bagi orangnya sama amannya, tetapi event lead akan terpakai dan diaudit sebagai opt-out yang tidak pernah terjadi, dan cadence-nya hilang tanpa jejak gangguan itu.
 - **Deklarasi di descriptor modul.** Aturannya dievaluasi di SQL, juga oleh sebuah trigger, tempat descriptor tidak bisa dibaca. Daftar kedua harus dijaga tetap sama dengan yang pertama.
 
-## Addendum 2026-12-26: balasan menghentikan tugas aturan, bukan tugas staf (Issue #2337)
+## Adendum 2026-12-26: tautan yang dibuat staf, dan apa yang dilakukan pencabutannya (Issue #2331)
+
+Tautan yang dicatat dengan `lead_created_from_conversation` atau `staff_selected_existing_lead` (ADR-0148 bagian 6 sebagaimana diamandemen) menghentikan cadence persis seperti dua metode lainnya. Tidak ada pembaca yang menyaring menurut metode. Orang bisa memilih lead yang salah, jadi apa yang dilakukan pencabutan ditulis di sini.
+
+- **Sejak pencabutan**, balasan atau opt-out kontak itu tidak lagi sampai ke lead tersebut, dan penahanan karena persetujuan yang bertumpu pada tautan itu berakhir.
+- **Stop karena balasan yang tercatat selagi tautan hidup tetap berlaku.** Stop signal bersifat append-only dan permanen (bagian 5), sehingga tidak ada aturan yang membuat tugas lagi untuk lead itu. Tugas yang sudah dibatalkan tetap batal. Orang menindaklanjuti lead itu secara manual.
+- **Selama tautan yang salah masih hidup, lead yang benar tidak berhenti.** Satu kontak punya satu tautan hidup per akun kanal, jadi balasan dan opt-out-nya hanya sampai ke lead yang salah. Cabut dulu, lalu catat tautan yang benar.
+
+Mencabut stop karena balasan ketika tautannya dicabut tidak dipilih: itu membuat stop permanen menjadi bersyarat, yang dikecualikan jawaban pemilik atas O3 untuk v1. Itu butuh keputusan tersendiri.
+
+## Adendum 2026-12-26: balasan menghentikan tugas aturan, bukan tugas staf (Issue #2337)
 
 Sejak hari yang sama ADR-0159 punya sumber tugas kedua: tugas bertanggal buatan staf. Dua pernyataan ADR ini kini lebih sempit (`sql/1023`).
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0159-crm-follow-up-is-a-rule-versioned-staff-task-cadence-that-stops-on-lead-signals-and-notifies-only-through-the-existing-email-port.md)
 
-<!-- i18n-source-hash: sha256:67a1cb54fa7a1b3feaf12c770244dca43eb9eda61334f4997b1ff6becbfed162 -->
+<!-- i18n-source-hash: sha256:8ad097eca74a27e5233d72e2ce5e29e04e2868d3a7610e0f1c9df8d978d7a6cc -->
 
 # ADR-0159 — `crm_follow_up` adalah kadens tugas STAF berbasis aturan berversi yang dipicu event lead; berhenti pada sinyal lead, tidak mengirim apa pun ke lead, dan memberi notifikasi staf hanya lewat port e-mail yang sudah ada
 

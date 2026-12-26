@@ -138,6 +138,7 @@ import {
   ADMITTED_TELEGRAM_POST_URL_PATTERN
 } from "../src/modules/social-publishing/domain/social-dispatch-vocabulary";
 import { withTenantOrThrow } from "../src/lib/database/tenant-context";
+import { SYSTEM_WITHDRAWAL_REASONS } from "../src/modules/_shared/ports/website-submission-port";
 import { countPushAuthSecretsByKeyId } from "../src/modules/push-delivery/application/push-auth-secret-backfill";
 import { resolvePushAuthSecretRing } from "../src/modules/push-delivery/domain/push-auth-secret";
 import { resolveProcurementIdentifierRings } from "../src/modules/procurement/domain/procurement-identifier-protection";
@@ -2341,10 +2342,11 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   awcms_newsletter_subscribers: ["DELETE"],
   // ADR-0155 (Issue #1153) -- data-lifecycle:archive-purge (sql/325): the
   // retention sweep over website submissions. DELETE to remove aged rows; SELECT
-  // is COLUMN-ONLY (id, tenant_id, received_at): see WORKER_COLUMN_GRANTS. No
-  // UPDATE and no INSERT: a submission is evidence written by the public intake
-  // on awcms_app, and a compromised job can read no identifier, hash or
-  // ciphertext.
+  // is COLUMN-ONLY: see WORKER_COLUMN_GRANTS. No INSERT: a submission is evidence
+  // written by the public intake on awcms_app. UPDATE is column-only since
+  // sql/1025 (Issue #2340) and can only erase a live row
+  // (ENGAGEMENT_SUBMISSION_WORKER_WITHDRAWAL_POLICY, ENGAGEMENT_SUBMISSION_TRIGGERS).
+  // A compromised job can read no identifier, hash or ciphertext.
   awcms_engagement_submissions: ["DELETE"],
   // ADR-0152 (Issue #1156) -- data-lifecycle:archive-purge (sql/350): the
   // retention sweep over customer Telegram receipts and outbound rows. DELETE
@@ -2906,9 +2908,31 @@ export const WORKER_COLUMN_GRANTS: Record<
   awcms_newsletter_subscribers: { SELECT: ["id", "tenant_id", "created_at"] },
   // sql/325 (Issue #1153): the generic purge's candidate selection and delete
   // subquery need the key, the tenant and the cursor, nothing about the person.
+  // sql/1025 (Issue #2340): the withdrawal without a person reads the state and
+  // what its event carries, and writes the emptied columns and the withdrawal.
+  // Never `withdrawn_by`.
   awcms_engagement_submissions: {
-    SELECT: ["id", "tenant_id", "received_at"]
+    SELECT: [
+      "id",
+      "tenant_id",
+      "received_at",
+      "status",
+      "source_id",
+      "privacy_class"
+    ],
+    UPDATE: [
+      "contact_encrypted",
+      "email_hash",
+      "phone_hash",
+      "email_masked",
+      "phone_masked",
+      "status",
+      "withdrawn_at",
+      "withdrawal_reason"
+    ]
   },
+  // sql/1025: the code of the source, for the same event. No name, no token.
+  awcms_engagement_sources: { SELECT: ["id", "tenant_id", "code"] },
   // sql/350 (Issue #1156): the generic purge (receipts, messages) and the
   // lifecycle dry-run count (endpoints, contacts, consents) need the key, the
   // tenant and the cursor only: no hash, ciphertext, label or secret reference.
@@ -3622,6 +3646,20 @@ export const EMAIL_TEST_RECIPIENT_RETENTION_FLOOR_POLICY: PinnedPolicy = {
   expression: "(created_at < (now() - '30 days'::interval))"
 };
 
+/**
+ * sql/1025 (Issue #2340): the worker's UPDATE on website submissions, pinned to
+ * its exact canonical expressions. A live row becomes a withdrawn one, now, for a
+ * reason of the system, with its five contact columns empty.
+ */
+export const ENGAGEMENT_SUBMISSION_WORKER_WITHDRAWAL_POLICY: PinnedPolicy = {
+  table: "awcms_engagement_submissions",
+  policy: "awcms_engagement_submissions_worker_withdrawal",
+  role: WORKER_ROLE,
+  command: "w",
+  expression: "(status = 'received'::text)",
+  withCheck: `((status = 'withdrawn'::text) AND (withdrawn_at = now()) AND (withdrawal_reason = ANY (${deparsedTextArray(SYSTEM_WITHDRAWAL_REASONS)})) AND (contact_encrypted IS NULL) AND (email_hash IS NULL) AND (phone_hash IS NULL) AND (email_masked IS NULL) AND (phone_masked IS NULL))`
+};
+
 /** A trigger whose function body is pinned exactly (whitespace-normalised `prosrc`). */
 export type PinnedTrigger = {
   table: string;
@@ -3689,6 +3727,22 @@ export const EMAIL_PROVIDER_EVENT_TRIGGERS: readonly PinnedTrigger[] = [
     fn: "awcms_email_provider_events_delete_floor",
     events: "delete",
     body: "BEGIN IF OLD.received_at >= now() - interval '30 days' OR (OLD.review_status = 'pending' AND OLD.received_at >= now() - interval '365 days') THEN RAISE EXCEPTION 'a provider event is deleted only by retention, past its window' USING ERRCODE = '23514'; END IF; RETURN OLD; END;"
+  }
+];
+
+/**
+ * sql/1025 (Issue #2340): the evidence guard of website submissions. Its first
+ * branch refuses a job with one message before anything is compared with the
+ * stored row. Without it, the error of an UPDATE tells a job whether a guess at a
+ * contact value is right.
+ */
+export const ENGAGEMENT_SUBMISSION_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_engagement_submissions",
+    trigger: "awcms_engagement_submissions_evidence_guard",
+    fn: "awcms_engagement_submissions_evidence_guard",
+    events: "update",
+    body: "BEGIN IF pg_has_role(current_user, 'awcms_worker', 'USAGE') AND NOT EXISTS ( SELECT 1 FROM pg_roles r WHERE r.rolname = current_user AND r.rolsuper ) AND (NEW.status IS DISTINCT FROM 'withdrawn' OR NEW.contact_encrypted IS NOT NULL OR NEW.email_hash IS NOT NULL OR NEW.phone_hash IS NOT NULL OR NEW.email_masked IS NOT NULL OR NEW.phone_masked IS NOT NULL) THEN RAISE EXCEPTION 'a job may only withdraw a website submission and empty its contact' USING ERRCODE = '42501'; END IF; IF NEW.id IS DISTINCT FROM OLD.id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id OR NEW.source_id IS DISTINCT FROM OLD.source_id OR NEW.event_id IS DISTINCT FROM OLD.event_id OR NEW.kind IS DISTINCT FROM OLD.kind OR NEW.interaction_type IS DISTINCT FROM OLD.interaction_type OR NEW.topic IS DISTINCT FROM OLD.topic OR NEW.locale IS DISTINCT FROM OLD.locale OR NEW.privacy_class IS DISTINCT FROM OLD.privacy_class OR NEW.occurred_at IS DISTINCT FROM OLD.occurred_at OR NEW.received_at IS DISTINCT FROM OLD.received_at OR NEW.consent_purposes IS DISTINCT FROM OLD.consent_purposes OR NEW.consent_copy_version IS DISTINCT FROM OLD.consent_copy_version OR NEW.consent_page_path IS DISTINCT FROM OLD.consent_page_path OR NEW.consent_at IS DISTINCT FROM OLD.consent_at OR NEW.landing_path IS DISTINCT FROM OLD.landing_path OR NEW.referrer_host IS DISTINCT FROM OLD.referrer_host OR NEW.utm_source IS DISTINCT FROM OLD.utm_source OR NEW.utm_medium IS DISTINCT FROM OLD.utm_medium OR NEW.utm_campaign IS DISTINCT FROM OLD.utm_campaign OR NEW.utm_term IS DISTINCT FROM OLD.utm_term OR NEW.utm_content IS DISTINCT FROM OLD.utm_content OR NEW.origin_host IS DISTINCT FROM OLD.origin_host OR NEW.origin_via IS DISTINCT FROM OLD.origin_via OR NEW.challenge_outcome IS DISTINCT FROM OLD.challenge_outcome OR NEW.contract_version IS DISTINCT FROM OLD.contract_version THEN RAISE EXCEPTION 'a website submission is evidence; only its withdrawal may change' USING ERRCODE = '23514'; END IF; -- The identifiers (blob, hashes, masked values) change only BY a withdrawal, -- which erases them; until then, and after it, they are immutable. The shape -- CHECK additionally forces them to NULL on a withdrawn row. IF (NEW.contact_encrypted IS DISTINCT FROM OLD.contact_encrypted OR NEW.email_hash IS DISTINCT FROM OLD.email_hash OR NEW.phone_hash IS DISTINCT FROM OLD.phone_hash OR NEW.email_masked IS DISTINCT FROM OLD.email_masked OR NEW.phone_masked IS DISTINCT FROM OLD.phone_masked) AND NOT (OLD.status = 'received' AND NEW.status = 'withdrawn') THEN RAISE EXCEPTION 'a website submission is evidence; only its withdrawal may change' USING ERRCODE = '23514'; END IF; IF OLD.status = 'withdrawn' AND (NEW.status IS DISTINCT FROM OLD.status OR NEW.withdrawn_at IS DISTINCT FROM OLD.withdrawn_at OR NEW.withdrawal_reason IS DISTINCT FROM OLD.withdrawal_reason OR NEW.withdrawn_by IS DISTINCT FROM OLD.withdrawn_by) THEN RAISE EXCEPTION 'a withdrawal is one-way' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
   }
 ];
 
@@ -4825,6 +4879,11 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
       "awcms_comments_reports_resolved_stamp",
       "awcms_comments_reports_worker_guard"
     ]
+  },
+  {
+    // sql/1025 (Issue #2340): no trigger may run beside the evidence guard.
+    table: "awcms_engagement_submissions",
+    triggers: ["awcms_engagement_submissions_evidence_guard"]
   },
   {
     table: "awcms_data_lifecycle_legal_holds",
@@ -11733,6 +11792,19 @@ export async function checkWorkerSetupRoleGrants(
 
       if (testRecipientFloor) findings.push(testRecipientFloor);
 
+      const submissionWithdrawal = await pinPolicyExpression(
+        sql,
+        ENGAGEMENT_SUBMISSION_WORKER_WITHDRAWAL_POLICY
+      );
+
+      if (submissionWithdrawal) findings.push(submissionWithdrawal);
+
+      for (const pin of ENGAGEMENT_SUBMISSION_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
       for (const pin of EMAIL_TEST_RECIPIENT_TRIGGERS) {
         const finding = await pinTriggerFunction(sql, pin);
 
@@ -16181,6 +16253,7 @@ export const EVERY_PINNED_TRIGGER_FAMILY: Readonly<
   EMAIL_PROVIDER_EVENT_TRIGGERS,
   EMAIL_TEST_RECIPIENT_TRIGGERS,
   EMAIL_WORKER_GUARD_TRIGGERS,
+  ENGAGEMENT_SUBMISSION_TRIGGERS,
   LEGAL_HOLD_GUARD_TRIGGERS,
   MEDIA_REGISTRY_RETENTION_TRIGGERS,
   OMES_ENROLLMENT_SCHEME_TRIGGERS,

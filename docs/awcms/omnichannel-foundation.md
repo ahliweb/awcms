@@ -54,7 +54,7 @@ Publishing jobs reference a `channel_account` and a capability row, never a toke
 
 The event envelope is: `tenant_id`, `channel_account_id`, `provider_event_id`, `provider_conversation_id`, sender and recipient (platform-scoped ids), `privacy_class`, `occurred_at`, authenticated provenance, `correlation_id`. Idempotency key is `(channel_account_id, provider_event_id)`.
 
-`contact_link_evidence` (only when a platform contact is linked to a CRM person): the two ids, the **method** from a closed list (`first_party_form` where the customer typed the identifier, `reply_to_addressed_message`), provenance, who and when, and revocation. No probabilistic, cross-platform or enrichment-based method exists in the list.
+`contact_link_evidence` (only when a platform contact is linked to a CRM person): the two ids, the **method** from a closed list (`first_party_form` where the customer typed the identifier, `reply_to_addressed_message`, and two for a link a signed-in staff member makes: `lead_created_from_conversation`, `staff_selected_existing_lead`), provenance, who and when, and revocation. No probabilistic, cross-platform or enrichment-based method exists in the list.
 
 ### 2.5 Consent
 
