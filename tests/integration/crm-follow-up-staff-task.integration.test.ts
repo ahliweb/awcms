@@ -455,16 +455,18 @@ const eventStop = (leadId: string, kind: "converted" | "lost" | "merged") =>
     })
   );
 
-const deps = () => ({
+const deps = (eligibilityScope: () => Promise<null> = async () => null) => ({
   leadPort: createCrmLeadPortAdapter(),
-  eligibilityScope: async () => null
+  eligibilityScope
 });
 
 function create(
   leadId: string,
   actor: string,
   over: Partial<StaffTaskInput> = {},
-  now = new Date()
+  now = new Date(),
+  /** Runs inside the operation, after the lead and its stops were judged. */
+  meanwhile?: () => Promise<void>
 ) {
   return asApp((tx) =>
     createStaffTask(
@@ -478,7 +480,10 @@ function create(
         assigneeTenantUserId: actor,
         ...over
       },
-      deps(),
+      deps(async () => {
+        await meanwhile?.();
+        return null;
+      }),
       now
     )
   );
@@ -808,6 +813,28 @@ suite("a follow-up task made by staff (#2337)", () => {
       await created(lead, owner);
     });
 
+    test("an opt-out that lands while the task is being made is the same refusal", async () => {
+      const lead = await seedLead();
+      const { account, contact } = await linkContact(lead, owner);
+
+      expect(
+        await create(lead, owner, {}, new Date(), () =>
+          consent(account, contact, "marketing", "opt_out").then(() => {})
+        )
+      ).toEqual({ outcome: "refused", reason: "consent_withdrawn" });
+      expect(await tasksOf(lead)).toHaveLength(0);
+    });
+
+    test("any other database error is an error, not a refusal", async () => {
+      const lead = await seedLead();
+
+      await expectRefusedBy(
+        create(lead, crypto.randomUUID(), { assigneeTenantUserId: owner }),
+        "23503",
+        "a creator who does not exist"
+      );
+    });
+
     test("an opt-out cancels an open staff task on the next dispatch, before its reminder", async () => {
       const lead = await seedLead();
       const contact = await linkContact(lead, owner);
@@ -905,6 +932,28 @@ suite("a follow-up task made by staff (#2337)", () => {
       });
     });
 
+    test("the lead is judged before the assignee", async () => {
+      const nobody = { assigneeTenantUserId: crypto.randomUUID() };
+      const stopped = await seedLead();
+      const optedOut = await seedLead();
+      const contact = await linkContact(optedOut, owner);
+
+      await staffStop(stopped, "manual", owner);
+      await consent(contact.account, contact.contact, "marketing", "opt_out");
+
+      expect(await create(stopped, owner, nobody)).toEqual({
+        outcome: "refused",
+        reason: "stopped"
+      });
+      expect(await create(optedOut, owner, nobody)).toEqual({
+        outcome: "refused",
+        reason: "consent_withdrawn"
+      });
+      expect(await create(await seedLead(), owner, nobody)).toEqual({
+        outcome: "assignee_not_eligible"
+      });
+    });
+
     test("a lead that does not exist, is deleted or belongs to another tenant is not found", async () => {
       const deleted = await seedLead({ deleted: true });
 
@@ -936,8 +985,14 @@ suite("a follow-up task made by staff (#2337)", () => {
   });
 
   test("a lead holds a bounded number of live staff tasks; a closed one makes room", async () => {
+    await newRule(owner);
+
     const lead = await seedLead();
     const ids: string[] = [];
+
+    // A rule's task takes no place.
+    await leadEvent("created", lead, owner);
+    expect(await tasksOf(lead, "rule")).toHaveLength(1);
 
     for (let index = 0; index < MAX_LIVE_STAFF_TASKS_PER_LEAD; index += 1) {
       ids.push(await created(lead, owner));
@@ -1370,60 +1425,65 @@ suite("a follow-up task made by staff (#2337)", () => {
         options
       );
 
-    test("anonymized and gone: emptied, still open; open and soft-deleted: kept", async () => {
-      const leads: Record<string, string> = {};
+    test.each([
+      ["a page smaller than the work", 1],
+      ["one page with every kind of lead", 200]
+    ])(
+      "anonymized and gone: emptied, still open; open and soft-deleted: kept (%s)",
+      async (_name, pageSize) => {
+        const leads: Record<string, string> = {};
 
-      for (const change of [
-        "none",
-        "anonymized",
-        "gone",
-        "soft_deleted"
-      ] as const) {
-        leads[change] = await seedLead();
-        await created(leads[change]!, owner);
-        if (change !== "none") await setLead(leads[change]!, change);
-      }
+        for (const change of [
+          "none",
+          "anonymized",
+          "gone",
+          "soft_deleted"
+        ] as const) {
+          leads[change] = await seedLead();
+          await created(leads[change]!, owner);
+          if (change !== "none") await setLead(leads[change]!, change);
+        }
 
-      // A page smaller than the work: every task is still reached.
-      expect(await erase(noHold, { pageSize: 1 })).toEqual({
-        erased: 2,
-        held: false
-      });
+        expect(await erase(noHold, { pageSize })).toEqual({
+          erased: 2,
+          held: false
+        });
 
-      const titles: Record<string, string | null> = {};
+        const titles: Record<string, string | null> = {};
 
-      for (const [change, lead] of Object.entries(leads)) {
-        const [row] = await tasksOf(lead);
+        for (const [change, lead] of Object.entries(leads)) {
+          const [row] = await tasksOf(lead);
 
-        expect(row!.status).toBe("open");
-        titles[change] = row!.title;
-      }
+          expect(row!.status).toBe("open");
+          titles[change] = row!.title;
+        }
 
-      expect(titles).toEqual({
-        none: TITLE,
-        anonymized: null,
-        gone: null,
-        soft_deleted: TITLE
-      });
+        expect(titles).toEqual({
+          none: TITLE,
+          anonymized: null,
+          gone: null,
+          soft_deleted: TITLE
+        });
 
-      const audits = (await getAdminSql()`
+        const audits = (await getAdminSql()`
         SELECT severity, attributes::text AS attributes, to_jsonb(e)::text AS text
         FROM awcms_audit_events e
         WHERE action = 'crm_follow_up.task.titles_erased'
       `) as { severity: string; attributes: string; text: string }[];
 
-      expect(audits.length).toBeGreaterThan(0);
+        expect(audits.length).toBeGreaterThan(0);
 
-      for (const audit of audits) {
-        expect(audit.text).not.toContain("Marigold");
-        for (const lead of Object.values(leads)) {
-          expect(audit.text).not.toContain(lead);
+        for (const audit of audits) {
+          expect(audit.text).not.toContain("Marigold");
+          for (const lead of Object.values(leads)) {
+            expect(audit.text).not.toContain(lead);
+          }
         }
-      }
 
-      // Nothing left: a second run changes nothing and writes no audit row.
-      expect(await erase()).toEqual({ erased: 0, held: false });
-    });
+        // Nothing left: a second run changes nothing and writes no audit row.
+        expect(await erase()).toEqual({ erased: 0, held: false });
+      }
+    );
 
     test("a task whose title was emptied can still be completed", async () => {
       const lead = await seedLead();
