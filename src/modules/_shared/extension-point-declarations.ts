@@ -215,6 +215,19 @@ export function validateWhatsappTemplateDeclarations(
         });
       }
 
+      if (
+        template.attachment !== undefined &&
+        (template.attachment !== "required" ||
+          template.purpose !== "transactional" ||
+          template.deliveryPolicy !== "at_most_once" ||
+          template.providerTemplate)
+      ) {
+        issues.push({
+          moduleKey: module.key,
+          message: `${label} has an attachment: it must say "required", be transactional and at_most_once, and have no provider template.`
+        });
+      }
+
       for (const name of template.multilineVariables ?? []) {
         if (!template.variables.includes(name)) {
           issues.push({
@@ -265,11 +278,42 @@ const CHALLENGE_RESERVED_FIELDS = [
 export function validateWhatsappInboundHandlerDeclarations(
   modules: readonly ModuleDescriptor[]
 ): ExtensionPointIssue[] {
+  return validateWhatsappFunctionDeclarations(
+    modules,
+    "whatsappInboundHandlers",
+    "WhatsApp inbound handler",
+    "handle"
+  );
+}
+
+/** Issue #2342. */
+export function validateWhatsappAttachmentSourceDeclarations(
+  modules: readonly ModuleDescriptor[]
+): ExtensionPointIssue[] {
+  return validateWhatsappFunctionDeclarations(
+    modules,
+    "whatsappAttachmentSources",
+    "WhatsApp attachment source",
+    "fetch"
+  );
+}
+
+function validateWhatsappFunctionDeclarations(
+  modules: readonly ModuleDescriptor[],
+  field: "whatsappInboundHandlers" | "whatsappAttachmentSources",
+  what: string,
+  method: "handle" | "fetch"
+): ExtensionPointIssue[] {
   const issues: ExtensionPointIssue[] = [];
   const seen = new Set<string>();
 
   for (const module of modules) {
-    const declared = module.whatsappInboundHandlers ?? [];
+    const declared: readonly {
+      key: string;
+      description: string;
+      handle?: unknown;
+      fetch?: unknown;
+    }[] = module[field] ?? [];
     const report = (message: string) =>
       issues.push({ moduleKey: module.key, message });
 
@@ -278,12 +322,12 @@ export function validateWhatsappInboundHandlerDeclarations(
       !dependsOnOrConsumes(module, "whatsapp_delivery", true)
     ) {
       report(
-        `declares whatsappInboundHandlers but neither lists "whatsapp_delivery" in dependencies nor consumes its capability.`
+        `declares ${field} but neither lists "whatsapp_delivery" in dependencies nor consumes its capability.`
       );
     }
 
     for (const handler of declared) {
-      const label = `WhatsApp inbound handler "${handler.key}"`;
+      const label = `${what} "${handler.key}"`;
 
       if (
         !WHATSAPP_KEY_PATTERN.test(handler.key) ||
@@ -299,8 +343,8 @@ export function validateWhatsappInboundHandlerDeclarations(
 
       if (!handler.description?.trim()) report(`${label} needs a description.`);
 
-      if (typeof handler.handle !== "function") {
-        report(`${label} must implement handle().`);
+      if (typeof handler[method] !== "function") {
+        report(`${label} must implement ${method}().`);
       }
     }
   }

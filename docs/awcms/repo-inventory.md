@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 436   |
+| Migrations                          | 437   |
 | `awcms_*` tables                    | 301   |
 | Tables with `FORCE` RLS             | 279   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1390  |
+| Test files                          | 1392  |
 | Route files                         | 752   |
 | ADR                                 | 400   |
 
@@ -497,10 +497,11 @@
 | 430 | `sql/1001_awcms_tenants_app_column_update.sql`                         |
 | 431 | `sql/1002_awcms_whatsapp_delivery_policy.sql`                          |
 | 432 | `sql/1003_awcms_whatsapp_clear_content_at_end.sql`                     |
-| 433 | `sql/1005_awcms_channel_reply_role.sql`                                |
-| 434 | `sql/1020_awcms_crm_follow_up_consent_ledgers.sql`                     |
-| 435 | `sql/1021_awcms_crm_lead_contact_reveal_budgets.sql`                   |
-| 436 | `sql/1022_awcms_crm_leads_contact_reveal_permission.sql`               |
+| 433 | `sql/1004_awcms_whatsapp_attachment.sql`                               |
+| 434 | `sql/1005_awcms_channel_reply_role.sql`                                |
+| 435 | `sql/1020_awcms_crm_follow_up_consent_ledgers.sql`                     |
+| 436 | `sql/1021_awcms_crm_lead_contact_reveal_budgets.sql`                   |
+| 437 | `sql/1022_awcms_crm_leads_contact_reveal_permission.sql`               |
 
 ### Tables & Row-Level Security
 
@@ -812,9 +813,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 961        |
+| `(root)`      | 962        |
 | `e2e`         | 46         |
-| `integration` | 381        |
+| `integration` | 382        |
 | `unit`        | 2          |
 
 ### Routes

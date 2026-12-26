@@ -319,7 +319,9 @@ channels:
       adapter, and the message was NOT sent through any other sender, number or
       provider. `outcome_unknown` means the person MAY have the message (Issue
       #2324): do not send it again without asking someone. For this code only, a
-      `message.sent` of the same message can follow.
+      `message.sent` of the same message can follow. A code that starts with
+      `attachment_` means the file of the message was the reason, and nothing was
+      sent (Issue #2342).
   awcms.whatsapp.message.expired:
     address: awcms.whatsapp.message.expired
     messages:
