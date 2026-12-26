@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](ui-single-flight-audit.md)
 
-<!-- i18n-source-hash: sha256:bc6d17afb1c1c91f9a1edfe1a78b83ca042cbd60bc0ceb2b0d58efe9702251e6 -->
+<!-- i18n-source-hash: sha256:0e609361ae3e8d93c6fcfd2c72b0f9e7de2e5a1019f94367f9172a6abd9dde7f -->
 
 # Single flight secara bawaan: audit setiap form dan titik masuk mutasi
 
@@ -77,7 +77,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 
 <!-- BEGIN GENERATED: single-flight-audit -->
 
-299 titik masuk di 97 berkas; 283 mengirim request yang mengubah data dan 16 tidak. Sebelum #1224 ke-283 itu dijaga `lockElement`/`mutateAndReload` pada 264, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 295 dari 299 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
+300 titik masuk di 97 berkas; 284 mengirim request yang mengubah data dan 16 tidak. Sebelum #1224 ke-284 itu dijaga `lockElement`/`mutateAndReload` pada 265, flag buatan sendiri pada 11, dan tidak ada sama sekali pada 8. Sesudahnya: 296 dari 300 dipasang lewat helper bersama (single flight secara bawaan); 4 sisanya adalah pengecualian terdaftar yang mempertahankan penjaganya sendiri yang sudah ditinjau.
 
 | Berkas                                             | Target                                         | Dipasang sebagai (kini) | Sebelum #1224                                                                                                                              | Sesudah #1224             | Idempotency-Key dikirim |
 | -------------------------------------------------- | ---------------------------------------------- | ----------------------- | ------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- | ----------------------- |
@@ -175,6 +175,7 @@ diklasifikasikan dilaporkan sebagai `none`, tidak pernah dibuang, dan fakta
 | `src/pages/admin/crm-follow-up/[id].astro`         | `crm-follow-up-complete-form`                  | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/crm-follow-up/[id].astro`         | `.js-follow-up-cancel`                         | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/crm-follow-up/[id].astro`         | `crm-follow-up-stop-form`                      | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
+| `src/pages/admin/crm-follow-up/[id].astro`         | `crm-follow-up-new-form`                       | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/crm-follow-up/rules.astro`        | `.js-follow-up-switch`                         | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/crm-follow-up/rules.astro`        | `crm-rule-form`                                | onSubmit                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |
 | `src/pages/admin/crm-follow-up/rules.astro`        | `.js-rule-archive`                             | onAction                | `lockElement`/`mutateAndReload`                                                                                                            | single-flight (helper)    | ya                      |

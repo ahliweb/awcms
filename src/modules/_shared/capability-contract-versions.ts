@@ -208,6 +208,11 @@ export const CAPABILITY_CONTRACT_VERSIONS: Readonly<Record<string, string>> =
     // 1.3.0 (Issue #2336, ADR-0153 addendum of 26 December 2026) ADDS
     // `resolveContactDestination`: the one answer of this port that carries a
     // contact value, for a product module that sends a message.
+    // 1.4.0 (Issue #2337, ADR-0159 addendum of 26 December 2026) ADDS
+    // `listErasedLeadIds` (read-only, ids only), so that `crm_follow_up` can
+    // empty its own free text about a lead whose data was erased.
+    // 1.5.0 (Issue #2338, ADR-0189 amendment of 26 December 2026) ADDS
+    // `recordRelationshipEnd` and `identityErasedAt` in the lead state.
     crm_lead: "1.5.0",
     // lead_consent_reference is provided by the base `crm_leads` module (Issue
     // #1676, ADR-0153 N3, owner decision of 6 December 2026), port

@@ -200,3 +200,12 @@ A link recorded with `lead_created_from_conversation` or `staff_selected_existin
 - **While the wrong link is live, the right lead is not stopped.** A contact has one live link per channel account, so its replies and opt-outs reach the wrong lead only. Revoke first, then record the right link.
 
 Lifting a recorded reply stop when its link is revoked was not chosen: it would make a permanent stop conditional, which the owner's answer to O3 excludes for v1. It needs its own decision.
+
+## Addendum 2026-12-26: a reply stops the tasks of rules, not those of staff (Issue #2337)
+
+ADR-0159 has a second source of tasks since the same day: a dated task that a member of staff makes. Two statements of this ADR are narrower now (`sql/1023`).
+
+- **A reply that applies** cancels every live task **of a rule** and blocks every later trigger event. A task that staff made stays open with its reminder, and staff can still make one for a lead that replied. A withdrawal, a block and every other stop reach both.
+- **The start of a cadence** counts the tasks of rules only. A staff task carries no event sequence, and a task without one makes the start unknown, which makes every stop apply. Without this rule, one staff task would change which replies stop the rules of the lead.
+
+The order rule is not asked for a staff task: any stop that reaches it applies, whenever it was recorded. An inbound consent stop still counts only while the opt-out is in force, and an opt-out in force refuses a staff task as it holds a cadence. One that is ordered before the start of the cadence is never recorded as a stop, so it cancels the reminder of an open staff task and leaves the task open.

@@ -3933,6 +3933,79 @@ export const CRM_FOLLOW_UP_RETENTION_TRIGGERS: readonly PinnedTrigger[] = [
 ];
 
 /**
+ * sql/1023 (Issue #2337): the unattended worker makes tasks of rules only. A
+ * staff task survives a reply, so a job that could make one would be a way
+ * around the stop.
+ */
+export const CRM_FOLLOW_UP_STAFF_TASK_POLICIES: readonly PinnedPolicy[] = [
+  {
+    table: "awcms_crm_follow_up_tasks",
+    policy: "awcms_crm_follow_up_tasks_worker_rule_source",
+    role: WORKER_ROLE,
+    command: "a",
+    expression: "",
+    withCheck: "(source = 'rule'::text)"
+  }
+];
+
+/**
+ * sql/1023 (Issue #2337): the free-text title of a staff task does not outlive the
+ * task unless a legal hold covers it, whoever writes the closing statement; no
+ * path inserts a task that a stop or an opt-out refuses; and the source, the maker
+ * and the words of a task never change.
+ */
+export const CRM_FOLLOW_UP_STAFF_TASK_TRIGGERS: readonly PinnedTrigger[] = [
+  {
+    table: "awcms_crm_follow_up_tasks",
+    trigger: "awcms_crm_follow_up_tasks_title_erasure",
+    fn: "awcms_crm_follow_up_task_title_erasure",
+    events: "insert_update",
+    body: "BEGIN IF TG_OP = 'INSERT' THEN NEW.title_erased_at := NULL; RETURN NEW; END IF; IF OLD.source = 'staff' AND NEW.title IS NOT NULL AND OLD.status NOT IN ('completed', 'cancelled') AND NEW.status IN ('completed', 'cancelled') AND NOT awcms_crm_follow_up_record_held(NEW.tenant_id) THEN NEW.title := NULL; END IF; NEW.title_erased_at := CASE WHEN OLD.title IS NOT NULL AND NEW.title IS NULL THEN now() ELSE OLD.title_erased_at END; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_crm_follow_up_tasks",
+    trigger: "awcms_crm_follow_up_tasks_insert_guard",
+    fn: "awcms_crm_follow_up_task_insert_guard",
+    events: "insert",
+    body: "BEGIN IF NEW.status <> 'open' OR NEW.version <> 1 THEN RAISE EXCEPTION 'awcms_crm_follow_up: a task is created open at version 1' USING ERRCODE = '23514'; END IF; IF awcms_crm_follow_up_stop_applies( NEW.tenant_id, NEW.lead_id, true, NEW.source_event_sequence, NEW.source) THEN RAISE EXCEPTION 'awcms_crm_follow_up: CRM_FOLLOW_UP_LEAD_STOPPED' USING ERRCODE = '23514'; END IF; -- An opt-out in force holds a cadence that would start, and a staff task too: -- fail-closed here, whatever path inserts the task. IF awcms_crm_follow_up_contact_opted_out(NEW.tenant_id, NEW.lead_id) THEN RAISE EXCEPTION 'awcms_crm_follow_up: CRM_FOLLOW_UP_CONSENT_HOLD' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  },
+  {
+    table: "awcms_crm_follow_up_tasks",
+    trigger: "awcms_crm_follow_up_tasks_update_guard",
+    fn: "awcms_crm_follow_up_task_update_guard",
+    events: "update",
+    body: "BEGIN IF NEW.id IS DISTINCT FROM OLD.id OR NEW.tenant_id IS DISTINCT FROM OLD.tenant_id OR NEW.lead_id IS DISTINCT FROM OLD.lead_id OR NEW.source IS DISTINCT FROM OLD.source OR NEW.created_by IS DISTINCT FROM OLD.created_by OR NEW.rule_id IS DISTINCT FROM OLD.rule_id OR NEW.rule_revision_id IS DISTINCT FROM OLD.rule_revision_id OR NEW.source_event_id IS DISTINCT FROM OLD.source_event_id OR NEW.trigger_kind IS DISTINCT FROM OLD.trigger_kind OR (NEW.title IS DISTINCT FROM OLD.title AND NOT (OLD.source = 'staff' AND NEW.title IS NULL)) OR NEW.assignee_mode IS DISTINCT FROM OLD.assignee_mode OR NEW.due_at IS DISTINCT FROM OLD.due_at OR NEW.escalate_at IS DISTINCT FROM OLD.escalate_at OR NEW.created_at IS DISTINCT FROM OLD.created_at THEN RAISE EXCEPTION 'awcms_crm_follow_up: the identity of a task is immutable (%)', OLD.id USING ERRCODE = '23514'; END IF; IF OLD.status IN ('completed', 'cancelled') THEN IF NOT (OLD.title IS NOT NULL AND NEW.title IS NULL AND to_jsonb(NEW) - ARRAY['title', 'title_erased_at'] = to_jsonb(OLD) - ARRAY['title', 'title_erased_at']) THEN RAISE EXCEPTION 'awcms_crm_follow_up: a closed task is frozen (%)', OLD.id USING ERRCODE = '23514'; END IF; RETURN NEW; END IF; IF NEW.status IS DISTINCT FROM OLD.status AND NOT ( (OLD.status = 'open' AND NEW.status IN ('escalated', 'completed', 'cancelled')) OR (OLD.status = 'escalated' AND NEW.status IN ('completed', 'cancelled')) ) THEN RAISE EXCEPTION 'awcms_crm_follow_up: transition % -> % is not allowed', OLD.status, NEW.status USING ERRCODE = '23514'; END IF; IF NEW.version <> OLD.version + 1 THEN RAISE EXCEPTION 'awcms_crm_follow_up: a task change must bump its version by one' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
+  }
+];
+
+/** sql/1023 (Issue #2337): what those triggers ask. */
+export const CRM_FOLLOW_UP_STAFF_TASK_FUNCTIONS: readonly PinnedInvokerFunction[] =
+  [
+    {
+      signature: "awcms_crm_follow_up_record_held(uuid)",
+      returns: "boolean",
+      volatility: "v",
+      language: "plpgsql",
+      executors: [WORKER_ROLE, LEAST_PRIVILEGE_APP_ROLE],
+      body: "BEGIN PERFORM pg_advisory_xact_lock_shared(890417234, hashtext(p_tenant_id::text)); RETURN EXISTS ( SELECT 1 FROM awcms_data_lifecycle_legal_holds h WHERE h.tenant_id = p_tenant_id AND h.status = 'active' AND (h.descriptor_key IS NULL OR h.descriptor_key IN ('crm_follow_up.tasks', 'crm_follow_up.task_actions', 'crm_follow_up.notifications')) ); END;"
+    },
+    {
+      signature: "awcms_crm_follow_up_stop_covers(text,text)",
+      returns: "boolean",
+      volatility: "i",
+      executors: [WORKER_ROLE, LEAST_PRIVILEGE_APP_ROLE],
+      body: "SELECT p_kind IS DISTINCT FROM 'reply_received' OR p_task_source IS DISTINCT FROM 'staff'"
+    },
+    {
+      signature:
+        "awcms_crm_follow_up_stop_applies(uuid,uuid,boolean,bigint,text)",
+      returns: "boolean",
+      executors: [WORKER_ROLE, LEAST_PRIVILEGE_APP_ROLE],
+      body: "SELECT EXISTS ( SELECT 1 FROM awcms_crm_follow_up_stop_signals s WHERE s.tenant_id = p_tenant_id AND s.lead_id = p_lead_id AND awcms_crm_follow_up_stop_covers(s.kind, p_task_source) AND (p_task_source IS NOT DISTINCT FROM 'staff' OR s.source_event_sequence IS NULL OR awcms_crm_follow_up_cadence_start( p_tenant_id, p_lead_id, p_has_candidate, p_candidate) IS NULL OR s.source_event_sequence > awcms_crm_follow_up_cadence_start( p_tenant_id, p_lead_id, p_has_candidate, p_candidate)) AND (s.source <> 'inbound_event' OR s.kind NOT IN ('consent_withdrawn', 'sender_blocked') OR awcms_crm_follow_up_contact_opted_out(p_tenant_id, p_lead_id)) )"
+    }
+  ];
+
+/**
  * sql/500 (ADR-0177, audit INFO-1 of PR #1662): the trigger that makes a worker's
  * `signature_scheme` immutable. Without it a writer of the row could move a
  * worker from a producer-form scheme back to `omes-worker-legacy` (a downgrade
@@ -4474,6 +4547,10 @@ export type PinnedInvokerFunction = {
   /** `regprocedure` text, e.g. `awcms_x(uuid,uuid)`. */
   signature: string;
   returns: "boolean" | "SETOF uuid";
+  /** `pg_proc.provolatile`; STABLE when left out. */
+  volatility?: "i" | "s" | "v";
+  /** `sql` when left out. */
+  language?: "plpgsql";
   executors: readonly string[];
   body: string;
 };
@@ -4537,8 +4614,14 @@ export async function pinInvokerFunction(
   const differences: string[] = [];
 
   if (row.definer) differences.push("is SECURITY DEFINER");
-  if (row.volatility !== "s") differences.push("not STABLE");
-  if (row.language !== "sql") differences.push("not sql");
+  if (row.volatility !== (pin.volatility ?? "s")) {
+    differences.push(
+      pin.volatility ? `volatility is ${row.volatility}` : "not STABLE"
+    );
+  }
+  if (row.language !== (pin.language ?? "sql")) {
+    differences.push(`not ${pin.language ?? "sql"}`);
+  }
   if (row.result !== pin.returns) {
     differences.push(`returns ${row.result}, expected ${pin.returns}`);
   }
@@ -4950,7 +5033,7 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   {
     // sql/369 (insert/update guards), sql/466 (terminal stamp + DELETE floor),
     // sql/750 (pipeline stamp, the one SECURITY DEFINER among them),
-    // sql/970 (sequence guard).
+    // sql/970 (sequence guard), sql/1023 (the end of a staff title).
     table: "awcms_crm_follow_up_tasks",
     triggers: [
       "awcms_crm_follow_up_tasks_delete_floor",
@@ -4958,6 +5041,7 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
       "awcms_crm_follow_up_tasks_pipeline_stamp",
       "awcms_crm_follow_up_tasks_sequence_guard",
       "awcms_crm_follow_up_tasks_terminal_stamp",
+      "awcms_crm_follow_up_tasks_title_erasure",
       "awcms_crm_follow_up_tasks_update_guard"
     ]
   },
@@ -11599,6 +11683,26 @@ export async function checkWorkerSetupRoleGrants(
         if (finding) findings.push(finding);
       }
 
+      // sql/1023 (Issue #2337): who may make a staff task, the guards of the
+      // table, the end of a staff title, and the functions they ask.
+      for (const pin of CRM_FOLLOW_UP_STAFF_TASK_POLICIES) {
+        const finding = await pinPolicyExpression(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of CRM_FOLLOW_UP_STAFF_TASK_TRIGGERS) {
+        const finding = await pinTriggerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
+      for (const pin of CRM_FOLLOW_UP_STAFF_TASK_FUNCTIONS) {
+        const finding = await pinInvokerFunction(sql, pin);
+
+        if (finding) findings.push(finding);
+      }
+
       for (const pin of OMES_ENROLLMENT_SCHEME_TRIGGERS) {
         const finding = await pinTriggerFunction(sql, pin);
 
@@ -16256,6 +16360,7 @@ export const EVERY_PINNED_TRIGGER_FAMILY: Readonly<
   CHANNEL_CONNECTION_SUBJECT_SET_ONCE_TRIGGERS,
   COMMENTS_REPORTS_RETENTION_TRIGGERS,
   CRM_FOLLOW_UP_RETENTION_TRIGGERS,
+  CRM_FOLLOW_UP_STAFF_TASK_TRIGGERS,
   CRM_LEAD_RELATIONSHIP_END_TRIGGERS,
   DEACTIVATION_CLOCK_TRIGGERS,
   DOMAIN_EVENTS_RETENTION_TRIGGERS,

@@ -119,6 +119,25 @@ export function createCrmLeadPortAdapter(ring?: KeyRing): CrmLeadPort {
       );
     },
 
+    async listErasedLeadIds(tx, tenantId, leadIds): Promise<string[]> {
+      const asked = [
+        ...new Set(leadIds.filter(isUuid).map((id) => id.toLowerCase()))
+      ];
+
+      if (asked.length === 0) return [];
+
+      // The background role reads these columns (sql/970) and no other of a lead.
+      const kept = (await tx`
+        SELECT id FROM awcms_crm_leads
+        WHERE tenant_id = ${tenantId}
+          AND id = ANY(${tx.array(asked, "uuid")})
+          AND status <> 'anonymized'
+      `) as { id: string }[];
+      const known = new Set(kept.map((lead) => lead.id));
+
+      return asked.filter((id) => !known.has(id));
+    },
+
     async resolveContactDestination(
       tx,
       tenantId,

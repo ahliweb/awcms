@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "aa2202b1f25e24a788fb7744f98e82336976de6b2486a82f7bc58679a4017c95",
-  "contentSha256": "baf8e57d011d270a4cec90770416ff3aa63559cf331fe4cf5b8f140f76cc94f3",
+  "contractSha256": "92366320291c5a758fdd15889a2eb9d38d15b4093b8ae470610fe2ac5e824575",
+  "contentSha256": "47904ebea8d51a54ffce26901f0176e3d313ea60ab3119a9bfd9678c94885a62",
   "summary": {
-    "operations": 791,
-    "fixtures": 1965,
-    "declared": 81,
-    "generated": 1884,
+    "operations": 792,
+    "fixtures": 1970,
+    "declared": 82,
+    "generated": 1888,
     "skipped": 8
   },
   "sharedResponses": {
@@ -14464,6 +14464,96 @@
         }
       }
     },
+    "POST /api/v1/crm-follow-up/leads/{leadId}/tasks": {
+      "responses": {
+        "201": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "id": "5f0c2a1e-7b64-4d0b-9a53-1f6f0e9b7c21",
+              "leadId": "0b9f6f0e-52a7-4c5e-8b1d-6f2d7c3a9e10",
+              "source": "staff",
+              "dueAt": "2027-03-02T02:00:00.000Z",
+              "assigneeTenantUserId": "3c1d9a72-0e4f-4b8a-9d65-7a2e5b8c4f33",
+              "version": 1
+            },
+            "meta": {}
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "422": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        },
+        "503": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        }
+      },
+      "operationId": "createCrmFollowUpStaffTask",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "title": "example",
+          "dueAt": "2026-01-01T00:00:00Z",
+          "assigneeTenantUserId": "00000000-0000-4000-8000-000000000000"
+        }
+      }
+    },
     "GET /api/v1/crm-follow-up/rules": {
       "responses": {
         "200": {
@@ -15460,10 +15550,13 @@
                 {
                   "id": "00000000-0000-4000-8000-000000000000",
                   "leadId": "00000000-0000-4000-8000-000000000000",
+                  "source": "rule",
                   "ruleId": "00000000-0000-4000-8000-000000000000",
                   "ruleRevisionId": "00000000-0000-4000-8000-000000000000",
                   "triggerKind": "lead_created",
                   "title": "example",
+                  "titleErasedAt": "2026-01-01T00:00:00Z",
+                  "createdBy": "00000000-0000-4000-8000-000000000000",
                   "status": "open",
                   "overdue": true,
                   "assigneeMode": "lead_owner",
@@ -15523,10 +15616,13 @@
               "task": {
                 "id": "00000000-0000-4000-8000-000000000000",
                 "leadId": "00000000-0000-4000-8000-000000000000",
+                "source": "rule",
                 "ruleId": "00000000-0000-4000-8000-000000000000",
                 "ruleRevisionId": "00000000-0000-4000-8000-000000000000",
                 "triggerKind": "lead_created",
                 "title": "example",
+                "titleErasedAt": "2026-01-01T00:00:00Z",
+                "createdBy": "00000000-0000-4000-8000-000000000000",
                 "status": "open",
                 "overdue": true,
                 "assigneeMode": "lead_owner",
@@ -15610,10 +15706,13 @@
             "data": {
               "id": "00000000-0000-4000-8000-000000000000",
               "leadId": "00000000-0000-4000-8000-000000000000",
+              "source": "rule",
               "ruleId": "00000000-0000-4000-8000-000000000000",
               "ruleRevisionId": "00000000-0000-4000-8000-000000000000",
               "triggerKind": "lead_created",
               "title": "example",
+              "titleErasedAt": "2026-01-01T00:00:00Z",
+              "createdBy": "00000000-0000-4000-8000-000000000000",
               "status": "open",
               "overdue": true,
               "assigneeMode": "lead_owner",
@@ -15697,10 +15796,13 @@
             "data": {
               "id": "00000000-0000-4000-8000-000000000000",
               "leadId": "00000000-0000-4000-8000-000000000000",
+              "source": "rule",
               "ruleId": "00000000-0000-4000-8000-000000000000",
               "ruleRevisionId": "00000000-0000-4000-8000-000000000000",
               "triggerKind": "lead_created",
               "title": "example",
+              "titleErasedAt": "2026-01-01T00:00:00Z",
+              "createdBy": "00000000-0000-4000-8000-000000000000",
               "status": "open",
               "overdue": true,
               "assigneeMode": "lead_owner",

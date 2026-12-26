@@ -717,6 +717,11 @@
       "source": "factory"
     },
     {
+      "path": "src/pages/api/v1/crm-follow-up/leads/[leadId]/tasks.ts",
+      "workClass": "interactive",
+      "source": "factory"
+    },
+    {
       "path": "src/pages/api/v1/crm-follow-up/rules/[id]/archive.ts",
       "workClass": "interactive",
       "source": "factory"
