@@ -316,8 +316,10 @@ contracts:
     # Meta webhook good, asked before a large body is read), additively.
     # 1.7.0 (#2333) adds the exported ChannelReplyCredentialPort (the access
     # token of an account that may reply, for the role awcms_channel_reply),
-    # additively.
-    channel_account: "1.7.0"
+    # additively. 1.8.0 (#2332) adds the exported ChannelAppWebhookPort (webhooks
+    # signed with the secret of a provider app: Facebook Page, Instagram,
+    # TikTok), additively.
+    channel_account: "1.8.0"
     # social_publishing is owned (provided) by the base `social_publishing`
     # module (#1145, ADR-0157), port `_shared/ports/social-publishing-port.ts`,
     # consumed (optional) by `blog_content`. First assigned number: the port

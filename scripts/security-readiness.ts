@@ -1017,6 +1017,9 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   // as awcms_worker under a restrictive floor, deletes it); a window is
   // upserted but never deleted by the runtime.
   awcms_whatsapp_webhook_receipts: ["SELECT", "INSERT"],
+  // `sql/1006` (Issue #2332). NOT retired -- the accounts an app-level webhook
+  // subscription covers. A row is added or removed, never changed.
+  awcms_channel_webhook_subscription_accounts: ["SELECT", "INSERT", "DELETE"],
   awcms_whatsapp_service_windows: ["SELECT", "INSERT", "UPDATE"],
   awcms_telegram_engagement_endpoints: ["SELECT", "INSERT", "UPDATE"],
   awcms_telegram_engagement_contacts: ["SELECT", "INSERT", "UPDATE"],
@@ -3823,6 +3826,13 @@ export const WHATSAPP_META_AUDIT_TRIGGERS: readonly PinnedTrigger[] = [
     fn: "awcms_whatsapp_messages_attachment_clear",
     events: "insert_update",
     body: "BEGIN IF NEW.status IN ('sent', 'failed', 'cancelled', 'expired') THEN NEW.attachment_reference := NULL; NEW.attachment_sha256 := NULL; NEW.attachment_name := NULL; END IF; RETURN NEW; END;"
+  },
+  // sql/1006 (Issue #2332): which accounts an app-level webhook may cover.
+  {
+    table: "awcms_channel_webhook_subscription_accounts",
+    trigger: "awcms_channel_webhook_subscription_accounts_guard",
+    fn: "awcms_channel_webhook_subscription_accounts_guard",
+    body: "BEGIN IF NOT EXISTS ( SELECT 1 FROM awcms_channel_webhook_subscriptions s JOIN awcms_channel_accounts a ON a.tenant_id = s.tenant_id AND a.provider = s.provider WHERE s.tenant_id = NEW.tenant_id AND s.id = NEW.subscription_id AND s.status <> 'revoked' AND s.verification_mode = 'hmac_signature' AND a.id = NEW.account_id AND a.deleted_at IS NULL AND a.status NOT IN ('revoked', 'disabled') AND (a.provider, a.account_kind) IN ( ('facebook', 'page'), ('instagram', 'professional_account'), ('tiktok', 'business_account') ) ) THEN RAISE EXCEPTION 'an app-level webhook covers only live accounts of its own provider' USING ERRCODE = '23514'; END IF; RETURN NEW; END;"
   }
 ];
 
@@ -4870,6 +4880,10 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   {
     table: "awcms_identities",
     triggers: ["awcms_identities_principal_link_once"]
+  },
+  {
+    table: "awcms_channel_webhook_subscription_accounts",
+    triggers: ["awcms_channel_webhook_subscription_accounts_guard"]
   },
   {
     table: "awcms_channel_provider_risk_acknowledgements",
