@@ -326,6 +326,7 @@ const showLifecycleActions = canPublish || canRetire || canPreview;
     <section class="admin-section fade-in-up" id="theming-draft-section">
       <h2 class="admin-section-title">{t("Draft configuration")}</h2>
       <form
+        method="post"
         id="theming-draft-form"
         class="admin-create-form"
         data-theme-key={selectedTheme.themeKey}

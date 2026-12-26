@@ -204,7 +204,7 @@ const messages = {
   )}
 
   {canRead && !loadError && canCreate && (
-    <form id="schedule-form" class="admin-create-form fade-in-up">
+    <form method="post" id="schedule-form" class="admin-create-form fade-in-up">
       <p class="form-legend">{t("Add weekly opening hours")}</p>
       <p
         id="schedule-form-error"
@@ -389,7 +389,11 @@ const messages = {
   )}
 
   {canRead && !loadError && canCreate && (
-    <form id="exception-form" class="admin-create-form fade-in-up">
+    <form
+      method="post"
+      id="exception-form"
+      class="admin-create-form fade-in-up"
+    >
       <p class="form-legend">{t("Add a closure or special hours")}</p>
       <p
         id="exception-form-error"

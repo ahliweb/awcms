@@ -104,6 +104,7 @@ function applyResponseHeaders(
 
   for (const [name, value] of buildSecurityHeaders({
     isProduction: process.env.APP_ENV === "production",
+    pathname,
     // Issue #1798 — an XML document (sitemap, feed) gets the XML policy so the
     // browser's XML viewer can draw; HTML and JSON keep the page policy.
     documentKind: documentKindForContentType(

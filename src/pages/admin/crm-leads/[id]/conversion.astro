@@ -232,7 +232,12 @@ const messages = {
               )}
             </p>
           ) : (
-            <form id="crm-lead-record-form" class="admin-form" novalidate>
+            <form
+              method="post"
+              id="crm-lead-record-form"
+              class="admin-form"
+              novalidate
+            >
               <fieldset disabled={!mayRecord}>
                 <div class="admin-field">
                   <label for="crm-lead-record-mode">{t("How")}</label>
@@ -377,6 +382,7 @@ const messages = {
                     <td data-label={t("Actions")}>
                       {row.reversedAt === null && found.canApprove ? (
                         <form
+                          method="post"
                           class="admin-form js-conversion-reverse-form"
                           novalidate
                           data-conversion-id={row.id}

@@ -425,7 +425,7 @@ const messages = {
                     : t("The pipeline defines no move out of this stage.")}
                 </p>
               ) : (
-                <form id="crm-lead-move-form" class="admin-form">
+                <form method="post" id="crm-lead-move-form" class="admin-form">
                   <label class="field-label" for="crm-lead-move-stage">
                     {t("Move to")}
                   </label>
@@ -558,7 +558,7 @@ const messages = {
           </p>
 
           {detail.canAddNote && (
-            <form id="crm-lead-note-form" class="admin-form">
+            <form method="post" id="crm-lead-note-form" class="admin-form">
               <label class="field-label" for="crm-lead-note-body">
                 {t("Add a note")}
               </label>

@@ -231,6 +231,7 @@ const messages = {
         ) : (
           found.candidates.map((candidate) => (
             <form
+              method="post"
               class="admin-form js-lead-merge-form"
               novalidate
               data-other-id={candidate.lead.id}

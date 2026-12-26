@@ -88,7 +88,11 @@ const canCreate = screen.state === "allowed" && screen.data.canCreate;
   )}
 
   {canCreate && (
-    <form id="email-template-create-form" class="admin-create-form fade-in-up">
+    <form
+      method="post"
+      id="email-template-create-form"
+      class="admin-create-form fade-in-up"
+    >
       <p class="form-legend">{t("Create a template")}</p>
       <p
         id="email-template-create-error"

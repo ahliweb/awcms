@@ -136,7 +136,11 @@ function domainStatusLabel(value: string): string {
   )}
 
   {canCreate && (
-    <form id="domain-create-form" class="admin-create-form fade-in-up">
+    <form
+      method="post"
+      id="domain-create-form"
+      class="admin-create-form fade-in-up"
+    >
       <p class="form-legend">{t("Add a domain")}</p>
       <p
         id="domain-create-error"

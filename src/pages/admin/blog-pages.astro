@@ -609,7 +609,7 @@ const editingBodyText = editingPage
       <h2 class="admin-section-title" id="edit-title">
         {t("Edit page")}
       </h2>
-      <form id="page-edit-form" class="admin-create-form">
+      <form method="post" id="page-edit-form" class="admin-create-form">
         <p class="form-legend">
           <span class="cell-code">{editingPage.id}</span>
           {" · "}
@@ -721,7 +721,7 @@ const editingBodyText = editingPage
       <h2 class="admin-section-title" id="create-title">
         {t("New page")}
       </h2>
-      <form id="page-create-form" class="admin-create-form">
+      <form method="post" id="page-create-form" class="admin-create-form">
         <p class="form-legend">
           {t(
             "Creates a draft. Separate paragraphs with a blank line \u2014 each one becomes a"

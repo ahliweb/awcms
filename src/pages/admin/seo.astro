@@ -403,7 +403,7 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
     )}
 
     {canReadConfig && !loadError && canUpdateConfig && (
-      <form id="seo-config-form" class="admin-create-form">
+      <form method="post" id="seo-config-form" class="admin-create-form">
         <p class="form-legend">
           {t(
             "Edit SEO defaults (a full replace \u2014 every field below is sent)"
@@ -628,7 +628,7 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
     )}
 
     {canReadRedirect && !loadError && canUpdateRedirect && (
-      <form id="redirect-settings-form" class="admin-create-form">
+      <form method="post" id="redirect-settings-form" class="admin-create-form">
         <p class="form-legend">{t("Edit redirect policy")}</p>
         <p
           id="redirect-settings-error"
@@ -747,7 +747,7 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
     )}
 
     {canCreateRedirect && (
-      <form id="redirect-create-form" class="admin-create-form">
+      <form method="post" id="redirect-create-form" class="admin-create-form">
         <p class="form-legend">{t("Create a redirect rule")}</p>
         <p
           id="redirect-create-error"
@@ -1076,7 +1076,7 @@ const includedTypesValue = (seoConfig.includedResourceTypes ?? []).join(", ");
           "Soft-deleted rules are excluded from the list above, so restore and purge are addressed by rule id. Deleting a rule on this page sends you back here with its id filled in."
         )}
       </p>
-      <form id="redirect-recover-form" class="admin-create-form">
+      <form method="post" id="redirect-recover-form" class="admin-create-form">
         <p class="form-legend">{t("Rule id")}</p>
         <p
           id="redirect-recover-error"

@@ -151,7 +151,11 @@ const showActions = canUpdate || canDelete;
   )}
 
   {canCreate && (
-    <form id="office-create-form" class="admin-create-form fade-in-up">
+    <form
+      method="post"
+      id="office-create-form"
+      class="admin-create-form fade-in-up"
+    >
       <p class="form-legend">{t("Create an office")}</p>
       <p
         id="office-create-error"

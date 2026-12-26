@@ -173,7 +173,7 @@ const filters: { value: string | null; label: string }[] = [
   )}
 
   {canRead && !loadError && canCreate && (
-    <form id="block-form" class="admin-create-form fade-in-up">
+    <form method="post" id="block-form" class="admin-create-form fade-in-up">
       <p class="form-legend">{t("Block nights")}</p>
       <p id="block-form-error" class="admin-create-error" role="alert" hidden />
 
