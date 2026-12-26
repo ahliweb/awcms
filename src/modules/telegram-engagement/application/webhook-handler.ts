@@ -39,6 +39,7 @@ import {
 import {
   checkSharedRateLimit,
   refundSharedRateLimit,
+  rateLimitKeyForIp,
   resolveClientIp
 } from "../../../lib/security/rate-limit";
 import {
@@ -122,7 +123,7 @@ export async function handleTelegramEngagementWebhook(
     return refuse(404, "NOT_FOUND", "Not found.");
   }
 
-  const client = resolveClientIp(request, clientAddress);
+  const client = rateLimitKeyForIp(resolveClientIp(request, clientAddress));
   const rejected = (reason: Parameters<typeof recordWebhookRejection>[0]) => {
     recordWebhookRejection(reason);
     void flushWebhookRejections(deps.getSql).catch(() => undefined);

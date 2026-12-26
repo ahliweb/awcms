@@ -3,6 +3,7 @@ import type { APIRoute } from "astro";
 import { getDatabaseClient } from "../../../../lib/database/client";
 import {
   checkSharedRateLimit,
+  rateLimitKeyForIp,
   resolveClientIp
 } from "../../../../lib/security/rate-limit";
 import { parsePositiveIntSetting } from "../../../../lib/security/env-thresholds";
@@ -61,7 +62,7 @@ const NEUTRAL_MESSAGE =
 export const POST: APIRoute = async ({ request, clientAddress, locals }) => {
   const clientIp = resolveClientIp(request, clientAddress);
   const rateLimit = await checkSharedRateLimit(
-    `newsletter:unsubscribe:${clientIp}`,
+    `newsletter:unsubscribe:${rateLimitKeyForIp(clientIp)}`,
     {
       maxAttempts: RATE_LIMIT_MAX,
       windowMs: RATE_LIMIT_WINDOW_SEC * 1000

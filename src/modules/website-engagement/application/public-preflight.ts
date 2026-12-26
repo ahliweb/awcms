@@ -18,10 +18,10 @@
  */
 import {
   checkSharedRateLimit,
+  rateLimitKeyForIp,
   resolveClientIp
 } from "../../../lib/security/rate-limit";
 import { resolvePublicTenantByHost } from "../../../lib/tenant/public-host-tenant-resolver";
-import { rateLimitClientKey } from "../domain/client-key";
 import {
   isAcceptableOriginScheme,
   isCrossOriginRequest,
@@ -45,7 +45,7 @@ export async function submissionPreflightResponse(
   }
 
   const budget = await checkSharedRateLimit(
-    `website_engagement:ip:${rateLimitClientKey(resolveClientIp(request, clientAddress))}`,
+    `website_engagement:ip:${rateLimitKeyForIp(resolveClientIp(request, clientAddress))}`,
     limits
   );
 

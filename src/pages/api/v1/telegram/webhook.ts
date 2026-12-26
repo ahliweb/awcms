@@ -10,6 +10,7 @@ import {
 import {
   checkSharedRateLimit,
   refundSharedRateLimit,
+  rateLimitKeyForIp,
   resolveClientIp
 } from "../../../../lib/security/rate-limit";
 import {
@@ -94,7 +95,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
     return refuse(404, "NOT_FOUND", "Not found.");
   }
 
-  const client = resolveClientIp(request, clientAddress);
+  const client = rateLimitKeyForIp(resolveClientIp(request, clientAddress));
   const presented = request.headers.get(SECRET_HEADER);
 
   if (!verifyWebhookSecret(presented, process.env.TELEGRAM_WEBHOOK_SECRET)) {

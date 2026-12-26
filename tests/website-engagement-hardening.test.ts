@@ -8,7 +8,7 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import path from "node:path";
 
-import { rateLimitClientKey } from "../src/modules/website-engagement/domain/client-key";
+import { rateLimitKeyForIp } from "../src/lib/security/rate-limit";
 import {
   classifySubmissionOrigin,
   isAcceptableOriginScheme,
@@ -131,15 +131,15 @@ describe("L4: attribution carries no personal data", () => {
 
 describe("H1: the per-address key is the IPv6 /64", () => {
   test("addresses in one /64 share a key; another /64 and IPv4 do not", () => {
-    const a = rateLimitClientKey("2001:db8:1:2::1");
+    const a = rateLimitKeyForIp("2001:db8:1:2::1");
 
-    expect(rateLimitClientKey("2001:DB8:1:2:ffff:eeee:dddd:1")).toBe(a);
-    expect(rateLimitClientKey("2001:db8:0001:0002:0:0:0:9")).toBe(a);
-    expect(rateLimitClientKey("2001:db8:1:3::1")).not.toBe(a);
+    expect(rateLimitKeyForIp("2001:DB8:1:2:ffff:eeee:dddd:1")).toBe(a);
+    expect(rateLimitKeyForIp("2001:db8:0001:0002:0:0:0:9")).toBe(a);
+    expect(rateLimitKeyForIp("2001:db8:1:3::1")).not.toBe(a);
     expect(a).toBe("2001:0db8:0001:0002::/64");
-    expect(rateLimitClientKey("203.0.113.7")).toBe("203.0.113.7");
-    expect(rateLimitClientKey("::ffff:203.0.113.7")).toBe("203.0.113.7");
-    expect(rateLimitClientKey("::1")).toBe("0000:0000:0000:0000::/64");
+    expect(rateLimitKeyForIp("203.0.113.7")).toBe("203.0.113.7");
+    expect(rateLimitKeyForIp("::ffff:203.0.113.7")).toBe("203.0.113.7");
+    expect(rateLimitKeyForIp("::1")).toBe("0000:0000:0000:0000::/64");
   });
 
   test("garbage never throws and is keyed as itself", () => {
@@ -150,7 +150,7 @@ describe("H1: the per-address key is the IPv6 /64", () => {
       "gggg::1",
       "a::b::c"
     ]) {
-      expect(typeof rateLimitClientKey(value)).toBe("string");
+      expect(typeof rateLimitKeyForIp(value)).toBe("string");
     }
   });
 });

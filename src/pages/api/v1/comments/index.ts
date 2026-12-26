@@ -7,6 +7,7 @@ import { getDatabaseClient } from "../../../../lib/database/client";
 import { recordCounter } from "../../../../lib/observability/metrics-port";
 import {
   checkSharedRateLimit,
+  rateLimitKeyForIp,
   resolveClientIp
 } from "../../../../lib/security/rate-limit";
 import {
@@ -57,10 +58,13 @@ function isRecord(value: unknown): value is Record<string, unknown> {
 
 export const GET: APIRoute = async ({ request, url, clientAddress }) => {
   const clientIp = resolveClientIp(request, clientAddress);
-  const rate = await checkSharedRateLimit(`comments:list:${clientIp}`, {
-    maxAttempts: 120,
-    windowMs: 60 * 1000
-  });
+  const rate = await checkSharedRateLimit(
+    `comments:list:${rateLimitKeyForIp(clientIp)}`,
+    {
+      maxAttempts: 120,
+      windowMs: 60 * 1000
+    }
+  );
   if (!rate.allowed) {
     return fail(429, "RATE_LIMITED", "Too many requests.", {}, undefined, {
       "retry-after": String(rate.retryAfterSec)
@@ -128,10 +132,13 @@ export const POST: APIRoute = async ({
   locals
 }) => {
   const clientIp = resolveClientIp(request, clientAddress);
-  const rate = await checkSharedRateLimit(`comments:submit:${clientIp}`, {
-    maxAttempts: 20,
-    windowMs: RATE_LIMIT_WINDOW_MS
-  });
+  const rate = await checkSharedRateLimit(
+    `comments:submit:${rateLimitKeyForIp(clientIp)}`,
+    {
+      maxAttempts: 20,
+      windowMs: RATE_LIMIT_WINDOW_MS
+    }
+  );
   if (!rate.allowed) {
     recordCounter("comments_abuse_blocks_total", { reason: "rate_limited" });
     return fail(

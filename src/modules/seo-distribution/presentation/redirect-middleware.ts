@@ -25,6 +25,7 @@ import { recordNotFoundObservation } from "../application/not-found-directory";
 import { extractReferrerDomain } from "../../_shared/referrer";
 import {
   checkSharedRateLimit,
+  rateLimitKeyForIp,
   resolveClientIp
 } from "../../../lib/security/rate-limit";
 import type { RedirectStatusCode } from "../domain/redirect-rule";
@@ -168,7 +169,7 @@ export async function recordPublicNotFound(
 ): Promise<void> {
   try {
     const budget = await checkSharedRateLimit(
-      `seo-not-found:${resolveClientIp(request, clientAddress)}`,
+      `seo-not-found:${rateLimitKeyForIp(resolveClientIp(request, clientAddress))}`,
       {
         maxAttempts:
           Number.isFinite(NOT_FOUND_RATE_LIMIT_MAX) &&

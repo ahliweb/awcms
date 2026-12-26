@@ -44,6 +44,7 @@ import {
 import {
   checkSharedRateLimit,
   refundSharedRateLimit,
+  rateLimitKeyForIp,
   resolveClientIp
 } from "../../../lib/security/rate-limit";
 import {
@@ -112,7 +113,7 @@ export async function handleMailketingWebhook(
     void flushEmailWebhookRejections(deps.getSql).catch(() => undefined);
   };
 
-  const client = resolveClientIp(request, clientAddress);
+  const client = rateLimitKeyForIp(resolveClientIp(request, clientAddress));
   const failureBucket = emailWebhookFailureBucketKey(client);
   const failureBudget = {
     maxAttempts: EMAIL_WEBHOOK_DENIED_RATE_PER_MINUTE,

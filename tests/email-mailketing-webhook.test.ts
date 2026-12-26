@@ -505,6 +505,27 @@ describe("switches and the session boundary", () => {
     expect(elsewhere.status).toBe(401);
   });
 
+  test("failed proofs from one IPv6 /64 share a budget; another /64 has its own", async () => {
+    resetRateLimitForTests();
+    const h = handlerDeps();
+    const from = async (address: string) =>
+      (
+        await handleMailketingWebhook(
+          post("garbage"),
+          "garbage",
+          address,
+          h.deps
+        )
+      ).status;
+
+    for (let i = 1; i <= EMAIL_WEBHOOK_DENIED_RATE_PER_MINUTE; i += 1) {
+      expect(await from(`2001:db8:a:1::${i.toString(16)}`)).toBe(401);
+    }
+
+    expect(await from("2001:db8:a:1::ffff")).toBe(429);
+    expect(await from("2001:db8:a:2::1")).toBe(401);
+  });
+
   test("an oversized body is refused before any database work", async () => {
     resetRateLimitForTests();
     const h = handlerDeps();

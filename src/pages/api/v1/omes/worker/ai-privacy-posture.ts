@@ -32,6 +32,7 @@ import {
 import { readWorkerRequestBody } from "../../../../../modules/omes-control/application/worker-request-body";
 import {
   checkSharedRateLimit,
+  rateLimitKeyForIp,
   resolveClientIp
 } from "../../../../../lib/security/rate-limit";
 import { validateOmesContractText } from "../../../../../modules/omes-control/domain/contracts";
@@ -63,7 +64,7 @@ export const POST: APIRoute = async ({ request, clientAddress }) => {
   }
 
   const ipRateLimit = await checkSharedRateLimit(
-    `omes-worker-ai-privacy-posture-ip:${resolveClientIp(request, clientAddress)}`,
+    `omes-worker-ai-privacy-posture-ip:${rateLimitKeyForIp(resolveClientIp(request, clientAddress))}`,
     IP_RATE_LIMIT
   );
 
