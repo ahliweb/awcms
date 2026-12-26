@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0183-crm-follow-up-tasks-rules-and-stop-signals-inherit-the-business-scope-of-their-lead.md)
 
-<!-- i18n-source-hash: sha256:4666deecf15b6cec77ff81415f81dec86f305f4d2631dd263ecb2cffd93a5d02 -->
+<!-- i18n-source-hash: sha256:31bcec1a38f5d853b25c10988f1c7840a1379a0e35ca2543069e6212a2b0dbf3 -->
 
 # ADR-0183 — Tugas, aturan, dan sinyal berhenti tindak lanjut CRM mewarisi business scope lead-nya
 
@@ -212,5 +212,5 @@ Keputusan di atas tidak berubah. Ini menutup apa yang oleh irisan pertama dicata
 
 ## Catatan implementasi (Issue #2337: tugas buatan staf)
 
-1. **"Sebuah tugas hanya memperlihatkan id lead yang opak" tidak lagi berlaku untuk setiap tugas.** Tugas hidup buatan staf punya judul teks bebas yang bisa menyebut nama prospek (ADR-0159, addendum 26 Desember 2026). Q8 tetap seperti diputuskan, dengan pernyataan ini: pemegang `crm_follow_up.tasks.read` melihat judul itu tanpa kunci `crm_leads`. Aturan lingkup tidak berubah: pemanggil terkurung hanya melihat tugas dari pipeline yang dicakupnya.
+1. **"Sebuah tugas hanya memperlihatkan id lead yang opak" tidak lagi berlaku untuk setiap tugas.** Tugas hidup buatan staf punya judul teks bebas yang bisa menyebut nama prospek (ADR-0159, addendum 26 Desember 2026). Q8 tetap seperti diputuskan, dengan pernyataan ini: pemegang `crm_follow_up.tasks.read` melihat judul itu tanpa kunci `crm_leads`. Itu mencakup setiap pemegang kunci itu hari ini dan setiap kredensial mesin yang membawanya: tinjau siapa saja mereka sebelum memberikan `tasks.create`. Aturan lingkup tidak berubah: pemanggil terkurung hanya melihat tugas dari pipeline yang dicakupnya.
 2. **Satu kunci izin baru, `crm_follow_up.tasks.create`,** untuk rute yang baru. Pemanggil harus mencakup pipeline lead di bawah kunci itu; bila tidak, jawabannya `404` yang sama seperti lead yang tidak dikenal, sebelum runner idempoten. Penerima tugas, termasuk pemanggilnya sendiri, harus memegang `tasks.read` dan `tasks.update` atas pipeline itu.

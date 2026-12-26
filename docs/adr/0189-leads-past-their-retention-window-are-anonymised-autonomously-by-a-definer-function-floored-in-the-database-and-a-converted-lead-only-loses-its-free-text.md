@@ -62,7 +62,7 @@ Four facts shape the build:
 
 `crm_follow_up` now holds one piece of free text about a lead: the title of a task that staff made (ADR-0159, addendum of the same day). The sweep does not touch it and stays inside `crm_leads`. The title is removed on the side of its owner:
 
-- it is emptied in the statement that completes or cancels the task, so nothing is left of it when a converted lead's task is closed;
+- it is emptied in the statement that completes or cancels the task, so nothing is left of it when a converted lead's task is closed. While a legal hold covers the follow-up records it stays in the row, and the daily step empties it once the hold has ended;
 - a daily step of `crm-follow-up:retention:purge` asks `CrmLeadPort.listErasedLeadIds` (`crm_lead` 1.4.0) which leads of its live staff tasks are anonymized or no longer exist, and empties those titles. An anonymization publishes no event, whoever did it, so such a title can outlive it until the next daily run. A legal hold on the follow-up records pauses the step.
 
 A lead that is converted, and so never anonymized, keeps the title of a live staff task until somebody closes the task. The conversion itself records a stop that cancels it.

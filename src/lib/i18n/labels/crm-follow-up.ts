@@ -82,9 +82,9 @@ export function taskOriginLabel(
     : triggerKindLabel(t, task.triggerKind);
 }
 
-/** A task's title, or what to say once the title of a staff task was emptied. */
+/** A task's title, or what to say when a staff task has none (it closed, or its lead is gone). */
 export function taskTitleText(t: T, title: string | null): string {
-  return title ?? t("Staff task (title removed)");
+  return title ?? t("Staff task (title no longer shown)");
 }
 
 export function stopKindLabel(t: T, kind: string): string {

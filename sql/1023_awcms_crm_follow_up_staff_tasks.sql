@@ -36,16 +36,26 @@
 -- replies stop the rules of the lead.
 --
 -- An opt-out in force refuses both sources (`CRM_FOLLOW_UP_CONSENT_HOLD`), as
--- before.
+-- before. One that came before the start of the automatic cadence is never recorded
+-- as a stop (#1904). It cancels the reminder of a staff task when that is due, and
+-- the task stays open until a person or another stop closes it.
 --
 -- ## The title of a staff task is about a person
 --
 -- A rule's title is the tenant's configuration. A staff title is free text and
--- will name the prospect sooner or later. It lives only while the task is live: a
--- trigger empties it in the same statement that completes or cancels the task,
--- whoever writes that statement, and stamps `title_erased_at` from the database
--- clock. The daily `crm-follow-up:retention:purge` empties it for a live task
--- whose lead has been anonymized or is gone. Nothing else may change a title.
+-- will name the prospect sooner or later. It ends with the task: a trigger
+-- empties it in the same statement that completes or cancels the task, whoever
+-- writes that statement, and stamps `title_erased_at` from the database clock.
+--
+-- A legal hold wins (owner decision, 26 December 2026). While one covers the
+-- follow-up records, the trigger leaves the title where it is. It takes the
+-- tenant's shared retention lock before it reads the holds, as every sweep does
+-- (Issue #1938), so a hold and a closing never cross. No reader shows the title of
+-- a closed staff task, kept or not.
+--
+-- The daily `crm-follow-up:retention:purge` empties what is left once no hold
+-- covers it: the title of a closed task, and of a live task whose lead has been
+-- anonymized or is gone. Nothing else may change a title.
 --
 -- ## Who may make one
 --
@@ -94,8 +104,7 @@ ALTER TABLE awcms_crm_follow_up_tasks
           AND created_by IS NOT NULL
           AND assignee_mode = 'fixed_user'
           AND assignee_tenant_user_id IS NOT NULL
-          AND (title IS NULL) = (title_erased_at IS NOT NULL)
-          AND (status NOT IN ('completed', 'cancelled') OR title IS NULL))
+          AND (title IS NULL) = (title_erased_at IS NOT NULL))
     );
 
 -- "What did this person create" (data-subject export and the foreign key).
@@ -249,9 +258,38 @@ BEGIN
 END;
 $function$;
 
--- A staff title ends with its task. The stamp is the database's: a value a
--- writer supplies is replaced. BEFORE triggers fire by name, so this one runs
--- before `..._update_guard`, which then judges the row that is really written.
+-- Whether a legal hold covers the follow-up records of a tenant: one on every
+-- table, or on any of the three descriptors that make up the record of a task (the
+-- keys the retention purge asks about). VOLATILE, so the read takes its snapshot
+-- after the lock was granted. The lock is `lockTenantRetentionShared`.
+CREATE OR REPLACE FUNCTION awcms_crm_follow_up_record_held(p_tenant_id uuid)
+RETURNS boolean
+LANGUAGE plpgsql
+VOLATILE
+SET search_path = public, pg_temp
+AS $function$
+BEGIN
+  PERFORM pg_advisory_xact_lock_shared(890417234, hashtext(p_tenant_id::text));
+
+  RETURN EXISTS (
+    SELECT 1 FROM awcms_data_lifecycle_legal_holds h
+     WHERE h.tenant_id = p_tenant_id AND h.status = 'active'
+       AND (h.descriptor_key IS NULL
+            OR h.descriptor_key IN ('crm_follow_up.tasks',
+                                    'crm_follow_up.task_actions',
+                                    'crm_follow_up.notifications'))
+  );
+END;
+$function$;
+
+REVOKE ALL ON FUNCTION awcms_crm_follow_up_record_held(uuid) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION awcms_crm_follow_up_record_held(uuid)
+  TO awcms_app, awcms_worker;
+
+-- A staff title ends with its task, unless a legal hold covers it. The stamp is
+-- the database's: a value a writer supplies is replaced. BEFORE triggers fire by
+-- name, so this one runs before `..._update_guard`, which then judges the row that
+-- is really written.
 CREATE OR REPLACE FUNCTION awcms_crm_follow_up_task_title_erasure()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -263,7 +301,10 @@ BEGIN
     RETURN NEW;
   END IF;
 
-  IF OLD.source = 'staff' AND NEW.status IN ('completed', 'cancelled') THEN
+  IF OLD.source = 'staff' AND NEW.title IS NOT NULL
+     AND OLD.status NOT IN ('completed', 'cancelled')
+     AND NEW.status IN ('completed', 'cancelled')
+     AND NOT awcms_crm_follow_up_record_held(NEW.tenant_id) THEN
     NEW.title := NULL;
   END IF;
 
@@ -281,7 +322,8 @@ CREATE TRIGGER awcms_crm_follow_up_tasks_title_erasure
   FOR EACH ROW EXECUTE FUNCTION awcms_crm_follow_up_task_title_erasure();
 
 -- `sql/369`'s guard, plus: the source and the maker of a task never change, and
--- the only title change is a staff title that is emptied.
+-- the only title change is a staff title that is emptied. A closed task stays
+-- frozen except for that one change.
 CREATE OR REPLACE FUNCTION awcms_crm_follow_up_task_update_guard()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -307,7 +349,10 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 
-  IF OLD.status IN ('completed', 'cancelled') THEN
+  IF OLD.status IN ('completed', 'cancelled')
+     AND NOT (OLD.title IS NOT NULL AND NEW.title IS NULL
+              AND to_jsonb(NEW) - ARRAY['title', 'title_erased_at', 'version', 'updated_at']
+                = to_jsonb(OLD) - ARRAY['title', 'title_erased_at', 'version', 'updated_at']) THEN
     RAISE EXCEPTION 'awcms_crm_follow_up: a closed task is frozen (%)', OLD.id
       USING ERRCODE = '23514';
   END IF;
@@ -334,11 +379,11 @@ END;
 $function$;
 
 COMMENT ON TABLE awcms_crm_follow_up_tasks IS
-  'Issue #1165 / ADR-0159, #2337 -- a follow-up task for a member of staff, created by a rule revision when a crm_leads event matched it (unique per rule and source event) or by a member of staff. Carries the opaque lead id, never a lead copy; the title of a staff task is free text and lives only while the task is live.';
+  'Issue #1165 / ADR-0159, #2337 -- a follow-up task for a member of staff, created by a rule revision when a crm_leads event matched it (unique per rule and source event) or by a member of staff. Carries the opaque lead id, never a lead copy; the title of a staff task is free text and ends with the task, unless a legal hold keeps it.';
 COMMENT ON COLUMN awcms_crm_follow_up_tasks.source IS
   'Issue #2337 -- rule: created by a rule revision from a lead event. staff: made by a person, not stopped by a reply.';
 COMMENT ON COLUMN awcms_crm_follow_up_tasks.title IS
-  'A rule task: the tenant-authored label of its revision. A staff task: free text about one prospect, personal data, NULL once the task is closed or its lead is anonymized or gone.';
+  'A rule task: the tenant-authored label of its revision. A staff task: free text about one prospect, personal data, NULL once the task is closed or its lead is anonymized or gone; a legal hold on the follow-up records delays both.';
 COMMENT ON FUNCTION awcms_crm_follow_up_stop_covers(text, text) IS
   'Issue #2337 -- does a stop of this kind reach a task of this source? False only for a reply and a staff task. Asked by the stop predicate and by the cancellation.';
 COMMENT ON FUNCTION awcms_crm_follow_up_stop_applies(uuid, uuid, boolean, bigint, text) IS

@@ -14236,7 +14236,7 @@ msgstr ""
 msgid "Your access is limited to part of the business, so you cannot create a pipeline for the whole tenant."
 msgstr ""
 
-msgid "Staff task (title removed)"
+msgid "Staff task (title no longer shown)"
 msgstr ""
 
 msgid "Created by staff"
@@ -14260,10 +14260,13 @@ msgstr ""
 msgid "Enter a title and a time that is in the future and within a year."
 msgstr ""
 
+msgid "The title has a hidden character at position {position}. Type the title again instead of pasting it."
+msgstr ""
+
 msgid "This lead is closed or was closed before, so no task can be added."
 msgstr ""
 
-msgid "The contact withdrew consent, so no task can be added for this lead."
+msgid "The contact withdrew consent or was blocked, so no task can be added for this lead."
 msgstr ""
 
 msgid "Staff stopped the follow-up of this lead, so no task can be added."
@@ -14278,7 +14281,7 @@ msgstr ""
 msgid "The task could not be added. Please try again."
 msgstr ""
 
-msgid "Say what to do, for example: Call back about the offer. Do not write contact details or an identity number. The title is removed when the task ends."
+msgid "Say what to do, for example: Call back about the offer. Do not write contact details or an identity number. The title is no longer shown once the task ends."
 msgstr ""
 
 msgid "Your local time. It must be in the future and within a year."

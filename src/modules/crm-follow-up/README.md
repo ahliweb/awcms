@@ -4,7 +4,7 @@
 
 **Follow-up tasks for staff**: rule-versioned ones keyed by `crm_leads` events (Issue #1165, [ADR-0159](../../../docs/adr/0159-crm-follow-up-is-a-rule-versioned-staff-task-cadence-that-stops-on-lead-signals-and-notifies-only-through-the-existing-email-port.md), **Accepted** 2026-11-11, extending [ADR-0153](../../../docs/adr/0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.md) N5), and dated ones that a member of staff makes (Issue #2337, below). It turns lead events into a worklist, escalates what is overdue, notifies staff by e-mail, and stops all of it the moment a lead converts, is lost, is merged away, replies, withdraws consent or blocks the sender.
 
-It **never sends anything to the lead**, stores **no lead copy** (a task carries the opaque lead id; the title of a task that staff made is free text and lives only as long as the task), is **not a second workflow engine** (no graph, no approval, no expression language) and has **no cross-channel facade** (ADR-0139): staff notices go through the existing `WorkflowNotificationPort` (the `email` adapter) only.
+It **never sends anything to the lead**, stores **no lead copy** (a task carries the opaque lead id; the title of a task that staff made is free text and ends with the task), is **not a second workflow engine** (no graph, no approval, no expression language) and has **no cross-channel facade** (ADR-0139): staff notices go through the existing `WorkflowNotificationPort` (the `email` adapter) only.
 
 ## Status
 
@@ -89,8 +89,10 @@ After a reply no rule creates a task for the lead again. "Call back on Tuesday",
 - **`POST /api/v1/crm-follow-up/leads/{leadId}/tasks`** (`crm_follow_up.tasks.create`, a signed-in person, `Idempotency-Key`): `title` (one line, at most 120 characters), `dueAt` (with an offset from UTC, in the future, within 366 days) and optionally `assigneeTenantUserId` (default: the caller). The answer has the id and does not repeat the title. On the task page the form makes a task for oneself; a colleague, or a lead that never had a task, needs the API.
 - **What refuses it:** `409 CRM_FOLLOW_UP_LEAD_STOPPED` with `details.reason`: `lead_closed` (also a lead that was reopened), `consent_withdrawn`, `stopped` (by staff). A reply does not. `409 STAFF_TASK_LIMIT_REACHED`: ten live staff tasks per lead. `422 USER_NOT_FOUND`: the assignee does not hold `tasks.read` and `tasks.update` over the lead's pipeline.
 - **What cancels it afterwards:** every stop but a reply. Which stop reaches which source is one SQL function, `awcms_crm_follow_up_stop_covers`.
-- **Its title is personal data** and is in the task only. The database empties it in the statement that completes or cancels the task (`title_erased_at`). The daily `crm-follow-up:retention:purge` empties it for a live task whose lead was anonymized or no longer exists, unless a legal hold covers the follow-up records. A legal hold does not keep a title when the task closes.
-- **Grant `tasks.create` only once `crm-follow-up:dispatch` runs this release.** An older dispatcher settles the reminder of a staff task as "lead stopped" for good.
+- **Its title is personal data** and is in the task only. The database empties it in the statement that completes or cancels the task (`title_erased_at`). The daily `crm-follow-up:retention:purge` empties it for a live task whose lead was anonymized or no longer exists. A legal hold on the follow-up records delays both: a task that closes meanwhile keeps its title in the row, shown nowhere, and the daily step empties it once the hold has ended.
+- **The search of the worklist** is a `GET` with `?q=` and matches titles, so a name typed there is in the URL, the browser history and the access log.
+- **Upgrade `crm-follow-up:dispatch` before the web application or together with it, and grant `tasks.create` only after that.** An older dispatcher mails the free-text title of a staff task, or settles its reminder as "lead stopped" for good when the lead replied before. A tenant created after `sql/1024` gives its owner role the key at once.
+- **To go back to the previous release:** take `tasks.create` away from every role, cancel every open staff task, check in every tenant that none is left, and only then run it (ADR-0159, Rollback).
 
 ## Pickers in the rule editor (Issue #1486)
 

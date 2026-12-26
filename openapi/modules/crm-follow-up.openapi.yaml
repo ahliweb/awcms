@@ -894,7 +894,7 @@ paths:
       tags:
         - CRM Follow-up
       summary: Make a dated follow-up task for a lead
-      description: "A task that a person makes, for themselves or for a colleague (Issue #2337). A reply of the lead neither refuses nor cancels it. `409 CRM_FOLLOW_UP_LEAD_STOPPED` with `error.details.reason`: `lead_closed` (merged, anonymized, converted, lost or disqualified, now or by a recorded stop, so also after a reopening), `consent_withdrawn` (an opt-out is in force, or staff recorded a withdrawal or a block) or `stopped` (staff stopped the follow-up). This is decided when the task is made; a later stop other than a reply cancels it. `409 STAFF_TASK_LIMIT_REACHED` (`error.details.limit`): the lead has the most live staff tasks it may have. `422 USER_NOT_FOUND`: the assignee, the caller included, does not hold `crm_follow_up.tasks.read` and `.tasks.update` over the pipeline of the lead. `404` for a lead that does not exist or that the caller's business scope (ADR-0183) does not cover, also for a replay. The title is free text about a person: the answer does not repeat it, no notice carries it, and it is emptied when the task ends. The assignee gets a notice when the task is due, and one at once when a colleague made it. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). Audited. Requires `crm_follow_up.tasks.create`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`."
+      description: "A task that a person makes, for themselves or for a colleague (Issue #2337). A reply of the lead neither refuses nor cancels it. `409 CRM_FOLLOW_UP_LEAD_STOPPED` with `error.details.reason`: `lead_closed` (merged, anonymized, converted, lost or disqualified, now or by a recorded stop, so also after a reopening), `consent_withdrawn` (an opt-out is in force, or staff recorded a withdrawal or a block) or `stopped` (staff stopped the follow-up). This is decided when the task is made; a later stop other than a reply cancels it. `409 STAFF_TASK_LIMIT_REACHED` (`error.details.limit`): the lead has the most live staff tasks it may have. `422 USER_NOT_FOUND`: the assignee, the caller included, does not hold `crm_follow_up.tasks.read` and `.tasks.update` over the pipeline of the lead. `404` for a lead that does not exist or that the caller's business scope (ADR-0183) does not cover, also for a replay. The title is free text about a person: the answer does not repeat it, no notice carries it, and it is emptied when the task ends (a legal hold delays that; it is not shown meanwhile). A control or invisible character in it is `400 VALIDATION_ERROR` with `code: INVISIBLE_CHARACTER` and the `position` (code point, from 0) in `error.details`. The assignee gets a notice when the task is due, and one at once when a colleague made it. A signed-in person only (`403 ACCESS_DENIED` for a machine credential). Audited. Requires `crm_follow_up.tasks.create`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -981,7 +981,7 @@ components:
           type: string
           minLength: 1
           maxLength: 120
-          description: One line. What to do; no contact details or identity numbers.
+          description: One line, without control or invisible characters. What to do; no contact details or identity numbers.
         dueAt:
           type: string
           format: date-time
@@ -1416,7 +1416,7 @@ components:
               description: Open and escalated tasks of the lead that rules created.
     CrmFollowUpTask:
       type: object
-      description: "A follow-up task for a member of staff, created by a rule (`source: rule`) or by a person (`source: staff`). Carries the opaque lead id and no copy of the lead. For a `staff` task `ruleId`, `ruleRevisionId`, `triggerKind` and `escalateAt` are `null`, and its free-text `title` is `null` once the task is closed or its lead was anonymized or no longer exists."
+      description: "A follow-up task for a member of staff, created by a rule (`source: rule`) or by a person (`source: staff`). Carries the opaque lead id and no copy of the lead. For a `staff` task `ruleId`, `ruleRevisionId`, `triggerKind` and `escalateAt` are `null`, and its free-text `title` is `null` once the task is closed or its lead was anonymized or no longer exists. `titleErasedAt` says when the title of an open task was emptied; it is `null` for a closed one."
       properties:
         id:
           type: string
@@ -1444,6 +1444,7 @@ components:
             - lead_created
             - stage_entered
             - lead_assigned
+            - null
         title:
           type: string
           nullable: true

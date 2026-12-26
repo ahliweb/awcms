@@ -1,15 +1,18 @@
 /**
- * The daily step that empties the title of a LIVE staff task whose lead was
- * anonymized or no longer exists (Issue #2337, ADR-0159 addendum of 26 December
- * 2026). Run by `bun run crm-follow-up:retention:purge` as `awcms_worker`.
+ * The daily step that empties the title of a staff task (Issue #2337, ADR-0159
+ * addendum of 26 December 2026). Run by `bun run crm-follow-up:retention:purge` as
+ * `awcms_worker`. It finds two kinds:
  *
- * A closed task needs nothing here: the database empties its title in the
- * statement that closes it (`sql/1023`). An anonymization publishes no event, so
- * a live task learns of it at the next run. A soft-deleted lead can be restored
- * and keeps its title until then.
+ *   * an OPEN task whose lead was anonymized or no longer exists. An anonymization
+ *     publishes no event, so the task learns of it here. It stays open: only a
+ *     person or a stop closes it. A soft-deleted lead can be restored, so its task
+ *     keeps the title;
+ *   * a CLOSED task that still has its title, because a legal hold was in force when
+ *     it closed. Without one the database empties the title in the statement that
+ *     closes the task (`sql/1023`).
  *
  * A legal hold on any descriptor of the task record stops this step, as it stops
- * the purge. The task stays open: only a person or a stop closes it.
+ * the purge.
  *
  * Which leads are gone is answered by `crm_leads` through its port; this module
  * reads no table of it.
@@ -80,18 +83,26 @@ async function erasePage(
   }
 
   const tasks = (await tx`
-    SELECT id, lead_id FROM awcms_crm_follow_up_tasks
+    SELECT id, lead_id, status IN ('completed', 'cancelled') AS closed
+    FROM awcms_crm_follow_up_tasks
     WHERE tenant_id = ${tenantId} AND source = 'staff' AND title IS NOT NULL
       AND (${after}::uuid IS NULL OR id > ${after}::uuid)
     ORDER BY id
     LIMIT ${pageSize}
-  `) as { id: string; lead_id: string }[];
+  `) as { id: string; lead_id: string; closed: boolean }[];
   const last = tasks.length === pageSize ? tasks[tasks.length - 1]!.id : null;
-  const gone = await deps.leadPort.listErasedLeadIds(tx, tenantId, [
-    ...new Set(tasks.map((task) => task.lead_id))
-  ]);
+  const gone = new Set(
+    await deps.leadPort.listErasedLeadIds(tx, tenantId, [
+      ...new Set(
+        tasks.filter((task) => !task.closed).map((task) => task.lead_id)
+      )
+    ])
+  );
+  const ended = tasks
+    .filter((task) => task.closed || gone.has(task.lead_id))
+    .map((task) => task.id);
 
-  if (gone.length === 0) return { erased: 0, held: false, last };
+  if (ended.length === 0) return { erased: 0, held: false, last };
 
   // SKIP LOCKED: a task somebody is closing right now loses its title there.
   const erased = (await tx`
@@ -100,11 +111,7 @@ async function erasePage(
     WHERE tenant_id = ${tenantId} AND id IN (
       SELECT id FROM awcms_crm_follow_up_tasks
       WHERE tenant_id = ${tenantId} AND source = 'staff' AND title IS NOT NULL
-        AND id = ANY(${tx.array(
-          tasks.map((task) => task.id),
-          "uuid"
-        )})
-        AND lead_id = ANY(${tx.array(gone, "uuid")})
+        AND id = ANY(${tx.array(ended, "uuid")})
       FOR UPDATE SKIP LOCKED
     )
     RETURNING id
@@ -118,7 +125,7 @@ async function erasePage(
       resourceType: "crm_follow_up_task",
       severity: "warning",
       message:
-        "Titles of open staff follow-up tasks were emptied: their leads were anonymized or no longer exist.",
+        "Titles of staff follow-up tasks were emptied: the task was closed, or its lead was anonymized or no longer exists.",
       // A count only: never a title, a task or a lead.
       attributes: { erasedTitles: erased.length },
       correlationId: options.correlationId

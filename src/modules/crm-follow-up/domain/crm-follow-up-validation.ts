@@ -27,7 +27,13 @@ import type { RuleDefinition, TriggerFacts } from "./rule-definition";
 import { canonicalZone } from "./working-calendar";
 import { parseRealInstant } from "../../_shared/calendar-date";
 
-export type FieldError = { field: string; message: string };
+export type FieldError = {
+  field: string;
+  message: string;
+  /** A stable code and the code-point index, for a character that must not be there. */
+  code?: "INVISIBLE_CHARACTER";
+  position?: number;
+};
 export type Validated<T> =
   { valid: true; value: T } | { valid: false; errors: FieldError[] };
 
@@ -36,8 +42,8 @@ const UUID_PATTERN =
 const CODE_PATTERN = /^[a-z][a-z0-9_-]{1,39}$/;
 const STAGE_KEY_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
 const DATE_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
-/** One line of text without a control character. */
-const ONE_LINE_PATTERN = /^\P{Cc}+$/u;
+/** Control and format characters (they can hide or reorder text), line and paragraph separators, and lone surrogates. */
+const INVISIBLE_CHARACTER = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
 /** A time of day with its offset from UTC: without one the server's zone decides. */
 const OFFSET_PATTERN = /T.*(?:Z|[+-]\d{2}:\d{2})$/i;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -120,6 +126,34 @@ class Reader {
     }
 
     return trimmed;
+  }
+
+  /** One line of free text in NFC. An invisible character is refused before the trim, which would drop some of them. */
+  line(
+    name: string,
+    options: { required?: boolean; max: number }
+  ): string | null {
+    const value = this.raw[name];
+    const found =
+      typeof value === "string" ? INVISIBLE_CHARACTER.exec(value) : null;
+
+    if (found) {
+      this.errors.push({
+        field: this.field(name),
+        message: `${name} has a control or invisible character.`,
+        code: "INVISIBLE_CHARACTER",
+        position: [...found.input.slice(0, found.index)].length
+      });
+      return null;
+    }
+
+    if (typeof value !== "string") return this.text(name, options);
+
+    return new Reader(
+      { [name]: value.normalize("NFC") },
+      this.errors,
+      this.prefix
+    ).text(name, options);
   }
 
   integer(
@@ -688,10 +722,9 @@ export function validateStaffTask(
 
   reader.closed(["title", "dueAt", "assigneeTenantUserId"]);
 
-  const title = reader.text("title", {
+  const title = reader.line("title", {
     required: true,
-    max: MAX_TITLE_LENGTH,
-    pattern: ONE_LINE_PATTERN
+    max: MAX_TITLE_LENGTH
   });
   const dueAt = reader.instant("dueAt", true);
   const assigneeTenantUserId = reader.uuid("assigneeTenantUserId");

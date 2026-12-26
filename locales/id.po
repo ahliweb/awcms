@@ -14161,8 +14161,8 @@ msgstr "Dua tahap memakai kunci yang sama."
 msgid "Your access is limited to part of the business, so you cannot create a pipeline for the whole tenant."
 msgstr "Akses Anda terbatas pada sebagian bisnis, sehingga Anda tidak dapat membuat pipeline untuk seluruh tenant."
 
-msgid "Staff task (title removed)"
-msgstr "Tugas staf (judul dihapus)"
+msgid "Staff task (title no longer shown)"
+msgstr "Tugas staf (judul tidak lagi ditampilkan)"
 
 msgid "Created by staff"
 msgstr "Dibuat oleh staf"
@@ -14185,11 +14185,14 @@ msgstr "Tindak lanjut dimatikan untuk organisasi ini, sehingga tugas tidak dapat
 msgid "Enter a title and a time that is in the future and within a year."
 msgstr "Isi judul dan waktu yang akan datang, paling lama satu tahun lagi."
 
+msgid "The title has a hidden character at position {position}. Type the title again instead of pasting it."
+msgstr "Judul memuat karakter tersembunyi pada posisi {position}. Ketik ulang judulnya, jangan menempelkannya."
+
 msgid "This lead is closed or was closed before, so no task can be added."
 msgstr "Prospek ini sudah ditutup atau pernah ditutup, sehingga tugas tidak dapat ditambahkan."
 
-msgid "The contact withdrew consent, so no task can be added for this lead."
-msgstr "Kontak menarik persetujuannya, sehingga tugas tidak dapat ditambahkan untuk prospek ini."
+msgid "The contact withdrew consent or was blocked, so no task can be added for this lead."
+msgstr "Kontak menarik persetujuannya atau diblokir, sehingga tugas tidak dapat ditambahkan untuk prospek ini."
 
 msgid "Staff stopped the follow-up of this lead, so no task can be added."
 msgstr "Staf menghentikan tindak lanjut prospek ini, sehingga tugas tidak dapat ditambahkan."
@@ -14203,8 +14206,8 @@ msgstr "Untuk membuat tugas bagi diri sendiri, Anda perlu izin membaca dan menut
 msgid "The task could not be added. Please try again."
 msgstr "Tugas tidak dapat ditambahkan. Silakan coba lagi."
 
-msgid "Say what to do, for example: Call back about the offer. Do not write contact details or an identity number. The title is removed when the task ends."
-msgstr "Tulis apa yang harus dilakukan, misalnya: Telepon kembali soal penawaran. Jangan menulis data kontak atau nomor identitas. Judul dihapus saat tugas berakhir."
+msgid "Say what to do, for example: Call back about the offer. Do not write contact details or an identity number. The title is no longer shown once the task ends."
+msgstr "Tulis apa yang harus dilakukan, misalnya: Telepon kembali soal penawaran. Jangan menulis data kontak atau nomor identitas. Judul tidak lagi ditampilkan setelah tugas berakhir."
 
 msgid "Your local time. It must be in the future and within a year."
 msgstr "Waktu setempat Anda. Harus di masa depan dan paling lama satu tahun lagi."

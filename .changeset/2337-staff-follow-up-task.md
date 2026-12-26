@@ -8,7 +8,7 @@ Staff can make a dated follow-up task for a lead, also for one that replied
 permission `crm_follow_up.tasks.create`, which no existing role holds. A reply
 stops the tasks of rules only; every other stop refuses and cancels both. The
 free-text title is emptied when the task ends, and daily for a live task whose
-lead was anonymized or is gone.
+lead was anonymized or is gone; a legal hold on the follow-up records delays both.
 
 For API clients: in a task, `ruleId`, `ruleRevisionId`, `triggerKind` and `title`
 can now be `null`, `source` (`rule` or `staff`), `createdBy` and `titleErasedAt`
@@ -16,5 +16,12 @@ are new, and an action can have the reason `staff_created`. `liveTasks` of a rul
 simulation counts the tasks of rules only. `CrmLeadPort` gains
 `listErasedLeadIds` (`crm_lead` 1.4.0).
 
-Grant the permission only after `crm-follow-up:dispatch` runs this release: an
-older dispatcher settles the reminder of a staff task as stopped.
+Everyone who holds `crm_follow_up.tasks.read`, machine credentials included, can
+read the title of an open staff task. It is free text and can name the prospect.
+
+Upgrade `crm-follow-up:dispatch` before the web application or together with it,
+and grant the permission only after that: an older dispatcher mails the free-text
+title of a staff task, or settles its reminder as stopped when the lead replied
+before. The owner role of a tenant created after the migration gets the permission
+at once. To roll back, first take the permission away and cancel every open staff
+task (ADR-0159).

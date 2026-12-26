@@ -733,8 +733,9 @@ export type TaskView = {
   ruleId: string | null;
   ruleRevisionId: string | null;
   triggerKind: TriggerKind | null;
-  /** Null once the title of a staff task was emptied (`titleErasedAt`). */
+  /** Null for a closed staff task, and once the title of an open one was emptied. */
   title: string | null;
+  /** When the title of an OPEN staff task was emptied. */
   titleErasedAt: string | null;
   /** Who made a staff task; null for a rule's task. */
   createdBy: string | null;
@@ -786,6 +787,12 @@ export const TASK_COLUMNS = `id, lead_id, source, rule_id, rule_revision_id, tri
   created_at, updated_at`;
 
 export function taskView(row: TaskRow, now: Date = new Date()): TaskView {
+  // A legal hold can keep the title of a closed staff task in the row (`sql/1023`).
+  // It is not shown, and neither is whether it was kept: that would tell every
+  // reader of a task about the hold.
+  const titleEnded =
+    row.source === "staff" && !LIVE_TASK_STATUSES.includes(row.status);
+
   return {
     id: row.id,
     leadId: row.lead_id,
@@ -793,8 +800,10 @@ export function taskView(row: TaskRow, now: Date = new Date()): TaskView {
     ruleId: row.rule_id,
     ruleRevisionId: row.rule_revision_id,
     triggerKind: row.trigger_kind,
-    title: row.title,
-    titleErasedAt: row.title_erased_at?.toISOString() ?? null,
+    title: titleEnded ? null : row.title,
+    titleErasedAt: titleEnded
+      ? null
+      : (row.title_erased_at?.toISOString() ?? null),
     createdBy: row.created_by,
     status: row.status,
     overdue:

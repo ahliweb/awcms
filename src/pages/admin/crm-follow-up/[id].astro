@@ -444,11 +444,14 @@ const assigneeText =
             data-msg-invalid={t(
               "Enter a title and a time that is in the future and within a year."
             )}
+            data-msg-hidden-character={t(
+              "The title has a hidden character at position {position}. Type the title again instead of pasting it."
+            )}
             data-msg-lead-closed={t(
               "This lead is closed or was closed before, so no task can be added."
             )}
             data-msg-consent-withdrawn={t(
-              "The contact withdrew consent, so no task can be added for this lead."
+              "The contact withdrew consent or was blocked, so no task can be added for this lead."
             )}
             data-msg-stopped={t(
               "Staff stopped the follow-up of this lead, so no task can be added."
@@ -483,7 +486,7 @@ const assigneeText =
             />
             <p class="cell-muted" id="crm-follow-up-new-title-help">
               {t(
-                "Say what to do, for example: Call back about the offer. Do not write contact details or an identity number. The title is removed when the task ends."
+                "Say what to do, for example: Call back about the offer. Do not write contact details or an identity number. The title is no longer shown once the task ends."
               )}
             </p>
             <label class="field-label" for="crm-follow-up-new-due">
@@ -808,11 +811,26 @@ const assigneeText =
   function newTaskFailure(
     messages: DOMStringMap,
     code: string | null,
-    reason: unknown
+    details: unknown
   ): string | undefined {
+    const reason = (details as { reason?: unknown } | undefined)?.reason;
+
     switch (code) {
-      case "VALIDATION_ERROR":
-        return messages.msgInvalid;
+      case "VALIDATION_ERROR": {
+        const hidden = Array.isArray(details)
+          ? (details as { code?: string; position?: number }[]).find(
+              (error) => error.code === "INVISIBLE_CHARACTER"
+            )
+          : undefined;
+
+        // People count from one.
+        return hidden
+          ? messages.msgHiddenCharacter?.replace(
+              "{position}",
+              String((hidden.position ?? 0) + 1)
+            )
+          : messages.msgInvalid;
+      }
       case "CRM_FOLLOW_UP_LEAD_STOPPED":
         return reason === "lead_closed"
           ? messages.msgLeadClosed
@@ -856,11 +874,12 @@ const assigneeText =
       return;
     }
 
-    const details = result.payload?.error?.details as
-      { reason?: unknown } | undefined;
-
     newError.show(
-      newTaskFailure(form.dataset, result.errorCode, details?.reason) ?? ""
+      newTaskFailure(
+        form.dataset,
+        result.errorCode,
+        result.payload?.error?.details
+      ) ?? ""
     );
     unlock();
   });

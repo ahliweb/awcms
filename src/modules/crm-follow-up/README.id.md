@@ -1,12 +1,12 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:5e689867b4dc3ce4a5794163bee43b06027afb0c1df0368b85f9686260929ad3 -->
+<!-- i18n-source-hash: sha256:adc12a652fed48c10b58df19e3a25d9ea9f618e8a529cb3f71740cf35966c7e1 -->
 
 # `crm_follow_up`
 
 **Tugas tindak lanjut untuk staf**: yang berbasis aturan berversi, dipicu event `crm_leads` (Issue #1165, [ADR-0159](../../../docs/adr/0159-crm-follow-up-is-a-rule-versioned-staff-task-cadence-that-stops-on-lead-signals-and-notifies-only-through-the-existing-email-port.id.md), **Diterima** 2026-11-11, memperluas [ADR-0153](../../../docs/adr/0153-reusable-lead-prospect-pipeline-is-a-pre-customer-context-that-never-owns-the-customer.id.md) N5), dan yang bertanggal buatan staf (Issue #2337, di bawah). Modul ini mengubah event lead menjadi daftar kerja, mengeskalasi yang terlambat, memberi tahu staf lewat e-mail, dan menghentikan semuanya begitu lead berkonversi, hilang, digabung, membalas, menarik consent, atau memblokir pengirim.
 
-Ia **tidak pernah mengirim apa pun ke lead**, **tidak menyimpan salinan lead** (tugas membawa id lead yang opak; judul tugas buatan staf adalah teks bebas dan hanya ada selama tugasnya hidup), **bukan engine workflow kedua** (tanpa graf, persetujuan, atau bahasa ekspresi), dan **tidak punya facade lintas kanal** (ADR-0139): notifikasi staf hanya lewat `WorkflowNotificationPort` yang sudah ada (adapter `email`).
+Ia **tidak pernah mengirim apa pun ke lead**, **tidak menyimpan salinan lead** (tugas membawa id lead yang opak; judul tugas buatan staf adalah teks bebas dan berakhir bersama tugasnya), **bukan engine workflow kedua** (tanpa graf, persetujuan, atau bahasa ekspresi), dan **tidak punya facade lintas kanal** (ADR-0139): notifikasi staf hanya lewat `WorkflowNotificationPort` yang sudah ada (adapter `email`).
 
 ## Status
 
@@ -97,8 +97,10 @@ Setelah ada balasan, tidak ada aturan yang membuat tugas lagi untuk lead itu. "T
 - **`POST /api/v1/crm-follow-up/leads/{leadId}/tasks`** (`crm_follow_up.tasks.create`, orang yang sedang masuk, `Idempotency-Key`): `title` (satu baris, paling banyak 120 karakter), `dueAt` (dengan offset dari UTC, di masa depan, paling lama 366 hari), dan opsional `assigneeTenantUserId` (bawaan: pemanggil). Jawabannya memuat id dan tidak mengulang judul. Di halaman tugas, formulirnya membuat tugas untuk diri sendiri; untuk rekan, atau untuk lead yang belum pernah punya tugas, dipakai API.
 - **Yang menolaknya:** `409 CRM_FOLLOW_UP_LEAD_STOPPED` dengan `details.reason`: `lead_closed` (juga lead yang dibuka kembali), `consent_withdrawn`, `stopped` (oleh staf). Balasan tidak menolaknya. `409 STAFF_TASK_LIMIT_REACHED`: sepuluh tugas staf hidup per lead. `422 USER_NOT_FOUND`: penerima tugas tidak memegang `tasks.read` dan `tasks.update` atas pipeline lead.
 - **Yang membatalkannya sesudah itu:** setiap penghentian kecuali balasan. Penghentian mana menjangkau sumber mana dinyatakan satu fungsi SQL, `awcms_crm_follow_up_stop_covers`.
-- **Judulnya data pribadi** dan hanya ada di tugas. Database mengosongkannya dalam pernyataan yang menyelesaikan atau membatalkan tugas (`title_erased_at`). Job harian `crm-follow-up:retention:purge` mengosongkannya untuk tugas hidup yang lead-nya sudah dianonimkan atau tidak ada lagi, kecuali ada legal hold atas catatan tindak lanjut. Legal hold tidak mempertahankan judul saat tugas ditutup.
-- **Berikan `tasks.create` hanya setelah `crm-follow-up:dispatch` menjalankan rilis ini.** Dispatcher yang lebih lama menyelesaikan pengingat tugas staf sebagai "lead dihentikan" untuk selamanya.
+- **Judulnya data pribadi** dan hanya ada di tugas. Database mengosongkannya dalam pernyataan yang menyelesaikan atau membatalkan tugas (`title_erased_at`). Job harian `crm-follow-up:retention:purge` mengosongkannya untuk tugas hidup yang lead-nya sudah dianonimkan atau tidak ada lagi. Legal hold atas catatan tindak lanjut menunda keduanya: tugas yang ditutup sementara itu mempertahankan judulnya di baris data, tidak ditampilkan di mana pun, dan langkah harian mengosongkannya setelah hold berakhir.
+- **Pencarian di daftar kerja** adalah `GET` dengan `?q=` dan mencocokkan judul, jadi nama yang diketik di sana masuk ke URL, riwayat peramban, dan log akses.
+- **Perbarui `crm-follow-up:dispatch` sebelum aplikasi web atau bersamaan dengannya, dan berikan `tasks.create` hanya sesudah itu.** Dispatcher yang lebih lama mengirim judul teks bebas tugas staf lewat e-mail, atau menyelesaikan pengingatnya sebagai "lead dihentikan" untuk selamanya bila lead pernah membalas. Tenant yang dibuat setelah `sql/1024` langsung memberi kunci ini ke peran owner-nya.
+- **Untuk kembali ke rilis sebelumnya:** cabut `tasks.create` dari setiap peran, batalkan setiap tugas staf yang terbuka, pastikan di setiap tenant tidak ada yang tersisa, dan baru jalankan rilis itu (ADR-0159, Rollback).
 
 ## Pemilih di editor aturan (Issue #1486)
 

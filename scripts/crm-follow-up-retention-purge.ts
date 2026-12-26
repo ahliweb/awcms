@@ -17,10 +17,10 @@
  * anything younger). It never removes an open or escalated task, a stop signal,
  * a rule or a revision.
  *
- * The same run then empties the title of OPEN staff tasks whose lead was
- * anonymized or no longer exists (Issue #2337,
- * `application/staff-title-erasure.ts`). The two steps are counted apart, and a
- * failure of either makes the run fail.
+ * The same run then empties the title of staff tasks whose lead was anonymized or
+ * no longer exists, and of closed ones that a legal hold kept until now (Issue
+ * #2337, `application/staff-title-erasure.ts`). The two steps are counted apart,
+ * and a failure of either makes the run fail.
  */
 import { getWorkerDatabaseClient } from "../src/lib/database/client";
 import { logScriptFailure } from "../src/lib/logging/error-log";

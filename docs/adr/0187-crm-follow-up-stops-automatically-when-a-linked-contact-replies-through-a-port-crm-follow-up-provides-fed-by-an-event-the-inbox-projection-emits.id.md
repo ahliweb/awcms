@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0187-crm-follow-up-stops-automatically-when-a-linked-contact-replies-through-a-port-crm-follow-up-provides-fed-by-an-event-the-inbox-projection-emits.md)
 
-<!-- i18n-source-hash: sha256:d909fe7bf8a8c5746d2d20eb399ed68ddb835bea815c8756cf064584236f202a -->
+<!-- i18n-source-hash: sha256:ede0112f8658a3f118ac7674b236e841d96f84e8dbc1f620e623ce4df6ed03ff -->
 
 # ADR-0187 — Follow-up CRM berhenti otomatis ketika kontak yang tertaut membalas, lewat port yang disediakan `crm_follow_up`, diumpan oleh event yang dipancarkan proyeksi inbox
 
@@ -200,4 +200,4 @@ Sejak hari yang sama ADR-0159 punya sumber tugas kedua: tugas bertanggal buatan 
 - **Balasan yang berlaku** membatalkan setiap tugas hidup **milik aturan** dan memblokir setiap event pemicu sesudahnya. Tugas buatan staf tetap terbuka beserta pengingatnya, dan staf masih bisa membuatnya untuk lead yang membalas. Pencabutan consent, pemblokiran, dan setiap penghentian lain menjangkau keduanya.
 - **Awal sebuah cadence** hanya menghitung tugas aturan. Tugas staf tidak membawa urutan event, dan tugas tanpa urutan membuat awalnya tidak diketahui, sehingga setiap penghentian berlaku. Tanpa aturan ini, satu tugas staf akan mengubah balasan mana yang menghentikan aturan pada lead itu.
 
-Aturan urutan tidak ditanyakan untuk tugas staf: setiap penghentian yang menjangkaunya berlaku, kapan pun dicatat. Penghentian consent dari event masuk tetap hanya berlaku selama opt-out-nya berlaku, dan opt-out yang berlaku menolak tugas staf sebagaimana ia menahan cadence.
+Aturan urutan tidak ditanyakan untuk tugas staf: setiap penghentian yang menjangkaunya berlaku, kapan pun dicatat. Penghentian consent dari event masuk tetap hanya berlaku selama opt-out-nya berlaku, dan opt-out yang berlaku menolak tugas staf sebagaimana ia menahan cadence. Opt-out yang urutannya sebelum awal cadence tidak pernah dicatat sebagai penghentian, jadi ia membatalkan pengingat tugas staf yang terbuka dan membiarkan tugasnya terbuka.

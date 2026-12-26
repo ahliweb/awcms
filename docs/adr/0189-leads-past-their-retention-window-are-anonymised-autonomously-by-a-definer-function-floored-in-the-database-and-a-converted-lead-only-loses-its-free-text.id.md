@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.md)
 
-<!-- i18n-source-hash: sha256:dad4cff9e70c38827e7a28586cebf81d932bd52c637372d716d0a340f84b9902 -->
+<!-- i18n-source-hash: sha256:64598bf9e9e76b65f29a467481b21ce3cce8d62f8adc972475a9f621acc62a3f -->
 
 # ADR-0189 — Lead yang melewati jendela retensinya dianonimkan SECARA OTONOM oleh fungsi definer yang dilantai di basis data, dan lead terkonversi hanya kehilangan teks bebasnya
 
@@ -64,7 +64,7 @@ Empat fakta membentuk pembangunannya:
 
 `crm_follow_up` kini menyimpan satu teks bebas tentang lead: judul tugas buatan staf (ADR-0159, addendum hari yang sama). Sapuan ini tidak menyentuhnya dan tetap berada di dalam `crm_leads`. Judul itu dihapus di sisi pemiliknya:
 
-- ia dikosongkan dalam pernyataan yang menyelesaikan atau membatalkan tugas, jadi tidak ada yang tersisa saat tugas milik lead terkonversi ditutup;
+- ia dikosongkan dalam pernyataan yang menyelesaikan atau membatalkan tugas, jadi tidak ada yang tersisa saat tugas milik lead terkonversi ditutup. Selama legal hold mencakup catatan tindak lanjut, judul tetap di baris data, dan langkah harian mengosongkannya setelah hold berakhir;
 - satu langkah harian `crm-follow-up:retention:purge` bertanya ke `CrmLeadPort.listErasedLeadIds` (`crm_lead` 1.4.0) lead mana dari tugas staf hidupnya yang sudah dianonimkan atau tidak ada lagi, lalu mengosongkan judul-judul itu. Anonimisasi tidak menerbitkan event, siapa pun pelakunya, jadi judul seperti itu bisa bertahan sampai run harian berikutnya. Legal hold pada catatan tindak lanjut menjeda langkah ini.
 
 Lead yang terkonversi, dan karena itu tidak pernah dianonimkan, mempertahankan judul tugas staf yang hidup sampai seseorang menutup tugasnya. Konversinya sendiri mencatat penghentian yang membatalkan tugas itu.

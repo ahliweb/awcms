@@ -18,9 +18,11 @@
 --   * `bun run identity-access:permissions:backfill`, for the owner role of a
 --     tenant created earlier.
 --
--- Grant it only once `crm-follow-up:dispatch` runs the release of this change. A
--- dispatcher of the previous release asks the stop rule of a rule task and would
--- settle the reminder of a staff task as "lead stopped", for good.
+-- So upgrade `crm-follow-up:dispatch` before the web application or together with
+-- it, and grant the key only after that. A dispatcher of the previous release does
+-- not know staff tasks: it MAILS the free-text title, or, when the lead has a
+-- recorded reply, settles the reminder as "lead stopped" for good. The order of a
+-- rollback is in ADR-0159.
 INSERT INTO awcms_permissions (module_key, activity_code, action, description)
 VALUES
   ('crm_follow_up', 'tasks', 'create',

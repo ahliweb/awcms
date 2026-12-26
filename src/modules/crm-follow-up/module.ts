@@ -50,7 +50,7 @@ function lifecycle(input: {
     archive: {
       archivable: false,
       rationale:
-        "A closed task holds ids, instants, a closed outcome and, when a rule made it, the tenant's own title; the free-text title of a staff task was emptied when it closed (sql/1023). Once past the window an archived copy protects nothing. A legal hold, not an archive, is how a dispute keeps it."
+        "A closed task holds ids, instants, a closed outcome and, when a rule made it, the tenant's own title; the free-text title of a staff task was emptied when it closed, or by the daily step once no legal hold kept it (sql/1023). Once past the window an archived copy protects nothing. A legal hold, not an archive, is how a dispute keeps it."
     },
     deletion: { mode: "hard_delete", rationale: input.deletionRationale },
     legalHold: { applicable: true, precedence: "overrides_retention" },
@@ -237,7 +237,7 @@ export const crmFollowUpModule = defineModule({
         backlog: "bounded"
       },
       purpose:
-        "Delete whole CLOSED follow-up tasks (actions, then notifications, then the task) that have been closed for the retention window (default and minimum 365 days, owner decision K19.8), for every tenant (legal-hold gated, bounded batches). Never deletes an open or escalated task, a stop signal, a rule or a revision. Then empties the free-text title of every open staff task whose lead was anonymized or no longer exists, asked of crm_leads through its port (Issue #2337, same legal-hold gate).",
+        "Delete whole CLOSED follow-up tasks (actions, then notifications, then the task) that have been closed for the retention window (default and minimum 365 days, owner decision K19.8), for every tenant (legal-hold gated, bounded batches). Never deletes an open or escalated task, a stop signal, a rule or a revision. Then empties the free-text title of every open staff task whose lead was anonymized or no longer exists, asked of crm_leads through its port, and of every closed one that a legal hold kept until now (Issue #2337, same legal-hold gate).",
       recommendedSchedule: "Daily, off-peak.",
       environmentNotes:
         "Runs regardless of the follow-up switches: a deployment that switched the module off still holds rows from when it was on. Runs as awcms_worker; sql/466 refuses that role (and, by trigger, every role) a DELETE of anything not closed/settled or younger than 365 days. A tenant that fails in either step makes the run exit non-zero; the others still run.",
@@ -383,7 +383,7 @@ export const crmFollowUpModule = defineModule({
       tableName: "awcms_crm_follow_up_tasks",
       columns: ["assignee_tenant_user_id", "closed_by", "created_by"],
       rationale:
-        "A follow-up task for a member of staff: the assignee, who closed it and, for a staff task, who made it. The lead is an opaque id with no foreign key (ADR-0153: no lead copy). The title of a staff task is free text that can name the prospect: it is not exported, because this row is found by a member of staff and the words are about somebody else, and it is erased by itself, when the task ends (sql/1023) or, at the next daily run, when the lead is anonymized or gone (Issue #2337)."
+        "A follow-up task for a member of staff: the assignee, who closed it and, for a staff task, who made it. The lead is an opaque id with no foreign key (ADR-0153: no lead copy). The title of a staff task is free text that can name the prospect: it is not exported, because this row is found by a member of staff and the words are about somebody else, and it is erased by itself, when the task ends (sql/1023) or, at the next daily run, when the lead is anonymized or gone (Issue #2337). A legal hold on the follow-up records delays both."
     }),
     stamps({
       key: "task_actions",

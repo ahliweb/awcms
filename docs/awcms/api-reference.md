@@ -19820,7 +19820,7 @@ Cancels every open or escalated task of the lead and their pending notices; no t
 - **operationId**: `createCrmFollowUpStaffTask`
 - **Security**: bearerAuth + tenantHeader
 
-A task that a person makes, for themselves or for a colleague (Issue #2337). A reply of the lead neither refuses nor cancels it. `409 CRM_FOLLOW_UP_LEAD_STOPPED` with `error.details.reason`: `lead_closed` (merged, anonymized, converted, lost or disqualified, now or by a recorded stop, so also after a reopening), `consent_withdrawn` (an opt-out is in force, or staff recorded a withdrawal or a block) or `stopped` (staff stopped the follow-up). This is decided when the task is made; a later stop other than a reply cancels it. `409 STAFF_TASK_LIMIT_REACHED` (`error.details.limit`): the lead has the most live staff tasks it may have. `422 USER_NOT_FOUND`: the assignee, the caller included, does not hold `crm_follow_up.tasks.read` and `.tasks.update` over the pipeline of the lead. `404` for a lead that does not exist or that the caller's business scope (ADR-0183) does not cover, also for a replay. The title is free text about a person: the answer does not repeat it, no notice carries it, and it is emptied when the task ends. The assignee gets a notice when the task is due, and one at once when a colleague made it. A signed-in person only (`403 INTERACTIVE_SESSION_REQUIRED` for a machine credential). Audited. Requires `crm_follow_up.tasks.create`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
+A task that a person makes, for themselves or for a colleague (Issue #2337). A reply of the lead neither refuses nor cancels it. `409 CRM_FOLLOW_UP_LEAD_STOPPED` with `error.details.reason`: `lead_closed` (merged, anonymized, converted, lost or disqualified, now or by a recorded stop, so also after a reopening), `consent_withdrawn` (an opt-out is in force, or staff recorded a withdrawal or a block) or `stopped` (staff stopped the follow-up). This is decided when the task is made; a later stop other than a reply cancels it. `409 STAFF_TASK_LIMIT_REACHED` (`error.details.limit`): the lead has the most live staff tasks it may have. `422 USER_NOT_FOUND`: the assignee, the caller included, does not hold `crm_follow_up.tasks.read` and `.tasks.update` over the pipeline of the lead. `404` for a lead that does not exist or that the caller's business scope (ADR-0183) does not cover, also for a replay. The title is free text about a person: the answer does not repeat it, no notice carries it, and it is emptied when the task ends (a legal hold delays that; it is not shown meanwhile). A control or invisible character in it is `400 VALIDATION_ERROR` with `code: INVISIBLE_CHARACTER` and the `position` (code point, from 0) in `error.details`. The assignee gets a notice when the task is due, and one at once when a colleague made it. A signed-in person only (`403 ACCESS_DENIED` for a machine credential). Audited. Requires `crm_follow_up.tasks.create`. Bodies above 16 KiB are `413 PAYLOAD_TOO_LARGE`.
 
 **Parameters**
 
@@ -21843,11 +21843,11 @@ A CLOSED, declarative revision definition: no expression, script or callback. Of
 
 ### Schema: CrmFollowUpStaffTaskCreate
 
-| Field                  | Type               | Required | Nullable | Description                                                   |
-| ---------------------- | ------------------ | -------- | -------- | ------------------------------------------------------------- |
-| `title`                | string             | yes      | no       | One line. What to do; no contact details or identity numbers. |
-| `dueAt`                | string (date-time) | yes      | no       | With an offset from UTC, in the future and within 366 days.   |
-| `assigneeTenantUserId` | string (uuid)      | no       | no       | Who does it. The caller when left out.                        |
+| Field                  | Type               | Required | Nullable | Description                                                                                            |
+| ---------------------- | ------------------ | -------- | -------- | ------------------------------------------------------------------------------------------------------ |
+| `title`                | string             | yes      | no       | One line, without control or invisible characters. What to do; no contact details or identity numbers. |
+| `dueAt`                | string (date-time) | yes      | no       | With an offset from UTC, in the future and within 366 days.                                            |
+| `assigneeTenantUserId` | string (uuid)      | no       | no       | Who does it. The caller when left out.                                                                 |
 
 **Example**
 

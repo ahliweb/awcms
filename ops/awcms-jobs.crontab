@@ -119,7 +119,8 @@ AWCMS_JOB_STATE=/opt/awcms-jobs/state
 # (legal-hold gated, bounded batches). Never deletes an open or escalated
 # task, a stop signal, a rule or a revision. Then empties the free-text title
 # of every open staff task whose lead was anonymized or no longer exists,
-# asked of crm_leads through its port (Issue #2337, same legal-hold gate).
+# asked of crm_leads through its port, and of every closed one that a legal
+# hold kept until now (Issue #2337, same legal-hold gate).
 45 4 * * * AWCMS_JOB_INTERVAL_SECONDS=86400 /usr/bin/flock -n -E 111 $AWCMS_LOCK/crm-follow-up-retention-purge.lock $AWCMS_RUN_JOB crm-follow-up:retention:purge >> $AWCMS_JOB_LOG/crm-follow-up-retention-purge.log 2>&1 || { s=$?; if [ $s -eq 111 ]; then echo "$(date -Is) run-job: SKIPPED crm-follow-up:retention:purge: the previous run still holds the lock" >> $AWCMS_JOB_LOG/crm-follow-up-retention-purge.log; else exit $s; fi; }
 
 # crm_leads — Refreshes the lead funnel reporting projection (Issue #1681,
