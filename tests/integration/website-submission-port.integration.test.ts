@@ -40,6 +40,8 @@ import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { setLogSink } from "../../src/lib/logging/logger";
 import { keyedHashPrimary } from "../../src/lib/security/field-encryption";
 import { resetRateLimitForTests } from "../../src/lib/security/rate-limit";
+import { websiteSubmissionLookupPort } from "../../src/lib/retention/website-submission-lookup";
+import { websiteSubmissionWithdrawalPort } from "../../src/lib/retention/website-submission-withdrawal";
 import { listModules } from "../../src/modules";
 import type { ModuleDescriptor } from "../../src/modules/_shared/module-contract";
 import type { LegalHoldGuardPort } from "../../src/modules/_shared/ports/legal-hold-guard-port";
@@ -48,13 +50,11 @@ import {
   type FindSubmissionsByContactInput,
   type WithdrawSubmissionBySystemInput
 } from "../../src/modules/_shared/ports/website-submission-port";
-import { legalHoldGuardPortAdapter } from "../../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
 import { validateDomainEventPayload } from "../../src/modules/domain-event-runtime/domain/envelope";
 import { readEnvelope } from "../../src/modules/omnichannel-inbox/domain/envelope-reader";
 import { handlePublicSubmission } from "../../src/modules/website-engagement/application/public-intake-handler";
 import { createSource } from "../../src/modules/website-engagement/application/source-directory";
 import { withdrawSubmission } from "../../src/modules/website-engagement/application/submission-directory";
-import { createWebsiteSubmissionLookupPort } from "../../src/modules/website-engagement/application/website-submission-lookup-port-adapter";
 import { createWebsiteSubmissionWithdrawalPort } from "../../src/modules/website-engagement/application/website-submission-withdrawal-port-adapter";
 import { resolveWebsiteEngagementRings } from "../../src/modules/website-engagement/domain/engagement-config";
 import {
@@ -123,11 +123,16 @@ const MODULES: readonly ModuleDescriptor[] = [
   ])
 ];
 
-const withdrawalPort = (
-  legalHoldGuard: LegalHoldGuardPort = legalHoldGuardPortAdapter
-) =>
-  createWebsiteSubmissionWithdrawalPort({ modules: MODULES, legalHoldGuard });
-const lookupPort = createWebsiteSubmissionLookupPort({ modules: MODULES });
+// The ports as a caller gets them, with the REAL legal-hold guard. Only a test
+// that has to act between two statements passes a guard of its own.
+const withdrawalPort = (legalHoldGuard?: LegalHoldGuardPort) =>
+  legalHoldGuard
+    ? createWebsiteSubmissionWithdrawalPort({
+        modules: MODULES,
+        legalHoldGuard
+      })
+    : websiteSubmissionWithdrawalPort(MODULES);
+const lookupPort = websiteSubmissionLookupPort(MODULES);
 
 type Role = "awcms_app" | "awcms_worker";
 
@@ -314,6 +319,27 @@ const audits = async (action: string) =>
     FROM awcms_audit_events WHERE action = ${action} ORDER BY created_at
   `) as Record<string, unknown>[];
 
+/** The log lines of one call, without the time. */
+async function capturingLog(work: () => Promise<unknown>) {
+  const lines: Record<string, unknown>[] = [];
+
+  setLogSink(({ timestamp: _timestamp, ...entry }) => lines.push(entry));
+
+  try {
+    await work();
+  } finally {
+    setLogSink(null);
+  }
+
+  return lines;
+}
+/** The module key and nothing else: no tenant, no id, no value. */
+const NOT_DECLARED_LINE = {
+  level: "warning",
+  message: "website_engagement.submission_port.caller_not_declared",
+  requestingModule: "nobody"
+};
+
 /** Nothing happened: the row, the outbox and the audit log are as they were. */
 async function expectUntouched(id: string, before: unknown) {
   expect(await rowOf(id)).toEqual(before as Record<string, unknown>);
@@ -460,6 +486,48 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
         await expectUntouched(foreign, before);
       });
 
+      test("a transaction of another tenant, of none, or a malformed tenant id throws, and changes nothing", async () => {
+        const id = await submit({ phone: PLUS_FORM });
+        const foreign = await submit({ phone: PLUS_FORM }, T2);
+        const before = await rowOf(id);
+        const foreignBefore = await rowOf(foreign);
+        const attempt = (scope: string | null, tenantId: string) =>
+          poolOf(role).begin(async (tx) => {
+            if (scope) {
+              await tx`SELECT set_config('app.current_tenant_id', ${scope}, true)`;
+            }
+
+            return await withdrawalPort().withdrawBySystem(tx, {
+              tenantId,
+              submissionId: tenantId === T2 ? foreign : id,
+              reason: "consent_not_confirmed",
+              requestingModule: CONSUMER
+            });
+          });
+
+        for (const [scope, tenantId] of [
+          [T1, T2],
+          [null, T1],
+          [T1, "not-a-uuid"],
+          [T1, ""]
+        ] as const) {
+          const error = await assertRejected(
+            attempt(scope, tenantId),
+            `scope ${scope}, tenant ${tenantId}`
+          );
+
+          expect(error.message).toContain("website_submission");
+          expect(error.message).not.toContain(T2);
+        }
+
+        await expectUntouched(id, before);
+        await expectUntouched(foreign, foreignBefore);
+        // The same id in capitals is the same tenant.
+        expect(await attempt(T1, T1.toUpperCase())).toEqual({
+          outcome: "withdrawn"
+        });
+      });
+
       test("AC3: a person's reason or an invented one is refused without a person", async () => {
         const id = await submit({ phone: PLUS_FORM });
         const before = await rowOf(id);
@@ -476,6 +544,14 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
       test("a module that did not declare the capability is refused, whatever the id", async () => {
         const id = await submit({ phone: PLUS_FORM });
         const before = await rowOf(id);
+
+        const lines = await capturingLog(async () => {
+          expect(
+            await withdraw(role, id, { requestingModule: "nobody" })
+          ).toEqual({ outcome: "refused", reason: "CALLER_NOT_DECLARED" });
+        });
+
+        expect(lines).toEqual([NOT_DECLARED_LINE]);
 
         for (const requestingModule of [
           "crm_leads",
@@ -653,6 +729,36 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
     });
   });
 
+  test("a live row that nobody could withdraw is an error, never 'already withdrawn'", async () => {
+    const id = await submit({ phone: PLUS_FORM });
+    const before = await rowOf(id);
+    const admin = getAdminSql();
+
+    // A trigger that skips the row: the UPDATE changes nothing and raises nothing.
+    await admin.unsafe(
+      "CREATE FUNCTION e2340_skip() RETURNS trigger LANGUAGE plpgsql AS 'BEGIN RETURN NULL; END'"
+    );
+    await admin.unsafe(
+      "CREATE TRIGGER e2340_skip BEFORE UPDATE ON awcms_engagement_submissions FOR EACH ROW EXECUTE FUNCTION e2340_skip()"
+    );
+
+    try {
+      const error = await assertRejected(
+        withdraw("awcms_app", id),
+        "an UPDATE that changed no row"
+      );
+
+      expect(error.message).toContain("still received");
+    } finally {
+      await admin.unsafe(
+        "DROP TRIGGER e2340_skip ON awcms_engagement_submissions"
+      );
+      await admin.unsafe("DROP FUNCTION e2340_skip()");
+    }
+
+    await expectUntouched(id, before);
+  });
+
   describe("the worker role, writing SQL of its own", () => {
     const ERASE =
       "contact_encrypted = NULL, email_hash = NULL, phone_hash = NULL, email_masked = NULL, phone_masked = NULL";
@@ -666,6 +772,172 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
       );
     const systemWithdrawal = (reason: string, at = "now()") =>
       `status = 'withdrawn', withdrawn_at = ${at}, withdrawal_reason = '${reason}', ${ERASE}`;
+
+    /** What the database answers to a refused statement: all of it that a job can see. */
+    const refusal = async (attempt: Promise<unknown>, label: string) => {
+      const error = (await assertRejected(attempt, label)) as Error & {
+        errno?: string;
+        detail?: string;
+        hint?: string;
+      };
+
+      return {
+        label,
+        state: error.errno,
+        message: error.message,
+        detail: error.detail ?? null,
+        hint: error.hint ?? null
+      };
+    };
+    const literal = (value: unknown) =>
+      value === null ? "NULL" : `'${String(value)}'`;
+    const CONTACT_COLUMNS = [
+      "contact_encrypted",
+      "email_hash",
+      "phone_hash",
+      "email_masked",
+      "phone_masked"
+    ] as const;
+
+    test("a guess at a contact value is answered the same when it is right, wrong or NULL", async () => {
+      const full = await submit({
+        email: "sari@example.com",
+        phone: PLUS_FORM
+      });
+      const phoneOnly = await submit({ phone: PLUS_FORM });
+      const before = await rowOf(full);
+      const beforePhoneOnly = await rowOf(phoneOnly);
+      const answers: Awaited<ReturnType<typeof refusal>>[] = [];
+
+      for (const [id, row] of [
+        [full, before],
+        [phoneOnly, beforePhoneOnly]
+      ] as const) {
+        for (const column of CONTACT_COLUMNS) {
+          for (const guess of [
+            row![column],
+            "a wrong guess",
+            `h1:${"a".repeat(64)}`,
+            null
+          ]) {
+            const set = `${column} = ${literal(guess)}`;
+
+            answers.push(await refusal(change(id, set), `${column}: ${set}`));
+
+            // The same guess inside an otherwise correct withdrawal.
+            if (guess !== null) {
+              answers.push(
+                await refusal(
+                  change(
+                    id,
+                    systemWithdrawal("consent_not_confirmed").replace(
+                      `${column} = NULL`,
+                      set
+                    )
+                  ),
+                  `withdrawal with ${column}: ${set}`
+                )
+              );
+            }
+          }
+        }
+      }
+
+      const distinct = new Set(
+        answers.map(({ label: _label, ...answer }) => JSON.stringify(answer))
+      );
+
+      expect([...distinct], JSON.stringify(answers, null, 1)).toHaveLength(1);
+      expect(answers[0]!.state).toBe("42501");
+      await expectUntouched(full, before);
+      await expectUntouched(phoneOnly, beforePhoneOnly);
+    });
+
+    test("no other column the job may write tells it anything about a live row either", async () => {
+      const id = await submit({ email: "sari@example.com", phone: PLUS_FORM });
+      const before = await rowOf(id);
+      const answers = [];
+
+      for (const set of [
+        "status = 'received'",
+        "status = 'withdrawn'",
+        "withdrawn_at = NULL",
+        "withdrawn_at = now()",
+        "withdrawal_reason = NULL",
+        "withdrawal_reason = 'consent_not_confirmed'",
+        "withdrawal_reason = 'data_subject_request'"
+      ]) {
+        const { state, message } = await refusal(change(id, set), set);
+
+        answers.push({ state, message });
+      }
+
+      expect(answers).toEqual(answers.map(() => answers[0]!));
+      expect(answers[0]!.state).toBe("42501");
+      await expectUntouched(id, before);
+    });
+
+    test("a guess at a withdrawn row changes no row and raises nothing, right or wrong", async () => {
+      const id = await submit({ phone: PLUS_FORM });
+
+      await inTenant("awcms_app", T1, (tx) =>
+        withdrawSubmission(tx, T1, U1, id, "data_subject_request", undefined)
+      );
+      const before = (await rowOf(id))!;
+
+      for (const set of [
+        "withdrawal_reason = 'data_subject_request'",
+        "withdrawal_reason = 'consent_withdrawn'",
+        `withdrawn_at = '${(before.withdrawn_at as Date).toISOString()}'`,
+        "withdrawn_at = now()",
+        "status = 'withdrawn'",
+        "status = 'received'",
+        ...CONTACT_COLUMNS.flatMap((column) => [
+          `${column} = NULL`,
+          `${column} = 'a guess'`
+        ])
+      ]) {
+        const rows = await change(id, set, "RETURNING id");
+
+        expect([...rows], set).toEqual([]);
+      }
+
+      expect(await rowOf(id)).toEqual(before);
+    });
+
+    test("a role that is a member of the worker role gets the worker's answer", async () => {
+      const id = await submit({ phone: PLUS_FORM });
+      const before = (await rowOf(id))!;
+      const admin = getAdminSql();
+
+      await admin.unsafe(
+        "CREATE ROLE e2340_worker_member NOLOGIN IN ROLE awcms_worker"
+      );
+
+      try {
+        const answers = [];
+
+        for (const guess of [before.phone_masked, "a wrong guess"]) {
+          const { state, message } = await refusal(
+            admin.begin(async (tx) => {
+              await tx`SELECT set_config('app.current_tenant_id', ${T1}, true)`;
+              await tx.unsafe("SET LOCAL ROLE e2340_worker_member");
+              await tx.unsafe(
+                `UPDATE awcms_engagement_submissions SET phone_masked = ${literal(guess)} WHERE id = '${id}'`
+              );
+            }),
+            `a member guesses ${String(guess)}`
+          );
+
+          answers.push({ state, message });
+        }
+
+        expect(answers[0]!.state).toBe("42501");
+        expect(answers[1]).toEqual(answers[0]!);
+      } finally {
+        await admin.unsafe("DROP ROLE e2340_worker_member");
+      }
+    });
 
     test("it holds exactly these rights on submissions and sources", async () => {
       const rights = (await getAdminSql()`
@@ -918,7 +1190,50 @@ suite("website_submission port against PostgreSQL (Issue #2340)", () => {
       expect((await find({ phones: ten })).outcome).toBe("found");
     });
 
+    test("the person who asked is on the audit row when the caller names one", async () => {
+      await find({ phones: [PLUS_FORM], actorTenantUserId: U1 });
+
+      expect((await audits(LOOKUP_ACTION))[0]).toMatchObject({
+        actor_tenant_user_id: U1
+      });
+    });
+
+    test("a transaction of another tenant, of none, or a malformed tenant id throws, and is not searched", async () => {
+      await submit({ phone: PLUS_FORM }, T2);
+
+      for (const [scope, tenantId] of [
+        [T1, T2],
+        [null, T1],
+        [T1, "not-a-uuid"]
+      ] as const) {
+        const error = await assertRejected(
+          getRuntimeSql().begin(async (tx) => {
+            if (scope) {
+              await tx`SELECT set_config('app.current_tenant_id', ${scope}, true)`;
+            }
+
+            return await lookupPort.findIdsByContact(tx, {
+              tenantId,
+              phones: [PLUS_FORM],
+              requestingModule: CONSUMER
+            });
+          }),
+          `scope ${scope}, tenant ${tenantId}`
+        );
+
+        expect(error.message).toContain("website_submission");
+      }
+
+      expect(await audits(LOOKUP_ACTION)).toHaveLength(0);
+    });
+
     test("only a module that declared the capability may search", async () => {
+      expect(
+        await capturingLog(() =>
+          find({ phones: [PLUS_FORM], requestingModule: "nobody" })
+        )
+      ).toEqual([NOT_DECLARED_LINE]);
+
       for (const requestingModule of [
         "crm_leads",
         "wrong_provider",

@@ -9,9 +9,11 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 
 import {
+  ENGAGEMENT_SUBMISSION_TRIGGERS,
   ENGAGEMENT_SUBMISSION_WORKER_WITHDRAWAL_POLICY,
   WORKER_COLUMN_GRANTS
 } from "../scripts/security-readiness";
+import { websiteSubmissionWithdrawalPort } from "../src/lib/retention/website-submission-withdrawal";
 import { withdrawalReasonLabel } from "../src/lib/i18n/labels/website-engagement";
 import { listModules } from "../src/modules";
 import { CAPABILITY_CONTRACT_VERSIONS } from "../src/modules/_shared/capability-contract-versions";
@@ -130,6 +132,61 @@ describe("the capability", () => {
   });
 });
 
+describe("where the ports are built", () => {
+  // The person who writes a caller cannot forget the legal hold or pass a guard
+  // that always says no: the factories are out of reach, the two helpers bind the
+  // real guard and the real module list.
+  const HELPERS: Record<string, string> = {
+    createWebsiteSubmissionWithdrawalPort:
+      "src/lib/retention/website-submission-withdrawal.ts",
+    createWebsiteSubmissionLookupPort:
+      "src/lib/retention/website-submission-lookup.ts"
+  };
+
+  test("only the two helpers and tests name a factory or its file", () => {
+    const sources = ["src", "scripts"].flatMap((root) =>
+      [...new Bun.Glob("**/*.{ts,tsx,mts,js,mjs,astro}").scanSync(root)].map(
+        (path) => `${root}/${path}`
+      )
+    );
+
+    expect(sources.length).toBeGreaterThan(1000);
+
+    for (const [factory, helper] of Object.entries(HELPERS)) {
+      const file =
+        factory === "createWebsiteSubmissionWithdrawalPort"
+          ? "website-submission-withdrawal-port-adapter"
+          : "website-submission-lookup-port-adapter";
+
+      expect(
+        sources
+          .filter((path) => !path.endsWith(`${file}.ts`))
+          .filter((path) => {
+            const text = read(path);
+
+            return (
+              text.includes(factory) ||
+              new RegExp(`(from|import)\\s*\\(?\\s*["'][^"']*${file}`).test(
+                text
+              )
+            );
+          }),
+        factory
+      ).toEqual([helper]);
+    }
+  });
+
+  test("the withdrawal helper binds the real guard and offers no way to pass another", () => {
+    const helper = read(HELPERS.createWebsiteSubmissionWithdrawalPort!);
+
+    expect(helper).toContain("legalHoldGuard: legalHoldGuardPortAdapter");
+    expect(websiteSubmissionWithdrawalPort.length).toBe(0);
+    expect(helper.match(/^export /gm)).toHaveLength(1);
+    // A job that withdraws must not reach the key rings.
+    expect(helper).not.toContain("website-submission-lookup");
+  });
+});
+
 describe("the worker's rights", () => {
   test("the pinned grants and policy are the ones the migration makes", () => {
     const submissions = WORKER_COLUMN_GRANTS.awcms_engagement_submissions!;
@@ -166,6 +223,45 @@ describe("the worker's rights", () => {
       role: "awcms_worker",
       command: "w"
     });
+  });
+
+  test("the policy and the evidence guard both demand five empty columns, and both are pinned", () => {
+    const contact = [
+      "contact_encrypted",
+      "email_hash",
+      "phone_hash",
+      "email_masked",
+      "phone_masked"
+    ];
+    const policy = flat(migration.slice(migration.indexOf("CREATE POLICY")));
+
+    for (const column of contact) {
+      expect(policy).toContain(`AND ${column} IS NULL`);
+      expect(
+        ENGAGEMENT_SUBMISSION_WORKER_WITHDRAWAL_POLICY.withCheck
+      ).toContain(`(${column} IS NULL)`);
+    }
+
+    const [guard, ...others] = ENGAGEMENT_SUBMISSION_TRIGGERS;
+
+    expect(others).toEqual([]);
+    expect(guard).toMatchObject({
+      table: "awcms_engagement_submissions",
+      trigger: "awcms_engagement_submissions_evidence_guard",
+      events: "update"
+    });
+
+    // The worker's branch comes before the first look at the old row.
+    const worker = guard!.body.indexOf("'awcms_worker'");
+
+    expect(worker).toBeGreaterThan(0);
+    expect(worker).toBeLessThan(guard!.body.indexOf("OLD."));
+
+    for (const column of contact) {
+      expect(guard!.body.slice(0, guard!.body.indexOf("OLD."))).toContain(
+        `NEW.${column} IS NOT NULL`
+      );
+    }
   });
 });
 
