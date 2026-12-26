@@ -85,6 +85,8 @@ The other five providers keep one grant, one connection, one token pair; the exc
 - **Observability.** Metrics follow the existing low-cardinality rules (provider family, outcome; never tenant or account id): connections by days-to-expiry bucket, refresh outcome, exchange outcome, lease contention. Audit rows at `info` for activation and `warning` for refresh failure and forced re-authorisation, with no secret, code or token in any field. A uniform answer for "no such connection", "not yours" and "not allowed" on any operator-visible status read (lesson 14).
 - **Operator surface.** A read-only status on `/admin/channel-accounts` (days to expiry, last refresh outcome code, a Reconnect action that already exists as `oauth/start`). The screen is a slice of its own, with its `navigation` entry in the same change.
 
+**Amendment (Issue #2333, 26 December 2026).** A fourth role reads social access tokens: `awcms_channel_reply` (`sql/1005`), for a job that replies. It neither mints nor refreshes, and nothing in this ADR's roles or policies changes. See ADR-0148, amendment to section 5.
+
 ### 5. Out of scope
 
 Provider-specific adapters and their per-provider token facts (the connector issues), the Meta app review and business verification (a prerequisite recorded in `omnichannel-foundation.md`, not a code task), WhatsApp Cloud system-user tokens (#1143, a different credential kind), any change to `sql/358`'s dispatch policy, and a KMS or vault adapter for the key ring.
