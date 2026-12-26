@@ -19,9 +19,10 @@ simulation counts the tasks of rules only. `CrmLeadPort` gains
 Everyone who holds `crm_follow_up.tasks.read`, machine credentials included, can
 read the title of an open staff task. It is free text and can name the prospect.
 
-Upgrade `crm-follow-up:dispatch` before the web application or together with it,
-and grant the permission only after that: an older dispatcher mails the free-text
+Upgrade in this order: the migrations, the jobs snapshot on every host, the web
+application. Grant the permission, or run `identity-access:permissions:backfill`
+(it gives it to every owner role), only after that: an older dispatcher mails the free-text
 title of a staff task, or settles its reminder as stopped when the lead replied
 before. The owner role of a tenant created after the migration gets the permission
-at once. To roll back, first take the permission away and cancel every open staff
-task (ADR-0159).
+at once. To roll back: the web application first, then cancel every open staff
+task, and the jobs last (ADR-0159).

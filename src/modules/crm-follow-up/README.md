@@ -91,8 +91,8 @@ After a reply no rule creates a task for the lead again. "Call back on Tuesday",
 - **What cancels it afterwards:** every stop but a reply. Which stop reaches which source is one SQL function, `awcms_crm_follow_up_stop_covers`.
 - **Its title is personal data** and is in the task only. The database empties it in the statement that completes or cancels the task (`title_erased_at`). The daily `crm-follow-up:retention:purge` empties it for a live task whose lead was anonymized or no longer exists. A legal hold on the follow-up records delays both: a task that closes meanwhile keeps its title in the row, shown nowhere, and the daily step empties it once the hold has ended.
 - **The search of the worklist** is a `GET` with `?q=` and matches titles, so a name typed there is in the URL, the browser history and the access log.
-- **Upgrade `crm-follow-up:dispatch` before the web application or together with it, and grant `tasks.create` only after that.** An older dispatcher mails the free-text title of a staff task, or settles its reminder as "lead stopped" for good when the lead replied before. A tenant created after `sql/1024` gives its owner role the key at once.
-- **To go back to the previous release:** take `tasks.create` away from every role, cancel every open staff task, check in every tenant that none is left, and only then run it (ADR-0159, Rollback).
+- **Order of an upgrade: the migrations, then the jobs snapshot on every host, then the web application. Grant `tasks.create`, or run `identity-access:permissions:backfill`, only after that.** An older dispatcher mails the free-text title of a staff task, or settles its reminder as "lead stopped" for good when the lead replied before. A tenant created after `sql/1024` gives its owner role the key at once.
+- **To go back to the previous release:** first the web application, then cancel every open staff task, check that none is left in any tenant, and only then the jobs (ADR-0159, Rollback, has the query).
 
 ## Pickers in the rule editor (Issue #1486)
 

@@ -44,6 +44,9 @@ const STAGE_KEY_PATTERN = /^[a-z][a-z0-9_]{0,39}$/;
 const DATE_PATTERN = /^[0-9]{4}-[0-9]{2}-[0-9]{2}$/;
 /** Control and format characters (they can hide or reorder text), line and paragraph separators, and lone surrogates. */
 const INVISIBLE_CHARACTER = /[\p{Cc}\p{Cf}\p{Cs}\p{Zl}\p{Zp}]/u;
+/** The joiner inside one emoji (a family, a profession) is part of that emoji. */
+const EMOJI_JOINER =
+  /(?<=\p{Extended_Pictographic}(?:\uFE0F|\p{Emoji_Modifier})?)\u200D(?=\p{Extended_Pictographic})/gu;
 /** A time of day with its offset from UTC: without one the server's zone decides. */
 const OFFSET_PATTERN = /T.*(?:Z|[+-]\d{2}:\d{2})$/i;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -135,7 +138,10 @@ class Reader {
   ): string | null {
     const value = this.raw[name];
     const found =
-      typeof value === "string" ? INVISIBLE_CHARACTER.exec(value) : null;
+      typeof value === "string"
+        ? // One visible character for one joiner, so the position stays right.
+          INVISIBLE_CHARACTER.exec(value.replace(EMOJI_JOINER, "+"))
+        : null;
 
     if (found) {
       this.errors.push({

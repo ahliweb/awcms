@@ -107,7 +107,7 @@ ALTER TABLE awcms_crm_follow_up_tasks
           AND (title IS NULL) = (title_erased_at IS NOT NULL))
     );
 
--- "What did this person create" (data-subject export and the foreign key).
+-- "What did this person create" (the foreign key and an anonymized account).
 CREATE INDEX IF NOT EXISTS awcms_crm_follow_up_tasks_created_by_idx
   ON awcms_crm_follow_up_tasks (tenant_id, created_by)
   WHERE created_by IS NOT NULL;
@@ -323,7 +323,8 @@ CREATE TRIGGER awcms_crm_follow_up_tasks_title_erasure
 
 -- `sql/369`'s guard, plus: the source and the maker of a task never change, and
 -- the only title change is a staff title that is emptied. A closed task stays
--- frozen except for that one change.
+-- frozen except for that one change, which keeps its version and `updated_at`:
+-- a later version would tell a reader that a legal hold had kept the title.
 CREATE OR REPLACE FUNCTION awcms_crm_follow_up_task_update_guard()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -349,12 +350,15 @@ BEGIN
       USING ERRCODE = '23514';
   END IF;
 
-  IF OLD.status IN ('completed', 'cancelled')
-     AND NOT (OLD.title IS NOT NULL AND NEW.title IS NULL
-              AND to_jsonb(NEW) - ARRAY['title', 'title_erased_at', 'version', 'updated_at']
-                = to_jsonb(OLD) - ARRAY['title', 'title_erased_at', 'version', 'updated_at']) THEN
-    RAISE EXCEPTION 'awcms_crm_follow_up: a closed task is frozen (%)', OLD.id
-      USING ERRCODE = '23514';
+  IF OLD.status IN ('completed', 'cancelled') THEN
+    IF NOT (OLD.title IS NOT NULL AND NEW.title IS NULL
+            AND to_jsonb(NEW) - ARRAY['title', 'title_erased_at']
+              = to_jsonb(OLD) - ARRAY['title', 'title_erased_at']) THEN
+      RAISE EXCEPTION 'awcms_crm_follow_up: a closed task is frozen (%)', OLD.id
+        USING ERRCODE = '23514';
+    END IF;
+
+    RETURN NEW;
   END IF;
 
   IF NEW.status IS DISTINCT FROM OLD.status

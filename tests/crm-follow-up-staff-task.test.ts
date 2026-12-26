@@ -133,6 +133,25 @@ describe("the body of a staff task is a closed shape", () => {
     }
   );
 
+  test("keeps the joiner inside one emoji and refuses it anywhere else", () => {
+    const joiner = String.fromCodePoint(0x200d);
+    const doctor = `\u{1F469}\u{1F3FD}${joiner}\u2695\uFE0F`;
+
+    expect(titleErrors(`Call ${doctor}`)).toEqual([]);
+    expect(
+      validateStaffTask({ ...GOOD, title: `Call ${doctor}` }, NOW)
+    ).toMatchObject({ value: { title: `Call ${doctor}` } });
+
+    for (const [title, position] of [
+      [`${doctor}${joiner}x`, 5],
+      [`x${joiner}${doctor}`, 1],
+      [`${doctor} ${joiner}`, 6],
+      [`${doctor}${String.fromCodePoint(0x200b)}`, 5]
+    ] as const) {
+      expect(titleErrors(title)).toMatchObject([{ position }]);
+    }
+  });
+
   test("keeps other scripts, accents and emoji, in composed form", () => {
     for (const title of [
       "\u{1F4DE} Ren\u00e9",

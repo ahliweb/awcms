@@ -1850,8 +1850,7 @@ suite("a follow-up task made by staff (#2337)", () => {
       const row = async () =>
         plain(
           (await getAdminSql()`
-            SELECT to_jsonb(t) - 'title' - 'title_erased_at' - 'version'
-                     - 'updated_at' AS rest,
+            SELECT to_jsonb(t) - 'title' - 'title_erased_at' AS rest,
                    title, title_erased_at
             FROM awcms_crm_follow_up_tasks t WHERE id = ${task}
           `) as {
@@ -1864,6 +1863,7 @@ suite("a follow-up task made by staff (#2337)", () => {
       await asApp(complete(task));
 
       const before = await row();
+      const shown = await asApp((tx) => fetchTaskDetail(tx, TENANT, task));
 
       expect(before.title).toBe(TITLE);
       await lift(id);
@@ -1873,7 +1873,12 @@ suite("a follow-up task made by staff (#2337)", () => {
 
       expect(after.title).toBeNull();
       expect(after.title_erased_at).not.toBeNull();
+      // The version and the time of change too: a reader cannot tell that a hold
+      // had kept the title.
       expect(after.rest).toEqual(before.rest);
+      expect(await asApp((tx) => fetchTaskDetail(tx, TENANT, task))).toEqual(
+        shown
+      );
       // The lead is alive, so the open task keeps its title.
       expect(
         (await tasksOf(lead)).find((entry) => entry.id === live)
@@ -1900,12 +1905,17 @@ suite("a follow-up task made by staff (#2337)", () => {
         asApp(
           (tx) => tx`
             UPDATE awcms_crm_follow_up_tasks
-            SET ${tx(set)}, version = version + 1, updated_at = now()
+            SET ${tx(set)}
             WHERE id = ${task}
           `
         );
 
       for (const [what, set] of Object.entries({
+        "a new version with the title": { title: null, version: 99 },
+        "a new time of change with the title": {
+          title: null,
+          updated_at: new Date(0)
+        },
         "another outcome": { outcome: "other" },
         "another outcome with the title": { title: null, outcome: "other" },
         "another title": { title: "Phone somebody else" },

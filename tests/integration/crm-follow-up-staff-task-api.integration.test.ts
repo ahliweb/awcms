@@ -407,6 +407,22 @@ suite("POST /crm-follow-up/leads/{leadId}/tasks (#2337)", () => {
         expect(JSON.stringify(res.body), what).not.toMatch(/marigold/i);
       }
 
+      // What the form reads to say where the character is.
+      const hidden = await createTask(person.token, lead, {
+        ...good,
+        title: `Marigold${String.fromCodePoint(0x200b)}`
+      });
+
+      expect(hidden.status).toBe(400);
+      expect(hidden.body.error!.details).toEqual([
+        {
+          field: "title",
+          message: "title has a control or invisible character.",
+          code: "INVISIBLE_CHARACTER",
+          position: 8
+        }
+      ]);
+
       expect((await createTask(person.token, "nope")).status).toBe(400);
       expect(
         (await createTask(person.token, lead, good, null)).body.error!.code

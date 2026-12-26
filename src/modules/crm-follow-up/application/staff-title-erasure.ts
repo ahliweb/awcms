@@ -104,10 +104,16 @@ async function erasePage(
 
   if (ended.length === 0) return { erased: 0, held: false, last };
 
+  // A closed task keeps its version and its time of change (`sql/1023`): a new
+  // one would tell every reader that a legal hold had kept the title.
   // SKIP LOCKED: a task somebody is closing right now loses its title there.
   const erased = (await tx`
     UPDATE awcms_crm_follow_up_tasks
-    SET title = NULL, version = version + 1, updated_at = now()
+    SET title = NULL,
+        version = version
+          + (CASE WHEN status IN ('completed', 'cancelled') THEN 0 ELSE 1 END),
+        updated_at = CASE WHEN status IN ('completed', 'cancelled')
+          THEN updated_at ELSE now() END
     WHERE tenant_id = ${tenantId} AND id IN (
       SELECT id FROM awcms_crm_follow_up_tasks
       WHERE tenant_id = ${tenantId} AND source = 'staff' AND title IS NOT NULL
