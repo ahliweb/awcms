@@ -102,7 +102,7 @@ describe("the list screen", () => {
   );
 
   test("the search box goes to the query and never filters the loaded rows", () => {
-    expect(page).toContain("name: nameSearch");
+    expect(page).toContain("filters: { ...query.filters, name: nameSearch }");
     expect(page).toContain('searchLabel={t("Search by name")}');
     expect(page).not.toMatch(/leads\.filter\(/);
     expect(page).not.toContain("the search covers only these");

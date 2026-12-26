@@ -41,7 +41,8 @@ import {
 /**
  * `GET /api/v1/crm-leads/leads` (Issue #1166) — the tenant's leads, newest
  * first, keyset-paginated, with MASKED contact points only. Filters: pipeline,
- * stage category, owner; soft-deleted rows only with `includeDeleted=true`,
+ * stage category, owner, first source, part of the name (Issue #2339);
+ * soft-deleted rows only with `includeDeleted=true`,
  * which additionally requires `crm_leads.leads.restore` or
  * `crm_leads.leads.delete`.
  */

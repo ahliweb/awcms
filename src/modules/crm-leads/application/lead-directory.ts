@@ -32,6 +32,7 @@ import {
   keyedHashPrimary
 } from "../../../lib/security/field-encryption";
 import type { CrmLeadsRings } from "../domain/crm-leads-config";
+import { containsPattern } from "../../_shared/keyset-search";
 import { maskIdentifierValue } from "../../profile-identity/domain/identifier";
 import {
   CONTACT_POINT_AAD_PURPOSE,
@@ -521,6 +522,8 @@ export type LeadListFilter = {
    * already loaded.
    */
   sourceKind?: SourceKind | null;
+  /** Only leads whose display name contains this text, in any case (Issue #2339). */
+  name?: string | null;
   includeDeleted: boolean;
   /**
    * Only leads still in play (`status = 'open'`): a merged lead is a duplicate
@@ -596,6 +599,27 @@ function sourcePredicate(tx: Sql, sourceKind: SourceKind | null | undefined) {
     : tx`TRUE`;
 }
 
+/**
+ * The name filter (Issue #2339); `TRUE` when absent. `%`, `_` and `\` in the text
+ * match themselves. No index serves it: `ILIKE` is not leakproof, so under
+ * row-level security PostgreSQL runs it only on the rows the tenant policy let
+ * through. The other predicates (the covered pipelines above all) decide how
+ * many rows that is.
+ */
+function namePredicate(tx: Sql, name: string | null | undefined) {
+  if (!name) return tx`TRUE`;
+
+  // A name is stored as it was sent, so an accent may be composed or not. Two
+  // patterns cost less than `normalize()` on every row.
+  const composed = containsPattern(name);
+  const decomposed = containsPattern(name.normalize("NFD"));
+
+  return composed === decomposed
+    ? tx`l.display_name ILIKE ${composed} ESCAPE '\\'`
+    : tx`(l.display_name ILIKE ${composed} ESCAPE '\\'
+          OR l.display_name ILIKE ${decomposed} ESCAPE '\\')`;
+}
+
 /** Keyset page, newest first, live rows unless asked. Masked contact points only. */
 export async function listLeads(
   tx: Sql,
@@ -643,6 +667,7 @@ export async function listLeads(
       AND (${filter.stageCategory}::text IS NULL OR l.stage_category = ${filter.stageCategory}::text)
       AND ${ownerPredicate(tx, filter)}
       AND ${sourcePredicate(tx, filter.sourceKind)}
+      AND ${namePredicate(tx, filter.name)}
       AND (${filter.cursor?.createdAt ?? null}::timestamptz IS NULL
            OR (l.created_at, l.id) < (${filter.cursor?.createdAt ?? null}::timestamptz,
                                       ${filter.cursor?.id ?? null}::uuid))
@@ -782,6 +807,8 @@ export type StageCountsFilter = {
   ownerTenantUserId: string | null;
   unassigned?: boolean;
   sourceKind?: SourceKind | null;
+  /** As in {@link LeadListFilter.name}. */
+  name?: string | null;
   /**
    * As in {@link LeadListFilter.pipelineIds}: the confined caller's covered
    * pipelines, `null` = no restriction, `[]` = no query and all zeros.
@@ -840,6 +867,7 @@ export async function countLeadsByStage(
       AND (${filter.pipelineId}::uuid IS NULL OR l.pipeline_id = ${filter.pipelineId}::uuid)
       AND ${ownerPredicate(tx, filter)}
       AND ${sourcePredicate(tx, filter.sourceKind)}
+      AND ${namePredicate(tx, filter.name)}
   `;
   const categories = (await tx`
     SELECT l.stage_category, count(*)::int AS count

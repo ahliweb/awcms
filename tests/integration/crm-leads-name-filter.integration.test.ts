@@ -163,7 +163,8 @@ suite("crm_leads: find a lead by part of its name (Issue #2339)", () => {
     lead.percent = await make(world.pipe.a, "Teal 50% off_list\\end");
     lead.plain = await make(world.pipe.a, "Teal 50 of offblist end");
     // Written with a combining accent, as some keyboards send it.
-    lead.accent = await make(world.pipe.a, "Rene\u0301e Quillfeather");
+    await make(world.pipe.a, "Rene\u0301e Quillfeather");
+    await make(world.pipe.a, "Ren\u00e9e Quillfeather");
     await bulk(world.tenantId, lead.first, 205, "Filler person");
   });
 
@@ -197,7 +198,7 @@ suite("crm_leads: find a lead by part of its name (Issue #2339)", () => {
     }
 
     for (const name of ["Ren\u00e9e", "Rene\u0301e"]) {
-      expect(names(await list(world.wide, { name })), name).toHaveLength(1);
+      expect(names(await list(world.wide, { name })), name).toHaveLength(2);
     }
 
     expect(names(await list(world.wide, { name: "Nobody here" }))).toEqual([]);

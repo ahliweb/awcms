@@ -83,7 +83,8 @@ describe("validateStageCountsQuery", () => {
         pipelineId: OWNER,
         ownerTenantUserId: null,
         unassigned: true,
-        sourceKind: "manual"
+        sourceKind: "manual",
+        name: null
       }
     });
     expect(validateStageCountsQuery(params(""))).toEqual({
@@ -92,7 +93,8 @@ describe("validateStageCountsQuery", () => {
         pipelineId: null,
         ownerTenantUserId: null,
         unassigned: false,
-        sourceKind: null
+        sourceKind: null,
+        name: null
       }
     });
   });

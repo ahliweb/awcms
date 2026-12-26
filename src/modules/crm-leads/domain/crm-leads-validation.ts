@@ -19,6 +19,7 @@ import {
   EXTENSION_FIELD_STATUSES,
   EXTENSION_FIELD_TYPES,
   MAX_DISPLAY_NAME_LENGTH,
+  MIN_NAME_SEARCH_LENGTH,
   MAX_EXTENSION_ENUM_VALUES,
   MAX_EXTENSION_NUMBER,
   MAX_EXTENSION_VALUES_PER_REQUEST,
@@ -1774,6 +1775,8 @@ export type ListLeadsQuery = {
   unassigned: boolean;
   /** Only leads whose FIRST source touch has this kind (Issue #1673). */
   sourceKind: SourceKind | null;
+  /** Only leads whose display name contains this text (Issue #2339). */
+  name: string | null;
   includeDeleted: boolean;
   cursor: LeadCursor | null;
   limit: number;
@@ -1785,6 +1788,7 @@ const LIST_KEYS = [
   "ownerTenantUserId",
   "unassigned",
   "sourceKind",
+  "name",
   "includeDeleted",
   "cursor",
   "limit"
@@ -1853,6 +1857,47 @@ function readLeadFilters(
   };
 }
 
+/**
+ * The part of a name to search for (Issue #2339), trimmed and in composed form,
+ * or `null` when the text cannot be searched for: fewer than 3 or more than 120
+ * characters, or a control character (PostgreSQL cannot take a NUL).
+ */
+export function leadNameSearch(value: string): string | null {
+  const name = value.trim().normalize("NFC");
+  const length = [...name].length;
+
+  return length < MIN_NAME_SEARCH_LENGTH ||
+    length > MAX_DISPLAY_NAME_LENGTH ||
+    /\p{Cc}/u.test(name)
+    ? null
+    : name;
+}
+
+/**
+ * The `name` filter of the list and of the counts. Not in
+ * {@link readLeadFilters}: the export shares that one, and its file never
+ * contains a name. The error does not repeat the value.
+ */
+function readNameFilter(
+  params: URLSearchParams,
+  errors: FieldError[]
+): string | null {
+  const raw = params.get("name");
+
+  if (raw === null) return null;
+
+  const name = leadNameSearch(raw);
+
+  if (name === null) {
+    errors.push({
+      field: "name",
+      message: `name must be ${MIN_NAME_SEARCH_LENGTH}-${MAX_DISPLAY_NAME_LENGTH} characters.`
+    });
+  }
+
+  return name;
+}
+
 /** Out-of-range values are REJECTED, not clamped. */
 export function validateListLeadsQuery(
   params: URLSearchParams
@@ -1866,6 +1911,7 @@ export function validateListLeadsQuery(
   }
 
   const filters = readLeadFilters(params, errors);
+  const name = readNameFilter(params, errors);
   const stageCategory = params.get("stageCategory");
   const includeDeleted = params.get("includeDeleted");
   const rawCursor = params.get("cursor");
@@ -1906,6 +1952,7 @@ export function validateListLeadsQuery(
         valid: true,
         value: {
           ...filters,
+          name,
           stageCategory: (stageCategory as StageCategory | null) ?? null,
           includeDeleted: includeDeleted === "true",
           cursor,
@@ -1977,13 +2024,15 @@ export type StageCountsQuery = {
   ownerTenantUserId: string | null;
   unassigned: boolean;
   sourceKind: SourceKind | null;
+  name: string | null;
 };
 
 const STAGE_COUNTS_KEYS = [
   "pipelineId",
   "ownerTenantUserId",
   "unassigned",
-  "sourceKind"
+  "sourceKind",
+  "name"
 ];
 
 /** The query of `GET /leads/stage-counts` (Issue #1673): the list's filters minus the stage category and the paging. */
@@ -1999,8 +2048,9 @@ export function validateStageCountsQuery(
   }
 
   const filters = readLeadFilters(params, errors);
+  const name = readNameFilter(params, errors);
 
   return errors.length > 0
     ? { valid: false, errors }
-    : { valid: true, value: filters };
+    : { valid: true, value: { ...filters, name } };
 }
