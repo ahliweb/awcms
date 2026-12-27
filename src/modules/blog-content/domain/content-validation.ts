@@ -112,6 +112,55 @@ export function validateExcerptField(value: unknown): ValidationError | null {
   return null;
 }
 
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === "object" && value !== null && !Array.isArray(value);
+}
+
+/**
+ * The first value in `blocks` that is not of its type. A block of a type that
+ * nobody renders passes: it is stored as it was sent.
+ */
+function validateBlocks(blocks: unknown): ValidationError | null {
+  const refuse = (path: string, type: string): ValidationError => ({
+    field: `contentJson.${path}`,
+    message: `contentJson.${path} must be ${type}.`
+  });
+
+  if (blocks === undefined) return null;
+  if (!Array.isArray(blocks)) return refuse("blocks", "an array");
+
+  for (const [index, block] of blocks.entries()) {
+    const path = `blocks[${index}]`;
+
+    if (!isRecord(block)) return refuse(path, "an object");
+
+    const { type = "", items = [] } = block;
+
+    if (typeof type !== "string") return refuse(`${path}.type`, "a string");
+    if (type !== "gallery") continue;
+    if (!Array.isArray(items)) return refuse(`${path}.items`, "an array");
+
+    for (const [itemIndex, item] of items.entries()) {
+      const itemPath = `${path}.items[${itemIndex}]`;
+
+      if (!isRecord(item)) return refuse(itemPath, "an object");
+
+      const { mediaType = "" } = item;
+
+      if (typeof mediaType !== "string") {
+        return refuse(`${itemPath}.mediaType`, "a string");
+      }
+
+      // The body format stores null next to `mediaObjectId`, and it comes back.
+      if (typeof (item.url ?? "") !== "string") {
+        return refuse(`${itemPath}.url`, "a string");
+      }
+    }
+  }
+
+  return null;
+}
+
 export function validateContentJsonField(
   value: unknown
 ): ValidationError | null {
@@ -130,7 +179,7 @@ export function validateContentJsonField(
     };
   }
 
-  return null;
+  return validateBlocks((value as Record<string, unknown>).blocks);
 }
 
 export function validateContentTextField(

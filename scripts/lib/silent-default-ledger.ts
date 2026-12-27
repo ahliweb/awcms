@@ -52,46 +52,6 @@ export const SILENT_DEFAULTS: Readonly<Record<string, readonly string[]>> = {
     "challengeId",
     "challengeToken"
   ],
-  "POST /api/v1/blog/menus": ["items[].sortOrder"],
-  "PATCH /api/v1/blog/menus/{id}": ["items[].sortOrder"],
-  "POST /api/v1/blog/pages": [
-    "contentJson.blocks",
-    "contentJson.blocks[]",
-    "contentJson.blocks[].items",
-    "contentJson.blocks[].items[]",
-    "contentJson.blocks[].items[].mediaType",
-    "contentJson.blocks[].items[].url",
-    "contentJson.blocks[].type"
-  ],
-  "PATCH /api/v1/blog/pages/{id}": [
-    "contentJson.blocks",
-    "contentJson.blocks[]",
-    "contentJson.blocks[].items",
-    "contentJson.blocks[].items[]",
-    "contentJson.blocks[].items[].mediaType",
-    "contentJson.blocks[].items[].url",
-    "contentJson.blocks[].type"
-  ],
-  "POST /api/v1/blog/posts": [
-    "contentJson.blocks",
-    "contentJson.blocks[]",
-    "contentJson.blocks[].items",
-    "contentJson.blocks[].items[]",
-    "contentJson.blocks[].items[].mediaType",
-    "contentJson.blocks[].items[].url",
-    "contentJson.blocks[].type"
-  ],
-  "PATCH /api/v1/blog/posts/{id}": [
-    "contentJson.blocks",
-    "contentJson.blocks[]",
-    "contentJson.blocks[].items",
-    "contentJson.blocks[].items[]",
-    "contentJson.blocks[].items[].mediaType",
-    "contentJson.blocks[].items[].url",
-    "contentJson.blocks[].type"
-  ],
-  "POST /api/v1/blog/templates": ["isActive"],
-  "POST /api/v1/blog/widgets": ["bodyText", "isActive"],
   "POST /api/v1/comments": [
     "*",
     "authorDisplayName",
@@ -128,8 +88,6 @@ export const SILENT_DEFAULTS: Readonly<Record<string, readonly string[]>> = {
     "decisionReason"
   ],
   "POST /api/v1/media/objects/{id}/download-url": ["ttlSeconds"],
-  "POST /api/v1/news-portal/ad-placements": ["isActive"],
-  "POST /api/v1/news-portal/homepage-sections": ["isEnabled"],
   "POST /api/v1/newsletter/subscribe": [
     "*",
     "challengeAnswer",
