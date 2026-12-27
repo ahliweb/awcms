@@ -752,10 +752,16 @@ paths:
                   type: string
                 bodyText:
                   type: string
+                  default: ""
+                  description: A value that is not a string is refused with 400 and named.
                 isActive:
                   type: boolean
+                  default: true
+                  description: A value that is not a boolean is refused with 400 and named.
                 sortOrder:
                   type: integer
+                  default: 0
+                  description: A value that is not an integer is refused with 400 and named.
       responses:
         "200":
           description: Widget created.
@@ -1435,6 +1441,7 @@ components:
       properties:
         blocks:
           type: array
+          description: On a write, a value that is not an array of objects is refused with 400 and named. So is a block type that is not a string, and in a gallery an items value that is not an array of objects or a mediaType or url that is not a string.
           items:
             $ref: "#/components/schemas/BlogContentBlock"
     BlogMenu:
@@ -1551,6 +1558,7 @@ components:
           description: Required for `url`. An absolute http(s) URL, validated at write time by the same check `canonicalUrl` uses.
         sortOrder:
           type: integer
+          description: On a write that leaves it out, the position in the list. A value that is not an integer is refused with 400 and named.
     BlogPost:
       type: object
       required:
@@ -2143,21 +2151,29 @@ components:
           pattern: ^[a-z]{2}(-[A-Z]{2})?$
           description: Language for the title and the body of the confirmation mail. Default is the tenant's default language.
         challengeId:
-          type: string
+          type:
+            - string
+            - "null"
           maxLength: 4096
-          description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default); absent and ignored otherwise. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
+          description: "Public-form challenge field (Issue #1353). Sent only when a challenge provider is switched on (off by default). Null counts as not sent. A value of any other type is refused with 400 `VALIDATION_ERROR`, also when no provider is on. Which of `challengeId`, `challengeAnswer` and `challengeToken` a provider reads is that provider's own contract."
         challengeAnswer:
-          type: string
+          type:
+            - string
+            - "null"
           maxLength: 4096
           description: "Public-form challenge field (Issue #1353); see `challengeId`."
         challengeToken:
-          type: string
+          type:
+            - string
+            - "null"
           maxLength: 4096
           description: "Public-form challenge field (Issue #1353); see `challengeId`. Cloudflare Turnstile reads this field, and still accepts the older `turnstileToken`."
         turnstileToken:
-          type: string
+          type:
+            - string
+            - "null"
           maxLength: 4096
-          description: "Legacy spelling of `challengeToken` for the Cloudflare Turnstile provider (Issue #186). Ignored when no provider is switched on."
+          description: "Legacy spelling of `challengeToken` for the Cloudflare Turnstile provider (Issue #186). Leave it out, or send null or a text; a value of any other type is refused with 400, also when Turnstile is off."
       description: There is deliberately no consent field. PRD §30 forbids a pre-ticked consent, and having no field at all is stronger than defaulting one to false — consent is recorded when the confirmation link is followed, so it cannot be defaulted, pre-ticked, or inferred from a submission.
     NewsletterTokenRequest:
       type: object

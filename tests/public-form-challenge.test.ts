@@ -418,14 +418,44 @@ describe("fail-closed", () => {
     expect(fixture.verifyCalls).toBe(0);
   });
 
-  test("non-string fields count as absent", async () => {
+  test("a field that is not text is refused and named", async () => {
     const response = await enforcePublicFormCaptcha(request(), "f", {
       challengeToken: { $ne: 1 }
     });
 
+    expect(response?.status).toBe(400);
+    expect((await body(response)) as object).toMatchObject({
+      error: {
+        code: "VALIDATION_ERROR",
+        message: "challengeToken must be a string or null."
+      }
+    });
+    expect(fixture.verifyCalls).toBe(0);
+  });
+
+  test("a field that is null counts as not sent", async () => {
+    const none = {
+      challengeId: null,
+      challengeAnswer: null,
+      challengeToken: null
+    };
+
+    const asked = await enforcePublicFormCaptcha(request(), "f", none);
+    expect((await body(asked)) as object).toMatchObject({
+      error: { code: "CHALLENGE_REQUIRED" }
+    });
+    expect(fixture.verifyCalls).toBe(0);
+
+    fixture.verify = async () => ({ ok: true });
     expect(
-      ((await body(response)) as { error: { code: string } }).error.code
-    ).toBe("CHALLENGE_REQUIRED");
+      await enforcePublicFormCaptcha(request(), "f", {
+        ...none,
+        challengeToken: "beside_null"
+      })
+    ).toBeNull();
+
+    fixture.mode.enabled = false;
+    expect(await enforcePublicFormCaptcha(request(), "f", none)).toBeNull();
   });
 
   test("the burn memory is bounded", async () => {
