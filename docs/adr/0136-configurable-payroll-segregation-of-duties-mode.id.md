@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0136-configurable-payroll-segregation-of-duties-mode.md)
 
-<!-- i18n-source-hash: sha256:34d31603a1fc52dc1f38503c7d8a0ad391a81cf1023c753556df5d63d54c7529 -->
+<!-- i18n-source-hash: sha256:59461d381b10496914e963a447322bf47dfece9f9514d24615285e564da6b525 -->
 
 # ADR-0136 — Pemisahan tugas payroll dapat dikonfigurasi per tenant (ketat secara default, dapat dilonggarkan ke siapkan ≠ setujui)
 
@@ -60,9 +60,11 @@ Kalimat "aturan per-instance database tidak bisa dikonfigurasi hilang" menjadi: 
 
 Tes yang diwajibkan (ketat, longgar, peralihan mode, izin, idempotency, step-up, isolasi, kredensial mesin) adalah 22 baris SOD1–SOD22 pada bagian 7.5 paket, dengan skenario penerimaan S9 dan S9a di bagian 12. Itu adalah persyaratan bagi issue implementasi.
 
-### 7. Amendemen A1 (Diusulkan, 28 Oktober 2026): tugas pembalikan dan aturan pemulihan run berbayar (temuan PS-02, Issue #956)
+### 7. Amendemen A1 (diusulkan 28 Oktober 2026, diterima 27 Desember 2026): tugas pembalikan dan aturan pemulihan run berbayar (temuan PS-02, Issue #956)
 
-**Status amendemen ini: Diusulkan.** ADR-0136 tetap Diterima untuk §1 sampai §6. Bagian ini adalah rekomendasi yang berlaku hanya ketika maintainer menerimanya **dan** penasihat hukum menjawab L-C3 pada daftar periksa hukum paket (`hr-payroll.md` §17.3). Issue #957 tidak boleh menetapkan kolom pembalikan sebelum keduanya. Tidak ada yang diimplementasikan. **Pembaruan 2026-12-27:** L-C3 terjawab (paling banyak 50 persen dari tiap pembayaran); yang kurang hanya penerimaan pemelihara, lihat amandemen di akhir.
+**Status amandemen ini: Diterima** (27 Desember 2026, lihat amandemen terakhir di akhir berkas). Teks berikut adalah status sebagaimana adanya sebelum penerimaan.
+
+**Status sebelum 27 Desember 2026: Diusulkan.** ADR-0136 tetap Diterima untuk §1 sampai §6. Bagian ini adalah rekomendasi yang berlaku hanya ketika maintainer menerimanya **dan** penasihat hukum menjawab L-C3 pada daftar periksa hukum paket (`hr-payroll.md` §17.3). Issue #957 tidak boleh menetapkan kolom pembalikan sebelum keduanya. Tidak ada yang diimplementasikan. **Pembaruan 2026-12-27:** L-C3 terjawab (paling banyak 50 persen dari tiap pembayaran); yang kurang hanya penerimaan pemelihara, lihat amandemen di akhir.
 
 **Konteks.** Tinjauan keamanan (paket §17.2, PS-02, memblokir) menemukan dua celah. (a) `reverse` (R) hanya dibatasi terhadap P: orang yang menghitung, menyetujui, atau memfinalisasi run asli dapat membaliknya, dan tidak ada yang mensyaratkan orang kedua menyetujui run pembalikan. (b) Paket membalik run finalized atau **berbayar** lalu membiarkan run reguler baru menghitung ulang; uang yang tercatat dibayar tidak dipulihkan oleh pembalikan, sehingga run pengganti membayar karyawan lagi, dan issue #962 memperburuknya dengan membuka kembali akrual komisi.
 
@@ -103,3 +105,11 @@ Tes yang diwajibkan (ketat, longgar, peralihan mode, izin, idempotency, step-up,
 - Karena itu butir 3 A1 berubah: mesin **menegakkan batas itu** dan membawa sisanya ke depan sebagai `recovery_remaining`. Penasihat hukum bukan lagi syarat A1.
 - **A1 tetap Diusulkan.** Hanya pemelihara yang dapat menerimanya, dan #957 tidak boleh menetapkan kolom pembalikan sebelum itu.
 - Tidak ada yang diimplementasikan.
+
+## Amandemen 2026-12-27, kedua — Amandemen A1 diterima
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27, sekitar 13.30 WIB ("terima A1").
+- **Diterima:** Amandemen A1 (bagian 7) dengan perubahan pada amandemen di atas. Pembalikan adalah run tersendiri, dihitung dan disetujui oleh orang selain yang memintanya. Kelebihan bayar dipotong dari gaji berikutnya, semua potongan bersama-sama mengambil **paling banyak 50 persen dari tiap pembayaran**, dan sisanya dibawa ke depan sebagai `recovery_remaining`.
+- Batas itu adalah pembacaan proyek sendiri atas PP 36/2021 Pasal 65, bukan nasihat hukum: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.id.md).
+- Kalimat di atas yang menyebut A1 Diusulkan, atau bahwa #957 harus menunggu penerimaan, menggambarkan waktu sebelum catatan ini.
+- Belum ada yang diimplementasikan.
