@@ -18,6 +18,7 @@ import {
   type BlogContentStatus,
   type BlogContentVisibility
 } from "../../../modules/blog-content/domain/post-status";
+import type { ChecklistRuleId } from "../../../modules/blog-content/domain/content-quality-checklist";
 import type { TaxonomyType } from "../../../modules/blog-content/domain/taxonomy-policy";
 import type {
   AdContentClass,
@@ -178,4 +179,54 @@ export function portableTextStyleLabel(
   if (value === "blockquote") return t("Quote");
 
   return t("Heading {level}", { level: value.slice(1) });
+}
+
+/**
+ * What keeps an article from being published, one text per rule of the content
+ * quality checklist (Issue #2428). The code is stored, so a rule that no longer
+ * exists shows its code.
+ */
+export function checklistBlockerLabel(
+  t: Translator["t"],
+  ruleId: string
+): string {
+  const LABELS: Record<ChecklistRuleId, string> = {
+    title_present: t("The title is missing"),
+    slug_valid: t("The slug is not valid"),
+    unsafe_html_rejected: t("The content holds HTML that is not allowed"),
+    excerpt_present: t("The excerpt is missing"),
+    meta_description_present: t("The meta description is missing"),
+    taxonomy_exists: t("No category or tag is chosen"),
+    scheduled_publish_time_valid: t("The scheduled time is not in the future"),
+    featured_image_exists: t("The featured image is missing"),
+    featured_image_verified_r2: t(
+      "The featured image is not a verified image of the media library"
+    ),
+    featured_image_alt_text: t("The featured image has no alternative text"),
+    featured_image_dimensions: t(
+      "The width and height of the featured image are not known"
+    ),
+    featured_image_mime_allowed: t(
+      "The file type of the featured image is not allowed"
+    ),
+    featured_image_size_within_policy: t(
+      "The file size of the featured image is not known"
+    ),
+    og_image_trusted: t(
+      "The featured image cannot be used when the article is shared"
+    ),
+    no_local_image_path: t("An image in the content uses a local file path"),
+    no_external_image_url: t(
+      "An image in the content is linked by address instead of chosen from the media library"
+    ),
+    gallery_images_verified: t(
+      "An image in the content is not a verified image of the media library"
+    ),
+    social_preview_image_ready: t("There is no image for sharing the article"),
+    social_preview_image_alt_text: t(
+      "The image for sharing the article has no alternative text"
+    )
+  };
+
+  return LABELS[ruleId as ChecklistRuleId] ?? ruleId;
 }
