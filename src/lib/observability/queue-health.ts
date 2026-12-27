@@ -32,6 +32,7 @@ import { recordGauge } from "./metrics-port";
 export const DELIVERY_QUEUES = [
   "email",
   "whatsapp",
+  "whatsapp_media",
   "telegram",
   "push",
   "object_sync"
@@ -94,6 +95,16 @@ const PROBES: Record<
       count(*) FILTER (WHERE status = 'sending' AND next_attempt_at < now())::int AS expired_leases
     FROM awcms_whatsapp_messages
     WHERE tenant_id = ${tenantId} AND status IN ('queued', 'retry_wait', 'sending')
+  `,
+  // Files people sent (Issue #2359): `waiting` and `fetching`.
+  whatsapp_media: (tx, tenantId) => tx`
+    SELECT
+      count(*) FILTER (WHERE status = 'waiting')::int AS pending,
+      COALESCE(EXTRACT(EPOCH FROM (now() - min(next_attempt_at)
+        FILTER (WHERE status = 'waiting' AND next_attempt_at <= now()))), 0)::int AS oldest_due_age_seconds,
+      count(*) FILTER (WHERE status = 'fetching' AND next_attempt_at < now())::int AS expired_leases
+    FROM awcms_whatsapp_media_requests
+    WHERE tenant_id = ${tenantId} AND status IN ('waiting', 'fetching')
   `,
   telegram: (tx, tenantId) => tx`
     SELECT

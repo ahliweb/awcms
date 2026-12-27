@@ -1,0 +1,13 @@
+-- The scheduled publish job reads whether a tenant uses managed media.
+--
+-- `blog:publish:scheduled` runs the content quality checklist, which reads
+-- `awcms_media_library_tenant_state` as soon as managed media is configured for
+-- the deployment. sql/053 gave `awcms_worker` nothing on that table, because no
+-- background job read it then. So with a separate worker login the read failed
+-- with "permission denied" (42501), the transaction of the tenant rolled back
+-- and its due articles stayed `scheduled`.
+--
+-- SELECT only: the job never turns the switch. The tenant isolation policy of
+-- sql/053 is FORCEd and binds the role to the tenant of the transaction.
+-- Forward-only; sql/053 is applied and is not edited.
+GRANT SELECT ON awcms_media_library_tenant_state TO awcms_worker;

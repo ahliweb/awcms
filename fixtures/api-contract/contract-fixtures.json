@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "b5a37aa0d38e507befd75c6c8b676d9f98b27bb1d509b62450041bbb97d3b76f",
-  "contentSha256": "1a001d402efc348e1b7d14647a39e6b7102088919cb8af4f876d1d334ff7d7e6",
+  "contractSha256": "e7c5d7dc1fdefd96c91b4282dad31b15703c29580e7c411e1c204303ab5ef876",
+  "contentSha256": "35a5b2d254d106685d03ccccd3c0e7d7d5effdf0af6c1437954a7c19e29b887f",
   "summary": {
-    "operations": 795,
-    "fixtures": 1979,
-    "declared": 88,
-    "generated": 1891,
+    "operations": 796,
+    "fixtures": 1983,
+    "declared": 89,
+    "generated": 1894,
     "skipped": 8
   },
   "sharedResponses": {
@@ -44485,6 +44485,61 @@
         }
       }
     },
+    "POST /api/v1/tenants/{id}/end-service": {
+      "responses": {
+        "200": {
+          "contentType": "application/json",
+          "source": "declared",
+          "value": {
+            "success": true,
+            "data": {
+              "tenantId": "00000000-0000-4000-8000-000000000001",
+              "status": "inactive",
+              "serviceEndedAt": "2026-12-31T00:00:00.000Z",
+              "changed": true
+            }
+          }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
+        "401": {
+          "$ref": "#/sharedResponses/Unauthorized"
+        },
+        "403": {
+          "$ref": "#/sharedResponses/Forbidden"
+        },
+        "404": {
+          "$ref": "#/sharedResponses/NotFound"
+        },
+        "409": {
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
+        },
+        "429": {
+          "$ref": "#/sharedResponses/RateLimited"
+        }
+      },
+      "operationId": "endTenantService",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "reason": "example"
+        }
+      }
+    },
     "POST /api/v1/tenants/{id}/restore": {
       "responses": {
         "200": {
@@ -44506,7 +44561,19 @@
           "$ref": "#/sharedResponses/Unauthorized"
         },
         "403": {
-          "$ref": "#/sharedResponses/Forbidden"
+          "contentType": "application/json",
+          "source": "generated",
+          "value": {
+            "success": false,
+            "error": {
+              "code": "example",
+              "message": "example"
+            },
+            "meta": {
+              "correlationId": "example",
+              "requestId": "example"
+            }
+          }
         },
         "404": {
           "$ref": "#/sharedResponses/NotFound"

@@ -54,15 +54,19 @@ function addRow(root: HTMLElement, after?: HTMLElement): HTMLElement | null {
 function splitOnEnter(root: HTMLElement): void {
   root.addEventListener("keydown", (event) => {
     if (event.key !== "Enter" || event.shiftKey || event.isComposing) return;
+    // Safari ends a composition with an Enter that only this code tells apart.
+    if (event.keyCode === 229) return;
     const block = (event.target as HTMLElement).closest<HTMLElement>(
       ".pt-block"
     );
     const row = block?.closest<HTMLElement>(".pt-row");
     const selection = window.getSelection();
     if (!block || !row || !selection?.rangeCount) return;
+    const range = selection.getRangeAt(0);
+    // A range that reaches into another row would move that row as well.
+    if (!block.contains(range.commonAncestorContainer)) return;
     event.preventDefault();
 
-    const range = selection.getRangeAt(0);
     range.deleteContents();
     range.setEnd(block, block.childNodes.length);
     const rest = range.extractContents();

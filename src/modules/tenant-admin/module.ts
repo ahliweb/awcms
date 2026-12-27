@@ -1,4 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
+import { FINANCIAL_RECORD_WINDOW } from "../_shared/financial-record-retention";
 import { PUBLIC_FORM_NAMES } from "../_shared/public-form-names";
 import { PLATFORM_SECTION_TENANT } from "../_shared/platform-sidebar-sections";
 
@@ -42,6 +43,52 @@ export const tenantAdminModule = defineModule({
    * settings are structures, not people; the links are administrator stamps,
    * except for the status transitions, which record who suspended a customer.
    */
+  dataLifecycle: [
+    {
+      key: "tenant_admin.tenants",
+      tableName: "awcms_tenants",
+      ownerModuleKey: "tenant_admin",
+      // Its tenant column is `id`: a dry run for a tenant counts that tenant's
+      // own row and no other.
+      scope: "tenant",
+      tenantColumn: "id",
+      // NULL until a platform operator ends the service, so a tenant that is
+      // still served is never due.
+      cursorColumn: "service_ended_at",
+      retentionClass: "financial_tax",
+      // ADR-0201 section 3: 10 years after the end of the financial year in
+      // which the service ended. The window counted from the end date is never
+      // shorter for a financial year of at most 12 months.
+      ...FINANCIAL_RECORD_WINDOW,
+      partition: {
+        eligible: false,
+        rationale: "One row per tenant; its ceiling is the number of customers."
+      },
+      archive: {
+        archivable: false,
+        port: "none",
+        rationale: "The row is the tenant itself; it is not moved elsewhere."
+      },
+      deletion: {
+        mode: "anonymize",
+        rationale:
+          "Financial records point at the row, so it stays with its id and code; legal_name and tenant_name are to be replaced by a neutral label. NOT BUILT: nothing replaces them today."
+      },
+      legalHold: { applicable: true, precedence: "overrides_retention" },
+      requiredIndexes: [
+        { columns: ["id"], purpose: "Primary key: one row per tenant." }
+      ],
+      batchLimit: 1,
+      backupRestoreNotes:
+        "Included in ordinary full-database backup and restore. The end date comes back with the row.",
+      executionMode: "delegated",
+      existingAdopter: {
+        purgeFunctionRef: "none — anonymization is not built; see Issue #1698",
+        description:
+          "No job anonymizes this row yet. The descriptor records the period and counts it from the recorded end of service."
+      }
+    }
+  ],
   subjectData: [
     {
       key: "tenant_admin.offices",
@@ -200,6 +247,20 @@ export const tenantAdminModule = defineModule({
       scope: "platform",
       description:
         "Lift a tenant suspension and resume service (ADR-0073). Separate from `disable` on purpose: during an incident you want someone who can bring a customer back without being able to cut one off"
+    },
+    {
+      activityCode: "tenant_lifecycle",
+      action: "retire",
+      scope: "platform",
+      description:
+        "End a tenant's service: stop serving it and record the date its retention period counts from"
+    }
+  ],
+  screensPending: [
+    {
+      permission: "tenant_admin.tenant_lifecycle.retire",
+      reason:
+        "/admin/tenants has no lifecycle control yet (suspend and restore neither)"
     }
   ]
 });

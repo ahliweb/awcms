@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:51ec1570943b86c51359f86fd47df1d60daf03ba25091aa1adced926cbae631f -->
+<!-- i18n-source-hash: sha256:b54198101e7be456a291e5e9587974798b269dc9d7feb5f2a33ab201193e06a4 -->
 
 # `booking`
 
@@ -67,7 +67,12 @@ occurrence), dibuat dan diserahkan ke satu antrean WhatsApp lewat
 reservasi tidak berubah; booking tidak menyimpan kontak, kredensial, antrean, atau
 panggilan provider. Pelanggan di-resolve ke penerima oleh
 `BookingReminderRecipientPort` yang didaftarkan deployment
-(`registerBookingReminderRecipients`); tanpa itu, job inert. Lihat
+(`registerBookingReminderRecipients`); tanpa itu, job inert. Job berjalan
+sebagai `awcms_worker`, yang tidak boleh membaca `awcms_profile_identifiers`
+(perlu bila port menjawab dengan profil, bukan nomor telepon) maupun
+`awcms_offices` (perlu untuk templat pemasaran dengan pengirim yang terikat ke
+kantor): deployment yang memakai salah satunya memberikan haknya lewat migrasi
+sendiri. Lihat
 [`booking.md` §7.5](../../../docs/awcms/booking.id.md).
 
 Layar admin (Issue #942, tanpa migrasi, tanpa perubahan API; modul `active`): enam
