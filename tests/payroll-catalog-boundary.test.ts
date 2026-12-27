@@ -207,15 +207,13 @@ describe("sql-statements", () => {
 });
 
 /** The marked, required payroll tables every healthy catalog has (Issue #1077, M1). */
-export const REQUIRED_RELATIONS: CatalogSnapshot["relations"] = [
-  "awcms_hr_commission_accruals",
-  "awcms_hr_commission_transitions"
-].map((name) => ({
-  name: `public.${name}`,
-  relkind: "r",
-  owner: "owner",
-  comment: "payroll-boundary: test"
-}));
+export const REQUIRED_RELATIONS: CatalogSnapshot["relations"] =
+  HEALTHY_PAYROLL_COLUMNS.map(({ relation }) => ({
+    name: relation,
+    relkind: "r",
+    owner: "owner",
+    comment: "payroll-boundary: test"
+  }));
 
 const REQUIRED_FKS: CatalogSnapshot["foreignKeys"] =
   HEALTHY_PAYROLL_FOREIGN_KEYS;

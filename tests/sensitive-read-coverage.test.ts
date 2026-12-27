@@ -2,9 +2,8 @@
  * Sensitive-read coverage (Issue #978, PS-18 (a)): an unaudited read path
  * cannot exist for the named reads.
  *
- * `hr_payroll` does not exist yet (#957 is blocked on a DPIA), so the gate is
- * exercised with a fixture module and fixture route sources shaped like the
- * ones phase 3 will write. Each case plants one defect and asserts the gate
+ * The gate is exercised with a fixture module and fixture route sources shaped
+ * like those of `hr_payroll`. Each case plants one defect and asserts the gate
  * names it; the "clean" cases make sure the gate is not red about everything.
  */
 import { describe, expect, test } from "bun:test";
@@ -17,6 +16,7 @@ import {
 } from "../src/modules/_shared/sensitive-read-coverage";
 import {
   NOT_SENSITIVE_READS,
+  PENDING_PAYROLL_READS,
   SENSITIVE_READ_POLICIES,
   findSensitiveReadPolicy,
   validateSensitiveReadPolicies,
@@ -365,11 +365,13 @@ describe("evaluateSensitiveReadCoverage - default-deny classification", () => {
 });
 
 describe("the live repository", () => {
-  test("passes today: hr_payroll does not exist, so there is nothing yet to audit or to classify", () => {
-    const result = evaluateSensitiveReadCoverage(listModules(), []);
+  test("every policy and exemption is declared, or pending with its issue", () => {
+    const result = evaluateSensitiveReadCoverage(listModules(), [], [], {
+      pendingReads: PENDING_PAYROLL_READS
+    });
 
     expect(listModules().some((module) => module.key === "hr_payroll")).toBe(
-      false
+      true
     );
     expect(result.valid).toBe(true);
     expect(SENSITIVE_READ_POLICIES.length).toBeGreaterThanOrEqual(5);

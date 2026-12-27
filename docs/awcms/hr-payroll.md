@@ -538,8 +538,17 @@ in this repository.
 `currency_code`, `status` (`proposed`, `approved`, `rejected`), `proposed_by`,
 `approved_by`. A change is proposed by one person and approved by a different one
 (self-approval guard); `approved_by <> proposed_by` is also a CHECK. A version whose
-`effective_from` lies in a **locked** period is refused (`backdate` is the
-high-risk action for the narrower case of an open period before today).
+`effective_from` is on or before the last day of **any locked** period is refused: it
+would be the pay in force in that period. **Built (#957, first slice)** with four
+details this pack did not settle. A date in the past needs a reason code, when it is
+proposed and again when it is approved; there is no separate `backdate` permission.
+"The past" is before today in the time zone of the tenant. Several approved versions may
+share a date: each version has a number that counts up per employment, and the highest is
+in force, which is how a wrong amount is corrected. A proposal can be
+rejected or withdrawn at any time, but never by the person it pays.
+**The approver needs two permissions.** `compensation.approve` decides,
+`compensation.read` shows the amount. A person who holds only the first decides without
+seeing what is decided, so give both to whoever approves pay.
 `awcms_hr_payout_accounts`: bank or wallet reference per employment, classification
 `sensitive`; **decided by [ADR-0137](../adr/0137-payout-account-encryption-at-rest-and-keyed-hashing.md)
 (design only; nothing implemented)**: the account number is stored only as AES-256-GCM
@@ -551,7 +560,18 @@ identifier pattern of ADR-0128, whose unkeyed hash is not reused here).
 ### 7.2 Periods, runs, lines, payslips
 
 `awcms_hr_payroll_periods`: `period_key` (`2026-10`), `starts_on`, `ends_on`,
-`pay_date`, `status` (`open`, `locked`), lock stamps. **There is no unlock**; a
+`pay_date`, `status` (`open`, `locked`, `voided`), lock and void stamps. **A tenant has one calendar**: one
+period per month key, at most 62 days long, never overlapping. **A tenant with both
+weekly and monthly staff is not supported yet.** A period cannot be edited or deleted. A
+mistyped one is **voided** while it is still open, with a reason code
+(`POST /periods/{id}/void`, permission `periods.create`): its month and its days are free
+again, the row stays in the list, and it closes no date. Voiding is final. **For #960:** a
+period may be locked only when its last day is today or earlier and every earlier period
+that is not voided is locked. A lock closes every date before the end of the period, so a
+lock on a mistyped far period would close them all. A period may be voided only while no
+run refers to it, in any state, a cancelled run included: a run must not lose the month it
+was made for. The database refuses it from the slice that adds the runs (#957).
+**There is no unlock**; a
 mistake in a locked period is corrected by reversal, with the correction flowing as
 adjustment lines into the next open period. `awcms_hr_payroll_runs`: `period_id`,
 `run_no`, `kind` (`regular`, `off_cycle`, `reversal`), `status`, the ids of the
@@ -650,7 +670,7 @@ legal-ground field and a reference to its evidence.
 
 Duties are separate permissions: **C**alculate (`runs.calculate`), **A**pprove
 (`runs.approve`), **F**inalize (`runs.finalize`), **P**ay (`runs.pay`), **R**everse
-(`runs.reverse`), plus **K** compensation write (`compensation.update`) and
+(`runs.reverse`), plus **K** compensation write (`compensation.create`, `compensation.approve`) and
 **U** rule publish (`rules.publish`).
 
 | Pair held by one person                             | Strict mode (default) | Relaxed mode  | Role-level mechanism                                                            |
@@ -671,8 +691,10 @@ Duties are separate permissions: **C**alculate (`runs.calculate`), **A**pprove
 **Owner decision O7 (answered 2026-10-10, awcms-one DoR) and its decision record
 ADR-0136: separation of duties is configurable per tenant.** The strict column
 is the **default**: calculate ≠ approve ≠ pay. A tenant may **relax** it to
-**prepare ≠ approve**, and **the relaxation is audited**. Nothing here is
-implemented yet; the enforcement lands in Issue #957.
+**prepare ≠ approve**, and **the relaxation is audited**. Built so far (#957, first
+slice): the setting, where no row means `strict` in the database as well as in the
+handlers, the permission S, and every role-level rule below. The checks on a run arrive
+with the run tables.
 
 - **Modes.** A per-tenant setting `payroll_sod_mode` ∈ {`strict` (default),
   `relaxed`} in the module's settings. In `relaxed` mode the _preparer_ duties —
@@ -692,8 +714,7 @@ implemented yet; the enforcement lands in Issue #957.
   to set the scope of the check on their own decisions. S is held by a tenant
   administrator who does no payroll duty. A two-person payroll tenant therefore
   needs a third principal **for configuration only, not per run**; a tenant with no
-  such principal stays strict. Platform-level support must not hold S on a
-  tenant's behalf. Changing the mode also needs an `Idempotency-Key`, a reason
+  such principal stays strict. Changing the mode also needs an `Idempotency-Key`, a reason
   code, the conditional step-up of ADR-0141 §4 on **relaxing** (tightening is
   audited but does not demand step-up), and writes an audit row at `critical`
   severity carrying the actor and the before/after mode and no free text. Each run
@@ -701,6 +722,21 @@ implemented yet; the enforcement lands in Issue #957.
   `calculate`), and every audit row of a relaxed-mode run carries
   `sodMode: "relaxed"`, so changing the setting later never alters a run already
   in flight.
+- **A support session never reaches pay (owner decisions, 27 December 2026; built,
+  #957).** A person of a partner or of the platform can enter a tenant through a support
+  session that the tenant approved (ADR-0090). Such a session is refused on **every**
+  `hr_payroll` permission, whatever role the tenant gave it: it sees no amount, proposes
+  nothing, decides nothing, writes no period and changes no mode. The same holds for
+  every `hr_commission` permission, because commission is pay too; commission is in use, so
+  there this is a change of behavior. The refusal is one rule in the authorization
+  chokepoint, over the modules that own payroll data and not over the go-live switch, so a
+  route added later is closed from its first day. It also covers the page "My commission",
+  and the subject export withholds the payroll and commission tables from such a session. A
+  machine credential is refused on every route of `hr_payroll` as well. **What such a
+  session can still see:** with the permission to read the audit trail it sees that a pay
+  version or a commission changed, with the employment id and, for a pay version, its start
+  date. An audit row never carries an amount. The page of domain events shows it the same
+  trace for a voided commission, also without an amount.
 - **Per-instance rules in the database.** `approved_by <> calculated_by` and
   `approved_by <> paid_by` hold **in both modes, unconditionally**.
   `finalized_by <> calculated_by` and `paid_by` differing from `calculated_by` and
@@ -817,6 +853,7 @@ Commission accrual:     pending ──approve──> approved ──release─�
                                 (no money moved)                       (new negative row)
 
 Payroll period:         open ──lock──> locked              (no unlock)
+                           └────void──> voided              (a typing mistake; final)
 
 Payroll run:            draft ──calculate──> calculated ──approve──> approved
                           │  ^ recalc ┘          │                     │
@@ -875,7 +912,8 @@ awcms_hr_pay_rule_sets 1--n awcms_hr_pay_rule_versions   (runs snapshot the vers
 | ----------------------------- | ---------------------------------------------- | ------------------------------------------------------------------- | -------------- |
 | `awcms_hr_compensation`       | effective-dated salary versions                | SELECT, INSERT, UPDATE (status only)                                | **sensitive**  |
 | `awcms_hr_payout_accounts`    | bank or wallet reference, mask, hash           | SELECT, INSERT, DELETE (audited)                                    | **sensitive**  |
-| `awcms_hr_payroll_periods`    | period and lock                                | SELECT, INSERT, UPDATE (lock only)                                  | confidential   |
+| `awcms_hr_payroll_settings`   | segregation mode of the tenant                 | SELECT, INSERT, UPDATE                                              | internal       |
+| `awcms_hr_payroll_periods`    | period and lock                                | SELECT, INSERT, UPDATE (lock or void)                               | confidential   |
 | `awcms_hr_payroll_runs`       | run header, snapshot ids, totals, actor stamps | SELECT, INSERT, UPDATE (trigger-limited)                            | **sensitive**  |
 | `awcms_hr_payroll_run_lines`  | per employee per element amounts               | SELECT, INSERT, UPDATE/DELETE while draft/calculated only (trigger) | **sensitive**  |
 | `awcms_hr_payslips`           | derived immutable payslip                      | SELECT, INSERT, UPDATE (`released_at`, `acknowledged_at`)           | **sensitive**  |
@@ -958,7 +996,7 @@ migration, granted to **no** role, and delivered to existing tenants by
 | · accruals                   | read (**own**, scope), create (port/adapter), **approve** (high), **cancel**=void (high), **release** (high), **pay** (high, new action), **reverse** (high) | beneficiary cannot approve own (self-approval guard) |
 | `hr_payroll` · compensation  | read, create, **approve** (high)                                                                                                                             | salary; no list shows amounts without `read`         |
 | · payout_accounts            | read (masked), update, **reveal** (high)                                                                                                                     | `no-store`, audited, step-up per phase 3 decision    |
-| · periods                    | read, create, **lock** (high)                                                                                                                                | no unlock                                            |
+| · periods                    | read, create (also voids), **lock** (high)                                                                                                                   | no unlock                                            |
 | · runs                       | read (scope), create, **calculate** (high, new), **approve** (high), **finalise** (high), **pay** (high, new), **reverse** (high), cancel (high)             | §7.5                                                 |
 | · payslips                   | read (**own**), **release** (high)                                                                                                                           | employee sees own after release only                 |
 | · rules                      | read, create, **publish** (high), **retire** (high)                                                                                                          |                                                      |
@@ -1004,6 +1042,7 @@ absent.
 | payout account **reveal**                 | no (a read)              | warning, records THAT a disclosure happened, never what                          | —                                                                |
 | sensitive **read** (§13.3)                | no (a read)              | info once per actor, kind and window; warning at each decade of reads or records | —                                                                |
 | **export** and export download (§13.3)    | no (a read)              | warning, every time, never coalesced                                             | —                                                                |
+| period add / void                         | yes                      | info / warning                                                                   | state check                                                      |
 | period lock                               | yes                      | critical                                                                         | state check                                                      |
 | run create / **calculate**                | yes                      | info / warning                                                                   | unique `(period, run_no)`; state check                           |
 | run **approve**                           | yes                      | warning                                                                          | state check                                                      |
@@ -1187,8 +1226,8 @@ deployment records what differs there.
 Finding PS-18 had two halves: a read of salary left no trace, and nothing stopped
 a projection, a search index or an export from becoming a second, wider copy of
 payroll. Both controls are **generic and already in the repository**, so the first
-payroll route cannot be written without them. They are gates today; they bite on
-the day `hr_payroll` declares its first permission or route.
+payroll route cannot be written without them. Since #957 `hr_payroll` is registered, so
+both gates now apply to real routes.
 
 **A. Audit of sensitive reads.** `recordSensitiveRead(tx, { permission, actorTenantUserId,
 itemCount, resourceIds })` (`src/modules/logging/application/sensitive-read-audit.ts`)
@@ -1226,6 +1265,9 @@ that permission; (2) `hr_payroll` declares a `read`, `list`, `export` or `downlo
 permission with neither a policy nor an entry (with a reason) in
 `NOT_SENSITIVE_READS`: default-deny, so a NEW read permission cannot be unaudited by
 omission; (3) a policy or exemption names a permission the module does not declare.
+The module arrives in slices, so `PENDING_PAYROLL_READS` names the five reads that a later
+issue declares. It delays finding (3) only, for those keys only. An entry is refused when
+it is not an `hr_payroll` permission, names no issue, or is no longer needed.
 Today the exemptions are `periods.read`, `rules.read`, `sod_policy.read`, the
 masked `payout_accounts.read` and `payout_accounts.reveal` (its own warning row). The check is syntactic (the call is in the file that
 guards the permission, not proven on every path); the helper itself is proven by
@@ -1522,10 +1564,11 @@ TRIGGER ... RENAME` on a payroll table and a direct write to `pg_class` /
   `PAYROLL_REQUIRED_TABLE_FINGERPRINTS`: every column with its type; each
   required trigger with its function, `tgtype` and the definition digest of
   its trigger function, and with no `WHEN`, no `UPDATE OF`, no arguments, not
-  deferrable and not a constraint trigger; each foreign key with its
+  deferrable and not a constraint trigger; the functions its rules call, by signature and
+  definition digest (`calledFunctions`, #957); each foreign key with its
   referencing and referenced columns and actions, enforced, validated and not
   deferrable. A difference is `payroll-fingerprint-drift`, so a schema change
-  to a required table, or a replaced trigger function, updates the fingerprint
+  to a required table, or a replaced trigger or called function, updates the fingerprint
   in the same PR. A non-family relation that lacks at most the fingerprint's
   `nameFreeTolerance` of the ledger's column TYPES (names ignored, extra
   columns not counted, a domain counted as its base type) is
@@ -1648,6 +1691,8 @@ payroll must come back from the same point in time.
 
 - Leave balances and accrual, loans, benefits, overtime _policy_ negotiation, and
   accounting posting are non-goals.
+- One payroll calendar per tenant: weekly and monthly staff in one tenant are not
+  supported yet (§7.2).
 - No HR org-unit hierarchy (office is the unit); no manager-line ABAC attribute.
 - Reveal of a payout account: step-up conditional on an enrolled factor and a
   per-actor rate limit, decided in ADR-0137 §4 (not unconditionally, ADR-0141 §4);

@@ -210,6 +210,8 @@ export const DEFAULT_MODULE_TYPE: Readonly<Record<string, string>> = {
   // ADR-0132 (Issue #950). Placed even though the module declares NO navigation
   // yet (`experimental`, no admin screen); see hr_workforce above.
   hr_commission: "identity",
+  // ADR-0132 (Issue #957). No navigation yet, and switched off by default.
+  hr_payroll: "identity",
   // Master reference data. This module DOES declare navigation now
   // (`/admin/idn-regions`, landed with ADR-0053/PR #332). The comment that used
   // to sit here said its operator screen lived in awcms-astro per ADR-0047 —

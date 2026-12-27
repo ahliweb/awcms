@@ -24,6 +24,34 @@
 export const KNOWN_UNREADABLE_DELEGATED_TABLES: string[] = [];
 
 /**
+ * Payroll tables with a delegated descriptor that `awcms_worker` can neither
+ * read nor count (Issue #957). The payroll boundary forbids the worker any path
+ * to them, a count-only function included, so the job does not ask: it reports
+ * them as not counted instead of recording a failed snapshot every day.
+ *
+ * Separate from `KNOWN_UNREADABLE_DELEGATED_TABLES`, which stays empty: this list
+ * is limited to payroll. `data-lifecycle:worker-grants:check` refuses an entry
+ * that is not a payroll table, names no issue, or is no longer needed (the worker
+ * can read the table, or its descriptor is not delegated any more).
+ */
+export const PAYROLL_NOT_COUNTED_DELEGATED_TABLES: Readonly<
+  Record<string, { issue: string; reason: string }>
+> = {
+  awcms_hr_compensation: {
+    issue: "#957",
+    reason: "salaries: no worker path, not even a count"
+  },
+  awcms_hr_payroll_periods: {
+    issue: "#957",
+    reason: "payroll family: the worker holds no privilege on it"
+  },
+  awcms_hr_payroll_settings: {
+    issue: "#957",
+    reason: "payroll family: the worker holds no privilege on it"
+  }
+};
+
+/**
  * Delegated table -> the count-only SECURITY DEFINER function the dry-run
  * planner calls for that table's delegated descriptor (Issue #1042,
  * `sql/303`). Signature `(p_table text, p_tenant_id uuid, p_cutoff timestamptz)

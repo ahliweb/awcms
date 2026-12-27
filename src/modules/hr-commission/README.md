@@ -88,6 +88,11 @@ The rule and ledger-management screens are still API-only.
   `defineTenantRoute`), and the five permissions are seeded by `sql/183`; a test
   proves each guard bites (holding every other permission is refused, holding only
   it succeeds).
+- **No support session.** A support session of a partner or of the platform is refused on
+  every permission of this module (`403 SUPPORT_SESSION_FORBIDDEN`), whatever role the
+  tenant gave it, on every route and on the page "My commission"; the subject export
+  withholds the accruals from it. Commission is pay (owner decision, 27 December 2026,
+  Issue #957; hr-payroll.md section 7.5).
 
 ## The accrual ledger (Issue #951)
 
