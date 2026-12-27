@@ -7,6 +7,7 @@
 - **Decision maker:** ahliweb (owner, "Setuju" (2026-11-02, answering the pending-decision summary); the maintainer approval this ADR requires, accepted 2026-11-02)
 - **Resolves:** Issue #1163 (the admission of a generic lead/prospect pipeline)
 - **Extends:** [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.md) (invariants I1 to I13 are binding; C4 and C5 define where the conversation and the customer live), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md) (a data subject is answered per tenant), [ADR-0137](0137-payout-account-encryption-at-rest-and-keyed-hashing.md) (ciphertext plus keyed hash for personal values), [ADR-0134](0134-descriptor-declared-domain-event-consumers.md), [ADR-0011](0011-capability-ports-for-cross-module-collaboration.md), [ADR-0055](0055-development-confined-to-awcms-and-awcms-astro.md) (upstream first), [ADR-0063](0063-ownership-grants-run-through-the-authorization-chokepoint.md), [ADR-0139](0139-cross-channel-notification-orchestration-not-admitted.md) (no facade, no fallback)
+- **Amended:** 2026-12-27 by [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md), see the amendment at the end.
 - **Related:** Issues #1139, #1140 (channel accounts), #1144 (inbound boundary), #1153 (website lead source), [ADR-0155](0155-website-engagement-is-an-intake-only-system-module-with-token-and-origin-provenance.md) (the `website_engagement` intake module, Proposed), #1164 (conversation projection and SLA), #1165 (follow-up cadence), #1166 (implementation), ADR-0152 (Proposed, Issue #1155) (Telegram contacts); downstream `ahliweb/awcms-one` #462 (CRM requirements standard), #463 (customer mapping), #464 (report projection) and its AW Business PRD; the `profile_identity` module and the `booking` module's opaque `external_customer_ref` ([ADR-0131](0131-generic-booking-module-admission.md))
 
 **Docs and governance only.** This ADR adds no module, table, migration, route, OpenAPI path, AsyncAPI channel or dependency. Table, route, event and permission names below are **illustrative working names** so that the invariants can be stated; #1166 fixes the real ones. It contains no stakeholder quotation: the requirement source (the five-page LPP ENTER stakeholder SRS, reached through `awcms-one` #462) was **not readable from this repository's session** when this ADR was written, and the issue itself records that its sections 4 and 5 are absent, so the pipeline below is an **analyst-derived platform admission**, not a verbatim source item. Reconciling it to #462 and the PRD is an acceptance item for the maintainer (O12).
@@ -230,7 +231,7 @@ erDiagram
 - **O2.** Is an **opportunity** object admitted now? Recommended: not in v1; a product that needs deal value gets its own ADR, so the lead does not grow a money field.
 - **O3.** One pipeline per business scope, or several (for example one per offering)? Recommended: several, each with its own revisions, a lead belongs to exactly one.
 - **O4.** Retention windows for unconverted, `lost` and `disqualified` leads, and the undo window for a merge. Recommended starting point: a tenant-set period within platform bounds, a shorter window for `lost`, a short merge-undo window of days.
-- **O5.** The deployment's controller or processor role and the **lawful basis** options the intake configuration offers (consent, contract steps, legitimate interest where the law allows). Needs the controller or counsel.
+- **O5.** The deployment's controller or processor role and the **lawful basis** options the intake configuration offers (consent, contract steps, legitimate interest where the law allows). **Decided on 2026-12-27**, see the amendment at the end.
 - **O6.** Is the optional `profile_id` link admitted in v1? Recommended: yes, as a human-verified, evidence-carrying step through `profile_identity`'s port, never automatic.
 - **O7.** Is lead-level SLA (first response, overdue) owned by #1164 (recommended) or by this module?
 - **O8.** May a tenant enable "create a lead from an inbound message" at all, and for which providers? Recommended: off by default, enabled per source with a stated lawful basis.
@@ -294,3 +295,51 @@ N2 asks for a human who verified the profile and does not name the methods, so t
 - **Decision maker:** the owner, in the choice dialogue of 2026-12-26.
 
 The port refuses every write while the deployment or the tenant has the module switched off. `recordRelationshipEnd` with `endedAt: null` ("the relationship is active again") is the one exception: it can only stop an erasure, and the retention sweep runs with the module off too. Reporting an END is still refused. The reason and the rest of the retention period are in [ADR-0189](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.md), amendment of the same date.
+
+## Amendment 2026-12-27 — O5 is decided (ADR-0201)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-27 (ADR-0201).
+- This is the project's own reading of the law, not legal advice: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md).
+
+- **Roles:** the tenant is controller of its leads, the operator is processor.
+- **Bases an intake or import may state:** `consent`, `pre_contract_request`, `contract`, `legal_obligation` and `legitimate_interest`. A request before a contract counts only when both sides intend to make an agreement (PP 33/2026 Pasal 42(1), in force from 16 January 2027).
+- **Import (#1675):** each file states consent (date, source, proof) or a request by the person. A file without it is refused, and so is `not_stated`. A task reminds the tenant to tell people whose data came from somebody else, within 30 working days (PP 33/2026 Pasal 64, in force from 16 January 2027).
+- Decided, not built: `crm_leads` still accepts `not_stated` as the default of an intake.
+- **The basis of a real list** is a fact only the tenant knows.
+
+## Addendum 2026-12-27 — one job may learn a number shortly before it is erased (Issue #2378)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-27, for the job that may hold the key, for which erasures are answered, for a sweep that does not wait, and for the 7 days. They replace the 96 hours decided the same morning; ADR-0189 gives the reason.
+
+A product module that must tell a person before their data is erased had no way to know whom to tell, or where. The addendum for #2336 rejected a send destination for background jobs until a decision of its own, because one job could then have read every contact of every tenant. This is that decision, and it does not give a job that reach.
+
+### What is decided
+
+1. **One job of a product may hold `CRM_LEADS_ENCRYPTION_KEYS`** and turn a stored value into a number. It gets that one ring, not the lookup ring. AWCMS has no such job and sends nothing.
+2. **The database decides whom it can ask about.** `awcms_crm_lead_erasure_notice_due` (`sql/1080`) answers `awcms_worker` with the leads of the transaction's tenant whose personal data the sweep erases within 7 days. It takes no lead id and no period. A tenant under a legal hold gets no answer.
+3. **It answers ciphertext** of the newest live phone, and how many live phones there are. A lead without one is answered too, with no destination, so that the controller can use another channel.
+4. **Two floors on the owner role.** `awcms_crm_lead_notice_reader` cannot log in, has no member and may only read named columns. RESTRICTIVE policies show it only those leads and their contact points that are not erased, so a changed function body reaches no further. `security:readiness` pins the function, the role and the policies.
+5. **The port `crm_lead` 1.6.0 adds `listLeadsNearingErasure`.** L6 now has two exceptions: this method and `resolveContactDestination`. The rest of L6 is unchanged.
+6. **One audit row for each page that is not empty,** with counts only: no lead id and no value.
+7. **The files that may import the adapter are a list in a test** (`tests/crm-leads-erasure-notice.test.ts`), empty now and of one job at most. The same test holds the list of jobs that get the key to that length.
+
+### What the job owes
+
+It tells one tenant at a time, commits before it sends, and keeps its own record of whom it told. It never writes the value to an event, an audit row, a log or a URL. When it stores the number for the notice after the erasure, it does so encrypted under its own keys, with its own retention and subject-data descriptors. The text of the notice is the product's.
+
+### Consequences
+
+- **Positive:** the number of a lead with more than 7 days left, under a hold or of another tenant cannot be reached this way, with the key or without it.
+- **Negative:** 7 days open more numbers at a time than 96 hours did: the erasures of a week instead of four days.
+- **Negative:** every job that runs as `awcms_worker` can call the function and read the ciphertext of those leads, tenant by tenant. Without the key it is no number. A login of its own for the notice job was offered and not chosen.
+- **Negative:** a job cannot learn yet that the name and the contact points of a former customer were erased, so the notice after the erasure is not possible for that group (ADR-0189, point 8 of its addendum).
+- **Negative:** the container of the notice job holds a key that opens every stored contact value. It must have no other way to that ciphertext, such as a copy of the database.
+- **Rollback:** take the key away from the job, or revoke EXECUTE in a new migration. Nothing is stored here.
+
+### Rejected alternatives
+
+- **No key for any job,** only ids and dates. Staff would have to send each notice by hand.
+- **The number in clear from the database.** The key would have to be there.
+- **An event for each lead that comes near.** An event is stored and read by others, and the lead can still move.
+
+The dates are in [ADR-0189](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.md), addendum of the same date.

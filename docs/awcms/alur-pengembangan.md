@@ -10,7 +10,7 @@
 > step says so — a gap that is written down is more useful than a gap that is
 > disguised.
 
-- **Flow version: v2.1.2**, amended by [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) (21 December 2026): v2.0.0 plus the security, architecture, performance and AI-output-quality items of the internal standard, in two pull requests. **This document carries both**: PR 1 (steps 1 to 4, 9, 10 to 12, 15 and 17) and PR 2 (the gate record, the gate-15 evidence table and the emergency path). The version follows what changed here, not the upstream number. The policy numbers are set by [ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md) (the RTO is provisional); only the ASVS level and legal deadlines stay "not yet set by the owner". See §Changelog.
+- **Flow version: v2.1.2**, amended by [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) (21 December 2026): v2.0.0 plus the security, architecture, performance and AI-output-quality items of the internal standard, in two pull requests. **This document carries both**: PR 1 (steps 1 to 4, 9, 10 to 12, 15 and 17) and PR 2 (the gate record, the gate-15 evidence table and the emergency path). The version follows what changed here, not the upstream number. The policy numbers are set by [ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md) (the RTO is provisional); only the ASVS level stays "not yet set by the owner"; legal deadlines are in [`legal-basis-and-retention.md`](legal-basis-and-retention.md) (ADR-0201; the project's reading of the law, not legal advice). See §Changelog.
 - **Base version v2.0.0**, adopted by
   [ADR-0156](../adr/0156-adopt-development-flow-v2-validated-ux-before-data-model-frontend-backend-integration-per-slice.md)
   (30 October 2026; generic source: the owner's internal cross-portfolio standard, DL-033). v2 moves
@@ -373,7 +373,7 @@ the label is created by the owner). Four rules:
 2. **Checker is not the author.** A sole owner marks the record `self-review` and
    does not approve it in the same session in which the artifact was written. A **session** is one agent conversation together with every sub-agent it started; the approval is the owner's own human action on GitHub in a different session, and for **gate 15** not earlier than the calendar day after the last commit of the artifact's SHA (the emergency path is exempt from that day; [ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md)).
 3. **An agent may fill in the checklist and gather evidence, but is never the sole decider of gate 9, and never decides gate 15 or a production release** ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.md) §5, [ADR-0196](../adr/0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.md)); it does not approve its own pull request.
-4. **Retention** of gate records is at least **24 months** from the release ([ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md)); an operational value, **not a legal claim** (statutory retention waits for legal counsel).
+4. **Retention** of gate records is at least **24 months** from the release ([ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md)); an operational value, **not a legal claim**: no text that was read sets a period for gate records ([ADR-0201](../adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md)).
 
 The Definition of **Done** in `CONTRIBUTING.md` is checked at the end; the list
 above is checked at the start, and that is the whole difference.
@@ -784,7 +784,7 @@ production**. A change without such an incident takes the normal path.
 4. A **human review after the fact** of the merged diff and of the result of the
    rollback or fix is recorded on the incident issue (who, when, result). A sole
    owner marks it `self-review`. It is due within **2 business days** after the merge ([ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md)).
-5. A **post-mortem** follows. Its deadline is **5 business days** after the incident ends for SEV-1 and **10 business days** for SEV-2; SEV-3 has none ([ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md)). A statutory deadline for personal-data breaches is **not set here** (needs legal counsel).
+5. A **post-mortem** follows. Its deadline is **5 business days** after the incident ends for SEV-1 and **10 business days** for SEV-2; SEV-3 has none ([ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.md)). A failure of personal-data protection also has a legal deadline: written notice by the controller to the people concerned and the authority within **3 x 24 hours** (UU 27/2022 Pasal 46). The deadlines above do not replace it.
 6. A **specification change** caused by the incident goes back to the step it
    belongs to and passes gate 9 again once the incident is over; an emergency patch
    does not replace the specification.
@@ -848,7 +848,7 @@ item**, not a closed one.
 | 3    | Processing register and data-subject runbook **filled in** (the templates exist; legal basis, DPO and recipients are set by the operator)                                                                                              | **gap**; operator input                                                 |
 | 12   | Delivery record is review discipline, not a CI check                                                                                                                                                                                   | **decision**; ADR-0195                                                  |
 | 9/15 | Gate records, gate-15 evidence (supply chain, rollback, restore test) and the emergency path with the incident standard (PR 2): **in force**; the labels `gerbang:9`, `gerbang:15` and `insiden` still have to be created by the owner | **done in text**; labels are an action outside the repo                 |
-| 15   | Numbers still open: any statutory deadline (personal-data breach notification, legal retention); the RTO is **provisional** until a first production restore drill measures it                                                         | **not set** (legal counsel); RTO **provisional**, ADR-0197              |
+| 15   | Legal numbers are set (ADR-0201): breach notice 3 x 24 hours, retention list. The RTO is **provisional** until a first production restore drill measures it                                                                            | RTO **provisional**, ADR-0197                                           |
 | 15   | Whether to raise the required review count above 0 and narrow the Admin bypass (the High Approval Area rule is a process rule, ADR-0196)                                                                                               | **open**; the owner's decision, `branch-protection.md`                  |
 
 **Not adopted from the upstream flow, with the reason in one sentence each**
@@ -861,11 +861,15 @@ change unrelated to the flow); the full Claude Design standard (only the
 one-sentence rule in step 4 is kept).
 
 The gaps that remain after that are **inside** the documents that closed them,
-not in this table — above all the absence of a per-data-subject export/erasure
-flow ([`privacy-analysis.md`](privacy-analysis.md) §4). It is recorded there
+not in this table — for example a switch that restricts processing for one person
+([`privacy-analysis.md`](privacy-analysis.md) §4). It is recorded there
 because that is where the person who needs it will look.
 
 ## Changelog
+
+### 2026-12-27 - text only, version unchanged
+
+- [ADR-0201](../adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md): the legal deadline for a personal-data failure and the retention of gate records no longer wait for counsel; the texts of steps 9 and 15, the emergency path and the gap table say what the law says.
 
 ### 2026-12-21 - v2.1.2
 

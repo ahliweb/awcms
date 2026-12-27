@@ -2,22 +2,25 @@
 
 # Payroll data breach notification procedure (runbook)
 
-> **STATUS: DRAFT — not approved; not legal advice.** This is an agent-prepared
-> procedure (owner decision K13, 22 November 2026). It turns the technical facts
-> of this repository into an operating procedure. **It does not decide what the
-> law requires.** Every legal reference below is either marked as quoted from the
-> official text with a confirmation duty, or says "verify with counsel". The
-> procedure takes effect only when the data controller and legal counsel have
-> reviewed and signed section 16. Until then, treat the clocks in section 5 as
-> **proposals**, not obligations.
+> **STATUS: DRAFT, not adopted yet.** An agent prepared this procedure (owner decision
+> K13, 22 November 2026). It takes effect when the data controller adopts it in
+> section 16. A lawyer's review is optional.
+>
+> **It follows the project's reading of the law, which is not legal advice.** The
+> articles and quotes are in
+> [`legal-basis-and-retention.md`](legal-basis-and-retention.md); the decisions of
+> 27 December 2026 are in
+> [ADR-0201](../adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md).
+>
+> Two kinds of deadline appear here. The **72 hours** of the controller are law. The
+> other deadlines in section 5 are targets of this project.
 
-- **Issue:** #1448. It treats residual risk **R-12** of the draft DPIA
-  `docs/awcms/dpia-hr-payroll-phase-3.md` (draft in PR #1451, not yet on `main`; "breach of payroll
-  data not detected or not notified in the required period") and legal question
+- **Issue:** #1448. It treats residual risk **R-12** of the
+  [draft DPIA](dpia-hr-payroll-phase-3.md) and legal question
   **L-P9** of [`hr-payroll.md`](hr-payroll.md) section 17.
-- **Depends on:** owner decision **O5** (is the platform operator controller,
-  processor or both, per deployment). O5 is **open**; section 2 gives the
-  procedure for each outcome and does not choose one.
+- **Role of the operator (O5):** processor by default (variant A, decided on
+  27 December 2026). Section 2 also covers a joint controller. Each deployment records
+  its outcome in the DPIA addendum.
 - **Related:** [`privacy-analysis.md`](privacy-analysis.md) section 5 (what only the
   operator can answer), [`../../SECURITY.md`](../../SECURITY.md) (vulnerability
   reports, a different channel), [`data-lifecycle.md`](data-lifecycle.md) (legal
@@ -37,9 +40,8 @@ Out of scope: a vulnerability report with no evidence of exposure (use
 `SECURITY.md`), and an outage with no confidentiality or integrity impact (use the
 normal operations runbooks, such as
 [`database-capacity-runbook.md`](database-capacity-runbook.md)). An outage that
-loses payroll data **is** in scope (availability and loss are part of the
-definition above; whether a given loss must be notified is a legal question, see
-section 3).
+loses payroll data **is** in scope: the elucidation of UU PDP Pasal 46(1) counts loss
+and damage as a failure of data protection.
 
 **Implementation state, said plainly.** The `hr_payroll` module is a **design**
 (see `hr-payroll.md`): no payroll table exists in `sql/` and no payroll route
@@ -57,60 +59,61 @@ enabled and its output compared with this document** (a go-live item, section 15
 
 ### 2.1 The parties in an AWCMS deployment
 
-| Party                     | Who it is                                                                                                                                            |
-| ------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Operator**              | AhliWeb (or whoever runs the AWCMS deployment): application, database, hosting account, backups, platform administration.                            |
-| **Tenant**                | The organisation whose employees are paid through the deployment. Each tenant is isolated by RLS; the audit trail is per tenant.                     |
-| **Data subjects**         | The tenant's employees (and, for commission, any beneficiary the tenant records).                                                                    |
-| **Sub-processors**        | Hosting and backup providers, email or messaging providers where enabled. Listed in the per-deployment addendum (DPIA document B, tracked in #1449). |
-| **Supervisory authority** | The data-protection authority under UU PDP. Whether it is constituted and how it receives notifications is **to be verified with counsel**.          |
+| Party                     | Who it is                                                                                                                                                                  |
+| ------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Operator**              | AhliWeb (or whoever runs the AWCMS deployment): application, database, hosting account, backups, platform administration.                                                  |
+| **Tenant**                | The organisation whose employees are paid through the deployment. Each tenant is isolated by RLS; the audit trail is per tenant.                                           |
+| **Data subjects**         | The tenant's employees (and, for commission, any beneficiary the tenant records).                                                                                          |
+| **Sub-processors**        | Hosting and backup providers, email or messaging providers where enabled. Listed in the per-deployment addendum (DPIA document B, tracked in #1449).                       |
+| **Supervisory authority** | The data-protection authority under UU PDP ("Lembaga"). On 27 December 2026 we found no confirmation that it exists. The operator checks the current channel (section 14). |
 
-### 2.2 Working assumption, and what O5 changes
+### 2.2 Default role, and what changes for a joint controller
 
-The DPIA draft (section 1.5) discusses each **tenant as the controller** of its
-employees' data and the operator as **processor** for tenant payroll data, and as a
-possible **controller** for its own account, security and audit data. That is
-discussion, not a decision: **O5 decides it per deployment.** The procedure is
-written so that the technical steps are identical in every case and only the
-"who notifies whom" column changes.
+By default each **tenant is the controller** of its employees' data and the operator is
+its **processor** (assumption A). The operator is the controller of its own accounts,
+security logs and platform billing. Assumption B applies only when the operator sets a
+purpose of its own. The technical steps are the same in every case; only the "who
+notifies whom" column changes.
 
-| Event                                               | If tenant = controller, operator = processor (assumption A)                                                                                                                                                                                                                   | If the operator is also a controller of the affected data (assumption B)                                                                                                                              |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Operator detects an exposure of tenant payroll data | Operator **notifies the tenant** (controller) and gives it the evidence; **the tenant decides and sends** notices to data subjects and the authority. The operator does not contact data subjects or the authority on the tenant's behalf unless the processing terms say so. | The operator is **also** a notifier for the part it controls (for example the operator's own administrators' audit data, operator accounts, operator-held backups). Both parties run their own clock. |
-| A tenant user (insider) causes it                   | Tenant is the controller of the insider's act; the operator supplies the audit evidence on request.                                                                                                                                                                           | Same.                                                                                                                                                                                                 |
-| A platform operator staff member causes it          | The operator is the actor: it notifies the tenant at once and is the first-named party in the notice. Operator staff access to tenant payroll data is open risk R-11 (#1449).                                                                                                 | Same, and the operator's own duty as controller is also triggered (verify with counsel).                                                                                                              |
-| Sub-processor reports an incident to the operator   | Operator relays to the tenant; the operator's contract with the sub-processor sets its own clock to the operator.                                                                                                                                                             | Same.                                                                                                                                                                                                 |
+| Event                                               | If tenant = controller, operator = processor (assumption A)                                                                                                                                                                                                           | If the operator is also a controller of the affected data (assumption B)                                                                                                                              |
+| --------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operator detects an exposure of tenant payroll data | Operator **notifies the tenant** (controller) and gives it the evidence; **the tenant sends** the notices to data subjects and the authority. The operator does not contact data subjects or the authority on the tenant's behalf unless the processing terms say so. | The operator is **also** a notifier for the part it controls (for example the operator's own administrators' audit data, operator accounts, operator-held backups). Both parties run their own clock. |
+| A tenant user (insider) causes it                   | Tenant is the controller of the insider's act; the operator supplies the audit evidence on request.                                                                                                                                                                   | Same.                                                                                                                                                                                                 |
+| A platform operator staff member causes it          | The operator is the actor: it notifies the tenant at once and is the first-named party in the notice. Operator staff access to tenant payroll data is open risk R-11 (#1449).                                                                                         | Same, and the operator's own duty as controller is also triggered.                                                                                                                                    |
+| Sub-processor reports an incident to the operator   | Operator relays to the tenant; the operator's contract with the sub-processor sets its own clock to the operator.                                                                                                                                                     | Same.                                                                                                                                                                                                 |
 
-**Not decided here, and to be written into the processing terms (O5, #1449):**
-how fast the operator must tell the tenant (section 5 proposes a number), what
-evidence the operator hands over, who pays for notices, whether the operator may
-send notices on the tenant's instruction, and who is the named contact on each
-side (section 14).
+**To be written into the processing terms (#1449):** how fast the operator must tell the
+tenant (section 5: at once, at the latest 24 hours after T0), what evidence the operator
+hands over, who pays for notices, whether the operator may send notices on the tenant's
+instruction, and who is the named contact on each side (section 14).
 
 ## 3. Legal frame (UU 27/2022, Personal Data Protection Law)
 
-This section states only what the author is confident of, and labels the rest.
-Nothing here replaces counsel. **Confirmation duty:** before the controller signs,
-counsel confirms each row against the official text of Law No. 27 of 2022 and its
-implementing regulations as in force on the date of signing.
+Short answers; the quotes are in
+[`legal-basis-and-retention.md`](legal-basis-and-retention.md). "PP" is PP 33/2026, in
+force from 16 January 2027. Check this table again after that date and whenever the law
+changes.
 
-| Topic                                                                                                                                                                                                                   | What this runbook relies on                                                                                                                                                                                                                                                  | Status                                                                                                                                                              |
-| ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Duty to notify on a failure of personal-data protection                                                                                                                                                                 | Article 46 of UU 27/2022: the **controller** must give written notice to the data subject and to the authority. The author's recollection is that the period is **3 x 24 hours** and the content is the data disclosed, when and how, and the handling and recovery efforts. | Quoted from memory of the official text. **Counsel must confirm the article, the period, the trigger for counting (discovery or occurrence) and the content list.** |
-| Notice to the public in certain cases                                                                                                                                                                                   | The same article is understood to add a public notice where the failure disrupts public services or seriously affects the public interest.                                                                                                                                   | **Verify with counsel.** Unlikely for a private tenant payroll, not assumed away.                                                                                   |
-| Duty of a processor to notify the controller                                                                                                                                                                            | Not quoted. Whether the law puts a direct, time-bound duty on a processor, or leaves it to the processing agreement, is **not asserted**.                                                                                                                                    | **Verify with counsel.** Section 5 uses a contractual proposal.                                                                                                     |
-| Impact assessment (DPIA)                                                                                                                                                                                                | Required for high-risk processing; the DPIA draft cites it.                                                                                                                                                                                                                  | See the DPIA draft; counsel confirms the article.                                                                                                                   |
-| Security safeguards and confidentiality duties of the controller                                                                                                                                                        | Exist in the law; article numbers are not quoted here.                                                                                                                                                                                                                       | **Verify with counsel.**                                                                                                                                            |
-| Administrative or criminal consequences of a failure to notify                                                                                                                                                          | Exist in the law; neither amounts nor article numbers are quoted here, deliberately.                                                                                                                                                                                         | **Verify with counsel.**                                                                                                                                            |
-| Implementing regulation, authority procedure and notification channel                                                                                                                                                   | The author does not know the current state of the implementing regulation or of the authority's notification form or portal.                                                                                                                                                 | **Verify with counsel.** Fill in section 14 once known.                                                                                                             |
-| **Other regimes** that may also be triggered by payroll data: tax, social security, labour, sector regulators, a financial regulator if payout accounts are involved, foreign data-subject law if an employee is abroad | Not assessed.                                                                                                                                                                                                                                                                | **Verify with counsel**, per deployment (addendum B).                                                                                                               |
-| Whether a given incident is **notifiable** (risk threshold)                                                                                                                                                             | Not asserted. Section 10 gives a factual assessment worksheet; the **decision** is the controller's, with counsel.                                                                                                                                                           | Controller and counsel decide.                                                                                                                                      |
+| Topic                                          | Rule                                                                                                                                                                       | Source                              |
+| ---------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| Who notifies whom, and when                    | The **controller**, in writing, the data subjects **and** the authority, within **3 x 24 hours**. These are clock hours, weekends included                                 | UU PDP Pasal 46(1)                  |
+| When the clock starts                          | When the failure is known "with certainty, properly and reasonably" (PP). Before that date the text names no start. Do not wait for confirmation: plan from T0 (section 5) | PP Pasal 114(2)                     |
+| Content                                        | The data disclosed; when and how; the handling and recovery. From 16 January 2027 also the contact of the officer or contact person                                        | UU PDP Pasal 46(2); PP Pasal 114(4) |
+| Which incidents                                | **Every confirmed failure.** No text names a risk threshold                                                                                                                | UU PDP Pasal 46                     |
+| Notice to the public                           | When a public service is disrupted or the public interest is seriously affected                                                                                            | UU PDP Pasal 46(3); PP Pasal 115    |
+| Duty of the processor                          | Tells the controller at the first opportunity (PP). Until then it is a duty by contract; this runbook sets: at once, at the latest 24 hours after T0                       | PP Pasal 118                        |
+| Records                                        | Every failure is documented, notified or not. The documentation is submitted to the authority                                                                              | PP Pasal 116(2)                     |
+| Written policy                                 | Roles, handling, documentation and a regular review. This runbook is that policy once adopted                                                                              | PP Pasal 117                        |
+| Security and confidentiality                   | Protect by risk; keep confidential; prevent unlawful access                                                                                                                | UU PDP Pasal 35, 36, 39             |
+| Consequences                                   | Warning, suspension, erasure, a fine up to 2 percent of yearly revenue; crimes have their own articles                                                                     | UU PDP Pasal 57, 65, 67, 70         |
+| Serious system failure caused by another party | A separate report to law enforcement and the ministry                                                                                                                      | PP 71/2019 Pasal 24(3)              |
+| Tax, labour, social security                   | No separate breach clock found. Wage information is confidential                                                                                                           | PP 36/2021 Pasal 52(3)              |
+| Sector regulators, foreign law                 | **Not read.** The controller states whether one applies                                                                                                                    | Addendum, section 10                |
 
-**Design consequence.** Because the statutory period, if it is as recalled, is short
-and runs on the controller, the operator-to-tenant step must be much shorter than
-the statutory period, or the tenant cannot comply. That is why section 5 proposes
-an operator clock of hours, not days. The proposal stays valid if counsel
-corrects the statutory number; only the controller-side clock changes.
+**Design consequence.** The controller has 72 hours for everything. The operator's
+knowledge may already start that clock; the text does not settle it, so this runbook
+assumes that it does (the cautious reading). That is why the operator tells the tenant
+at once, at the latest 24 hours after T0 (section 5).
 
 ## 4. Roles and responsibilities
 
@@ -118,17 +121,18 @@ Names and contact details are **not** in this repository (no personal data in
 docs). Section 14 is the template each deployment fills in its own, access-controlled
 copy.
 
-| Role                                             | Side        | Responsibility                                                                                                                                  |
-| ------------------------------------------------ | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Incident commander (IC)**                      | Operator    | Owns the incident from triage to closure; keeps the timeline; makes containment calls; is the single voice to the tenant.                       |
-| **Security lead**                                | Operator    | Runs the investigation and the queries in section 8; preserves evidence; confirms or rules out exposure.                                        |
-| **Platform on-call engineer**                    | Operator    | Executes containment (section 7): session revocation, account deactivation, key rotation, module disable, legal hold.                           |
-| **Operator contact for legal and contracts**     | Operator    | Checks the processing terms, sub-processor contracts and the third-party register (section 12).                                                 |
-| **Tenant incident contact**                      | Tenant      | Receives the operator's notice; speaks for the controller.                                                                                      |
-| **Tenant data-protection officer or equivalent** | Tenant      | Where one is appointed (whether it is mandatory for this deployment is to be verified with counsel). Decides notifiability with counsel.        |
-| **Tenant legal counsel**                         | Tenant      | Decides what the law requires; approves notices to data subjects and the authority.                                                             |
-| **Tenant HR/payroll lead**                       | Tenant      | Knows which employees and which pay periods are affected; supports the notice and the employees' questions; freezes payroll operations if told. |
-| **Sub-processor contacts**                       | Third party | Hosting, backup, email or messaging provider: supply logs and confirm scope.                                                                    |
+| Role                                             | Side        | Responsibility                                                                                                                                              |
+| ------------------------------------------------ | ----------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| **Incident commander (IC)**                      | Operator    | Owns the incident from triage to closure; keeps the timeline; makes containment calls; is the single voice to the tenant.                                   |
+| **Security lead**                                | Operator    | Runs the investigation and the queries in section 8; preserves evidence; confirms or rules out exposure.                                                    |
+| **Platform on-call engineer**                    | Operator    | Executes containment (section 7): session revocation, account deactivation, key rotation, module disable, legal hold.                                       |
+| **Operator contact for legal and contracts**     | Operator    | Checks the processing terms, sub-processor contracts and the third-party register (section 12).                                                             |
+| **Tenant incident contact**                      | Tenant      | Receives the operator's notice; speaks for the controller.                                                                                                  |
+| **Tenant data-protection officer or equivalent** | Tenant      | Where one is appointed; addendum section 8 has the three questions that decide whether it is a duty. Prepares the notices and is the contact named in them. |
+| **Tenant management**                            | Tenant      | Approves and sends the notices to data subjects and the authority.                                                                                          |
+| **Tenant legal counsel (optional)**              | Tenant      | Advises, when the tenant has one. The clock does not wait for the advice.                                                                                   |
+| **Tenant HR/payroll lead**                       | Tenant      | Knows which employees and which pay periods are affected; supports the notice and the employees' questions; freezes payroll operations if told.             |
+| **Sub-processor contacts**                       | Third party | Hosting, backup, email or messaging provider: supply logs and confirm scope.                                                                                |
 
 An individual may hold more than one role in a small deployment, **except** that the
 person whose conduct is under investigation holds none of them for this incident
@@ -138,9 +142,7 @@ person whose conduct is under investigation holds none of them for this incident
 
 Two kinds of clock exist and they must not be confused.
 
-- **Statutory clock** (section 3): runs on the **controller**. Value and trigger to be
-  confirmed by counsel. Written in this document as "S" and never as a number
-  that this document asserts.
+- **Statutory clock** (section 3): **S = 72 clock hours**, on the **controller**.
 - **Operational clocks** (below): **internal targets proposed by this runbook.**
   They are not law. The processing terms (O5) turn them into commitments or replace
   them.
@@ -150,21 +152,21 @@ indication (alert, report, finding). **T1** = the moment the security lead
 records "exposure confirmed" (or "exposure cannot be ruled out after the
 first-pass queries"). **T1 is never later than 24 hours after T0**; if the
 queries cannot settle it, the answer on that day is "cannot be ruled out" and the
-tenant is told so.
+tenant is told so. The tenant's notice does **not** wait for T1.
 
-| Step                                                      | Proposed operational target                                                                   | Who                                    |
-| --------------------------------------------------------- | --------------------------------------------------------------------------------------------- | -------------------------------------- |
-| Acknowledge and assign an IC                              | within 1 hour of T0, around the clock for critical alerts                                     | On-call engineer                       |
-| Containment decision (section 7)                          | within 4 hours of T0                                                                          | IC                                     |
-| First-pass scoping (queries Q1 to Q6)                     | within 24 hours of T0 (this fixes T1)                                                         | Security lead                          |
-| **Operator notice to the tenant (controller)**            | **within 24 hours of T1; earlier is better, and a heads-up as soon as exposure is plausible** | IC                                     |
-| Tenant decides notifiability and sends notices            | within **S** counted by the controller from its own trigger                                   | Tenant, with counsel                   |
-| Third-party obligation (section 12), for example LinkedIn | **24 hours** where the third party's terms say so, counted as that third party's terms say    | Operator (or tenant, per the register) |
-| Full scoping and root cause                               | within 10 working days of T1 (proposal)                                                       | Security lead                          |
-| Post-incident review                                      | within 15 working days of closure                                                             | IC                                     |
+| Step                                                        | Proposed operational target                                                                | Who                                    |
+| ----------------------------------------------------------- | ------------------------------------------------------------------------------------------ | -------------------------------------- |
+| Acknowledge and assign an IC                                | within 1 hour of T0, around the clock for critical alerts                                  | On-call engineer                       |
+| Containment decision (section 7)                            | within 4 hours of T0                                                                       | IC                                     |
+| First-pass scoping (queries Q1 to Q6)                       | within 24 hours of T0 (this fixes T1)                                                      | Security lead                          |
+| **Operator notice to the tenant (controller)**              | **at once when exposure is plausible, and never later than 24 hours after T0**             | IC                                     |
+| Tenant sends the notices to data subjects and the authority | within **S = 72 hours**. Plan with T0 as the start                                         | Tenant                                 |
+| Third-party obligation (section 12), for example LinkedIn   | **24 hours** where the third party's terms say so, counted as that third party's terms say | Operator (or tenant, per the register) |
+| Full scoping and root cause                                 | within 10 working days of T1 (proposal)                                                    | Security lead                          |
+| Post-incident review                                        | within 15 working days of closure                                                          | IC                                     |
 
-If counsel finds that the statutory period starts at occurrence rather than at
-discovery, or that a processor has a direct duty, only this table changes.
+The longest route is 24 hours at the operator and 48 hours at the tenant. If the facts
+are not complete, the tenant sends an initial notice (section 11.3).
 
 ## 6. Procedure overview
 
@@ -174,8 +176,8 @@ Detect -> Triage -> Contain -> Assess risk -> Notify -> Recover -> Review
 ```
 
 Each step writes one line in the incident timeline (time in UTC, who, what,
-evidence reference). The timeline is the record that counsel and the controller
-will ask for; keep it in an access-controlled location outside the repository.
+evidence reference). The timeline is the record that the controller and the authority
+can ask for; keep it in an access-controlled location outside the repository.
 
 ### 6.1 Detect: where an exposure shows up
 
@@ -459,8 +461,9 @@ Per incident, in the incident timeline (never in this repository):
 
 ## 10. Risk assessment worksheet (factual input for the controller)
 
-The operator fills the factual columns; **the controller, with counsel, decides
-notifiability.** This runbook does not assert a threshold.
+The operator fills the factual columns. **The law has no risk threshold: every confirmed
+failure is notified.** The worksheet does not decide whether to notify. It helps the
+controller to write the notice, to advise the people, and to decide on a public notice.
 
 | Question                                                                                              | Answer source                                                                                                                  |
 | ----------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------ |
@@ -470,8 +473,9 @@ notifiability.** This runbook does not assert a threshold.
 | Could the data support fraud (payout accounts with names), discrimination, extortion, identity theft? | Controller's judgement                                                                                                         |
 | Was the exposure contained, and is it ongoing?                                                        | Section 7 actions and re-run of Q1 after containment                                                                           |
 | Were the affected individuals vulnerable (a small team, an easily identified person)?                 | Controller                                                                                                                     |
-| Any cross-border element?                                                                             | Addendum B; counsel                                                                                                            |
-| Any other regime triggered (section 3)?                                                               | Counsel                                                                                                                        |
+| Any cross-border element?                                                                             | Addendum, section 6                                                                                                            |
+| Any other regime triggered (section 3)?                                                               | Controller                                                                                                                     |
+| Is a public service disrupted, or the public interest seriously affected?                             | Controller; if yes, also a public notice                                                                                       |
 
 Classify, for the internal record only: **Confirmed exposure**, **Possible exposure
 (cannot be ruled out)**, **Ruled out** (with the reason and the limits). A "ruled out"
@@ -479,7 +483,7 @@ finding is also reported to the tenant if the tenant was told of the suspicion.
 
 ## 11. Notification content and templates
 
-Templates are **drafts for counsel**. Placeholders are in angle brackets. Never put
+Templates are drafts for the controller. Placeholders are in angle brackets. Never put
 an amount, an account number, a name or a national identifier in any notice. Say
 what categories were affected, never the values. Send over a channel the tenant has
 named in section 14, not over a channel that may be the compromised one.
@@ -503,8 +507,8 @@ named in section 14, not over a channel that may be the compromised one.
 > 5. **What we have done:** <containment actions with times>; evidence preserved
 >    (legal hold placed: <yes/no>).
 > 6. **What we do not yet know:** <list>.
-> 7. **What we need from you:** decision on notification to data subjects and the
->    authority (the legal duty is yours as controller); a named contact; <other>.
+> 7. **What we need from you:** the notices to data subjects and the authority. The
+>    duty is yours as controller and the period is 72 hours; a named contact; <other>.
 > 8. **What we will provide:** the query results for your tenant (Q1 to Q8), a
 >    timeline, and a written update at <time, at least every 24 hours until closed>.
 >
@@ -513,9 +517,9 @@ named in section 14, not over a channel that may be the compromised one.
 
 ### 11.2 Controller (tenant) to data subjects
 
-For the tenant and its counsel to finalise. The content points below follow the
-elements the author recalls from the notice duty (section 3, to be confirmed by
-counsel): what data, when and how, what was done, what the person can do.
+For the tenant to finalize, in Indonesian for its employees. The first three points are
+the content that UU PDP Pasal 46(2) demands: what data, when and how, what was done.
+The advice and the contact are added for the person.
 
 > **Subject:** Notice about your personal data held by <organisation>
 >
@@ -535,14 +539,15 @@ counsel): what data, when and how, what was done, what the person can do.
 
 ### 11.3 Controller (tenant) to the authority
 
-The format, channel and any form are **to be confirmed with counsel** (section 3).
-Prepare the facts in this order, which is a superset of what the recalled duty asks
-for: controller identity and contact; description and timeline; categories and
+No form or channel of the authority was found on 27 December 2026. The operator checks
+it with the ministry before go-live and again after 16 January 2027 (section 14). The
+notice to the data subjects does not wait for this. Prepare the facts in this order; it
+holds more than the law asks for: controller identity and contact; description and timeline; categories and
 approximate number of subjects; likely consequences; measures taken and planned;
 whether data subjects have been or will be told, and when; whether other authorities
-or third parties were told. Mark as **"initial notice, to be supplemented"** when
-facts are still being determined, if counsel confirms that staged notices are
-accepted.
+or third parties were told. **Not all facts known at 72 hours?** Send what is known, cover the three points of
+Pasal 46(2), mark it **"initial notice, to be supplemented"**, and supplement it later.
+No text read allows or forbids this; sending late is the larger risk (ADR-0201).
 
 ### 11.4 Operator to a third party that has its own incident clause
 
@@ -562,16 +567,15 @@ timeline at T0, and to name who sends the notice.
 | Others      | The operator completes this row per enabled connector (payment, messaging, email, marketplace): clause, clock, channel, owner. A connector with **no** clause found is recorded as "none found, checked on <date>", never left blank. | -        | -                                      | -                                                           | -                                                                                                                           |
 
 Rule: the LinkedIn clock and the payroll clock run **independently**. A single
-incident can start both. LinkedIn notice content (K15 reading, to be confirmed
-by counsel for the tenant relationship): what was exposed of LinkedIn's data and
+incident can start both. A contract clock runs beside the 72 hours and never replaces them. LinkedIn notice
+content (K15): what was exposed of LinkedIn's data and
 tokens, time of discovery, containment, contact. Payroll data is **not** shared
 with LinkedIn and must never be included in a LinkedIn notice.
 
 ## 13. Closure and review
 
 An incident closes when containment is verified (Q1 re-run shows no further
-unauthorised reads), recovery is verified (section 7.3), notices are sent or the
-controller records why not (with counsel), and the third-party register shows each
+unauthorised reads), recovery is verified (section 7.3), notices are sent or the controller records why there was no failure, and the third-party register shows each
 clause handled.
 
 Within the proposed 15 working days, hold a **blameless review**: timeline, what
@@ -583,19 +587,19 @@ the incident note rather than copying it.
 
 ## 14. Contact points (per-deployment template, kept outside the repository)
 
-| Role                           | Name | Channel (primary and fallback) | Hours/escalation | Verified on |
-| ------------------------------ | ---- | ------------------------------ | ---------------- | ----------- |
-| Operator incident commander    |      |                                |                  |             |
-| Operator security lead         |      |                                |                  |             |
-| Operator on-call engineer      |      |                                |                  |             |
-| Operator legal and contracts   |      |                                |                  |             |
-| Tenant incident contact        |      |                                |                  |             |
-| Tenant DPO or equivalent       |      |                                |                  |             |
-| Tenant legal counsel           |      |                                |                  |             |
-| Tenant HR/payroll lead         |      |                                |                  |             |
-| Authority notification channel |      | (to be confirmed with counsel) |                  |             |
-| Hosting provider security      |      |                                |                  |             |
-| Backup provider                |      |                                |                  |             |
+| Role                            | Name | Channel (primary and fallback)             | Hours/escalation | Verified on |
+| ------------------------------- | ---- | ------------------------------------------ | ---------------- | ----------- |
+| Operator incident commander     |      |                                            |                  |             |
+| Operator security lead          |      |                                            |                  |             |
+| Operator on-call engineer       |      |                                            |                  |             |
+| Operator legal and contracts    |      |                                            |                  |             |
+| Tenant incident contact         |      |                                            |                  |             |
+| Tenant DPO or equivalent        |      |                                            |                  |             |
+| Tenant legal counsel (optional) |      |                                            |                  |             |
+| Tenant HR/payroll lead          |      |                                            |                  |             |
+| Authority notification channel  |      | (the operator checks it with the ministry) |                  |             |
+| Hosting provider security       |      |                                            |                  |             |
+| Backup provider                 |      |                                            |                  |             |
 
 Verify the table at least every six months and after every staff change: a
 contact that has not been tried is not a contact. Use a channel that does not
@@ -611,8 +615,8 @@ line to the tenant).
 - A **technical drill** of section 8 (run Q1 to Q8 against a copy, not production)
   after any migration that touches the audit tables, the decision log, sessions
   or the payroll family, and as part of the go-live check of section 1.
-- Review the contact table (section 14) every six months; review the legal frame
-  (section 3) whenever counsel reports a change in the law.
+- Review the contact table (section 14) every six months. Review the legal frame
+  (section 3) after 16 January 2027 and whenever the law changes.
 
 ### 15.2 Tabletop scenario (first exercise)
 
@@ -636,8 +640,8 @@ Inject cards, in order, with the questions each must answer:
 4. **Scope.** Q3 lists 640 record ids. How do they map to employees, and who does
    the mapping? Which of the limits in section 6.1 apply (is the owner's own payslip
    read covered)?
-5. **Roles.** Assumption A or B? Who tells whom, and how fast? Who decides whether
-   to notify employees and the authority, and who writes to them? (Sections 2, 11.)
+5. **Roles.** Assumption A or B? Who tells whom, and how fast? Who approves the text of
+   the notices to employees and the authority, and who sends them? (Sections 2, 11.)
 6. **Clocks.** Fill the section 5 table with the times from the exercise. Which
    clock is the tightest?
 7. **Third parties.** Does the exposed set include a connector credential
@@ -668,9 +672,11 @@ agent cannot hold.
 
 ### 15.4 Go-live checklist items this runbook adds
 
-- [ ] O5 decided; processing terms carry the operator clock (section 5) or a
-      replacement (#1449).
-- [ ] Counsel has confirmed section 3 line by line and filled the "verify with counsel" cells.
+- [ ] The addendum records the role of the operator; the signed processing terms carry the
+      operator clock of section 5 (#1449).
+- [ ] The controller has adopted this runbook (section 16) and stated whether a sector
+      regulator or foreign law applies.
+- [ ] The current channel to the authority is known, or its absence is recorded with a date.
 - [ ] Section 14 filled for the deployment, tried, and dated.
 - [ ] Section 8 queries re-run on a database with the payroll module enabled, output compared with this
       document; the payout-account reveal audit action name added to Q4 or Q1.
@@ -680,37 +686,38 @@ agent cannot hold.
 
 ## 16. Sign-off (owner decision K13)
 
-Accountability under UU PDP cannot be delegated to an agent. This document has no
-legal effect until the controller and counsel sign here.
+The duty under UU PDP cannot be delegated to an agent. This document has no effect until
+the controller adopts it here. This repository is public: keep the completed copy in the
+place that the controller chooses.
 
 | Field                                                 | Entry |
 | ----------------------------------------------------- | ----- |
 | Name of the controller's representative               |       |
-| Name of legal counsel                                 |       |
+| Name of a lawyer who reviewed (optional)              |       |
 | Date of review                                        |       |
 | Decision (approve / approve with conditions / reject) |       |
 | Conditions                                            |       |
 | Platform operator representative (for section 5)      |       |
 
-## 17. Items flagged "verify with counsel" (collected)
+## 17. Former open legal items, and where they stand
 
-1. Article 46 of UU 27/2022 and the **3 x 24 hours** period, the trigger for counting it,
-   the content of the notice (quoted from the author's recollection of the official text).
-2. Public notice in cases of disrupted public service or serious public interest.
-3. Whether a **processor** has a direct, time-bound duty to notify.
-4. The authority: whether it is constituted, the notification channel and form.
-5. Whether staged or initial notices are accepted.
-6. Whether a data-protection officer is mandatory for the deployment.
-7. Article numbers for security safeguards, confidentiality, and the consequences of
-   failing to notify.
-8. Other regimes triggered by payroll data (tax, social security, labour, sector,
-   financial regulator, foreign law).
-9. Whether a given incident is **notifiable** (the risk threshold).
-10. The reading of third-party clauses (section 12) for the tenant relationship (K15).
+| No. | Item                                                | Answer                                                                                           |
+| --- | --------------------------------------------------- | ------------------------------------------------------------------------------------------------ |
+| 1   | Article 46, the period, its start, the content      | Answered: section 3                                                                              |
+| 2   | Public notice                                       | Answered: section 3                                                                              |
+| 3   | Direct duty of a processor                          | From 16 January 2027 at the first opportunity; before that by contract                           |
+| 4   | The authority and its channel                       | **Open, operator:** check with the ministry (section 14)                                         |
+| 5   | Staged notices                                      | Decided by the owner: initial notice within 72 hours, then supplement                            |
+| 6   | Data protection officer                             | Three questions in the addendum, section 8                                                       |
+| 7   | Articles on security, confidentiality, consequences | Answered: section 3                                                                              |
+| 8   | Other regimes                                       | Tax, labour and social security: none found. **Open, controller:** sector regulator, foreign law |
+| 9   | Risk threshold                                      | Answered: there is none                                                                          |
+| 10  | Clauses of third parties                            | They are contract clocks and run beside the 72 hours                                             |
 
 ## 18. References
 
-`dpia-hr-payroll-phase-3.md` (draft, PR #1451, R-12);
+[`legal-basis-and-retention.md`](legal-basis-and-retention.md);
+[`dpia-hr-payroll-phase-3.md`](dpia-hr-payroll-phase-3.md) (draft, R-12);
 [`hr-payroll.md`](hr-payroll.md) 11.3, 13.2, 13.3, 14, 17 (L-P9, O5, PS-18);
 [`privacy-analysis.md`](privacy-analysis.md); [`data-lifecycle.md`](data-lifecycle.md);
 [`../adr/0137-payout-account-encryption-at-rest-and-keyed-hashing.md`](../adr/0137-payout-account-encryption-at-rest-and-keyed-hashing.md);

@@ -1,33 +1,50 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](payroll-processing-terms-template.md)
 
-<!-- i18n-source-hash: sha256:db985726e871655cb2d29cf9f14fb1d814a7944c99681bf87fbf92da4eabc8eb -->
+<!-- i18n-source-hash: sha256:8cc07ac8b921a482990b142f972d85c0396822500bdd5504dd15e5a5be7be344 -->
 
 # Ketentuan pemrosesan penggajian — templat (pengendali dan operator)
 
-> **STATUS: TEMPLAT, bukan kontrak dan bukan nasihat hukum.** Ini kerangka bagi
-> penasihat hukum untuk dijadikan perjanjian, tidak lebih (keputusan pemilik
-> K13). Dokumen ini **tidak** memutuskan keputusan pemilik **O5** (peran hukum
-> operator per deployment): ia memuat kedua hasil, **varian A** dan **varian B**,
-> dan deployment mempertahankan yang dicatat adendumnya. Setiap butir hukum yang
-> tidak diyakini penulis ditandai **perlu verifikasi penasihat hukum**; tidak ada
-> pasal undang-undang yang dikutip sebagai fakta. Issue #1449, residu DPIA R-11;
-> pendamping
-> [`dpia-addendum-hr-payroll-template.id.md`](dpia-addendum-hr-payroll-template.id.md)
-> dan angka operasional di `payroll-breach-notification-runbook.md` (draf, bagian
-> 5).
+> **STATUS: TEMPLAT, bukan kontrak.** Ia menjadi perjanjian setelah penandatangan yang
+> berwenang dari kedua pihak melengkapi dan menandatanganinya. Isinya memuat butir yang
+> diminta hukum; para pihak mengisi bagian kosongnya. Tinjauan ahli hukum opsional.
+>
+> **Templat ini mengikuti pembacaan proyek atas hukum, dan itu bukan nasihat hukum.**
+> Pasal dan kutipan: [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md).
+>
+> Kedua peran operator dimuat, **varian A** (bawaan) dan **varian B**; deployment
+> mempertahankan yang dicatat adendumnya. Issue #1449, residu DPIA R-11. Pendamping:
+> [`dpia-addendum-hr-payroll-template.id.md`](dpia-addendum-hr-payroll-template.id.md) dan
+> [`payroll-breach-notification-runbook.id.md`](payroll-breach-notification-runbook.id.md),
+> bagian 5.
 
 Tanda `[[...]]` adalah isian kosong. Berkas ini templat: tidak ada yang membacanya
 di dalam repositori.
 
 ## 0. Varian mana
 
-| Varian | Kapan berlaku                                                                                    | Operator adalah                                    |
-| ------ | ------------------------------------------------------------------------------------------------ | -------------------------------------------------- |
-| **A**  | Tenant menentukan tujuan dan sarana; operator hanya menjalankan platform untuknya.               | Prosesor data penggajian tenant                    |
-| **B**  | Operator juga menentukan sebagian tujuan atau sarana data penggajian, atau DPIA menyimpulkannya. | Pengendali bersama, atau peran yang ditemukan DPIA |
+| Varian         | Kapan berlaku                                                                      | Operator adalah                 |
+| -------------- | ---------------------------------------------------------------------------------- | ------------------------------- |
+| **A** (bawaan) | Tenant menentukan tujuan dan sarana; operator hanya menjalankan platform untuknya. | Prosesor data penggajian tenant |
+| **B**          | Operator menetapkan tujuannya sendiri atas data penggajian.                        | Pengendali bersama              |
 
-Adendum deployment, bagian 1, mencatat mana yang berlaku. Penasihat hukum
-memutuskan apakah kasus campuran memerlukan keduanya.
+Adendum deployment, bagian 1, mencatat mana yang berlaku. Kasus campuran mempertahankan
+keduanya: tiap varian untuk bagian datanya sendiri.
+
+**Letak butir wajibnya** (PP 33/2026 Pasal 14, berlaku mulai 16 Januari 2027;
+perjanjiannya paling sedikit memuat butir a sampai k):
+
+| Butir                                            | Bagian di sini              |
+| ------------------------------------------------ | --------------------------- |
+| a. Cakupan pemrosesan                            | 1 dan 2                     |
+| b. Cara pemrosesan                               | 1                           |
+| c. Jenis dan tujuan pemrosesan                   | 2, bersama adendum bagian 2 |
+| d, e. Jenis data, kategori subjek data           | Adendum, bagian 3           |
+| f. Jangka waktu                                  | 1 dan 9                     |
+| g. Hak dan kewajiban kedua pihak                 | 2 sampai 9                  |
+| h. Pengawasan, pendokumentasian, audit, inspeksi | 3 dan 10                    |
+| i. Penyelesaian sengketa                         | 11                          |
+| j. Prosesor lain                                 | 5                           |
+| k. Narahubung yang ditunjuk bersama              | 1                           |
 
 ## 1. Para pihak dan pokok perjanjian
 
@@ -35,6 +52,11 @@ memutuskan apakah kasus campuran memerlukan keduanya.
 - Pokok: Operator menyediakan modul penggajian AWCMS bagi Tenant. Kategori data
   dan subjek data sesuai adendum, bagian 2 dan 3. Jangka waktu: masa perjanjian
   layanan ditambah masa pada bagian 9.
+- Cara pemrosesan: penyimpanan, perhitungan, penampilan kepada orang yang berwenang,
+  ekspor atas permintaan Tenant, pencadangan, pemulihan, dan penghapusan, di dalam
+  deployment AWCMS.
+- Narahubung yang ditunjuk kedua pihak untuk perjanjian ini: [[peran dan saluran]]. Kontak
+  tiap pihak: [[Tenant]], [[Operator, petugas pelindungan datanya]].
 
 ## 2. Instruksi dan pembatasan tujuan
 
@@ -42,13 +64,22 @@ memutuskan apakah kasus campuran memerlukan keduanya.
 tertulis Tenant (perjanjian ini dan pemakaian produk oleh Tenant), untuk tujuan
 dalam adendum, dan tidak untuk yang lain: tanpa pembuatan profil, penilaian,
 pemasaran, pelatihan AI, atau penjualan. Operator segera memberi tahu Tenant
-bila menilai suatu instruksi melanggar hukum (**perlu verifikasi penasihat
-hukum** apakah dan bagaimana UU PDP mensyaratkannya).
+bila menilai suatu instruksi melanggar hukum. Ini janji kontrak; tidak ada teks yang dibaca
+menjadikannya kewajiban. Operator yang bertindak di luar instruksi bertanggung jawab
+sendiri atas pemrosesan itu (UU PDP Pasal 51(6)).
 
-**Varian B.** Tujuan dan sarana tiap pihak dibagi dalam tabel di adendum, bagian
+**Varian B.** Para pengendali bersama mencatat di sini, atau di adendum bagian 1
+(PP 33/2026 Pasal 11):
 
-1. Inti pengaturannya disediakan bagi subjek data (**perlu verifikasi penasihat
-   hukum** apakah UU PDP mensyaratkannya dan dalam bentuk apa).
+1. Dasar tiap pihak: [[...]]
+2. Tujuannya dan keterkaitannya: [[...]]
+3. Cara pemrosesan: [[...]]
+4. Jenis data: [[...]]
+5. Siapa mengerjakan kewajiban apa (permintaan, pemberitahuan, keamanan, kegagalan): [[...]]
+6. Satu narahubung bersama: [[...]]
+
+Keduanya bertanggung jawab secara tanggung renteng (Pasal 12). Menerbitkan ringkasannya
+bagi subjek data opsional; tidak ada teks yang dibaca memintanya.
 
 ## 3. Akses staf operator (klausul R-11)
 
@@ -92,56 +123,70 @@ tidak melemahkannya tanpa memberi tahu Tenant. Langkah tambahan yang disepakati:
 ## 5. Sub-prosesor
 
 Operator hanya memakai sub-prosesor yang tercantum di adendum, bagian 5.
-**Varian A:** ia memberi tahu Tenant [[N hari]] sebelum menambah atau mengganti
-satu, dan Tenant dapat berkeberatan [[akibatnya]]; tiap sub-prosesor terikat
-kewajiban yang tidak lebih lemah dari ketentuan ini; Operator tetap bertanggung
-jawab atasnya (**perlu verifikasi penasihat hukum** persyaratan pastinya menurut
-UU PDP).
+**Varian A:** Tenant memberi **persetujuan tertulis sebelum** sebuah subprosesor dipakai,
+ditambah, atau diganti (UU PDP Pasal 51(5)). Diam bukan persetujuan. Operator memintanya
+[[N hari]] sebelumnya dan menyebut pihaknya, perannya, datanya, dan negaranya. Tiap
+subprosesor punya perjanjian tertulis dengan kewajiban yang tidak lebih lemah dari
+ketentuan ini (PP 33/2026 Pasal 15(4)); Operator tetap bertanggung jawab atasnya. Tanda
+tangan di bawah ketentuan ini menyetujui daftar di adendum, bagian 5.
 
 ## 6. Transfer
 
-Data penggajian disimpan dan diakses hanya di [[negara]]. Perubahan apa pun,
-termasuk lokasi cadangan dan akses dukungan dari tempat lain, memerlukan
-persetujuan tertulis Tenant sebelumnya dan posisi hukum transfer yang tercatat
-di adendum, bagian 6 (**perlu verifikasi penasihat hukum**, L-P10).
+Data penggajian, cadangannya, dan akses dukungannya tetap di **Indonesia**. Salinan lengkap
+catatan gaji dan pajak selalu disimpan di sana, dan Tenant dapat membukanya di tempat
+kedudukannya (KUP Pasal 28(11) menyebut tempat kegiatan atau tempat kedudukan Wajib Pajak;
+bahwa salinan di hosting memenuhinya adalah inferensi). Bila Tenant badan
+publik, semuanya tetap di sana (PP 71/2019 Pasal 20(2)).
+
+Negara lain butuh tiga hal sebelum transfer pertama: persetujuan tertulis Tenant,
+perjanjian tertulis yang mengikat dengan penerimanya, dan penilaian atas negara itu,
+dicatat di adendum bagian 6 (UU PDP Pasal 56). Para pihak mengganti klausulnya dengan
+klausul standar resmi begitu otoritas menerbitkannya.
 
 ## 7. Permintaan subjek data
 
-**Varian A.** Tenant menjawab permintaan. Operator meneruskan permintaan yang
-diterimanya dalam [[N hari kerja]] tanpa menjawabnya, dan menyediakan data atau
-ekstrak audit yang dibutuhkan Tenant, dalam [[N hari kerja]]. Ekspor data subjek
-produk bersifat per tenant (ADR-0094) dan menjaga nominal penghasilan tetap di
-luar laporan tersimpan.
+**Varian A.** Tenant menjawab permintaan. Dalam 72 jam Tenant harus sudah memberi akses,
+melakukan perbaikan, berhenti setelah penarikan persetujuan, atau membatasi (UU PDP Pasal
+30, 32, 40, 41). Karena itu Operator meneruskan permintaan yang diterimanya dalam [[24 jam
+atau kurang]] tanpa menjawabnya, dan menyediakan data atau ekstrak audit yang dibutuhkan
+Tenant dalam [[24 jam atau kurang]]. Ekspor data subjek produk bersifat per tenant
+(ADR-0094) dan menjaga nominal penghasilan tetap di luar laporan tersimpan.
 
 **Varian B.** Permintaan dijawab sesuai pembagian di adendum, bagian 1; bagian
 milik Operator sendiri dijawab Operator.
 
 ## 8. Pemberitahuan pelanggaran
 
-Kewajiban dan jam menurut undang-undang berada pada pengendali (runbook, bagian
-3, mencatat apa yang dan tidak dinyatakan; **perlu verifikasi penasihat hukum**).
+Kewajibannya ada pada pengendali: pemberitahuan tertulis kepada subjek data dan otoritas
+dalam 72 jam, untuk setiap kegagalan yang terkonfirmasi (UU PDP Pasal 46).
 Komitmen operasional Operator, yang ditetapkan klausul ini atau diganti dengan
 angka yang disepakati:
 
-| Langkah                                                                          | Komitmen                                                                                                |
-| -------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------- |
-| Peringatan awal ke Tenant begitu terbukanya data penggajiannya masuk akal        | secepat mungkin, dan bagaimanapun dalam [[jam]]                                                         |
-| Pemberitahuan ke Tenant setelah paparan dikonfirmasi atau tak dapat disingkirkan | dalam [[jam; runbook mengusulkan 24 jam sejak konfirmasi]]                                              |
-| Isi pemberitahuan dan bukti yang diberikan                                       | seperti di runbook, bagian 11.1 dan bagian 8                                                            |
-| Kontak di tiap sisi                                                              | [[role dan saluran bernama]]                                                                            |
-| Siapa mengirim pemberitahuan ke subjek data dan otoritas                         | **A:** Tenant, kecuali ia menginstruksikan Operator secara tertulis. **B:** tiap pihak untuk bagiannya. |
-| Biaya pemberitahuan                                                              | [[pembagian]]                                                                                           |
+| Langkah                                                                 | Komitmen                                                                                                          |
+| ----------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| Pemberitahuan ke Tenant begitu terbukanya data penggajiannya masuk akal | seketika, dan tidak pernah lebih dari 24 jam setelah indikasi pertama ("T0" di runbook), terkonfirmasi atau tidak |
+| Pembaruan ke Tenant selama fakta belum lengkap                          | paling sedikit tiap 24 jam                                                                                        |
+| Isi pemberitahuan dan bukti yang diberikan                              | seperti di runbook, bagian 11.1 dan bagian 8                                                                      |
+| Kontak di tiap sisi                                                     | [[role dan saluran bernama]]                                                                                      |
+| Siapa mengirim pemberitahuan ke subjek data dan otoritas                | **A:** Tenant, kecuali ia menginstruksikan Operator secara tertulis. **B:** tiap pihak untuk bagiannya.           |
+| Biaya pemberitahuan                                                     | [[pembagian]]                                                                                                     |
 
 Runbook adalah draf sampai pengendali mengadopsinya; mengadopsinya adalah syarat
 go-live (adendum, bagian 11).
 
 ## 9. Pengembalian dan penghapusan
 
-Di akhir layanan, atau atas permintaan tertulis Tenant, Operator [[mengembalikan / menghapus]] data penggajian Tenant dalam [[jangka]], tunduk pada retensi yang
-dicatat adendum (bagian 4) dan penahanan hukum apa pun. Cadangan kedaluwarsa
-dalam [[jangka]]. Operator menegaskannya secara tertulis. **Perlu verifikasi
-penasihat hukum** bagaimana kewajiban retensi hukum Tenant berinteraksi dengan
-penghapusan (L-P7, L-P8).
+Kewajiban menyimpan catatan gaji dan pajak selama 10 tahun setelah tahun buku tetap pada
+Tenant setelah layanan berakhir (KUP Pasal 28(11)). Karena itu urutannya tetap:
+
+1. Operator mengekspor salinan yang lengkap dan terbaca kepada Tenant dalam [[jangka]].
+2. Tenant menegaskan secara tertulis bahwa salinannya lengkap dan terbaca.
+3. Tenant memerintahkan penghapusannya secara tertulis.
+4. Operator menghapus dalam [[jangka]], kecuali ada penahanan hukum, dan menyerahkan
+   berita acara kepada Tenant: jenis datanya, jumlah catatannya, kapan, oleh siapa. Tidak
+   ada nama karyawan di dalamnya.
+5. Cadangan kedaluwarsa dalam [[jangka]]; sampai saat itu tidak ada yang memakainya kecuali
+   untuk pemulihan.
 
 ## 10. Audit dan informasi
 
@@ -153,20 +198,24 @@ ditawarkan lebih dulu.
 
 ## 11. Tanggung jawab, jangka waktu, hukum yang berlaku
 
-[[untuk penasihat hukum: tidak disusun di sini]]
+Para pihak memutuskan butir ini; templat ini tidak mengusulkan apa pun. **Penyelesaian
+sengketa adalah isi wajib** (PP 33/2026 Pasal 14).
+
+| Butir                                       | Kesepakatan |
+| ------------------------------------------- | ----------- |
+| Tanggung jawab dan batasnya                 | [[...]]     |
+| Jangka waktu dan pengakhiran                | [[...]]     |
+| Hukum yang berlaku                          | [[...]]     |
+| Penyelesaian sengketa: langkah dan forumnya | [[...]]     |
 
 ## 12. Pengesahan (keputusan pemilik K13)
 
-| Pihak                    | Penandatangan (nama, kapasitas) | Tanggal        |
-| ------------------------ | ------------------------------- | -------------- |
-| Pengendali               | [[...]]                         | [[YYYY-MM-DD]] |
-| Operator                 | [[...]]                         | [[YYYY-MM-DD]] |
-| Tinjauan penasihat hukum | [[...]]                         | [[YYYY-MM-DD]] |
+| Pihak                               | Penandatangan (nama, kapasitas) | Tanggal        |
+| ----------------------------------- | ------------------------------- | -------------- |
+| Pengendali                          | [[...]]                         | [[YYYY-MM-DD]] |
+| Operator                            | [[...]]                         | [[YYYY-MM-DD]] |
+| Ahli hukum yang meninjau (opsional) | [[...]]                         | [[YYYY-MM-DD]] |
 
-Templat ini bukan nasihat hukum. Pernyataan yang tidak dapat dikonfirmasi penulis
-dihimpun di sini untuk penasihat hukum: apakah UU PDP mensyaratkan perjanjian
-pemrosesan tertulis dan isi minimumnya; kewajiban prosesor menandai instruksi
-yang melanggar hukum; syarat sub-prosesor; bentuk pengaturan pengendali bersama;
-syarat transfer; interaksi penghapusan dengan retensi menurut undang-undang;
-apakah operator punya kewajiban langsung menurut undang-undang untuk memberi
-tahu.
+Agent tidak dapat menandatangani dan tidak dapat memutuskan bagian 8 (biaya) dan 11.
+Repositori ini publik: simpan perjanjian yang ditandatangani di tempat lain dan tulis hanya
+rujukannya di adendum.

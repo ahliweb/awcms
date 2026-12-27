@@ -5,6 +5,7 @@
 - **Status:** Accepted
 - **Date:** 2026-10-15
 - **Decision maker:** @ahliweb
+- **Amended:** 2026-12-27 by [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md), see the amendment at the end.
 - **Related:** Issue #985 (this ADR and its implementation; follow-up of #945 and #946); [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md) (the subject-data model this extends); [ADR-0108](0108-what-an-export-withholds-and-what-an-erasure-destroys-are-different-questions.md) (the erasure semantics this must not weaken); [ADR-0132](0132-hr-payroll-module-family-admission.md) §13.2 (the employer's retention obligations over HR rows)
 
 ## Context
@@ -83,3 +84,12 @@ Three questions §Consequences left open. Decided as follows; the first two are 
 - **`beneficiary_tenant_user_id`** (the `sql/236` segregation-of-duties snapshot) is a redacted column of the accrual export. The `sql/236` comment "not exposed by any API" is only true because of that; the applied migration is not edited.
 
 **Open questions for the maintainer / counsel** (not decided here): (a) whether a person's commission earnings may be handed to the person through an operator-run export at all (this change makes it possible only for a caller who also holds `accruals.read`; the alternative is to keep the table `exportable: false`); (b) whether the correction `reason` may be released to the employee in the export.
+
+## Amendment 2026-12-27 — both open questions are answered (ADR-0201)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-27 (ADR-0201).
+- This is the project's own reading of the law, not legal advice: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md).
+
+- **(a) Yes.** A person has a right to their own commission data (UU PDP Pasal 7), so the table stays exportable. If the caller does not hold `accruals.read`, a holder must finish the request within 72 hours (Pasal 32).
+- **(b) Yes, after a check.** The `reason` of a correction is data about the person. It is released after somebody has checked that it reveals nobody else. Decided, not built (#2407).
+- The rows of a legal retention duty stay after an erasure request, and the person is told why (Pasal 16(2)(g)).

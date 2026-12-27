@@ -40655,7 +40655,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "422":
-          description: "`DOMAIN_NOT_FOUND`."
+          description: "`DOMAIN_NOT_FOUND`, `NOTICE_LAWFUL_BASIS_REQUIRED`, `NOTICE_LAWFUL_BASIS_REFERENCE_REQUIRED` or `NOTICE_LAWFUL_BASIS_NOT_APPLICABLE`."
           content:
             application/json:
               schema:
@@ -40712,7 +40712,7 @@ paths:
       tags:
         - Website Engagement
       summary: Change a website source
-      description: Requires `website_engagement.sources.manage` and a signed-in person. Rename, pause or resume, change the consent copy version, the challenge mode, the accepted kinds or the host list. Audited at warning (the changed field NAMES, never values, plus the old and new `challengeMode` when it changes). Setting `challengeMode` to `none` REQUIRES an `Idempotency-Key` (`400 IDEMPOTENCY_REQUIRED` without it). Revocation is its own operation, and a revoked source cannot be changed (`409 SOURCE_REVOKED`).
+      description: Requires `website_engagement.sources.manage` and a signed-in person. Rename, pause or resume, change `consentMode`, the consent copy version, the challenge mode, the accepted kinds or the host list. A change of `consentMode` or `noticeLawfulBasis` must also change `consentCopyVersion` (`422 CONSENT_COPY_VERSION_UNCHANGED` otherwise), so a form that is still open is refused instead of being stored under a text that its visitor did not see. A `notice` source must state a `noticeLawfulBasis`. Audited at warning (the changed field NAMES, never values, plus the old and new `challengeMode` or `consentMode` when it is sent, and the old and new lawful basis with its reference when they change). Setting `challengeMode` to `none` REQUIRES an `Idempotency-Key` (`400 IDEMPOTENCY_REQUIRED` without it). Revocation is its own operation, and a revoked source cannot be changed (`409 SOURCE_REVOKED`).
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
         - $ref: "#/components/parameters/IdempotencyKeyOptional"
@@ -40759,7 +40759,7 @@ paths:
               schema:
                 $ref: "#/components/schemas/ApiError"
         "422":
-          description: "`DOMAIN_NOT_FOUND`."
+          description: "`DOMAIN_NOT_FOUND`, `CONSENT_COPY_VERSION_UNCHANGED`, `NOTICE_LAWFUL_BASIS_REQUIRED`, `NOTICE_LAWFUL_BASIS_REFERENCE_REQUIRED` or `NOTICE_LAWFUL_BASIS_NOT_APPLICABLE`."
           content:
             application/json:
               schema:
@@ -40915,7 +40915,7 @@ paths:
 
         Idempotent on `(source, eventId)`: a duplicate stores nothing, publishes nothing and answers the SAME `200` as the first. The body never reveals whether this event or this person was seen before. The honeypot and fill-time catches also answer that `200` and store nothing.
 
-        A `contact` or `lead` is stored only with an explicit `consent.purposes` including `respond_to_inquiry` and a `consent.copyVersion` equal to the source's current copy version (`422 CONSENT_REQUIRED`, `409 CONSENT_COPY_MISMATCH`). Marketing follow-up is a separate purpose and is never implied. An `interaction` carries no contact details and no consent. No IP address, fingerprint, cookie or user agent is stored, and no HTML, upload or URL is accepted or fetched.
+        A `contact` or `lead` is stored only with an explicit `consent.purposes` including `respond_to_inquiry` and a `consent.copyVersion` equal to the source's current copy version (`422 CONSENT_REQUIRED`, `409 CONSENT_COPY_MISMATCH`). A source with `consentMode: notice` needs no purpose: the `copyVersion` is then the version of the notice, and `respond_to_inquiry` is not stored when it is sent. Marketing follow-up is a separate purpose and is never implied. An `interaction` carries no contact details and no consent. No IP address, fingerprint, cookie or user agent is stored, and no HTML, upload or URL is accepted or fetched.
 
         CORS answers only the verified Origin, never `*`, never with credentials, and carries `Vary: Origin` on every response. The route also answers the browser's `OPTIONS` preflight (not a documented operation, as for the newsletter): always `204`, granting `Access-Control-Allow-Origin` only when the `Origin` is an active, verified domain of some tenant on this deployment (a refusal is the ABSENCE of that header), `Access-Control-Allow-Headers` is `content-type` and nothing else, and it shares this operation's per-IP rate limit. CORS is not authorization: the POST still verifies the token and that the host is registered for that source.
       requestBody:
@@ -60106,6 +60106,24 @@ components:
         consentCopyVersion:
           type: string
           pattern: ^[A-Za-z0-9._-]{1,32}$
+        consentMode:
+          type: string
+          enum:
+            - consent
+            - notice
+          default: consent
+        noticeLawfulBasis:
+          type: string
+          enum:
+            - pre_contract_request
+            - legitimate_interest
+            - public_task
+          description: "Required with `consentMode: notice` (`422 NOTICE_LAWFUL_BASIS_REQUIRED`); there is no default. Refused with `consent` (`422 NOTICE_LAWFUL_BASIS_NOT_APPLICABLE`)."
+        noticeLawfulBasisReference:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Required with `legitimate_interest` (`422 NOTICE_LAWFUL_BASIS_REFERENCE_REQUIRED`), refused with any other basis. One line that names the controller's own analysis. No personal data.
         challengeMode:
           type: string
           enum:
@@ -60176,6 +60194,25 @@ components:
               - interaction
         consentCopyVersion:
           type: string
+        consentMode:
+          type: string
+          enum:
+            - consent
+            - notice
+          description: "`consent`: the website asks for a tick, and a contact or lead needs `respond_to_inquiry`. `notice`: the website only shows a notice, and `consentCopyVersion` is the version of that notice."
+        noticeLawfulBasis:
+          type: string
+          nullable: true
+          enum:
+            - pre_contract_request
+            - legitimate_interest
+            - public_task
+            - null
+          description: The lawful basis that the controller states for a `notice` source. Null for a source that asks for consent.
+        noticeLawfulBasisReference:
+          type: string
+          nullable: true
+          description: A short reference to the controller's own analysis. Only a `legitimate_interest` has one.
         challengeMode:
           type: string
           enum:
@@ -60285,6 +60322,27 @@ components:
         consent:
           type: object
           properties:
+            mode:
+              type: string
+              nullable: true
+              enum:
+                - consent
+                - notice
+                - null
+              description: The `consentMode` of the source when the submission came in. `notice` means that the visitor was told and not asked. Null for an interaction.
+            noticeLawfulBasis:
+              type: string
+              nullable: true
+              enum:
+                - pre_contract_request
+                - legitimate_interest
+                - public_task
+                - null
+              description: The lawful basis that the source stated when the submission came in. Null unless `mode` is `notice`.
+            noticeLawfulBasisReference:
+              type: string
+              nullable: true
+              description: The reference that the source had when the submission came in.
             purposes:
               type: array
               items:
@@ -60507,6 +60565,24 @@ components:
         consentCopyVersion:
           type: string
           pattern: ^[A-Za-z0-9._-]{1,32}$
+        consentMode:
+          type: string
+          enum:
+            - consent
+            - notice
+          description: Applies to new submissions. Older ones keep the mode they came in with. A change needs a new `consentCopyVersion`.
+        noticeLawfulBasis:
+          type: string
+          enum:
+            - pre_contract_request
+            - legitimate_interest
+            - public_task
+          description: Required when the source changes to `notice`. A change applies to new submissions; older ones keep the basis they came in with. A change needs a new `consentCopyVersion`. A change back to `consent` removes it.
+        noticeLawfulBasisReference:
+          type: string
+          minLength: 1
+          maxLength: 200
+          description: Required when the basis becomes `legitimate_interest`, refused with any other basis. One line that names the controller's own analysis. No personal data.
         challengeMode:
           type: string
           enum:
