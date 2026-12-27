@@ -478,8 +478,10 @@ Apa yang wajib dan dilarang bagi penerima tertulis pada tipenya, [`whatsapp-medi
 | `MISCONFIGURED`         | `WHATSAPP_RECIPIENT_HASH_KEYS` tidak ada: penghapusan tidak akan menemukan permintaannya |
 
 - **Jangan meminta dari penangan pesan masuk**: ia hanya boleh menulis tabelnya sendiri, dan cara itu akan mengambil semua yang dikirim orang asing.
+- **Teruskan `sender` dan `accountId` persis seperti diterima.** Tidak ada yang mengikat berkas itu padanya: dengan pengirim lain, penghapusan melewatkan permintaan itu, atau membatalkan milik orang lain.
+- **Periksa bahwa staf itu boleh melihat pesannya sebelum Anda meminta.** Modul ini tidak tahu siapa yang membukanya.
 - **Yang disimpan** ada di `sql/1070`: id, hash yang diumumkan, rujukan Anda, dan hash berkunci dari pengirim. Tidak pernah berkasnya, namanya, atau alamatnya.
-- **Jalankan `bun run db:migrate` (`sql/1070`) sebelum aplikasi web dan job versi baru.** Tanpa tabelnya pesan tetap terkirim, tetapi penghapusan penerima dan purge antrean gagal: keduanya tidak boleh melewati sebuah tabel diam-diam.
+- **Jalankan `bun run db:migrate` (`sql/1070`) sebelum aplikasi web dan job versi baru.** Tanpa tabelnya pesan tetap terkirim, tetapi penghapusan penerima gagal, begitu juga seluruh purge antrean sebuah tenant, termasuk pesan lama: keduanya tidak boleh melewati sebuah tabel diam-diam.
 
 `bun run whatsapp:media:fetch` mengambil berkasnya, setiap dua menit, satu per satu, terpisah dari `whatsapp:dispatch` supaya berkas yang lambat tidak pernah menahan pesan:
 

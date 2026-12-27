@@ -126,7 +126,8 @@ import type { LegalHoldGuardPort } from "./legal-hold-guard-port";
  * declares a receiver (`whatsappMediaReceivers`) asks for one file with the
  * values of the webhook message, and gets it later from a job. Ask from your own
  * job or when a member of staff opens the message, not from an inbound handler,
- * which may write only its own tables. Off by default
+ * which may write only its own tables. This port does not know that member of
+ * staff: check that they may see the message before you ask. Off by default
  * (`WHATSAPP_MEDIA_FETCH_ENABLED`). `eraseRecipient` also cancels what the
  * person's files still wait for; a file already handed over is the module's.
  *
@@ -345,13 +346,17 @@ export type RequestWhatsappInboundMediaInput = {
    * under a new one.
    */
   reference: string;
-  /** `accountId` of the inbound message. */
+  /** `accountId` of the inbound message, exactly as received. */
   accountId: string;
   /** Meta's id of the file: digits. */
   mediaId: string;
   /** Meta's `sha256` of the file, in base64 or as 64 lower-case hex characters. */
   sha256: string;
-  /** `sender` of the inbound message. Kept as a keyed hash, for an erasure. */
+  /**
+   * `sender` of the inbound message, exactly as received. Kept as a keyed hash,
+   * for an erasure. Nothing ties the file to it: with another sender an erasure
+   * misses this request, or cancels somebody else's.
+   */
   sender: WhatsappInboundSender;
   /** `at` of the inbound message. Meta keeps a file for seven days. */
   sentAt: Date;

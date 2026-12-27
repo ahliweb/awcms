@@ -132,7 +132,9 @@ export async function getInboundMediaStatus(
   tenantId: string,
   requestId: string
 ): Promise<WhatsappInboundMediaStatus | null> {
-  if (!isWhatsappRecordId(requestId)) return null;
+  if (!isWhatsappRecordId(tenantId) || !isWhatsappRecordId(requestId)) {
+    return null;
+  }
 
   const [found] = (await tx`
     SELECT CASE status WHEN 'fetching' THEN 'waiting' ELSE status END AS status,
