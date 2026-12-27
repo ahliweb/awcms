@@ -53,6 +53,7 @@ const HOLDER = id(1); // K1, K2 tenant-wide
 const OWNER = id(2); // the system owner role
 const TARGET = id(3);
 const GROUPED = id(4); // K1, K2, K3 tenant-wide, only through a group
+const SCOPED = id(5); // seeded by the test that needs it
 
 const ROLE_HOLDER = id(11); // {K1, K2}
 const ROLE_OWNER = id(12);
@@ -61,6 +62,7 @@ const ROLE_BIG = id(14); // {K1, K2, K3}
 const ROLE_EXTRA = id(15); // {K3}
 const ROLE_PLATFORM = id(16); // one platform-scoped key
 const ROLE_EXCLUDED = id(17); // a key the seeded owner role does not carry
+const ROLE_ASSIGNER = id(18); // the key that lets a person assign a scope
 
 const GROUP_BIG = id(21);
 const GROUP_SCOPED = id(22);
@@ -224,6 +226,13 @@ async function seedFixtures(): Promise<void> {
       AND activity_code = 'geolocation_evidence' AND action = 'configure'
   `) as { id: string }[];
 
+  const assigner = (await admin`
+    SELECT id FROM awcms_permissions
+    WHERE module_key = 'identity_access'
+      AND activity_code = 'business_scope_assignments' AND action = 'create'
+  `) as { id: string }[];
+
+  expect(assigner).toHaveLength(1);
   expect(platform).toHaveLength(1);
   expect(excluded).toHaveLength(1);
 
@@ -235,6 +244,11 @@ async function seedFixtures(): Promise<void> {
   await seedRole(ROLE_PLATFORM, "platformrole", [platform[0]!.id]);
   await seedRole(ROLE_EXCLUDED, "excluded", [excluded[0]!.id]);
 
+  await seedRole(ROLE_ASSIGNER, "assigner", [assigner[0]!.id]);
+
+  // Whoever reaches the service holds the create key; the route requires it.
+  await seedGrant(HOLDER, ROLE_ASSIGNER, TENANT);
+  await seedGrant(GROUPED, ROLE_ASSIGNER, TENANT);
   await seedGrant(HOLDER, ROLE_HOLDER, TENANT);
   await seedGrant(OWNER, ROLE_OWNER, TENANT);
   await seedGroupGrant(GROUP_BIG, "big-group", ROLE_BIG, TENANT, GROUPED);
@@ -483,7 +497,12 @@ suite("the bound on a business-scope assignment (Issue #2176)", () => {
     test("a granter confined to A assigns A and what is under A", async () => {
       await confine(HOLDER, A);
 
-      for (const scopeId of [A, A_CHILD, A.toUpperCase()]) {
+      for (const scopeId of [
+        A,
+        A_CHILD,
+        A.toUpperCase(),
+        A.replaceAll("-", "")
+      ]) {
         expect(await outcome(HOLDER, scopeId, { roleId: ROLE_SMALL })).toBe(
           "ok"
         );
@@ -534,6 +553,31 @@ suite("the bound on a business-scope assignment (Issue #2176)", () => {
       await confine(OWNER, A);
       expect(await outcome(OWNER, B)).toBe("ok");
       expect(await boundAudits()).toEqual([]);
+    });
+
+    test("a granter whose create key is not tenant-wide is confined, and a scoped grant is not a held scope", async () => {
+      await seedUser(SCOPED, "scoped");
+      await seedGrant(SCOPED, ROLE_ASSIGNER, A);
+
+      for (const scopeId of [A, B]) {
+        expect(await outcome(SCOPED, scopeId)).toBe(
+          "scope_not_within_holdings"
+        );
+      }
+
+      // An assignment of their own is.
+      await confine(SCOPED, A);
+      expect(await outcome(SCOPED, A)).toBe("ok");
+      expect(await outcome(SCOPED, B)).toBe("scope_not_within_holdings");
+      expect(await boundAudits()).toHaveLength(3);
+
+      process.env[MODE] = "report";
+      expect(await outcome(SCOPED, B)).toBe("ok");
+      expect(await boundAudits()).toHaveLength(4);
+
+      process.env[MODE] = "off";
+      expect(await outcome(SCOPED, B)).toBe("ok");
+      expect(await boundAudits()).toHaveLength(4);
     });
 
     test("a confinement that has not started confines and holds nothing", async () => {
@@ -707,6 +751,27 @@ suite("the bound on a business-scope assignment (Issue #2176)", () => {
         })
       ).toBe("sod_conflict");
       expect(JSON.parse(await footprint()).evaluations).toBe(1);
+    });
+
+    test("ids are compared in normalized form in the segregation-of-duties evaluation too", async () => {
+      const sameScope: SoDRuleDescriptor = {
+        ...conflictRule(),
+        scopeApplicability: "same_scope_only"
+      };
+
+      await confine(TARGET, A, { roleId: ROLE_EXTRA });
+
+      for (const scopeId of [A, A.toUpperCase(), A.replaceAll("-", "")]) {
+        expect(
+          await outcome(HOLDER, scopeId, {
+            roleId: ROLE_SMALL,
+            sodRules: [sameScope]
+          })
+        ).toBe("sod_conflict");
+      }
+      expect(
+        await outcome(HOLDER, B, { roleId: ROLE_SMALL, sodRules: [sameScope] })
+      ).toBe("ok");
     });
 
     test("self-grant, unknown person, unknown role and unresolved scope answer first and are not audited as a bound", async () => {

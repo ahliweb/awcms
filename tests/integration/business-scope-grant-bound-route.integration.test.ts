@@ -300,6 +300,34 @@ suite("the assignment route under the granter bound (Issue #2176)", () => {
     expect(await counts()).toEqual(written);
   });
 
+  test("ids are compared in normalized form, in every mode", async () => {
+    if (!ready) return;
+
+    for (const mode of ["off", "report", "enforce"]) {
+      process.env[MODE] = mode;
+
+      const before = await counts();
+      const spellings = [
+        granterId,
+        granterId.toUpperCase(),
+        granterId.replaceAll("-", ""),
+        `{${granterId}}`
+      ];
+
+      for (const [index, tenantUserId] of spellings.entries()) {
+        const answer = await post(
+          { tenantUserId, scopeType: "office", scopeId: officeA },
+          `bound-self-${mode}-${index}`
+        );
+
+        expect(answer.status).toBe(403);
+        expect(answer.body.error?.code).toBe("SELF_GRANT_DENIED");
+      }
+
+      expect(await counts()).toEqual(before);
+    }
+  });
+
   test("the default is report: nobody is refused", async () => {
     if (!ready) return;
     delete process.env[MODE];

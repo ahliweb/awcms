@@ -605,6 +605,24 @@ describe("validateCreateDelegationRequestBody", () => {
     expect(result.valid).toBe(false);
   });
 
+  test("ids are compared in normalized form", () => {
+    const selfId = "abcdef01-2345-4678-9abc-def012345678";
+    const result = validateCreateDelegationRequestBody(
+      { delegateTenantUserId: selfId.toUpperCase(), reason: "test" },
+      selfId
+    );
+
+    expect(result).toEqual({
+      valid: false,
+      errors: [
+        {
+          field: "delegateTenantUserId",
+          message: "Cannot delegate to yourself."
+        }
+      ]
+    });
+  });
+
   test("rejects effectiveTo before effectiveFrom", () => {
     const result = validateCreateDelegationRequestBody(
       {

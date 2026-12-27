@@ -254,6 +254,44 @@ describe("access:granter-bounds:check", () => {
     ).toEqual([]);
   });
 
+  test("a file that writes a scope assignment must also call the scope rule", () => {
+    const writer = (calls: string) => `
+      export async function g(tx) {
+        ${calls}
+        await tx\`INSERT INTO awcms_business_scope_assignments (a) VALUES (1)\`;
+      }
+    `;
+    const problems = (calls: string) =>
+      findGrantWriterProblems(new Map([["src/a.ts", writer(calls)]]), {});
+
+    expect(
+      problems("await assertRolesWithinGranterBounds(tx, {});")[0]?.message
+    ).toContain("assertScopeWithinGranterBounds");
+    expect(
+      problems(
+        "await assertRolesWithinGranterBounds(tx, {}); // assertScopeWithinGranterBounds(tx)"
+      )
+    ).toHaveLength(1);
+    expect(
+      problems(
+        "await assertRolesWithinGranterBounds(tx, {}); await assertScopeWithinGranterBounds(tx, {});"
+      )
+    ).toEqual([]);
+  });
+
+  test("the gate fails when createBusinessScopeAssignment loses the scope rule", () => {
+    const file =
+      "src/modules/identity-access/application/business-scope-assignment-service.ts";
+    const sources = loadSources();
+    const source = sources.get(file)!;
+    const call =
+      "await assertScopeWithinGranterBounds(tx, { ...bounded, now });";
+
+    expect(source).toContain(call);
+    sources.set(file, source.replace(call, ""));
+    expect(findGrantWriterProblems(sources).map((p) => p.file)).toEqual([file]);
+  });
+
   test("every recorded exception carries a reason", () => {
     for (const entry of Object.values(WRITER_CLASSIFICATION)) {
       expect(entry.reason.length).toBeGreaterThan(20);
