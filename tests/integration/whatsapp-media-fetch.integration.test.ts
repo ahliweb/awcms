@@ -418,6 +418,18 @@ suite("whatsapp:media:fetch (#2359)", () => {
       ]);
     });
 
+    test("behind a redirect: it is refused, not followed and not tried again", async () => {
+      download = () => ({ ok: false, reason: "too_many_redirects" });
+      await fails("refused");
+      expect(calls.map(({ url }) => new URL(url).hostname)).toEqual([
+        "graph.facebook.com",
+        "lookaside.fbsbx.com"
+      ]);
+      await due();
+      await run();
+      expect(calls).toHaveLength(2);
+    });
+
     test("not the one the webhook announced", async () => {
       download = () => ({
         ok: true,
