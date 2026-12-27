@@ -611,12 +611,19 @@ suite("hr_workforce geolocation evidence (Issue #970, ADR-0138)", () => {
     expect(again.status).toBe(201);
     expect(again.body).toEqual(first.body);
 
-    // A row written before the upgrade still carries the verdict. It is not used.
-    await admin()`
-      UPDATE awcms_idempotency_keys
-      SET response_body = jsonb_set(response_body, '{data,locationVerdict}', '"outside"')
-      WHERE idempotency_key = ${key}`;
-    expect((await replay()).body).toEqual(first.body);
+    // A row of the previous release carries the field: a verdict, or the `null`
+    // that sql/1162 leaves in place. Neither is used.
+    for (const stored of ['"outside"', "null"]) {
+      await admin()`
+        UPDATE awcms_idempotency_keys
+        SET response_body = jsonb_set(response_body, '{data,locationVerdict}', ${stored}::text::jsonb)
+        WHERE idempotency_key = ${key}`;
+      expect((await storedBody(key)).data).toHaveProperty(
+        "locationVerdict",
+        JSON.parse(stored)
+      );
+      expect((await replay()).body).toEqual(first.body);
+    }
 
     // Once the verdict is gone, the clock-in is still answered as recorded.
     await admin()`DELETE FROM awcms_hr_attendance_location_evidence`;

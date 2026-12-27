@@ -852,7 +852,12 @@ suite("a granted erasure request deletes location verdicts (#2402)", () => {
           status: 201,
           body: answer("inside")
         },
-        { tenant_id, label: "m1162-switched-off", status: 201, body: without },
+        {
+          tenant_id,
+          label: "m1162-switched-off",
+          status: 201,
+          body: answer(null)
+        },
         { tenant_id, label: "m1162-verdict", status: 201, body: without }
       ])
     );

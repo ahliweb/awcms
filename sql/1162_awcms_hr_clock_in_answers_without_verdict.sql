@@ -8,11 +8,21 @@
 -- is still recognized and records nothing twice; the verdict in the answer is read
 -- from `awcms_hr_attendance_location_evidence`.
 --
--- There is no CHECK that keeps the field away. An instance that still runs the
--- previous release would then refuse every clock-in. It stores no new verdict,
--- because sql/1161 has turned the switches off. A clock-in that began before
--- that is waited for: it has already read this table, and ALTER TABLE takes
--- ACCESS EXCLUSIVE.
+-- Only a real copy is touched: a verdict is a JSON string. A clock-in without
+-- one stored `null`. Those rows keep the field: it holds no verdict, and a
+-- replay replaces it anyway. So the update writes few rows.
+--
+-- A CHECK could refuse a copy and allow `null`. It is left out on purpose: the
+-- previous release would then lose the whole clock-in, and attendance matters more
+-- than a temporary copy.
+--
+-- What this does not prevent: an instance of the previous release, with a switch
+-- that somebody turned on again after sql/1161, still stores a copy. It leaves
+-- with the retention of this table. A clock-in under way that has already read
+-- this table is waited for; one that has not is not, and it runs after this file.
+--
+-- The table is scanned under ACCESS EXCLUSIVE, so idempotent writes wait. Run the
+-- migration in a quiet moment on a very large installation, as with sql/1170.
 --
 -- FORCE is lifted for the one statement, in this transaction, as in sql/236 and
 -- sql/1170: the migration owner is bound by row security and has no tenant here.
@@ -22,14 +32,14 @@ ALTER TABLE awcms_idempotency_keys NO FORCE ROW LEVEL SECURITY;
 UPDATE awcms_idempotency_keys
    SET response_body = response_body #- '{data,locationVerdict}'
  WHERE request_scope = 'hr_workforce_attendance_event_create'
-   AND response_body #> '{data,locationVerdict}' IS NOT NULL;
+   AND jsonb_typeof(response_body #> '{data,locationVerdict}') = 'string';
 
 DO $$
 BEGIN
   IF EXISTS (
     SELECT 1 FROM awcms_idempotency_keys
     WHERE request_scope = 'hr_workforce_attendance_event_create'
-      AND response_body #> '{data,locationVerdict}' IS NOT NULL
+      AND jsonb_typeof(response_body #> '{data,locationVerdict}') = 'string'
   ) THEN
     RAISE EXCEPTION 'sql/1162: a stored clock-in answer still holds a location verdict';
   END IF;
