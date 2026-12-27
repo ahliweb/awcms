@@ -17005,7 +17005,7 @@ Requires `website_engagement.sources.manage` and a signed-in person. Audited at 
 | 401    | Missing or invalid session.                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope)                                         |
 | 403    | Access denied by RBAC/ABAC.                                                                                                                                                                                       | [`ApiError`](#standard-error-envelope)                                         |
 | 409    | `SOURCE_CODE_TAKEN` or `IDEMPOTENCY_CONFLICT`.                                                                                                                                                                    | [`ApiError`](#standard-error-envelope)                                         |
-| 422    | `DOMAIN_NOT_FOUND`.                                                                                                                                                                                               | [`ApiError`](#standard-error-envelope)                                         |
+| 422    | `DOMAIN_NOT_FOUND`, `NOTICE_LAWFUL_BASIS_REQUIRED`, `NOTICE_LAWFUL_BASIS_REFERENCE_REQUIRED` or `NOTICE_LAWFUL_BASIS_NOT_APPLICABLE`.                                                                             | [`ApiError`](#standard-error-envelope)                                         |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                                                                    | [`ApiError`](#standard-error-envelope)                                         |
 | 503    | The deployment refused its key configuration (`KEY_RING_UNAVAILABLE`) because a ring is missing or malformed, the two rings share a key or reuse a key id, or the retired `WEBSITE_ENGAGEMENT_KEYS` is still set. | [`ApiError`](#standard-error-envelope)                                         |
 
@@ -17038,7 +17038,7 @@ Requires `website_engagement.sources.read`. An id in another tenant answers exac
 - **operationId**: `updateWebsiteEngagementSource`
 - **Security**: bearerAuth + tenantHeader
 
-Requires `website_engagement.sources.manage` and a signed-in person. Rename, pause or resume, change the consent copy version, the challenge mode, the accepted kinds or the host list. Audited at warning (the changed field NAMES, never values, plus the old and new `challengeMode` when it changes). Setting `challengeMode` to `none` REQUIRES an `Idempotency-Key` (`400 IDEMPOTENCY_REQUIRED` without it). Revocation is its own operation, and a revoked source cannot be changed (`409 SOURCE_REVOKED`).
+Requires `website_engagement.sources.manage` and a signed-in person. Rename, pause or resume, change `consentMode`, the consent copy version, the challenge mode, the accepted kinds or the host list. A change of `consentMode` or `noticeLawfulBasis` must also change `consentCopyVersion` (`422 CONSENT_COPY_VERSION_UNCHANGED` otherwise), so a form that is still open is refused instead of being stored under a text that its visitor did not see. A `notice` source must state a `noticeLawfulBasis`. Audited at warning (the changed field NAMES, never values, plus the old and new `challengeMode` or `consentMode` when it is sent, and the old and new lawful basis with its reference when they change). Setting `challengeMode` to `none` REQUIRES an `Idempotency-Key` (`400 IDEMPOTENCY_REQUIRED` without it). Revocation is its own operation, and a revoked source cannot be changed (`409 SOURCE_REVOKED`).
 
 **Parameters**
 
@@ -17060,16 +17060,16 @@ Requires `website_engagement.sources.manage` and a signed-in person. Rename, pau
 
 **Responses**
 
-| Status | Description                                                                                                    | Schema                                 |
-| ------ | -------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
-| 200    | The changed source.                                                                                            | object                                 |
-| 400    | Validation error.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
-| 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 409    | `SOURCE_REVOKED`.                                                                                              | [`ApiError`](#standard-error-envelope) |
-| 422    | `DOMAIN_NOT_FOUND`.                                                                                            | [`ApiError`](#standard-error-envelope) |
-| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
+| Status | Description                                                                                                                                                             | Schema                                 |
+| ------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- | -------------------------------------- |
+| 200    | The changed source.                                                                                                                                                     | object                                 |
+| 400    | Validation error.                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 401    | Missing or invalid session.                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 403    | Access denied by RBAC/ABAC.                                                                                                                                             | [`ApiError`](#standard-error-envelope) |
+| 404    | Resource not found.                                                                                                                                                     | [`ApiError`](#standard-error-envelope) |
+| 409    | `SOURCE_REVOKED`.                                                                                                                                                       | [`ApiError`](#standard-error-envelope) |
+| 422    | `DOMAIN_NOT_FOUND`, `CONSENT_COPY_VERSION_UNCHANGED`, `NOTICE_LAWFUL_BASIS_REQUIRED`, `NOTICE_LAWFUL_BASIS_REFERENCE_REQUIRED` or `NOTICE_LAWFUL_BASIS_NOT_APPLICABLE`. | [`ApiError`](#standard-error-envelope) |
+| 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.                                                          | [`ApiError`](#standard-error-envelope) |
 
 ### `DELETE /api/v1/website-engagement/sources/{id}` — Delete (soft) a website source
 
@@ -17189,7 +17189,7 @@ Every failure BEFORE the source is proven answers the SAME `403 SUBMISSION_REFUS
 
 Idempotent on `(source, eventId)`: a duplicate stores nothing, publishes nothing and answers the SAME `200` as the first. The body never reveals whether this event or this person was seen before. The honeypot and fill-time catches also answer that `200` and store nothing.
 
-A `contact` or `lead` is stored only with an explicit `consent.purposes` including `respond_to_inquiry` and a `consent.copyVersion` equal to the source's current copy version (`422 CONSENT_REQUIRED`, `409 CONSENT_COPY_MISMATCH`). Marketing follow-up is a separate purpose and is never implied. An `interaction` carries no contact details and no consent. No IP address, fingerprint, cookie or user agent is stored, and no HTML, upload or URL is accepted or fetched.
+A `contact` or `lead` is stored only with an explicit `consent.purposes` including `respond_to_inquiry` and a `consent.copyVersion` equal to the source's current copy version (`422 CONSENT_REQUIRED`, `409 CONSENT_COPY_MISMATCH`). A source with `consentMode: notice` needs no purpose: the `copyVersion` is then the version of the notice, and `respond_to_inquiry` is not stored when it is sent. Marketing follow-up is a separate purpose and is never implied. An `interaction` carries no contact details and no consent. No IP address, fingerprint, cookie or user agent is stored, and no HTML, upload or URL is accepted or fetched.
 
 CORS answers only the verified Origin, never `*`, never with credentials, and carries `Vary: Origin` on every response. The route also answers the browser's `OPTIONS` preflight (not a documented operation, as for the newsletter): always `204`, granting `Access-Control-Allow-Origin` only when the `Origin` is an active, verified domain of some tenant on this deployment (a refusal is the ABSENCE of that header), `Access-Control-Allow-Headers` is `content-type` and nothing else, and it shares this operation's per-IP rate limit. CORS is not authorization: the POST still verifies the token and that the host is registered for that source.
 
@@ -26458,14 +26458,17 @@ At least one field required. `status` may not be `active` (use verify); `hostnam
 
 ### Schema: WebsiteEngagementCreateSource
 
-| Field                | Type                                            | Required | Nullable | Description                                                                                      |
-| -------------------- | ----------------------------------------------- | -------- | -------- | ------------------------------------------------------------------------------------------------ |
-| `code`               | string                                          | yes      | no       |                                                                                                  |
-| `name`               | string                                          | yes      | no       |                                                                                                  |
-| `consentCopyVersion` | string                                          | yes      | no       |                                                                                                  |
-| `challengeMode`      | enum(`turnstile`, `none`)                       | no       | no       |                                                                                                  |
-| `acceptedKinds`      | array of enum(`contact`, `lead`, `interaction`) | no       | no       |                                                                                                  |
-| `domainIds`          | array of string (uuid)                          | no       | no       | Live `tenant_domain` ids of THIS tenant. The browser Origin host must be one of the ACTIVE ones. |
+| Field                        | Type                                                               | Required | Nullable | Description                                                                                                                                                                            |
+| ---------------------------- | ------------------------------------------------------------------ | -------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `code`                       | string                                                             | yes      | no       |                                                                                                                                                                                        |
+| `name`                       | string                                                             | yes      | no       |                                                                                                                                                                                        |
+| `consentCopyVersion`         | string                                                             | yes      | no       |                                                                                                                                                                                        |
+| `consentMode`                | enum(`consent`, `notice`)                                          | no       | no       |                                                                                                                                                                                        |
+| `noticeLawfulBasis`          | enum(`pre_contract_request`, `legitimate_interest`, `public_task`) | no       | no       | Required with `consentMode: notice` (`422 NOTICE_LAWFUL_BASIS_REQUIRED`); there is no default. Refused with `consent` (`422 NOTICE_LAWFUL_BASIS_NOT_APPLICABLE`).                      |
+| `noticeLawfulBasisReference` | string                                                             | no       | no       | Required with `legitimate_interest` (`422 NOTICE_LAWFUL_BASIS_REFERENCE_REQUIRED`), refused with any other basis. One line that names the controller's own analysis. No personal data. |
+| `challengeMode`              | enum(`turnstile`, `none`)                                          | no       | no       |                                                                                                                                                                                        |
+| `acceptedKinds`              | array of enum(`contact`, `lead`, `interaction`)                    | no       | no       |                                                                                                                                                                                        |
+| `domainIds`                  | array of string (uuid)                                             | no       | no       | Live `tenant_domain` ids of THIS tenant. The browser Origin host must be one of the ACTIVE ones.                                                                                       |
 
 **Example**
 
@@ -26474,6 +26477,9 @@ At least one field required. `status` may not be `active` (use verify); `hostnam
   "code": "string",
   "name": "string",
   "consentCopyVersion": "string",
+  "consentMode": "consent",
+  "noticeLawfulBasis": "pre_contract_request",
+  "noticeLawfulBasisReference": "string",
   "challengeMode": "turnstile",
   "acceptedKinds": ["contact"],
   "domainIds": ["00000000-0000-0000-0000-000000000000"]
@@ -26503,23 +26509,26 @@ At least one field required. `status` may not be `active` (use verify); `hostnam
 
 ### Schema: WebsiteEngagementSource
 
-| Field                | Type                                            | Required | Nullable | Description                                                                                  |
-| -------------------- | ----------------------------------------------- | -------- | -------- | -------------------------------------------------------------------------------------------- |
-| `id`                 | string (uuid)                                   | no       | no       |                                                                                              |
-| `code`               | string                                          | no       | no       |                                                                                              |
-| `name`               | string                                          | no       | no       |                                                                                              |
-| `status`             | enum(`active`, `paused`, `revoked`)             | no       | no       |                                                                                              |
-| `contractVersion`    | enum(`1`)                                       | no       | no       |                                                                                              |
-| `acceptedKinds`      | array of enum(`contact`, `lead`, `interaction`) | no       | no       |                                                                                              |
-| `consentCopyVersion` | string                                          | no       | no       |                                                                                              |
-| `challengeMode`      | enum(`turnstile`, `none`)                       | no       | no       |                                                                                              |
-| `challengeEffective` | enum(`turnstile`, `none`)                       | no       | no       | What this deployment actually runs for this source.                                          |
-| `tokenPrefix`        | string                                          | no       | no       | Six non-sensitive characters, to tell which token is on which site. Never accepted as proof. |
-| `tokenRotatedAt`     | string (date-time)                              | no       | no       |                                                                                              |
-| `revokedAt`          | string (date-time)                              | no       | yes      |                                                                                              |
-| `domains`            | array of object                                 | no       | no       |                                                                                              |
-| `createdAt`          | string (date-time)                              | no       | no       |                                                                                              |
-| `updatedAt`          | string (date-time)                              | no       | no       |                                                                                              |
+| Field                        | Type                                                                       | Required | Nullable | Description                                                                                                                                                                                  |
+| ---------------------------- | -------------------------------------------------------------------------- | -------- | -------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `id`                         | string (uuid)                                                              | no       | no       |                                                                                                                                                                                              |
+| `code`                       | string                                                                     | no       | no       |                                                                                                                                                                                              |
+| `name`                       | string                                                                     | no       | no       |                                                                                                                                                                                              |
+| `status`                     | enum(`active`, `paused`, `revoked`)                                        | no       | no       |                                                                                                                                                                                              |
+| `contractVersion`            | enum(`1`)                                                                  | no       | no       |                                                                                                                                                                                              |
+| `acceptedKinds`              | array of enum(`contact`, `lead`, `interaction`)                            | no       | no       |                                                                                                                                                                                              |
+| `consentCopyVersion`         | string                                                                     | no       | no       |                                                                                                                                                                                              |
+| `consentMode`                | enum(`consent`, `notice`)                                                  | no       | no       | `consent`: the website asks for a tick, and a contact or lead needs `respond_to_inquiry`. `notice`: the website only shows a notice, and `consentCopyVersion` is the version of that notice. |
+| `noticeLawfulBasis`          | enum(`pre_contract_request`, `legitimate_interest`, `public_task`, `null`) | no       | yes      | The lawful basis that the controller states for a `notice` source. Null for a source that asks for consent.                                                                                  |
+| `noticeLawfulBasisReference` | string                                                                     | no       | yes      | A short reference to the controller's own analysis. Only a `legitimate_interest` has one.                                                                                                    |
+| `challengeMode`              | enum(`turnstile`, `none`)                                                  | no       | no       |                                                                                                                                                                                              |
+| `challengeEffective`         | enum(`turnstile`, `none`)                                                  | no       | no       | What this deployment actually runs for this source.                                                                                                                                          |
+| `tokenPrefix`                | string                                                                     | no       | no       | Six non-sensitive characters, to tell which token is on which site. Never accepted as proof.                                                                                                 |
+| `tokenRotatedAt`             | string (date-time)                                                         | no       | no       |                                                                                                                                                                                              |
+| `revokedAt`                  | string (date-time)                                                         | no       | yes      |                                                                                                                                                                                              |
+| `domains`                    | array of object                                                            | no       | no       |                                                                                                                                                                                              |
+| `createdAt`                  | string (date-time)                                                         | no       | no       |                                                                                                                                                                                              |
+| `updatedAt`                  | string (date-time)                                                         | no       | no       |                                                                                                                                                                                              |
 
 **Example**
 
@@ -26532,6 +26541,9 @@ At least one field required. `status` may not be `active` (use verify); `hostnam
   "contractVersion": "1",
   "acceptedKinds": ["contact"],
   "consentCopyVersion": "string",
+  "consentMode": "consent",
+  "noticeLawfulBasis": "pre_contract_request",
+  "noticeLawfulBasisReference": "string",
   "challengeMode": "turnstile",
   "challengeEffective": "turnstile",
   "tokenPrefix": "string",
@@ -26570,6 +26582,9 @@ At least one field required. `status` may not be `active` (use verify); `hostnam
     "contractVersion": "1",
     "acceptedKinds": ["contact"],
     "consentCopyVersion": "string",
+    "consentMode": "consent",
+    "noticeLawfulBasis": "pre_contract_request",
+    "noticeLawfulBasisReference": "string",
     "challengeMode": "turnstile",
     "challengeEffective": "turnstile",
     "tokenPrefix": "string",
@@ -26658,14 +26673,17 @@ Contract v1, a CLOSED field set: an unknown key is a `400`, never stored and nev
 
 ### Schema: WebsiteEngagementUpdateSource
 
-| Field                | Type                                            | Required | Nullable | Description |
-| -------------------- | ----------------------------------------------- | -------- | -------- | ----------- |
-| `name`               | string                                          | no       | no       |             |
-| `consentCopyVersion` | string                                          | no       | no       |             |
-| `challengeMode`      | enum(`turnstile`, `none`)                       | no       | no       |             |
-| `acceptedKinds`      | array of enum(`contact`, `lead`, `interaction`) | no       | no       |             |
-| `status`             | enum(`active`, `paused`)                        | no       | no       |             |
-| `domainIds`          | array of string (uuid)                          | no       | no       |             |
+| Field                        | Type                                                               | Required | Nullable | Description                                                                                                                                                                                                       |
+| ---------------------------- | ------------------------------------------------------------------ | -------- | -------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `name`                       | string                                                             | no       | no       |                                                                                                                                                                                                                   |
+| `consentCopyVersion`         | string                                                             | no       | no       |                                                                                                                                                                                                                   |
+| `consentMode`                | enum(`consent`, `notice`)                                          | no       | no       | Applies to new submissions. Older ones keep the mode they came in with. A change needs a new `consentCopyVersion`.                                                                                                |
+| `noticeLawfulBasis`          | enum(`pre_contract_request`, `legitimate_interest`, `public_task`) | no       | no       | Required when the source changes to `notice`. A change applies to new submissions; older ones keep the basis they came in with. A change needs a new `consentCopyVersion`. A change back to `consent` removes it. |
+| `noticeLawfulBasisReference` | string                                                             | no       | no       | Required when the basis becomes `legitimate_interest`, refused with any other basis. One line that names the controller's own analysis. No personal data.                                                         |
+| `challengeMode`              | enum(`turnstile`, `none`)                                          | no       | no       |                                                                                                                                                                                                                   |
+| `acceptedKinds`              | array of enum(`contact`, `lead`, `interaction`)                    | no       | no       |                                                                                                                                                                                                                   |
+| `status`                     | enum(`active`, `paused`)                                           | no       | no       |                                                                                                                                                                                                                   |
+| `domainIds`                  | array of string (uuid)                                             | no       | no       |                                                                                                                                                                                                                   |
 
 **Example**
 
@@ -26673,6 +26691,9 @@ Contract v1, a CLOSED field set: an unknown key is a `400`, never stored and nev
 {
   "name": "string",
   "consentCopyVersion": "string",
+  "consentMode": "consent",
+  "noticeLawfulBasis": "pre_contract_request",
+  "noticeLawfulBasisReference": "string",
   "challengeMode": "turnstile",
   "acceptedKinds": ["contact"],
   "status": "active",

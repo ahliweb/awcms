@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:90364b4ee59862c6a7b7a0dab1e473c65c7338bf4c77595244b742eeb049bf5f -->
+<!-- i18n-source-hash: sha256:5b3526968996c4fadb7f7980fe3abc15071f6cfde440beb095bf12a2fff49359 -->
 
 # Billing dan pembayaran — paket desain untuk irisan pertama (DOKU lebih dulu)
 
@@ -44,7 +44,7 @@ ia ditulis sebagai pertanyaan terbuka, bukan sebagai keputusan.
 | [03-erd-data-dictionary.md](03-erd-data-dictionary.id.md) | 5, 6, 7      | Tabel, klasifikasi, RLS, immutability, kunci idempotensi, outbox, state machine, matriks permission dan ABAC, deskriptor retensi.            |
 | [04-api-and-events.md](04-api-and-events.id.md)           | 8            | Inventaris endpoint, header, kode galat, penerima webhook, daftar event AsyncAPI. **Sketsa sebagai dokumentasi**, bukan `openapi/`.          |
 | [05-threat-model.md](05-threat-model.id.md)               | 3            | Aset, batas kepercayaan, ancaman beserta kontrol dan tes yang harus merah, rahasia, SSRF, replay, manipulasi nominal.                        |
-| [06-dpia-draft.md](06-dpia-draft.id.md)                   | 3            | Draf penilaian dampak privasi mengikuti templat per fitur; apa yang hanya bisa dijawab operator dan penasihat hukum.                         |
+| [06-dpia-draft.md](06-dpia-draft.id.md)                   | 3            | Draf penilaian dampak privasi mengikuti templat per fitur; jawaban hukum dan yang masih dikerjakan operator.                                 |
 
 Terkait, tidak diduplikasi: keputusan dan opsi yang ditolak ada di ADR-0190;
 kosakata kegagalan adalah [`../provider-outcome-contract.md`](../provider-outcome-contract.md);
@@ -76,7 +76,9 @@ paket ini sama-sama menerima HTTP 403 dari host dokumentasi Duitku, sehingga
 
 Setiap fakta vendor atau hukum yang tidak bisa diverifikasi paket ini dari repo
 atau dokumentasi publik resmi dicatat di sini sekali dan dirujuk lewat ID dari
-berkas lain. **Tidak satu pun diasumsikan benar.** Halaman DOKU dibaca ulang
+berkas lain. **Tidak satu pun diasumsikan benar.** Baris hukumnya (OQ-L1 sampai OQ-L3,
+OQ-BP1) mengikuti pembacaan proyek atas hukum, dan itu bukan nasihat hukum; pasal dan
+kutipannya ada di [`legal-basis-and-retention.id.md`](../legal-basis-and-retention.id.md). Halaman DOKU dibaca ulang
 pada 2026-12-16 bila disebut; halaman Duitku tidak bisa dibaca.
 
 ### DOKU
@@ -109,15 +111,16 @@ OQ-K2 dari halaman yang disebut di issue (`docs.duitku.com/pop/id/`,
 
 ### Desain platform dan hukum
 
-| ID    | Pertanyaan                                                                                                                                                                     | Butuh                     |
-| ----- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ------------------------- |
-| OQ-P1 | Identitas pembayar: **pay link** publik dengan token tak tertebak (berkas 02) versus portal terautentikasi hanya di `awcms-astro`. Rekomendasi: pay link untuk irisan pertama. | Pemilik, validasi UX      |
-| OQ-P2 | Di mana pemeriksaan "sisa nominal" berada: row lock alokasi payments pada payable, lalu billing menurunkan `paid` di bawah row lock invoice (berkas 03 bagian 6).              | Cross-spec review         |
-| OQ-P3 | Apakah `SecretStorePort` yang ada diperluas atau toko saudara ditambahkan untuk kredensial merchant (ADR-0190 bagian 3 sudah menandainya "perlu diverifikasi").                | Review keamanan           |
-| OQ-P4 | Angka rate limit untuk webhook dan endpoint pay link (nilai desain di berkas 04 adalah titik awal, belum diukur).                                                              | Baseline kapasitas        |
-| OQ-L1 | Periode retensi invoice dan catatan pembayaran menurut hukum pencatatan pajak dan dagang Indonesia; kelas retensi di berkas 03 **tanpa angka**.                                | Penasihat hukum / pemilik |
-| OQ-L2 | Dasar hukum, peran pengendali atau prosesor tenant, operator dan DOKU, transfer lintas negara, DPO (berkas 06 bagian 6).                                                       | Operator dan penasihat    |
-| OQ-L3 | Kelas cakupan PCI DSS (ADR-0190 bagian 5 menyatakan kelas SAQ A sebagai **asumsi**).                                                                                           | Acquirer, kepatuhan       |
+| ID     | Pertanyaan                                                                                                                                                                                                                         | Butuh                                |
+| ------ | ---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------ |
+| OQ-P1  | Identitas pembayar: **pay link** publik dengan token tak tertebak (berkas 02) versus portal terautentikasi hanya di `awcms-astro`. Rekomendasi: pay link untuk irisan pertama.                                                     | Pemilik, validasi UX                 |
+| OQ-P2  | Di mana pemeriksaan "sisa nominal" berada: row lock alokasi payments pada payable, lalu billing menurunkan `paid` di bawah row lock invoice (berkas 03 bagian 6).                                                                  | Cross-spec review                    |
+| OQ-P3  | Apakah `SecretStorePort` yang ada diperluas atau toko saudara ditambahkan untuk kredensial merchant (ADR-0190 bagian 3 sudah menandainya "perlu diverifikasi").                                                                    | Review keamanan                      |
+| OQ-P4  | Angka rate limit untuk webhook dan endpoint pay link (nilai desain di berkas 04 adalah titik awal, belum diukur).                                                                                                                  | Baseline kapasitas                   |
+| OQ-L1  | Retensi. **Dijawab:** baris keuangan 10 tahun sejak akhir tahun buku. Data pelanggan, pesanan, dan keluhan sekurangnya 5 tahun bila penerapannya penyelenggara perdagangan elektronik (PP 80/2019 Pasal 25(1)).                    | Tidak ada                            |
+| OQ-L2  | Dasar dan peran. **Dijawab:** kontrak dan kewajiban hukum, tanpa persetujuan untuk invoice, tanda terima, atau pengingat. Tenant adalah pengendali; operator prosesornya (berkas 06 bagian 6). **Terbuka:** peran dan lokasi DOKU. | Operator: kontrak DOKU; nama petugas |
+| OQ-L3  | Kelas cakupan PCI DSS (ADR-0190 bagian 5 menyatakan kelas SAQ A sebagai **asumsi**).                                                                                                                                               | Acquirer, kepatuhan                  |
+| OQ-BP1 | Pastikan uang mengalir dari pelanggan ke akun merchant milik tenant dan **tidak pernah lewat operator**. Menyelenggarakan pembayaran butuh izin (PP 80/2019 Pasal 60(4)); aturan Bank Indonesia tidak dibaca.                      | Pemilik                              |
 
 ## Yang BELUM dikerjakan dan tidak boleh diklaim
 
