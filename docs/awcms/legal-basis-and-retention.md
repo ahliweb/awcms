@@ -665,7 +665,7 @@ This section gives the reasons. A legal hold always stops a purge.
   The text of a converted lead is not part of the notice.
 - **What remains:** that text can hold personal data (Inference), so leaving it out is a
   small risk.
-- **Status:** decided by the owner. The 7-day answer is not built (#2378).
+- **Status:** decided by the owner. The 7-day answer is built (#2378, `sql/1080`).
 
 #### CRM-4. The same duty for other automatic erasures
 

@@ -306,3 +306,40 @@ The port refuses every write while the deployment or the tenant has the module s
 - **Import (#1675):** each file states consent (date, source, proof) or a request by the person. A file without it is refused, and so is `not_stated`. A task reminds the tenant to tell people whose data came from somebody else, within 30 working days (PP 33/2026 Pasal 64, in force from 16 January 2027).
 - Decided, not built: `crm_leads` still accepts `not_stated` as the default of an intake.
 - **The basis of a real list** is a fact only the tenant knows.
+
+## Addendum 2026-12-27 — one job may learn a number shortly before it is erased (Issue #2378)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-27, for the job that may hold the key, for which erasures are answered, for a sweep that does not wait, and for the 7 days. They replace the 96 hours decided the same morning; ADR-0189 gives the reason.
+
+A product module that must tell a person before their data is erased had no way to know whom to tell, or where. The addendum for #2336 rejected a send destination for background jobs until a decision of its own, because one job could then have read every contact of every tenant. This is that decision, and it does not give a job that reach.
+
+### What is decided
+
+1. **One job of a product may hold `CRM_LEADS_ENCRYPTION_KEYS`** and turn a stored value into a number. It gets that one ring, not the lookup ring. AWCMS has no such job and sends nothing.
+2. **The database decides whom it can ask about.** `awcms_crm_lead_erasure_notice_due` (`sql/1080`) answers `awcms_worker` with the leads of the transaction's tenant whose personal data the sweep erases within 7 days. It takes no lead id and no period. A tenant under a legal hold gets no answer.
+3. **It answers ciphertext** of the newest live phone, and how many live phones there are. A lead without one is answered too, with no destination, so that the controller can use another channel.
+4. **Two floors on the owner role.** `awcms_crm_lead_notice_reader` cannot log in, has no member and may only read named columns. RESTRICTIVE policies show it only those leads and their contact points that are not erased, so a changed function body reaches no further. `security:readiness` pins the function, the role and the policies.
+5. **The port `crm_lead` 1.6.0 adds `listLeadsNearingErasure`.** L6 now has two exceptions: this method and `resolveContactDestination`. The rest of L6 is unchanged.
+6. **One audit row for each page that is not empty,** with counts only: no lead id and no value.
+7. **The files that may import the adapter are a list in a test** (`tests/crm-leads-erasure-notice.test.ts`), empty now and of one job at most. The same test holds the list of jobs that get the key to that length.
+
+### What the job owes
+
+It tells one tenant at a time, commits before it sends, and keeps its own record of whom it told. It never writes the value to an event, an audit row, a log or a URL. When it stores the number for the notice after the erasure, it does so encrypted under its own keys, with its own retention and subject-data descriptors. The text of the notice is the product's.
+
+### Consequences
+
+- **Positive:** the number of a lead with more than 7 days left, under a hold or of another tenant cannot be reached this way, with the key or without it.
+- **Negative:** 7 days open more numbers at a time than 96 hours did: the erasures of a week instead of four days.
+- **Negative:** every job that runs as `awcms_worker` can call the function and read the ciphertext of those leads, tenant by tenant. Without the key it is no number. A login of its own for the notice job was offered and not chosen.
+- **Negative:** a job cannot learn yet that the name and the contact points of a former customer were erased, so the notice after the erasure is not possible for that group (ADR-0189, point 8 of its addendum).
+- **Negative:** the container of the notice job holds a key that opens every stored contact value. It must have no other way to that ciphertext, such as a copy of the database.
+- **Rollback:** take the key away from the job, or revoke EXECUTE in a new migration. Nothing is stored here.
+
+### Rejected alternatives
+
+- **No key for any job,** only ids and dates. Staff would have to send each notice by hand.
+- **The number in clear from the database.** The key would have to be there.
+- **An event for each lead that comes near.** An event is stored and read by others, and the lead can still move.
+
+The dates are in [ADR-0189](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.md), addendum of the same date.

@@ -553,11 +553,11 @@ long-term retention/audit obligations.
 
 ### crm_leads contact points (ADR-0153, Issues #1166, #1683)
 
-| Var                            | Required | Default | Sensitive    | Purpose                                                                                                                                                                                      |
-| ------------------------------ | -------- | ------- | ------------ | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| `CRM_LEADS_ENCRYPTION_KEYS`    | –        | unset   | Yes (secret) | `keyId:base64` ring that encrypts every lead contact point (AES-256-GCM); first key writes, all read; shares no key with the hash ring; job-scoped to `crm-leads:contacts:rekey` and the web |
-| `CRM_LEADS_HASH_KEYS`          | –        | unset   | Yes (secret) | `keyId:base64` ring that keys the per-tenant contact-point hash; same rules; job-scoped to `crm-leads:contacts:rekey` and the web                                                            |
-| `CRM_LEADS_REKEY_DATABASE_URL` | –        | unset   | Yes (secret) | Login of `crm-leads:contacts:rekey` as role `awcms_crm_lead_rekey` (`sql/954`, ships `NOLOGIN`); NO fallback and no shared login next to it; job-scoped (Issue #1683)                        |
+| Var                            | Required | Default | Sensitive    | Purpose                                                                                                                                                                                                                                                                        |
+| ------------------------------ | -------- | ------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| `CRM_LEADS_ENCRYPTION_KEYS`    | –        | unset   | Yes (secret) | `keyId:base64` ring that encrypts every lead contact point (AES-256-GCM); first key writes, all read; shares no key with the hash ring; job-scoped to `crm-leads:contacts:rekey` and the web; a product may add its one erasure-notice job (#2378), which needs this ring only |
+| `CRM_LEADS_HASH_KEYS`          | –        | unset   | Yes (secret) | `keyId:base64` ring that keys the per-tenant contact-point hash; same rules; job-scoped to `crm-leads:contacts:rekey` and the web                                                                                                                                              |
+| `CRM_LEADS_REKEY_DATABASE_URL` | –        | unset   | Yes (secret) | Login of `crm-leads:contacts:rekey` as role `awcms_crm_lead_rekey` (`sql/954`, ships `NOLOGIN`); NO fallback and no shared login next to it; job-scoped (Issue #1683)                                                                                                          |
 
 Rotation of the channel key ring (Issue #2352, ADR-0148 section 5):
 

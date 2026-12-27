@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:5f30d50296014b2576a4481ac24ff94ca4a1361faefc62b977deea48c2411aee -->
+<!-- i18n-source-hash: sha256:8a523b8a69ad703038f0d96db3d3f098ef321084427e5b2e5e426dc6f6b5e68e -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -675,7 +675,7 @@ pemusnahan.
   pemberitahuan. Teks lead yang sudah dikonversi tidak masuk pemberitahuan.
 - **Yang tersisa:** teks itu dapat memuat data pribadi (Inferensi), jadi melewatkannya
   adalah risiko kecil.
-- **Status:** diputuskan pemilik. Jawaban 7 hari itu belum dibangun (#2378).
+- **Status:** diputuskan pemilik. Jawaban 7 hari itu sudah dibangun (#2378, `sql/1080`).
 
 #### CRM-4. Kewajiban yang sama untuk penghapusan otomatis lain
 
