@@ -109,14 +109,14 @@ describe("the sweep's own condition, 96 hours ahead", () => {
       "erase_text",
       "erase_identity"
     ]);
-    expect(actions(notice)).toEqual([
+    expect([...new Set(actions(notice))]).toEqual([
       "anonymize",
       "anonymize_merged",
       "erase_identity"
     ]);
   });
 
-  test("each branch has the sweep's WHERE, word for word, with the look-ahead for now() and the subtraction in UTC", () => {
+  test("each branch has the sweep's WHERE, word for word, with each comparison turned round to the due date", () => {
     for (const action of ["anonymize", "anonymize_merged", "erase_identity"]) {
       const wanted = between(
         sweep,
@@ -124,24 +124,46 @@ describe("the sweep's own condition, 96 hours ahead", () => {
         "ORDER BY",
         sweep.indexOf(`'${action}'::text`)
       ).replaceAll(
-        /now\(\) - (make_interval\([^()]*\)|interval '[^']*')/g,
-        "(v_ahead - $1) AT TIME ZONE 'UTC'"
+        /([\w.]+) <= now\(\) - (make_interval\([^()]*\)|interval '[^']*')/g,
+        "$1 AT TIME ZONE INTERVAL '0' + $2 <= v_ahead"
       );
       const start = notice.indexOf(`'${action}'::text`);
-      const got = between(
-        notice,
-        "WHERE l.tenant_id",
-        action === "erase_identity" ? "), page AS" : "UNION ALL",
-        start
-      );
+      const [got, second] =
+        action === "erase_identity"
+          ? between(notice, "WHERE l.tenant_id", "), page AS", start).split(
+              / UNION ALL SELECT .*? (?=WHERE l\.tenant_id)/
+            )
+          : [
+              between(notice, "WHERE l.tenant_id", "UNION ALL", start)
+                // The bounds for the index are the notice's own.
+                .replace(
+                  / AND l\.stage_entered_at BETWEEN v_(open|closed)_from AND v_\1_to/g,
+                  ""
+                )
+            ];
 
       expect(wanted).toContain("v_ahead");
       expect(wanted).not.toContain("now()");
-      expect({ action, got }).toEqual({ action, got: wanted });
+
+      if (action !== "erase_identity") {
+        expect({ action, got }).toEqual({ action, got: wanted });
+        continue;
+      }
+
+      // "A name or a contact point" is two branches here, for the plan.
+      const [common, contact] = wanted
+        .replace(/ \)$/, "")
+        .split(" AND ( l.display_name IS NOT NULL OR ");
+
+      expect(contact).toStartWith("EXISTS (");
+      expect(got).toBe(`${common} AND l.display_name IS NOT NULL`);
+      expect(second).toBe(
+        `${common} AND l.display_name IS NULL AND ${contact}`
+      );
     }
 
     expect(notice).toContain(
-      "v_ahead constant timestamp := now() AT TIME ZONE 'UTC' + interval '96 hours';"
+      "v_ahead constant timestamp := now() AT TIME ZONE INTERVAL '0' + interval '96 hours';"
     );
     // The one use of the clock.
     expect(notice.match(/now\(\)/g)).toHaveLength(1);
@@ -154,9 +176,9 @@ describe("the sweep's own condition, 96 hours ahead", () => {
     ] as const) {
       const strip = (text: string) => text.replace(/ -- .*$/, "");
 
-      expect(strip(between(notice, from, to))).toBe(
-        strip(between(sweep, from, to))
-      );
+      expect(
+        strip(between(notice, from, to === "RETURN QUERY" ? "v_from := " : to))
+      ).toBe(strip(between(sweep, from, to)));
     }
   });
 
@@ -168,11 +190,12 @@ describe("the sweep's own condition, 96 hours ahead", () => {
     expect(leads!.match(/now\(\)/g)).toHaveLength(7);
     expect(
       leads!.match(
-        /\(\(\(now\(\) AT TIME ZONE 'UTC'::text\) \+ '96:00:00'::interval\) - /g
+        / <= \(\(now\(\) AT TIME ZONE '00:00:00'::interval\) \+ '96:00:00'::interval\)/g
       )
     ).toHaveLength(7);
-    // Every subtraction is turned back into a moment in UTC.
-    expect(leads!.match(/AT TIME ZONE 'UTC'::text/g)).toHaveLength(14);
+    // The NAME 'UTC' depends on the session's zone since PostgreSQL 18.
+    expect(leads!.match(/AT TIME ZONE '00:00:00'::interval/g)).toHaveLength(14);
+    expect(leads! + notice).not.toContain("'UTC'");
     expect(leads).toContain("awcms_data_lifecycle_legal_holds");
     expect(contacts).toContain("FROM awcms_crm_leads l");
   });

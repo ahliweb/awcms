@@ -180,8 +180,11 @@ export type CrmLeadNearingErasure = {
    */
   action: "anonymize" | "anonymize_merged" | "erase_identity";
   /**
-   * The data is erased at the first sweep after this time. Not a promise: the
-   * lead drops out when it moves stage, or when a legal hold covers the leads.
+   * The sweep does not erase the data before this time, while its session is in
+   * UTC (elsewhere it can be up to three days earlier at the end of a month). At
+   * the end of a month a daily sweep can come up to four days later. Not a
+   * promise: the lead drops out when it moves stage, or when a legal hold covers
+   * the leads.
    */
   dueAt: Date;
   /** `dueAt` has passed and the sweep has not run yet: the notice is late. */
@@ -340,9 +343,10 @@ export interface CrmLeadPort {
    * role only, one tenant per transaction, and also while the module is switched
    * off, because the sweep does.
    *
-   * The database decides who is answered: the sweep's own condition, 96 hours
-   * ahead. A lead further away, under a legal hold or of another tenant cannot
-   * be asked for. The erasure of free text on a converted lead is not announced.
+   * The database decides who is answered: the leads for which the sweep's own
+   * condition is first met within 96 hours, or was met before. A lead further
+   * away, under a legal hold or of another tenant cannot be asked for. The
+   * erasure of free text on a converted lead is not announced.
    *
    * Ordered by due time; at most 100 a page (`limit` is capped). Start from
    * `null` in every run: a lead stays in the answer until the sweep has taken

@@ -34,14 +34,23 @@ import { createCrmLeadPortAdapter } from "./crm-lead-port-adapter";
 
 /** `sql/1080` holds the same number. */
 const MAX_PAGE = 100;
-/** The text PostgreSQL writes for a timestamptz (ISO DateStyle), microseconds and all. */
-const CURSOR_TIME =
-  /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}(\.\d{1,6})?[+-]\d{2}(:\d{2}){0,2}$/;
+
+/** ISO 8601 in UTC with the database's microseconds, as the query below writes it. */
+function isCursorTime(text: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/.test(text)) return false;
+
+  const time = new Date(text);
+
+  // A 30 February has the form and is no date.
+  return (
+    !Number.isNaN(time.getTime()) &&
+    time.toISOString().slice(0, 19) === text.slice(0, 19)
+  );
+}
 
 type Row = {
   lead_id: string;
   action: CrmLeadNearingErasure["action"];
-  due_at: Date;
   due_text: string;
   overdue: boolean;
   contact_point_id: string | null;
@@ -93,14 +102,16 @@ async function listLeadsNearingErasure(
 ): Promise<CrmLeadsNearingErasure> {
   if (
     !Number.isInteger(limit) ||
-    (after && (!CURSOR_TIME.test(after.dueAt) || !isUuid(after.leadId)))
+    (after && (!isCursorTime(after.dueAt) || !isUuid(after.leadId)))
   ) {
     return { ok: false, reason: "input_invalid" };
   }
 
   const size = Math.min(Math.max(limit, 1), MAX_PAGE);
   const rows = (await tx`
-    SELECT lead_id, action, due_at, due_at::text AS due_text,
+    SELECT lead_id, action,
+           to_char(due_at AT TIME ZONE INTERVAL '0',
+                   'YYYY-MM-DD"T"HH24:MI:SS.US"Z"') AS due_text,
            due_at <= now() AS overdue, contact_point_id, value_encrypted,
            live_phone_count
     FROM awcms_crm_lead_erasure_notice_due(
@@ -110,7 +121,8 @@ async function listLeadsNearingErasure(
   const leads = rows.map((row) => ({
     leadId: row.lead_id,
     action: row.action,
-    dueAt: row.due_at,
+    // From the text: its form does not depend on the session's DateStyle.
+    dueAt: new Date(row.due_text),
     overdue: row.overdue,
     ...destinationOf(row, tenantId, ring),
     livePhoneCount: row.live_phone_count

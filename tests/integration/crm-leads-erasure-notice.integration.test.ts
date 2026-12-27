@@ -722,10 +722,11 @@ suite("leads nearing erasure (Issue #2378)", () => {
           "2027-02-28 23:00:00+00",
           "2028-02-29 12:00:00+00",
           "2027-08-31 01:00:00+00",
-          "2027-05-01 00:00:00+00"
+          "2027-05-30 12:00:00+00"
         ];
+        // Half of them within a day of the end of the month.
         const clock = (months: number) =>
-          `timestamptz '${ends[pick(ends.length)]}' - interval '${months} months' + interval '${pick(240) - 120} hours'`;
+          `timestamptz '${ends[pick(ends.length)]}' - interval '${months} months' + interval '${pick(2) ? pick(48) - 24 : pick(240) - 120} hours'`;
         const back = (days: number) =>
           `timestamptz '${ends[pick(ends.length)]}' - interval '${days} days' + interval '${pick(240) - 120} hours'`;
         const pointSets: Point[][] = [
@@ -1184,6 +1185,90 @@ suite("leads nearing erasure (Issue #2378)", () => {
       expect(pages).toBe(4);
       expect(got).toHaveLength(25);
       expect([...got].sort()).toEqual([...ids].sort());
+    });
+
+    test("a page costs what it answers and not one lookup for each lead of the backlog", async () => {
+      const LEADS = 10_000;
+
+      await settings({ identity: 12 });
+      await rolledBack(async (tx) => {
+        const { pipeline, revision } = pipelines[T1]!;
+
+        await tx`SET LOCAL session_replication_role = replica`;
+        // All overdue: seven of ten open, the others former customers.
+        await tx`
+          INSERT INTO awcms_crm_leads
+            (tenant_id, pipeline_id, revision_id, stage_key, stage_category,
+             stage_entered_at, display_name, external_customer_ref,
+             relationship_ended_at, relationship_end_recorded_at,
+             relationship_end_change_ref, relationship_end_occurred_at)
+          SELECT ${T1}, ${pipeline}, ${revision}, c.category, c.category,
+                 now() - interval '14 months' - make_interval(hours => n), 'Load',
+                 CASE WHEN c.category = 'converted' THEN 'cust-' || n END,
+                 CASE WHEN c.category = 'converted'
+                      THEN now() - interval '13 months' - make_interval(hours => n) END,
+                 CASE WHEN c.category = 'converted' THEN now() - interval '40 days' END,
+                 CASE WHEN c.category = 'converted' THEN 'end' END,
+                 CASE WHEN c.category = 'converted' THEN now() END
+          FROM generate_series(1, ${LEADS}::int) AS n,
+               LATERAL (SELECT CASE WHEN n % 10 < 7 THEN 'new'
+                                    ELSE 'converted' END AS category) AS c
+        `;
+        await tx`SET LOCAL session_replication_role = origin`;
+        await tx`ANALYZE awcms_crm_leads`;
+
+        const reads = async () =>
+          (
+            (await tx`
+              SELECT
+                (SELECT seq_scan + coalesce(idx_scan, 0)
+                 FROM pg_stat_xact_user_tables
+                 WHERE relname = 'awcms_crm_leads_settings')::int AS settings,
+                (SELECT seq_scan + coalesce(idx_scan, 0)
+                 FROM pg_stat_xact_user_tables
+                 WHERE relname = 'awcms_data_lifecycle_legal_holds')::int AS holds,
+                -- For an index this is the number of its entries that were read.
+                pg_stat_get_xact_tuples_returned(
+                  'awcms_crm_leads_retention_idx'::regclass)::int AS open_leads
+            `) as { settings: number; holds: number; open_leads: number }[]
+          )[0]!;
+        const cost = async (after: [string, string] | null) => {
+          const before = await reads();
+          const rows = await call(tx, T1, 100, after);
+          const now = await reads();
+
+          return {
+            rows: rows.length,
+            settings: now.settings - before.settings,
+            holds: now.holds - before.holds,
+            open_leads: now.open_leads - before.open_leads
+          };
+        };
+        const newest = (
+          (await tx`
+            SELECT (max(stage_entered_at) + interval '12 months'
+                    - interval '100 hours')::text AS due
+            FROM awcms_crm_leads WHERE stage_category = 'new'
+          `) as { due: string }[]
+        )[0]!.due;
+
+        for (const after of [
+          null,
+          [newest, "00000000-0000-0000-0000-000000000000"]
+        ] as ([string, string] | null)[]) {
+          const page = await cost(after);
+
+          // Measured: 11 and 4. One for each lead would be 10,000.
+          expect(page.rows).toBe(100);
+          expect(page.settings).toBeLessThan(100);
+          expect(page.holds).toBeLessThan(100);
+          // The end of the backlog reads the end of the index.
+          if (after) {
+            expect(page.open_leads).toBeGreaterThan(0);
+            expect(page.open_leads).toBeLessThan(1000);
+          }
+        }
+      });
     });
 
     test("the size is held between 1 and 100, and half a cursor is refused", async () => {

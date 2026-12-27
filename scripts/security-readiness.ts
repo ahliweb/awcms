@@ -88,7 +88,8 @@ import {
   CRM_LEAD_NOTICE_READER_COLUMN_GRANTS,
   CRM_LEAD_NOTICE_READER_FLOOR_POLICIES,
   CRM_LEAD_NOTICE_READER_ROLE,
-  checkCrmLeadNoticeReader
+  checkCrmLeadNoticeReader,
+  findNonUtcDefaults
 } from "./lib/crm-lead-erasure-notice-readiness";
 import {
   CRM_LEAD_REKEY_COLUMN_GRANTS,
@@ -17416,6 +17417,46 @@ export async function checkCrmLeadErasureNotice(): Promise<SecurityCheckResult> 
 }
 
 /**
+ * sql/1080 (Issue #2378): the notice counts months in UTC, the retention sweep in
+ * the zone of its session. A warning, because a tenant that announces nothing
+ * loses nothing by it.
+ */
+export async function checkCrmLeadSweepTimeZone(): Promise<SecurityCheckResult> {
+  const name =
+    "Lead erasure notice: the retention sweep counts months in UTC too";
+  const severity: CheckSeverity = "warning";
+
+  try {
+    if (!process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const findings = await findNonUtcDefaults(getDatabaseClient());
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence: `The default TimeZone of the database and of ${WORKER_ROLE} is UTC.`
+        }
+      : {
+          name,
+          severity,
+          status: "fail",
+          evidence: `${findings.join("; ")}. At the end of a month the retention sweep can erase a lead up to three days before the date a person was told. Set it to UTC (ALTER ROLE ${WORKER_ROLE} SET TimeZone TO 'UTC'), or send no erasure notices.`
+        };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not read the default time zones: ${errorMessage(error)}`
+    };
+  }
+}
+
+/**
  * sql/954 (Issue #1683, ADR-0182 section 9): the dedicated login role of the
  * crm_leads contact-point rekey job, its exact column privileges, the two
  * RESTRICTIVE floors that bound it to a live row, and the pinned body of the
@@ -18770,6 +18811,7 @@ export async function runSecurityReadinessChecks(): Promise<
     await checkRetainedProfileAnonymization(),
     await checkCrmLeadRetentionSweep(),
     await checkCrmLeadErasureNotice(),
+    await checkCrmLeadSweepTimeZone(),
     await checkCrmLeadContactRekeyRole(),
     await checkCrmLeadFunnelBoundary(),
     await checkInventoryReconcileBoundary(),
