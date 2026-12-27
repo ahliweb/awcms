@@ -745,8 +745,11 @@ describe("[A6.7] COSE algorithm and key consistency", () => {
 
   test("H1: the constant signature R = B, S = 1 never verifies", () => {
     // Pinned hazard: the RUNTIME accepts this key and this constant signature
-    // for any message. If this ever stops holding, the runtime fixed it; the
-    // parser check below must stay regardless.
+    // for any message. Bun 1.5.0 fixed it (it now rejects the non-canonical
+    // identity point), so the pin is per version: accepted below 1.5.0 (the
+    // engines floor cell still runs 1.4.0), refused from 1.5.0. The parser
+    // check below must stay regardless.
+    const runtimeAccepts = Bun.semver.satisfies(Bun.version, "<1.5.0");
     const forged = fromHex(`58${"66".repeat(31)}01${"00".repeat(31)}`);
     const identity = createPublicKey({
       key: {
@@ -756,7 +759,9 @@ describe("[A6.7] COSE algorithm and key consistency", () => {
       },
       format: "jwk"
     });
-    expect(cryptoVerify(null, randomBytes(32), identity, forged)).toBe(true);
+    expect(cryptoVerify(null, randomBytes(32), identity, forged)).toBe(
+      runtimeAccepts
+    );
     // Through our verifier: a stored credential carrying that key is refused
     // before any signature is checked, for a random challenge. The key is OUR
     // data, so the refusal is `internal` (#1608); the same key arriving at

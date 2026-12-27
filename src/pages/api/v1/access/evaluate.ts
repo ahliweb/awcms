@@ -36,10 +36,6 @@ function optionalFieldProblem(body: EvaluateBody): string | null {
   if (resourceType !== undefined && typeof resourceType !== "string") {
     return "resourceType must be a string.";
   }
-  // PostgreSQL has no text with U+0000, and the decision log keeps this one.
-  if (resourceType?.includes("\u0000")) {
-    return "resourceType must not contain U+0000.";
-  }
   if (
     resourceId !== undefined &&
     (typeof resourceId !== "string" || malformedIdProblem({ resourceId }))
