@@ -927,9 +927,17 @@ suite("leads nearing erasure (Issue #2378)", () => {
           "UTC-14"
         ];
 
-        for (const [moment, entered] of [
-          ["2027-08-25 06:00:00+00", "2027-03-01 05:00:00+00"],
-          ["2027-02-24 10:00:00+00", "2026-08-28 20:00:00+00"]
+        for (const [moment, entered, due] of [
+          [
+            "2027-08-25 06:00:00+00",
+            "2027-03-01 05:00:00+00",
+            "2027-09-01T05:00:00.000Z"
+          ],
+          [
+            "2027-02-24 10:00:00+00",
+            "2026-08-28 20:00:00+00",
+            "2027-02-28T20:00:00.000Z"
+          ]
         ] as const) {
           await tx`RESET ROLE`;
           await tx`SET LOCAL TimeZone TO 'UTC'`;
@@ -955,25 +963,27 @@ suite("leads nearing erasure (Issue #2378)", () => {
                 SELECT id FROM awcms_crm_leads WHERE id = ${id}
               `) as { id: string }[];
 
-              return [
-                rows.filter((row) => row.lead_id === id).length,
-                floor.length
-              ];
+              return {
+                due: rows
+                  .filter((row) => row.lead_id === id)
+                  .map((row) => row.due_at.toISOString()),
+                floor: floor.length
+              };
             };
 
             // Eight more hours or more: not yet, in any zone.
             expect({ zone, moment, seen: await see(moment) }).toEqual({
               zone,
               moment,
-              seen: [0, 0]
+              seen: { due: [], floor: 0 }
             });
-            // Four days later it is due everywhere.
+            // Four days later it is due everywhere, on one date.
             expect({
               zone,
               seen: await see(
                 new Date(Date.parse(moment) + 96 * 3_600_000).toISOString()
               )
-            }).toEqual({ zone, seen: [1, 1] });
+            }).toEqual({ zone, seen: { due: [due], floor: 1 } });
           }
         }
       });
