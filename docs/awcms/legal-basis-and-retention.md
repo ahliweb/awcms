@@ -97,9 +97,8 @@ This section gives the reasons. A legal hold always stops a purge.
   at its seat, is enough is an **Inference**. The company checks it with its tax office.
 - **Status:** answered.
 - **Effect on the code:** a row of 1 January needs up to 4,018 days with a
-  calendar financial year. The `hr_workforce` descriptor allows 2,555 to 3,650
-  days, which is too short; `inventory` and `procurement` carry the same numbers.
-  Decided, not built (#1447).
+  calendar financial year. The financial descriptors of `hr_workforce`,
+  `inventory`, `procurement` and `tax` carry that floor (#1447).
 
 #### P5b. How long after those 10 years
 
@@ -125,7 +124,8 @@ This section gives the reasons. A legal hold always stops a purge.
   of the row), not the longer period of payroll records, because they can prove
   overtime. After that, an overtime claim rests on the quantities in the run lines.
   General audit rows stay at 730 days. Audit rows of a payroll reveal or export: 5 years.
-- **Status:** decided by the owner. Not built (#1447).
+- **Status:** decided by the owner. The floor for attendance rows is built (#1447); the
+  5 years for payroll audit rows are not.
 
 #### P6. "For the life of the tenant" is not a period
 
@@ -718,7 +718,7 @@ This section gives the reasons. A legal hold always stops a purge.
   Pribadi". No duty to keep a verdict was found, so a granted request erases it at once,
   unless it is on hold (Inference). The code cannot do that from the request yet, so **the
   feature stays blocked in every tenant until the executor for a granted erasure request
-  is linked** (#2402). The switch does not check this itself yet (#2401).
+  is linked** (#2402). The code refuses to switch it on, and a switch already on records nothing (#2401).
 - **Status:** answered; the basis is decided by the owner. The link is not built.
 
 #### WF-1. Metrics used to judge people

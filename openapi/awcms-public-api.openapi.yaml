@@ -22622,7 +22622,7 @@ paths:
       tags:
         - HR Workforce
       summary: Read the notice status for the caller's employment
-      description: "Gated by `hr_workforce.clock.create` and an employment linked to the caller's login (anything else is 403). What the clock client needs BEFORE it offers a position: whether the tenant has the feature on, the accuracy ceiling, the current notice and whether this employee acknowledged it. While the feature is off, `enabled` is false and no notice is returned: the client must not ask for a position. `no-store`."
+      description: "Gated by `hr_workforce.clock.create` and an employment linked to the caller's login (anything else is 403). What the clock client needs BEFORE it offers a position: whether the tenant has the feature on, the accuracy ceiling, the current notice and whether this employee acknowledged it. While the feature is off, `enabled` is false and no notice is returned: the client must not ask for a position. `enabled` is the EFFECTIVE value: it is `false` while the feature is blocked (#2401), even where the stored switch is on. `no-store`."
       parameters:
         - name: employmentId
           in: query
@@ -22801,7 +22801,7 @@ paths:
       tags:
         - HR Workforce
       summary: Read the geolocation evidence settings
-      description: Gated by `hr_workforce.geolocation_evidence.configure` (not granted to the tenant owner by default, ADR-0138 section 3). The switch is FALSE for every tenant until an authorised person enables it. Responses are `no-store`.
+      description: "Gated by `hr_workforce.geolocation_evidence.configure` (not granted to the tenant owner by default, ADR-0138 section 3). The switch is FALSE for every tenant until an authorised person enables it. `enabled` is the STORED value: a switch stored as on before the block of #2401 reads `true` here, although it has no effect. Responses are `no-store`."
       parameters:
         - $ref: "#/components/parameters/CorrelationId"
       responses:
@@ -22831,7 +22831,7 @@ paths:
       tags:
         - HR Workforce
       summary: Switch geolocation attendance evidence on or off
-      description: 'ENABLING needs `hr_workforce.geolocation_evidence.configure` (403 otherwise) and, in the resulting state, a DPIA reference + date (409 `GEOLOCATION_DPIA_REQUIRED`), a published notice (409 `GEOLOCATION_NOTICE_REQUIRED`) and at least one live geofence (409 `GEOLOCATION_GEOFENCE_REQUIRED`). DISABLING has no precondition, and a holder of `hr_workforce.settings.configure` may send a bare `{ "enabled": false }`; anything else needs the dedicated permission. An omitted field keeps its value; `null` clears `dpiaReference`, `dpiaRecordedOn` or `noticeId`. Requires an Idempotency-Key. Audited at CRITICAL severity when the switch flips (warning otherwise) with the before/after STATE and the actor, never a location. Pointing `noticeId` at a newer version re-requests every employee''s acknowledgement.'
+      description: 'ENABLING is refused with 409 `GEOLOCATION_ERASURE_NOT_LINKED` until a granted erasure request reaches the evidence (ADR-0138; Issues #2401, #2402); a switch already stored as on records nothing meanwhile. Behind that block, ENABLING needs `hr_workforce.geolocation_evidence.configure` (403 otherwise) and, in the resulting state, a DPIA reference + date (409 `GEOLOCATION_DPIA_REQUIRED`), a published notice (409 `GEOLOCATION_NOTICE_REQUIRED`) and at least one live geofence (409 `GEOLOCATION_GEOFENCE_REQUIRED`). DISABLING has no precondition, and a holder of `hr_workforce.settings.configure` may send a bare `{ "enabled": false }`; anything else needs the dedicated permission. An omitted field keeps its value; `null` clears `dpiaReference`, `dpiaRecordedOn` or `noticeId`. Requires an Idempotency-Key. Audited at CRITICAL severity when the switch flips (warning otherwise) with the before/after STATE and the actor, never a location. Pointing `noticeId` at a newer version re-requests every employee''s acknowledgement.'
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
         - $ref: "#/components/parameters/CorrelationId"
@@ -22864,7 +22864,7 @@ paths:
         "403":
           $ref: "#/components/responses/Forbidden"
         "409":
-          description: IDEMPOTENCY_CONFLICT, GEOLOCATION_DPIA_REQUIRED, GEOLOCATION_NOTICE_REQUIRED or GEOLOCATION_GEOFENCE_REQUIRED.
+          description: IDEMPOTENCY_CONFLICT, GEOLOCATION_ERASURE_NOT_LINKED, GEOLOCATION_DPIA_REQUIRED, GEOLOCATION_NOTICE_REQUIRED or GEOLOCATION_GEOFENCE_REQUIRED.
           content:
             application/json:
               schema:
@@ -34859,6 +34859,7 @@ paths:
                     - system
                 timezone:
                   type: string
+                  description: A known IANA time zone, such as `Asia/Jakarta`. An unknown name is answered with `400`, unless it is the value already stored.
                 featureFlags:
                   type: object
       responses:

@@ -182,8 +182,8 @@ Reason: the legal minimum is 10 years from the end of the financial year (KUP Pa
 time limit (UU 27/2026 Pasal 152) while personal data needs an end. An overtime claim
 older than the attendance rows rests on the quantities in the run lines.
 
-**Decided, not built (#1447).** Today phase 1 rows are bounded by a descriptor of at
-most 3,650 days, which is shorter than the law asks. Commission rows have no
+**Decided, not built (#1447).** The descriptors of phase 1 carry a floor of
+4,018 days; the period counted from the end of the employment is not built. Commission rows have no
 descriptor. No purge route exists. The first payroll row would be due about ten years
 after the first run, so the route does not block that run, but the written policy
 does (PP 33/2026 Pasal 75).

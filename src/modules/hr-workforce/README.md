@@ -19,9 +19,10 @@ and **never** a photo, biometric or device-fingerprint field (owner decision O6)
 and is **off for every tenant** until a person holding
 `hr_workforce.geolocation_evidence.configure` (granted to nobody by default, not
 even the tenant owner) enables it with a DPIA reference, a published notice and a
-geofence. **Do not enable it in any tenant yet:** the executor for a granted erasure
-request is not linked (ADR-0138, amendment of 27 December 2026), and no code enforces
-this. A `self` clock-in/out may then carry one `positionSample`
+geofence. **It cannot be enabled yet:** the executor for a granted
+erasure request is not linked (ADR-0138, amendment of 27 December 2026), so the
+switch answers `409 GEOLOCATION_ERASURE_NOT_LINKED` and a switch already stored as
+on records nothing (#2401; #2402 opens it). A `self` clock-in/out may then carry one `positionSample`
 (`latitude`, `longitude`, `accuracyMeters`); the server evaluates it in the request
 against the office's geofences and **discards it**. Only a verdict (`inside`,
 `outside`, `not_provided`), a coarse distance band, a coarse accuracy band, the
@@ -355,7 +356,8 @@ purge (the eighth, the derived aggregate cache, has a real 90-day purge). Attend
 are retained until 10 years after the end of their own financial year, the other HR
 history until 10 years after the end of the financial year in which the employment ended
 ([ADR-0201](../../../docs/adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md)
-section 3; decided, not built: the present descriptors allow fewer days, #1447).
+section 3). The descriptors carry a floor of 4,018 days (#1447); the period counted from
+the end of the employment is decided, not built.
 
 ## Layout
 

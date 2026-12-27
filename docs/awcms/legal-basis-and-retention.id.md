@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:85be20306368365c9cde21ca3b0fd28ea97d885e1dc1a3469d36b71bc27bfd01 -->
+<!-- i18n-source-hash: sha256:42b8591a2b42140f52bb8bc2c1458c32659a5d353afff7562da0ce54f6efbc4b -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -99,9 +99,8 @@ pemusnahan.
   memeriksanya ke kantor pajaknya.
 - **Status:** dijawab.
 - **Akibat pada kode:** baris 1 Januari butuh sampai 4.018 hari dengan tahun buku
-  kalender. Descriptor `hr_workforce` mengizinkan 2.555 sampai 3.650 hari, dan itu
-  kurang; `inventory` dan `procurement` memakai angka yang sama. Diputuskan, belum
-  dibangun (#1447).
+  kalender. Descriptor keuangan `hr_workforce`, `inventory`, `procurement`, dan `tax`
+  membawa lantai itu (#1447).
 
 #### P5b. Berapa lama setelah 10 tahun itu
 
@@ -127,7 +126,8 @@ pemusnahan.
   itu), bukan masa yang lebih panjang untuk catatan penggajian, karena dapat membuktikan
   lembur. Sesudah itu tuntutan lembur bertumpu pada jumlah di baris run. Baris audit
   umum tetap 730 hari. Baris audit pembukaan (reveal) atau ekspor gaji: 5 tahun.
-- **Status:** diputuskan pemilik. Belum dibangun (#1447).
+- **Status:** diputuskan pemilik. Lantai untuk baris kehadiran sudah dibangun (#1447);
+  5 tahun untuk baris audit gaji belum.
 
 #### P6. "Selama umur tenant" bukan masa simpan
 
@@ -733,7 +733,7 @@ pemusnahan.
   yang dikabulkan menghapusnya seketika, kecuali sedang ditahan (Inferensi). Kodenya belum
   bisa melakukannya dari permintaan itu, jadi **fitur ini tetap diblokir di setiap tenant
   sampai executor untuk permintaan penghapusan yang dikabulkan tersambung** (#2402).
-  Saklarnya sendiri belum memeriksa itu (#2401).
+  Kodenya menolak menyalakan saklar, dan saklar yang sudah menyala tidak mencatat apa pun (#2401).
 - **Status:** dijawab; dasarnya diputuskan pemilik. Sambungannya belum dibangun.
 
 #### WF-1. Metrik untuk menilai orang

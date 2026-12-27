@@ -169,7 +169,8 @@ A send can fail in four ways, and the worker treats them differently:
   `pending` with no attempt counted (Issue #2248).
 - **400**: the key is wrong. It is the only answer the bundled VCL gives about a
   key. The row parks in `failed` at once and the run goes on with the next row.
-- **Any other status below 500, such as 404**: the bundled VCL never answers a
+- **Any other status below 500, such as 404, a redirect or a 2xx other than
+  200**: only 200 is success and a redirect is not followed. The bundled VCL never answers a
   purge with it, so the request reached something else: a wrong
   `EDGE_CACHE_PURGE_ENDPOINT`, or a VCL without the purge path. It is handled
   like a refused token: the queue is held, no attempt is counted and the job
