@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:92d8b4aba82d4ff646e88bf8d0cfc3238851035c8b1cfed9ec62386df3a445bc -->
+<!-- i18n-source-hash: sha256:f719c45eac50cc48d1ec6f0ef24bcc7da0fc63549ddba5c3b702d322b70d0598 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -309,7 +309,8 @@ baca laporan dampak setelah satu masa pemakaian normal, lalu kembali ke
 ini juga tidak menolak apa pun di sembilan jalur lain. Sejak amandemen 5 saklar
 ini juga mencakup pencabutan penetapan: `enforce` menjawab 409
 `LAST_SCOPE_ASSIGNMENT` bila orang yang dibatasi mengakhiri pembatasan terakhir
-seseorang. Laporan dampak mencetak berapa orang yang masih dapat mengakhirinya
+seseorang, yaitu yang berakhir paling akhir. Laporan dampak mencetak berapa
+orang yang masih dapat mengakhirinya
 (`canEndLast`); pastikan angkanya bukan 0 sebelum `enforce`.
 
 ### Full-online auth security hardening (opsional, target)

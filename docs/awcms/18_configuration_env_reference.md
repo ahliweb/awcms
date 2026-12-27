@@ -316,7 +316,7 @@ a period of normal use, then return to `enforce`. The cost: there is one switch
 for all paths, so while it is `report` the bound refuses nothing on the other
 nine paths either. Since amendment 5 it covers the revocation of an assignment
 too: `enforce` answers 409 `LAST_SCOPE_ASSIGNMENT` when somebody who is confined
-ends a person's last confinement. The impact report prints how many people could
+ends a person's last confinement, the one that ends last. The impact report prints how many people could
 still end one (`canEndLast`); make sure it is not 0 before `enforce`.
 
 ### Full-online auth security hardening (optional, target)

@@ -23819,7 +23819,7 @@ paths:
       tags:
         - Identity & Access
       summary: Revoke a business-scope assignment (high-risk, audited, idempotent).
-      description: Revokes an active business-scope assignment (transitions it to `revoked`; append-only lifecycle history is recorded). Revocation takes effect on the next authorization decision immediately. Somebody who is confined to some business scopes does not end a person's last live confinement (ADR-0191 amendment 5, see 409). Gated on `identity_access.business_scope_assignments.revoke`. Requires `Idempotency-Key`.
+      description: Revokes an active business-scope assignment (transitions it to `revoked`; append-only lifecycle history is recorded). Revocation takes effect on the next authorization decision immediately. Gated on `identity_access.business_scope_assignments.revoke`. Requires `Idempotency-Key`. Somebody who is confined to some business scopes does not end a live confinement of a person unless another one stays that ends no earlier (ADR-0191 amendment 5, see 409).
       parameters:
         - name: id
           in: path
@@ -23865,7 +23865,7 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: The assignment is not active (`ALREADY_REVOKED`), the Idempotency-Key was reused with a different request (`IDEMPOTENCY_CONFLICT`), or, only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`, the caller is confined and it is the person's last live confinement (`LAST_SCOPE_ASSIGNMENT`). A refusal stores no idempotency record, so the same key can be used again.
+          description: "The assignment is not active, or the Idempotency-Key was reused with a different request. Also, only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`: the caller is confined, and without this assignment the person would become unrestricted, now or later (`LAST_SCOPE_ASSIGNMENT`). A refusal stores no idempotency record, so the same key can be used again."
           content:
             application/json:
               schema:
@@ -23873,12 +23873,12 @@ paths:
               examples:
                 lastScopeAssignment:
                   summary: LAST_SCOPE_ASSIGNMENT (ADR-0191 amendment 5)
-                  description: Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce` (the default `report` records the audit event `grant_bound_would_refuse` and revokes as before). The caller has a scope assignment of their own, or holds the revoke permission only within a scope, and this is the last active assignment that confines the person, who may be the caller. A caller who is not confined, or who holds the `owner` system role, can revoke it.
+                  description: Returned only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce` (the default `report` records the audit event `grant_bound_would_refuse` and revokes as before). The caller has a scope assignment of their own, or holds the revoke permission only within a scope, and the person, who may be the caller, has no other live confinement that ends at the same time as this one or after it. One without an end date needs another one without an end date. A caller who is not confined, or who holds the `owner` system role, can revoke it.
                   value:
                     success: false
                     error:
                       code: LAST_SCOPE_ASSIGNMENT
-                      message: This is the person's last scope assignment. Only an owner, or someone who is not confined to a scope, can revoke it.
+                      message: Ending this scope assignment would leave the person without a scope limit, now or later. Only an owner, or someone who is not confined to a scope, can revoke it.
         "429":
           $ref: "#/components/responses/RateLimited"
   /api/v1/identity/business-scope/conflicts:

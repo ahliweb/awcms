@@ -21,9 +21,10 @@
  *      the assigned scope. `enforce` revokes nothing, so they do not change the
  *      verdict. Assignments that break the SCOPE rule are not listed.
  *   4. Informational (ADR-0191 amendment 5): how many people have a live
- *      confinement, how many have exactly one, and how many people could end
- *      such a last one under `enforce` (able to sign in, holding the revoke
- *      key tenant-wide, and not confined or a tenant-wide `owner`).
+ *      confinement, how many of them have one that ends later than all their
+ *      others (the one the rule protects), and how many people could end such a
+ *      one under `enforce` (able to sign in, holding the revoke key
+ *      tenant-wide, and not confined or a tenant-wide `owner`).
  *   5. A verdict: whether it is safe to switch to `enforce`.
  *
  * In `report` one business-scope request can break two rules and then has one
@@ -135,9 +136,13 @@ export type ScopeAssignmentSection = {
 export type LiveConfinementSection = {
   /** People with at least one live confinement. */
   people: number;
-  /** Of `people`, those with exactly one. */
-  withOne: number;
-  /** People who may end a last one under `enforce`. */
+  /**
+   * Of `people`, those with one that no other of theirs outlasts or equals: a
+   * confined person may not end it. The others have two or more that end last
+   * together.
+   */
+  withSoleLongest: number;
+  /** People who may end such a one under `enforce`. */
   canEndLast: number;
 };
 
@@ -330,10 +335,10 @@ export function formatReport(report: GranterBoundsImpactReport): string[] {
   const live = report.liveConfinements;
 
   lines.push(
-    `  liveConfinements: people=${live.people} withOne=${live.withOne} canEndLast=${live.canEndLast} (informational: ${
+    `  liveConfinements: people=${live.people} withSoleLongest=${live.withSoleLongest} canEndLast=${live.canEndLast} (informational: ${
       live.canEndLast > 0
-        ? "under enforce only an owner, or somebody who is not confined, ends a last one"
-        : "NOBODY can end a last one under enforce"
+        ? "under enforce only an owner, or somebody who is not confined, ends one that no other outlasts"
+        : "NOBODY can end one that no other outlasts under enforce"
     })`
   );
 
@@ -506,18 +511,25 @@ async function countLiveConfinements(
   now: Date
 ): Promise<LiveConfinementSection> {
   const rows = (await tx`
-    WITH live AS (
-      SELECT tenant_user_id, count(*) AS n
+    WITH ranked AS (
+      SELECT tenant_user_id,
+             rank() OVER (
+               PARTITION BY tenant_user_id ORDER BY effective_to DESC NULLS FIRST
+             ) AS place
       FROM awcms_business_scope_assignments
       WHERE tenant_id = ${tenantId}
         AND status = 'active'
         AND scope_type <> 'tenant'
         AND (effective_to IS NULL OR effective_to > ${now})
+    ),
+    live AS (
+      SELECT tenant_user_id, count(*) FILTER (WHERE place = 1) AS longest
+      FROM ranked
       GROUP BY tenant_user_id
     )
     SELECT
       (SELECT count(*)::int FROM live) AS people,
-      (SELECT count(*)::int FROM live WHERE n = 1) AS with_one,
+      (SELECT count(*)::int FROM live WHERE longest = 1) AS with_sole_longest,
       (SELECT count(*)::int
          FROM (${tenantWidePermissionHolders(tx, tenantId, REVOKE_SCOPE_KEY)}) holders
          JOIN awcms_tenant_users tu
@@ -532,12 +544,16 @@ async function countLiveConfinements(
                WHERE owners.tenant_user_id = tu.id
              )
            )) AS can_end_last
-  `) as Array<{ people: number; with_one: number; can_end_last: number }>;
+  `) as Array<{
+    people: number;
+    with_sole_longest: number;
+    can_end_last: number;
+  }>;
   const row = rows[0]!;
 
   return {
     people: row.people,
-    withOne: row.with_one,
+    withSoleLongest: row.with_sole_longest,
     canEndLast: row.can_end_last
   };
 }

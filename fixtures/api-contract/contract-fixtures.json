@@ -1,8 +1,8 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "cde835ad45c53605e273e6e989412a42f08d941a74fef4033417f5ab150a5d0b",
-  "contentSha256": "8aae3427c0875144deaaaec079f6bc1874c47cde7cdef8ed825c2e8580af9507",
+  "contractSha256": "4b753a6f89dd34be232b19c645392b8d003654d0537c820d2a0ba5941d872d0a",
+  "contentSha256": "f4350b79b4fcc2d88f7958b07ead40356bfb65aee25d08f9e9e462608e22395f",
   "summary": {
     "operations": 792,
     "fixtures": 1970,
@@ -27275,7 +27275,7 @@
             "success": false,
             "error": {
               "code": "LAST_SCOPE_ASSIGNMENT",
-              "message": "This is the person's last scope assignment. Only an owner, or someone who is not confined to a scope, can revoke it."
+              "message": "Ending this scope assignment would leave the person without a scope limit, now or later. Only an owner, or someone who is not confined to a scope, can revoke it."
             }
           }
         },

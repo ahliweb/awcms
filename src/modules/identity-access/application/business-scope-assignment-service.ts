@@ -25,7 +25,8 @@
  * enforcement.
  *
  * REVOKE ends an assignment. Somebody who is confined does not end a person's
- * last live confinement (ADR-0191 amendment 5, same switch). Nothing here
+ * last live confinement, the one that ends last (ADR-0191 amendment 5, same
+ * switch). Nothing here
  * changes the dates, the scope or the person of an existing assignment, and
  * `access:granter-bounds:check` fails when something starts to.
  */

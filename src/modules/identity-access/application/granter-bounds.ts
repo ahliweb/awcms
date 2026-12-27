@@ -60,11 +60,12 @@
  * ## Ending a business-scope assignment (ADR-0191 amendment 5)
  *
  * An assignment also confines, so ending a person's LAST live confinement lifts
- * the limit on them. Somebody who is confined may not do that, for anybody,
- * themselves included ({@link assertLastConfinementKept}). Who is confined, and
- * that a tenant-wide `owner` is free, is one definition for this rule and the
- * scope rule above. An end date is set when the assignment is made and is not a
- * revocation, so the expiry job is outside the rule.
+ * the limit on them. The last one is the one that ends last: a second one that
+ * ends earlier only delays the moment. Somebody who is confined may not do that,
+ * for anybody, themselves included ({@link assertLastConfinementKept}). Who is
+ * confined, and that a tenant-wide `owner` is free, is one definition for this
+ * rule and the scope rule above. An end date is set when the assignment is made
+ * and is not a revocation, so the expiry job is outside the rule.
  *
  * ## What the audit row carries
  *
@@ -89,8 +90,8 @@ import { recordAuditEvent } from "../../logging/application/audit-log";
 import type { BusinessScopeReference } from "../../_shared/ports/business-scope-hierarchy-port";
 import { SCOPE_NARROWING_ENABLED } from "../domain/scope-narrowing";
 import {
+  endingLiftsConfinement,
   holdsAssignmentAtAny,
-  lockLiveConfinementIds,
   queryCallerScopeConfined,
   scopeRefKey
 } from "./business-scope-confinement";
@@ -178,12 +179,13 @@ export class ScopeNotWithinHoldingsError extends Error {
 }
 
 /**
- * Somebody who is confined would end a person's last live confinement. Raised
+ * Somebody who is confined would end the live confinement of a person that no
+ * other one outlasts or equals, which leaves them without a limit. Raised
  * before any write. The caller maps it to 409 `LAST_SCOPE_ASSIGNMENT`.
  */
 export class LastConfinementError extends Error {
   constructor() {
-    super("This is the person's last scope assignment.");
+    super("This would leave the person without a scope limit, now or later.");
     this.name = "LastConfinementError";
   }
 }
@@ -747,7 +749,7 @@ export type LastConfinementInput = {
   /** The assignment about to be ended, as the database holds it. */
   assignment: { id: string; tenantUserId: string; scopeType: string };
   correlationId?: string;
-  /** Judges which assignments are in force. */
+  /** Judges whether the ACTOR is confined; the target is judged by the database. */
   now: Date;
 };
 
@@ -756,9 +758,10 @@ export type LastConfinementInput = {
  * live confinement by an actor who is confined (ADR-0191 amendment 5). Run
  * inside the transaction, before the first write. A no-op in `off`.
  *
- * Free: an actor who is not confined; a tenant-wide `owner`; an assignment that confines nobody (ended,
- * or tenant-wide); and one that leaves another live confinement in place, which
- * may be one that has not started yet or one with an end date.
+ * Free: an actor who is not confined; a tenant-wide `owner`; an assignment that
+ * confines nobody (ended, or tenant-wide); and one that leaves another
+ * confinement in place that ends no earlier, which may be one that has not
+ * started yet. A permanent one is outlasted by a permanent one only.
  *
  * @throws {LastConfinementError} `enforce` only.
  */
@@ -783,14 +786,16 @@ export async function assertLastConfinementKept(
     return;
   }
 
-  const live = await lockLiveConfinementIds(
-    tx,
-    tenantId,
-    assignment.tenantUserId,
-    now
-  );
-
-  if (live.length !== 1 || live[0] !== assignment.id) return;
+  if (
+    !(await endingLiftsConfinement(
+      tx,
+      tenantId,
+      assignment.tenantUserId,
+      assignment.id
+    ))
+  ) {
+    return;
+  }
 
   const enforcing = mode === "enforce";
 
@@ -803,8 +808,8 @@ export async function assertLastConfinementKept(
     resourceId: assignment.tenantUserId,
     severity: "warning",
     message: enforcing
-      ? "Revocation refused: it ends the person's last confinement, and the actor is confined."
-      : "Revocation would be refused: it ends the person's last confinement, and the actor is confined (report mode).",
+      ? "Revocation refused: it leaves the person without a confinement, now or later, and the actor is confined."
+      : "Revocation would be refused: it leaves the person without a confinement, now or later, and the actor is confined (report mode).",
     attributes: {
       rule: LAST_CONFINEMENT_RULE,
       mode,

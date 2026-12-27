@@ -2198,7 +2198,7 @@ Grants a subject a role/permission context restricted to one business scope. The
 - **operationId**: `revokeBusinessScopeAssignment`
 - **Security**: bearerAuth + tenantHeader
 
-Revokes an active business-scope assignment (transitions it to `revoked`; append-only lifecycle history is recorded). Revocation takes effect on the next authorization decision immediately. Somebody who is confined to some business scopes does not end a person's last live confinement (ADR-0191 amendment 5, see 409). Gated on `identity_access.business_scope_assignments.revoke`. Requires `Idempotency-Key`.
+Revokes an active business-scope assignment (transitions it to `revoked`; append-only lifecycle history is recorded). Revocation takes effect on the next authorization decision immediately. Gated on `identity_access.business_scope_assignments.revoke`. Requires `Idempotency-Key`. Somebody who is confined to some business scopes does not end a live confinement of a person unless another one stays that ends no earlier (ADR-0191 amendment 5, see 409).
 
 **Parameters**
 
@@ -2227,7 +2227,7 @@ Revokes an active business-scope assignment (transitions it to `revoked`; append
   - Description: Resource not found.
   - Schema: [`ApiError`](#standard-error-envelope)
 - **409**
-  - Description: The assignment is not active (`ALREADY_REVOKED`), the Idempotency-Key was reused with a different request (`IDEMPOTENCY_CONFLICT`), or, only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`, the caller is confined and it is the person's last live confinement (`LAST_SCOPE_ASSIGNMENT`). A refusal stores no idempotency record, so the same key can be used again.
+  - Description: The assignment is not active, or the Idempotency-Key was reused with a different request. Also, only when `IDENTITY_ACCESS_GRANTER_BOUND_MODE` is `enforce`: the caller is confined, and without this assignment the person would become unrestricted, now or later (`LAST_SCOPE_ASSIGNMENT`). A refusal stores no idempotency record, so the same key can be used again.
   - Schema: [`ApiError`](#standard-error-envelope)
 - **429**
   - Description: RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`.
