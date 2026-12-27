@@ -111,7 +111,7 @@ export const websiteEngagementModule = defineModule({
       activityCode: SOURCES_ACTIVITY_CODE,
       action: "read",
       description:
-        "Read this tenant's website sources (name, status, hosts, consent or notice, its copy version, challenge mode and the non-sensitive token prefix; never the token)"
+        "Read this tenant's website sources (name, status, hosts, consent copy version, challenge mode and the non-sensitive token prefix; never the token)"
     },
     {
       activityCode: SOURCES_ACTIVITY_CODE,
