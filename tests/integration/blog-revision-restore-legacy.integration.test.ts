@@ -186,7 +186,7 @@ describeOrSkip("restoring a legacy revision (#2219)", () => {
     [
       "a body no save would accept (level 7 heading)",
       [{ type: "heading", level: 7, text: "Too deep" }],
-      "body_portable_text"
+      "bodyPortableText"
     ],
     [
       "only blocks of an unknown type, which would empty the article",
