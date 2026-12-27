@@ -969,6 +969,17 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
         ).toEqual([{ contact_encrypted: null, email_hash: null }]);
       });
 
+      const badReferences = [
+        ["more than 200 characters", "x".repeat(201)],
+        ["a space in front", " LIA-1"],
+        ["a space behind", "LIA-1 "],
+        ["200 characters and a space", `${"x".repeat(200)} `],
+        ["a line break", "LIA-1\nsecond line"],
+        ["a carriage return", "LIA-1\rsecond line"],
+        ["a line separator", "LIA-1\u2028second line"],
+        ["a paragraph separator", "LIA-1\u2029second line"]
+      ] as const;
+
       test("the database refuses a notice record that claims the inquiry consent, one without a version, and a contact with neither", async () => {
         const source = await noticeSource();
 
@@ -1077,6 +1088,22 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
                 " "
               )
           ],
+          ...badReferences.map(
+            ([label, reference]) =>
+              [
+                `a reference with ${label}`,
+                () =>
+                  insert(
+                    "notice",
+                    [],
+                    "v1",
+                    false,
+                    "contact",
+                    "legitimate_interest",
+                    reference
+                  )
+              ] as const
+          ),
           [
             "another basis with a reference",
             () =>
@@ -1126,6 +1153,15 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
 
         // The control: the same INSERT is accepted when the record is honest.
         await insert("notice", [], "v1", false);
+        await insert(
+          "notice",
+          [],
+          "v1",
+          false,
+          "contact",
+          "legitimate_interest",
+          `LIA u2028 \\n ${"x".repeat(187)}`
+        );
         await insert(null, ["respond_to_inquiry"], "v1", true);
 
         // A row from before the setting reads as the consent it was.
@@ -1240,12 +1276,78 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
           [
             "a public task with a reference",
             admin`UPDATE awcms_engagement_sources SET consent_mode = 'notice', notice_lawful_basis = 'public_task', notice_lawful_basis_reference = 'LIA-1' WHERE id = ${source.id}`
-          ]
+          ],
+          ...badReferences.map(
+            ([label, reference]) =>
+              [
+                `a reference with ${label}`,
+                admin`UPDATE awcms_engagement_sources SET consent_mode = 'notice', notice_lawful_basis = 'legitimate_interest', notice_lawful_basis_reference = ${reference} WHERE id = ${source.id}`
+              ] as const
+          )
         ] as const) {
           const error = await assertRejected(attempt, label);
 
           expect(String(error.message), label).toContain("check constraint");
         }
+      });
+
+      test("another lawful basis needs a new text version, so a visitor has read the basis that is stored; another reference does not", async () => {
+        const source = await newSource(
+          T1,
+          U1,
+          "interest",
+          [fx.domainIds.shop!],
+          {
+            consentMode: "notice",
+            noticeLawfulBasis: "legitimate_interest",
+            noticeLawfulBasisReference: "LIA-2026-04"
+          }
+        );
+        const change = (patch: Parameters<typeof updateSource>[4]) =>
+          inTenant(T1, (tx) => updateSource(tx, T1, U1, source.id, patch));
+
+        for (const patch of [
+          { noticeLawfulBasis: "public_task" },
+          { noticeLawfulBasis: "public_task", consentCopyVersion: "v1" },
+          { noticeLawfulBasis: "public_task", name: "Not stored" }
+        ] as const) {
+          expect((await change(patch)).outcome).toBe("copy_version_unchanged");
+        }
+
+        // Naming the basis that the source already has is no change.
+        const reference = await change({
+          noticeLawfulBasis: "legitimate_interest",
+          noticeLawfulBasisReference: "LIA-2026-05"
+        });
+
+        expect(
+          reference.outcome === "updated" && reference.source
+        ).toMatchObject({
+          name: "Source interest",
+          consentCopyVersion: "v1",
+          noticeLawfulBasis: "legitimate_interest",
+          noticeLawfulBasisReference: "LIA-2026-05"
+        });
+
+        const changed = await change({
+          noticeLawfulBasis: "public_task",
+          consentCopyVersion: "v2"
+        });
+
+        expect(changed.outcome === "updated" && changed.source).toMatchObject({
+          consentCopyVersion: "v2",
+          noticeLawfulBasis: "public_task",
+          noticeLawfulBasisReference: null
+        });
+
+        // A page that was open before the change showed the other basis.
+        const stale = await submit(
+          body(source.token, { consent: { copyVersion: "v1" } })
+        );
+
+        expect(stale.status).toBe(409);
+        expect(stale.json?.error.code).toBe("CONSENT_COPY_MISMATCH");
+        expect(await stored()).toHaveLength(0);
       });
 
       test("each submission keeps the basis of its time; a later change of the source leaves it alone", async () => {
@@ -1260,13 +1362,10 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
             noticeLawfulBasisReference: "LIA-2026-04"
           }
         );
-        const send = async () =>
+        const send = async (copyVersion = "v1") =>
           expect(
-            (
-              await submit(
-                body(source.token, { consent: { copyVersion: "v1" } })
-              )
-            ).status
+            (await submit(body(source.token, { consent: { copyVersion } })))
+              .status
           ).toBe(200);
         const change = (patch: Parameters<typeof updateSource>[4]) =>
           inTenant(T1, (tx) => updateSource(tx, T1, U1, source.id, patch));
@@ -1274,11 +1373,14 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
         await send();
         await change({ noticeLawfulBasisReference: "LIA-2026-05" });
         await send();
-        await change({ noticeLawfulBasis: "pre_contract_request" });
-        await send();
+        await change({
+          noticeLawfulBasis: "pre_contract_request",
+          consentCopyVersion: "v2"
+        });
+        await send("v2");
         // A change of something else keeps the basis.
         await change({ name: "Renamed" });
-        await send();
+        await send("v2");
 
         const expected = [
           ["legitimate_interest", "LIA-2026-04"],
@@ -1307,7 +1409,7 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
         // Back to asking: the source has no notice basis any more.
         const back = await change({
           consentMode: "consent",
-          consentCopyVersion: "v2"
+          consentCopyVersion: "v3"
         });
 
         expect(back.outcome === "updated" && back.source).toMatchObject({

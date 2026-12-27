@@ -290,7 +290,8 @@ describe("the actions", () => {
 
     for (const code of [
       "NOTICE_LAWFUL_BASIS_REQUIRED",
-      "NOTICE_LAWFUL_BASIS_REFERENCE_REQUIRED"
+      "NOTICE_LAWFUL_BASIS_REFERENCE_REQUIRED",
+      "NOTICE_LAWFUL_BASIS_NOT_APPLICABLE"
     ]) {
       expect(script).toContain(`case "${code}":`);
     }
