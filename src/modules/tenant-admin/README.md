@@ -41,8 +41,8 @@ The same rule also covers the other two writers of the `office_name` column, `PO
 
 `POST /api/v1/tenants/{id}/end-service` (platform permission
 `tenant_admin.tenant_lifecycle.retire`) sets the tenant `inactive` and records
-`service_ended_at`; `restore` removes it, and `suspend` is refused while it is
-set. API only. See the [runbook](../../../docs/awcms/tenant-end-of-service-runbook.md).
+`service_ended_at`; `restore` removes it (and then needs `retire` too), and
+`suspend` is refused while it is set. API only. See the [runbook](../../../docs/awcms/tenant-end-of-service-runbook.md).
 
 ## Offices
 

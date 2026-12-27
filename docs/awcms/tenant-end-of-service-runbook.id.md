@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](tenant-end-of-service-runbook.md)
 
-<!-- i18n-source-hash: sha256:5790b5ac287f57a9fefb959eefac4166f359c15cd5c04f5666772c1d5a379376 -->
+<!-- i18n-source-hash: sha256:7f5c7a2184952fb35a46f46b9487bb40df95ceff1aee7e97b3e71ee18408c8cd -->
 
 # Mengakhiri layanan sebuah tenant (runbook)
 
@@ -10,10 +10,20 @@ platform `tenant_admin.tenant_lifecycle.retire`, header `Idempotency-Key`, isi
 Sumber: ADR-0201 bagian 3 dan Issue #1698; masa simpannya adalah bacaan proyek
 sendiri atas hukum, bukan nasihat hukum.
 
+## Siapa yang memegang izinnya
+
+Migrasi hanya memberikan `retire` ke peran `owner` tenant setup. Bila tenant
+platform Anda tenant lain, berikan di sana ke peran buatan sendiri lewat
+administrasi peran (`POST /api/v1/roles/{id}/permissions`; peran sistem `owner`
+tidak bisa diubah), lalu tetapkan peran itu ke operator. Job backfill izin tidak
+memberikan izin platform.
+
 ## Yang dilakukan aksi ini
 
 - Tenant menjadi `inactive`: semua sesi dan kredensial mesinnya ditolak sejak
-  permintaan berikutnya, dan situs publiknya berhenti.
+  permintaan berikutnya, dan situs publiknya berhenti. Satu pengecualian: sesi
+  yang masih terbuka tetap boleh membaca pengaturan tenant sendiri
+  (`tenant_admin.tenant_settings.read`), sama seperti saat disuspend.
 - `service_ended_at` diisi dari jam basis data. Masa simpan baris tenant itu
   sendiri dihitung darinya. Hanya aksi ini yang mengisinya: suspend tidak, dan
   tanggalnya tidak bisa dikirim atau digeser siapa pun.
@@ -45,5 +55,8 @@ untuknya.
 ## Bila pengakhiran itu keliru
 
 `POST /api/v1/tenants/{id}/restore` melayani tenant lagi dan menghapus tanggalnya.
+Untuk tenant yang sudah berakhir, pemanggil butuh
+`tenant_admin.tenant_lifecycle.retire` selain `restore`; bila tidak, jawabannya
+`403 SERVICE_END_AUTHORITY_REQUIRED`.
 Pengakhiran berikutnya mencatat tanggal baru. Suspend atas tenant yang sudah
 berakhir ditolak (`409 TENANT_SERVICE_ENDED`); pulihkan dulu.

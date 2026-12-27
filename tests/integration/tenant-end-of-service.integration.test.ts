@@ -256,6 +256,34 @@ suite("end of a tenant's service (Issue #1698)", () => {
     expect(await row()).toEqual({ status: "active", ended: null });
   });
 
+  test("restoring an ended tenant needs the authority that ends one", async () => {
+    if (!ready) return;
+    const revokeRetire = () => admin()`
+      DELETE FROM awcms_role_permissions
+      WHERE tenant_id = ${platformTenantId} AND permission_id IN (
+        SELECT id FROM awcms_permissions
+        WHERE activity_code = 'tenant_lifecycle' AND action = 'retire'
+      )
+    `;
+    await call(suspendTenantRoute, "suspend", targetTenantId);
+    await revokeRetire();
+    // A suspension without an end is lifted with `restore` alone.
+    expect(
+      (await call(restoreTenantRoute, "restore", targetTenantId)).status
+    ).toBe(200);
+
+    await admin()`
+      UPDATE awcms_tenants SET status = 'inactive', service_ended_at = now()
+      WHERE id = ${targetTenantId}
+    `;
+    const refused = await call(restoreTenantRoute, "restore", targetTenantId);
+
+    expect(refused.status).toBe(403);
+    expect(refused.body.error!.code).toBe("SERVICE_END_AUTHORITY_REQUIRED");
+    expect((await row()).status).toBe("inactive");
+    expect((await row()).ended).not.toBeNull();
+  });
+
   test("the platform tenant is protected, and another tenant may not end anyone", async () => {
     if (!ready) return;
     const own = await call(endService, "end-service", platformTenantId);

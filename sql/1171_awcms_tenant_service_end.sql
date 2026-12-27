@@ -9,7 +9,7 @@
 -- CHECK ties the date to that status.
 
 ALTER TABLE awcms_tenants
-  ADD COLUMN IF NOT EXISTS service_ended_at timestamptz;
+  ADD COLUMN service_ended_at timestamptz;
 
 ALTER TABLE awcms_tenants
   ADD CONSTRAINT awcms_tenants_service_end_check

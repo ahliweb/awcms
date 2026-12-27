@@ -37,6 +37,10 @@ export type TenantSuspendOutcome =
   | { outcome: "platform_blocked" }
   | { outcome: "service_ended" };
 
+/** Restoring an ended tenant also lifts the end, which needs its own authority. */
+export type TenantRestoreOutcome =
+  TenantLifecycleOutcome | { outcome: "end_authority_required" };
+
 export type TenantEndOutcome =
   | { outcome: "changed"; serviceEndedAt: Date }
   | { outcome: "unchanged"; serviceEndedAt: Date }
@@ -54,7 +58,9 @@ type TenantState = { status: string; serviceEndedAt: Date | null };
 
 /**
  * Reads and LOCKS the target's state, so two lifecycle actions on one tenant
- * cannot undo each other. `awcms_tenants` is the RLS-free root table
+ * cannot undo each other. `NO KEY UPDATE` is the lock the status UPDATE takes
+ * itself: the stronger `FOR UPDATE` would also wait for every open write of the
+ * tenant that references this row. `awcms_tenants` is the RLS-free root table
  * (ADR-0003), so this is readable while acting as the platform tenant — which
  * is the only way a cross-tenant lifecycle action can work at all.
  */
@@ -65,7 +71,7 @@ async function lockState(
   const rows = (await tx`
     SELECT status, service_ended_at AS "serviceEndedAt"
     FROM awcms_tenants WHERE id = ${targetTenantId}
-    FOR UPDATE
+    FOR NO KEY UPDATE
   `) as TenantState[];
 
   return rows[0] ?? null;
@@ -96,6 +102,9 @@ async function writeTransition(
   // SECURITY, so the runtime role writes it under the target's context. The
   // caller's context is restored below; a failed write aborts the transaction,
   // which drops the setting with it.
+  const context = (await tx`
+    SELECT current_setting('app.current_tenant_id') AS "tenantId"
+  `) as { tenantId: string }[];
   await tx`SELECT set_config('app.current_tenant_id', ${targetTenantId}, true)`;
 
   // `awcms_tenant_status_transitions` has a CHECK forbidding from = to.
@@ -111,20 +120,42 @@ async function writeTransition(
   // Audited in the TARGET tenant's trail: a customer is entitled to see that
   // their service was stopped, by whom, and why. `actor_tenant_user_id` names
   // someone who is not their member — that asymmetry is the record, not a bug.
+  // Set only when the actor is from another tenant (ADR-0091).
+  const fromOutside = actor.tenantId !== targetTenantId;
+  const message = `Tenant status ${fromStatus} -> ${toStatus}`;
+
   await recordAuditEvent(tx, {
     tenantId: targetTenantId,
     actorTenantUserId: actor.tenantUserId,
+    actorTenantId: fromOutside ? actor.tenantId : undefined,
     moduleKey: "tenant_admin",
     action: auditAction,
     resourceType: "tenant",
     resourceId: targetTenantId,
     severity: "critical",
-    message: `Tenant status ${fromStatus} -> ${toStatus}`,
+    message,
     attributes: { fromStatus, toStatus, reason },
     correlationId: actor.correlationId
   });
 
-  await tx`SELECT set_config('app.current_tenant_id', ${actor.tenantId}, true)`;
+  await tx`SELECT set_config('app.current_tenant_id', ${context[0]!.tenantId}, true)`;
+
+  // The acting tenant keeps its own record of what its operator did. The reason
+  // is free text about the other party and stays in that party's trail.
+  if (fromOutside) {
+    await recordAuditEvent(tx, {
+      tenantId: actor.tenantId,
+      actorTenantUserId: actor.tenantUserId,
+      moduleKey: "tenant_admin",
+      action: auditAction,
+      resourceType: "tenant",
+      resourceId: targetTenantId,
+      severity: "critical",
+      message,
+      attributes: { fromStatus, toStatus },
+      correlationId: actor.correlationId
+    });
+  }
 
   return updated[0]?.serviceEndedAt ?? null;
 }
@@ -233,16 +264,23 @@ export async function endTenantService(
   return { outcome: "changed", serviceEndedAt: serviceEndedAt! };
 }
 
-/** Lift a suspension and resume service. */
+/**
+ * Lift a suspension or an end of service and resume service. `mayLiftEnd` is
+ * asked only for an ended tenant, after its row is locked.
+ */
 export async function restoreTenant(
   tx: Bun.SQL,
   targetTenantId: string,
   reason: string | null,
-  actor: TenantLifecycleActor
-): Promise<TenantLifecycleOutcome> {
+  actor: TenantLifecycleActor,
+  mayLiftEnd: () => Promise<boolean>
+): Promise<TenantRestoreOutcome> {
   const state = await lockState(tx, targetTenantId);
 
   if (state === null) return { outcome: "not_found" };
+  if (state.serviceEndedAt !== null && !(await mayLiftEnd())) {
+    return { outcome: "end_authority_required" };
+  }
 
   return transition(
     tx,
