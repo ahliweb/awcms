@@ -48,6 +48,11 @@ import { readFile } from "node:fs/promises";
 import { execFileSync } from "node:child_process";
 import path from "node:path";
 
+import {
+  HR_LOCATION_ERASURE_FUNCTIONS,
+  HR_LOCATION_SUBJECT_ERASER_COLUMN_GRANTS,
+  checkHrLocationEraserRoles
+} from "./lib/hr-location-evidence-erasure-readiness";
 import { isGeolocationErasureLinked } from "../src/modules/hr-workforce/domain/hr-geolocation-availability";
 import { getDatabaseClient } from "../src/lib/database/client";
 import {
@@ -1615,6 +1620,7 @@ export function definerOwnerRoleMatrices(): readonly Readonly<
     SESSION_CONTAINMENT_COLUMN_GRANTS,
     CRM_LEAD_RETAINER_COLUMN_GRANTS,
     CRM_LEAD_NOTICE_READER_COLUMN_GRANTS,
+    HR_LOCATION_SUBJECT_ERASER_COLUMN_GRANTS,
     CRM_LEAD_REKEY_COLUMN_GRANTS,
     WORKFLOW_PURGE_OWNER_COLUMN_GRANTS,
     WORKFLOW_PURGE_JOB_COLUMN_GRANTS,
@@ -13261,6 +13267,10 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // sql/306 (Issue #970): owns the operator-run erasure of one employment's
   // location-evidence verdicts; DELETE and a two-column SELECT on that table.
   "awcms_hr_geo_evidence_eraser",
+  // sql/1160 (Issue #2402): owns the erasure of one person's verdicts after a
+  // granted request; column SELECT on five tables and EXECUTE of the function
+  // above, nothing else, never a write of its own.
+  "awcms_hr_location_subject_eraser",
   // sql/316 (Issue #1189): the count-only owner for the commission intake
   // queue's retention backlog; column SELECT on (tenant_id, updated_at) only.
   "awcms_hr_commission_lifecycle_counter",
@@ -13887,6 +13897,51 @@ export async function checkGeolocationSwitchedOn(
       severity,
       status: "fail",
       evidence: `Not checked: the location evidence switch could not be read (${errorMessage(error)}).`
+    };
+  }
+}
+
+/**
+ * sql/1160 (Issue #2402): the one way the application role deletes location
+ * verdicts. Both functions, who may execute them and what their owners hold,
+ * pinned exactly.
+ */
+export async function checkHrLocationEvidenceErasure(
+  database?: Bun.SQL
+): Promise<SecurityCheckResult> {
+  const name =
+    "Erasure of location verdicts: functions, executors and owner roles pinned";
+  const severity: CheckSeverity = "critical";
+
+  try {
+    if (!database && !process.env.DATABASE_URL) {
+      throw new Error("DATABASE_URL is not set.");
+    }
+
+    const sql = database ?? getDatabaseClient();
+    const findings = await checkHrLocationEraserRoles(sql);
+
+    for (const pin of HR_LOCATION_ERASURE_FUNCTIONS) {
+      const finding = await pinDefinerFunction(sql, pin);
+
+      if (finding) findings.push(finding);
+    }
+
+    return findings.length === 0
+      ? {
+          name,
+          severity,
+          status: "pass",
+          evidence:
+            "Both functions match their pins, awcms_app may execute only the one that asks for an approved request, and the owner roles hold exactly their reviewed privileges (sql/306, sql/1160)."
+        }
+      : { name, severity, status: "fail", evidence: findings.join("; ") };
+  } catch (error) {
+    return {
+      name,
+      severity,
+      status: "fail",
+      evidence: `Could not verify the erasure of location verdicts: ${errorMessage(error)}`
     };
   }
 }
@@ -19031,6 +19086,7 @@ export async function runSecurityReadinessChecks(): Promise<
     checkEnvConfigValid(),
     await checkPayrollAddendumOnRecord(),
     await checkGeolocationSwitchedOn(),
+    await checkHrLocationEvidenceErasure(),
     checkSyncHmacSecretNotDefault(),
     checkSyncLegacySignaturesRefused(),
     checkMfaEncryptionKeyConfigured(),

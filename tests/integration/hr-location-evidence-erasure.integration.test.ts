@@ -26,6 +26,7 @@ import {
   teardownIntegrationDatabase,
   workerRoleActivated
 } from "./harness";
+import { checkHrLocationEvidenceErasure } from "../../scripts/security-readiness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { listModules } from "../../src/modules";
 import {
@@ -615,6 +616,51 @@ suite("a granted erasure request deletes location verdicts (#2402)", () => {
     );
 
     expect(targets).not.toContain(DESCRIPTOR_KEY);
+  });
+
+  test("security:readiness finds the role and the functions as reviewed, and each change", async () => {
+    const admin = getAdminSql();
+
+    expect(await checkHrLocationEvidenceErasure(admin)).toMatchObject({
+      status: "pass",
+      severity: "critical"
+    });
+
+    const role = "awcms_hr_location_subject_eraser";
+    const fn = "awcms_hr_erase_subject_location_evidence(uuid, uuid)";
+    const old = "awcms_hr_erase_location_evidence(uuid, uuid)";
+
+    for (const change of [
+      `GRANT DELETE ON ${TABLE} TO ${role}`,
+      `GRANT SELECT (reason) ON awcms_subject_requests TO ${role}`,
+      `REVOKE SELECT (scope) ON awcms_subject_requests FROM ${role}`,
+      `GRANT ${role} TO awcms_worker`,
+      `GRANT EXECUTE ON FUNCTION ${fn} TO awcms_worker`,
+      `GRANT EXECUTE ON FUNCTION ${old} TO awcms_app`,
+      `ALTER FUNCTION ${fn} OWNER TO postgres`,
+      `CREATE OR REPLACE FUNCTION awcms_hr_erase_subject_location_evidence(
+         p_tenant_id uuid, p_tenant_user_id uuid) RETURNS integer
+         LANGUAGE plpgsql SECURITY DEFINER SET search_path = public, pg_temp
+         AS 'BEGIN RETURN 0; END;'`,
+      `ALTER ROLE ${role} BYPASSRLS`,
+      `CREATE POLICY extra ON awcms_hr_employments TO ${role} USING (true)`,
+      `CREATE TABLE awcms_owned (id int); ALTER TABLE awcms_owned OWNER TO ${role}`,
+      `GRANT SELECT (verdict) ON ${TABLE} TO awcms_hr_geo_evidence_eraser`
+    ]) {
+      let status = "";
+
+      await admin
+        .begin(async (tx) => {
+          await tx.unsafe(change);
+          status = (await checkHrLocationEvidenceErasure(tx)).status;
+          throw new Error("roll back");
+        })
+        .catch((error: Error) => {
+          if (error.message !== "roll back") throw error;
+        });
+
+      expect({ change, status }).toEqual({ change, status: "fail" });
+    }
   });
 
   test("sql/1161 switches every stored switch off once, and keeps the rest of the settings", async () => {
