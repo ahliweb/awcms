@@ -1428,6 +1428,8 @@ describe("static contracts", () => {
         // them and the dispatcher claims only `awcms_whatsapp_messages`.
         "awcms_whatsapp_meta_sender_signals",
         "awcms_whatsapp_meta_templates",
+        // Issue #2254 (sql/1060): the name of a template at Meta, per WABA.
+        "awcms_whatsapp_meta_template_identities",
         "awcms_whatsapp_service_windows",
         "awcms_whatsapp_webhook_receipts"
       ].sort()
