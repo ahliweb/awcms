@@ -43,7 +43,7 @@ import { evaluatePayrollCatalog } from "../scripts/lib/payroll-catalog-check-run
 import { findPayrollSqlLeaks } from "../scripts/payroll-sql-boundary-check";
 import {
   TEST_PAYROLL_FINGERPRINTS,
-  healthyPayrollTriggerFunctions,
+  healthyPayrollFunctions,
   analysePayrollCatalog,
   HEALTHY_PAYROLL_COLUMNS,
   HEALTHY_PAYROLL_FOREIGN_KEYS,
@@ -291,7 +291,7 @@ describe("rule 1: non-family SECURITY DEFINER functions in payroll's reach are a
         comment: "payroll-boundary: test"
       })),
       functions: [
-        ...healthyPayrollTriggerFunctions("awcms_probe_payroll_owner"),
+        ...healthyPayrollFunctions("awcms_probe_payroll_owner"),
         definer("awcms_probe_migrator")
       ]
     });
@@ -722,7 +722,7 @@ describe("rule 3: required payroll tables are pinned by a fingerprint", () => {
     test("a guard FUNCTION with a no-op body, or another SET clause, is drift", () => {
       const replace = (patch: Partial<CatalogSnapshot["functions"][number]>) =>
         snapshot({
-          functions: healthyPayrollTriggerFunctions().map((fn) =>
+          functions: healthyPayrollFunctions().map((fn) =>
             fn.name === "public.awcms_hr_commission_accruals_guard"
               ? { ...fn, ...patch }
               : fn
@@ -744,13 +744,56 @@ describe("rule 3: required payroll tables are pinned by a fingerprint", () => {
       expect(
         analyseWithoutFixture(
           snapshot({
-            functions: healthyPayrollTriggerFunctions().filter(
+            functions: healthyPayrollFunctions().filter(
               (fn) => fn.name !== "public.awcms_hr_commission_accruals_guard"
             )
           }),
           { fingerprints: TEST_PAYROLL_FINGERPRINTS }
         ).map((finding) => finding.code)
       ).toEqual(["payroll-fingerprint-drift"]);
+    });
+
+    test("a function the guards call is pinned like a guard: another body, or none, is drift", () => {
+      const pinned = Object.values(PAYROLL_REQUIRED_TABLE_FINGERPRINTS).flatMap(
+        (fingerprint) =>
+          (fingerprint.calledFunctions ?? []).map((pin) => pin.signature)
+      );
+
+      expect(pinned.sort()).toEqual([
+        "public.awcms_hr_payroll_actor(p_tenant uuid)",
+        "public.awcms_hr_payroll_is_payee(p_tenant uuid, p_user uuid, p_employment uuid)",
+        "public.awcms_hr_payroll_same_person(p_tenant uuid, p_one uuid, p_other uuid)",
+        "public.awcms_hr_payroll_sod_mode(p_tenant uuid)",
+        "public.awcms_hr_payroll_tenant_lock(p_tenant uuid, p_exclusive boolean)",
+        "public.awcms_hr_payroll_today(p_tenant uuid)"
+      ]);
+
+      for (const signature of pinned) {
+        const functions = (
+          patch: Partial<CatalogSnapshot["functions"][number]>
+        ) =>
+          healthyPayrollFunctions().map((entry) =>
+            functionSignature(entry) === signature
+              ? { ...entry, ...patch }
+              : entry
+          );
+
+        expect(codes(snapshot({ functions: functions({}) }))).toEqual([]);
+        expect(
+          codes(
+            snapshot({
+              functions: functions({ source: "BEGIN RETURN NULL; END" })
+            })
+          )
+        ).toEqual(["payroll-fingerprint-drift"]);
+        // An overload beside it does not answer for the one that is gone.
+        expect(
+          analyseWithoutFixture(
+            snapshot({ functions: functions({ identity: "p_tenant text" }) }),
+            { fingerprints: TEST_PAYROLL_FINGERPRINTS }
+          ).map((finding) => finding.code)
+        ).toEqual(["payroll-fingerprint-drift"]);
+      }
     });
 
     test("the registered digests are not the test ones (the real bodies are pinned)", () => {
@@ -920,7 +963,7 @@ describe("rule 3: required payroll tables are pinned by a fingerprint", () => {
 
   test("evaluatePayrollCatalog fails on a stale allow-list entry and passes without it (audit L2)", () => {
     const base = snapshot({
-      functions: healthyPayrollTriggerFunctions("owner")
+      functions: healthyPayrollFunctions("owner")
     });
     const allowlist = {
       "public.awcms_probe_gone()": {

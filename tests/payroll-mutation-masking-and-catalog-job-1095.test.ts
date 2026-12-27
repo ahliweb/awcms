@@ -26,7 +26,7 @@ import type { CommissionAccrual } from "../src/modules/hr-commission/application
 import type { CatalogSnapshot } from "../scripts/lib/payroll-catalog-boundary";
 import {
   TEST_PAYROLL_FINGERPRINTS,
-  healthyPayrollTriggerFunctions,
+  healthyPayrollFunctions,
   HEALTHY_PAYROLL_COLUMNS,
   HEALTHY_PAYROLL_FOREIGN_KEYS,
   HEALTHY_PAYROLL_TRIGGERS
@@ -269,7 +269,7 @@ describe("the scheduled catalog check, verdict", () => {
     roles: [],
     namedObjects: [],
     rules: [],
-    functions: healthyPayrollTriggerFunctions("migrator"),
+    functions: healthyPayrollFunctions("migrator"),
     triggers: HEALTHY_PAYROLL_TRIGGERS,
     grants: [],
     inheritance: [],

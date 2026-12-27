@@ -15,6 +15,8 @@
  */
 import { describe, expect, test } from "bun:test";
 
+import { PAYROLL_OWNER_MODULE_KEYS } from "../src/modules/_shared/payroll-data-boundary";
+import { isPayrollAddendumGatedModule } from "../src/modules/_shared/payroll-dpia-addendum-gate";
 import {
   DELEGATED_ACCESS_MAX_TTL_DAYS,
   isDelegatedPayrollForbidden,
@@ -171,17 +173,26 @@ describe("kode penebusan adalah bearer yang gerbangnya TOLAK", () => {
   });
 });
 
-describe("payroll is closed to a delegated actor (owner decision, Issue #957)", () => {
-  test("every payroll module, whatever the role grants; nobody else is touched", () => {
+describe("pay is closed to a delegated actor (owner decisions, Issue #957)", () => {
+  test("every module that owns pay, commission included, whatever the role grants; nobody else is touched", () => {
     const forbidden = (
       principalKind: "user" | "delegated",
       moduleKey: string
     ) => isDelegatedPayrollForbidden({ principalKind, moduleKey });
 
     expect(forbidden("delegated", "hr_payroll")).toBe(true);
+    expect(forbidden("delegated", "hr_commission")).toBe(true);
     expect(forbidden("user", "hr_payroll")).toBe(false);
+    expect(forbidden("user", "hr_commission")).toBe(false);
     expect(forbidden("delegated", "hr_workforce")).toBe(false);
     expect(forbidden("delegated", "blog_content")).toBe(false);
+  });
+
+  test("commission is refused although the go-live switch of payroll does not cover it", () => {
+    // Two lists on purpose: adding commission to the switch would close it for
+    // everybody until a DPIA addendum exists.
+    expect(isPayrollAddendumGatedModule("hr_commission")).toBe(false);
+    expect(PAYROLL_OWNER_MODULE_KEYS).toContain("hr_commission");
   });
 
   test("the refusal is above the permission lookup, so no grant can lift it", async () => {

@@ -890,6 +890,25 @@ suite("hr_payroll database invariants (Issue #957)", () => {
       });
     });
 
+    test("a zone that is no name but a POSIX offset does not move the past", async () => {
+      // PostgreSQL would read this value as 100 hours behind UTC, which would
+      // make dates of the last days look like the future.
+      await setTimeZone(TENANT_A, "XYZ+100");
+      const yesterday = new Intl.DateTimeFormat("en-CA", {
+        timeZone: "Asia/Jakarta"
+      }).format(Date.now() - 86_400_000);
+
+      await assertRejected(
+        propose(TENANT_A, maker.userId, await seedEmployment(TENANT_A), {
+          from: yesterday
+        }),
+        /reason/
+      );
+      await propose(TENANT_A, maker.userId, await seedEmployment(TENANT_A), {
+        from: dayIn("Asia/Jakarta")
+      });
+    });
+
     test("a date in the past needs a reason code", async () => {
       const employment = await seedEmployment(TENANT_A);
 

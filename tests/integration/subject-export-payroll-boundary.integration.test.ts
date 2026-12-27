@@ -63,6 +63,8 @@ const EXPORT = "data_lifecycle.subject_request.export";
 const ACCRUALS_READ = "hr_commission.accruals.read";
 const PAY_READ = "hr_payroll.compensation.read";
 const PAY_KIND = "sensitive_read.compensation";
+const SUPPORT_REASON =
+  "payroll_boundary: a support session has no access to payroll or commission";
 const PAY_SWITCHED_OFF = {
   key: "hr_payroll.compensation",
   reason: "payroll_boundary: payroll is switched off in this deployment"
@@ -427,6 +429,44 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
       "hr_commission.accruals"
     );
     expect(JSON.stringify(after.body)).not.toContain("19.425");
+  });
+
+  test("a support session gets no commission, also when it repeats a request of its time as a member", async () => {
+    if (!handlerReady) return;
+    const caller = await seedCaller("support-commission", [
+      EXPORT,
+      ACCRUALS_READ
+    ]);
+    const key = nextKey();
+    const first = await exportAs(caller.token, key);
+
+    expect(first.body.data!.tables.map((table) => table.tableName)).toContain(
+      "awcms_hr_commission_accruals"
+    );
+    const readsBefore = await readWindowCount(caller.tenantUserId);
+    await admin()`
+      UPDATE awcms_tenant_users SET principal_kind = 'delegated'
+      WHERE id = ${caller.tenantUserId}`;
+    await seedLiveSupportGrant(admin(), tenantId, {
+      support: caller.tenantUserId,
+      approver: subjectUserId
+    });
+
+    for (const result of [
+      await exportAs(caller.token, key),
+      await exportAs(caller.token)
+    ]) {
+      expect(result.status).toBe(200);
+      expect(
+        result.body.data!.tables.map((table) => table.tableName)
+      ).not.toContain("awcms_hr_commission_accruals");
+      expect(result.body.data!.withheld).toContainEqual({
+        key: "hr_commission.accruals",
+        reason: SUPPORT_REASON
+      });
+    }
+
+    expect(await readWindowCount(caller.tenantUserId)).toBe(readsBefore);
   });
 
   test("accruals.read alone does not open the export", async () => {
@@ -830,7 +870,7 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
       // It holds the permission, so "does not hold" would be untrue.
       expect(result.body.data!.withheld).toContainEqual({
         key: "hr_payroll.compensation",
-        reason: "payroll_boundary: a support session has no access to payroll"
+        reason: SUPPORT_REASON
       });
       expect(JSON.stringify(result.body)).not.toContain("43210");
       expect(await payAudits()).toHaveLength(0);
