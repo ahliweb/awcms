@@ -1,5 +1,7 @@
 import { fail } from "../../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
+import { LEGAL_HOLD_ACTIVE_CODE } from "../../../../../../lib/retention/manual-purge-legal-hold";
+import { legalHoldGuardPortAdapter } from "../../../../../../modules/data-lifecycle/application/legal-hold-guard-port-adapter";
 import { anonymizeLead } from "../../../../../../modules/crm-leads/application/lead-directory";
 import {
   leadScopeActorFor,
@@ -26,6 +28,7 @@ import { CRM_LEADS_GUARDS } from "../../../../../../modules/crm-leads/domain/crm
  * kept so reported funnel counts do not change. Leads this one absorbed by
  * merge are listed in `survivorOfLeadIds` so the controller can erase them too.
  * High-risk: `Idempotency-Key`, audited at warning (no value in the audit row).
+ * A legal hold wins: `409 LEGAL_HOLD_ACTIVE`, nothing erased.
  *
  * Irreversible, so it is its own permission, `crm_leads.leads.anonymize`
  * (Issue #1868), NOT `leads.delete` (the reversible soft delete), and that
@@ -81,9 +84,33 @@ export const POST = defineTenantRoute<{ idempotencyKey: string }>({
       actor,
       { id },
       async () => {
-        const result = await anonymizeLead(tx, tenantId, actor, id);
+        const result = await anonymizeLead(
+          tx,
+          tenantId,
+          actor,
+          id,
+          legalHoldGuardPortAdapter
+        );
 
         if (result.outcome === "not_found") return notFound("Lead");
+
+        // A returned `Response` is not stored: the same key works once the hold
+        // is released.
+        if (result.outcome === "held") {
+          await auditCrmLeads(context, {
+            action: "crm_leads.lead.anonymize_refused_legal_hold",
+            resourceType: "crm_leads_lead",
+            resourceId: id,
+            severity: "warning",
+            message: "Anonymization refused: an active legal hold applies."
+          });
+
+          return fail(
+            409,
+            LEGAL_HOLD_ACTIVE_CODE,
+            "An active legal hold applies to this data, so it cannot be erased. Release the hold first."
+          );
+        }
 
         if (result.outcome === "already_anonymized") {
           return fail(

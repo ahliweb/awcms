@@ -1,4 +1,7 @@
+import { fail } from "../../../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../../../modules/_shared/tenant-route";
+import { LEGAL_HOLD_ACTIVE_CODE } from "../../../../../../../lib/retention/manual-purge-legal-hold";
+import { legalHoldGuardPortAdapter } from "../../../../../../../modules/data-lifecycle/application/legal-hold-guard-port-adapter";
 import { eraseLeadNote } from "../../../../../../../modules/crm-leads/application/lead-notes";
 import {
   leadScopeActorFor,
@@ -70,10 +73,34 @@ export const DELETE = defineTenantRoute<{ idempotencyKey: string }>({
       actor,
       { id, noteId },
       async () => {
-        const result = await eraseLeadNote(tx, tenantId, actor, id, noteId);
+        const result = await eraseLeadNote(
+          tx,
+          tenantId,
+          actor,
+          id,
+          noteId,
+          legalHoldGuardPortAdapter
+        );
 
         if (result.outcome === "lead_not_found") return notFound("Lead");
         if (result.outcome === "note_not_found") return notFound("Note");
+        // Not stored, so the same key works once the hold is released.
+        if (result.outcome === "held") {
+          await auditCrmLeads(context, {
+            action: "crm_leads.lead_note.delete_refused_legal_hold",
+            resourceType: "crm_leads_lead_note",
+            resourceId: noteId,
+            severity: "warning",
+            message: "Note erasure refused: an active legal hold applies.",
+            attributes: { leadId: id }
+          });
+
+          return fail(
+            409,
+            LEGAL_HOLD_ACTIVE_CODE,
+            "An active legal hold applies to this data, so it cannot be erased. Release the hold first."
+          );
+        }
 
         await auditCrmLeads(context, {
           action: "crm_leads.lead_note.delete",

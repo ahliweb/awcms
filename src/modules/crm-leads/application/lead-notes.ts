@@ -23,6 +23,8 @@
  * The anonymising erasure of the lead erases every note in the SAME
  * transaction (`anonymizeLead` in `lead-directory.ts`).
  */
+import type { LegalHoldGuardPort } from "../../_shared/ports/legal-hold-guard-port";
+import { isLeadErasureHeld } from "./lead-legal-hold";
 import { MAX_LIVE_NOTES_PER_LEAD } from "../domain/crm-leads-constants";
 import {
   lockLead,
@@ -127,6 +129,7 @@ export async function addLeadNote(
 }
 
 export type EraseLeadNoteResult =
+  | { outcome: "held" }
   | { outcome: "erased" }
   | { outcome: "lead_not_found" }
   | { outcome: "note_not_found" };
@@ -140,11 +143,15 @@ export async function eraseLeadNote(
   tenantId: string,
   actor: string,
   leadId: string,
-  noteId: string
+  noteId: string,
+  legalHoldGuard: LegalHoldGuardPort
 ): Promise<EraseLeadNoteResult> {
   const lead = await lockLead(tx, tenantId, leadId);
 
   if (!lead) return { outcome: "lead_not_found" };
+  if (await isLeadErasureHeld(tx, tenantId, legalHoldGuard)) {
+    return { outcome: "held" };
+  }
 
   const rows = (await tx`
     UPDATE awcms_crm_lead_notes
