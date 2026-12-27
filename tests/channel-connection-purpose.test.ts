@@ -5,7 +5,10 @@
 import { readFileSync } from "node:fs";
 import { afterEach, describe, expect, test } from "bun:test";
 
-import { CHANNEL_CONNECTION_PURPOSE_TRIGGERS } from "../scripts/security-readiness";
+import {
+  CHANNEL_CONNECTION_PURPOSE_TRIGGERS,
+  CHANNEL_REPLY_PINNED_POLICIES
+} from "../scripts/security-readiness";
 import {
   clearChannelOAuthAdaptersForTests,
   getChannelOAuthAdapter,
@@ -15,6 +18,8 @@ import {
 import { validateOAuthStart } from "../src/modules/channel-accounts/domain/channel-accounts-validation";
 import {
   CONVERSATION_CAPABILITY_SCOPES,
+  SOCIAL_TOKEN_PROVIDERS,
+  connectionServesCapability,
   conversationCapabilityCovered,
   conversationScopesOf,
   holdsUnrequestedAuthority
@@ -111,6 +116,69 @@ describe("the scope table of the conversation capabilities", () => {
         `${provider}.${capability}`
       ).toBe(false);
     }
+  });
+});
+
+describe("a publishing connection of every social provider", () => {
+  test("refuses each capability that reads or answers people, also where no scope list was reviewed", () => {
+    for (const provider of SOCIAL_TOKEN_PROVIDERS) {
+      for (const capability of [
+        "reply",
+        "dm",
+        "comments",
+        "inbound"
+      ] as const) {
+        expect(
+          connectionServesCapability({
+            provider,
+            capability,
+            purpose: "publishing",
+            grantedScopes: null
+          }),
+          `${provider}.${capability}`
+        ).toBe(false);
+      }
+
+      expect(
+        connectionServesCapability({
+          provider,
+          capability: "publish",
+          purpose: "publishing",
+          grantedScopes: null
+        }),
+        provider
+      ).toBe(true);
+    }
+  });
+});
+
+describe("the token policy of the reply role and the scope table", () => {
+  test("name the same providers, except the ones that wait for their admission", () => {
+    const policy = CHANNEL_REPLY_PINNED_POLICIES.find(
+      (pin) => pin.policy === "awcms_channel_secrets_channel_reply_token"
+    );
+    const readable = [
+      ...policy!.expression!.matchAll(/provider = '([a-z_]+)'/g)
+    ].map((match) => match[1]!);
+
+    expect(readable.length).toBeGreaterThan(0);
+
+    // A provider the role may read a token of has a reviewed scope list for
+    // `reply`, or no scope would stand between a grant and the token.
+    for (const provider of readable) {
+      expect(
+        CONVERSATION_CAPABILITY_SCOPES[provider]?.reply?.length ?? 0,
+        provider
+      ).toBeGreaterThan(0);
+    }
+
+    // The other direction: the list may run ahead of the policy only by name.
+    // The pull request that admits YouTube widens the policy and empties this.
+    expect(
+      Object.keys(CONVERSATION_CAPABILITY_SCOPES).filter(
+        (provider) => !readable.includes(provider)
+      )
+    ).toEqual(["youtube"]);
   });
 });
 
