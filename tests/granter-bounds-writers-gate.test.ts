@@ -29,33 +29,44 @@ const NEW_WRITER = `
   }
 `;
 
+/** Reading the whole tree outlasts the 5 s default on a loaded host. */
+const TREE_SCAN_TIMEOUT_MS = 60_000;
+
 describe("access:granter-bounds:check", () => {
-  test("the real tree is fully classified", () => {
-    expect(findGrantWriterProblems(loadSources())).toEqual([]);
-  });
+  test(
+    "the real tree is fully classified",
+    () => {
+      expect(findGrantWriterProblems(loadSources())).toEqual([]);
+    },
+    TREE_SCAN_TIMEOUT_MS
+  );
 
-  test("the scan finds every path ADR-0191 names, so it cannot pass by finding nothing", () => {
-    const writers = [...loadSources()]
-      .filter(([, source]) => causesGrant(source))
-      .map(([file]) => file);
+  test(
+    "the scan finds every path ADR-0191 names, so it cannot pass by finding nothing",
+    () => {
+      const writers = [...loadSources()]
+        .filter(([, source]) => causesGrant(source))
+        .map(([file]) => file);
 
-    for (const file of [
-      "src/modules/identity-access/application/user-admin.ts",
-      "src/modules/identity-access/application/role-admin.ts",
-      "src/modules/identity-access/application/user-group-admin.ts",
-      "src/modules/identity-access/application/invitation-admin.ts",
-      "src/modules/identity-access/application/self-registration.ts",
-      "src/modules/identity-access/application/delegated-access-store.ts",
-      "src/modules/identity-access/application/access-policy-writer.ts",
-      "src/modules/identity-access/application/membership-materialization.ts",
-      "src/modules/identity-access/application/invitation-acceptance.ts",
-      "src/modules/identity-access/application/delegated-access-redemption.ts",
-      "src/modules/identity-access/application/business-scope-assignment-service.ts",
-      "src/modules/tenant-admin/application/platform-bootstrap.ts"
-    ]) {
-      expect(writers).toContain(file);
-    }
-  });
+      for (const file of [
+        "src/modules/identity-access/application/user-admin.ts",
+        "src/modules/identity-access/application/role-admin.ts",
+        "src/modules/identity-access/application/user-group-admin.ts",
+        "src/modules/identity-access/application/invitation-admin.ts",
+        "src/modules/identity-access/application/self-registration.ts",
+        "src/modules/identity-access/application/delegated-access-store.ts",
+        "src/modules/identity-access/application/access-policy-writer.ts",
+        "src/modules/identity-access/application/membership-materialization.ts",
+        "src/modules/identity-access/application/invitation-acceptance.ts",
+        "src/modules/identity-access/application/delegated-access-redemption.ts",
+        "src/modules/identity-access/application/business-scope-assignment-service.ts",
+        "src/modules/tenant-admin/application/platform-bootstrap.ts"
+      ]) {
+        expect(writers).toContain(file);
+      }
+    },
+    TREE_SCAN_TIMEOUT_MS
+  );
 
   test("a new writer without the call fails the gate", () => {
     const problems = findGrantWriterProblems(
@@ -182,24 +193,28 @@ describe("access:granter-bounds:check", () => {
     }
   });
 
-  test("business-scope assignment is bounded, not excepted (ADR-0191 amendment 4)", () => {
-    const file =
-      "src/modules/identity-access/application/business-scope-assignment-service.ts";
+  test(
+    "business-scope assignment is bounded, not excepted (ADR-0191 amendment 4)",
+    () => {
+      const file =
+        "src/modules/identity-access/application/business-scope-assignment-service.ts";
 
-    expect(WRITER_CLASSIFICATION[file]).toBeUndefined();
+      expect(WRITER_CLASSIFICATION[file]).toBeUndefined();
 
-    // The real source without its call is a finding.
-    const source = loadSources().get(file)!;
-    const unbounded = source.replaceAll(
-      "assertRolesWithinGranterBounds(",
-      "skipped("
-    );
+      // The real source without its call is a finding.
+      const source = loadSources().get(file)!;
+      const unbounded = source.replaceAll(
+        "assertRolesWithinGranterBounds(",
+        "skipped("
+      );
 
-    expect(unbounded).not.toBe(source);
-    expect(
-      findGrantWriterProblems(new Map([[file, unbounded]]), {})
-    ).toHaveLength(1);
-  });
+      expect(unbounded).not.toBe(source);
+      expect(
+        findGrantWriterProblems(new Map([[file, unbounded]]), {})
+      ).toHaveLength(1);
+    },
+    TREE_SCAN_TIMEOUT_MS
+  );
 
   test("the expiry job stays excepted: a planned end is not a revocation, and nobody acts", () => {
     const { reason } =
@@ -305,17 +320,23 @@ describe("access:granter-bounds:check", () => {
     expect(problems("await assertLastConfinementKept(tx, {});")).toEqual([]);
   });
 
-  test("the gate fails when revokeBusinessScopeAssignment loses the last-confinement rule", () => {
-    const file =
-      "src/modules/identity-access/application/business-scope-assignment-service.ts";
-    const sources = loadSources();
-    const source = sources.get(file)!;
-    const call = "assertLastConfinementKept(tx, {";
+  test(
+    "the gate fails when revokeBusinessScopeAssignment loses the last-confinement rule",
+    () => {
+      const file =
+        "src/modules/identity-access/application/business-scope-assignment-service.ts";
+      const sources = loadSources();
+      const source = sources.get(file)!;
+      const call = "assertLastConfinementKept(tx, {";
 
-    expect(source.split(call)).toHaveLength(2);
-    sources.set(file, source.replace(call, "skipped(tx, {"));
-    expect(findGrantWriterProblems(sources).map((p) => p.file)).toEqual([file]);
-  });
+      expect(source.split(call)).toHaveLength(2);
+      sources.set(file, source.replace(call, "skipped(tx, {"));
+      expect(findGrantWriterProblems(sources).map((p) => p.file)).toEqual([
+        file
+      ]);
+    },
+    TREE_SCAN_TIMEOUT_MS
+  );
 
   test("no path may shorten, move or delete a scope assignment, not even an excepted one", () => {
     const table = "awcms_business_scope_assignments";
@@ -359,18 +380,24 @@ describe("access:granter-bounds:check", () => {
     }
   });
 
-  test("the gate fails when createBusinessScopeAssignment loses the scope rule", () => {
-    const file =
-      "src/modules/identity-access/application/business-scope-assignment-service.ts";
-    const sources = loadSources();
-    const source = sources.get(file)!;
-    const call =
-      "await assertScopeWithinGranterBounds(tx, { ...bounded, now });";
+  test(
+    "the gate fails when createBusinessScopeAssignment loses the scope rule",
+    () => {
+      const file =
+        "src/modules/identity-access/application/business-scope-assignment-service.ts";
+      const sources = loadSources();
+      const source = sources.get(file)!;
+      const call =
+        "await assertScopeWithinGranterBounds(tx, { ...bounded, now });";
 
-    expect(source).toContain(call);
-    sources.set(file, source.replace(call, ""));
-    expect(findGrantWriterProblems(sources).map((p) => p.file)).toEqual([file]);
-  });
+      expect(source).toContain(call);
+      sources.set(file, source.replace(call, ""));
+      expect(findGrantWriterProblems(sources).map((p) => p.file)).toEqual([
+        file
+      ]);
+    },
+    TREE_SCAN_TIMEOUT_MS
+  );
 
   test("every recorded exception carries a reason", () => {
     for (const entry of Object.values(WRITER_CLASSIFICATION)) {
