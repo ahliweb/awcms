@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](privacy-analysis.md)
 
-<!-- i18n-source-hash: sha256:724080fe7dedf375bae8d0e1d3af29ca3730df31c4fbf25ca67ffceb1d5f6831 -->
+<!-- i18n-source-hash: sha256:52ae1097982b0266b2ca8b1d12471396b9424c300c01a99ebfa732e98ac97fa0 -->
 
 # Analisis privasi (langkah 3 alur pengembangan)
 
@@ -165,6 +165,14 @@ pengendali data yang terpisah, dan FORCE RLS memodelkan hal yang benar.
 - **Catatan dengan minimum menurut hukum tetap lama.** Catatan pajak, pembukuan, dan
   penggajian punya minimum 10 tahun. Daftarnya di
   [ADR-0201 bagian 3](../adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md#3-masa-retensi).
+- **Dua penghapusan hanya disebut di pemberitahuan privasi.** Verdict lokasi kehadiran
+  (bawaan 90 hari) dan alamat buletin yang tidak pernah dikonfirmasi (bawaan 30 hari):
+  pemberitahuan privasi yang tetap menyebut masa pasti yang berlaku, dan tidak ada
+  pemberitahuan yang dikirim sebelum atau sesudahnya. Diputuskan pemilik pada 27 Desember
+  2026; teks hukumnya tidak memberi pengecualian untuk keduanya, jadi risiko ini tetap ada
+  ([CRM-4](legal-basis-and-retention.id.md#crm-4-kewajiban-yang-sama-untuk-penghapusan-otomatis-lain)).
+- **Profil penagihan.** Disimpan sampai 5 tahun setelah hubungannya berakhir (pemilik, 27
+  Desember 2026; belum dibangun).
 - **Dokumen kebijakan retensi.** Mulai 16 Januari 2027 pengendali membutuhkannya (PP 33/2026
   Pasal 75(1)). Isinya adalah deskriptor, daftar itu, dan pilihan deployment; pengendali yang
   mengadopsinya.

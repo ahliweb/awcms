@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md)
 
-<!-- i18n-source-hash: sha256:82b0a3e9f71a7488ba18cca4c513b3c068e5135281d59ce302a2de6cd7961f28 -->
+<!-- i18n-source-hash: sha256:9f97014f2aa9a13e438d794edcfb06ef55bbe7b8143ba91e9156bbc7320b0c44 -->
 
 # ADR-0201 — Proyek membaca sendiri hukum yang berlaku, dan catatan penggajian disimpan sampai sepuluh tahun setelah hubungan kerja berakhir
 
@@ -153,3 +153,18 @@ Semua dibaca pada 27 Desember 2026. Tautan, keadaan, dan pasalnya ada di
   pajak, tetapi akan menghapus catatan orang yang masih bekerja di sana.
 - **Menghapus baris penasihat hukum dan kunci gerbangnya sekarang.** Itu perubahan kode
   dengan uji, dan tempatnya di pull request sendiri.
+
+## Amandemen 2026-12-27, kedua — pilihan yang dibuat sesudah ADR ini
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27, sekitar 13.30 WIB.
+- Pembacaan proyek sendiri atas hukum, bukan nasihat hukum:
+  [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.id.md).
+
+- **Amandemen A1 ADR-0136 diterima.** Baris 0136 di bagian 4 dan kata "tetap Usulan" di
+  sana menggambarkan waktu sebelum catatan ini.
+- **Profil penagihan:** disimpan sampai 5 tahun setelah hubungannya berakhir. Diputuskan,
+  belum dibangun.
+- **Verdict lokasi kehadiran dan alamat buletin yang tidak dikonfirmasi:** disebut dengan
+  masa pastinya hanya di pemberitahuan privasi; tidak ada pemberitahuan yang dikirim.
+  Teksnya tidak memberi pengecualian untuk keduanya, jadi risiko itu tetap ada.
+  Diputuskan, belum dibangun (#2405).

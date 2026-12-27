@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:efaf831d980e4b10cddf2ec2ae6c148f31a33557d16827fbb7c9fd42d6463dd8 -->
+<!-- i18n-source-hash: sha256:11ff31e9f800ed1d2023065e778e522e77ab6e2752065728d45717e71b937ec8 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -189,9 +189,10 @@ pemusnahan.
   pengaduan.
 - **Jawaban:** baris keuangan 10 tahun sejak akhir tahun buku. Data pelanggan,
   pesanan, dan pengaduan paling singkat 5 tahun, **dihitung sejak datanya diperoleh**,
-  bila deployment itu penyelenggara perdagangan elektronik (PPMSE). Menyimpan profil
-  penagihan sampai 5 tahun setelah hubungannya berakhir lebih panjang dari minimum itu:
-  **usulan, pemilik yang memutuskan**, bukan hukum. Pesan penyedia yang membuktikan pembayaran dihitung
+  bila deployment itu penyelenggara perdagangan elektronik (PPMSE). **Diputuskan pemilik,
+  27 Desember 2026:** profil penagihan (nama, alamat, dan kontak pada faktur) disimpan
+  sampai 5 tahun setelah hubungannya berakhir, di setiap deployment. Itu lebih panjang dari
+  minimum di atas: pilihan pemilik, bukan hukum. Pesan penyedia yang membuktikan pembayaran dihitung
   sebagai data pembayaran (Inferensi).
 - **Status:** dijawab. Bawaan `booking` 1.095 hari di bawah 5 tahun untuk deployment
   seperti itu; hari ini tidak ada pemusnahan yang berjalan di sana.
@@ -427,7 +428,8 @@ pemusnahan.
 - **Jawaban:** boleh, **dengan batas 50 persen dari tiap pembayaran**; sisanya dibawa ke
   periode berikutnya.
 - **Status:** dijawab. Rancangan di ADR-0136 Amandemen A1 tidak punya batas dan
-  dikoreksi. **Penerimaan A1 butuh pemelihara.**
+  dikoreksi. Pemilik menerima A1 pada
+  27 Desember 2026.
 
 #### C4. Potongan lain dan keterlambatan bayar
 
@@ -692,13 +694,15 @@ pemusnahan.
   sebelum dan sesudah. Untuk data yang tidak menunjuk siapa pun yang dapat dihubungi,
   pemberitahuan privasi tetap menyebut masa pastinya. Paruh kedua adalah inferensi:
   teksnya tidak memberi pengecualian untuk mereka.
-- **Usulan, pemilik yang memutuskan:** dua penghapusan tidak cocok dengan jawaban itu.
-  Verdict lokasi kehadiran kedaluwarsa setiap hari, jadi karyawan akan terus-menerus
-  mendapat pemberitahuan. Alamat buletin yang kedaluwarsa tidak pernah dikonfirmasi, jadi
-  pemberitahuannya bisa sampai ke orang yang tidak pernah memintanya. Rekomendasi: sebut
-  keduanya, dengan masa pastinya, di pemberitahuan privasi, dan jangan mengirim apa pun.
-  Risiko: teksnya tidak memberi pengecualian untuk keduanya.
-- **Status:** diputuskan pemilik, tanpa usulan itu. Belum dibangun (#2405, tindak lanjut
+- **Diputuskan pemilik, 27 Desember 2026:** dua penghapusan disebut, masing-masing dengan
+  masa pastinya, hanya di pemberitahuan privasi, dan tidak ada pemberitahuan yang dikirim
+  untuk keduanya: verdict lokasi kehadiran (bawaan 90 hari, deployment boleh menetapkan 30
+  sampai 180) dan alamat buletin yang tidak pernah dikonfirmasi (bawaan 30 hari, 7 sampai
+  365). Pemberitahuan menyebut masa yang berlaku. Verdict kedaluwarsa setiap hari, jadi
+  karyawan akan terus-menerus mendapat pemberitahuan; alamat yang tidak dikonfirmasi bisa
+  milik orang yang tidak pernah memintanya.
+- **Risiko yang diketahui:** teksnya tidak memberi pengecualian untuk keduanya.
+- **Status:** diputuskan pemilik. Belum dibangun (#2405, lanjutan
   #1397).
 
 #### FORM-1. Formulir kontak tanpa kotak persetujuan
@@ -775,7 +779,6 @@ Ini kontrak penyedia. Undang-undang tidak menjawabnya.
 | Jadwal retensi arsip (JRA) dan penyetuju pemusnahan                   | Instansi                                           |
 | Kontrak penyedia: pembayaran, LinkedIn, Google, StarSender            | Pemilik                                            |
 | Dasar hukum daftar lead yang nyata; teks tiap situs                   | Tenant                                             |
-| Penerimaan ADR-0136 Amandemen A1                                      | Pemelihara                                         |
 
 ## 7. Tidak dibaca, dan belum terkonfirmasi
 

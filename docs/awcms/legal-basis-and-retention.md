@@ -185,9 +185,10 @@ This section gives the reasons. A legal hold always stops a purge.
   and complaints.
 - **Answer:** financial rows 10 years from the end of the financial year. Customer,
   order and complaint data at least 5 years, **counted from when the data was obtained**,
-  when the deployment is an electronic commerce operator (PPMSE). Keeping a billing
-  profile until 5 years after the relationship is longer than that minimum: a
-  **proposal, the owner decides**, not law. A provider message that proves a payment counts as
+  when the deployment is an electronic commerce operator (PPMSE). **Decided by the owner,
+  27 December 2026:** a billing profile (name, address and contact on invoices) is kept
+  until 5 years after the relationship ends, in every deployment. That is longer than the
+  minimum above: the owner's choice, not law. A provider message that proves a payment counts as
   payment data (Inference).
 - **Status:** answered. The `booking` default of 1,095 days is below 5 years for
   such a deployment; no purge runs on it today.
@@ -422,7 +423,8 @@ This section gives the reasons. A legal hold always stops a purge.
 - **Answer:** allowed, **with a cap of 50 percent of each payment**; the rest is carried
   forward.
 - **Status:** answered. The design in ADR-0136 Amendment A1 had no cap and is corrected.
-  **Acceptance of A1 needs the maintainer.**
+  The owner accepted A1 on
+  27 December 2026.
 
 #### C4. Other deductions and late payment
 
@@ -679,12 +681,14 @@ This section gives the reasons. A legal hold always stops a purge.
 - **Answer:** people who can be reached (accounts, newsletter, HR) get a notice before and
   after. For data that leads to nobody reachable, the permanent privacy notice names the
   exact period. The second half is an inference: the text has no exception for them.
-- **Proposal, the owner decides:** two erasures do not fit that answer. Attendance location
-  verdicts expire every day, so an employee would get a notice all the time. A newsletter
-  address that expires was never confirmed, so a notice would go to somebody who may never
-  have asked for it. Recommendation: name both, with their exact period, in the privacy
-  notice, and send nothing. Risk: the text has no exception for them.
-- **Status:** decided by the owner, without that proposal. Not built (#2405, follow-up of
+- **Decided by the owner, 27 December 2026:** two erasures are named, each with its exact
+  period, in the privacy notice only, and no notice is sent for them: attendance location
+  verdicts (90 days by default, a deployment may set 30 to 180) and newsletter addresses
+  that were never confirmed (30 days by default, 7 to 365). The notice names the period in
+  force. A verdict expires every day, so an employee would get a notice all the time; an
+  unconfirmed address may belong to somebody who never asked.
+- **Known risk:** the text has no exception for these two.
+- **Status:** decided by the owner. Not built (#2405, follow-up of
   #1397).
 
 #### FORM-1. A contact form without a consent box
@@ -758,7 +762,6 @@ These are contracts of the providers. A law does not answer them.
 | The retention schedule (JRA) and the approver of a purge             | The agency                                    |
 | Provider contracts: payment, LinkedIn, Google, StarSender            | The owner                                     |
 | Legal basis of a real list of leads; text of each website            | The tenant                                    |
-| Acceptance of ADR-0136 Amendment A1                                  | The maintainer                                |
 
 ## 7. Not read, and not confirmed
 

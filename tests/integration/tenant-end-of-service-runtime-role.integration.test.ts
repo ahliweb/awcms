@@ -172,7 +172,8 @@ suite("tenant lifecycle writes as the runtime role", () => {
           { ...ACTOR, tenantUserId: "not-a-uuid" },
           PLATFORM
         )
-      )
+      ),
+      "a transition by an actor id that is not a uuid"
     );
 
     const rows = (await getAdminSql()`

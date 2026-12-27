@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](06-dpia-draft.md)
 
-<!-- i18n-source-hash: sha256:99f36e8dbbd6e93b926bb2e1126dcfb378f4c97f794eedcceb4bd1fc39af8040 -->
+<!-- i18n-source-hash: sha256:964ea120b8b58799e9c26447b47993dc9dce12d18714d980ee11660c84c0b731 -->
 
 # 06. Draf DPIA — billing dan pembayaran (irisan pertama)
 
@@ -65,10 +65,10 @@ memegang nilai yang berjalan.
   disimpan 10 tahun sejak akhir tahun buku, **tidak dapat dihapus atas permintaan
   subjek data** selama periode itu berjalan. Produk harus menyatakannya, bukan
   berpura-pura sebaliknya.
-- Field pribadi profil penagihan: disimpan selama hubungan ada, dan 5 tahun lagi bila
-  penerapannya penyelenggara perdagangan elektronik. Hukum menghitung 5 tahunnya sejak
-  datanya diperoleh (PP 80/2019 Pasal 25(1)(b)); masa yang lebih panjang adalah **usulan,
-  pemilik yang memutuskan**. Registri subject-data mendapat entri agar ekspor mencakupnya. Penghapusan profil
+- Field pribadi profil penagihan: disimpan selama hubungan ada, dan 5 tahun lagi, di
+  setiap deployment (diputuskan pemilik, 27 Desember 2026). Hukum meminta penyelenggara
+  perdagangan elektronik menyimpan 5 tahun sejak datanya diperoleh (PP 80/2019 Pasal
+  25(1)(b)); masa yang lebih panjang adalah pilihan pemilik. Registri subject-data mendapat entri agar ekspor mencakupnya. Penghapusan profil
   **memseudonimkan** field profil; identitas yang tercetak di invoice tetap di sana selama
   10 tahunnya.
 - Body mentah inbox (bila disimpan sama sekali): periode terpendek yang dibutuhkan
