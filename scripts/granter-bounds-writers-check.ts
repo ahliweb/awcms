@@ -18,8 +18,8 @@
  * wired file is therefore NOT caught here. `tests/granter-bounds-writers-gate.test.ts`
  * closes that for the writers that exist today by pinning each bounded function
  * BY NAME (assignRole, assignRoleToGroup, grantPermissionToRole,
- * addUserGroupMember, createInvitation, approveRegistrationRequest, restoreRole
- * and the delegated-grants POST). A new function in a wired file is a review
+ * addUserGroupMember, createInvitation, approveRegistrationRequest, restoreRole,
+ * createBusinessScopeAssignment and the delegated-grants POST). A new function in a wired file is a review
  * item, and its name belongs in that list.
  *
  * ## What counts as a writer
@@ -29,7 +29,11 @@
  * case-insensitively, whitespace-tolerant, optional `public.` schema and quotes,
  * the same shape as `scripts/table-write-ownership-check.ts`). `UPDATE` is
  * included because re-activating a grant widens access; `DELETE FROM` is not,
- * because removing a grant never does.
+ * because this gate is about what a granter hands out (ending a scope
+ * assignment is outside it, ADR-0191 amendment 4).
+ *
+ * A file that writes a business-scope assignment hands out a scope as well, so
+ * it must call `assertScopeWithinGranterBounds` too.
  *
  * ## Why a marker scan
  *
@@ -62,6 +66,14 @@ export const GRANT_TABLE_WRITE = new RegExp(
   `\\b(?:${["INSERT", "INTO"].join("\\s+")}|UPDATE)\\s+(?:"?public"?\\.)?"?(?:${GRANT_TABLES.join("|")})"?\\b`,
   "i"
 );
+
+/** The same statement for the one table whose rows also give a scope. */
+const SCOPE_ASSIGNMENT_WRITE = new RegExp(
+  `\\b(?:${["INSERT", "INTO"].join("\\s+")}|UPDATE)\\s+(?:"?public"?\\.)?"?awcms_business_scope_assignments"?\\b`,
+  "i"
+);
+
+const SCOPE_BOUND_CALL = "assertScopeWithinGranterBounds(";
 
 /** Calls that cause a grant (or apply one chosen earlier). */
 export const GRANT_CALL_MARKERS: readonly string[] = [
@@ -112,14 +124,9 @@ export const WRITER_CLASSIFICATION: Readonly<
       "Redeems a delegated grant whose role was bounded against the approver at approval (the delegated-grants route); redemption has no acting administrator." +
       " Owner decision B (2026-12-17): an invitation or delegated grant created before `enforce` is NOT re-checked when it is redeemed; the step-4 impact report must list still-pending invitations and unredeemed delegated grants that exceed their creator's holdings, and the enforce runbook says to revoke and reissue them."
   },
-  "src/modules/identity-access/application/business-scope-assignment-service.ts":
-    {
-      reason:
-        "ADR-0191 Q5 follow-up, not yet bounded: business-scope assignment roles are outside this work (ADR-0030 already refuses the self-granted assignment and scopes it). A new writer of this table still appears here on purpose, so the follow-up has a visible list to close."
-    },
   "src/modules/identity-access/application/business-scope-expiry-job.ts": {
     reason:
-      "A job that ends business-scope assignments that have elapsed (it only narrows access). Same ADR-0191 Q5 follow-up scope as the assignment service: not yet bounded."
+      "A job that ends business-scope assignments whose end date has passed. It has no acting administrator whose holdings could bound it. Ending an assignment can widen what a person reaches, but that is outside this bound: a rule for it is a separate owner decision (ADR-0191 amendment 4)."
   },
   "src/modules/identity-access/application/owner-permission-backfill-job.ts": {
     reason:
@@ -152,10 +159,17 @@ export function callsBound(source: string): boolean {
   return stripCode(source).includes(BOUND_CALL);
 }
 
+function lacksScopeBound(source: string): boolean {
+  const code = stripCode(source);
+
+  return SCOPE_ASSIGNMENT_WRITE.test(code) && !code.includes(SCOPE_BOUND_CALL);
+}
+
 /**
  * Pure classification over `file -> source`.
  *
- * Problems: a grant-causing file with neither the call nor a classification; a
+ * Problems: a grant-causing file with neither the call nor a classification; an
+ * unclassified writer of scope assignments without the scope rule; a
  * `checkedIn` file that does not make the call; a classification that no longer
  * names a grant writer (stale).
  */
@@ -179,6 +193,13 @@ export function findGrantWriterProblems(
           file,
           message:
             "causes a grant but neither calls assertRolesWithinGranterBounds nor is a named exception (ADR-0191 section 4)"
+        });
+      }
+      if (lacksScopeBound(source)) {
+        problems.push({
+          file,
+          message:
+            "writes a business-scope assignment but does not call assertScopeWithinGranterBounds (ADR-0191 amendment 4)"
         });
       }
       continue;

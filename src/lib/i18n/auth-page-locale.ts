@@ -1,6 +1,7 @@
 /**
  * The language of the pre-session auth pages — `/login`, `/forgot-password`,
- * `/reset-password` (ADR-0095).
+ * `/reset-password`, `/register` and `/accept-invitation` (ADR-0095; the last
+ * two since Issue #2247).
  *
  * These pages render before any session, so the middleware can resolve their
  * locale only from the cookie and `Accept-Language`
@@ -120,7 +121,7 @@ export async function resolveAuthPageLocale(input: {
 }
 
 const AUTH_PAGE_PATH =
-  /^\/(?:[a-z]{2}(?:-[A-Za-z0-9]+)?\/)?(?:login|forgot-password|reset-password)\/?$/;
+  /^\/(?:[a-z]{2}(?:-[A-Za-z0-9]+)?\/)?(?:login|forgot-password|reset-password|register|accept-invitation)\/?$/;
 
 /** Whether `pathname` is one of the pre-session auth pages. */
 export function isAuthPagePath(pathname: string): boolean {

@@ -162,7 +162,10 @@ const columns = 7 + (showActions ? 1 : 0);
     )}
 
     {canSeeAnything && !loadError && (
-      <section class="admin-section fade-in-up" aria-label="OMES job summary">
+      <section
+        class="admin-section fade-in-up"
+        aria-label={t("OMES job summary")}
+      >
         <div class="admin-stat-card-grid stagger-children">
           <div class="admin-stat-card">
             <span class="admin-stat-card-label">{t("Jobs (this page)")}</span>

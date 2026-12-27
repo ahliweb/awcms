@@ -192,7 +192,9 @@ const columnCount = canApprove || canReject ? 4 : 3;
                           {canApprove && roles.length > 0 && (
                             <select
                               id={`role-${entry.id}`}
-                              aria-label="Role to grant on approval (optional)"
+                              aria-label={t(
+                                "Role to grant on approval (optional)"
+                              )}
                             >
                               <option value="">{t("No role")}</option>
                               {roles.map((role) => (

@@ -260,7 +260,9 @@ const showActions = canUpdate || canDelete;
                       class="office-name-input"
                       type="text"
                       value={office.officeName}
-                      aria-label={`Office name for ${office.officeCode}`}
+                      aria-label={t("Office name for {code}", {
+                        code: office.officeCode
+                      })}
                       data-office-name={office.id}
                     />
                   ) : (
@@ -280,7 +282,9 @@ const showActions = canUpdate || canDelete;
                   {canUpdate ? (
                     <select
                       class="office-status-select"
-                      aria-label={`Status for ${office.officeCode}`}
+                      aria-label={t("Status for {code}", {
+                        code: office.officeCode
+                      })}
                       data-office-status={office.id}
                     >
                       {OFFICE_STATUS_OPTIONS.map((value) => (
