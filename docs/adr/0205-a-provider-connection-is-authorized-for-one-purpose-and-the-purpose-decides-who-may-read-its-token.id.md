@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0205-a-provider-connection-is-authorized-for-one-purpose-and-the-purpose-decides-who-may-read-its-token.md)
 
-<!-- i18n-source-hash: sha256:d7f94d16975eec4a1c75139278c9503c45bca8decec3c38858fa56cb99ef5359 -->
+<!-- i18n-source-hash: sha256:1fb257af6293c2ae993d8e5dc90e8111755da426f62b97b7f647740bd4e12a93 -->
 
 # ADR-0205 — Koneksi penyedia diotorisasi untuk satu tujuan, dan tujuan itu menentukan siapa yang boleh membaca tokennya
 

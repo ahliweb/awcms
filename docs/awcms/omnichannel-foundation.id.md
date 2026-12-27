@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](omnichannel-foundation.md)
 
-<!-- i18n-source-hash: sha256:58903fff1d4120cb1323a4e0eb800d19db233087f3806bc22f2047dfacc533d2 -->
+<!-- i18n-source-hash: sha256:6ed2be13967037843220104023ef21a421bdf3619c0f8f3dfa5bb38d0e4e0797 -->
 
 # Fondasi omnichannel — paket kesiapan (v1, 24 Oktober 2026)
 

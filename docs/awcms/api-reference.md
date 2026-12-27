@@ -9174,7 +9174,7 @@ Tenant-scoped exact-path redirect rules, keyset-paginated newest first (limit 10
 - **operationId**: `seoRedirectsCreate`
 - **Security**: bearerAuth + tenantHeader
 
-High-risk: requires an Idempotency-Key, audited. The target is validated through the frozen open-redirect guard and the rule is rejected if it conflicts with an existing source/scope, self-redirects, or would create a loop / over-long chain. Gated by seo_distribution.redirect.create. Tenant-scoped (withTenant + RLS FORCE).
+High-risk: requires an Idempotency-Key, audited. A field of the wrong type is refused with 400 and named. The target is validated through the frozen open-redirect guard and the rule is rejected if it conflicts with an existing source/scope, self-redirects, or would create a loop / over-long chain. Gated by seo_distribution.redirect.create. Tenant-scoped (withTenant + RLS FORCE).
 
 **Parameters**
 
@@ -9222,7 +9222,7 @@ High-risk: requires an Idempotency-Key, audited. The target is validated through
 - **operationId**: `seoRedirectsUpdate`
 - **Security**: bearerAuth + tenantHeader
 
-Replace the mutable fields (source path is immutable). Re-validates the target through the frozen open-redirect guard + the conflict/loop/chain safety gate. Audited. Gated by seo_distribution.redirect.update.
+Replace the mutable fields (source path is immutable). Re-validates the target through the frozen open-redirect guard + the conflict/loop/chain safety gate. A field of the wrong type is refused with 400 and named. Audited. Gated by seo_distribution.redirect.update.
 
 **Parameters**
 
@@ -9303,7 +9303,7 @@ activate | deactivate | archive | restore | purge. Idempotency-keyed, audited. p
 - **operationId**: `seoRedirectsCaptureUrlChange`
 - **Security**: bearerAuth + tenantHeader
 
-Turn an old→new public path change into an audited redirect PROPOSAL (inactive) or active rule per the tenant's url_change_auto_policy (overridable). Idempotency-keyed. Gated by seo_distribution.redirect.create.
+Turn an old→new public path change into an audited redirect PROPOSAL (inactive) or active rule per the tenant's url_change_auto_policy (overridable). An optional field of the wrong type, and a policy that is not in the list, are refused with 400 and named. Idempotency-keyed. Gated by seo_distribution.redirect.create.
 
 **Parameters**
 
@@ -17139,7 +17139,7 @@ Each capability carries the provider matrix cell, the stored record (`absent` wh
 - **operationId**: `setChannelAccountCapability`
 - **Security**: bearerAuth + tenantHeader
 
-Refused (`422`) at write time when the provider matrix can never allow the cell (`CAPABILITY_NOT_GRANTABLE`, `PROVIDER_UNVERIFIED`, `PROVIDER_BARRED`), and a `restricted` cell needs a `contract_reference` or `written_authorization` evidence kind (`PROVIDER_RESTRICTED`). `SCOPE_NOT_GRANTED`: the account's connection was authorized for another purpose (a `publishing` connection never carries `reply`, `dm`, `comments` or `inbound` of a Facebook Page, Instagram or YouTube account; a `conversation` connection never carries `publish`), or the person did not grant the scopes this capability needs. On a `conversation` connection a `scope_list_hash` evidence is written by the server from the scopes the provider reported; the `evidenceRef` sent is not used. Granting does NOT make the capability usable by itself: every use is re-evaluated against the matrix, the evidence, the account status and its connection's grant. High-risk, audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.capabilities.configure`.
+Refused (`422`) at write time when the provider matrix can never allow the cell (`CAPABILITY_NOT_GRANTABLE`, `PROVIDER_UNVERIFIED`, `PROVIDER_BARRED`), and a `restricted` cell needs a `contract_reference` or `written_authorization` evidence kind (`PROVIDER_RESTRICTED`). `SCOPE_NOT_GRANTED`: the account's connection was authorized for another purpose (a `publishing` connection never carries `reply`, `dm`, `comments` or `inbound` of a social provider; a `conversation` connection never carries `publish`), or the person did not grant the scopes this capability needs. On a `conversation` connection a `scope_list_hash` evidence is written by the server from the scopes the provider reported; the `evidenceRef` sent is not used. Granting does NOT make the capability usable by itself: every use is re-evaluated against the matrix, the evidence, the account status and its connection's grant. High-risk, audited at `warning`. `Idempotency-Key` required. Requires `channel_accounts.capabilities.configure`.
 
 **Parameters**
 
@@ -17168,7 +17168,7 @@ Refused (`422`) at write time when the provider matrix can never allow the cell 
 - **operationId**: `setChannelAccountConnection`
 - **Security**: bearerAuth + tenantHeader
 
-For an account whose authorization ended or was revoked: name a new ACTIVE connection of the same provider and purpose whose token belongs to this account's external id, and the account becomes `connected`. Naming the current connection again connects an account that is still `pending`. The previous connection is revoked and its token ciphertexts are deleted (`previousConnectionRevoked`), unless another live account uses it. An account that was `revoked` comes back WITHOUT the capabilities it had: record them again. Nothing is queued or sent by this call. Does not call the provider.
+For an account whose authorization ended or was revoked: name a new ACTIVE connection of the same provider and purpose whose token belongs to this account's external id, and the account becomes `connected`. Naming the current connection again connects an account that is still `pending` or was `revoked`; one that is `degraded` stays so. The previous connection is revoked and its token ciphertexts are deleted (`previousConnectionRevoked`), unless another live account uses it. An account that was `revoked` comes back WITHOUT the capabilities it had: record them again. Nothing is queued or sent by this call. Does not call the provider.
 
 High-risk, audited at `warning`, conditional step-up. `Idempotency-Key` required. Requires `channel_accounts.accounts.connect`, the `owner` assignment where the account is assigned, the same authority over the new connection as registering an account on it, and `channel_accounts.accounts.disconnect` when a different connection would be ended.
 
@@ -17198,7 +17198,7 @@ High-risk, audited at `warning`, conditional step-up. `Idempotency-Key` required
   - Description: Resource not found.
   - Schema: [`ApiError`](#standard-error-envelope)
 - **409**
-  - Description: `ACCOUNT_STATE_INVALID` (the account is disabled) or `IDEMPOTENCY_CONFLICT`.
+  - Description: Nothing changed. `ACCOUNT_STATE_INVALID` (the account is disabled), `ACCOUNT_ALREADY_REGISTERED` (the external account is held already; the same answer as a registration), `ACCOUNT_CONNECTION_CHANGED` (the connection of the account changed during the call) or `IDEMPOTENCY_CONFLICT`.
   - Schema: [`ApiError`](#standard-error-envelope)
 - **422**
   - Description: `AUTH_MODE_INVALID` (the account uses no provider authorization), `CONNECTION_NOT_FOUND` (unknown, or outside the caller's authority; one answer), `CONNECTION_NOT_ACTIVE`, `CONNECTION_MISMATCH` (another provider, or a token that does not prove this external id) or `CONNECTION_PURPOSE_MISMATCH` (authorized for the other purpose).
@@ -25670,7 +25670,7 @@ Enum values: `web_push`, `fcm`.
 
 ### Schema: SeoConfigUpdateRequest
 
-PUT body for seoConfigUpdate — a full replace of the mutable SEO-defaults fields. Every field is optional in the request; an omitted string field is treated as null, and omitted booleans/limit fall back to their defaults (noindex=false, sitemap/feeds enabled=true, feedItemLimit=50). Unknown keys are ignored.
+PUT body for seoConfigUpdate — a full replace of the mutable SEO-defaults fields. Every field is optional in the request; an omitted or empty string field is treated as null, a value of another type is refused with 400 and named, and omitted booleans/limit fall back to their defaults (noindex=false, sitemap/feeds enabled=true, feedItemLimit=50). Unknown keys are ignored.
 
 | Field                     | Type            | Required | Nullable | Description |
 | ------------------------- | --------------- | -------- | -------- | ----------- |
