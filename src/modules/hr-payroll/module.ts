@@ -1,0 +1,354 @@
+/**
+ * HR Payroll module descriptor (Issue #957, ADR-0132 phase 3).
+ *
+ * Slice A: the segregation-of-duties mode of a tenant, compensation versions and
+ * the payroll calendar. Runs, lines and accrual claims follow (Issue #957), then
+ * rules and calculation (#958), payout accounts (#959) and the run lifecycle
+ * (#960). `README.md` is the map of the code.
+ *
+ * ## It is switched off
+ *
+ * Every permission of this module is refused at the authorization chokepoint
+ * until the deployment records that the DPIA and its addendum were adopted
+ * (Issue #1449, `_shared/payroll-dpia-addendum-gate.ts`). A tenant without a row in
+ * `awcms_tenant_modules` counts as enabled, so the module state alone is not that
+ * switch. The module therefore declares no job and publishes and consumes no
+ * event: those would run without passing the chokepoint
+ * (`tests/hr-payroll-module-contract.test.ts`).
+ *
+ * ## Dependencies
+ *
+ * `tenant_admin` and `hr_workforce` (the employment a version belongs to).
+ */
+import {
+  defineModule,
+  type HighVolumeTableDescriptor,
+  type SoDRuleDescriptor
+} from "../_shared/module-contract";
+import { FINANCIAL_RECORD_WINDOW } from "../_shared/financial-record-retention";
+import { HR_PAYROLL_MODULE_KEY } from "./domain/hr-payroll-permissions";
+
+/** 100 years: no ceiling counted from the row would be right. */
+const NO_CEILING_FROM_THE_ROW_DAYS = 36500;
+
+const COMPENSATION = "awcms_hr_compensation";
+
+const PRIVILEGE_REASON =
+  "sql/1151: a payroll row is written and moved forward by its triggers, never deleted; awcms_app holds no DELETE and awcms_worker holds nothing.";
+
+const SCREEN_REASON =
+  "API only (Issue #957): payroll is switched off until the DPIA addendum is approved, and its screens come with the run lifecycle (Issue #960)";
+
+/** A `delegated` descriptor for a table nothing purges. */
+function retained(input: {
+  key: string;
+  tableName: string;
+  why: string;
+  deletionWhy: string;
+  retentionClass: "financial_tax" | "system_event";
+  personal: boolean;
+  /** Its period starts at a later event than the row, so no ceiling is counted from it. */
+  noCeiling?: true;
+  indexColumns: string[];
+  cursorColumn?: string;
+}): HighVolumeTableDescriptor {
+  return {
+    key: input.key,
+    tableName: input.tableName,
+    ownerModuleKey: HR_PAYROLL_MODULE_KEY,
+    scope: "tenant",
+    cursorColumn: input.cursorColumn ?? "created_at",
+    retentionClass: input.retentionClass,
+    ...(input.retentionClass === "financial_tax"
+      ? FINANCIAL_RECORD_WINDOW
+      : {
+          retentionMinDays: 2555,
+          retentionMaxDays: 3650,
+          defaultRetentionDays: 3650
+        }),
+    // The period may start at the end of an employment, or run as long as a run.
+    ...(input.personal || input.noCeiling
+      ? { retentionMaxDays: NO_CEILING_FROM_THE_ROW_DAYS }
+      : {}),
+    partition: { eligible: false, rationale: input.why },
+    archive: {
+      archivable: false,
+      rationale:
+        "No archive step exists: an archive file would be a second copy of payroll data outside its own access control."
+    },
+    deletion: {
+      mode: "status_transition_then_purge",
+      rationale: input.deletionWhy
+    },
+    legalHold: {
+      applicable: input.personal,
+      precedence: input.personal ? "overrides_retention" : "not_applicable"
+    },
+    requiredIndexes: [
+      {
+        columns: input.indexColumns,
+        purpose:
+          "Serves the listing of the table (sql/1151); nothing scans it by age."
+      }
+    ],
+    batchLimit: 5000,
+    backupRestoreNotes:
+      "Included in ordinary full-database backup/restore. HR history, attendance and payroll must come back from the same point in time (docs/awcms/hr-payroll.md section 14).",
+    executionMode: "delegated",
+    existingAdopter: {
+      purgeFunctionRef:
+        "none — a purge has to compute each record's own period (ADR-0201) and follows in the pull request of Issue #957 that adds the runs",
+      description:
+        "Nothing purges this table today; the descriptor answers the retention question on the record. The worker may not read the table, so it is reported as not counted (PAYROLL_NOT_COUNTED_DELEGATED_TABLES)."
+    }
+  };
+}
+
+/** One role-level rule: no person holds both permissions, in either mode. */
+function conflict(
+  name: string,
+  severity: "critical" | "high",
+  description: string,
+  conflictingPermissionKeys: [string, string]
+): SoDRuleDescriptor {
+  return {
+    ruleKey: `hr_payroll.${name}`,
+    ownerModuleKey: HR_PAYROLL_MODULE_KEY,
+    description,
+    conflictingPermissionKeys,
+    scopeApplicability: "global_within_tenant",
+    severity,
+    exceptionPolicy: { allowed: false }
+  };
+}
+
+const POLICY_CONFLICT =
+  "Whoever sets the segregation-of-duties mode must not hold a duty the mode separates, or one person could relax the rule and use it.";
+const SALARY_CONFLICT =
+  "Whoever can change a salary must not approve the run that pays it.";
+
+export const hrPayrollModule = defineModule({
+  key: HR_PAYROLL_MODULE_KEY,
+  name: "HR Payroll",
+  version: "0.1.0",
+  // `experimental` while it has no admin screen (ADR-0021 criterion 1).
+  status: "experimental",
+  // Follows the hr_* modules it builds on (Issue #1465).
+  registerAfter: "hr_commission",
+  handlesPayrollData: true,
+  description:
+    "Payroll foundation (Issue #957, ADR-0132 phase 3): the segregation-of-duties mode of a tenant (strict unless the tenant relaxed it, ADR-0136), compensation versions (who proposes never approves, and nobody proposes or decides their own pay, also under another login) and the payroll calendar (monthly keys, no overlap, a locked period is closed, a mistyped open one can be voided). A support session and a machine credential are refused on every route. The database holds these rules in triggers and constraints; the handlers only answer with the right status. Amounts are decimal strings, appear in one route only and never in an audit row, and every read of compensation is audited. Refused for every caller until the deployment records an approved DPIA addendum (Issue #1449). Runs, calculation, payslips and payments are later issues. No jurisdiction's rules are included.",
+  dependencies: ["tenant_admin", "hr_workforce"],
+  type: "domain",
+  api: {
+    openApiPath: "openapi/modules/hr-payroll.openapi.yaml",
+    basePath: "/api/v1/hr-payroll"
+  },
+  permissions: [
+    {
+      activityCode: "compensation",
+      action: "read",
+      description:
+        "Read the pay of employments (amounts are personal; every read is audited)"
+    },
+    {
+      activityCode: "compensation",
+      action: "create",
+      description:
+        "Propose a compensation version for an employment, never for your own"
+    },
+    {
+      activityCode: "compensation",
+      action: "approve",
+      requiresMfaEnrolment: true,
+      description:
+        "Approve or reject a proposed compensation version; the proposer cannot approve and nobody decides their own pay — audited, high-risk"
+    },
+    {
+      activityCode: "periods",
+      action: "read",
+      description: "Read payroll periods (dates and status)"
+    },
+    {
+      activityCode: "periods",
+      action: "create",
+      description:
+        "Create a payroll period, or void a mistyped one while it is open"
+    },
+    {
+      activityCode: "sod_policy",
+      action: "read",
+      description: "Read the payroll segregation-of-duties mode of the tenant"
+    },
+    {
+      activityCode: "sod_policy",
+      action: "configure",
+      requiresMfaEnrolment: true,
+      description:
+        "Change the payroll segregation-of-duties mode of the tenant (strict or relaxed) — audited as critical, high-risk"
+    }
+  ],
+  screensPending: [
+    { permission: "hr_payroll.compensation.read", reason: SCREEN_REASON },
+    { permission: "hr_payroll.compensation.create", reason: SCREEN_REASON },
+    { permission: "hr_payroll.compensation.approve", reason: SCREEN_REASON },
+    { permission: "hr_payroll.periods.read", reason: SCREEN_REASON },
+    { permission: "hr_payroll.periods.create", reason: SCREEN_REASON },
+    { permission: "hr_payroll.sod_policy.read", reason: SCREEN_REASON },
+    { permission: "hr_payroll.sod_policy.configure", reason: SCREEN_REASON }
+  ],
+  migrationSettings: [
+    {
+      name: "awcms.hr_payroll.actor_user_id",
+      reason:
+        "sql/1151: names the person who acts, so that the triggers write the actor stamps and compare persons; set transaction-local by hr-payroll-actor.ts and refused when it is missing."
+    }
+  ],
+  expectedPrivileges: [
+    {
+      table: "awcms_hr_payroll_settings",
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason: PRIVILEGE_REASON
+    },
+    {
+      table: COMPENSATION,
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason: PRIVILEGE_REASON
+    },
+    {
+      table: "awcms_hr_payroll_periods",
+      appMay: ["SELECT", "INSERT", "UPDATE"],
+      reason: PRIVILEGE_REASON
+    }
+  ],
+  // docs/awcms/hr-payroll.md section 7.5. The run and rule permissions named here
+  // arrive with Issues #958 and #960; the rules are declared first, so that nobody
+  // can be given a conflicting pair on the day they do.
+  sodRules: [
+    conflict(
+      "calculate_approve",
+      "critical",
+      "Whoever calculates a payroll run must not approve it.",
+      ["hr_payroll.runs.calculate", "hr_payroll.runs.approve"]
+    ),
+    conflict(
+      "approve_pay",
+      "critical",
+      "Whoever approves a payroll run must not pay it.",
+      ["hr_payroll.runs.approve", "hr_payroll.runs.pay"]
+    ),
+    conflict("propose_salary_approve_run", "critical", SALARY_CONFLICT, [
+      "hr_payroll.compensation.create",
+      "hr_payroll.runs.approve"
+    ]),
+    conflict("approve_salary_approve_run", "critical", SALARY_CONFLICT, [
+      "hr_payroll.compensation.approve",
+      "hr_payroll.runs.approve"
+    ]),
+    conflict(
+      "publish_rules_approve_run",
+      "high",
+      "Whoever publishes payroll rules must not approve the run that uses them.",
+      ["hr_payroll.rules.publish", "hr_payroll.runs.approve"]
+    ),
+    conflict(
+      "reverse_pay",
+      "high",
+      "Whoever reverses a payroll run must not pay one.",
+      ["hr_payroll.runs.reverse", "hr_payroll.runs.pay"]
+    ),
+    conflict("configure_mode_calculate", "critical", POLICY_CONFLICT, [
+      "hr_payroll.sod_policy.configure",
+      "hr_payroll.runs.calculate"
+    ]),
+    conflict("configure_mode_approve", "critical", POLICY_CONFLICT, [
+      "hr_payroll.sod_policy.configure",
+      "hr_payroll.runs.approve"
+    ]),
+    conflict("configure_mode_finalize", "critical", POLICY_CONFLICT, [
+      "hr_payroll.sod_policy.configure",
+      "hr_payroll.runs.finalize"
+    ]),
+    conflict("configure_mode_pay", "critical", POLICY_CONFLICT, [
+      "hr_payroll.sod_policy.configure",
+      "hr_payroll.runs.pay"
+    ])
+  ],
+  dataLifecycle: [
+    retained({
+      key: "hr_payroll.compensation",
+      tableName: COMPENSATION,
+      retentionClass: "financial_tax",
+      personal: true,
+      why: "A few versions per employment; low volume.",
+      deletionWhy:
+        "A version is the ground of every payslip computed from it. It is decided once and never edited or deleted; a purge follows only after the period of the employment and of the runs that used it.",
+      indexColumns: ["tenant_id", "proposed_at", "id"],
+      cursorColumn: "proposed_at"
+    }),
+    retained({
+      key: "hr_payroll.periods",
+      tableName: "awcms_hr_payroll_periods",
+      retentionClass: "financial_tax",
+      personal: false,
+      noCeiling: true,
+      why: "About one row per month and tenant.",
+      deletionWhy:
+        "The runs of a period point at it, so it stays as long as they do. A voided period (a typing mistake) stays as the record of who voided it and why.",
+      indexColumns: ["tenant_id", "starts_on", "id"]
+    }),
+    retained({
+      key: "hr_payroll.settings",
+      tableName: "awcms_hr_payroll_settings",
+      retentionClass: "system_event",
+      personal: false,
+      why: "One live row per tenant.",
+      deletionWhy:
+        "No purge by age: live configuration, whatever the figures of this descriptor say. Deleting the row would silently return the tenant to the strict default.",
+      indexColumns: ["tenant_id"]
+    })
+  ],
+  subjectData: [
+    {
+      key: "hr_payroll.compensation",
+      tableName: COMPENSATION,
+      ownerModuleKey: HR_PAYROLL_MODULE_KEY,
+      // ADR-0142: the person paid is reached through the employment, never
+      // through the stamps of the people who proposed or decided.
+      subjectColumns: [],
+      subjectVia: {
+        column: "employment_id",
+        parentKey: "hr_workforce.employments",
+        parentColumns: ["profile_id"]
+      },
+      exportable: true,
+      erasure: "retain_under_obligation",
+      rationale:
+        "A person's agreed pay. The export hands it out only to a caller who also holds `hr_payroll.compensation.read`, withholds it and says so otherwise, and records the read as a sensitive read. The person is reached through the employment (`profile_id` only). The actor stamps name the proposer and the approver and are not subject columns. No name, identifier, contact or free text is stored (`reason_code` is a code). A decided version is immutable and kept under the employer's labour and tax obligations, so an erasure does not rewrite it; anonymising the profile leaves it resolving to no recognisable person."
+    },
+    {
+      key: "hr_payroll.periods",
+      tableName: "awcms_hr_payroll_periods",
+      ownerModuleKey: HR_PAYROLL_MODULE_KEY,
+      subjectColumns: [
+        { column: "created_by", references: "tenant_user" },
+        { column: "locked_by", references: "tenant_user" },
+        { column: "voided_by", references: "tenant_user" }
+      ],
+      exportable: false,
+      erasure: "retain_under_obligation",
+      rationale:
+        "The payroll calendar of the tenant: dates and a status. A person appears only as the stamp of whoever created, locked or voided a period, which resolves to nobody once the identity is anonymised."
+    },
+    {
+      key: "hr_payroll.settings",
+      tableName: "awcms_hr_payroll_settings",
+      ownerModuleKey: HR_PAYROLL_MODULE_KEY,
+      subjectColumns: [{ column: "updated_by", references: "tenant_user" }],
+      exportable: false,
+      erasure: "severed_with_subject_row",
+      rationale:
+        "One row per tenant with the segregation-of-duties mode. The only link to a person is the stamp of whoever last changed it, which resolves to nobody once the identity is anonymised."
+    }
+  ]
+});

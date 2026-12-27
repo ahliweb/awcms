@@ -9,8 +9,8 @@ import {
   blockToEditableHtml,
   blockToEditableNodes,
   buildBlockFromEditable,
-  describeOpaqueNode,
   editableHtmlToSpans,
+  galleryItemCount,
   isOpaqueEditorNode,
   nextEditorKey,
   resetEditorKeysForTests,
@@ -226,6 +226,26 @@ describe("editableHtmlToSpans is a whitelist, not a sanitizer", () => {
     ).toBe("a b");
   });
 
+  test("the lines a browser wraps in <div> or <p> keep their words apart", () => {
+    const text = (html: string) =>
+      editableHtmlToSpans(html)
+        .map((s) => s.text)
+        .join("");
+    expect(text("one<div>two</div><p>three</p>")).toBe("one two three");
+    expect(text("<div>one</div>")).toBe("one");
+    expect(text("one <div>two</div>")).toBe("one two");
+  });
+
+  test("a mark named like a property of every object is an annotation", () => {
+    const block: PortableTextBlock = {
+      ...MARKED_BLOCK,
+      children: [
+        { _type: "span", _key: "s0", text: "x", marks: ["constructor"] }
+      ]
+    };
+    expect(blockToEditableHtml(block)).toBe('<a data-mark="constructor">x</a>');
+  });
+
   test("entities decode back to their characters", () => {
     expect(editableHtmlToSpans("&amp;&lt;&gt;&quot;")[0]?.text).toBe('&<>"');
   });
@@ -320,9 +340,14 @@ describe("opaque nodes — the actual bug #589 exists for", () => {
     expect(rows[2]!.node).toBe(DOC[2]!);
   });
 
-  test("each gets a label an author can recognise", () => {
-    expect(describeOpaqueNode(DOC[1]!)).toBe("Image gallery — 1 item");
-    expect(describeOpaqueNode(DOC[2]!)).toBe("Video — A clip");
+  test("a stored gallery without a list of items counts as empty", () => {
+    expect(galleryItemCount(DOC[1]!)).toBe(1);
+    expect(
+      galleryItemCount({
+        _type: "gallery",
+        _key: "g"
+      } as unknown as (typeof DOC)[0])
+    ).toBe(0);
   });
 });
 

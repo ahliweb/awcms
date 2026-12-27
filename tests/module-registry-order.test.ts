@@ -97,6 +97,7 @@ describe("the live registry", () => {
     );
 
     expect(anchors).toEqual({
+      hr_payroll: "hr_commission",
       telegram_engagement: "crm_leads",
       crm_follow_up: "telegram_engagement",
       omnichannel_inbox: "crm_follow_up"

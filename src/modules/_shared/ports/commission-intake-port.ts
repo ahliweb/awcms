@@ -53,6 +53,11 @@
  *
  * ## Authorization is registration plus the switch, not a session
  *
+ * The port receives an actor id and nothing about the session. A support session of a
+ * partner or of the platform may not reach commission (owner decision, Issue #957), so a
+ * route that calls this port must refuse a delegated session itself
+ * (`principalKind === "delegated"`). No caller exists today.
+ *
  * Calling the adapter performs no access check and writes no audit row, like the
  * accrual port: the consumer is reviewed code declared in a module descriptor
  * (ADR-0134) that lists `commission_intake` in `capabilities.consumes`, and the

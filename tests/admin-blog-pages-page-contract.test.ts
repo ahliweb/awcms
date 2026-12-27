@@ -270,6 +270,24 @@ describe("/admin/blog-pages permission gates", () => {
     );
   });
 
+  test("both forms send the body as Portable Text, through the editor the post screen uses", async () => {
+    const page = await readFile(PAGE, "utf8");
+    const posts = await readFile("src/pages/admin/blog.astro", "utf8");
+
+    // ADR-0100: the server derives `contentText` and refuses it when it is
+    // sent, so a form that sends it can save no body at all (Issue #2424).
+    expect(page).not.toMatch(/contentText\b(?!`)|contentJson/);
+
+    for (const source of [page, posts]) {
+      expect(source).toContain("<PortableTextEditor rows={editorRows} />");
+      expect(source).toContain("wirePortableTextEditor(editBodyEditor)");
+      // Sent only when it was changed, so a title can be saved on its own.
+      expect(source).toContain("const bodyPortableText = readChangedBody?.();");
+      expect(source).toContain("buildPortableTextFromBodyText(");
+      expect(source).toContain('bodyPortableText: "Body"');
+    }
+  });
+
   test("form bounds come from the constants the validator enforces", async () => {
     const page = await readFile(PAGE, "utf8");
 

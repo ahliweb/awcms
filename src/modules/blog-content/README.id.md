@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:ba61914fc703947a9919f58498016f1276511b6b027ba80bfc213e8baf3577d3 -->
+<!-- i18n-source-hash: sha256:d645f8701b391e647082725e9feab9cc14e8e9b50925b6f06cfab9bc8b6b888d -->
 
 # Blog Content
 
@@ -625,9 +625,12 @@ draft baru, dan form sunting (`?edit=<id>`). Sebelas permission digerakkan dari
 sana; digerbangi `tests/admin-blog-page-contract.test.ts`.
 
 **Isi artikel di form sunting.** Editor blok membaca dan menulis `body_portable_text`
-(ADR-0100). Artikel yang belum dikonversi backfill terbuka dengan
-`content_json.blocks` yang dikonversi saat itu juga, dan simpan pertama menyimpan
-hasilnya sebagai isi kanonik (Issue #2216). Bila blok itu tidak bisa dikonversi, form
+(ADR-0100). Editornya satu komponen, `src/components/PortableTextEditor.astro`, dipakai
+`/admin/blog` dan `/admin/blog-pages` (Issue #2424). Form mengirim isi hanya bila isinya
+diubah, jadi membetulkan judul tidak mengubah isi yang tersimpan. Artikel atau halaman
+yang belum dikonversi backfill terbuka dengan `content_json.blocks` yang dikonversi saat
+itu juga, dan simpan pertama setelah isinya diubah menyimpan hasilnya sebagai isi kanonik
+(Issue #2216). Bila blok itu tidak bisa dikonversi, form
 menampilkan pemberitahuan sebagai ganti editor, dan menyimpan kolom lain tidak
 mengubah isinya. Untuk memperbaikinya, kirim `PATCH /api/v1/blog/posts/{id}` berisi
 seluruh `contentJson` yang sudah dibetulkan tanpa `bodyPortableText`; editor lalu
