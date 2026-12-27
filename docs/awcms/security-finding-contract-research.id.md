@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](security-finding-contract-research.md)
 
-<!-- i18n-source-hash: sha256:48d77e9922e04c3628578aa511dcb8c1401543c232e82ddc1dd741ce1329b002 -->
+<!-- i18n-source-hash: sha256:82a442892fdedd4202de69710384e94d5b780a063e555680dad36c4ccb67073f -->
 
 # Kontrak netral security finding dan remediasi — fit/gap dan usulan spesifikasi
 
@@ -68,7 +68,7 @@ Pemilik (usulan): pemilik modul inang (belum ditunjuk) dan reviewer keamanan unt
 
 **Retensi.** Finding dan evidence mengikuti registri lifecycle dengan batas bawah; legal hold mengalahkan purge; purge hanya oleh role worker.
 
-**Tautan insiden dan GRC.** Finding dapat ditautkan ke rekaman insiden dan rujukan kontrol hanya lewat pengenal; pemicu dan tenggat notifikasi hukum **tidak** dikodekan (tidak diverifikasi, bagian 8).
+**Tautan insiden dan GRC.** Finding dapat ditautkan ke rekaman insiden dan rujukan kontrol hanya lewat pengenal; tenggat notifikasi menurut hukum (3 x 24 jam, bagian 8) **tidak** dikodekan di sini.
 
 ## 5. Kontrak ekspor tiket (GitHub, ditunda)
 
@@ -105,7 +105,7 @@ Tes PostgreSQL nyata, RLS, dan mutasi direncanakan setelah Gerbang 9; tidak ada 
 
 ## 8. Butir yang tidak diverifikasi pada sesi ini
 
-- Nomor pasal UU PDP dan tenggat notifikasi (issue menyebut UU PDP pasal 46 dan "PP 33/2026"): keduanya tidak dibuka; issue sendiri menyatakan yang terakhir belum terautentikasi. Tidak dikodekan di mana pun; butuh tinjauan hukum.
+- Nomor pasal UU PDP dan tenggat notifikasi (issue menyebut UU PDP pasal 46 dan "PP 33/2026"): tidak dibuka di sesi itu. **Dibaca kemudian, pada 27 Desember 2026:** pemberitahuan tertulis oleh pengendali kepada orang yang terdampak dan otoritas dalam 3 x 24 jam (UU 27/2022 Pasal 46); PP 33/2026 berlaku mulai 16 Januari 2027. Ini pembacaan proyek atas hukum, bukan nasihat hukum: [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md) bagian 5.3. Tidak dikodekan di kontrak.
 - Rincian ISO/IEC 27035-1/-2:2023, 27036-3:2023, 27037:2012 dan OWASP ASVS 5.0.0: tidak dibuka ulang di sini; dokumen sebelumnya mencatat pemeriksaannya sendiri.
 - Disposisi lisensi ZAP, Nuclei, testssl.sh, Wazuh, dan MVT: dibawa dari dokumen sebelumnya, tidak diverifikasi ulang.
 

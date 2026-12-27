@@ -261,6 +261,11 @@ export const BOUNDED_BY_DESIGN: readonly {
       "Issue #1143. A unique key per (WABA, template name, language): the ceiling is the templates a business registers at Meta on its own WABAs, upserted (never appended) by an operator or by a signed status webhook for an existing template. An age-based purge would silently un-approve a template still in use, refusing every message that uses it."
   },
   {
+    table: "awcms_whatsapp_meta_template_identities",
+    reason:
+      "Issue #2254. A unique key per (WABA, template key), and only a registered template may be named: the ceiling is the templates of the installed modules times the tenant's WABAs, upserted by an operator, never by traffic. An age-based purge would silently give a template back the name its module declares, and refuse every message that uses it."
+  },
+  {
     table: "awcms_whatsapp_meta_sender_signals",
     reason:
       "Issue #1143. One row per WABA account by primary key (tenant, container account), upserted by the latest restriction or messaging-limit event: the ceiling is the tenant's WABA accounts. An age-based purge would silently lift a recorded ban or restriction."

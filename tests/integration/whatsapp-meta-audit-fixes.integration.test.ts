@@ -71,6 +71,11 @@ import {
   GET as getMetaTemplates,
   PUT as putMetaTemplate
 } from "../../src/pages/api/v1/whatsapp/meta-templates";
+import {
+  DELETE as deleteIdentity,
+  GET as getIdentities,
+  PUT as putIdentity
+} from "../../src/pages/api/v1/whatsapp/meta-template-identities";
 import { POST as metaWebhook } from "../../src/pages/api/v1/whatsapp/webhooks/meta/[token]";
 
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
@@ -315,6 +320,43 @@ function list(token: string) {
     path: "/api/v1/whatsapp/meta-templates",
     headers: headers(token),
     locals: { correlationId: "corr-it1267" }
+  });
+}
+
+type IdentityBody = {
+  items?: { containerAccountId: string }[];
+  removed?: boolean;
+  name?: string;
+  sendable?: boolean;
+};
+
+/** `key: null` sends no `Idempotency-Key`. */
+function identities(
+  method: "GET" | "PUT" | "DELETE",
+  token: string,
+  options: { body?: unknown; query?: string; key?: string | null } = {}
+) {
+  const handler = {
+    GET: getIdentities,
+    PUT: putIdentity,
+    DELETE: deleteIdentity
+  }[method];
+  const key =
+    options.key === null
+      ? {}
+      : options.key
+        ? { "idempotency-key": options.key }
+        : idempotency();
+
+  return invoke<Envelope<IdentityBody>>(handler, {
+    method,
+    path: `/api/v1/whatsapp/meta-template-identities${options.query ?? ""}`,
+    headers: headers(token, {
+      ...(method === "PUT" ? { "content-type": "application/json" } : {}),
+      ...(method === "GET" ? {} : key)
+    }),
+    ...(options.body === undefined ? {} : { body: options.body }),
+    locals: { correlationId: "corr-it2254" }
   });
 }
 
@@ -678,6 +720,166 @@ suite(
       expect(
         (await record(unconfined.token, tenantWide.container)).status
       ).toBe(200);
+    });
+
+    test("meta-template-identities: only an operator of the WABA sets, reads and removes a name", async () => {
+      const confined = await seedUser("confined");
+      const unconfined = await seedUser("unconfined");
+
+      await holdScope(confined.tenantUserId, officeA);
+
+      const body = (containerAccountId: string) => ({
+        containerAccountId,
+        templateKey: "system.notice",
+        name: "it2254_notice",
+        language: "id"
+      });
+      const query = (containerAccountId: string) =>
+        `?containerAccountId=${containerAccountId}&templateKey=system.notice`;
+      const put = (token: string, id: string) =>
+        identities("PUT", token, { body: body(id) });
+      const remove = (token: string, id: string) =>
+        identities("DELETE", token, { query: query(id) });
+      const unknown = await put(confined.token, UNKNOWN_ID);
+
+      expect(unknown.status).toBe(422);
+      expect(unknown.body.error?.code).toBe("CONTAINER_NOT_FOUND");
+
+      for (const refused of [
+        await put(confined.token, tenantWide.container),
+        // A number is not a WhatsApp Business Account.
+        await put(confined.token, scoped.number),
+        await remove(confined.token, tenantWide.container),
+        await remove(confined.token, UNKNOWN_ID)
+      ]) {
+        expect(refused.status).toBe(422);
+        expect(refused.body).toEqual(unknown.body);
+      }
+
+      const set = await put(confined.token, scoped.container);
+
+      expect(set.status).toBe(200);
+      expect(set.body.data).toMatchObject({
+        containerAccountId: scoped.container,
+        name: "it2254_notice",
+        approval: null,
+        sendable: false
+      });
+      expect((await put(unconfined.token, tenantWide.container)).status).toBe(
+        200
+      );
+
+      const seen = async (token: string) =>
+        (await identities("GET", token)).body.data?.items?.map(
+          (item) => item.containerAccountId
+        );
+
+      expect(await seen(confined.token)).toEqual([scoped.container]);
+      expect(await seen(unconfined.token)).toEqual([tenantWide.container]);
+
+      expect(
+        (await remove(confined.token, scoped.container)).body.data?.removed
+      ).toBe(true);
+      expect(
+        (await remove(confined.token, scoped.container)).body.data?.removed
+      ).toBe(false);
+      expect(await seen(confined.token)).toEqual([]);
+
+      const audit = (await admin()`
+        SELECT action, severity, resource_id FROM awcms_audit_events
+        WHERE tenant_id = ${tenantId}
+          AND resource_type = 'whatsapp_meta_template_identity'
+        ORDER BY created_at, action
+      `) as Record<string, string>[];
+
+      // The removal that found nothing changed nothing.
+      expect(audit.map((row) => row.action).sort()).toEqual([
+        "whatsapp_meta_template_identity.remove",
+        "whatsapp_meta_template_identity.set",
+        "whatsapp_meta_template_identity.set"
+      ]);
+      expect(new Set(audit.map((row) => row.severity))).toEqual(
+        new Set(["warning"])
+      );
+    });
+
+    test("meta-template-identities: bad input is refused, and a repeated key answers once", async () => {
+      const { token } = await seedUser("unconfined");
+      const valid = {
+        containerAccountId: tenantWide.container,
+        templateKey: "system.notice",
+        name: "it2254_notice",
+        language: "id"
+      };
+      const query = `?containerAccountId=${tenantWide.container}&templateKey=system.notice`;
+
+      for (const over of [
+        { extra: true },
+        { containerAccountId: "not-a-uuid" },
+        { templateKey: "No Key" },
+        { templateKey: undefined },
+        { name: "Upper" },
+        { name: "" },
+        { name: "a".repeat(513) },
+        { language: "id; drop" },
+        { language: 5 }
+      ]) {
+        expect(
+          (await identities("PUT", token, { body: { ...valid, ...over } }))
+            .status,
+          JSON.stringify(over).slice(0, 60)
+        ).toBe(400);
+      }
+
+      for (const bad of ["", `${query}&extra=1`, `${query}&templateKey=a.b`]) {
+        expect(
+          (await identities("DELETE", token, { query: bad })).status,
+          bad
+        ).toBe(400);
+      }
+
+      for (const refused of [
+        await identities("PUT", token, { body: valid, key: null }),
+        await identities("DELETE", token, { query, key: null })
+      ]) {
+        expect(refused.status).toBe(400);
+        expect(refused.body.error?.code).toBe("IDEMPOTENCY_REQUIRED");
+      }
+
+      const unregistered = await identities("PUT", token, {
+        body: { ...valid, templateKey: "itcode.nobody" }
+      });
+
+      expect(unregistered.status).toBe(422);
+      expect(unregistered.body.error?.code).toBe("TEMPLATE_UNKNOWN");
+
+      const key = `it2254-${crypto.randomUUID()}`;
+      const first = await identities("PUT", token, { body: valid, key });
+
+      expect(first.status).toBe(200);
+      await identities("PUT", token, {
+        body: { ...valid, name: "it2254_later" }
+      });
+
+      const again = await identities("PUT", token, { body: valid, key });
+
+      expect(again.body).toEqual(first.body);
+      expect(
+        (
+          await identities("PUT", token, {
+            body: { ...valid, name: "it2254_other" },
+            key
+          })
+        ).status
+      ).toBe(409);
+      expect(
+        (
+          (await admin()`
+            SELECT template_name FROM awcms_whatsapp_meta_template_identities
+            WHERE tenant_id = ${tenantId}
+          `) as { template_name: string }[]
+        ).map((row) => row.template_name)
+      ).toEqual(["it2254_later"]);
     });
 
     test("clear-restriction: a confined caller gets the unknown-WABA answer for a tenant-wide WABA", async () => {

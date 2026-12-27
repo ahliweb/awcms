@@ -38,6 +38,7 @@ import {
 const JOB = "social-publishing:token-exchange";
 // ADR-0174 slice S3: the refresh job has its OWN file and its own list.
 const REFRESH_JOB = "social-publishing:token-refresh";
+const REKEY_JOB = "channel-accounts:secrets:rekey";
 const DB_URL = "postgres://awcms_social_token:sekret-db-pw@db:5432/awcms";
 const META = "meta-app-secret-VALUE-123";
 
@@ -344,8 +345,12 @@ describe("job-only secret file: the token refresh job has its own file (ADR-0174
 });
 
 describe("generator", () => {
-  test("only the declared job is listed and the names are never in the scoped file", () => {
-    expect(JOB_SECRET_FILE.map((e) => e.target)).toEqual([JOB, REFRESH_JOB]);
+  test("only the declared jobs are listed and the names are never in the scoped file", () => {
+    expect(JOB_SECRET_FILE.map((e) => e.target)).toEqual([
+      JOB,
+      REFRESH_JOB,
+      REKEY_JOB
+    ]);
     expect(jobSecretFileNames("logs:audit:purge")).toEqual([]);
     // The refresh job holds its login only: no provider client secret.
     expect(jobSecretFileNames(REFRESH_JOB)).toEqual([
@@ -369,7 +374,7 @@ describe("generator", () => {
   });
 
   test("validation rejects a non-dedicated job, a shared login, and an optional-only entry", () => {
-    expect(validateJobSecretFile([JOB, REFRESH_JOB])).toEqual([]);
+    expect(validateJobSecretFile([JOB, REFRESH_JOB, REKEY_JOB])).toEqual([]);
     expect(validateJobSecretFile(["other:job"]).join("\n")).toContain(
       "not a dedicated-role job"
     );

@@ -1,26 +1,28 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](payroll-breach-notification-runbook.md)
 
-<!-- i18n-source-hash: sha256:bac5852930000cdb3199bcae65a53db6c1f04af2d9f349071670d180e84cf86b -->
+<!-- i18n-source-hash: sha256:f27bc6555dfe88ce3e4bba178946e0eb09ba47bfedaa4b97f8d52553081f8202 -->
 
 # Prosedur notifikasi pelanggaran data payroll (runbook)
 
-> **STATUS: DRAF — belum disetujui; bukan nasihat hukum.** Ini prosedur yang
-> disusun agen (keputusan pemilik K13, 22 November 2026). Isinya mengubah fakta
-> teknis repositori ini menjadi prosedur operasi. **Ia tidak menentukan apa yang
-> diwajibkan hukum.** Setiap rujukan hukum di bawah ditandai sebagai dikutip dari
-> teks resmi dengan kewajiban konfirmasi, atau berbunyi "perlu verifikasi
-> penasihat hukum". Prosedur ini berlaku hanya setelah pengendali data dan
-> penasihat hukum meninjau dan menandatangani bagian 16. Sampai saat itu,
-> perlakukan tenggat di bagian 5 sebagai **usulan**, bukan kewajiban.
+> **STATUS: DRAF, belum diadopsi.** Prosedur ini disusun agent (keputusan pemilik K13,
+> 22 November 2026). Ia berlaku setelah pengendali data mengadopsinya di bagian 16.
+> Tinjauan ahli hukum opsional.
+>
+> **Prosedur ini mengikuti pembacaan proyek atas hukum, dan itu bukan nasihat hukum.**
+> Pasal dan kutipannya ada di
+> [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md); keputusan
+> 27 Desember 2026 ada di
+> [ADR-0201](../adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md).
+>
+> Ada dua jenis tenggat di sini. **72 jam** milik pengendali adalah hukum. Tenggat lain di
+> bagian 5 adalah target proyek ini.
 
-- **Isu:** #1448. Menangani risiko residual **R-12** pada draf DPIA
-  `docs/awcms/dpia-hr-payroll-phase-3.md` (draf di PR #1451, belum ada di `main`;
-  "pelanggaran data payroll tidak terdeteksi atau tidak diberitahukan dalam
-  tenggat yang diwajibkan") dan pertanyaan hukum **L-P9** pada
+- **Isu:** #1448. Menangani risiko residual **R-12** pada
+  [draf DPIA](dpia-hr-payroll-phase-3.id.md) dan pertanyaan hukum **L-P9** pada
   [`hr-payroll.md`](hr-payroll.md) bagian 17.
-- **Bergantung pada:** keputusan pemilik **O5** (apakah operator platform adalah
-  pengendali, prosesor, atau keduanya, per deployment). O5 masih **terbuka**;
-  bagian 2 memberi prosedur untuk tiap hasil dan tidak memilih salah satu.
+- **Peran operator (O5):** prosesor secara bawaan (varian A, diputuskan 27 Desember 2026).
+  Bagian 2 juga mencakup pengendali bersama. Tiap deployment mencatat hasilnya di
+  adendum DPIA.
 - **Terkait:** [`privacy-analysis.md`](privacy-analysis.md) bagian 5 (apa yang
   hanya bisa dijawab operator), [`../../SECURITY.md`](../../SECURITY.md) (laporan
   kerentanan, kanal yang berbeda), [`data-lifecycle.md`](data-lifecycle.md)
@@ -41,9 +43,8 @@ Di luar cakupan: laporan kerentanan tanpa bukti pengungkapan (pakai
 `SECURITY.md`), dan gangguan layanan tanpa dampak kerahasiaan atau integritas
 (pakai runbook operasi biasa, mis.
 [`database-capacity-runbook.md`](database-capacity-runbook.md)). Gangguan yang
-menghilangkan data payroll **termasuk** dalam cakupan (ketersediaan dan
-kehilangan bagian dari definisi di atas; apakah suatu kehilangan wajib
-diberitahukan adalah pertanyaan hukum, lihat bagian 3).
+menghilangkan data payroll **termasuk** dalam cakupan: penjelasan UU PDP Pasal 46(1)
+menghitung kehilangan dan perusakan sebagai kegagalan pelindungan data.
 
 **Keadaan implementasi, dinyatakan terus terang.** Modul `hr_payroll` masih
 **rancangan** (lihat `hr-payroll.md`): saat ini tidak ada tabel payroll di
@@ -61,62 +62,61 @@ dibandingkan dengan dokumen ini** (butir go-live, bagian 15.4).
 
 ### 2.1 Para pihak dalam deployment AWCMS
 
-| Pihak                 | Siapa                                                                                                                                             |
-| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Operator**          | AhliWeb (atau siapa pun yang menjalankan deployment AWCMS): aplikasi, database, akun hosting, cadangan, administrasi platform.                    |
-| **Tenant**            | Organisasi yang karyawannya digaji lewat deployment. Tiap tenant terisolasi oleh RLS; jejak audit per tenant.                                     |
-| **Subjek data**       | Karyawan tenant (dan, untuk komisi, penerima manfaat yang dicatat tenant).                                                                        |
-| **Sub-prosesor**      | Penyedia hosting dan cadangan, penyedia email atau pesan bila diaktifkan. Didaftar di addendum per-deployment (dokumen B DPIA, dilacak di #1449). |
-| **Otoritas pengawas** | Otoritas pelindungan data menurut UU PDP. Apakah sudah terbentuk dan bagaimana ia menerima notifikasi **perlu diverifikasi penasihat hukum**.     |
+| Pihak                 | Siapa                                                                                                                                                                                |
+| --------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Operator**          | AhliWeb (atau siapa pun yang menjalankan deployment AWCMS): aplikasi, database, akun hosting, cadangan, administrasi platform.                                                       |
+| **Tenant**            | Organisasi yang karyawannya digaji lewat deployment. Tiap tenant terisolasi oleh RLS; jejak audit per tenant.                                                                        |
+| **Subjek data**       | Karyawan tenant (dan, untuk komisi, penerima manfaat yang dicatat tenant).                                                                                                           |
+| **Sub-prosesor**      | Penyedia hosting dan cadangan, penyedia email atau pesan bila diaktifkan. Didaftar di addendum per-deployment (dokumen B DPIA, dilacak di #1449).                                    |
+| **Otoritas pengawas** | Otoritas pelindungan data menurut UU PDP ("Lembaga"). Pada 27 Desember 2026 kami tidak menemukan konfirmasi bahwa ia sudah ada. Operator memeriksa saluran yang berlaku (bagian 14). |
 
-### 2.2 Asumsi kerja, dan apa yang diubah O5
+### 2.2 Peran bawaan, dan apa yang berubah bagi pengendali bersama
 
-Draf DPIA (bagian 1.5) membahas **tiap tenant sebagai pengendali** data
-karyawannya dan operator sebagai **prosesor** untuk data payroll tenant, serta
-mungkin **pengendali** untuk data akun, keamanan, dan auditnya sendiri. Itu
-pembahasan, bukan keputusan: **O5 memutuskannya per deployment.** Prosedur ini
-ditulis agar langkah teknis sama di semua kasus dan hanya kolom "siapa
-memberitahu siapa" yang berubah.
+Secara bawaan tiap **tenant adalah pengendali** data karyawannya dan operator adalah
+**prosesornya** (asumsi A). Operator adalah pengendali atas akun, log keamanan, dan
+penagihan platform miliknya sendiri. Asumsi B hanya berlaku bila operator menetapkan
+tujuannya sendiri. Langkah teknisnya sama di semua kasus; hanya kolom "siapa memberitahu
+siapa" yang berubah.
 
-| Peristiwa                                            | Bila tenant = pengendali, operator = prosesor (asumsi A)                                                                                                                                                                                                              | Bila operator juga pengendali atas data terdampak (asumsi B)                                                                                                                                                |
-| ---------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Operator mendeteksi pengungkapan data payroll tenant | Operator **memberitahu tenant** (pengendali) dan menyerahkan bukti; **tenant yang memutuskan dan mengirim** pemberitahuan ke subjek data dan otoritas. Operator tidak menghubungi subjek data atau otoritas atas nama tenant kecuali syarat pemrosesan menyatakannya. | Operator **juga** pemberi notifikasi untuk bagian yang dikendalikannya (mis. data audit administrator operator, akun operator, cadangan yang dipegang operator). Kedua pihak menjalankan jam masing-masing. |
-| Pengguna tenant (orang dalam) menyebabkannya         | Tenant pengendali atas perbuatan orang dalam itu; operator menyediakan bukti audit atas permintaan.                                                                                                                                                                   | Sama.                                                                                                                                                                                                       |
-| Staf operator platform menyebabkannya                | Operator adalah pelakunya: segera memberitahu tenant dan menjadi pihak pertama yang disebut dalam pemberitahuan. Akses staf operator ke data payroll tenant adalah risiko terbuka R-11 (#1449).                                                                       | Sama, dan kewajiban operator sendiri sebagai pengendali juga terpicu (perlu verifikasi penasihat hukum).                                                                                                    |
-| Sub-prosesor melaporkan insiden ke operator          | Operator meneruskan ke tenant; kontrak operator dengan sub-prosesor menentukan jam sub-prosesor ke operator.                                                                                                                                                          | Sama.                                                                                                                                                                                                       |
+| Peristiwa                                            | Bila tenant = pengendali, operator = prosesor (asumsi A)                                                                                                                                                                                               | Bila operator juga pengendali atas data terdampak (asumsi B)                                                                                                                                                |
+| ---------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Operator mendeteksi pengungkapan data payroll tenant | Operator **memberitahu tenant** (pengendali) dan menyerahkan bukti; **tenant yang mengirim** pemberitahuan ke subjek data dan otoritas. Operator tidak menghubungi subjek data atau otoritas atas nama tenant kecuali syarat pemrosesan menyatakannya. | Operator **juga** pemberi notifikasi untuk bagian yang dikendalikannya (mis. data audit administrator operator, akun operator, cadangan yang dipegang operator). Kedua pihak menjalankan jam masing-masing. |
+| Pengguna tenant (orang dalam) menyebabkannya         | Tenant pengendali atas perbuatan orang dalam itu; operator menyediakan bukti audit atas permintaan.                                                                                                                                                    | Sama.                                                                                                                                                                                                       |
+| Staf operator platform menyebabkannya                | Operator adalah pelakunya: segera memberitahu tenant dan menjadi pihak pertama yang disebut dalam pemberitahuan. Akses staf operator ke data payroll tenant adalah risiko terbuka R-11 (#1449).                                                        | Sama, dan kewajiban operator sendiri sebagai pengendali juga terpicu.                                                                                                                                       |
+| Sub-prosesor melaporkan insiden ke operator          | Operator meneruskan ke tenant; kontrak operator dengan sub-prosesor menentukan jam sub-prosesor ke operator.                                                                                                                                           | Sama.                                                                                                                                                                                                       |
 
-**Tidak diputuskan di sini, dan harus ditulis ke syarat pemrosesan (O5, #1449):**
-seberapa cepat operator wajib memberitahu tenant (bagian 5 mengusulkan angka),
-bukti apa yang diserahkan operator, siapa menanggung biaya pemberitahuan, apakah
-operator boleh mengirim pemberitahuan atas instruksi tenant, dan siapa kontak
-bernama di tiap sisi (bagian 14).
+**Harus ditulis ke ketentuan pemrosesan (#1449):** seberapa cepat operator wajib
+memberitahu tenant (bagian 5: seketika, paling lambat 24 jam setelah T0), bukti apa yang
+diserahkan operator, siapa menanggung biaya pemberitahuan, apakah operator boleh mengirim
+pemberitahuan atas instruksi tenant, dan siapa kontak bernama di tiap sisi (bagian 14).
 
 ## 3. Kerangka hukum (UU 27/2022, Undang-Undang Pelindungan Data Pribadi)
 
-Bagian ini hanya menyatakan apa yang diyakini penulis, dan memberi label pada
-sisanya. Tidak ada yang menggantikan penasihat hukum. **Kewajiban konfirmasi:**
-sebelum pengendali menandatangani, penasihat hukum mengonfirmasi tiap baris
-terhadap teks resmi UU No. 27 Tahun 2022 dan peraturan pelaksanaannya yang
-berlaku pada tanggal penandatanganan.
+Jawaban singkat; kutipannya ada di
+[`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md). "PP" adalah
+PP 33/2026, berlaku mulai 16 Januari 2027. Periksa ulang tabel ini setelah tanggal itu dan
+setiap kali hukumnya berubah.
 
-| Topik                                                                                                                                                                                                                                 | Yang menjadi sandaran runbook ini                                                                                                                                                                                                                                             | Status                                                                                                                                                           |
-| ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Kewajiban memberitahu saat terjadi kegagalan pelindungan data pribadi                                                                                                                                                                 | Pasal 46 UU 27/2022: **pengendali** wajib menyampaikan pemberitahuan tertulis kepada subjek data dan kepada otoritas. Ingatan penulis: tenggatnya **3 x 24 jam** dan isinya adalah data yang terungkap, kapan dan bagaimana terjadinya, serta upaya penanganan dan pemulihan. | Dikutip dari ingatan atas teks resmi. **Penasihat hukum wajib mengonfirmasi pasalnya, tenggatnya, pemicu penghitungan (penemuan atau kejadian) dan daftar isi.** |
-| Pemberitahuan kepada publik pada hal tertentu                                                                                                                                                                                         | Pasal yang sama dipahami menambah pemberitahuan publik bila kegagalan mengganggu pelayanan publik atau berdampak serius pada kepentingan publik.                                                                                                                              | **Perlu verifikasi penasihat hukum.** Kecil kemungkinannya untuk payroll tenant swasta, tetapi tidak diasumsikan tak ada.                                        |
-| Kewajiban prosesor memberitahu pengendali                                                                                                                                                                                             | Tidak dikutip. Apakah hukum membebankan kewajiban langsung berbatas waktu kepada prosesor, atau menyerahkannya pada perjanjian pemrosesan, **tidak ditegaskan**.                                                                                                              | **Perlu verifikasi penasihat hukum.** Bagian 5 memakai usulan kontraktual.                                                                                       |
-| Penilaian dampak (DPIA)                                                                                                                                                                                                               | Diwajibkan untuk pemrosesan berisiko tinggi; draf DPIA mengutipnya.                                                                                                                                                                                                           | Lihat draf DPIA; penasihat hukum mengonfirmasi pasalnya.                                                                                                         |
-| Kewajiban pengamanan dan kerahasiaan pengendali                                                                                                                                                                                       | Ada dalam undang-undang; nomor pasal tidak dikutip di sini.                                                                                                                                                                                                                   | **Perlu verifikasi penasihat hukum.**                                                                                                                            |
-| Konsekuensi administratif atau pidana atas kegagalan memberitahu                                                                                                                                                                      | Ada dalam undang-undang; nominal maupun nomor pasal sengaja tidak dikutip di sini.                                                                                                                                                                                            | **Perlu verifikasi penasihat hukum.**                                                                                                                            |
-| Peraturan pelaksana, prosedur otoritas, dan kanal notifikasi                                                                                                                                                                          | Penulis tidak mengetahui keadaan terkini peraturan pelaksana maupun formulir atau portal notifikasi otoritas.                                                                                                                                                                 | **Perlu verifikasi penasihat hukum.** Isi bagian 14 setelah diketahui.                                                                                           |
-| **Rezim lain** yang mungkin ikut terpicu oleh data payroll: pajak, jaminan sosial, ketenagakerjaan, regulator sektoral, regulator keuangan bila akun pembayaran terlibat, hukum subjek data asing bila karyawan berada di luar negeri | Tidak dinilai.                                                                                                                                                                                                                                                                | **Perlu verifikasi penasihat hukum**, per deployment (addendum B).                                                                                               |
-| Apakah suatu insiden **wajib diberitahukan** (ambang risiko)                                                                                                                                                                          | Tidak ditegaskan. Bagian 10 memberi lembar penilaian faktual; **keputusannya** ada pada pengendali bersama penasihat hukum.                                                                                                                                                   | Pengendali dan penasihat hukum memutuskan.                                                                                                                       |
+| Topik                                     | Aturan                                                                                                                                                                            | Sumber                              |
+| ----------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------- |
+| Siapa memberitahu siapa, dan kapan        | **Pengendali**, tertulis, kepada subjek data **dan** otoritas, dalam **3 x 24 jam**. Ini jam nyata, akhir pekan ikut dihitung                                                     | UU PDP Pasal 46(1)                  |
+| Kapan jamnya mulai                        | Saat kegagalannya "diketahui secara pasti, patut, dan wajar" (PP). Sebelum tanggal itu teksnya tidak menyebut awalnya. Jangan menunggu konfirmasi: rencanakan sejak T0 (bagian 5) | PP Pasal 114(2)                     |
+| Isi                                       | Data yang terungkap; kapan dan bagaimana; penanganan dan pemulihannya. Mulai 16 Januari 2027 juga kontak petugas atau narahubung                                                  | UU PDP Pasal 46(2); PP Pasal 114(4) |
+| Insiden yang mana                         | **Setiap kegagalan yang terkonfirmasi.** Tidak ada teks yang menyebut ambang risiko                                                                                               | UU PDP Pasal 46                     |
+| Pemberitahuan kepada masyarakat           | Bila pelayanan publik terganggu atau kepentingan masyarakat terdampak serius                                                                                                      | UU PDP Pasal 46(3); PP Pasal 115    |
+| Kewajiban prosesor                        | Memberi tahu pengendali pada kesempatan pertama (PP). Sampai saat itu kewajibannya dari perjanjian; runbook ini menetapkan: seketika, paling lambat 24 jam setelah T0             | PP Pasal 118                        |
+| Catatan                                   | Setiap kegagalan didokumentasikan, diberitahukan atau tidak. Dokumentasinya disampaikan kepada otoritas                                                                           | PP Pasal 116(2)                     |
+| Kebijakan tertulis                        | Peran, penanganan, dokumentasi, dan tinjauan berkala. Setelah diadopsi, runbook ini kebijakan itu                                                                                 | PP Pasal 117                        |
+| Keamanan dan kerahasiaan                  | Lindungi menurut risikonya; jaga kerahasiaan; cegah akses tidak sah                                                                                                               | UU PDP Pasal 35, 36, 39             |
+| Akibat                                    | Peringatan, penghentian, penghapusan, denda sampai 2 persen pendapatan tahunan; tindak pidana punya pasalnya sendiri                                                              | UU PDP Pasal 57, 65, 67, 70         |
+| Kegagalan sistem serius akibat pihak lain | Laporan terpisah kepada penegak hukum dan kementerian                                                                                                                             | PP 71/2019 Pasal 24(3)              |
+| Pajak, ketenagakerjaan, jaminan sosial    | Tidak ditemukan tenggat kegagalan data tersendiri. Informasi upah bersifat rahasia                                                                                                | PP 36/2021 Pasal 52(3)              |
+| Regulator sektoral, hukum asing           | **Tidak dibaca.** Pengendali menyatakan apakah ada yang berlaku                                                                                                                   | Adendum, bagian 10                  |
 
-**Konsekuensi desain.** Karena tenggat undang-undang, bila seperti yang diingat,
-pendek dan berjalan pada pengendali, langkah operator-ke-tenant harus jauh lebih
-pendek dari tenggat itu, atau tenant tidak mungkin patuh. Itulah sebabnya
-bagian 5 mengusulkan jam operator dalam hitungan jam, bukan hari. Usulan itu
-tetap berlaku bila penasihat hukum mengoreksi angka undang-undangnya; hanya jam
-sisi pengendali yang berubah.
+**Konsekuensi desain.** Pengendali punya 72 jam untuk semuanya. Pengetahuan operator
+mungkin sudah memulai jam itu; teksnya tidak memutuskannya, jadi runbook ini
+menganggapnya demikian (bacaan yang hati-hati). Itulah sebabnya operator memberi tahu
+tenant seketika, paling lambat 24 jam setelah T0 (bagian 5).
 
 ## 4. Peran dan tanggung jawab
 
@@ -124,17 +124,18 @@ Nama dan kontak **tidak** ada di repositori ini (tidak ada data pribadi di
 dokumen). Bagian 14 adalah templat yang diisi tiap deployment pada salinannya
 sendiri yang akses-nya dikendalikan.
 
-| Peran                                           | Sisi         | Tanggung jawab                                                                                                                                 |
-| ----------------------------------------------- | ------------ | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| **Komandan insiden (IC)**                       | Operator     | Memegang insiden dari triase sampai penutupan; menjaga lini masa; mengambil keputusan penahanan; satu-satunya suara kepada tenant.             |
-| **Pemimpin keamanan**                           | Operator     | Menjalankan investigasi dan kueri bagian 8; menjaga bukti; mengonfirmasi atau menyingkirkan pengungkapan.                                      |
-| **Insinyur on-call platform**                   | Operator     | Menjalankan penahanan (bagian 7): pencabutan sesi, penonaktifan akun, rotasi kunci, penonaktifan modul, legal hold.                            |
-| **Kontak operator untuk hukum dan kontrak**     | Operator     | Memeriksa syarat pemrosesan, kontrak sub-prosesor, dan register pihak ketiga (bagian 12).                                                      |
-| **Kontak insiden tenant**                       | Tenant       | Menerima pemberitahuan operator; berbicara atas nama pengendali.                                                                               |
-| **Petugas pelindungan data tenant atau setara** | Tenant       | Bila ditunjuk (apakah wajib untuk deployment ini perlu diverifikasi penasihat hukum). Memutuskan kewajiban notifikasi bersama penasihat hukum. |
-| **Penasihat hukum tenant**                      | Tenant       | Menentukan apa yang diwajibkan hukum; menyetujui pemberitahuan ke subjek data dan otoritas.                                                    |
-| **Pimpinan HR/payroll tenant**                  | Tenant       | Tahu karyawan dan periode gaji mana yang terdampak; mendukung pemberitahuan dan pertanyaan karyawan; membekukan operasi payroll bila diminta.  |
-| **Kontak sub-prosesor**                         | Pihak ketiga | Penyedia hosting, cadangan, email atau pesan: menyediakan log dan mengonfirmasi cakupan.                                                       |
+| Peran                                           | Sisi         | Tanggung jawab                                                                                                                                               |
+| ----------------------------------------------- | ------------ | ------------------------------------------------------------------------------------------------------------------------------------------------------------ |
+| **Komandan insiden (IC)**                       | Operator     | Memegang insiden dari triase sampai penutupan; menjaga lini masa; mengambil keputusan penahanan; satu-satunya suara kepada tenant.                           |
+| **Pemimpin keamanan**                           | Operator     | Menjalankan investigasi dan kueri bagian 8; menjaga bukti; mengonfirmasi atau menyingkirkan pengungkapan.                                                    |
+| **Insinyur on-call platform**                   | Operator     | Menjalankan penahanan (bagian 7): pencabutan sesi, penonaktifan akun, rotasi kunci, penonaktifan modul, legal hold.                                          |
+| **Kontak operator untuk hukum dan kontrak**     | Operator     | Memeriksa syarat pemrosesan, kontrak sub-prosesor, dan register pihak ketiga (bagian 12).                                                                    |
+| **Kontak insiden tenant**                       | Tenant       | Menerima pemberitahuan operator; berbicara atas nama pengendali.                                                                                             |
+| **Petugas pelindungan data tenant atau setara** | Tenant       | Bila ditunjuk; adendum bagian 8 memuat tiga pertanyaan yang menentukan wajib tidaknya. Menyiapkan pemberitahuan dan menjadi kontak yang disebut di dalamnya. |
+| **Pimpinan tenant**                             | Tenant       | Menyetujui dan mengirim pemberitahuan ke subjek data dan otoritas.                                                                                           |
+| **Penasihat hukum tenant (opsional)**           | Tenant       | Memberi saran, bila tenant punya. Jamnya tidak menunggu saran itu.                                                                                           |
+| **Pimpinan HR/payroll tenant**                  | Tenant       | Tahu karyawan dan periode gaji mana yang terdampak; mendukung pemberitahuan dan pertanyaan karyawan; membekukan operasi payroll bila diminta.                |
+| **Kontak sub-prosesor**                         | Pihak ketiga | Penyedia hosting, cadangan, email atau pesan: menyediakan log dan mengonfirmasi cakupan.                                                                     |
 
 Satu orang boleh memegang lebih dari satu peran pada deployment kecil, **kecuali**
 orang yang perilakunya sedang diselidiki tidak memegang peran apa pun untuk
@@ -144,9 +145,7 @@ insiden ini (nyatakan dan ganti).
 
 Ada dua jenis jam dan keduanya tidak boleh dicampur.
 
-- **Jam undang-undang** (bagian 3): berjalan pada **pengendali**. Nilai dan
-  pemicunya dikonfirmasi penasihat hukum. Di dokumen ini ditulis sebagai "S" dan
-  tidak pernah sebagai angka yang ditegaskan dokumen ini.
+- **Jam undang-undang** (bagian 3): **S = 72 jam nyata**, pada **pengendali**.
 - **Jam operasional** (di bawah): **target internal yang diusulkan runbook ini.**
   Bukan hukum. Syarat pemrosesan (O5) menjadikannya komitmen atau menggantinya.
 
@@ -155,22 +154,22 @@ kredibel (peringatan, laporan, temuan). **T1** = saat pemimpin keamanan mencatat
 "pengungkapan terkonfirmasi" (atau "pengungkapan tidak dapat disingkirkan setelah
 kueri tahap pertama"). **T1 tidak pernah lebih dari 24 jam setelah T0**; bila
 kueri tidak dapat memutuskannya, jawaban pada hari itu adalah "tidak dapat
-disingkirkan" dan tenant diberi tahu demikian.
+disingkirkan" dan tenant diberi tahu demikian. Pemberitahuan ke tenant **tidak** menunggu
+T1.
 
-| Langkah                                             | Target operasional yang diusulkan                                                               | Siapa                                   |
-| --------------------------------------------------- | ----------------------------------------------------------------------------------------------- | --------------------------------------- |
-| Menerima dan menunjuk IC                            | dalam 1 jam sejak T0, sepanjang waktu untuk peringatan kritis                                   | Insinyur on-call                        |
-| Keputusan penahanan (bagian 7)                      | dalam 4 jam sejak T0                                                                            | IC                                      |
-| Pelingkupan tahap pertama (kueri Q1 sampai Q6)      | dalam 24 jam sejak T0 (ini menetapkan T1)                                                       | Pemimpin keamanan                       |
-| **Pemberitahuan operator ke tenant (pengendali)**   | **dalam 24 jam sejak T1; lebih awal lebih baik, dan kabar awal begitu pengungkapan masuk akal** | IC                                      |
-| Tenant memutuskan kewajiban notifikasi dan mengirim | dalam **S** yang dihitung pengendali dari pemicunya sendiri                                     | Tenant, bersama penasihat hukum         |
-| Kewajiban pihak ketiga (bagian 12), mis. LinkedIn   | **24 jam** bila syarat pihak ketiga menyatakannya, dihitung sesuai syarat pihak ketiga itu      | Operator (atau tenant, sesuai register) |
-| Pelingkupan penuh dan akar masalah                  | dalam 10 hari kerja sejak T1 (usulan)                                                           | Pemimpin keamanan                       |
-| Tinjauan pasca-insiden                              | dalam 15 hari kerja sejak penutupan                                                             | IC                                      |
+| Langkah                                                   | Target operasional yang diusulkan                                                          | Siapa                                   |
+| --------------------------------------------------------- | ------------------------------------------------------------------------------------------ | --------------------------------------- |
+| Menerima dan menunjuk IC                                  | dalam 1 jam sejak T0, sepanjang waktu untuk peringatan kritis                              | Insinyur on-call                        |
+| Keputusan penahanan (bagian 7)                            | dalam 4 jam sejak T0                                                                       | IC                                      |
+| Pelingkupan tahap pertama (kueri Q1 sampai Q6)            | dalam 24 jam sejak T0 (ini menetapkan T1)                                                  | Pemimpin keamanan                       |
+| **Pemberitahuan operator ke tenant (pengendali)**         | **seketika saat pengungkapan masuk akal, dan tidak pernah lebih dari 24 jam setelah T0**   | IC                                      |
+| Tenant mengirim pemberitahuan ke subjek data dan otoritas | dalam **S = 72 jam**. Rencanakan dengan T0 sebagai awalnya                                 | Tenant                                  |
+| Kewajiban pihak ketiga (bagian 12), mis. LinkedIn         | **24 jam** bila syarat pihak ketiga menyatakannya, dihitung sesuai syarat pihak ketiga itu | Operator (atau tenant, sesuai register) |
+| Pelingkupan penuh dan akar masalah                        | dalam 10 hari kerja sejak T1 (usulan)                                                      | Pemimpin keamanan                       |
+| Tinjauan pasca-insiden                                    | dalam 15 hari kerja sejak penutupan                                                        | IC                                      |
 
-Bila penasihat hukum menemukan bahwa tenggat undang-undang dimulai saat kejadian
-dan bukan saat penemuan, atau bahwa prosesor punya kewajiban langsung, hanya
-tabel ini yang berubah.
+Jalur terpanjang adalah 24 jam di operator dan 48 jam di tenant. Bila faktanya belum
+lengkap, tenant mengirim pemberitahuan awal (bagian 11.3).
 
 ## 6. Gambaran prosedur
 
@@ -180,8 +179,8 @@ Deteksi -> Triase -> Tahan -> Nilai risiko -> Beritahu -> Pulihkan -> Tinjau
 ```
 
 Tiap langkah menulis satu baris di lini masa insiden (waktu dalam UTC, siapa,
-apa, rujukan bukti). Lini masa itu catatan yang akan diminta penasihat hukum dan
-pengendali; simpan di lokasi ber-akses-terkendali di luar repositori.
+apa, rujukan bukti). Lini masa itu catatan yang dapat diminta pengendali dan
+otoritas; simpan di lokasi ber-akses-terkendali di luar repositori.
 
 ### 6.1 Deteksi: di mana pengungkapan tampak
 
@@ -468,8 +467,10 @@ Per insiden, di lini masa insiden (tidak pernah di repositori ini):
 
 ## 10. Lembar penilaian risiko (masukan faktual untuk pengendali)
 
-Operator mengisi kolom faktual; **pengendali, bersama penasihat hukum,
-memutuskan kewajiban notifikasi.** Runbook ini tidak menegaskan ambang.
+Operator mengisi kolom faktual. **Hukum tidak punya ambang risiko: setiap kegagalan yang
+terkonfirmasi diberitahukan.** Lembar ini tidak memutuskan perlu tidaknya memberi tahu. Ia
+membantu pengendali menulis pemberitahuan, memberi saran kepada orangnya, dan memutuskan
+pemberitahuan kepada masyarakat.
 
 | Pertanyaan                                                                                                    | Sumber jawaban                                                                                                          |
 | ------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------- |
@@ -479,8 +480,9 @@ memutuskan kewajiban notifikasi.** Runbook ini tidak menegaskan ambang.
 | Dapatkah data mendukung penipuan (akun pembayaran dengan nama), diskriminasi, pemerasan, pencurian identitas? | Penilaian pengendali                                                                                                    |
 | Apakah pengungkapan sudah tertahan, dan apakah masih berlangsung?                                             | Tindakan bagian 7 dan jalankan ulang Q1 setelah penahanan                                                               |
 | Apakah individu terdampak rentan (tim kecil, orang yang mudah dikenali)?                                      | Pengendali                                                                                                              |
-| Ada unsur lintas negara?                                                                                      | Addendum B; penasihat hukum                                                                                             |
-| Rezim lain terpicu (bagian 3)?                                                                                | Penasihat hukum                                                                                                         |
+| Ada unsur lintas negara?                                                                                      | Adendum, bagian 6                                                                                                       |
+| Rezim lain terpicu (bagian 3)?                                                                                | Pengendali                                                                                                              |
+| Apakah pelayanan publik terganggu, atau kepentingan masyarakat terdampak serius?                              | Pengendali; bila ya, juga pemberitahuan kepada masyarakat                                                               |
 
 Klasifikasikan, hanya untuk catatan internal: **Pengungkapan terkonfirmasi**,
 **Pengungkapan mungkin (tidak dapat disingkirkan)**, **Disingkirkan** (dengan
@@ -489,7 +491,7 @@ tenant sudah diberi tahu tentang dugaan itu.
 
 ## 11. Isi dan templat pemberitahuan
 
-Templat adalah **draf untuk penasihat hukum**. Penampung ada di tanda kurung
+Templat adalah draf untuk pengendali. Penampung ada di tanda kurung
 siku. Jangan pernah menaruh nominal, nomor akun, nama, atau nomor identitas
 nasional di pemberitahuan mana pun. Sebutkan kategori yang terdampak, tidak
 pernah nilainya. Kirim lewat kanal yang sudah disebut tenant di bagian 14, bukan
@@ -515,8 +517,8 @@ kanal yang mungkin ikut terkompromi.
 > 5. **Yang sudah kami lakukan:** <tindakan penahanan beserta waktu>; bukti terjaga
 >    (legal hold dipasang: <ya/tidak>).
 > 6. **Yang belum kami ketahui:** <daftar>.
-> 7. **Yang kami butuhkan dari Anda:** keputusan pemberitahuan ke subjek data dan
->    otoritas (kewajiban hukumnya ada pada Anda sebagai pengendali); kontak
+> 7. **Yang kami butuhkan dari Anda:** pemberitahuan ke subjek data dan otoritas.
+>    Kewajibannya ada pada Anda sebagai pengendali dan tenggatnya 72 jam; kontak
 >    bernama; <lainnya>.
 > 8. **Yang akan kami berikan:** hasil kueri untuk tenant Anda (Q1 sampai Q8),
 >    lini masa, dan pembaruan tertulis pada <waktu, paling jarang tiap 24 jam
@@ -527,10 +529,9 @@ kanal yang mungkin ikut terkompromi.
 
 ### 11.2 Pengendali (tenant) ke subjek data
 
-Untuk difinalkan tenant dan penasihat hukumnya. Butir isi di bawah mengikuti
-unsur yang diingat penulis dari kewajiban pemberitahuan (bagian 3, dikonfirmasi
-penasihat hukum): data apa, kapan dan bagaimana, apa yang dilakukan, apa yang
-dapat dilakukan orang itu.
+Untuk difinalkan tenant, dalam bahasa Indonesia bagi karyawannya. Tiga butir pertama
+adalah isi yang diminta UU PDP Pasal 46(2): data apa, kapan dan bagaimana, apa yang
+dilakukan. Saran dan kontaknya ditambahkan untuk orangnya.
 
 > **Subjek:** Pemberitahuan tentang data pribadi Anda yang dipegang <organisasi>
 >
@@ -550,14 +551,16 @@ dapat dilakukan orang itu.
 
 ### 11.3 Pengendali (tenant) ke otoritas
 
-Format, kanal, dan formulir apa pun **dikonfirmasi penasihat hukum** (bagian 3).
-Siapkan fakta dalam urutan ini, yang merupakan himpunan super dari yang diminta
-kewajiban yang diingat: identitas dan kontak pengendali; uraian dan lini masa;
+Pada 27 Desember 2026 tidak ditemukan formulir atau saluran milik otoritas. Operator
+memeriksanya ke kementerian sebelum go-live dan sekali lagi setelah 16 Januari 2027
+(bagian 14). Pemberitahuan ke subjek data tidak menunggu ini. Siapkan fakta dalam urutan
+ini; isinya lebih banyak dari yang diminta hukum: identitas dan kontak pengendali; uraian dan lini masa;
 kategori dan perkiraan jumlah subjek; kemungkinan akibat; langkah yang diambil
 dan direncanakan; apakah subjek data sudah atau akan diberi tahu, dan kapan;
-apakah otoritas atau pihak ketiga lain diberi tahu. Tandai sebagai **"pemberitahuan
-awal, akan dilengkapi"** bila fakta masih ditentukan, jika penasihat hukum
-mengonfirmasi bahwa pemberitahuan bertahap diterima.
+apakah otoritas atau pihak ketiga lain diberi tahu. **Fakta belum lengkap pada jam ke-72?** Kirim yang sudah diketahui, penuhi tiga butir
+Pasal 46(2), tandai **"pemberitahuan awal, akan dilengkapi"**, lalu lengkapi. Tidak ada
+teks yang dibaca membolehkan atau melarangnya; terlambat mengirim adalah risiko yang lebih
+besar (ADR-0201).
 
 ### 11.4 Operator ke pihak ketiga yang punya klausul insiden sendiri
 
@@ -577,8 +580,8 @@ di lini masa insiden pada T0, dan menamai siapa yang mengirim.
 | Lainnya      | Operator melengkapi baris ini per konektor yang aktif (pembayaran, pesan, email, marketplace): klausul, jam, kanal, pemilik. Konektor yang **tidak** ditemukan klausulnya dicatat "tidak ditemukan, diperiksa pada <tanggal>", tidak pernah dibiarkan kosong. | -      | -                                           | -                                                    | -                                                                                                                           |
 
 Aturan: jam LinkedIn dan jam payroll berjalan **independen**. Satu insiden dapat
-memulai keduanya. Isi pemberitahuan LinkedIn (pembacaan K15, dikonfirmasi
-penasihat hukum untuk hubungan dengan tenant): apa yang terungkap dari data dan
+memulai keduanya. Jam kontrak berjalan di samping 72 jam itu dan tidak pernah
+menggantikannya. Isi pemberitahuan LinkedIn (K15): apa yang terungkap dari data dan
 token LinkedIn, waktu penemuan, penahanan, kontak. Data payroll **tidak**
 dibagikan ke LinkedIn dan tidak boleh disertakan dalam pemberitahuan LinkedIn.
 
@@ -586,8 +589,7 @@ dibagikan ke LinkedIn dan tidak boleh disertakan dalam pemberitahuan LinkedIn.
 
 Insiden ditutup bila penahanan terverifikasi (Q1 dijalankan ulang tidak
 menunjukkan pembacaan tanpa izin lagi), pemulihan terverifikasi (bagian 7.3),
-pemberitahuan terkirim atau pengendali mencatat alasannya (bersama penasihat
-hukum), dan register pihak ketiga menunjukkan tiap klausul tertangani.
+pemberitahuan terkirim atau pengendali mencatat mengapa tidak ada kegagalan, dan register pihak ketiga menunjukkan tiap klausul tertangani.
 
 Dalam 15 hari kerja yang diusulkan, adakan **tinjauan tanpa menyalahkan**: lini
 masa, apa yang ditunjukkan sinyal dan kapan, apa yang tidak ditunjukkan
@@ -598,19 +600,19 @@ yang menunjuk ke catatan insiden alih-alih menyalinnya.
 
 ## 14. Titik kontak (templat per-deployment, disimpan di luar repositori)
 
-| Peran                      | Nama | Kanal (utama dan cadangan)     | Jam/eskalasi | Diverifikasi pada |
-| -------------------------- | ---- | ------------------------------ | ------------ | ----------------- |
-| Komandan insiden operator  |      |                                |              |                   |
-| Pemimpin keamanan operator |      |                                |              |                   |
-| Insinyur on-call operator  |      |                                |              |                   |
-| Hukum dan kontrak operator |      |                                |              |                   |
-| Kontak insiden tenant      |      |                                |              |                   |
-| DPO tenant atau setara     |      |                                |              |                   |
-| Penasihat hukum tenant     |      |                                |              |                   |
-| Pimpinan HR/payroll tenant |      |                                |              |                   |
-| Kanal notifikasi otoritas  |      | (dikonfirmasi penasihat hukum) |              |                   |
-| Keamanan penyedia hosting  |      |                                |              |                   |
-| Penyedia cadangan          |      |                                |              |                   |
+| Peran                             | Nama | Kanal (utama dan cadangan)             | Jam/eskalasi | Diverifikasi pada |
+| --------------------------------- | ---- | -------------------------------------- | ------------ | ----------------- |
+| Komandan insiden operator         |      |                                        |              |                   |
+| Pemimpin keamanan operator        |      |                                        |              |                   |
+| Insinyur on-call operator         |      |                                        |              |                   |
+| Hukum dan kontrak operator        |      |                                        |              |                   |
+| Kontak insiden tenant             |      |                                        |              |                   |
+| DPO tenant atau setara            |      |                                        |              |                   |
+| Penasihat hukum tenant (opsional) |      |                                        |              |                   |
+| Pimpinan HR/payroll tenant        |      |                                        |              |                   |
+| Kanal notifikasi otoritas         |      | (operator memeriksanya ke kementerian) |              |                   |
+| Keamanan penyedia hosting         |      |                                        |              |                   |
+| Penyedia cadangan                 |      |                                        |              |                   |
 
 Verifikasi tabel ini sekurang-kurangnya tiap enam bulan dan setiap pergantian
 staf: kontak yang belum pernah dicoba bukan kontak. Pakai kanal yang tidak
@@ -627,7 +629,7 @@ memutus jalur ke tenant).
   produksi) setelah migrasi apa pun yang menyentuh tabel audit, log keputusan,
   sesi, atau keluarga payroll, dan sebagai bagian pemeriksaan go-live bagian 1.
 - Tinjau tabel kontak (bagian 14) tiap enam bulan; tinjau kerangka hukum
-  (bagian 3) setiap kali penasihat hukum melaporkan perubahan hukum.
+  (bagian 3) setelah 16 Januari 2027 dan setiap kali hukumnya berubah.
 
 ### 15.2 Skenario tabletop (latihan pertama)
 
@@ -652,8 +654,8 @@ Kartu injeksi, berurutan, dengan pertanyaan yang harus dijawab tiap kartu:
    dan siapa yang memetakan? Batasan bagian 6.1 mana yang berlaku (apakah
    pembacaan slip gaji milik sendiri tercakup)?
 5. **Peran.** Asumsi A atau B? Siapa memberitahu siapa, dan seberapa cepat? Siapa
-   memutuskan memberitahu karyawan dan otoritas, dan siapa yang menulis kepada
-   mereka? (Bagian 2, 11.)
+   menyetujui teks pemberitahuan kepada karyawan dan otoritas, dan siapa yang mengirimnya?
+   (Bagian 2, 11.)
 6. **Jam.** Isi tabel bagian 5 dengan waktu dari latihan. Jam mana yang paling
    ketat?
 7. **Pihak ketiga.** Apakah himpunan terungkap mencakup kredensial konektor
@@ -685,10 +687,11 @@ ruangan, yang tidak dapat diselenggarakan agen.
 
 ### 15.4 Butir daftar periksa go-live yang ditambahkan runbook ini
 
-- [ ] O5 diputuskan; syarat pemrosesan memuat jam operator (bagian 5) atau
-      penggantinya (#1449).
-- [ ] Penasihat hukum mengonfirmasi bagian 3 baris demi baris dan mengisi sel
-      "perlu verifikasi penasihat hukum".
+- [ ] Adendum mencatat peran operator; ketentuan pemrosesan yang ditandatangani memuat jam
+      operator di bagian 5 (#1449).
+- [ ] Pengendali sudah mengadopsi runbook ini (bagian 16) dan menyatakan apakah ada
+      regulator sektoral atau hukum asing yang berlaku.
+- [ ] Saluran ke otoritas yang berlaku sudah diketahui, atau ketiadaannya dicatat dengan tanggal.
 - [ ] Bagian 14 diisi untuk deployment, dicoba, dan diberi tanggal.
 - [ ] Kueri bagian 8 dijalankan ulang pada database yang modul payrollnya aktif,
       keluaran dibandingkan dengan dokumen ini; nama aksi audit reveal akun
@@ -700,37 +703,38 @@ ruangan, yang tidak dapat diselenggarakan agen.
 
 ## 16. Pengesahan (keputusan pemilik K13)
 
-Akuntabilitas menurut UU PDP tidak dapat didelegasikan kepada agen. Dokumen ini
-tidak berdampak hukum sampai pengendali dan penasihat hukum menandatangani di
-sini.
+Kewajiban menurut UU PDP tidak dapat didelegasikan ke agent. Dokumen ini belum berlaku
+sampai pengendali mengadopsinya di sini. Repositori ini publik: simpan salinan yang sudah
+diisi di tempat yang dipilih pengendali.
 
 | Bidang                                          | Isian |
 | ----------------------------------------------- | ----- |
 | Nama perwakilan pengendali                      |       |
-| Nama penasihat hukum                            |       |
+| Nama ahli hukum yang meninjau (opsional)        |       |
 | Tanggal tinjauan                                |       |
 | Keputusan (setujui / setujui bersyarat / tolak) |       |
 | Syarat                                          |       |
 | Perwakilan operator platform (untuk bagian 5)   |       |
 
-## 17. Butir bertanda "perlu verifikasi penasihat hukum" (dikumpulkan)
+## 17. Butir hukum yang dulu terbuka, dan keadaannya
 
-1. Pasal 46 UU 27/2022 dan tenggat **3 x 24 jam**, pemicu penghitungannya, isi
-   pemberitahuan (dikutip dari ingatan penulis atas teks resmi).
-2. Pemberitahuan publik pada gangguan pelayanan publik atau kepentingan publik serius.
-3. Apakah **prosesor** punya kewajiban langsung berbatas waktu untuk memberitahu.
-4. Otoritas: apakah sudah terbentuk, kanal dan formulir notifikasinya.
-5. Apakah pemberitahuan bertahap atau awal diterima.
-6. Apakah petugas pelindungan data wajib untuk deployment.
-7. Nomor pasal untuk pengamanan, kerahasiaan, dan konsekuensi kegagalan memberitahu.
-8. Rezim lain yang terpicu data payroll (pajak, jaminan sosial, ketenagakerjaan,
-   sektoral, regulator keuangan, hukum asing).
-9. Apakah suatu insiden **wajib diberitahukan** (ambang risiko).
-10. Pembacaan klausul pihak ketiga (bagian 12) untuk hubungan dengan tenant (K15).
+| No. | Butir                                       | Jawaban                                                                                                           |
+| --- | ------------------------------------------- | ----------------------------------------------------------------------------------------------------------------- |
+| 1   | Pasal 46, tenggatnya, awalnya, isinya       | Dijawab: bagian 3                                                                                                 |
+| 2   | Pemberitahuan kepada masyarakat             | Dijawab: bagian 3                                                                                                 |
+| 3   | Kewajiban langsung prosesor                 | Mulai 16 Januari 2027 pada kesempatan pertama; sebelumnya dari perjanjian                                         |
+| 4   | Otoritas dan salurannya                     | **Terbuka, operator:** periksa ke kementerian (bagian 14)                                                         |
+| 5   | Pemberitahuan bertahap                      | Diputuskan pemilik: pemberitahuan awal dalam 72 jam, lalu dilengkapi                                              |
+| 6   | Petugas pelindungan data                    | Tiga pertanyaan di adendum, bagian 8                                                                              |
+| 7   | Pasal tentang keamanan, kerahasiaan, akibat | Dijawab: bagian 3                                                                                                 |
+| 8   | Rezim lain                                  | Pajak, ketenagakerjaan, jaminan sosial: tidak ditemukan. **Terbuka, pengendali:** regulator sektoral, hukum asing |
+| 9   | Ambang risiko                               | Dijawab: tidak ada                                                                                                |
+| 10  | Klausul pihak ketiga                        | Itu jam kontrak dan berjalan di samping 72 jam                                                                    |
 
 ## 18. Rujukan
 
-`dpia-hr-payroll-phase-3.md` (draf, PR #1451, R-12);
+[`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md);
+[`dpia-hr-payroll-phase-3.id.md`](dpia-hr-payroll-phase-3.id.md) (draf, R-12);
 [`hr-payroll.md`](hr-payroll.md) 11.3, 13.2, 13.3, 14, 17 (L-P9, O5, PS-18);
 [`privacy-analysis.md`](privacy-analysis.md); [`data-lifecycle.md`](data-lifecycle.md);
 [`../adr/0137-payout-account-encryption-at-rest-and-keyed-hashing.md`](../adr/0137-payout-account-encryption-at-rest-and-keyed-hashing.md);

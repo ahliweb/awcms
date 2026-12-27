@@ -26,6 +26,8 @@ import {
   WEBSITE_ENGAGEMENT_SUBMISSION_AGGREGATE_TYPE,
   WEBSITE_ENGAGEMENT_SUBMISSION_WITHDRAWN_EVENT_TYPE,
   type ChallengeOutcome,
+  type ConsentMode,
+  type NoticeLawfulBasis,
   type ConsentPurpose,
   type InteractionType,
   type RecordedWithdrawalReason,
@@ -52,6 +54,11 @@ export type SubmissionView = {
   emailMasked: string | null;
   phoneMasked: string | null;
   consent: {
+    /** NULL for an interaction, which has no consent at all. */
+    mode: ConsentMode | null;
+    /** Stated by the source when the submission came in; NULL without a notice. */
+    noticeLawfulBasis: NoticeLawfulBasis | null;
+    noticeLawfulBasisReference: string | null;
     purposes: ConsentPurpose[];
     copyVersion: string | null;
     pagePath: string | null;
@@ -89,6 +96,9 @@ type SubmissionRow = {
   received_at: Date;
   email_masked: string | null;
   phone_masked: string | null;
+  consent_mode: ConsentMode | null;
+  notice_lawful_basis: NoticeLawfulBasis | null;
+  notice_lawful_basis_reference: string | null;
   consent_purposes: ConsentPurpose[];
   consent_copy_version: string | null;
   consent_page_path: string | null;
@@ -123,6 +133,10 @@ function toView(row: SubmissionRow): SubmissionView {
     emailMasked: row.email_masked,
     phoneMasked: row.phone_masked,
     consent: {
+      // A contact or lead from before sql/1050 has no mode; it was a consent.
+      mode: row.kind === "interaction" ? null : (row.consent_mode ?? "consent"),
+      noticeLawfulBasis: row.notice_lawful_basis,
+      noticeLawfulBasisReference: row.notice_lawful_basis_reference,
       purposes: row.consent_purposes,
       copyVersion: row.consent_copy_version,
       pagePath: row.consent_page_path,
@@ -190,8 +204,9 @@ export async function listSubmissions(
   const rows = (await tx`
     SELECT s.id, s.source_id, src.code AS source_code, s.kind, s.interaction_type,
            s.topic, s.locale, s.status, s.privacy_class, s.occurred_at,
-           s.received_at, s.email_masked, s.phone_masked, s.consent_purposes,
-           s.consent_copy_version, s.consent_page_path, s.consent_at,
+           s.received_at, s.email_masked, s.phone_masked, s.consent_mode,
+           s.notice_lawful_basis, s.notice_lawful_basis_reference,
+           s.consent_purposes, s.consent_copy_version, s.consent_page_path, s.consent_at,
            s.landing_path, s.referrer_host, s.utm_source, s.utm_medium,
            s.utm_campaign, s.utm_term, s.utm_content, s.origin_host,
            s.origin_via, s.challenge_outcome, s.withdrawn_at, s.withdrawal_reason
@@ -226,8 +241,9 @@ export async function fetchSubmission(
   const rows = (await tx`
     SELECT s.id, s.source_id, src.code AS source_code, s.kind, s.interaction_type,
            s.topic, s.locale, s.status, s.privacy_class, s.occurred_at,
-           s.received_at, s.email_masked, s.phone_masked, s.consent_purposes,
-           s.consent_copy_version, s.consent_page_path, s.consent_at,
+           s.received_at, s.email_masked, s.phone_masked, s.consent_mode,
+           s.notice_lawful_basis, s.notice_lawful_basis_reference,
+           s.consent_purposes, s.consent_copy_version, s.consent_page_path, s.consent_at,
            s.landing_path, s.referrer_host, s.utm_source, s.utm_medium,
            s.utm_campaign, s.utm_term, s.utm_content, s.origin_host,
            s.origin_via, s.challenge_outcome, s.withdrawn_at, s.withdrawal_reason
