@@ -933,6 +933,8 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_hr_payroll_runs: ["SELECT"],
   awcms_hr_payroll_run_lines: ["SELECT"],
   awcms_hr_payroll_run_events: ["SELECT"],
+  // `sql/1154`: the approval of a netting. The same.
+  awcms_hr_payroll_recovery_approvals: ["SELECT"],
   // Issue #1346 / `sql/409`. The remaining append-only ledgers, narrowed the same
   // way and for the same reason. Each was audited by call site: the runtime only
   // INSERTs and SELECTs them. The decision-log retention DELETE belongs to

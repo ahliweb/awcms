@@ -1117,7 +1117,7 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
 
       expect(names).toContain("awcms_hr_payroll_run_lines");
 
-      for (const table of ["runs", "run_events", "deduction_types"]) {
+      for (const table of ["runs", "run_events", "recovery_approvals", "deduction_types"]) {
         expect(names).not.toContain(`awcms_hr_payroll_${table}`);
       }
     });

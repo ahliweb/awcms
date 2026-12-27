@@ -1574,6 +1574,8 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
           deductions: "0.0000",
           withholding: "0.0000",
           employerContributions: "0.0000",
+          recoveries: "0.0000",
+          claims: "0.0000",
           net: AMOUNT
         },
         calculatedBy: actor,
@@ -1599,6 +1601,9 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
           deductionTypeId: null,
           evidenceRef: null,
           compensationId: null,
+          reversesLineId: null,
+          recoversLineId: null,
+          recoveryRemaining: null,
           createdAt: expect.any(String),
           createdBy: actor
         }

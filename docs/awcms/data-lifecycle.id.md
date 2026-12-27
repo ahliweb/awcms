@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:292a10262f479015e4dcf50e1aebfcae287bc1fad6f11f061be7e0bcc2d4c81e -->
+<!-- i18n-source-hash: sha256:6302a125ca0bea2555ef24de8e2ed050b235a5020cf61d9e831b3f1f1b0d3e46 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -102,6 +102,7 @@ kode — belum ada modul finance/inventory/HR-payroll):
 | `hr_payroll.runs`                               | `awcms_hr_payroll_runs` (sudah dibangun)            | `hr_payroll`     | `delegated` | `financial_tax`         |
 | `hr_payroll.run_lines`                          | `awcms_hr_payroll_run_lines` (sudah dibangun)       | `hr_payroll`     | `delegated` | `financial_tax`         |
 | `hr_payroll.run_events`                         | `awcms_hr_payroll_run_events` (sudah dibangun)      | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.recovery_approvals` | `awcms_hr_payroll_recovery_approvals` (sudah dibangun) | `hr_payroll` | `delegated` | `financial_tax` |
 | `hr_payroll.deduction_types`                    | `awcms_hr_payroll_deduction_types` (sudah dibangun) | `hr_payroll`     | `delegated` | `financial_tax`         |
 | `hr_payroll.*` (slip gaji, rekening pembayaran) | belum dibuat                                        | `hr_payroll`     | `delegated` | `financial_tax`         |
 | `integration.webhook_delivery_events`           | `awcms_webhook_delivery_events`                     | `integration`    | `delegated` | `operational_telemetry` |
