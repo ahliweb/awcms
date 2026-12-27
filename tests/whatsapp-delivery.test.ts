@@ -1024,6 +1024,27 @@ describe("Meta Cloud adapter", () => {
     ).toMatchObject({ ok: true });
   });
 
+  test("a one-time code without a template is never free text, whatever the window says (#2254)", async () => {
+    const { http, calls } = fakeHttp(async () => ({
+      ok: true,
+      status: 200,
+      body: "{}"
+    }));
+
+    expect(
+      await build(http).send({
+        ...REQUEST,
+        authenticationCode: "493817",
+        serviceWindowOpen: true
+      })
+    ).toMatchObject({
+      ok: false,
+      retryable: false,
+      failureCode: "template_not_approved"
+    });
+    expect(calls).toHaveLength(0);
+  });
+
   test("a refused parameter (131009) says nothing about the recipient (#2254)", async () => {
     const { http } = fakeHttp(async () => ({
       ok: true,
@@ -1054,6 +1075,22 @@ describe("Meta Cloud adapter", () => {
       failureCode: "template_not_approved"
     });
     expect(calls).toHaveLength(0);
+  });
+
+  test("a template with wrong parameters (132018, Graph v23 on) is refused once and says nothing about the recipient (#2380)", async () => {
+    const { http } = fakeHttp(async () => ({
+      ok: true,
+      status: 400,
+      body: JSON.stringify({ error: { code: 132018, message: "Invalid" } })
+    }));
+    const result = await build(http).send(approved);
+
+    expect(result).toMatchObject({
+      ok: false,
+      retryable: false,
+      failureCode: "rejected"
+    });
+    expect(result).not.toHaveProperty("recipientInvalid");
   });
 
   test("undeliverable number (131026) is a recipient verdict, not an outage", async () => {

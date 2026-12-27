@@ -45,6 +45,7 @@ import {
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { resetRateLimitForTests } from "../../src/lib/security/rate-limit";
+import { legalHoldGuardPortAdapter } from "../../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
 import { handlePublicSubmission } from "../../src/modules/website-engagement/application/public-intake-handler";
 import {
   createSource,
@@ -1227,7 +1228,8 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
               U2,
               id!,
               "controller_decision",
-              undefined
+              undefined,
+              legalHoldGuardPortAdapter
             )
           )
         ).outcome
@@ -1238,10 +1240,26 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
     test("opt-out: withdrawal marks, publishes ONCE, is idempotent and one-way", async () => {
       const [id] = await seedSubmissions(1);
       const first = await inTenant(T1, (tx) =>
-        withdrawSubmission(tx, T1, U1, id!, "data_subject_request", "corr-w")
+        withdrawSubmission(
+          tx,
+          T1,
+          U1,
+          id!,
+          "data_subject_request",
+          "corr-w",
+          legalHoldGuardPortAdapter
+        )
       );
       const second = await inTenant(T1, (tx) =>
-        withdrawSubmission(tx, T1, U1, id!, "consent_withdrawn", "corr-w2")
+        withdrawSubmission(
+          tx,
+          T1,
+          U1,
+          id!,
+          "consent_withdrawn",
+          "corr-w2",
+          legalHoldGuardPortAdapter
+        )
       );
 
       expect(first.outcome).toBe("withdrawn");
@@ -1301,7 +1319,8 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
               U1,
               other!,
               "controller_decision",
-              undefined
+              undefined,
+              legalHoldGuardPortAdapter
             )
           )
         )

@@ -5,7 +5,7 @@ description: Tulis/jalankan browser E2E test AWCMS dengan Playwright di atas Bun
 
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](SKILL.md)
 
-<!-- i18n-source-hash: sha256:de62a56823e177edacf55edb02e27d3188b8a64da15e3ed940c3ab654db1793b -->
+<!-- i18n-source-hash: sha256:8094bfa6a26c8540ffa39a4e936b293e32f4421f49fcf523079286cd8ef336c7 -->
 
 # AWCMS — Browser E2E Test (Playwright + Bun)
 
@@ -333,25 +333,25 @@ Lihat `docs/awcms/admin-ui-parity-matrix.md` §7 dan komentar ledger
 
 ## Status
 
-Yang benar-benar ada (18 berkas spec di `tests/e2e/`):
+Skill ini tidak menyimpan hitungan atau daftar spec: yang dirawat tangan akan
+basi. Spec adalah berkas `*.e2e.ts` di `tests/e2e/`. Gelombang tiap spec
+dinyatakan oleh baris header `// @e2e-wave` atau entri di
+`tests/e2e/support/e2e-waves.ts`, dan `tests/e2e-wave-classification.test.ts`
+merah bila sebuah spec tidak punya keduanya. Baca dulu sebelum menulis spec
+baru.
 
-- **Gelombang baca** — `login.e2e.ts` (alur login itu sendiri),
-  `not-found.e2e.ts`, `cwv-lab.e2e.ts` (ber-env-gate `E2E_CWV_LAB`),
-  `admin-offices.e2e.ts`, `a11y-axe.e2e.ts` (lihat di atas), dan tiga sapuan
-  se-armada yang menemukan sendiri targetnya dari `src/pages/admin/**.astro`:
-  `admin-screens-render.e2e.ts` (setiap layar merender untuk owner),
-  `admin-deny-path.e2e.ts` (setiap layar ber-gate MENOLAK pengguna tanpa
-  permission), `admin-read-only-access.e2e.ts` (operator read-only tenant —
-  pemeriksaan platform-scope ADR-0053 saat runtime).
-- **Gelombang tulis** — `admin-roles.e2e.ts`, `admin-users.e2e.ts`,
-  `admin-abac-policies.e2e.ts`, `admin-modules-toggle.e2e.ts`, spec CRUD
-  `admin-*-create` / `admin-offices-edit`, `api-body-auth-boundary.e2e.ts`
-  (setiap rute API ber-body wajib menolak token bearer palsu SEBELUM membaca
-  apa pun), dan `api-authorization-first.e2e.ts` (sesi ber-NOL permission wajib
-  mendapat `403`, bukan jawaban validator — utangnya di-ledger di
-  `support/authorization-first-ledger.ts` dan hanya boleh mengecil). Keduanya
-  diklasifikasikan menurut apa yang DICOBANYA, karena tak satu pun yang
-  dikirimnya dimaksudkan berhasil).
+Tiga sapuan menemukan sendiri targetnya dari `src/pages/admin/**.astro`:
+`admin-screens-render.e2e.ts` (setiap layar merender untuk owner),
+`admin-deny-path.e2e.ts` (setiap layar ber-gate MENOLAK pengguna tanpa
+permission), dan `admin-read-only-access.e2e.ts` (operator read-only tenant —
+pemeriksaan platform-scope ADR-0053 saat runtime).
+
+Sebagian spec masuk gelombang tulis menurut apa yang DICOBANYA, karena tak satu
+pun yang dikirimnya dimaksudkan berhasil: `api-body-auth-boundary.e2e.ts`
+(setiap rute API ber-body wajib menolak token bearer palsu SEBELUM membaca apa
+pun) dan `api-authorization-first.e2e.ts` (sesi ber-NOL permission wajib
+mendapat `403`, bukan jawaban validator — utangnya di-ledger di
+`support/authorization-first-ledger.ts` dan hanya boleh mengecil).
 
 Ketiga sapuan sudah mencakup SETIAP layar admin, jadi layar baru tidak butuh
 spec baru untuk sekadar DIMUAT — hanya butuh spec sendiri bila ada perilaku
