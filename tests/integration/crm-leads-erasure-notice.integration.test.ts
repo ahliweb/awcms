@@ -2079,6 +2079,27 @@ suite("leads nearing erasure (Issue #2378)", () => {
         "who was erased, blind to the name",
         `REVOKE SELECT (display_name) ON awcms_crm_leads FROM ${ERASED_READER}`
       ],
+      // The function says yes when it sees NO contact, so hiding them is a danger.
+      [
+        "a restrictive policy for everybody that hides the contacts",
+        `CREATE POLICY extra ON ${POINTS} AS RESTRICTIVE FOR SELECT USING (false)`
+      ],
+      [
+        "a policy that hides the contacts under the name of the lead floor",
+        `CREATE POLICY ${ERASED_FLOOR} ON ${POINTS} AS RESTRICTIVE FOR SELECT USING (false)`
+      ],
+      [
+        "no tenant isolation on the contacts",
+        `DROP POLICY ${POINTS}_tenant_isolation ON ${POINTS}`
+      ],
+      [
+        "the tenant isolation of the contacts for another role only",
+        `ALTER POLICY ${POINTS}_tenant_isolation ON ${POINTS} TO awcms_app`
+      ],
+      [
+        "the tenant isolation of the leads for another role only",
+        "ALTER POLICY awcms_crm_leads_tenant_isolation ON awcms_crm_leads TO awcms_app"
+      ],
       ["who was erased, with a login", `ALTER ROLE ${ERASED_READER} LOGIN`],
       [
         "who was erased, with a member",
