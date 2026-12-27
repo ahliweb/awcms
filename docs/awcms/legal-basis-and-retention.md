@@ -567,11 +567,14 @@ This section gives the reasons. A legal hold always stops a purge.
 - **Not answered by the text:** whether a purge at the end of a retention period may go on
   while a restriction lasts. "Only store" speaks against it, the duty to erase data
   that is no longer needed (UU PDP Pasal 43(1)(a)) for it. The owner decided on 27 December
-  2026 that such a purge stops for a restricted person, step by step (#2403); not built.
-- **Status:** answered; the point above is a decision of the owner. No switch exists to
-  restrict the processing of one person: proposed in
-  [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md), not
-  built (#2403).
+  2026 that such a purge stops for a restricted person, step by step (#2403). Built for
+  location verdicts; the other purges follow.
+- **Status:** answered; the point above is a decision of the owner. A request can be
+  recorded and decided, and location verdicts stop by themselves. Everything else still has
+  to be stopped by hand, and the API names it:
+  [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
+  (proposed, #2403). A lawful refusal also has to say its consequences: write them in the
+  reason.
 
 #### ADR142-a. A person's own commission in an export
 

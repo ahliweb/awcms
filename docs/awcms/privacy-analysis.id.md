@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](privacy-analysis.md)
 
-<!-- i18n-source-hash: sha256:52ae1097982b0266b2ca8b1d12471396b9424c300c01a99ebfa732e98ac97fa0 -->
+<!-- i18n-source-hash: sha256:5d33a344cec0db37aa7cf28495a716ea6110789e2e645a1b4099485a80433826 -->
 
 # Analisis privasi (langkah 3 alur pengembangan)
 
@@ -109,12 +109,12 @@ Ini isi langkah 3 untuk sebuah perubahan, dan jawabannya masuk ke PR-nya:
 
 ## 4. Hak subjek data — posisi template, dinyatakan jujur
 
-| Hak                  | Yang disediakan basis ini                                                                                                             | Yang belum ada                                                                                                                      |
-| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------- |
-| akses / portabilitas | deskriptor `subjectData` per-tabel + dua gerbang, **dan endpoint ekspornya** (`POST …/subject-requests/export`, ADR-0094 gelombang 2) | —                                                                                                                                   |
-| penghapusan          | alur "hapus orang ini" **maker/checker** (`…/erase` + `…/{id}/decide`), lima mode penghapusan per-tabel                               | —                                                                                                                                   |
-| koreksi              | permukaan admin untuk profil dan identitas                                                                                            | —                                                                                                                                   |
-| pembatasan/keberatan | penonaktifan tenant user + pencabutan sesi                                                                                            | tidak ada penandaan per-tujuan, dan tidak ada saklar yang menghentikan sementara penggajian satu orang (diputuskan, belum dibangun) |
+| Hak                  | Yang disediakan basis ini                                                                                                                                                                                           | Yang belum ada                                                                                                                                      |
+| -------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------- |
+| akses / portabilitas | deskriptor `subjectData` per-tabel + dua gerbang, **dan endpoint ekspornya** (`POST …/subject-requests/export`, ADR-0094 gelombang 2)                                                                               | —                                                                                                                                                   |
+| penghapusan          | alur "hapus orang ini" **maker/checker** (`…/erase` + `…/{id}/decide`), lima mode penghapusan per-tabel                                                                                                             | —                                                                                                                                                   |
+| koreksi              | permukaan admin untuk profil dan identitas                                                                                                                                                                          | —                                                                                                                                                   |
+| pembatasan/keberatan | permintaan pembatasan dicatat, diputuskan, dan dicabut per orang, dengan jam 72 jam (`…/processing-restrictions`, #2403); putusan lokasi dan purge-nya berhenti sendiri; penonaktifan tenant user + pencabutan sesi | semua pemrosesan lain dihentikan manual: API menyebutkannya (`PROCESSING_COVERAGE`), termasuk penggajian dan komisi; tidak ada alur untuk keberatan |
 
 **Batas waktu.** Koreksi dilakukan, akses diberikan, dan pemrosesan dihentikan setelah
 persetujuan ditarik atau dibatasi, masing-masing dalam 3 x 24 jam (UU PDP Pasal 30, 32, 40,
@@ -171,6 +171,11 @@ pengendali data yang terpisah, dan FORCE RLS memodelkan hal yang benar.
   pemberitahuan yang dikirim sebelum atau sesudahnya. Diputuskan pemilik pada 27 Desember
   2026; teks hukumnya tidak memberi pengecualian untuk keduanya, jadi risiko ini tetap ada
   ([CRM-4](legal-basis-and-retention.id.md#crm-4-kewajiban-yang-sama-untuk-penghapusan-otomatis-lain)).
+- **Data yang dibatasi disimpan lebih lama.** Putusan lokasi milik orang yang meminta
+  pembatasan pemrosesan tidak dihapus menurut umur sampai permintaan atau pembatasannya
+  berakhir (#2403). Pemberitahuan privasi harus menyebutkannya, misalnya: "Bila Anda meminta
+  kami membatasi pemrosesan data Anda, hasil cek lokasi absensi Anda kami simpan sampai
+  pembatasannya berakhir, juga setelah masa simpan normalnya."
 - **Profil penagihan.** Disimpan sampai 5 tahun setelah hubungannya berakhir (pemilik, 27
   Desember 2026; belum dibangun).
 - **Dokumen kebijakan retensi.** Mulai 16 Januari 2027 pengendali membutuhkannya (PP 33/2026

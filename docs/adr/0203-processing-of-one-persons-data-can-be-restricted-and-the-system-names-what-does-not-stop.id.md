@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
 
-<!-- i18n-source-hash: sha256:adf05a79255a9c6b7228d15a12970f97573ecf3ca3ed5fe6604f4ee1399bc9b7 -->
+<!-- i18n-source-hash: sha256:575cfabddf14b04e944630e35db34d5a38df355b0c1452f642cce4b0f76e1af2 -->
 
 # ADR-0203 — Pemrosesan data satu orang bisa dibatasi, dan sistem menyebut apa yang tidak berhenti
 
@@ -9,8 +9,10 @@
 - **Pengambil keputusan:** pemilik memutuskan tiga hal pada 27 Desember 2026 (bagian 7). ADR ini secara keseluruhan belum diterima.
 - **Terkait:** Issue #2403, #960, #2404, dan #2437; [ADR-0094](0094-a-data-subject-is-answered-per-tenant.id.md), [ADR-0138](0138-geolocation-attendance-evidence-verdict-only-off-by-default.id.md), [ADR-0202](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.id.md); [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md) P14.
 
-**Hanya dokumen.** Tidak ada yang di bawah ini sudah dibangun. Sebelum dibangun, ini
-bukan pengaman.
+**Yang sudah dibangun:** tabelnya, langkah-langkahnya, API-nya, putusan lokasi, dan
+purge-nya (potongan 2 dari #2403). **Belum dibangun:** layarnya, tanda di halaman karyawan
+dan halaman pengguna, penggajian (bagian 5), komisi, purge lainnya, dan pengulangan setelah
+pemulihan (#2437). Semua itu bukan pengaman sebelum dibangun.
 
 ## Konteks
 
@@ -45,7 +47,9 @@ permintaan:
   orangnya, atau identitas tidak terverifikasi); `applied`, lalu `lifted`. Setiap langkah
   menyimpan siapa dan kapan. Baris itu juga menyimpan kapan orangnya diberi tahu.
 - **Sebagian pemrosesan:** baris itu menyebut pemrosesan yang tetap berjalan, masing-masing
-  dengan salah satu dari tiga dasar hukum. Bila tidak menyebut apa pun, semuanya dibatasi.
+  dengan salah satu dari tiga dasar hukum, atau dengan `not_requested` bila orangnya tidak
+  meminta pemrosesan itu dihentikan. Bila tidak menyebut apa pun, semuanya dibatasi. Purge
+  menurut umur tidak bisa disebut.
 - **Riwayat:** paling banyak satu baris terbuka per orang. Permintaan baru adalah baris
   baru. Role aplikasi tidak bisa menghapus baris, sebuah trigger hanya mengizinkan langkah
   di atas, dan tidak ada purge yang membuang barisnya.
@@ -83,6 +87,9 @@ selesai, dan penerapan pembatasan mengambil kunci eksklusifnya, jadi pekerjaan y
 berjalan selesai dulu. Bila pertanyaannya gagal, putusan lokasi tidak dibuat, absensinya
 tetap tercatat, dan purge tidak menghapus apa pun.
 
+Purge sudah menunggu sejak **permintaannya**, bukan hanya sejak keputusannya: yang terhapus
+dalam 72 jam itu tidak bisa dikembalikan.
+
 ### 4. Siapa yang memutuskan, dan jamnya
 
 - Empat izin `data_lifecycle.processing_restriction`: `read`, `create` (mencatat
@@ -92,7 +99,9 @@ tetap tercatat, dan purge tidak menghapus apa pun.
   pembatasan atas dirinya. Menolak, menutup, atau mencabut miliknya sendiri ditolak dengan
   pesan yang jelas, kecuali tidak ada akun aktif lain di tenant itu yang memegang izinnya.
   Baris auditnya menandai keputusan seperti itu.
-- Kredensial mesin dan sesi bantuan tidak bisa memutuskan atau mencabut.
+- Kredensial mesin tidak bisa melakukan satu pun langkah ini. Sesi bantuan boleh mencatat
+  permintaan, tetapi tidak bisa memutuskan, mencabut, atau mencatat bahwa orangnya sudah
+  diberi tahu.
 - Penolakan wajib menyebut alasan dan salah satu dari tiga dasar hukum. Pencabutan menyebut
   apakah orangnya yang mengakhiri atau dasarnya sudah berakhir.
 - **Jam:** 72 jam sejak permintaan diterima untuk memutuskan, lalu 72 jam untuk memberi tahu

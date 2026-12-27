@@ -209,6 +209,34 @@ A replay is recorded as a disclosure (`replay: true`), and a table whose rows
 carry no `id` is named under `withheld`. `sql/1170` deletes the answers stored
 before this change and refuses rows in this scope from then on.
 
+## Requests to restrict processing (Issue #2403)
+
+A person may ask that their data is only stored and no longer used. The rules are in
+[ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md)
+(proposed). There is no screen yet; the API is under `/api/v1/data-lifecycle/processing-restrictions`.
+
+| Step                    | Call                                       | Permission `data_lifecycle.processing_restriction.` |
+| ----------------------- | ------------------------------------------ | --------------------------------------------------- |
+| Record the request      | `POST …` with `profileId`, when, a note    | `create`                                            |
+| Decide                  | `POST …/{id}/decide`: apply, refuse, close | `approve`                                           |
+| Say the person was told | `POST …/{id}/informed`                     | `approve`                                           |
+| End it                  | `POST …/{id}/lift`                         | `release`                                           |
+| Look                    | `GET …`, what is overdue first             | `read`                                              |
+
+- **No role gets these permissions by itself.** Give them to a role first. Without
+  somebody who can decide, a request only waits.
+- **Two clocks of 72 hours:** from the receipt to the decision, and from the decision until
+  the person was told. A late request stays marked as late.
+- **Read `coverage` in the answer.** Lines with `asks: false` do not stop by themselves.
+  Stop them by hand, or name them in `continues` with the ground.
+- **Stops by itself:** the location verdict at a clock-in (the clock-in is still recorded),
+  and the purge of old location verdicts, which waits from the moment of the request.
+- **Not in the note or the reasons:** health data and other details that the decision does
+  not need. These texts are part of the person's export.
+- **After a restore** a restriction made after the backup is gone, and nothing outside the
+  database names it (#2437). Until that is built, keep your own list of open restrictions
+  and enter them again.
+
 ## Legal hold
 
 `awcms_data_lifecycle_legal_holds` (RLS FORCE, tenant-scoped).

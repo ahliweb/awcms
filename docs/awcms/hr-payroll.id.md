@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:a6e695858cb21827f889a35bc6ac700b507685075ca1cd3af73cb77494ac5c6b -->
+<!-- i18n-source-hash: sha256:1a8481bf5ca7b6887161db4b34ea7af95a4a0b81cf49fbc14283084f09a21fad -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -2084,7 +2084,7 @@ komentar dukungan keputusan 24 Oktober 2026).
 | PS-01  | §7.5 ("Penerima bayar tidak pernah menjadi aktor"), §9 (baris trigger), §12 S10a, SOD23 dan SOD24                            | Implementasi dan tes di #957 dan #960                                                                                                                                        |
 | PS-02  | §7.4 (pembalikan run berbayar), §7.5 (R × C, R × A, rantai pembalikan), §9 (kolom, `recovery`), §12 S10b, SOD25 sampai SOD27 | Implementasi dan tes di #957 dan #960. Amendemen A1 ADR-0136 diterima (27 Desember 2026); L-C3 terjawab (§17.3): netting boleh, paling banyak 50 persen dari tiap pembayaran |
 | PS-03  | §7.5 ("Persetujuan terikat pada perhitungan"), §9 (`calculation_revision`, `totals_digest`), §12 S10c, SOD28, SOD29          | Implementasi dan tes di #957 dan #960                                                                                                                                        |
-| PS-04  | [Draf DPIA 2.0](dpia-hr-payroll-phase-3.id.md)                                                                               | Adopsi oleh pengendali (#976), sebelum tenant mengaktifkan payroll                                                                                                           |
+| PS-04  | [Draf DPIA 2.1](dpia-hr-payroll-phase-3.id.md)                                                                               | Adopsi oleh pengendali (#976), sebelum tenant mengaktifkan payroll                                                                                                           |
 
 Amendemen A1 sudah diterima, jadi #957 boleh menetapkan kolom pembalikannya. Yang tersisa
 sebelum go-live: §17.4.
