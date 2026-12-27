@@ -1464,7 +1464,7 @@ export type RecordHealthResult = {
  * (`awcms_channel_accounts_live_external_key`). Bun.SQL carries the SQLSTATE in
  * `errno`, not `code`. Anything else is not a lost claim and is rethrown.
  */
-function isClaimConflict(error: unknown): boolean {
+export function isClaimConflict(error: unknown): boolean {
   const failure = error as { errno?: unknown; constraint?: unknown } | null;
 
   return (

@@ -2171,7 +2171,9 @@ suite("channel_accounts HTTP surface (Issue #1140)", () => {
           status
         ).toEqual([]);
         await admin()`
-          UPDATE awcms_channel_accounts SET deleted_at = now() WHERE id = ${page}
+          UPDATE awcms_channel_accounts
+          SET deleted_at = now(), status = 'deleted'
+          WHERE id = ${page}
         `;
       }
 

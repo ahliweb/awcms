@@ -39,9 +39,8 @@ orangnya, sehingga:
 5. **Kapabilitas membutuhkan scope yang diberikan orangnya.** Pada koneksi
    percakapan, `reply`, `dm`, `comments`, dan `inbound` ditolak dengan
    `SCOPE_NOT_GRANTED` bila scope-nya tidak ada, saat dicatat dan sekali lagi pada
-   setiap pemakaian. Koneksi penerbitan tidak pernah membawa keempatnya untuk akun
-   Page, Instagram, atau YouTube; koneksi percakapan tidak pernah membawa
-   `publish`. Sidik scope sebagai bukti ditulis server, bukan orangnya. TikTok,
+   setiap pemakaian. Koneksi penerbitan tidak pernah membawa keempatnya, untuk
+   keenam penyedia sosial; koneksi percakapan tidak pernah membawa `publish`. Sidik scope sebagai bukti ditulis server, bukan orangnya. TikTok,
    Threads, dan LinkedIn belum punya daftar scope, jadi tidak ada yang diberikan
    untuk mereka pada koneksi percakapan.
 6. **Jawaban yang lebih luas daripada permintaan** diperlakukan menurut tujuan.
@@ -59,7 +58,10 @@ orangnya, sehingga:
    menyambungkan akun.
 9. **Akun dapat diarahkan ke koneksi baru** lewat
    `PUT /accounts/{id}/connection`: penyedia, tujuan, dan subjek yang sama. Koneksi
-   lama diakhiri. Akun yang pernah dicabut kembali tanpa kapabilitasnya.
+   lama diakhiri, kecuali akun hidup lain memakainya. Akun yang pernah dicabut
+   kembali tanpa kapabilitasnya. Bila akun eksternalnya dipegang tenant lain, atau
+   koneksinya berubah selama panggilan, tidak ada yang berubah. Menyebut koneksi
+   yang sekarang sekali lagi tidak memulihkan akun yang terdegradasi.
 10. **Setiap penyedia diterima lewat pull request sendiri** (pemilik), dan setiap
     konektor tetap mati sampai saat itu. YouTube diizinkan walaupun satu-satunya
     izin untuk menjawab juga membolehkan mengunggah dan menghapus video (pemilik);
@@ -82,16 +84,45 @@ membaca pesan pribadi.
 Mengakhiri grant di sini tidak mencabutnya di penyedia. Orangnya menghapus app itu
 di sana.
 
+## Yang belum dijanjikan pemisahan ini
+
+"Penerbit tidak pernah memegang token yang membaca pesan" diperiksa pada satu
+saat: penukaran kode, terhadap scope yang dilaporkan penyedia waktu itu. Tiga celah
+tersisa.
+
+- **Token penerbitan yang tersimpan bisa meluas kemudian.** Di Meta, izin
+  kemungkinan milik orang dan app, bukan milik satu token. Bila app yang sama
+  kemudian diotorisasi untuk percakapan, token penerbitan yang tersimpan
+  sebelumnya bisa mendapat hak membaca pesan, dan tidak ada yang mengetahuinya di
+  sini. **Syarat untuk menerima konektor percakapan Meta:** konektor itu memakai
+  app penyedia yang berbeda dari app penerbitan, kecuali uji dengan akun nyata
+  menunjukkan bahwa token penerbitan yang tersimpan tidak meluas. Konektor Google
+  tidak memakai otorisasi inkremental (`include_granted_scopes`).
+- **Koneksi dari sebelum `sql/1110` menjadi koneksi penerbitan tanpa
+  pemeriksaan.** Scope tokennya tidak diverifikasi. Konektor di repositori ini
+  tidak pernah meminta scope pesan atau komentar, tetapi tidak ada yang menanyakan
+  kepada penyedia apa yang dibawa token itu.
+- **TikTok, Threads, dan LinkedIn belum punya daftar scope pesan dan komentar,**
+  jadi jawaban yang lebih luas pada otorisasi penerbitan mereka tidak dikenali.
+  Pull request yang menerima konektor penerbitannya menambahkan daftar itu lebih
+  dulu.
+
 ## Konsekuensi
 
-- Mencatat `reply`, `dm`, `comments`, atau `inbound` pada koneksi penerbitan milik
-  akun Page, Instagram, atau YouTube sekarang ditolak, dan grant semacam itu yang
+- Migrasi dijalankan sebelum kode baru berjalan. Kode baru membaca kolom baru dan
+  gagal tanpanya (SQLSTATE 42703); rilis sebelumnya bekerja pada database yang
+  sudah dimigrasi.
+
+- Mencatat `reply`, `dm`, `comments`, atau `inbound` pada koneksi penerbitan
+  penyedia sosial sekarang ditolak, dan grant semacam itu yang
   sudah ada tidak berlaku lagi. Hanya role balasan yang akan memakainya, dan tidak
   ada yang memakai role itu.
 - Orang yang masuk lagi, berpindah tenant, atau memperbarui sesi di antara start
   dan callback harus memulai lagi.
 - Selama rollout, rilis sebelumnya tetap menulis koneksi penerbitan. State
   terbukanya tidak punya sesi, jadi rilis baru menolaknya.
+- Tujuan mengikat kedua job yang MEMAKAI token. Aplikasi web, job token, dan
+  rotasi kunci tetap membaca token untuk kedua tujuan, seperti sebelumnya.
 - Job yang dibobol dan memegang role-nya sendiri beserta key ring tetap bisa
   membaca token untuk tujuannya di semua tenant (ADR-0148, bagian 5). Tujuan
   memisahkan kedua job, bukan tenant.
@@ -107,8 +138,9 @@ di sana.
 
 ## Masih terbuka
 
-- Apakah satu app Meta boleh memegang kedua tujuan. App itu bisa melaporkan izin
-  yang diberikan untuk tujuan lain, lalu grant percakapan berakhir.
+- Apakah satu app Meta boleh memegang kedua tujuan; sampai uji nyata menjawabnya,
+  tidak boleh (lihat di atas). App itu juga bisa melaporkan izin yang diberikan
+  untuk tujuan lain, lalu grant percakapan berakhir.
 - Konektor percakapan Facebook harus menyebut `public_profile` di daftar scope-nya
   sendiri, karena Meta menambahkannya.
 - Tidak ada penyedia yang dihubungi. Fakta penyedia di issue #2358 dibaca pada

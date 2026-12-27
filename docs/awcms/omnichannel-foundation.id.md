@@ -110,7 +110,7 @@ Karena itu keempat sel ini `restricted` untuk jenis `business_account`. Jenis `c
 | Page Facebook | `pages_messaging`, `pages_manage_metadata` | `pages_manage_engagement`, `pages_read_user_content` | salah satu set      |
 | YouTube       | tidak ditawarkan                           | `youtube.force-ssl`                                  | hanya `reply`: sama |
 
-TikTok, Threads, dan LinkedIn belum punya daftar, jadi tidak ada yang diberikan untuk mereka pada koneksi percakapan.
+TikTok, Threads, dan LinkedIn belum punya daftar, jadi tidak ada yang diberikan untuk mereka pada koneksi percakapan. Koneksi penerbitan penyedia sosial mana pun tidak membawa keempatnya.
 
 ### 3.1 Register provider berfase-gerbang (Issue #1152, revisi register 2, 11 November 2026)
 

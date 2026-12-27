@@ -47,6 +47,15 @@ type Prepared = {
  * `accounts.disconnect` as well when an old connection would be ended,
  * `Idempotency-Key`, a conditional step-up, and a `warning` audit row.
  */
+/** The refusals that answer 409, with their message. Every other one is 422. */
+const CONFLICTS: Partial<Record<string, string>> = {
+  ACCOUNT_STATE_INVALID: "Enable the account before you connect it.",
+  // The same answer as a registration, so it never says who holds the id.
+  ACCOUNT_ALREADY_REGISTERED: "This external account is already registered.",
+  ACCOUNT_CONNECTION_CHANGED:
+    "The connection of this account changed meanwhile. Load the account and try again."
+};
+
 export const PUT = defineTenantRoute<Prepared>({
   workClass: "interactive",
   machineWrite: {
@@ -144,17 +153,18 @@ export const PUT = defineTenantRoute<Prepared>({
           tenantId,
           actor,
           prepared.id,
-          prepared.input.connectionId
+          prepared.input.connectionId,
+          account.connectionId
         );
 
         if (result.outcome === "not_found") return accountNotFound();
         if (result.outcome === "refused") {
+          const conflict = CONFLICTS[result.code];
+
           return fail(
-            result.code === "ACCOUNT_STATE_INVALID" ? 409 : 422,
+            conflict ? 409 : 422,
             result.code,
-            result.code === "ACCOUNT_STATE_INVALID"
-              ? "Enable the account before you connect it."
-              : "The account cannot use this connection."
+            conflict ?? "The account cannot use this connection."
           );
         }
 

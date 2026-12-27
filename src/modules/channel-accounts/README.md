@@ -79,11 +79,11 @@ Refresh is guarded by a **lease** (`acquireRefreshLease`, a compare-and-set on t
 
 `oauth/start` takes a `purpose`: `publishing` (default) or `conversation`. It is copied to the connection and never changes. No conversation connector is installed yet.
 
-- **Who reads the token.** The publisher sees publishing connections, the reply role conversation connections. Both are row policies.
-- **Capabilities.** `domain/connection-purpose.ts` holds the scopes each capability needs. A capability the connection does not cover answers `SCOPE_NOT_GRANTED`, when recorded and at each use.
+- **Who reads the token.** The publisher sees publishing connections, the reply role conversation connections. Both are row policies. The web application, the token jobs and the key rotation read both kinds.
+- **Capabilities.** `domain/connection-purpose.ts` holds the scopes each capability needs. A capability the connection does not cover answers `SCOPE_NOT_GRANTED`, when recorded and at each use. A publishing connection carries none of `reply`, `dm`, `comments` and `inbound`, for all six social providers.
 - **A wider answer.** On a conversation connection any scope nobody asked for ends the grant (`EXCHANGE_SCOPE_WIDER`); on a publishing one only a message or comment scope does.
 - **Connected.** Registering an account on, or pointing it at, an active connection whose subject is that account connects it. No job and no migration does. Nothing is queued for a `pending` account, so nothing is sent by connecting it.
-- **A new authorization.** `PUT accounts/{id}/connection` ends the old connection unless another live account uses it. A revoked account comes back without its capabilities.
+- **A new authorization.** `PUT accounts/{id}/connection` ends the old connection unless another live account uses it. A revoked account comes back without its capabilities. A lost claim (`409 ACCOUNT_ALREADY_REGISTERED`) and a connection that changed during the call (`409 ACCOUNT_CONNECTION_CHANGED`) change nothing. Naming the current connection again connects a `pending` account and leaves a `degraded` one degraded.
 
 ## The reply role `awcms_channel_reply` (Issue #2333)
 

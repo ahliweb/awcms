@@ -674,7 +674,8 @@ paths:
         For an account whose authorization ended or was revoked: name a new
         ACTIVE connection of the same provider and purpose whose token belongs to
         this account's external id, and the account becomes `connected`. Naming
-        the current connection again connects an account that is still `pending`.
+        the current connection again connects an account that is still `pending`
+        or was `revoked`; one that is `degraded` stays so.
         The previous connection is revoked and its token ciphertexts are deleted
         (`previousConnectionRevoked`), unless another live account uses it. An
         account that was `revoked` comes back WITHOUT the capabilities it had:
@@ -752,7 +753,12 @@ paths:
         "404":
           $ref: "#/components/responses/NotFound"
         "409":
-          description: "`ACCOUNT_STATE_INVALID` (the account is disabled) or `IDEMPOTENCY_CONFLICT`."
+          description: >-
+            Nothing changed. `ACCOUNT_STATE_INVALID` (the account is disabled),
+            `ACCOUNT_ALREADY_REGISTERED` (the external account is held already;
+            the same answer as a registration), `ACCOUNT_CONNECTION_CHANGED` (the
+            connection of the account changed during the call) or
+            `IDEMPOTENCY_CONFLICT`.
           content:
             application/json:
               schema:
@@ -1465,7 +1471,7 @@ paths:
         or `written_authorization` evidence kind (`PROVIDER_RESTRICTED`).
         `SCOPE_NOT_GRANTED`: the account's connection was authorized for another
         purpose (a `publishing` connection never carries `reply`, `dm`,
-        `comments` or `inbound` of a Facebook Page, Instagram or YouTube account;
+        `comments` or `inbound` of a social provider;
         a `conversation` connection never carries `publish`), or the person did
         not grant the scopes this capability needs. On a `conversation`
         connection a `scope_list_hash` evidence is written by the server from the
