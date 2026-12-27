@@ -13,7 +13,7 @@
  *   stamp" RED.
  * - Deleting `kind: "actor"` from `awcms_invitations.invited_by_tenant_user_id`
  *   turns the registry gate and "the invitation the person SENT" RED.
- * - Making `stripPayrollRows` drop `actorStampedRows` handling turns "a payroll
+ * - Making `stripExportRows` drop `actorStampedRows` handling turns "a payroll
  *   table's actor-stamped rows are stripped" RED.
  * - In `readActorStampedRows`: `IS DISTINCT FROM` -> `<>`, dropping the
  *   NOT-subject clause, disabling the read, and widening the column list to
@@ -27,7 +27,7 @@ import { buildSubjectPlan } from "../src/modules/data-lifecycle/domain/subject-d
 import { collectSubjectDataDescriptors } from "../src/modules/data-lifecycle/domain/subject-data-registry";
 import {
   storedRowIds,
-  stripPayrollRows,
+  stripExportRows,
   type ExportedTable
 } from "../src/modules/data-lifecycle/domain/subject-export-payroll";
 
@@ -199,15 +199,15 @@ describe("a payroll table's stored export body keeps no actor-stamped row", () =
   };
 
   test("a payroll table's actor-stamped rows are stripped, and their ids kept for the replay", () => {
-    const [stripped] = stripPayrollRows([table]);
+    const [stripped] = stripExportRows([table]);
 
     expect(stripped!.rows).toEqual([]);
     expect(stripped!.actorStampedRows).toEqual([]);
-    expect(stripped!.payrollRowIds).toEqual([
+    expect(stripped!.rowIds).toEqual([
       "00000000-0000-4000-8000-0000000000a1",
       "00000000-0000-4000-8000-0000000000a2"
     ]);
-    expect(storedRowIds(stripped!)).toEqual(stripped!.payrollRowIds!);
+    expect(storedRowIds(stripped!)).toEqual(stripped!.rowIds!);
   });
 
   test("a legacy un-stripped body still yields both classes of id", () => {

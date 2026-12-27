@@ -50,13 +50,19 @@ export async function dispatchWhatsappAttachments(
     ...dispatchOptions
   } = options;
   const began = performance.now();
-  const attachments: WhatsappAttachmentPhase = {
+  const attachments: Omit<WhatsappAttachmentPhase, "failedSources"> = {
     sources: attachmentSources ?? declaredWhatsappAttachmentSources(),
     fetchTimeoutMs,
-    failedSources: new Set(),
+    hungSources: new Set(),
     pausedSenders: new Set(),
     isOver: () => performance.now() - began >= runBudgetMs
   };
+  // A source that threw is left alone for that tenant only: what one tenant's
+  // files do to it says nothing about another's (Issue #2395). One that hangs is
+  // left alone by the whole run (`hungSources`), or two waits would use it up.
+  const failedSources = new Map(
+    tenantIds.map((tenantId) => [tenantId, new Set<string>()])
+  );
   // Another tenant starts each run, so a busy one cannot always be first.
   const start = Math.floor(Math.random() * tenantIds.length);
   let waiting = [...tenantIds.slice(start), ...tenantIds.slice(0, start)];
@@ -70,7 +76,10 @@ export async function dispatchWhatsappAttachments(
       try {
         const result = await dispatchWhatsappQueue(sql, tenantId, {
           ...dispatchOptions,
-          attachments
+          attachments: {
+            ...attachments,
+            failedSources: failedSources.get(tenantId)!
+          }
         });
 
         onResult?.(result);
