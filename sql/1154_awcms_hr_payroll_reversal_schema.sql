@@ -314,8 +314,8 @@ END;
 $awcms_hr_payroll$;
 
 -- What is open on a claim, counting the lines that were written before the given one,
--- or all of them. A line counts while it was not removed and its run is neither cancelled nor reversed, so a
--- reversal of the run gives its part back.
+-- or all of them. A line counts while it was not removed and its run is neither
+-- cancelled nor reversed, so a reversal of the run gives its part back.
 CREATE OR REPLACE FUNCTION awcms_hr_payroll_claim_rest(
   p_tenant uuid, p_claim uuid, p_before_at timestamptz, p_before_id uuid
 )

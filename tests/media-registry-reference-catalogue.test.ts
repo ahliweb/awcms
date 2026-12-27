@@ -25,7 +25,13 @@ const REFERENCE_WORDS =
   "media|image|logo|favicon|thumbnail|cover|hero|banner|attachment|poster|photo|avatar|picture";
 
 /** Columns that match the name shape but are not a reference to a registry row, with the reason. */
-const NOT_A_REFERENCE: Readonly<Record<string, string>> = {};
+const NOT_A_REFERENCE: Readonly<Record<string, string>> = {
+  // "recovery" and "recovers" contain "cover".
+  "awcms_hr_payroll_run_lines.recovers_line_id":
+    "Foreign key to awcms_hr_payroll_run_lines: the overpayment a payroll line takes back.",
+  "awcms_hr_payroll_recovery_approvals.recovery_line_id":
+    "Foreign key to awcms_hr_payroll_run_lines: the overpayment whose netting was approved."
+};
 
 function functionBody(name: string): string {
   const text = readFileSync(join(SQL_DIR, FILE), "utf8");

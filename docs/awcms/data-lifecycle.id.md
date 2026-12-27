@@ -93,20 +93,20 @@ Purge-nya dijalankan `bun run edge-cache:purge` dan menghormati legal hold atas
 Descriptor di bawah adalah **contoh target ERP** (belum terdaftar di
 kode — belum ada modul finance/inventory/HR-payroll):
 
-| Descriptor key                                  | Tabel                                               | Owner            | Mode        | Kelas retensi           |
-| ----------------------------------------------- | --------------------------------------------------- | ---------------- | ----------- | ----------------------- |
-| `logging.audit_events`                          | `awcms_audit_events`                                | `logging`        | `delegated` | `audit_security`        |
-| `finance.ledger_entries`                        | `awcms_ledger_entries`                              | `finance`        | `delegated` | `financial_record`      |
-| `hr_payroll.compensation`                       | `awcms_hr_compensation` (sudah dibangun)            | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.periods`                            | `awcms_hr_payroll_periods` (sudah dibangun)         | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.runs`                               | `awcms_hr_payroll_runs` (sudah dibangun)            | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.run_lines`                          | `awcms_hr_payroll_run_lines` (sudah dibangun)       | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.run_events`                         | `awcms_hr_payroll_run_events` (sudah dibangun)      | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.recovery_approvals` | `awcms_hr_payroll_recovery_approvals` (sudah dibangun) | `hr_payroll` | `delegated` | `financial_tax` |
-| `hr_payroll.deduction_types`                    | `awcms_hr_payroll_deduction_types` (sudah dibangun) | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `hr_payroll.*` (slip gaji, rekening pembayaran) | belum dibuat                                        | `hr_payroll`     | `delegated` | `financial_tax`         |
-| `integration.webhook_delivery_events`           | `awcms_webhook_delivery_events`                     | `integration`    | `delegated` | `operational_telemetry` |
-| `data_lifecycle.data_lifecycle_runs`            | `awcms_data_lifecycle_runs`                         | `data_lifecycle` | `generic`   | `operational_queue`     |
+| Descriptor key                                  | Tabel                                                  | Owner            | Mode        | Kelas retensi           |
+| ----------------------------------------------- | ------------------------------------------------------ | ---------------- | ----------- | ----------------------- |
+| `logging.audit_events`                          | `awcms_audit_events`                                   | `logging`        | `delegated` | `audit_security`        |
+| `finance.ledger_entries`                        | `awcms_ledger_entries`                                 | `finance`        | `delegated` | `financial_record`      |
+| `hr_payroll.compensation`                       | `awcms_hr_compensation` (sudah dibangun)               | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.periods`                            | `awcms_hr_payroll_periods` (sudah dibangun)            | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.runs`                               | `awcms_hr_payroll_runs` (sudah dibangun)               | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.run_lines`                          | `awcms_hr_payroll_run_lines` (sudah dibangun)          | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.run_events`                         | `awcms_hr_payroll_run_events` (sudah dibangun)         | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.recovery_approvals`                 | `awcms_hr_payroll_recovery_approvals` (sudah dibangun) | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.deduction_types`                    | `awcms_hr_payroll_deduction_types` (sudah dibangun)    | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `hr_payroll.*` (slip gaji, rekening pembayaran) | belum dibuat                                           | `hr_payroll`     | `delegated` | `financial_tax`         |
+| `integration.webhook_delivery_events`           | `awcms_webhook_delivery_events`                        | `integration`    | `delegated` | `operational_telemetry` |
+| `data_lifecycle.data_lifecycle_runs`            | `awcms_data_lifecycle_runs`                            | `data_lifecycle` | `generic`   | `operational_queue`     |
 
 ## Retensi data (per descriptor)
 
