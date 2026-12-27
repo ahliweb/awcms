@@ -115,8 +115,24 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
   let period: string;
   let employee: string;
 
+  /** What the migrations grant, read before the tests add the rights of Issue #960. */
+  let shipped: { table: string; grantee: string; may: string }[] = [];
+
   beforeAll(async () => {
     await setupIntegrationDatabase();
+    shipped = (await getAdminSql()`
+      SELECT table_name AS table, grantee,
+             string_agg(DISTINCT privilege_type, ',' ORDER BY privilege_type) AS may
+      FROM (
+        SELECT table_name, grantee, privilege_type
+        FROM information_schema.role_table_grants
+        UNION ALL
+        SELECT table_name, grantee, privilege_type
+        FROM information_schema.column_privileges
+      ) granted
+      WHERE table_name IN (SELECT unnest(string_to_array(${TABLES.join(",")}, ',')))
+        AND grantee IN ('awcms_app', 'awcms_worker', 'PUBLIC')
+      GROUP BY table_name, grantee`) as typeof shipped;
     await allowRunWrites();
   });
 
@@ -197,35 +213,19 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
     });
 
     test("the runtime role only reads runs, lines and events as shipped; the worker has nothing", async () => {
-      await forbidRunWrites();
       for (const table of TABLES) {
-        const rows = (await getAdminSql()`
-          SELECT grantee, string_agg(privilege_type, ',' ORDER BY privilege_type) AS may
-          FROM information_schema.role_table_grants
-          WHERE table_name = ${table} AND grantee IN ('awcms_app', 'awcms_worker', 'PUBLIC')
-          GROUP BY grantee
-        `) as { grantee: string; may: string }[];
-
-        expect({ table, rows }).toEqual({
+        expect({
           table,
-          rows: [{ grantee: "awcms_app", may: APP_MAY[table] }]
+          rows: shipped.filter((row) => row.table === table)
+        }).toEqual({
+          table,
+          rows: [{ table, grantee: "awcms_app", may: APP_MAY[table]! }]
         });
-        const columns = (await getAdminSql()`
-          SELECT column_name FROM information_schema.column_privileges
-          WHERE table_name = ${table} AND grantee = 'awcms_app'
-            AND privilege_type NOT IN (SELECT unnest(string_to_array(${APP_MAY[table]}, ',')))
-        `) as unknown[];
-        expect({ table, columns }).toEqual({ table, columns: [] });
         await assertRejected(
           getWorkerRoleSql().unsafe(`SELECT count(*) FROM ${table}`),
           /permission denied/
         );
       }
-      await assertRejected(
-        createRun(TENANT_A, alice.userId, period),
-        /permission denied/
-      );
-      await allowRunWrites();
     });
 
     test("another tenant sees nothing, moves nothing, and cannot point at our rows", async () => {
@@ -718,6 +718,17 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
       await addLine(TENANT_A, alice.userId, run, employee);
       await addLine(TENANT_A, alice.userId, run, own, { amount: "77" });
       await removeLines(TENANT_A, alice.userId, `employment_id = '${own}'`);
+      // It would leave the employee less than nothing, and its type is withdrawn.
+      const type = await publishedType();
+      const loan = await addLine(TENANT_A, alice.userId, run, employee, {
+        kind: "deduction",
+        element: "loan",
+        amount: "5000",
+        deductionTypeId: type,
+        evidenceRef: "doc:1"
+      });
+      await removeLines(TENANT_A, alice.userId, `id = '${loan}'`);
+      await decideDeductionType(TENANT_A, bob.userId, type, "retired");
       await move(TENANT_A, alice.userId, run, CALCULATE);
 
       expect(await readRun(run)).toMatchObject({
@@ -1730,62 +1741,71 @@ suite("hr_payroll runs: database invariants (Issue #957)", () => {
 
     test("a trigger on a table of the session cannot forge an event", async () => {
       const run = await runAt("calculated");
-      await move(TENANT_A, bob.userId, run, approve(1));
-      const event = (values: {
-        seq?: number;
-        from?: string;
-        to?: string;
-        revision?: number;
-        mode?: string;
-        actor?: string;
-        reason?: string | null;
-      }) => ({
-        seq: 4,
-        from: "approved",
+      const forge = (values: Partial<typeof truth>) => {
+        const event = { ...truth, ...values };
+
+        return asActor(TENANT_A, carol.userId, async (tx) => {
+          await tx.unsafe(`CREATE TEMP TABLE lever (x int) ON COMMIT DROP`);
+          await tx.unsafe(`
+            CREATE FUNCTION pg_temp.pull() RETURNS trigger LANGUAGE plpgsql AS $f$
+            BEGIN
+              INSERT INTO public.${EVENTS}
+                (tenant_id, run_id, seq, from_status, to_status,
+                 calculation_revision, sod_mode, actor_tenant_user_id, reason_code)
+              VALUES ('${TENANT_A}', '${run}', ${event.seq}, '${event.from}',
+                      '${event.to}', ${event.revision}, '${event.mode}',
+                      '${event.actor}', ${event.reason});
+              RETURN NEW;
+            END $f$`);
+          await tx.unsafe(
+            `CREATE TRIGGER pull BEFORE INSERT ON lever FOR EACH ROW EXECUTE FUNCTION pg_temp.pull()`
+          );
+          await tx.unsafe(`INSERT INTO lever VALUES (1)`);
+          await tx.unsafe(`DROP FUNCTION pg_temp.pull() CASCADE`);
+        });
+      };
+      const truth = {
+        seq: 3,
+        from: "calculated",
         to: "approved",
         revision: 1,
         mode: "strict",
         actor: bob.userId,
-        reason: null,
-        ...values
-      });
-      const forgeries = [
-        // A step that never happened, somebody else's name on one that did, and a
-        // second copy of the last one.
-        event({ to: "finalized" }),
-        event({ to: "calculated", actor: alice.userId, from: "approved" }),
-        event({ actor: carol.userId }),
-        event({ revision: 2 }),
-        event({ mode: "relaxed" }),
-        event({ reason: "x" }),
-        event({ seq: 9 }),
-        event({ from: "draft" }),
-        event({})
-      ];
+        reason: "NULL"
+      };
 
-      for (const forged of forgeries) {
-        await assertRejected(
-          asActor(TENANT_A, carol.userId, async (tx) => {
-            await tx.unsafe(`CREATE TEMP TABLE lever (x int) ON COMMIT DROP`);
-            await tx.unsafe(`
-              CREATE FUNCTION pg_temp.pull() RETURNS trigger LANGUAGE plpgsql AS $f$
-              BEGIN
-                INSERT INTO public.${EVENTS}
-                  (tenant_id, run_id, seq, from_status, to_status,
-                   calculation_revision, sod_mode, actor_tenant_user_id, reason_code)
-                VALUES ('${TENANT_A}', '${run}', ${forged.seq}, '${forged.from}',
-                        '${forged.to}', ${forged.revision}, '${forged.mode}',
-                        '${forged.actor}', ${forged.reason === null ? "NULL" : `'${forged.reason}'`});
-                RETURN NEW;
-              END $f$`);
-            await tx.unsafe(
-              `CREATE TRIGGER pull BEFORE INSERT ON lever FOR EACH ROW EXECUTE FUNCTION pg_temp.pull()`
-            );
-            await tx.unsafe(`INSERT INTO lever VALUES (1)`);
-          }),
-          /written only by the run|run_events_step_key/
+      // The approval happens with the log switched off, so its event is missing and
+      // only the comparison with the run stands between a forgery and the log.
+      await getAdminSql().unsafe(
+        `ALTER TABLE ${RUNS} DISABLE TRIGGER awcms_hr_payroll_runs_log`
+      );
+      try {
+        await move(TENANT_A, bob.userId, run, approve(1));
+      } finally {
+        await getAdminSql().unsafe(
+          `ALTER TABLE ${RUNS} ENABLE TRIGGER awcms_hr_payroll_runs_log`
         );
       }
+
+      for (const forged of [
+        { seq: 9 },
+        { from: "draft" },
+        { to: "finalized" },
+        { revision: 2 },
+        { mode: "relaxed" },
+        { actor: carol.userId },
+        { reason: "'x'" }
+      ]) {
+        await assertRejected(forge(forged), /written only by the run/);
+      }
+      expect(await eventCount(run)).toBe(2);
+
+      // The truth passes once, and never a second time.
+      await forge({});
+      await assertRejected(
+        forge({ seq: 4, from: "approved" }),
+        /run_events_step_key/
+      );
       expect(await eventCount(run)).toBe(3);
     });
 
