@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:a10cde9309c6a90abb9cb4255030e91a1bef53b7fef3fca1979849bea737f5ee -->
+<!-- i18n-source-hash: sha256:c4e321d06e3be6057ac31cb3bc5cee003a08cef2e6285911316662b5a45744a7 -->
 
 # `whatsapp_delivery`
 
@@ -481,6 +481,7 @@ Apa yang wajib dan dilarang bagi penerima tertulis pada tipenya, [`whatsapp-medi
 - **Teruskan `sender` dan `accountId` persis seperti diterima.** Tidak ada yang mengikat berkas itu padanya: dengan pengirim lain, penghapusan melewatkan permintaan itu, atau membatalkan milik orang lain.
 - **Periksa bahwa staf itu boleh melihat pesannya sebelum Anda meminta.** Modul ini tidak tahu siapa yang membukanya.
 - **Yang disimpan** ada di `sql/1070`: id, hash yang diumumkan, rujukan Anda, dan hash berkunci dari pengirim. Tidak pernah berkasnya, namanya, atau alamatnya.
+- **Modul penerima membersihkan sisanya sendiri.** Bila sebuah run berhenti di antara menyimpan byte dan mencatat berkasnya, tertinggal byte tanpa catatan. Modul ini tidak tahu letaknya: job modul itu sendiri yang menghapus sisa yang lebih tua dari satu hari.
 - **Jalankan `bun run db:migrate` (`sql/1070`) sebelum aplikasi web dan job versi baru.** Tanpa tabelnya pesan tetap terkirim, tetapi penghapusan penerima gagal, begitu juga seluruh purge antrean sebuah tenant, termasuk pesan lama: keduanya tidak boleh melewati sebuah tabel diam-diam.
 
 `bun run whatsapp:media:fetch` mengambil berkasnya, setiap dua menit, satu per satu, terpisah dari `whatsapp:dispatch` supaya berkas yang lambat tidak pernah menahan pesan:

@@ -79,7 +79,10 @@ export type ModuleWhatsappMediaReceiver = {
    * - Record the file in `runInTenant`, after the bytes are stored. When that
    *   throws `WhatsappMediaWithdrawnError`, remove the bytes and stop: the person
    *   was erased while you stored them, or another run has the file. Bytes
-   *   without a record are leftovers of a run that stopped; remove those too.
+   *   without a record are left behind when a run stops in between. This module
+   *   does not know where you store them, so your own cleanup job must remove
+   *   them: keep the bytes under the request id, and delete those older than a
+   *   day that have no record.
    * - The request ends after this returns, so while it runs
    *   `getInboundMediaStatus` still says `waiting`. An ended one is never opened
    *   again.
