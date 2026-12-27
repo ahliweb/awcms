@@ -216,7 +216,7 @@ const staleCount = backups.filter((backup) => !backup.fresh).length;
     {canSeeAnything && !loadError && (
       <section
         class="admin-section fade-in-up"
-        aria-label="OMES backup summary"
+        aria-label={t("OMES backup summary")}
       >
         <div class="admin-stat-card-grid stagger-children">
           <div class="admin-stat-card">

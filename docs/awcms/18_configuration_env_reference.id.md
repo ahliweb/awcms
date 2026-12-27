@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](18_configuration_env_reference.md)
 
-<!-- i18n-source-hash: sha256:0318f27a33964f5ddbea308fe3dc60da638aa5d2d716e7ddf8d3d3e3867f24e5 -->
+<!-- i18n-source-hash: sha256:f9c25e2ca4d80e9c6d47628c88977ce9a0fc3034ccaae46301d887572e3181f6 -->
 
 # Bagian 18 — Configuration dan Environment Reference
 
@@ -553,6 +553,12 @@ tinggi dan punya kewajiban retensi/audit jangka panjang.
 | `CRM_LEADS_ENCRYPTION_KEYS`    | –     | kosong  | Ya (secret) | Ring `keyId:base64` yang mengenkripsi setiap titik kontak lead (AES-256-GCM); kunci pertama menulis, semua membaca; tidak berbagi kunci dengan ring hash; khusus job `crm-leads:contacts:rekey` dan web |
 | `CRM_LEADS_HASH_KEYS`          | –     | kosong  | Ya (secret) | Ring `keyId:base64` yang mengunci hash titik kontak per tenant; aturan sama; khusus job `crm-leads:contacts:rekey` dan web                                                                              |
 | `CRM_LEADS_REKEY_DATABASE_URL` | –     | kosong  | Ya (secret) | Login `crm-leads:contacts:rekey` sebagai role `awcms_crm_lead_rekey` (`sql/954`, dikirim `NOLOGIN`); TANPA fallback dan tanpa login bersama di sampingnya; khusus job (Issue #1683)                     |
+
+Rotasi key ring kanal (Issue #2352, ADR-0148 bagian 5):
+
+| Var                                  | Wajib | Bawaan | Sensitif    | Fungsi                                                                                                                                                                                                                                      |
+| ------------------------------------ | ----- | ------ | ----------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `CHANNEL_SECRETS_REKEY_DATABASE_URL` | –     | kosong | Ya (secret) | Login `channel-accounts:secrets:rekey` sebagai role `awcms_channel_secret_rekey` (`sql/1086`, dikirim `NOLOGIN`); TANPA fallback dan tanpa login bersama di sampingnya; dari berkas secret milik job itu, tidak pernah dari environment web |
 
 ### ERP & integrasi bisnis — placeholder
 

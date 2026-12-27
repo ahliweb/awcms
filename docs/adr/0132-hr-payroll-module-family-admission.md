@@ -6,6 +6,7 @@
 - **Date:** 2026-10-08
 - **Decision maker:** ahliweb
 - **Extends:** [ADR-0011](0011-capability-ports-for-cross-module-collaboration.md) (consumers depend on a neutral port), [ADR-0034](0034-awcms-family-direct-use-templates-and-derived-pathway-removal.md) (an ERP domain module is built directly in `src/modules/`), [ADR-0063](0063-ownership-grants-run-through-the-authorization-chokepoint.md) (every handler authorizes through the chokepoint; ownership widens, never short-circuits), [ADR-0094](0094-a-data-subject-is-answered-per-tenant.md) (every table answers the data-subject question), [ADR-0126](0126-generic-multi-location-stock-ledger-module-admission.md) (append-only ledger, source identity), [ADR-0127](0127-generic-jurisdiction-neutral-tax-calculation-module.md) (effective-dated, jurisdiction-neutral rule versions), [ADR-0128](0128-generic-procurement-supplier-receiving-transfer-module-admission.md) (party reference by composite foreign key, classified identifiers, trigger-enforced state machine)
+- **Amended:** 2026-12-27 by [ADR-0201](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md), see the amendment at the end.
 - **Related:** Issue #916 (this admission); downstream `ahliweb/awcms-one#280` (epic, Wave A item A3) and its ADR-0040 (placement only: the `hr_payroll` family is upstream first); the Booking admission (Issue #915, ADR-0131, written in parallel) which consumes the staff-availability port defined here; [`docs/awcms/hr-payroll.md`](../awcms/hr-payroll.md) (PRD-lite per phase, state machines, ERD, permissions/RLS matrix, acceptance scenarios, threat and privacy analysis, provisional events, open questions); [`docs/awcms/21_module_admission_governance.md`](../awcms/21_module_admission_governance.md)
 
 ## Context
@@ -127,3 +128,13 @@ HR data is personal data about people who did not choose the tenant's software; 
 - **A rule expression language for payroll formulas:** an interpreter in the most sensitive module; the closed set of calculation kinds is reviewable and testable.
 - **Unlocking a locked period:** the unlock is where retroactive pay changes hide. Reverse and recalculate instead.
 - **Role-level SoD only:** a tenant with one super-role defeats it silently; the per-instance approver checks (approver differs from calculator and payer) cannot be configured away; the preparer-pair checks are lifted only by the audited `relaxed` mode (ADR-0136).
+
+## Amendment 2026-12-27 — the legal review is no longer a gate for payroll code (ADR-0201)
+
+- **Decision maker:** the owner, in the choice dialogue of 2026-12-27 (ADR-0201).
+- This is the project's own reading of the law, not legal advice: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md).
+
+- The phase 3 gate row of section 1 ("legal review of any jurisdiction profile") is replaced. Issues #957 to #961 may be built with the module off and without real data. A lawyer's review is optional.
+- What stays: the owner decisions, the encryption of payout accounts and the security review of that table row, and the go-live gate. Payroll cannot be enabled before the controller has adopted the DPIA and the addendum. The check of the DPIA itself is decided, not built.
+- Owner decision O5 (section 9) is answered: by default the tenant is controller and the operator is processor.
+- Payroll records are kept until 10 years after the end of the financial year in which the employment ended.

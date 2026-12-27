@@ -139,7 +139,10 @@ function toBreakdown(counts: Record<string, number>): BreakdownEntry[] {
     )}
 
     {canSeeAnything && !loadError && (
-      <section class="admin-section fade-in-up" aria-label="OMES fleet summary">
+      <section
+        class="admin-section fade-in-up"
+        aria-label={t("OMES fleet summary")}
+      >
         <div class="admin-stat-card-grid stagger-children">
           {readServers && (
             <div class="admin-stat-card">
@@ -307,7 +310,7 @@ function toBreakdown(counts: Record<string, number>): BreakdownEntry[] {
     )}
 
     {canSeeAnything && !loadError && (
-      <section class="admin-section fade-in-up" aria-label="OMES screens">
+      <section class="admin-section fade-in-up" aria-label={t("OMES screens")}>
         <h2 class="admin-section-title">{t("Screens")}</h2>
         <p class="admin-card-hint">
           {t(

@@ -276,7 +276,7 @@ const queueColumns = canRetryQueue ? 7 : 6;
   )}
 
   {canSeeAnything && !loadError && (
-    <section class="admin-section fade-in-up" aria-label="Sync summary">
+    <section class="admin-section fade-in-up" aria-label={t("Sync summary")}>
       <div class="admin-stat-card-grid stagger-children">
         {canReadNodes && (
           <div class="admin-stat-card">
@@ -444,7 +444,7 @@ const queueColumns = canRetryQueue ? 7 : 6;
           </option>
           {CONFLICT_STATUS_OPTIONS.map((value) => (
             <option value={value} selected={conflictStatusFilter === value}>
-              {value}
+              {syncStatusLabel(value)}
             </option>
           ))}
         </select>
@@ -590,7 +590,7 @@ const queueColumns = canRetryQueue ? 7 : 6;
           </option>
           {QUEUE_STATUS_OPTIONS.map((value) => (
             <option value={value} selected={queueStatusFilter === value}>
-              {value}
+              {syncStatusLabel(value)}
             </option>
           ))}
         </select>

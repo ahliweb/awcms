@@ -143,7 +143,7 @@ describe("Meta send rules", () => {
     expect(metaCategoryForPurpose("security")).toBe("AUTHENTICATION");
   });
 
-  test("free text only inside the window, and never for marketing", () => {
+  test("free text only inside the window, and never for marketing or a one-time code", () => {
     const base = {
       hasProviderTemplate: false,
       approval: null
@@ -157,6 +157,10 @@ describe("Meta send rules", () => {
     ).toEqual({ ok: false, reason: "OUTSIDE_SERVICE_WINDOW" });
     expect(
       decideMetaSend({ ...base, purpose: "marketing", windowOpen: true })
+    ).toEqual({ ok: false, reason: "TEMPLATE_NOT_APPROVED" });
+    // Issue #2254.
+    expect(
+      decideMetaSend({ ...base, purpose: "security", windowOpen: true })
     ).toEqual({ ok: false, reason: "TEMPLATE_NOT_APPROVED" });
   });
 

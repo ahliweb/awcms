@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:128e56c2ead70352e557a7a8b523c970c07709268d4b8d659ed77a778553951a -->
+<!-- i18n-source-hash: sha256:a305f31eb4f8baefce4539a6776b067ae617b0f47a097dc34b8fd2f5c3d7dcd2 -->
 
 # Adendum DPIA penggajian yang disetujui (per deployment)
 
@@ -18,36 +18,53 @@ fail-closed (penggajian tidak bisa diaktifkan).
 
 ## Bagaimana gerbang memakainya
 
-Gerbang terbuka hanya setelah pengendali mengadopsi **keduanya**, DPIA platform
-(dokumen A) dan adendum. `HR_PAYROLL_DPIA_ADDENDUM_REF`,
-`HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON` dan `HR_PAYROLL_DPIA_ADDENDUM_SHA256`
-menamai berkas, tanggal persetujuan, dan digest-nya, dan
-`HR_PAYROLL_DPIA_ADOPTED_VERSION` menyebut versi dokumen A yang diadopsi, yang
-harus versi terkininya. Tanpa keempatnya, berbentuk benar, modul `hr_payroll` tidak bisa
-diaktifkan untuk tenant (`409 PAYROLL_DPIA_ADDENDUM_REQUIRED`) dan setiap
-endpoint ber-guard miliknya menjawab `403 PAYROLL_DPIA_ADDENDUM_REQUIRED`, apa
-pun yang dipegang pemanggil. `bun run config:validate` dan
-`bun run security:readiness` memeriksa tambahan bahwa berkas ada, cocok dengan
-digest-nya, ber-`status: approved` dan ber-`template-version` terkini, menyebut
-penandatangan, mencatat versi, tanggal, dan jabatan pengadopsi (tanpa nama) dari
-adopsi dokumen A, mempertahankan setiap bagian wajib, dan tidak punya penanda
-kurung-siku-ganda yang belum terisi. Tinjauan penasihat hukum bersifat opsional:
-`counsel-reviewed-on` boleh tidak ada atau `none`; tanggal yang ditulis di sana
-harus tanggal nyata yang tidak di masa depan.
-
-Adendum yang ditulis untuk templat lebih lama ditolak sampai templat terkini
-diisi dan diadopsi.
-
-Menyunting adendum yang sudah disetujui mengubah digest-nya: gerbang memerah
-sampai pengendali menyetujui ulang dan variabel digest diperbarui. Itu hambatan
-yang disengaja, bukan cacat.
+Gerbang baru terbuka setelah pengendali mengadopsi **kedua** dokumen, yaitu DPIA
+platform (dokumen A) dan adendumnya. `HR_PAYROLL_DPIA_ADDENDUM_REF`,
+`HR_PAYROLL_DPIA_ADDENDUM_APPROVED_ON`, `HR_PAYROLL_DPIA_ADDENDUM_SHA256` dan
+`HR_PAYROLL_DPIA_ADOPTED_VERSION` (harus versi DPIA yang berlaku) menamai berkas,
+tanggal persetujuan, digest, dan versi yang diadopsi. Tanpa keempatnya, berbentuk
+benar, modul `hr_payroll` tidak bisa diaktifkan untuk tenant
+(`409 PAYROLL_DPIA_ADDENDUM_REQUIRED`) dan setiap endpoint ber-guard miliknya
+menjawab `403 PAYROLL_DPIA_ADDENDUM_REQUIRED`, apa pun yang dipegang pemanggil.
+`bun run config:validate` dan `bun run security:readiness` memeriksa tambahan bahwa
+berkas ada, cocok dengan digest-nya, ber-`status: approved`, memakai
+`template-version` yang berlaku, menyebut penandatangan, mencatat versi, tanggal, dan
+peran (tanpa nama) adopsi DPIA, mempertahankan setiap bagian wajib, dan tidak punya
+penanda kurung-siku-ganda yang belum terisi. Tinjauan penasihat hukum opsional:
+`counsel-reviewed-on` boleh tidak ada atau `none`; tanggal di sana harus nyata dan
+tidak di masa depan. Kunci yang diisi dua kali atau judul catatan gerbang kedua
+ditolak, dan baris di dalam blok kode atau komentar HTML tidak dibaca. Adendum yang
+ditulis untuk templat sebelumnya ditolak sampai templat yang berlaku dilengkapi dan
+diadopsi.
 
 ## Yang tidak dibuktikan gerbang
 
 Bahwa penandatangan adalah orang yang disebut catatan, atau bahwa isinya memadai
 secara hukum. Ia membuktikan sebuah deployment tidak bisa go-live tanpa dokumen
 yang lengkap, disahkan, dan tidak diubah. Kecukupan hukum tetap pada pengendali
-(keputusan pemilik K13); repositori ini bukan nasihat hukum.
+(keputusan pemilik K13). Repositori ini memuat pembacaan proyek atas hukum, bukan
+nasihat hukum
+([`legal-basis-and-retention.id.md`](../legal-basis-and-retention.id.md)).
+
+## Perubahan mana yang menaikkan versi DPIA
+
+Gerbang hanya menerima adopsi versi DPIA yang berlaku (`PAYROLL_DPIA_VERSION`, harus
+persis sama). Hanya perubahan yang mengubah risiko, tujuan, data, penerima, atau
+tindakan pengendalian yang menaikkan versi itu; perubahan redaksional tidak. Sebuah
+uji mengunci digest teks DPIA, sehingga setiap suntingan diputuskan termasuk yang mana.
+
+Kenaikan versi menutup penggajian pada deployment yang sedang berjalan saat upgrade
+yang membawanya, sampai pengendali mengadopsi versi baru atau deployment mengosongkan
+keempat variabel (penggajian mati).
+
+"Hari ini" untuk tanggal dalam catatan gerbang adalah tanggal menurut UTC. Tanggal
+hari ini yang diisikan antara pukul 00.00 dan 07.00 WIB ditolak sampai pukul 07.00.
+
+## Repositori ini publik
+
+Adendum yang disetujui menyebut penandatangan dan menguraikan siapa yang dapat
+menjangkau data gaji. Jangan menambahkannya ke template publik. Deployment menyimpannya
+di fork privatnya sendiri.
 
 Rancangannya, dan alasan ia ditegakkan di jalur pengaktifan modul serta di
 chokepoint `authorizeInTransaction`, ada di

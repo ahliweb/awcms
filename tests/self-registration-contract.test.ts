@@ -43,7 +43,8 @@ describe("the public registration page", () => {
     expect(form).toBeDefined();
     expect(form).not.toContain("novalidate");
     expect(address).toContain("pattern={NEW_ACCOUNT_ADDRESS_PATTERN}");
-    expect(address).toMatch(/title="[^"]+"/);
+    // The sentence is translated since Issue #2247, so it arrives through `tx`.
+    expect(address).toMatch(/title=\{tx\(\s*"register",\s*"[^"]+"\s*\)\}/);
   });
 });
 
