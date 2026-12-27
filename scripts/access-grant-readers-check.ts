@@ -175,7 +175,7 @@ export const GRANT_READERS: readonly GrantReaderEntry[] = [
   {
     file: "src/modules/identity-access/application/granter-bounds.ts",
     reason:
-      "The bound on a role grant (ADR-0191 step 3a). It compares two key sets: what the TARGET role confers (a join over `awcms_role_permissions`, which is not a grant read) and what the GRANTER holds tenant-wide, which it reads through `activeRoleGrants` like every other reader, with the `scope_type = 'tenant'` predicate that `holdsTenantWidePermissionKey` also uses. It does not decide a request's permission; it bounds what an administrator may hand out."
+      "The bound on a role grant (ADR-0191 step 3a). It compares two key sets: what the TARGET role confers (a join over `awcms_role_permissions`, which is not a grant read) and what the GRANTER holds tenant-wide, which it reads through `activeRoleGrants` like every other reader, with the `scope_type = 'tenant'` predicate that `holdsTenantWidePermissionKey` also uses. For a business-scope assignment it also reads the granter's scoped keys at that scope and above it (ADR-0191 amendment 4). It does not decide a request's permission; it bounds what an administrator may hand out."
   },
   {
     file: "src/modules/identity-access/application/access-directory.ts",

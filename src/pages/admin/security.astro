@@ -163,50 +163,56 @@ const providers: AuthProviderView[] =
 const MFA_LEVELS = [
   {
     value: "optional",
-    label: "Optional",
-    hint: "Users may enrol a factor. Nothing is required."
+    label: t("Optional"),
+    hint: t("Users may enrol a factor. Nothing is required.")
   },
   {
     value: "required_for_privileged",
-    label: "Required for privileged users",
-    hint: "Anyone holding a non-read permission must have a factor to sign in."
+    label: t("Required for privileged users"),
+    hint: t(
+      "Anyone holding a non-read permission must have a factor to sign in."
+    )
   },
   {
     value: "required_for_all",
-    label: "Required for everyone",
-    hint: "Every user in this tenant must have a factor to sign in."
+    label: t("Required for everyone"),
+    hint: t("Every user in this tenant must have a factor to sign in.")
   }
 ] as const;
 
 const statusRows: { label: string; value: string; state: "on" | "off" }[] = [
   {
-    label: "Online security gate",
+    label: t("Online security gate"),
     value: deployment.onlineSecurityActive
-      ? `Active (profile: ${deployment.onlineSecurityProfile})`
-      : `Inactive (profile: ${deployment.onlineSecurityProfile})`,
+      ? t("Active (profile: {profile})", {
+          profile: deployment.onlineSecurityProfile
+        })
+      : t("Inactive (profile: {profile})", {
+          profile: deployment.onlineSecurityProfile
+        }),
     state: deployment.onlineSecurityActive ? "on" : "off"
   },
   {
-    label: "Turnstile bot protection",
+    label: t("Turnstile bot protection"),
     value: deployment.turnstileActive
-      ? "Enforced on login, setup and password recovery"
+      ? t("Enforced on login, setup and password recovery")
       : deployment.turnstileEnabled
-        ? "Switched on, but inert — the online security gate is not active"
-        : "Off",
+        ? t("Switched on, but inert — the online security gate is not active")
+        : t("Off"),
     state: deployment.turnstileActive ? "on" : "off"
   },
   {
-    label: "MFA enrolment",
+    label: t("MFA enrolment"),
     value: deployment.mfaEnrollmentEnabled
-      ? "Available to users"
-      : "Closed — an existing factor is still honoured at sign-in",
+      ? t("Available to users")
+      : t("Closed — an existing factor is still honoured at sign-in"),
     state: deployment.mfaEnrollmentEnabled ? "on" : "off"
   },
   {
-    label: "OIDC / SSO sign-in",
+    label: t("OIDC / SSO sign-in"),
     value: deployment.ssoEnabled
-      ? "Available"
-      : "Off — provider configuration is still reachable",
+      ? t("Available")
+      : t("Off — provider configuration is still reachable"),
     state: deployment.ssoEnabled ? "on" : "off"
   }
 ];

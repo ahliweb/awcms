@@ -1,11 +1,14 @@
 import { describe, expect, test } from "bun:test";
 
+import * as granterBounds from "../src/modules/identity-access/application/granter-bounds";
 import {
   assertRolesWithinGranterBounds,
   countKeysOverBound,
+  countKeysOverGranterBound,
   DEFAULT_GRANTER_BOUND_MODE,
   resolveGranterBoundMode,
   RoleNotWithinHoldingsError,
+  type GranterHoldings,
   type TargetPermission
 } from "../src/modules/identity-access/application/granter-bounds";
 import { assignRole } from "../src/modules/identity-access/application/user-admin";
@@ -241,6 +244,123 @@ describe("assertRolesWithinGranterBounds: the switch", () => {
   });
 });
 
+describe("the scope argument (ADR-0191 amendment 4)", () => {
+  const A = { scopeType: "office", scopeId: "aaaa" };
+  const B = { scopeType: "office", scopeId: "bbbb" };
+
+  /** K1 is held tenant-wide; K2 only at the scopes named in `scopedAt`. */
+  function scopedTx(scopedAt: string[]) {
+    const queries: string[] = [];
+    const row = (action: string) => ({
+      module_key: "a",
+      activity_code: "b",
+      action
+    });
+    const tx = ((strings: TemplateStringsArray, ...values: unknown[]) => {
+      const sql = strings.join("?");
+
+      queries.push(sql);
+      if (sql.includes("r.role_code = 'owner'")) return Promise.resolve([]);
+      if (sql.includes("grants.scope_type <> 'tenant'")) {
+        const asked = values.find(Array.isArray) as string[];
+
+        return Promise.resolve(
+          asked.some((key) => scopedAt.includes(key)) ? [row("two")] : []
+        );
+      }
+      if (sql.includes("grants.scope_type = 'tenant'")) {
+        return Promise.resolve([row("one")]);
+      }
+
+      return Promise.resolve([]);
+    }) as unknown as Bun.SQL;
+
+    return { tx, queries };
+  }
+
+  const targets = [perm("a.b.one"), perm("a.b.two")];
+
+  test("without it no scoped grant is read: the callers that pass none keep their answer and their queries", async () => {
+    for (const scopes of [undefined, []]) {
+      const { tx, queries } = scopedTx(["office:aaaa"]);
+
+      expect(
+        await countKeysOverGranterBound(
+          tx,
+          TENANT,
+          GRANTER,
+          targets,
+          undefined,
+          scopes
+        )
+      ).toBe(1);
+      expect(queries.some((q) => q.includes("<> 'tenant'"))).toBe(false);
+      // `activeRoleGrants` is a nested fragment, so it counts as a query here.
+      expect(
+        queries.filter((q) => q.includes("SELECT DISTINCT p.module_key"))
+      ).toHaveLength(1);
+    }
+  });
+
+  test("a scoped key counts at the named scope only", async () => {
+    const { tx } = scopedTx(["office:aaaa"]);
+    const over = (scope: typeof A) =>
+      countKeysOverGranterBound(tx, TENANT, GRANTER, targets, undefined, [
+        scope
+      ]);
+
+    expect(await over(A)).toBe(0);
+    expect(await over(B)).toBe(1);
+  });
+
+  test("one memo never answers a tenant-wide or another scope's question from a scoped one", async () => {
+    const { tx } = scopedTx(["office:aaaa"]);
+    const memo = new Map<string, GranterHoldings>();
+    const over = (scopes?: Array<typeof A>) =>
+      countKeysOverGranterBound(tx, TENANT, GRANTER, targets, memo, scopes);
+
+    expect(await over([A])).toBe(0);
+    expect(await over()).toBe(1);
+    expect(await over([B])).toBe(1);
+    expect(await over([A])).toBe(0);
+    expect([...memo.keys()]).toContain(GRANTER);
+  });
+
+  test("scoped keys stop counting while scope-qualified evaluation is rolled back", async () => {
+    const { tx, queries } = scopedTx(["office:aaaa"]);
+
+    expect(
+      await granterBounds.fetchScopedPermissionKeySet(
+        tx,
+        TENANT,
+        GRANTER,
+        [A],
+        false
+      )
+    ).toEqual(new Set());
+    expect(queries).toEqual([]);
+  });
+
+  test("the scope rule runs no query at all in off", async () => {
+    const { tx, queries } = scopedTx([]);
+
+    await granterBounds.assertScopeWithinGranterBounds(
+      tx,
+      {
+        tenantId: TENANT,
+        granterTenantUserId: GRANTER,
+        scope: { ...A, ancestorScopes: [] },
+        path: "assign_business_scope",
+        resourceType: "tenant_user",
+        resourceId: TARGET_USER,
+        now: new Date()
+      },
+      "off"
+    );
+    expect(queries).toEqual([]);
+  });
+});
+
 describe("assignRole: ordering", () => {
   test("a self-assignment is still refused before any read (unswitched)", async () => {
     const { tx, queries } = fakeTx({ targetKeys: [], heldKeys: [] });
@@ -296,6 +416,10 @@ describe("the call sites are pinned (the full gate is access:granter-bounds:chec
     [
       "src/pages/api/v1/access/delegated-grants/index.ts",
       'path: "approve_delegated_access"'
+    ],
+    [
+      "src/modules/identity-access/application/business-scope-assignment-service.ts",
+      'path: "assign_business_scope"'
     ]
   ];
 

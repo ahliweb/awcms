@@ -20,6 +20,7 @@ import {
   formatReport,
   MAX_WINDOW_DAYS
 } from "../src/modules/identity-access/application/granter-bounds-impact-report";
+import { officeScopeHierarchyPortAdapter } from "../src/modules/tenant-admin/application/office-scope-hierarchy-port-adapter";
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -95,7 +96,8 @@ async function main(): Promise<void> {
           new Date(),
           args.days,
           undefined,
-          args.max
+          args.max,
+          officeScopeHierarchyPortAdapter
         ),
       { workClass: "maintenance" }
     );
