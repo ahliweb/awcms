@@ -36,6 +36,8 @@ import { logAdminPageError } from "../../../lib/logging/error-log";
 import { getTranslatorFor } from "../../../lib/i18n";
 import {
   challengeOutcomeLabel,
+  consentModeLabel,
+  noticeLawfulBasisLabel,
   consentPurposeLabel,
   interactionTypeLabel,
   originViaLabel,
@@ -106,7 +108,7 @@ const text = (value: string | null) => (value === null ? dash : value);
 <AdminLayout
   title={t("Website submission")}
   description={t(
-    "One submission with its consent record and provenance. Contact details are masked."
+    "One submission with its consent or notice and its provenance. Contact details are masked."
   )}
 >
   <p class="admin-card-hint">
@@ -280,18 +282,43 @@ const text = (value: string | null) => (value === null ? dash : value);
         aria-labelledby="website-engagement-consent-title"
       >
         <h2 class="admin-section-title" id="website-engagement-consent-title">
-          {t("Consent")}
+          {t("Consent or notice")}
         </h2>
         <dl class="admin-detail-list" id="website-engagement-consent">
+          <dt>{t("What the form does")}</dt>
+          <dd data-consent-mode={submission.consent.mode}>
+            {submission.consent.mode === null
+              ? dash
+              : consentModeLabel(t, submission.consent.mode)}
+          </dd>
+          {submission.consent.noticeLawfulBasis && (
+            <>
+              <dt>{t("Legal basis")}</dt>
+              <dd data-notice-basis={submission.consent.noticeLawfulBasis}>
+                {noticeLawfulBasisLabel(
+                  t,
+                  submission.consent.noticeLawfulBasis
+                )}
+              </dd>
+            </>
+          )}
+          {submission.consent.noticeLawfulBasisReference && (
+            <>
+              <dt>{t("Reference to your analysis")}</dt>
+              <dd>{submission.consent.noticeLawfulBasisReference}</dd>
+            </>
+          )}
           <dt>{t("Purposes")}</dt>
           <dd>
             {submission.consent.purposes.length === 0
-              ? dash
+              ? submission.consent.mode === "notice"
+                ? t("None: the website showed a notice")
+                : dash
               : submission.consent.purposes
                   .map((purpose) => consentPurposeLabel(t, purpose))
                   .join(", ")}
           </dd>
-          <dt>{t("Consent copy version")}</dt>
+          <dt>{t("Text version")}</dt>
           <dd>{text(submission.consent.copyVersion)}</dd>
           <dt>{t("Shown on page")}</dt>
           <dd>{text(submission.consent.pagePath)}</dd>
@@ -351,7 +378,7 @@ const text = (value: string | null) => (value === null ? dash : value);
           </h2>
           <p class="admin-card-hint">
             {t(
-              "Withdrawing is permanent. The contact details are erased and downstream consumers are told to stop using this submission. The consent record and attribution are kept."
+              "Withdrawing is permanent. The contact details are erased and downstream consumers are told to stop using this submission. The record of the consent or notice and the attribution are kept."
             )}
           </p>
           <p

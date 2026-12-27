@@ -173,12 +173,12 @@ export const websiteEngagementModule = defineModule({
       archive: {
         archivable: false,
         rationale:
-          "The rows are a visitor's own words and identifiers, held under their consent for a stated purpose. Archiving them would keep personal data beyond the window the controller set, which is exactly what retention exists to stop; the downstream CRM, not this intake, is where a lead that became a customer is kept."
+          "The rows are a visitor's own words and identifiers, held for the purpose the website stated. Archiving them would keep personal data beyond the window the controller set, which is exactly what retention exists to stop; the downstream CRM, not this intake, is where a lead that became a customer is kept."
       },
       deletion: {
         mode: "hard_delete",
         rationale:
-          "Once the retention window passes, the consent that justified holding the contact details has lapsed. The outbox event carries only an opaque reference, so nothing else needs the row. A withdrawn submission is removed by the same purge; withdrawal marks it and stops downstream use immediately."
+          "Once the retention window passes, the reason to hold the contact details has lapsed. The outbox event carries only an opaque reference, so nothing else needs the row. A withdrawn submission is removed by the same purge; withdrawal marks it and stops downstream use immediately."
       },
       legalHold: { applicable: true, precedence: "overrides_retention" },
       requiredIndexes: [
@@ -224,7 +224,7 @@ export const websiteEngagementModule = defineModule({
       exportable: false,
       erasure: "retain_under_obligation",
       rationale:
-        "What a visitor typed into a website form, held under the explicit consent recorded on the same row (the purpose, the exact consent copy version, the page and the moment). Personal data, and `retain_under_obligation` here means 'until the controller-set retention window, or a withdrawal by the controller which stops downstream use at once': the registry cannot find a visitor by tenant user, so a subject request can be answered by a module that uses the keyed email/phone hashes (the `website_submission` port) and a withdrawal; the row is then removed by retention.",
+        "What a visitor typed into a website form, held under the consent, or after the notice, recorded on the same row (the purposes ticked, the exact copy version, the page and the moment of a consent). Personal data, and `retain_under_obligation` here means 'until the controller-set retention window, or a withdrawal by the controller which stops downstream use at once': the registry cannot find a visitor by tenant user, so a subject request can be answered by a module that uses the keyed email/phone hashes (the `website_submission` port) and a withdrawal; the row is then removed by retention.",
       redactedColumns: [
         "contact_encrypted",
         "email_hash",
