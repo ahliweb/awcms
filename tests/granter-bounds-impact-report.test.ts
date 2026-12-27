@@ -215,8 +215,23 @@ describe("granter-bounds impact report: formatting and arguments", () => {
         }
       ]
     },
+    liveConfinements: { people: 3, withOne: 2, canEndLast: 0 },
     verdict: { ready: false, reasons: ["x"] }
   };
+
+  test("prints who has a single confinement and how many people can end it", () => {
+    const line = (canEndLast: number) =>
+      formatReport({
+        ...report,
+        liveConfinements: { people: 3, withOne: 2, canEndLast }
+      }).find((entry) => entry.includes("liveConfinements"));
+
+    expect(line(1)).toBe(
+      "  liveConfinements: people=3 withOne=2 canEndLast=1 (informational: under enforce only people who are not confined end a last one)"
+    );
+    expect(line(0)).toContain("NOBODY can end a last one under enforce");
+    expect(line(1)).not.toContain("NOBODY");
+  });
 
   test("prints the active scope assignments as informational", () => {
     const text = formatReport(report).join("\n");

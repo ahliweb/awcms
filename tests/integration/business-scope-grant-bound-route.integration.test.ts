@@ -34,6 +34,7 @@ import {
 } from "../../src/lib/auth/session-token";
 import { POST as setupInitialize } from "../../src/pages/api/v1/setup/initialize";
 import { POST as createAssignment } from "../../src/pages/api/v1/identity/business-scope/assignments/index";
+import { POST as revokeAssignment } from "../../src/pages/api/v1/identity/business-scope/assignments/[id]/revoke";
 
 const OWNER_PASSWORD = randomBytes(12).toString("hex") + "-Aa1!";
 const MODE = "IDENTITY_ACCESS_GRANTER_BOUND_MODE";
@@ -43,6 +44,7 @@ let tenantId = "";
 let ownerUserId = "";
 let granterId = "";
 let granterToken = "";
+let revokerToken = "";
 let targetId = "";
 let smallRole = "";
 let bigRole = "";
@@ -72,6 +74,49 @@ function post(body: Record<string, unknown>, key: string) {
     routePattern: PATH,
     locals: { correlationId: crypto.randomUUID() }
   });
+}
+
+function postRevoke(id: string, key: string) {
+  return invoke<Answer>(revokeAssignment, {
+    method: "POST",
+    path: `${PATH}/${id}/revoke`,
+    headers: {
+      "content-type": "application/json",
+      "x-awcms-tenant-id": tenantId,
+      authorization: `Bearer ${revokerToken}`,
+      "idempotency-key": key
+    },
+    body: { revokeReason: "no longer needed" },
+    params: { id },
+    routePattern: `${PATH}/[id]/revoke`,
+    locals: { correlationId: crypto.randomUUID() }
+  });
+}
+
+/** Confines a person to `officeId`; returns the assignment id. */
+async function confine(userId: string, officeId: string): Promise<string> {
+  const rows = (await admin()`
+    INSERT INTO awcms_business_scope_assignments
+      (tenant_id, tenant_user_id, scope_type, scope_id, effective_from,
+       granted_by_tenant_user_id, status)
+    VALUES (${tenantId}, ${userId}, 'office', ${officeId},
+            now() - interval '1 day', ${ownerUserId}, 'active')
+    RETURNING id::text AS id
+  `) as { id: string }[];
+
+  return rows[0]!.id;
+}
+
+async function openSession(identityId: string): Promise<string> {
+  const token = generateSessionToken();
+
+  await admin()`
+    INSERT INTO awcms_sessions (tenant_id, identity_id, token_hash, expires_at)
+    VALUES (${tenantId}, ${identityId}, ${hashSessionToken(token)},
+            now() + interval '8 hours')
+  `;
+
+  return token;
 }
 
 async function seedPerson(label: string): Promise<[string, string]> {
@@ -183,12 +228,7 @@ suite("the assignment route under the granter bound (Issue #2176)", () => {
 
     granterId = granter;
     [targetId] = await seedPerson("scope-target");
-    granterToken = generateSessionToken();
-    await sql`
-      INSERT INTO awcms_sessions (tenant_id, identity_id, token_hash, expires_at)
-      VALUES (${tenantId}, ${granterIdentity}, ${hashSessionToken(granterToken)},
-              now() + interval '8 hours')
-    `;
+    granterToken = await openSession(granterIdentity);
 
     smallRole = await seedRole("scope-small", [
       "identity_access.business_scope_assignments.create"
@@ -205,13 +245,21 @@ suite("the assignment route under the granter bound (Issue #2176)", () => {
     officeA = await seedOffice("branch-a");
     officeB = await seedOffice("branch-b");
     // The granter is confined to branch A.
+    await confine(granterId, officeA);
+
+    // So is the revoker, who holds the revoke key and nothing else.
+    const [revokerId, revokerIdentity] = await seedPerson("scope-revoker");
+    const revokeRole = await seedRole("scope-revoke", [
+      "identity_access.business_scope_assignments.revoke"
+    ]);
+
+    revokerToken = await openSession(revokerIdentity);
     await sql`
-      INSERT INTO awcms_business_scope_assignments
-        (tenant_id, tenant_user_id, scope_type, scope_id, effective_from,
-         granted_by_tenant_user_id, status)
-      VALUES (${tenantId}, ${granterId}, 'office', ${officeA},
-              now() - interval '1 day', ${ownerUserId}, 'active')
+      INSERT INTO awcms_access_policies
+        (tenant_id, subject_type, tenant_user_id, role_id, scope_type, scope_id)
+      VALUES (${tenantId}, 'tenant_user', ${revokerId}, ${revokeRole}, 'tenant', ${tenantId})
     `;
+    await confine(revokerId, officeA);
   });
 
   afterAll(async () => {
@@ -338,5 +386,64 @@ suite("the assignment route under the granter bound (Issue #2176)", () => {
     );
 
     expect(answer.status).toBe(200);
+  });
+
+  test("revoke, enforce: 409 for the last confinement; the key is not spent, and passes in report", async () => {
+    if (!ready) return;
+
+    const [person] = await seedPerson("scope-single");
+    const last = await confine(person, officeB);
+
+    process.env[MODE] = "enforce";
+
+    const before = await counts();
+    const refused = await postRevoke(last, "bound-revoke");
+
+    expect(refused.status).toBe(409);
+    expect(refused.body.error?.code).toBe("LAST_SCOPE_ASSIGNMENT");
+    expect(JSON.stringify(refused.body)).not.toContain(officeB);
+    expect(await counts()).toEqual({
+      ...before,
+      refused: before.refused! + 1
+    });
+
+    // Another confinement stays, so the first one may go.
+    const second = await confine(person, officeA);
+
+    expect((await postRevoke(second, "bound-revoke-second")).status).toBe(200);
+
+    process.env[MODE] = "report";
+
+    const open = await counts();
+    const first = await postRevoke(last, "bound-revoke");
+    const written = await counts();
+
+    expect(first.status).toBe(200);
+    expect(written).toEqual({
+      ...open,
+      events: open.events! + 1,
+      idempotency: open.idempotency! + 1,
+      would_refuse: open.would_refuse! + 1
+    });
+
+    process.env[MODE] = "enforce";
+
+    const replay = await postRevoke(last, "bound-revoke");
+
+    expect(replay.status).toBe(200);
+    expect(replay.body).toEqual(first.body);
+    expect(await counts()).toEqual(written);
+  });
+
+  test("revoke, default: nobody is refused", async () => {
+    if (!ready) return;
+    delete process.env[MODE];
+
+    const [person] = await seedPerson("scope-default");
+
+    expect(
+      (await postRevoke(await confine(person, officeB), "bound-revoke-default"))
+        .status
+    ).toBe(200);
   });
 });
