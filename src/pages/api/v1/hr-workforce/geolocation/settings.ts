@@ -41,9 +41,9 @@ const SCOPE = "hr_workforce_geolocation_settings_set";
  * `PUT /api/v1/hr-workforce/geolocation/settings` — switch geolocation
  * attendance evidence on or off (ADR-0138 section 3).
  *
- * ENABLING is refused (409 `GEOLOCATION_ERASURE_NOT_LINKED`) until a granted
- * erasure request reaches the evidence (#2401, #2402). Behind that block,
- * ENABLING needs `hr_workforce.geolocation_evidence.configure` (never seeded to a
+ * A build that blocks the feature in code refuses ENABLING with 409
+ * `GEOLOCATION_ERASURE_NOT_LINKED` (#2401; open since #2402). Otherwise ENABLING
+ * needs `hr_workforce.geolocation_evidence.configure` (never seeded to a
  * default role) AND, in the resulting state, a DPIA reference + date, a published
  * notice and at least one live geofence: otherwise 403, or 409
  * `GEOLOCATION_DPIA_REQUIRED` / `GEOLOCATION_NOTICE_REQUIRED` /

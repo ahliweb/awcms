@@ -10,6 +10,7 @@
  * `tests/integration/account-erasure-notices.integration.test.ts`.
  */
 import type {
+  DigestPinnedDefinerFunction,
   PinnedDefinerFunction,
   PinnedPolicy,
   PinnedTrigger
@@ -18,65 +19,74 @@ import { checkDefinerOwner } from "./crm-lead-erasure-notice-readiness";
 
 export const ACCOUNT_ERASURE_NOTIFIER_ROLE = "awcms_account_erasure_notifier";
 
-export const ACCOUNT_ERASURE_NOTICE_FUNCTIONS: readonly PinnedDefinerFunction[] =
-  [
-    {
-      signature: "awcms_account_erasure_notice_address(uuid,uuid)",
-      owner: ACCOUNT_ERASURE_NOTIFIER_ROLE,
-      executors: ["awcms_app"],
-      body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); v_login text; v_profile_id uuid; BEGIN IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'erasure notices are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; SELECT lower(btrim(i.login_identifier)), i.profile_id INTO v_login, v_profile_id FROM awcms_tenant_users tu JOIN awcms_identities i ON i.tenant_id = tu.tenant_id AND i.id = tu.identity_id WHERE tu.tenant_id = p_tenant_id AND tu.id = p_tenant_user_id; IF char_length(v_login) <= 254 AND v_login ~ '^[^[:space:]@]+@[^[:space:]@]+\\.[^[:space:]@]+$' THEN RETURN v_login; END IF; -- The login is no e-mail address: the best one of the profile, or NULL. RETURN ( SELECT i.normalized_value FROM awcms_profile_identifiers i WHERE i.tenant_id = p_tenant_id AND i.profile_id = v_profile_id ORDER BY i.is_primary DESC, (i.verification_status = 'verified') DESC, i.created_at DESC, i.id LIMIT 1 ); END;"
-    },
-    {
-      signature: "awcms_account_erasure_notice_candidates(uuid,integer)",
-      owner: ACCOUNT_ERASURE_NOTIFIER_ROLE,
-      executors: ["awcms_worker"],
-      returns: "set",
-      body: "BEGIN -- The rule function refuses another tenant than that of the transaction. RETURN QUERY WITH page AS ( SELECT d.tenant_user_id AS id, d.deactivated_at AS since FROM awcms_retention_anonymization_due(p_tenant_id, NULL, false, 7) d LEFT JOIN awcms_data_lifecycle_erasure_notices n ON n.tenant_id = p_tenant_id AND n.tenant_user_id = d.tenant_user_id AND n.episode_started_at = d.deactivated_at -- Somebody who could not be told is asked again, once per daily run. WHERE (n.before_outcome IS NULL OR (n.before_outcome <> 'queued' AND n.before_recorded_at <= now() - interval '12 hours')) -- A rejected proposal is not made again before the next deactivation. AND NOT EXISTS ( SELECT 1 FROM awcms_subject_requests sr WHERE sr.tenant_id = p_tenant_id AND sr.subject_tenant_user_id = d.tenant_user_id AND sr.origin = 'retention_sweep' AND sr.status = 'rejected' AND sr.requested_at >= d.deactivated_at ) ORDER BY d.deactivated_at, d.tenant_user_id LIMIT least(greatest(coalesce(p_limit, 1), 1), 1000) ) SELECT page.id, awcms_account_erasure_notice_address(p_tenant_id, page.id) FROM page ORDER BY page.since, page.id; END;"
-    },
-    {
-      signature:
-        "awcms_queue_account_erasure_notice(uuid,uuid,text,uuid,text,text,timestamp with time zone)",
-      owner: ACCOUNT_ERASURE_NOTIFIER_ROLE,
-      executors: [],
-      volatility: "v",
-      returns: "void",
-      // Reviewed in sql/1192.
-      body: "sha256:9c13d73564eada0d013e0b1f532d98b0b1fe682cc76fb5832bbd76a9bb2d5b5d"
-    },
-    {
-      signature: "awcms_check_account_erasure_notice(uuid,uuid,text,text,text)",
-      owner: ACCOUNT_ERASURE_NOTIFIER_ROLE,
-      executors: [],
-      body: "DECLARE v_address text; BEGIN IF p_outcome IS NULL OR p_outcome NOT IN ('queued', 'no_address', 'suppressed', 'email_off') THEN RAISE EXCEPTION 'unknown outcome' USING ERRCODE = '22023'; END IF; IF p_outcome = 'queued' AND coalesce(p_address_hash, '') !~ '^[a-z0-9]{1,8}:[0-9a-f]{64}$' THEN RAISE EXCEPTION 'a queued notice needs the keyed hash of its address' USING ERRCODE = '22023'; END IF; IF NOT EXISTS ( SELECT 1 FROM awcms_tenants t WHERE t.id = p_tenant_id AND t.status = 'active' ) THEN RETURN 'tenant_inactive'; END IF; v_address := awcms_account_erasure_notice_address(p_tenant_id, p_tenant_user_id); IF (p_outcome = 'no_address' AND v_address IS NOT NULL) OR (p_outcome = 'queued' AND v_address IS DISTINCT FROM p_address) THEN RETURN NULL; END IF; RETURN p_outcome; END;"
-    },
-    {
-      signature:
-        "awcms_record_account_erasure_notice_before(uuid,uuid,text,text,text)",
-      owner: ACCOUNT_ERASURE_NOTIFIER_ROLE,
-      executors: ["awcms_worker"],
-      volatility: "v",
-      // Reviewed in sql/1192.
-      body: "sha256:dfdbcabfcb581da5040533775360cf222e0d03e1f4cfbda1ee2d7b494712f185"
-    },
-    {
-      signature:
-        "awcms_record_account_erasure_notice_after(uuid,uuid,text,text,text)",
-      owner: ACCOUNT_ERASURE_NOTIFIER_ROLE,
-      executors: ["awcms_app"],
-      volatility: "v",
-      // Reviewed in sql/1192.
-      body: "sha256:56107e301aa2a66d0842768fe7100eae52d6f10ee725b3498e4285055e8fef4f"
-    },
-    {
-      signature: "awcms_clear_account_erasure_notice_mail(uuid,integer)",
-      owner: ACCOUNT_ERASURE_NOTIFIER_ROLE,
-      executors: ["awcms_worker"],
-      volatility: "v",
-      returns: "integer",
-      // Reviewed in sql/1192.
-      body: "sha256:8f4ff12112505d7987805bc777d8aa4256d9adb20a06d6c1b444a261d2b31619"
+export const ACCOUNT_ERASURE_NOTICE_FUNCTIONS: readonly (
+  PinnedDefinerFunction | DigestPinnedDefinerFunction
+)[] = [
+  {
+    signature: "awcms_account_erasure_notice_address(uuid,uuid)",
+    owner: ACCOUNT_ERASURE_NOTIFIER_ROLE,
+    executors: ["awcms_app"],
+    body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); v_login text; v_profile_id uuid; BEGIN IF v_context IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'erasure notices are read only for the transaction tenant' USING ERRCODE = '42501'; END IF; SELECT lower(btrim(i.login_identifier)), i.profile_id INTO v_login, v_profile_id FROM awcms_tenant_users tu JOIN awcms_identities i ON i.tenant_id = tu.tenant_id AND i.id = tu.identity_id WHERE tu.tenant_id = p_tenant_id AND tu.id = p_tenant_user_id; IF char_length(v_login) <= 254 AND v_login ~ '^[^[:space:]@]+@[^[:space:]@]+\\.[^[:space:]@]+$' THEN RETURN v_login; END IF; -- The login is no e-mail address: the best one of the profile, or NULL. RETURN ( SELECT i.normalized_value FROM awcms_profile_identifiers i WHERE i.tenant_id = p_tenant_id AND i.profile_id = v_profile_id ORDER BY i.is_primary DESC, (i.verification_status = 'verified') DESC, i.created_at DESC, i.id LIMIT 1 ); END;"
+  },
+  {
+    signature: "awcms_account_erasure_notice_candidates(uuid,integer)",
+    owner: ACCOUNT_ERASURE_NOTIFIER_ROLE,
+    executors: ["awcms_worker"],
+    returns: "set",
+    body: "BEGIN -- The rule function refuses another tenant than that of the transaction. RETURN QUERY WITH page AS ( SELECT d.tenant_user_id AS id, d.deactivated_at AS since FROM awcms_retention_anonymization_due(p_tenant_id, NULL, false, 7) d LEFT JOIN awcms_data_lifecycle_erasure_notices n ON n.tenant_id = p_tenant_id AND n.tenant_user_id = d.tenant_user_id AND n.episode_started_at = d.deactivated_at -- Somebody who could not be told is asked again, once per daily run. WHERE (n.before_outcome IS NULL OR (n.before_outcome <> 'queued' AND n.before_recorded_at <= now() - interval '12 hours')) -- A rejected proposal is not made again before the next deactivation. AND NOT EXISTS ( SELECT 1 FROM awcms_subject_requests sr WHERE sr.tenant_id = p_tenant_id AND sr.subject_tenant_user_id = d.tenant_user_id AND sr.origin = 'retention_sweep' AND sr.status = 'rejected' AND sr.requested_at >= d.deactivated_at ) ORDER BY d.deactivated_at, d.tenant_user_id LIMIT least(greatest(coalesce(p_limit, 1), 1), 1000) ) SELECT page.id, awcms_account_erasure_notice_address(p_tenant_id, page.id) FROM page ORDER BY page.since, page.id; END;"
+  },
+  {
+    signature:
+      "awcms_queue_account_erasure_notice(uuid,uuid,text,uuid,text,text,timestamp with time zone)",
+    owner: ACCOUNT_ERASURE_NOTIFIER_ROLE,
+    executors: [],
+    volatility: "v",
+    returns: "void",
+    // Reviewed in sql/1192.
+    body: {
+      sha256: "9c13d73564eada0d013e0b1f532d98b0b1fe682cc76fb5832bbd76a9bb2d5b5d"
     }
-  ];
+  },
+  {
+    signature: "awcms_check_account_erasure_notice(uuid,uuid,text,text,text)",
+    owner: ACCOUNT_ERASURE_NOTIFIER_ROLE,
+    executors: [],
+    body: "DECLARE v_address text; BEGIN IF p_outcome IS NULL OR p_outcome NOT IN ('queued', 'no_address', 'suppressed', 'email_off') THEN RAISE EXCEPTION 'unknown outcome' USING ERRCODE = '22023'; END IF; IF p_outcome = 'queued' AND coalesce(p_address_hash, '') !~ '^[a-z0-9]{1,8}:[0-9a-f]{64}$' THEN RAISE EXCEPTION 'a queued notice needs the keyed hash of its address' USING ERRCODE = '22023'; END IF; IF NOT EXISTS ( SELECT 1 FROM awcms_tenants t WHERE t.id = p_tenant_id AND t.status = 'active' ) THEN RETURN 'tenant_inactive'; END IF; v_address := awcms_account_erasure_notice_address(p_tenant_id, p_tenant_user_id); IF (p_outcome = 'no_address' AND v_address IS NOT NULL) OR (p_outcome = 'queued' AND v_address IS DISTINCT FROM p_address) THEN RETURN NULL; END IF; RETURN p_outcome; END;"
+  },
+  {
+    signature:
+      "awcms_record_account_erasure_notice_before(uuid,uuid,text,text,text)",
+    owner: ACCOUNT_ERASURE_NOTIFIER_ROLE,
+    executors: ["awcms_worker"],
+    volatility: "v",
+    // Reviewed in sql/1192.
+    body: {
+      sha256: "dfdbcabfcb581da5040533775360cf222e0d03e1f4cfbda1ee2d7b494712f185"
+    }
+  },
+  {
+    signature:
+      "awcms_record_account_erasure_notice_after(uuid,uuid,text,text,text)",
+    owner: ACCOUNT_ERASURE_NOTIFIER_ROLE,
+    executors: ["awcms_app"],
+    volatility: "v",
+    // Reviewed in sql/1192.
+    body: {
+      sha256: "56107e301aa2a66d0842768fe7100eae52d6f10ee725b3498e4285055e8fef4f"
+    }
+  },
+  {
+    signature: "awcms_clear_account_erasure_notice_mail(uuid,integer)",
+    owner: ACCOUNT_ERASURE_NOTIFIER_ROLE,
+    executors: ["awcms_worker"],
+    volatility: "v",
+    returns: "integer",
+    // Reviewed in sql/1192.
+    body: {
+      sha256: "8f4ff12112505d7987805bc777d8aa4256d9adb20a06d6c1b444a261d2b31619"
+    }
+  }
+];
 
 /** A retention proposal is completed only for somebody who was told, or cannot be. */
 export const ACCOUNT_ERASURE_GATE_TRIGGER: PinnedTrigger = {

@@ -219,7 +219,8 @@ const SCOPE = "hr_workforce_attendance_event_create";
  * evaluates it in the request against the office's geofences and DISCARDS it,
  * and `locationVerdict` in the response is `inside` / `outside` / `not_provided`
  * - or null while the tenant's switch is off (the default), when the sample is
- * ignored. It never blocks clocking. Idempotent; audited when recorded
+ * ignored. It never blocks clocking. A replay answers the verdict that is on
+ * record at that moment: null once it is erased or aged out. Idempotent; audited when recorded
  * for somebody else (every `supervisor` event, a `kiosk`/`import` one flagged
  * `late`; `self` and punctual taps are not: high
  * volume: the event is the record).
@@ -324,21 +325,18 @@ export const POST = defineTenantRoute<CreatePrepared>({
           case "ok": {
             // A replay is never re-evaluated. The sample is evaluated by the
             // server here and dropped; only a verdict is kept (ADR-0138).
-            const evidence = result.replayed
-              ? await readEvidenceVerdict(tx, tenantId, result.event.id)
-              : await captureLocationEvidence(
-                  tx,
-                  tenantId,
-                  result.event,
-                  input.positionSample
-                );
+            if (!result.replayed) {
+              await captureLocationEvidence(
+                tx,
+                tenantId,
+                result.event,
+                input.positionSample
+              );
+            }
 
             return {
               status: result.replayed ? 200 : 201,
-              body: {
-                ...result.event,
-                locationVerdict: evidence ? evidence.verdict : null
-              }
+              body: result.event
             };
           }
           case "employment_not_found":
@@ -397,6 +395,13 @@ export const POST = defineTenantRoute<CreatePrepared>({
                 );
             }
         }
+      },
+      // Not in the stored response: it must not outlive the evidence row (#2402).
+      {
+        field: "locationVerdict",
+        read: async (event) =>
+          (await readEvidenceVerdict(tx, tenantId, String(event.id)))
+            ?.verdict ?? null
       }
     );
   }

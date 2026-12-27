@@ -7,7 +7,7 @@
 > law, not on this summary. Decided in
 > [ADR-0201](../adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md).
 
-- **Version:** 1.0
+- **Version:** 1.1 (P14: what a restriction is, and since when its exceptions apply)
 - **Read on:** 27 December 2026, every source below
 - **For whom:** maintainers, operators and the controllers (tenants) that use this template
 
@@ -544,17 +544,33 @@ This section gives the reasons. A legal hold always stops a purge.
   the **act**, not only for an answer: correct and tell the result (UU PDP Pasal 30), give
   access (Pasal 32), stop after a withdrawal of consent (Pasal 40), postpone or restrict
   (Pasal 41, with exceptions).
-- **Refusing to restrict, from 16 January 2027:** allowed only for the exceptions of PP
-  33/2026 Pasal 99(2): a rule that does not permit it, danger to the safety of others, or a
-  written agreement with the person that does not permit it. The refusal carries its reason
-  and consequences and has its own 3 x 24 hours, counted from when the request was
-  **received and verified** (Pasal 100(2)).
+- **Refusing to restrict:** allowed only for three exceptions (UU PDP Pasal 41(2), the same
+  list in PP 33/2026 Pasal 99(2)): a rule that does not permit it, danger to the safety of
+  others, or a written agreement with the person that does not permit it. From 16 January
+  2027 the refusal carries its reason and consequences and has its own 3 x 24 hours, counted
+  from when the request was **received and verified** (Pasal 100).
+- **What a restriction is:** it covers the processing "baik sebagian maupun seluruhnya" (in
+  part or whole, UU PDP Pasal 41(1)), and the controller tells the person that it was done
+  (Pasal 41(3)). From 16 January 2027:
+  - a person asks for it when they dispute that the data is right, when the processing is
+    unlawful and they do not ask for erasure, or when they have a legal interest in a claim
+    (PP 33/2026 Pasal 98);
+  - the controller "hanya dapat melakukan penyimpanan" (may only store the data) until the
+    restriction ends or the person ends it (Pasal 101);
+  - restricted data must be clearly identified in the system that stores it (Pasal 102(2));
+  - the person is told within 3 x 24 hours after it was done (Pasal 103(2)).
 - **Not in the law:** for erasure, objection and portability no such limit was found in the
   texts that were read.
 - **Answer:** 72 clock hours to act on the four rights. The project uses the same limit for
   the answer to every other request and for every refusal with its reason: a **project
   rule**, not law.
-- **Status:** answered. No switch exists to restrict payroll for one person: decided, not
+- **Not answered by the text:** whether a purge at the end of a retention period may go on
+  while a restriction lasts. "Only store" speaks against it, the duty to erase data
+  that is no longer needed (UU PDP Pasal 43(1)(a)) for it. The owner decided on 27 December
+  2026 that such a purge stops for a restricted person, step by step (#2403); not built.
+- **Status:** answered; the point above is a decision of the owner. No switch exists to
+  restrict the processing of one person: proposed in
+  [ADR-0203](../adr/0203-processing-of-one-persons-data-can-be-restricted-and-the-system-names-what-does-not-stop.md), not
   built (#2403).
 
 #### ADR142-a. A person's own commission in an export
@@ -726,10 +742,9 @@ This section gives the reasons. A legal hold always stops a purge.
   hold.
 - **Erasure on request:** UU PDP Pasal 43(1)(c): "terdapat permintaan dari Subjek Data
   Pribadi". No duty to keep a verdict was found, so a granted request erases it at once,
-  unless it is on hold (Inference). The code cannot do that from the request yet, so **the
-  feature stays blocked in every tenant until the executor for a granted erasure request
-  is linked** (#2402). The code refuses to switch it on, and a switch already on records nothing (#2401).
-- **Status:** answered; the basis is decided by the owner. The link is not built.
+  unless it is on hold (Inference). Approving the request does this in the same transaction
+  (#2402). A hold covers the table, not one person.
+- **Status:** answered; the basis is decided by the owner. Built.
 
 #### WF-1. Metrics used to judge people
 
