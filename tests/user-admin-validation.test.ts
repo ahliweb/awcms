@@ -121,4 +121,14 @@ describe("setTenantUserStatus self-deactivation guard", () => {
     );
     expect(result).toEqual({ outcome: "self_blocked" });
   });
+
+  test("ids are compared in normalized form", async () => {
+    const actor = "abcdef01-2345-4678-9abc-def012345678";
+
+    for (const target of [actor.toUpperCase(), actor.replaceAll("-", "")]) {
+      expect(
+        await setTenantUserStatus(explodingTx, UUID, actor, target, "inactive")
+      ).toEqual({ outcome: "self_blocked" });
+    }
+  });
 });
