@@ -1,0 +1,277 @@
+/**
+ * Request validation for `hr_payroll` (Issue #957). Pure: no database, no clock.
+ *
+ * Every body is an allow-list: an unknown key is refused, so a client cannot
+ * send a status, an actor or a stamp. An amount is a decimal STRING; a JSON
+ * number has already been through a float and is refused.
+ */
+import { isRealDate } from "../../_shared/calendar-date";
+
+export type ValidationError = { field: string; message: string };
+
+export type Validated<T> =
+  { valid: true; value: T } | { valid: false; errors: ValidationError[] };
+
+export const PAY_BASES = ["monthly", "daily", "hourly"] as const;
+export type PayBasis = (typeof PAY_BASES)[number];
+
+export const COMPENSATION_STATUSES = [
+  "proposed",
+  "approved",
+  "rejected"
+] as const;
+export type CompensationStatus = (typeof COMPENSATION_STATUSES)[number];
+
+export const PAYROLL_SOD_MODES = ["strict", "relaxed"] as const;
+export type PayrollSodMode = (typeof PAYROLL_SOD_MODES)[number];
+
+const UUID_PATTERN =
+  /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** Mirrors `numeric(20, 4)` and the CHECK `< 10^12` in `sql/1151`. */
+const AMOUNT_PATTERN = /^(?:0|[1-9]\d{0,11})(?:\.\d{1,4})?$/;
+const CURRENCY_PATTERN = /^[A-Z]{3}$/;
+const REASON_CODE_PATTERN = /^[a-z][a-z0-9_.-]{0,39}$/;
+const PERIOD_KEY_PATTERN = /^\d{4}-(?:0[1-9]|1[0-2])$/;
+const DAY_MS = 86_400_000;
+
+type Body = Record<string, unknown>;
+
+function asBody(
+  raw: unknown,
+  allowed: readonly string[],
+  errors: ValidationError[]
+): Body {
+  if (typeof raw !== "object" || raw === null || Array.isArray(raw)) {
+    errors.push({ field: "body", message: "Body must be a JSON object." });
+    return {};
+  }
+
+  for (const key of Object.keys(raw)) {
+    if (!allowed.includes(key)) {
+      errors.push({
+        field: key,
+        message: `${key} is not an accepted field.`
+      });
+    }
+  }
+
+  return raw as Body;
+}
+
+function finish<T>(errors: ValidationError[], value: T): Validated<T> {
+  return errors.length > 0 ? { valid: false, errors } : { valid: true, value };
+}
+
+/** The value when it is a string of the given shape; otherwise an error and "". */
+function text(
+  body: Body,
+  field: string,
+  accepts: (value: string) => boolean,
+  message: string,
+  errors: ValidationError[]
+): string {
+  const value = body[field];
+
+  if (typeof value === "string" && accepts(value)) {
+    return value;
+  }
+
+  errors.push({ field, message: `${field} ${message}` });
+
+  return "";
+}
+
+function dateText(
+  body: Body,
+  field: string,
+  errors: ValidationError[]
+): string {
+  return text(
+    body,
+    field,
+    (value) => isRealDate(value) && value >= "1900" && value < "2201",
+    "must be a calendar date, YYYY-MM-DD.",
+    errors
+  );
+}
+
+function reasonCode(body: Body, errors: ValidationError[]): string {
+  return text(
+    body,
+    "reasonCode",
+    (value) => REASON_CODE_PATTERN.test(value),
+    "must be a code of at most 40 characters: lower-case letters, digits, '_', '.' or '-', starting with a letter. It is not free text.",
+    errors
+  );
+}
+
+export type CompensationProposal = {
+  employmentId: string;
+  effectiveFrom: string;
+  payBasis: PayBasis;
+  baseAmount: string;
+  currencyCode: string;
+  reasonCode: string | null;
+};
+
+export function validateCompensationProposal(
+  raw: unknown
+): Validated<CompensationProposal> {
+  const errors: ValidationError[] = [];
+  const body = asBody(
+    raw,
+    [
+      "employmentId",
+      "effectiveFrom",
+      "payBasis",
+      "baseAmount",
+      "currencyCode",
+      "reasonCode"
+    ],
+    errors
+  );
+
+  return finish(errors, {
+    employmentId: text(
+      body,
+      "employmentId",
+      (value) => UUID_PATTERN.test(value),
+      "must be a UUID.",
+      errors
+    ).toLowerCase(),
+    effectiveFrom: dateText(body, "effectiveFrom", errors),
+    payBasis: text(
+      body,
+      "payBasis",
+      (value) => (PAY_BASES as readonly string[]).includes(value),
+      `must be one of ${PAY_BASES.join(", ")}.`,
+      errors
+    ) as PayBasis,
+    baseAmount: text(
+      body,
+      "baseAmount",
+      (value) => AMOUNT_PATTERN.test(value),
+      'must be a decimal string, not negative, below 10^12, with at most 4 decimals (for example "1250000.50"). A JSON number is not accepted.',
+      errors
+    ),
+    currencyCode: text(
+      body,
+      "currencyCode",
+      (value) => CURRENCY_PATTERN.test(value),
+      "must be a three-letter upper-case currency code.",
+      errors
+    ),
+    reasonCode:
+      body.reasonCode === undefined || body.reasonCode === null
+        ? null
+        : reasonCode(body, errors)
+  });
+}
+
+export type PeriodInput = {
+  periodKey: string;
+  startsOn: string;
+  endsOn: string;
+  payDate: string;
+};
+
+export function validatePeriod(raw: unknown): Validated<PeriodInput> {
+  const errors: ValidationError[] = [];
+  const body = asBody(
+    raw,
+    ["periodKey", "startsOn", "endsOn", "payDate"],
+    errors
+  );
+  const value: PeriodInput = {
+    periodKey: text(
+      body,
+      "periodKey",
+      (key) => PERIOD_KEY_PATTERN.test(key),
+      "must be a month, YYYY-MM.",
+      errors
+    ),
+    startsOn: dateText(body, "startsOn", errors),
+    endsOn: dateText(body, "endsOn", errors),
+    payDate: dateText(body, "payDate", errors)
+  };
+
+  if (errors.length === 0) {
+    const days = (from: string, to: string) =>
+      (Date.parse(to) - Date.parse(from)) / DAY_MS;
+
+    if (days(value.startsOn, value.endsOn) < 0) {
+      errors.push({
+        field: "endsOn",
+        message: "endsOn must not be before startsOn."
+      });
+    } else if (days(value.startsOn, value.endsOn) >= 62) {
+      errors.push({
+        field: "endsOn",
+        message: "A period is at most 62 days long."
+      });
+    }
+
+    if (
+      value.payDate < value.startsOn ||
+      days(value.endsOn, value.payDate) > 366
+    ) {
+      errors.push({
+        field: "payDate",
+        message:
+          "payDate must not be before startsOn or more than 366 days after endsOn."
+      });
+    }
+
+    if (
+      !value.startsOn.startsWith(value.periodKey) &&
+      !value.endsOn.startsWith(value.periodKey)
+    ) {
+      errors.push({
+        field: "periodKey",
+        message: "periodKey must be the month the period starts or ends in."
+      });
+    }
+  }
+
+  return finish(errors, value);
+}
+
+export function validatePeriodVoid(
+  raw: unknown
+): Validated<{ reasonCode: string }> {
+  const errors: ValidationError[] = [];
+  const body = asBody(raw, ["reasonCode"], errors);
+
+  return finish(errors, { reasonCode: reasonCode(body, errors) });
+}
+
+export type SodPolicyInput = { mode: PayrollSodMode; reasonCode: string };
+
+export function validateSodPolicy(raw: unknown): Validated<SodPolicyInput> {
+  const errors: ValidationError[] = [];
+  const body = asBody(raw, ["mode", "reasonCode"], errors);
+
+  return finish(errors, {
+    mode: text(
+      body,
+      "mode",
+      (value) => (PAYROLL_SOD_MODES as readonly string[]).includes(value),
+      `must be one of ${PAYROLL_SOD_MODES.join(", ")}.`,
+      errors
+    ) as PayrollSodMode,
+    reasonCode: reasonCode(body, errors)
+  });
+}
+
+/** A decision has nothing to say beyond its path. An absent body is accepted. */
+export function validateEmptyBody(
+  raw: unknown
+): Validated<Record<string, never>> {
+  const errors: ValidationError[] = [];
+
+  if (raw !== null && raw !== undefined) {
+    asBody(raw, [], errors);
+  }
+
+  return finish(errors, {});
+}

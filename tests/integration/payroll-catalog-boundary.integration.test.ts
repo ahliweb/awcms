@@ -255,6 +255,21 @@ suite("payroll catalog boundary (Issue #1015)", () => {
       }
     });
 
+    test("a function the payroll guards call is pinned: replacing its body is drift (Issue #957)", async () => {
+      const { snapshots } = await snapshotsAfter([
+        `CREATE OR REPLACE FUNCTION awcms_hr_payroll_is_payee(
+  p_tenant uuid, p_user uuid, p_employment uuid
+) RETURNS boolean LANGUAGE plpgsql SET search_path = public, pg_temp
+  AS $$ BEGIN RETURN false; END $$;`
+      ]);
+
+      expect(
+        analysePayrollCatalog(snapshots[0]!)
+          .filter((finding) => finding.message.includes("is_payee"))
+          .map((finding) => `${finding.code} ${finding.object}`)
+      ).toEqual(["payroll-fingerprint-drift public.awcms_hr_compensation"]);
+    });
+
     test("baseline: no non-family SECURITY DEFINER function's owner reaches payroll (the allow-list is empty and nothing needs it)", async () => {
       const snapshot = await loadPayrollCatalogSnapshot(
         getAdminSql() as unknown as Tag

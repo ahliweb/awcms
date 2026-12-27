@@ -10,13 +10,12 @@
  *   `recordSensitiveRead` for it;
  * - a sensitive module (`hr_payroll`) declares a read, list, export or download
  *   permission with no policy and no recorded exemption;
- * - a policy or exemption names a permission its module does not declare.
+ * - a policy or exemption names a permission its module does not declare, unless
+ *   PENDING_PAYROLL_READS names the issue that will declare it;
+ * - an entry of PENDING_PAYROLL_READS is malformed or no longer needed.
  *
- * Pure: the module registry and source text, no database, no network. Today no
- * module declares a payroll permission, so the gate reports the policy set and
- * zero guards; it starts refusing on the day the first `hr_payroll` route or
- * permission lands without the call, which is the point (see the acceptance
- * wording for #957 and #961 in hr-payroll.md PS-18).
+ * Pure: the module registry and source text, no database, no network (see the
+ * acceptance wording for #957 and #961 in hr-payroll.md PS-18).
  *
  * `src/modules/_shared/sensitive-read-coverage.ts` explains what a syntactic
  * check can and cannot prove.
@@ -28,6 +27,7 @@ import { evaluateSensitiveReadCoverage } from "../src/modules/_shared/sensitive-
 import {
   PAYROLL_READ_FUNCTION_IMPORTS,
   PAYROLL_TABLE_SOURCE_EXEMPTIONS,
+  PENDING_PAYROLL_READS,
   SENSITIVE_READ_MODULE_KEYS,
   SENSITIVE_READ_POLICIES
 } from "../src/modules/_shared/sensitive-reads";
@@ -70,7 +70,9 @@ export function collectSensitiveReadSources(): {
 
 function main(): void {
   const { files, sources } = collectSensitiveReadSources();
-  const result = evaluateSensitiveReadCoverage(listModules(), sources, files);
+  const result = evaluateSensitiveReadCoverage(listModules(), sources, files, {
+    pendingReads: PENDING_PAYROLL_READS
+  });
 
   for (const path of Object.keys(PAYROLL_TABLE_SOURCE_EXEMPTIONS)) {
     if (!existsSync(`${REPO_ROOT}/${path}`)) {
@@ -90,7 +92,7 @@ function main(): void {
 
   if (result.valid) {
     console.log(
-      `sensitive-reads:check OK - ${SENSITIVE_READ_POLICIES.length} sensitive-read polic(ies) for ${SENSITIVE_READ_MODULE_KEYS.join(", ")}, ${result.coveredGuardCount} covered guard(s) found and each calls recordSensitiveRead.`
+      `sensitive-reads:check OK - ${SENSITIVE_READ_POLICIES.length} sensitive-read polic(ies) for ${SENSITIVE_READ_MODULE_KEYS.join(", ")}, ${result.coveredGuardCount} covered guard(s) found and each calls recordSensitiveRead; ${Object.keys(PENDING_PAYROLL_READS).length} payroll read(s) pending a later issue.`
     );
     return;
   }
@@ -163,6 +165,10 @@ function main(): void {
 
   for (const entry of result.deadEntries) {
     console.error(`  dead entry: ${entry}.`);
+  }
+
+  for (const problem of result.pendingProblems) {
+    console.error(`  PENDING_PAYROLL_READS: ${problem}.`);
   }
 
   for (const key of result.conflictingExemptions) {

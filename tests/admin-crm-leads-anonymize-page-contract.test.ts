@@ -90,6 +90,14 @@ describe("the erasure screen", () => {
     expect(script.match(/keyFor\(/g)).toHaveLength(1);
   });
 
+  test("both erasing screens say that a legal hold stops the erasure", () => {
+    const detail = readFileSync("src/pages/admin/crm-leads/[id].astro", "utf8");
+    const sentence = /LEGAL_HOLD_ACTIVE: t\(\s*"A legal hold is in force/;
+
+    expect(page).toMatch(sentence);
+    expect(detail).toMatch(sentence);
+  });
+
   test("no contact value, masked form, hash or customer reference reaches the page", () => {
     for (const forbidden of [
       "masked",

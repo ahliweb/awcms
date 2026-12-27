@@ -1,5 +1,5 @@
 {
-  "moduleCount": 40,
+  "moduleCount": 41,
   "valid": true,
   "issueCount": 0,
   "modules": [
@@ -269,6 +269,22 @@
       "permissionCount": 14,
       "navigationCount": 1,
       "jobCount": 2,
+      "hasHealthCheck": false,
+      "hasReadinessCheck": false,
+      "deploymentProfiles": null
+    },
+    {
+      "key": "hr_payroll",
+      "name": "HR Payroll",
+      "version": "0.1.0",
+      "status": "experimental",
+      "type": "domain",
+      "dependencies": ["tenant_admin", "hr_workforce"],
+      "capabilitiesProvided": [],
+      "capabilitiesConsumed": [],
+      "permissionCount": 7,
+      "navigationCount": 0,
+      "jobCount": 0,
       "hasHealthCheck": false,
       "hasReadinessCheck": false,
       "deploymentProfiles": null

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:efe31cc27da8afe1f212ab6c8a03a68b9a2f33be15bc44f715ce828adfaa1df0 -->
+<!-- i18n-source-hash: sha256:d146b1d708b872c24d1ea2d0abe7ee5ecc0945dc2e445763e5cec3700f35b5af -->
 
 # `hr_commission`
 
@@ -94,6 +94,11 @@ PUBLISH_BY_AUTHOR_FORBIDDEN`) — kontrol yang diminta desain payroll untuk atur
   `defineTenantRoute`), dan lima permission di-seed oleh `sql/183`; sebuah tes
   membuktikan tiap guard menggigit (memegang semua permission lain ditolak,
   memegang hanya itu berhasil).
+- **Tanpa sesi dukungan.** Sesi dukungan dari partner atau platform ditolak pada setiap
+  permission modul ini (`403 SUPPORT_SESSION_FORBIDDEN`), peran apa pun yang diberikan
+  tenant, di setiap route dan di halaman "Komisi saya"; ekspor subjek menahan akrual dari
+  sesi itu. Komisi adalah penghasilan (keputusan pemilik, 27 Desember 2026, Issue #957;
+  hr-payroll.md bagian 7.5).
 
 ## Buku besar akrual (Issue #951)
 

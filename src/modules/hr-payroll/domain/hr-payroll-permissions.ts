@@ -1,0 +1,56 @@
+/**
+ * `hr_payroll` access guard definitions (Issue #957, ADR-0132, ADR-0136).
+ *
+ * Every handler passes one of these to `defineTenantRoute`'s `authorize`, which
+ * calls `authorizeInTransaction` (ADR-0063). Written as LITERAL objects because
+ * `access:permissions:enforcement:check` recognises a guard by seeing
+ * `moduleKey`, `activityCode` and `action` together as string literals.
+ *
+ * Until the deployment records an approved DPIA addendum, the chokepoint refuses
+ * every one of them (`_shared/payroll-dpia-addendum-gate.ts`, Issue #1449).
+ */
+export const HR_PAYROLL_MODULE_KEY = "hr_payroll";
+
+export const HR_PAYROLL_GUARDS = {
+  compensation: {
+    read: {
+      moduleKey: "hr_payroll",
+      activityCode: "compensation",
+      action: "read" as const
+    },
+    create: {
+      moduleKey: "hr_payroll",
+      activityCode: "compensation",
+      action: "create" as const
+    },
+    approve: {
+      moduleKey: "hr_payroll",
+      activityCode: "compensation",
+      action: "approve" as const
+    }
+  },
+  periods: {
+    read: {
+      moduleKey: "hr_payroll",
+      activityCode: "periods",
+      action: "read" as const
+    },
+    create: {
+      moduleKey: "hr_payroll",
+      activityCode: "periods",
+      action: "create" as const
+    }
+  },
+  sodPolicy: {
+    read: {
+      moduleKey: "hr_payroll",
+      activityCode: "sod_policy",
+      action: "read" as const
+    },
+    configure: {
+      moduleKey: "hr_payroll",
+      activityCode: "sod_policy",
+      action: "configure" as const
+    }
+  }
+};

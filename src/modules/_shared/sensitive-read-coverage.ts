@@ -15,8 +15,10 @@ import {
   PAYROLL_READ_FUNCTION_IMPORTS,
   PAYROLL_TABLE_SOURCE_EXEMPTIONS,
   auditCoversPayrollTable,
+  checkPendingPayrollReads,
   findPayrollTableReadMapping,
   type PayrollReadFunctionImport,
+  type PendingPayrollRead,
   SENSITIVE_READ_MODULE_KEYS,
   SENSITIVE_READ_POLICIES,
   WRITE_SHAPED_ACTIONS,
@@ -272,6 +274,8 @@ export type SensitiveReadCoverageResult = {
   unclassified: string[];
   /** Policies or exemptions naming a permission the (existing) module does not declare. */
   deadEntries: string[];
+  /** Entries of `pendingReads` that are malformed or no longer needed. */
+  pendingProblems: string[];
   /** Exemptions for a permission that a policy also covers. */
   conflictingExemptions: string[];
   /** Guards in a sensitive-module file that resolve to no static permission. */
@@ -305,6 +309,12 @@ export type SensitiveReadCoverageOptions = {
   sensitiveModuleKeys?: readonly string[];
   tableSourceExemptions?: Readonly<Record<string, string>>;
   readFunctionImports?: readonly PayrollReadFunctionImport[];
+  /**
+   * Policies and exemptions whose permission is not declared yet (Issue #957).
+   * Defaults to NONE, not to the shipped list: a caller that forgets it gets the
+   * stricter answer.
+   */
+  pendingReads?: Readonly<Record<string, PendingPayrollRead>>;
 };
 
 /** The text of a call's argument list, from just after `(` to its matching `)`. */
@@ -907,6 +917,16 @@ function evaluateRules(
     unclassified.push(key);
   }
 
+  const pending = options.pendingReads ?? {};
+  const pendingProblems = checkPendingPayrollReads(
+    pending,
+    new Set(declared.keys()),
+    presentModules,
+    (key) =>
+      policies.some((policy) => policy.permission === key) ||
+      Object.hasOwn(notSensitive, key)
+  );
+  const isPending = (key: string) => Object.hasOwn(pending, key);
   const deadEntries: string[] = [];
 
   for (const policy of policies) {
@@ -914,7 +934,11 @@ function evaluateRules(
 
     const moduleKey = policy.permission.split(".")[0]!;
 
-    if (presentModules.has(moduleKey) && !declared.has(policy.permission)) {
+    if (
+      presentModules.has(moduleKey) &&
+      !declared.has(policy.permission) &&
+      !isPending(policy.permission)
+    ) {
       deadEntries.push(
         `${policy.permission} (policy: ${policy.kind}) - module "${moduleKey}" does not declare it`
       );
@@ -926,7 +950,11 @@ function evaluateRules(
   for (const key of Object.keys(notSensitive)) {
     const moduleKey = key.split(".")[0]!;
 
-    if (presentModules.has(moduleKey) && !declared.has(key)) {
+    if (
+      presentModules.has(moduleKey) &&
+      !declared.has(key) &&
+      !isPending(key)
+    ) {
       deadEntries.push(
         `${key} (exemption) - module "${moduleKey}" does not declare it`
       );
@@ -943,6 +971,7 @@ function evaluateRules(
       unauditedRoutes.length === 0 &&
       unclassified.length === 0 &&
       deadEntries.length === 0 &&
+      pendingProblems.length === 0 &&
       conflictingExemptions.length === 0 &&
       computedGuards.length === 0 &&
       unauditedTableReaders.length === 0 &&
@@ -955,6 +984,7 @@ function evaluateRules(
     unauditedRoutes,
     unclassified,
     deadEntries,
+    pendingProblems,
     conflictingExemptions,
     computedGuards,
     unauditedTableReaders,

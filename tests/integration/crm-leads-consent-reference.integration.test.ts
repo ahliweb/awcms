@@ -43,6 +43,7 @@ import {
 } from "./harness";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
 import { createLeadConsentReferencePortAdapter } from "../../src/modules/crm-leads/application/lead-consent-reference-port-adapter";
+import { legalHoldGuardPortAdapter } from "../../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
 import { anonymizeLead } from "../../src/modules/crm-leads/application/lead-directory";
 import { sweepLeadRetention } from "../../src/modules/crm-leads/application/lead-retention";
 import type { LeadConsentReferenceRequest } from "../../src/modules/_shared/ports/lead-consent-reference-port";
@@ -690,7 +691,7 @@ suite("crm_leads opaque consent reference (#1676)", () => {
       await record(T1, change(id));
 
       const result = await withTenantOrThrow(getAppRoleSql(), T1, (tx) =>
-        anonymizeLead(tx, T1, users[T1]!, id)
+        anonymizeLead(tx, T1, users[T1]!, id, legalHoldGuardPortAdapter)
       );
 
       expect(result.outcome).toBe("anonymized");
