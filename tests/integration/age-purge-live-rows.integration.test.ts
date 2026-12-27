@@ -19,6 +19,7 @@ import {
 
 import {
   getAdminSql,
+  getRuntimeSql,
   getWorkerRoleSql,
   integrationEnabled,
   reassertRuntimeRoleLogins,
@@ -42,6 +43,7 @@ import {
   runDataLifecycleArchivePurge,
   runGenericPurgePass
 } from "../../src/modules/data-lifecycle/application/archive-purge-job";
+import { decommissionServer } from "../../src/modules/omes-control/application/server-directory";
 import { promoteNextApprovedOperation } from "../../src/modules/omes-control/application/worker-job-queue";
 
 const TENANT = "a2434000-0000-4000-8000-00000000000a";
@@ -809,6 +811,59 @@ suite("the age purge spares rows that still count (#2434)", () => {
     }
   );
 
+  test("a second decommission does not restart the period of the server", async () => {
+    const id = await server("srv-late", "online", 400);
+    const decommission = (after?: (tx: Bun.SQL) => Promise<void>) =>
+      withTenantOrThrow(getRuntimeSql(), TENANT, async (tx) => {
+        const { outcome } = await decommissionServer(
+          tx,
+          TENANT,
+          id,
+          new Date()
+        );
+        await after?.(tx);
+
+        return outcome;
+      });
+    const clock = async () =>
+      (
+        (await getAdminSql()`
+          SELECT updated_at < now() - interval '9 days' AS kept
+          FROM awcms_omes_servers WHERE id = ${id}
+        `) as { kept: boolean }[]
+      )[0]!.kept;
+
+    const started = Promise.withResolvers<void>();
+    const gate = Promise.withResolvers<void>();
+    const first = decommission(async (tx) => {
+      await tx`
+        UPDATE awcms_omes_servers SET updated_at = now() - interval '10 days'
+        WHERE id = ${id}
+      `;
+      started.resolve();
+      await gate.promise;
+    });
+    await started.promise;
+    // Reads the server as online, then waits for the row lock of the first.
+    const second = decommission();
+    for (let i = 0; ; i++) {
+      const waiting = (await getAdminSql()`
+        SELECT count(*)::int AS n FROM pg_stat_activity
+        WHERE wait_event_type = 'Lock' AND query LIKE '%awcms_omes_servers%'
+      `) as { n: number }[];
+      if (waiting[0]!.n > 0) break;
+      if (i > 500) throw new Error("The second request never waited.");
+      await Bun.sleep(20);
+    }
+    gate.resolve();
+
+    expect(await first).toBe("decommissioned");
+    expect(await second).toBe("already_decommissioned");
+    expect(await clock()).toBe(true);
+    expect(await decommission()).toBe("already_decommissioned");
+    expect(await clock()).toBe(true);
+  });
+
   workerTest(
     "the database refuses the deletes of a job that still runs the old code",
     async () => {
@@ -846,6 +901,18 @@ suite("the age purge spares rows that still count (#2434)", () => {
         endedLately: await grant(100, 89),
         endedLongAgo: await grant(100, 91)
       };
+      const answered = unique("idem");
+      const jobs = {
+        queued: await job("queued", 399),
+        running: await job("running", 399),
+        finishedLately: await job("completed", 13),
+        ofRequest: await job("completed", 399, await request("completed", 399)),
+        withResult: await job("completed", 399, null, answered),
+        finished: await job("completed", 15),
+        failed: await job("failed", 15),
+        cancelled: await job("cancelled", 15)
+      };
+      await result(answered, 399);
       const byAge = (table: string) =>
         withTenantOrThrow(getWorkerRoleSql(), TENANT, (tx) =>
           tx.unsafe(
@@ -858,6 +925,15 @@ suite("the age purge spares rows that still count (#2434)", () => {
       await byAge("awcms_omes_servers");
       await byAge("awcms_omes_enrollments");
       await byAge("awcms_delegated_access_grants");
+      await byAge("awcms_omes_jobs");
+
+      expect(await left("awcms_omes_jobs", jobs)).toEqual([
+        "queued",
+        "running",
+        "finishedLately",
+        "ofRequest",
+        "withResult"
+      ]);
 
       expect(await left("awcms_delegated_access_grants", grants)).toEqual([
         "endedLately"
@@ -883,9 +959,9 @@ suite("the age purge spares rows that still count (#2434)", () => {
     }
   );
 
-  test("the four floors are the reviewed ones, and a loosened one is noticed", async () => {
+  test("the five floors are the reviewed ones, and a loosened one is noticed", async () => {
     const admin = getAdminSql();
-    expect(AGE_PURGE_FLOOR_POLICIES.length).toBe(4);
+    expect(AGE_PURGE_FLOOR_POLICIES.length).toBe(5);
 
     for (const pin of AGE_PURGE_FLOOR_POLICIES) {
       expect(await pinPolicyExpression(admin, pin)).toBeNull();
