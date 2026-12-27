@@ -43,10 +43,11 @@ let onRequest: OnRequest;
 let liveToken: string;
 let expiredToken: string;
 
-async function admin(token: string, tenant = TENANT) {
+async function admin(token: string, tenant = TENANT, locale?: string) {
   const cookies = createCookieJar();
   cookies.set("awcms_session", token);
   cookies.set("awcms_tenant_id", tenant);
+  if (locale) cookies.set("awcms_locale", locale);
   const url = new URL("http://localhost/admin");
   let rendered = false;
 
@@ -163,6 +164,19 @@ suite("/admin when the session cannot be looked up", () => {
       expect(response.headers.get("refresh")).not.toBeNull();
       expect(response.headers.get("cache-control")).toContain("no-store");
       expect(rendered).toBe(false);
+    } finally {
+      await closeDatabaseClients();
+      resetDatabaseCircuitBreakerForTests();
+    }
+  });
+
+  test("the message follows the reader's language", async () => {
+    await getDatabaseClient().close();
+
+    try {
+      const { response } = await admin(liveToken, TENANT, "id");
+
+      expect(await response.text()).toContain("Sesi tidak dapat diperiksa");
     } finally {
       await closeDatabaseClients();
       resetDatabaseCircuitBreakerForTests();
