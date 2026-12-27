@@ -168,7 +168,7 @@ Other deviations a reader should know about: the retention class is `system_even
 **Copies of a verdict outside the table**
 
 - **The stored response of a clock-in** (`awcms_idempotency_keys`) held the verdict. It no longer does: a replay reads the verdict from the evidence table and answers `null` when it is gone. Rows written before the upgrade keep the old copy, the erasure does not reach them, and a replay does not use it. They expire with the other idempotency rows: after 30 days, or the 7 to 90 days that the tenant has set.
-- **The stored response of a subject export** also holds the verdicts, for the same period. The erasure does not reach it. This is open: #2417.
+- **The stored response of a subject export** held the verdicts too. #2417 closed that on the same day: it holds record ids only, and `sql/1170` deleted the old copies.
 - **Backups** keep what they held until they age out.
 
 **Limits**

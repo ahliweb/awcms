@@ -28,8 +28,8 @@ export type AntiAbuseSettings = {
 };
 
 export type AntiAbuseInput = {
-  /** The hidden honeypot field value (should be empty). */
-  honeypotValue: string | null | undefined;
+  /** The hidden honeypot field value as it was sent (should be empty). */
+  honeypotValue: unknown;
   /** Milliseconds between form render and submit, from the signed timing token; `null` when the token was missing or unverifiable. */
   elapsedMs: number | null;
   /** The normalized comment body (output of `normalizeCommentBody`). */
@@ -45,12 +45,10 @@ export function evaluateAntiAbuse(
   input: AntiAbuseInput,
   settings: AntiAbuseSettings
 ): AntiAbuseDecision {
-  // Honeypot: any non-empty value means an automated agent filled a field that
-  // is hidden from human visitors.
-  if (
-    typeof input.honeypotValue === "string" &&
-    input.honeypotValue.trim() !== ""
-  ) {
+  // Honeypot: any value but an empty text means an automated agent filled a
+  // field that is hidden from human visitors.
+  const filled = input.honeypotValue ?? "";
+  if (typeof filled !== "string" || filled.trim() !== "") {
     return { blocked: true, reason: "honeypot" };
   }
 

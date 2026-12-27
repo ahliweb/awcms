@@ -22,6 +22,6 @@ JOIN awcms_schema_migrations m
 WHERE NOT s.enabled AND s.updated_by IS NULL;
 ```
 
-**What is not reached.** Clock-in responses stored before the upgrade keep the old copy of a verdict until they expire: 30 days, or the 7 to 90 days that the tenant has set. The stored response of a subject export keeps its copy for the same period (#2417).
+**What is not reached.** Clock-in responses stored before the upgrade keep the old copy of a verdict until they expire: 30 days, or the 7 to 90 days that the tenant has set. A replay does not use that copy.
 
 **Rollback.** Set `erasureLinked` to `false` in `hr-geolocation-availability.ts`: the feature is blocked again and nothing is recorded. Deleted verdicts do not come back, and a switch that `sql/1161` turned off stays off.

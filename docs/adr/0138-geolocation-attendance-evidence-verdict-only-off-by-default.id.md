@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0138-geolocation-attendance-evidence-verdict-only-off-by-default.md)
 
-<!-- i18n-source-hash: sha256:051a6a6a7956fc79c1f1f2bfa1545695e21807224ab573c4f730072b500ad4c9 -->
+<!-- i18n-source-hash: sha256:95a10519dba7e1a26f05dec09bf99f67ca5bcdb499069a0feac640c4a81a4103 -->
 
 # ADR-0138 — Bukti absensi geolokasi: hanya putusan, mati secara bawaan, retensi singkat
 
@@ -170,7 +170,7 @@ Penyimpangan lain yang perlu diketahui pembaca: kelas retensi adalah `system_eve
 **Salinan putusan di luar tabel**
 
 - **Respons absen yang tersimpan** (`awcms_idempotency_keys`) dulu memuat putusan. Sekarang tidak lagi: replay membaca putusan dari tabel bukti dan menjawab `null` bila putusannya sudah tidak ada. Baris yang ditulis sebelum upgrade menyimpan salinan lama, penghapusan tidak menjangkaunya, dan replay tidak memakainya. Baris itu kedaluwarsa bersama baris idempotensi lain: setelah 30 hari, atau 7 sampai 90 hari sesuai setelan tenant.
-- **Respons ekspor subjek yang tersimpan** juga memuat putusan, selama masa yang sama. Penghapusan tidak menjangkaunya. Ini masih terbuka: #2417.
+- **Respons ekspor subjek yang tersimpan** dulu juga memuat putusan. #2417 menutupnya pada hari yang sama: isinya kini hanya id baris, dan `sql/1170` menghapus salinan lama.
 - **Cadangan** menyimpan isinya sampai cadangan itu kedaluwarsa.
 
 **Batas**

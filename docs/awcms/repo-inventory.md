@@ -8,11 +8,11 @@
 | Aspect                              | Value |
 | ----------------------------------- | ----- |
 | Registered modules                  | 40    |
-| Migrations                          | 458   |
+| Migrations                          | 460   |
 | `awcms_*` tables                    | 304   |
 | Tables with `FORCE` RLS             | 282   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1455  |
+| Test files                          | 1460  |
 | Route files                         | 754   |
 | ADR                                 | 404   |
 
@@ -521,8 +521,10 @@
 | 454 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
 | 455 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
 | 456 | `sql/1130_awcms_tax_snapshots_retention_floor.sql`                     |
-| 457 | `sql/1160_awcms_hr_location_evidence_subject_erasure.sql`              |
-| 458 | `sql/1161_awcms_hr_geolocation_switch_off_once.sql`                    |
+| 457 | `sql/1140_awcms_end_webhook_subscriptions_of_revoked_accounts.sql`     |
+| 458 | `sql/1160_awcms_hr_location_evidence_subject_erasure.sql`              |
+| 459 | `sql/1161_awcms_hr_geolocation_switch_off_once.sql`                    |
+| 460 | `sql/1170_awcms_subject_export_stored_answers_removed.sql`             |
 
 ### Tables & Row-Level Security
 
@@ -837,9 +839,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 987        |
+| `(root)`      | 988        |
 | `e2e`         | 54         |
-| `integration` | 412        |
+| `integration` | 416        |
 | `unit`        | 2          |
 
 ### Routes

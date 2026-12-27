@@ -284,7 +284,7 @@ export const POST: APIRoute = async ({
               : null,
           authorEmail:
             typeof body.authorEmail === "string" ? body.authorEmail : null,
-          honeypot: typeof body.website === "string" ? body.website : null,
+          honeypot: body.website,
           elapsedMs: timing.valid ? timing.elapsedMs : null,
           ipHash: hashRequestSignal(tenant.tenantId, clientIp),
           userAgentHash: hashRequestSignal(tenant.tenantId, userAgent)
