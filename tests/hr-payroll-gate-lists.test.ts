@@ -118,6 +118,25 @@ describe("PENDING_PAYROLL_READS", () => {
     expect(result.pendingProblems.join("\n")).toContain("now declared");
   });
 
+  test("a stale entry alone turns the live gate red", () => {
+    const { files, sources } = collectSensitiveReadSources();
+    const result = evaluateSensitiveReadCoverage(
+      listModules(),
+      sources,
+      files,
+      {
+        pendingReads: {
+          ...PENDING_PAYROLL_READS,
+          "hr_payroll.compensation.read": { issue: "#957", reason: REASON }
+        }
+      }
+    );
+
+    expect(result.deadEntries).toEqual([]);
+    expect(result.pendingProblems).toHaveLength(1);
+    expect(result.valid).toBe(false);
+  });
+
   test("an entry without a policy, exemption or module is refused", () => {
     const entry = { issue: "#957", reason: REASON };
 

@@ -224,6 +224,37 @@ async function seedPerson(
   return { token, userId, profileId };
 }
 
+/**
+ * The grant behind a support session. Without it the general guard refuses the
+ * session first, and a test of a payroll rule would pass without that rule.
+ */
+async function seedLiveSupportGrant(supportUserId: string): Promise<void> {
+  const sql = admin();
+  const approver = await seedPerson([]);
+  const tag = `partner-${(counter += 1)}`;
+  const partner = (await sql`
+    INSERT INTO awcms_tenants (tenant_code, tenant_name)
+    VALUES (${tag}, 'Invented Partner') RETURNING id`) as { id: string }[];
+  const role = (await sql`
+    INSERT INTO awcms_roles (tenant_id, role_code, role_name)
+    VALUES (${tenantId}, ${tag}, 'Support') RETURNING id`) as { id: string }[];
+
+  await sql`
+    INSERT INTO awcms_partners
+      (tenant_id, partner_tenant_id, partner_code, display_name)
+    VALUES (${tenantId}, ${partner[0]!.id}, ${tag}, 'Invented Partner')`;
+  await sql`
+    INSERT INTO awcms_partner_managed_tenants
+      (tenant_id, partner_tenant_id, engaged_by_tenant_user_id)
+    VALUES (${tenantId}, ${partner[0]!.id}, ${approver.userId})`;
+  await sql`
+    INSERT INTO awcms_delegated_access_grants
+      (tenant_id, partner_tenant_id, role_id, approved_by_tenant_user_id,
+       purpose, granted_tenant_user_id, redeemed_at, expires_at)
+    VALUES (${tenantId}, ${partner[0]!.id}, ${role[0]!.id}, ${approver.userId},
+            'support', ${supportUserId}, now(), now() + interval '7 days')`;
+}
+
 async function seedEmployment(
   values: { profileId?: string; terminatedOn?: string } = {}
 ): Promise<string> {
@@ -1065,12 +1096,16 @@ suite("hr_payroll HTTP surface (Issue #957)", () => {
       expect((await policy(fresh.token)).body.data!.mode).toBe("strict");
     });
 
-    test("a support session cannot change it", async () => {
+    test("a support session with a live grant may read it, not change it", async () => {
       if (!handlerReady) return;
       const support = await seedPerson(ALL, { delegated: true });
+      await seedLiveSupportGrant(support.userId);
+
+      expect((await policy(support.token)).status).toBe(200);
       const answer = await setPolicy(support.token, "relaxed");
 
       expect(answer.status).toBe(403);
+      expect(answer.body.error?.code).toBe("SUPPORT_SESSION_FORBIDDEN");
       expect(await rowCounts()).toMatchObject({ settings: 0 });
     });
   });
