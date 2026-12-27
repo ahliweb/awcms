@@ -26878,7 +26878,7 @@ Exactly one of `phone` and `userId`, and the reason.
 
 ```json
 {
-  "phone": "+6281234567890",
+  "phone": "+12025550123",
   "reason": "manual"
 }
 ```
