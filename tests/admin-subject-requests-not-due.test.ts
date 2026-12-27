@@ -6,7 +6,7 @@ import { describe, expect, test } from "bun:test";
 
 const SCREEN = "src/pages/admin/subject-requests.astro";
 const MESSAGE =
-  "This account is no longer due for anonymization: it was reactivated, is the last administrator, is under a legal hold, or has not been inactive for 90 days. Nothing was erased. Reject this request.";
+  "This account is no longer due for anonymization. It was reactivated, is the last administrator, is under a legal hold, was already erased through another request, or has not been inactive for 90 days. This approval erased nothing. If a legal hold is the cause, leave this request pending and approve it after the hold is released. Otherwise, reject it.";
 
 describe("subject requests screen, SUBJECT_NOT_DUE", () => {
   test("the error code has its own message", async () => {
@@ -25,5 +25,16 @@ describe("subject requests screen, SUBJECT_NOT_DUE", () => {
         `msgid "${MESSAGE}"`
       );
     }
+  });
+
+  test("the API answer gives the same advice", async () => {
+    const source = await Bun.file(
+      "src/pages/api/v1/data-lifecycle/subject-requests/[id]/decide.ts"
+    ).text();
+
+    expect(source).toContain("was already erased through another request");
+    expect(source).toContain(
+      "If a legal hold is the cause, leave this request pending and approve it after the hold is released. Otherwise, reject it."
+    );
   });
 });

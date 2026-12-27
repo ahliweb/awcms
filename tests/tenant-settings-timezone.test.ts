@@ -31,4 +31,30 @@ describe("tenant settings time zone", () => {
       });
     }
   });
+
+  test("the stored value can be sent back, another unknown one cannot", () => {
+    expect(
+      validateUpdateTenantSettingsInput(
+        { timezone: "Mars/Olympus" },
+        "Mars/Olympus"
+      )
+    ).toEqual({ valid: true, value: { timezone: "Mars/Olympus" } });
+    expect(
+      validateUpdateTenantSettingsInput(
+        { timezone: "Mars/Phobos" },
+        "Mars/Olympus"
+      ).valid
+    ).toBe(false);
+  });
+
+  // What the pinned Bun's time zone data accepts: an old alias, a fixed-offset
+  // zone and a bare offset.
+  test("aliases and offsets are accepted", () => {
+    for (const timezone of ["Asia/Calcutta", "Etc/GMT-7", "+07:00"]) {
+      expect(validateUpdateTenantSettingsInput({ timezone })).toEqual({
+        valid: true,
+        value: { timezone }
+      });
+    }
+  });
 });
