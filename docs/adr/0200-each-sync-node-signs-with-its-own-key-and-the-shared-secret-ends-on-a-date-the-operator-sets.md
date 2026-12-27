@@ -4,7 +4,7 @@
 
 - **Status:** Accepted
 - **Date:** 2026-12-27
-- **Decision maker:** ahliweb (owner), decided on 2026-12-27 in the standard choice dialog: the recommended option on all six points and the numbers in this ADR. Earlier that day the owner fixed two points: the ADR comes before the code, and existing nodes stay connected during the transition.
+- **Decision maker:** ahliweb (owner), decided on 2026-12-27 in the standard choice dialog: the recommended option on all six points. The numbers the owner saw are named under "Decisions of the owner". Earlier that day the owner fixed two points: the ADR comes before the code, and existing nodes stay connected during the transition.
 - **Related:** [ADR-0006](0006-offline-first-sync-outbox.md) (offline-first and sync HMAC), [ADR-0049](0049-machine-credentials-and-session-introspection.md) (a credential shown once), [ADR-0077](0077-one-outbox-sync-pull-reads-domain-events.md) (what a pull may return), [ADR-0137](0137-payout-account-encryption-at-rest-and-keyed-hashing.md) (the key ring), [ADR-0141](0141-permissions-may-require-an-enrolled-mfa-factor.md) (permissions that need a second factor), [ADR-0177](0177-omes-worker-request-signature-format-is-reconciled-with-the-control-center-envelope.md) (a signature scheme pinned per caller), [ADR-0182](0182-national-and-tax-identifiers-are-stored-as-ciphertext-plus-a-keyed-hash-plus-a-mask-migrated-in-four-releases.md) §9 (re-encryption under its own role), [ADR-0193](0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.md) (rate limits), [`sync-storage` README](../../src/modules/sync-storage/README.md)
 
 This is hardening. The ADR adds no code, no migration and no setting; the slices at the end build it.
@@ -240,7 +240,7 @@ Decided on 2026-12-27. The options that were not chosen are listed with the reas
    - `node_management.update`: everyone who may rename a node could also issue a key.
    - Only the platform operator: every tenant would depend on the operator, also for a revocation.
 
-The numbers were accepted with it: 7 days of overlap and at most 30, 30 days without contact, 50 waiting nodes per tenant, 30 failed checks per minute, 30 minutes for a nonce. The budget per node starts as report-only and gets its number from measured traffic.
+Three numbers were part of the dialog: 7 days of overlap, at most 30, and a warning after 365 days. The others are proposals of this ADR and were not put to the owner: 30 days without contact, 50 waiting nodes per tenant, 30 failed checks per minute, 30 minutes for a nonce. The slice that builds each of them may change it with a reason. The budget per node starts as report-only and gets its number from measured traffic.
 
 ## Slices
 

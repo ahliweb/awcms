@@ -1,12 +1,12 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0200-each-sync-node-signs-with-its-own-key-and-the-shared-secret-ends-on-a-date-the-operator-sets.md)
 
-<!-- i18n-source-hash: sha256:97433a46c44671c5ebc3c968f782b351ce1b07d294370ec3cdb75a1588c11d6a -->
+<!-- i18n-source-hash: sha256:f4e96b8f3169610e9bd6a9dcd1201d04b16c7ff3e6b32d9d3b2c415ad75915d8 -->
 
 # ADR-0200 — Setiap node sinkronisasi menandatangani dengan kuncinya sendiri, dan rahasia bersama berakhir pada tanggal yang ditetapkan operator
 
 - **Status:** Diterima
 - **Tanggal:** 2026-12-27
-- **Pengambil keputusan:** ahliweb (pemilik), diputuskan 2026-12-27 lewat dialog pilihan baku: pilihan yang disarankan pada keenam hal dan angka di ADR ini. Sebelumnya pada hari yang sama pemilik menetapkan dua hal: ADR dulu baru kode, dan node yang ada tetap tersambung selama masa peralihan.
+- **Pengambil keputusan:** ahliweb (pemilik), diputuskan 2026-12-27 lewat dialog pilihan baku: pilihan yang disarankan pada keenam hal. Angka yang dilihat pemilik disebut di bagian "Keputusan pemilik". Sebelumnya pada hari yang sama pemilik menetapkan dua hal: ADR dulu baru kode, dan node yang ada tetap tersambung selama masa peralihan.
 - **Terkait:** [ADR-0006](0006-offline-first-sync-outbox.id.md) (offline-first dan HMAC sinkronisasi), [ADR-0049](0049-machine-credentials-and-session-introspection.id.md) (kredensial yang tampil sekali), [ADR-0077](0077-one-outbox-sync-pull-reads-domain-events.id.md) (apa yang boleh dikembalikan pull), [ADR-0137](0137-payout-account-encryption-at-rest-and-keyed-hashing.id.md) (ring kunci), [ADR-0141](0141-permissions-may-require-an-enrolled-mfa-factor.id.md) (izin yang butuh faktor kedua), [ADR-0177](0177-omes-worker-request-signature-format-is-reconciled-with-the-control-center-envelope.id.md) (skema tanda tangan yang dipatok per pemanggil), [ADR-0182](0182-national-and-tax-identifiers-are-stored-as-ciphertext-plus-a-keyed-hash-plus-a-mask-migrated-in-four-releases.id.md) §9 (enkripsi ulang dengan peran sendiri), [ADR-0193](0193-authenticated-write-and-heavy-routes-get-a-default-per-principal-rate-limit-in-the-route-factories-with-a-reasoned-opt-out.id.md) (batas laju), [README `sync-storage`](../../src/modules/sync-storage/README.id.md)
 
 Ini pengerasan. ADR ini tidak menambah kode, migrasi, atau setelan; slice di bagian akhir yang membangunnya.
@@ -242,7 +242,7 @@ Diputuskan 2026-12-27. Pilihan yang tidak diambil dicantumkan dengan alasannya.
    - `node_management.update`: setiap orang yang boleh mengganti nama node juga bisa menerbitkan kunci.
    - Hanya operator platform: setiap tenant bergantung pada operator, juga untuk pencabutan.
 
-Angkanya diterima bersama keputusan ini: tumpang tindih 7 hari dan paling lama 30, 30 hari tanpa kontak, 50 node menunggu per tenant, 30 pemeriksaan gagal per menit, 30 menit untuk nonce. Anggaran per node dimulai hanya sebagai laporan dan angkanya diambil dari lalu lintas yang diukur.
+Tiga angka ikut di dialog: tumpang tindih 7 hari, paling lama 30, dan peringatan sesudah 365 hari. Yang lain adalah usulan ADR ini dan tidak diajukan ke pemilik: 30 hari tanpa kontak, 50 node menunggu per tenant, 30 pemeriksaan gagal per menit, 30 menit untuk nonce. Slice yang membangunnya boleh mengubahnya dengan alasan. Anggaran per node dimulai hanya sebagai laporan dan angkanya diambil dari lalu lintas yang diukur.
 
 ## Slice
 
