@@ -1050,6 +1050,9 @@ export const RETIRED_TENANT_TABLE_PRIVILEGES: Record<string, string[]> = {
   awcms_whatsapp_service_windows: ["SELECT", "INSERT", "UPDATE"],
   awcms_telegram_engagement_endpoints: ["SELECT", "INSERT", "UPDATE"],
   awcms_telegram_engagement_contacts: ["SELECT", "INSERT", "UPDATE"],
+  // `sql/1180` (Issue #2404): the ledger of executed erasures. Written only by
+  // the recording functions; the runtime role reads it and nothing else.
+  awcms_executed_erasures: ["SELECT"],
   awcms_telegram_engagement_consents: ["SELECT", "INSERT"],
   awcms_telegram_engagement_inbound: ["SELECT", "INSERT"],
   awcms_telegram_engagement_messages: ["SELECT", "INSERT", "UPDATE"],
@@ -2386,6 +2389,9 @@ export const WORKER_ROLE_GRANTS: Record<string, string[]> = {
   // (ENGAGEMENT_SUBMISSION_WORKER_WITHDRAWAL_POLICY, ENGAGEMENT_SUBMISSION_TRIGGERS).
   // A compromised job can read no identifier, hash or ciphertext.
   awcms_engagement_submissions: ["DELETE"],
+  // `sql/1180` (Issue #2404) -- data-lifecycle:archive-purge removes ledger
+  // entries past their 400 days.
+  awcms_executed_erasures: ["SELECT", "DELETE"],
   // ADR-0152 (Issue #1156) -- data-lifecycle:archive-purge (sql/350): the
   // retention sweep over customer Telegram receipts and outbound rows. DELETE
   // only; SELECT is COLUMN-ONLY (id, tenant_id, cursor): see
@@ -4931,6 +4937,8 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
     triggers: [
       "awcms_crm_leads_consent_ref_erasure",
       "awcms_crm_leads_conversion_consistency",
+      // sql/1180: AFTER UPDATE, records an anonymization. It cannot rewrite NEW.
+      "awcms_crm_leads_record_erasure",
       "awcms_crm_leads_relationship_end_stamp",
       "awcms_crm_leads_stage_guard"
     ]
@@ -4950,8 +4958,12 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
   },
   {
     // sql/1025 (Issue #2340): no trigger may run beside the evidence guard.
+    // sql/1180 adds an AFTER UPDATE recorder, which cannot rewrite NEW.
     table: "awcms_engagement_submissions",
-    triggers: ["awcms_engagement_submissions_evidence_guard"]
+    triggers: [
+      "awcms_engagement_submissions_evidence_guard",
+      "awcms_engagement_submissions_record_erasure"
+    ]
   },
   {
     table: "awcms_data_lifecycle_legal_holds",
@@ -5171,7 +5183,9 @@ export const GUARDED_TABLE_TRIGGER_SETS: readonly PinnedTriggerSet[] = [
     table: "awcms_telegram_engagement_contacts",
     triggers: [
       "awcms_telegram_engagement_contacts_dispatch_version",
-      "awcms_telegram_engagement_contacts_guard"
+      "awcms_telegram_engagement_contacts_guard",
+      // sql/1180: AFTER UPDATE, records an ended contact.
+      "awcms_telegram_engagement_contacts_record_erasure"
     ]
   }
 ];

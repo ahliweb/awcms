@@ -77,14 +77,9 @@ $$;
 GRANT USAGE ON SCHEMA public TO awcms_erasure_recorder;
 GRANT INSERT ON awcms_executed_erasures TO awcms_erasure_recorder;
 
--- The tenant comes from the row that changed, which the writer of that row was
--- already allowed to change.
-CREATE POLICY awcms_executed_erasures_recorder_insert
-  ON awcms_executed_erasures FOR INSERT
-  TO awcms_erasure_recorder
-  WITH CHECK (true);
-
--- TG_ARGV[0] is the kind.
+-- TG_ARGV[0] is the kind. The entry is written under the tenant of the row that
+-- changed, which the writer of that row was already allowed to change, so the
+-- table needs no policy beyond tenant isolation. The context is put back.
 CREATE OR REPLACE FUNCTION awcms_record_executed_erasure()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -93,14 +88,17 @@ SET search_path = public, pg_temp
 AS $function$
 DECLARE
   v_scope text;
+  v_previous text := current_setting('app.current_tenant_id', true);
 BEGIN
   IF TG_ARGV[0] = 'subject_request' THEN
     v_scope := NEW.scope;
   END IF;
 
+  PERFORM set_config('app.current_tenant_id', NEW.tenant_id::text, true);
   INSERT INTO awcms_executed_erasures (tenant_id, kind, target_id, scope)
   VALUES (NEW.tenant_id, TG_ARGV[0], NEW.id, v_scope)
   ON CONFLICT DO NOTHING;
+  PERFORM set_config('app.current_tenant_id', COALESCE(v_previous, ''), true);
 
   RETURN NULL;
 END;
