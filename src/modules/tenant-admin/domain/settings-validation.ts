@@ -10,6 +10,7 @@
  *
  * The refusals never repeat the submitted value.
  */
+import { canonicalTimeZone } from "../../../lib/time/zoned-formatter";
 import { normalizeNameAllowingAt } from "../../_shared/display-name-normalizer";
 
 export type ValidationError = { field: string; message: string };
@@ -60,7 +61,9 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 }
 
 export function validateUpdateTenantSettingsInput(
-  body: unknown
+  body: unknown,
+  /** A value equal to it is accepted: an unchanged setting never fails a PATCH. */
+  storedTimezone?: string
 ): Result<UpdateTenantSettingsInput> {
   const errors: ValidationError[] = [];
   const record = (body ?? {}) as Record<string, unknown>;
@@ -122,13 +125,21 @@ export function validateUpdateTenantSettingsInput(
   }
 
   if (record.timezone !== undefined) {
-    if (
+    if (record.timezone === storedTimezone) {
+      value.timezone = storedTimezone;
+    } else if (
       typeof record.timezone !== "string" ||
       record.timezone.trim().length === 0
     ) {
       errors.push({
         field: "timezone",
         message: "timezone must be a non-empty string."
+      });
+    } else if (canonicalTimeZone(record.timezone.trim()) === null) {
+      errors.push({
+        field: "timezone",
+        message:
+          "timezone must be a known IANA time zone, such as Asia/Jakarta."
       });
     } else {
       value.timezone = record.timezone.trim();

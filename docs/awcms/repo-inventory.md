@@ -12,7 +12,7 @@
 | `awcms_*` tables                    | 303   |
 | Tables with `FORCE` RLS             | 281   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1450  |
+| Test files                          | 1453  |
 | Route files                         | 754   |
 | ADR                                 | 404   |
 
@@ -519,7 +519,7 @@
 | 452 | `sql/1081_awcms_crm_leads_identity_erased.sql`                         |
 | 453 | `sql/1085_awcms_channel_webhook_secret_reader.sql`                     |
 | 454 | `sql/1086_awcms_channel_secret_rekey_role.sql`                         |
-| 455 | `sql/1170_awcms_subject_export_stored_answers_removed.sql`             |
+| 455 | `sql/1130_awcms_tax_snapshots_retention_floor.sql`                     |
 
 ### Tables & Row-Level Security
 
@@ -833,7 +833,7 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 984        |
+| `(root)`      | 987        |
 | `e2e`         | 54         |
 | `integration` | 410        |
 | `unit`        | 2          |

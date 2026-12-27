@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:9fd9c1409b669ccdb14ddce953cd81537dc345c95c27707548b8f60be1d7c2b6 -->
+<!-- i18n-source-hash: sha256:25380e94886b8d492b6e17e3ac67c5cfebbb39396acaa0f56329572779266eb4 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -119,6 +119,22 @@ disalin dari kelas `audit_security`/`analytics_telemetry` warisan base.
 retentionMaxDays]` descriptor — operator tidak bisa memaksa retensi di
 luar batas aman yang dideklarasikan pemilik tabel, dan **legal hold
 tetap menang** di atas override apa pun (lihat §Legal hold).
+
+### Catatan keuangan: 4018 hari (Issue #1447)
+
+Menurut keputusan pemilik 27 Desember 2026 (bacaan proyek atas undang-undang,
+bukan nasihat hukum), catatan keuangan disimpan 10 tahun dihitung dari akhir
+tahun buku barisnya, yaitu sampai 4018 hari. Deskriptor `financial_tax` milik
+`hr_workforce`, `inventory`, dan `procurement` memakai angka itu sebagai minimum,
+bawaan, dan maksimum; tidak ada yang menghapusnya. `tax.snapshots`, yang memang
+dihapus oleh purge generik, memakainya sebagai minimum, dengan bawaan dua hari
+lebih lambat (4020) dan maksimum 4383; `sql/1130` menolak penghapusan kecuali
+`created_at` dan `tax_date` keduanya cukup tua. Registry menolak deskriptor
+`financial_tax` modul mana pun yang minimum atau bawaannya lebih rendah. Periode
+yang dimulai dari peristiwa lain, seperti berakhirnya hubungan kerja, tidak
+dinyatakan oleh angka ini: `hr_workforce.employments` dan `.employment_terms`
+tidak punya batas atas 4018 hari, dan purge di kemudian hari harus menghitung
+periodenya sendiri.
 
 ### Tabel warisan tanpa descriptor: urutan peninjauan (keputusan pemilik, 2026-11-20)
 
@@ -456,14 +472,14 @@ eksplisit per descriptor (`hard_delete`/`anonymize`/
 
 ### ISO/IEC 27005:2023 (manajemen risiko)
 
-| Risiko                                                  | Mitigasi (target)                                                                                                                                                                                                                             |
-| ------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Purge tak terbatas mengunci tabel lama                  | `batchLimit` wajib per descriptor (divalidasi registry gate, maksimum absolut 50.000), statement bounded, tidak pernah `DELETE` tanpa `LIMIT`                                                                                                 |
-| Legal hold dilewati diam-diam                           | Precedence dicek unconditional sebelum cabang purge mana pun; `legalHold.applicable` bukan gerbang teknis (lihat §Legal hold)                                                                                                                 |
-| Purge lintas-tenant tak sengaja                         | RLS FORCE + filter `tenant_id` eksplisit di setiap query; job iterasi tenant SATU PER SATU via transaksi tenant-scoped terpisah, tidak pernah satu query lintas-tenant                                                                        |
-| Artefak arsip korup/tidak bisa dipulihkan               | Checksum SHA-256 wajib per manifest, `verify()` sebelum pemakaian, diuji end-to-end                                                                                                                                                           |
-| Kredensial bocor lewat log/arsip                        | `artifactLocation` selalu path/URI, tidak pernah kredensial; tidak ada mekanisme baru yang menulis raw secret ke log                                                                                                                          |
-| Purge dini data finance/payroll melanggar retensi hukum | Descriptor `finance.*`/`hr_payroll.*` butuh `retentionMinDays` sekurangnya 4.018 (lihat catatan di awal dokumen); descriptor `hr_workforce` sekarang membolehkan lebih sedikit (#1447) — risiko yang tidak ada padanannya di base CMS generik |
+| Risiko                                                  | Mitigasi (target)                                                                                                                                                                                             |
+| ------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Purge tak terbatas mengunci tabel lama                  | `batchLimit` wajib per descriptor (divalidasi registry gate, maksimum absolut 50.000), statement bounded, tidak pernah `DELETE` tanpa `LIMIT`                                                                 |
+| Legal hold dilewati diam-diam                           | Precedence dicek unconditional sebelum cabang purge mana pun; `legalHold.applicable` bukan gerbang teknis (lihat §Legal hold)                                                                                 |
+| Purge lintas-tenant tak sengaja                         | RLS FORCE + filter `tenant_id` eksplisit di setiap query; job iterasi tenant SATU PER SATU via transaksi tenant-scoped terpisah, tidak pernah satu query lintas-tenant                                        |
+| Artefak arsip korup/tidak bisa dipulihkan               | Checksum SHA-256 wajib per manifest, `verify()` sebelum pemakaian, diuji end-to-end                                                                                                                           |
+| Kredensial bocor lewat log/arsip                        | `artifactLocation` selalu path/URI, tidak pernah kredensial; tidak ada mekanisme baru yang menulis raw secret ke log                                                                                          |
+| Purge dini data finance/payroll melanggar retensi hukum | Descriptor `finance.*`/`hr_payroll.*` butuh `retentionMinDays` sekurangnya 4.018 (lihat catatan di awal dokumen); registri menolak yang kurang (#1447) — risiko yang tidak ada padanannya di base CMS generik |
 
 ### ISO/IEC 27701:2025 (ekstensi privasi untuk ISO 27001, PIMS)
 

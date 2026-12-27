@@ -356,7 +356,8 @@ purge (the eighth, the derived aggregate cache, has a real 90-day purge). Attend
 are retained until 10 years after the end of their own financial year, the other HR
 history until 10 years after the end of the financial year in which the employment ended
 ([ADR-0201](../../../docs/adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md)
-section 3; decided, not built: the present descriptors allow fewer days, #1447).
+section 3). The descriptors carry a floor of 4,018 days (#1447); the period counted from
+the end of the employment is decided, not built.
 
 ## Layout
 
