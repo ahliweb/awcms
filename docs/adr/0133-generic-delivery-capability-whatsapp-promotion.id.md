@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0133-generic-delivery-capability-whatsapp-promotion.md)
 
-<!-- i18n-source-hash: sha256:1db5fbeafd901aa8f484dc637e07a304d19b6012819c80c3656a72474e51eabc -->
+<!-- i18n-source-hash: sha256:e1efe0afdf4bf87af9928528900aa00da45b6b19ee3c47032090d2f5f4e7ed33 -->
 
 # ADR-0133 — Pengiriman WhatsApp dipromosikan menjadi kapabilitas upstream generik (`whatsapp_delivery`); Telegram dan orkestrasi ditunda
 
@@ -328,3 +328,23 @@ Batas: bila seseorang mengganti nomornya, Meta memberinya id baru, dan larangan 
 Belum terbukti: permintaan ke akun Meta yang nyata. Bentuknya berasal dari dokumentasi Meta (dibaca 27 Desember 2026).
 
 Ditolak: kolom mentah kedua (setiap aturan untuk `recipient` akan dibutuhkan dua kali); mencari nomor dari sebuah id; menyalin larangan ketika Meta melaporkan id yang berubah.
+
+## Adendum 2026-12-27: sebuah modul bisa mengambil berkas yang dikirim seseorang (Issue #2359)
+
+Adendum ini memperluas bagian 5 dan 8. Keputusan pemilik, dialog baku, 27 Desember 2026: "16 MB (Disarankan)", "PDF, gambar, audio, video (Disarankan)", "Job sendiri, login yang ada (Disarankan)", dan untuk amendemennya "Setujui arah di issue (Disarankan)".
+
+Penangan pesan masuk menerima id berkas, bukan berkasnya. Meta hanya memberikan berkas kepada pemegang token nomor itu, dan token tersebut hanya dipinjamkan kepada pengirim (ADR-0148).
+
+1. **Modul meminta setiap berkas, dan tidak ada yang diambil dengan sendirinya.** Modul mendeklarasikan penerima (`whatsappMediaReceivers`) dan memanggil `requestInboundMedia`, dari job-nya sendiri atau ketika staf membuka pesannya. Platform tidak mendeklarasikan penerima apa pun.
+2. **Modul ini menyimpan permintaannya, tidak pernah berkasnya** (`awcms_whatsapp_media_requests`, `sql/1070`): id dari Meta, hash yang diumumkan webhook, rujukan milik modul peminta, dan hash berkunci dari pengirim. Id dan hash berkas dikosongkan pada setiap akhir, untuk setiap peran. Barisnya dihapus setelah delapan hari, satu hari lebih lama daripada Meta menyimpan berkasnya.
+3. **Job tersendiri yang mengambilnya, dengan peran basis data milik dispatcher.** Peran itu sudah bisa membaca token ini, jadi tidak ada yang mendapat akses lebih dari sebelumnya, dan kode sekali pakai tidak pernah menunggu sebuah berkas. Modul tidak pernah melihat token atau alamatnya.
+4. **Token hanya dikirim ke dua host**: host Graph milik Meta dan host berkasnya, dibandingkan sebagai nama utuh sebelum token dipasang. Keduanya tidak bisa dikonfigurasi, dan pengalihan tidak diikuti.
+5. **Isi berkas tidak dibuka di sini.** Berkas dihitung ukurannya, di-hash, dan dibandingkan dengan hash yang diumumkan. Byte pertamanya harus milik berkas PDF, JPEG, PNG, WebP, audio, atau video. Penerima mendapat jenis yang ditemukan di situ, tidak pernah jenis yang diklaim. Batasnya 16 MB.
+6. **Diserahkan satu kali, atau sekali lagi di bawah id permintaan yang sama.** Ada satu permintaan per penerima dan rujukan, serta sebuah sewa. Bila job berhenti tepat setelah penyerahan, penyerahan terjadi lagi; tanpa satu transaksi di atas kedua penyimpanan hal itu tidak bisa dicegah, jadi kontrak penerima menyebutkannya.
+7. **Penghapusan membatalkan yang menunggu dan melepas tautan sisanya**, menurut nomor atau user id. Berkas yang sudah diserahkan harus dihapus oleh modulnya. Penahanan hukum atas permintaan menghentikan penghapusan, seperti penahanan atas antrean.
+
+Batas: dokumen di atas 16 MB dan jenis lain (berkas Office, stiker bergerak, arsip) berakhir sebagai `too_large` atau `type_not_supported`. Modul ini tidak memindai malware; modul yang menyimpan berkas wajib melakukannya. Bawaan mati (`WHATSAPP_MEDIA_FETCH_ENABLED`).
+
+Belum terbukti: pengambilan dari Meta yang nyata. Dokumentasinya (dibaca 27 Desember 2026) hanya menunjukkan nama host berkas dalam sebuah contoh, dan tidak menyebut bagaimana id yang kedaluwarsa dijawab. Ambil satu berkas nyata sebelum pemakaian pertama.
+
+Ditolak: meminjamkan token kepada modul; memberikan alamatnya (alamat itu butuh token); mengambil di dalam `whatsapp:dispatch`, karena satu berkas lambat akan menahan teks; peran basis data tersendiri, karena setiap modul penerima harus memberinya hak atas tabelnya.

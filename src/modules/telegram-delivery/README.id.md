@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:ccad419378f4c93d902b10766ee48ed971f41a5a15500e0be3ceb176d15460eb -->
+<!-- i18n-source-hash: sha256:d24953f91199c26fe661acca48874f932f9f132b31d7c90f0de2e76e9ff0ec2f -->
 
 # `telegram_delivery`
 
@@ -66,7 +66,7 @@ Dua pencarian lintas-tenant sempit yang dibutuhkan webhook tanpa sesi (kode ke t
 - **Hanya teks polos**: tanpa `parse_mode`, `disable_web_page_preview` dan `link_preview_options.is_disabled`, `protect_content`.
 - **Aturan laju**: minimal 1000 ms per chat (baris untuk chat yang dikirimi kurang dari satu detik lalu ditunda ke pass berikutnya, tidak di-sleep); plafon global default 20 per detik, batas keras 25, ditegakkan pacer di dalam adapter yang merupakan **satu instans untuk seluruh tenant dalam satu run dispatch** (`telegram-provider-resolver.ts`), karena satu bot punya satu anggaran; `429` menjadwalkan ulang ke `retry_after` Telegram (dibatasi), tidak menghabiskan anggaran retry, tidak menulis baris attempt, dan sisa batch dilepas ke saat yang sama. Timeout dan `5xx` menunggu `2^n` menit (maksimum 15).
 - `403` dan "chat not found" men-suspend binding; penolakan `400` bersifat terminal; token buruk (`401`/`404`) dapat di-retry dan memicu breaker. Hanya **adapter** yang memberi makan circuit breaker.
-- **Tanpa I/O jaringan dalam transaksi** (ADR-0006): klaim dalam transaksi singkat, kirim di luar, finalisasi per baris, masing-masing di bawah lease per baris yang diperbarui dan diverifikasi.
+- **Tanpa I/O jaringan dalam transaksi** (ADR-0006): klaim dalam transaksi singkat, kirim di luar, finalisasi per baris, masing-masing di bawah lease per baris yang diperbarui dan diverifikasi. Sebuah putaran hanya memperbarui lease yang diklaimnya sendiri.
 
 ## Retensi: `delegated`
 

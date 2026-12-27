@@ -33,6 +33,7 @@ import {
   validatePublicFormChallengeProviderDeclarations,
   validateWhatsappAttachmentSourceDeclarations,
   validateWhatsappInboundHandlerDeclarations,
+  validateWhatsappMediaReceiverDeclarations,
   validateWhatsappTemplateDeclarations
 } from "../src/modules/_shared/extension-point-declarations";
 import type { ModuleDescriptor } from "../src/modules/_shared/module-contract";
@@ -932,6 +933,7 @@ function main(): void {
     ...validateWhatsappTemplateDeclarations(modules),
     ...validateWhatsappInboundHandlerDeclarations(modules),
     ...validateWhatsappAttachmentSourceDeclarations(modules),
+    ...validateWhatsappMediaReceiverDeclarations(modules),
     ...validatePublicFormChallengeProviderDeclarations(modules),
     ...validatePublicFormChallengeFormDeclarations(modules)
   ]) {

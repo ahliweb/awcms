@@ -1556,6 +1556,42 @@ suite("telegram_delivery against PostgreSQL", () => {
     );
 
     workerTest(
+      "a row another pass has claimed again is not renewed and not sent",
+      async () => {
+        await activate(TENANT_A, USER_1, CHAT_1);
+        await activate(TENANT_A, USER_2, CHAT_2);
+        await enqueue(TENANT_A, USER_1);
+        await enqueue(TENANT_A, USER_2);
+
+        // While the first row is being sent, the second is claimed again: a
+        // new lease that is still running, as the claim writes it.
+        const reclaimedLease = new Date(Date.now() + 30 * 60_000);
+        const provider = fakeProvider(async () => {
+          await getAdminSql()`
+            UPDATE awcms_telegram_messages
+            SET next_attempt_at = ${reclaimedLease}
+            WHERE id = (SELECT id FROM awcms_telegram_messages
+                        ORDER BY created_at DESC, id DESC LIMIT 1)
+          `;
+
+          return OK;
+        });
+        const result = await dispatch(TENANT_A, provider);
+
+        expect(provider.requests).toHaveLength(1);
+        expect(result).toMatchObject({ claimed: 2, sent: 1, leaseLost: 1 });
+
+        const [second] = (await getAdminSql()`
+          SELECT status, next_attempt_at FROM awcms_telegram_messages
+          ORDER BY created_at DESC, id DESC LIMIT 1
+        `) as { status: string; next_attempt_at: Date }[];
+
+        expect(second!.status).toBe("sending");
+        expect(new Date(second!.next_attempt_at)).toEqual(reclaimedLease);
+      }
+    );
+
+    workerTest(
       "429 reschedules to retry_after without spending the retry budget, and releases the rest of the batch",
       async () => {
         await activate(TENANT_A, USER_1, CHAT_1);

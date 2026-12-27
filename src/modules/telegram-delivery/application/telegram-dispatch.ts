@@ -199,12 +199,13 @@ async function claimEligibleMessages(
 /**
  * Renews the per-row lease and verifies ownership in one statement. Returns the
  * lease value written (the ownership token finalisation must match), or `null`
- * when the row is no longer `sending` under an unexpired lease.
+ * when the row no longer carries the unexpired lease this pass claimed it with.
  */
 async function renewLease(
   sql: Bun.SQL,
   tenantId: string,
   messageId: string,
+  claimedLease: Date,
   at: Date
 ): Promise<Date | null> {
   const until = new Date(
@@ -217,7 +218,8 @@ async function renewLease(
       UPDATE awcms_telegram_messages
       SET next_attempt_at = ${until}, updated_at = now()
       WHERE tenant_id = ${tenantId} AND id = ${messageId}
-        AND status = 'sending' AND next_attempt_at > ${at}
+        AND status = 'sending' AND next_attempt_at = ${claimedLease}
+        AND next_attempt_at > ${at}
       RETURNING id
     `,
     { workClass: "background_sync" }
@@ -658,7 +660,13 @@ export async function dispatchTelegramQueue(
     const messageCorrelationId = entry.correlation_id ?? correlationId;
 
     // 0. Renew and VERIFY the lease before anything else.
-    const leaseUntil = await renewLease(sql, tenantId, entry.id, clock());
+    const leaseUntil = await renewLease(
+      sql,
+      tenantId,
+      entry.id,
+      claimLease,
+      clock()
+    );
 
     if (!leaseUntil) {
       log("warning", "telegram.dispatch.lease_lost", {
