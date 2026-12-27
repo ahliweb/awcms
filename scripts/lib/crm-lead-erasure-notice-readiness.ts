@@ -263,13 +263,16 @@ export const CRM_LEAD_IDENTITY_ERASED_FUNCTION: PinnedDefinerFunction = {
   body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not a \"no\" -- that reads as \"nothing was erased\". IF v_context IS NULL OR p_tenant_id IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'an erased identity is read only for the transaction tenant' USING ERRCODE = '42501'; END IF; RETURN EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.id = p_lead_id AND l.identity_erased_at IS NOT NULL ); END;"
 };
 
-export const CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICY: PinnedPolicy = {
-  table: "awcms_crm_leads",
-  policy: "awcms_crm_leads_identity_erased_reader_floor",
-  role: CRM_LEAD_IDENTITY_ERASED_READER_ROLE,
-  command: "r",
-  expression: "(identity_erased_at IS NOT NULL)"
-};
+export const CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICIES: readonly PinnedPolicy[] =
+  [
+    {
+      table: "awcms_crm_leads",
+      policy: "awcms_crm_leads_identity_erased_reader_floor",
+      role: CRM_LEAD_IDENTITY_ERASED_READER_ROLE,
+      command: "r",
+      expression: "(identity_erased_at IS NOT NULL)"
+    }
+  ];
 
 /** EVERY privilege that role holds: three columns, all of them reads. */
 export const CRM_LEAD_IDENTITY_ERASED_READER_COLUMN_GRANTS: Readonly<
@@ -284,7 +287,7 @@ export const checkCrmLeadIdentityErasedReader = (
   checkReader(db, {
     role: CRM_LEAD_IDENTITY_ERASED_READER_ROLE,
     grants: CRM_LEAD_IDENTITY_ERASED_READER_COLUMN_GRANTS,
-    floors: [CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICY],
+    floors: CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICIES,
     signature: CRM_LEAD_IDENTITY_ERASED_FUNCTION.signature
   });
 

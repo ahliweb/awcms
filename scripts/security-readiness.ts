@@ -96,7 +96,7 @@ import { pinTelegramConsentStateReader } from "./lib/telegram-consent-state-read
 import { pinConsentLedgers } from "./lib/crm-follow-up-consent-ledger-guards";
 import {
   CRM_LEAD_ERASURE_NOTICE_FUNCTION,
-  CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICY,
+  CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICIES,
   CRM_LEAD_IDENTITY_ERASED_FUNCTION,
   CRM_LEAD_IDENTITY_ERASED_READER_COLUMN_GRANTS,
   CRM_LEAD_NOTICE_READER_COLUMN_GRANTS,
@@ -17423,7 +17423,7 @@ export async function checkCrmLeadErasureNotice(): Promise<SecurityCheckResult> 
 
     for (const pin of [
       ...CRM_LEAD_NOTICE_READER_FLOOR_POLICIES,
-      CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICY
+      ...CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICIES
     ]) {
       const finding = await pinPolicyExpression(sql, pin);
 

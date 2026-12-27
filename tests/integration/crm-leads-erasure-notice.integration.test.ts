@@ -46,7 +46,7 @@ import { resolveCrmLeadsEncryptionRingUnchecked } from "../../src/modules/crm-le
 import { CONTACT_POINT_AAD_PURPOSE } from "../../src/modules/crm-leads/domain/crm-leads-constants";
 import {
   CRM_LEAD_ERASURE_NOTICE_FUNCTION,
-  CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICY,
+  CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICIES,
   CRM_LEAD_IDENTITY_ERASED_FUNCTION,
   CRM_LEAD_NOTICE_READER_FLOOR_POLICIES,
   checkCrmLeadIdentityErasedReader,
@@ -1719,6 +1719,98 @@ suite("leads nearing erasure (Issue #2378)", () => {
       expect(await erasedOf([again, gone])).toEqual([]);
     });
 
+    /** With every trigger on, as staff would enter it. The values are invented. */
+    const enterContact = (id: string, revoked = false) =>
+      getAdminSql().begin(async (tx) => {
+        await tx`SELECT set_config('app.current_tenant_id', ${T1}, true)`;
+        await tx`
+          INSERT INTO awcms_crm_lead_contact_points
+            (tenant_id, lead_id, kind, value_encrypted, value_hash, value_masked,
+             revoked_at)
+          VALUES (${T1}, ${id}, 'email', 'stored',
+                  ${`h1:${crypto.randomUUID().replaceAll("-", "").padEnd(64, "0")}`},
+                  '***', ${revoked ? tx`now()` : null})
+        `;
+      });
+
+    test("not while there is a name or a contact again, and again once that is erased", async () => {
+      if (!workerReady()) return;
+
+      await settings({ identity: 12 });
+
+      const untouched = await customerOf("-1 day");
+      const named = await customerOf("-1 day");
+      const reachable = await customerOf("-1 day");
+      const withdrawn = await customerOf("-1 day");
+      const all = [untouched, named, reachable, withdrawn];
+
+      await sweep();
+      expect((await erasedOf(all)).sort()).toEqual([...all].sort());
+
+      await change(named, "display_name = 'Entered Again'");
+      expect((await erasedOf(all)).sort()).toEqual(
+        [untouched, reachable, withdrawn].sort()
+      );
+      await enterContact(reachable);
+      expect((await erasedOf(all)).sort()).toEqual(
+        [untouched, withdrawn].sort()
+      );
+      // A revoked contact still holds its value, so the sweep counts it as well.
+      await enterContact(withdrawn, true);
+      expect(await erasedOf(all)).toEqual([untouched]);
+
+      // The marker alone would have said yes to all four.
+      expect(
+        await getAdminSql()`
+          SELECT count(*)::int AS marked FROM awcms_crm_leads
+          WHERE id IN ${getAdminSql()(all)} AND identity_erased_at IS NOT NULL
+        `
+      ).toEqual([{ marked: 4 }]);
+
+      await sweep();
+      expect((await erasedOf(all)).sort()).toEqual([...all].sort());
+    });
+
+    test("a legal hold keeps what was entered again, so the answer stays no until it is released and swept", async () => {
+      if (!workerReady()) return;
+
+      await settings({ identity: 12 });
+
+      const untouched = await customerOf("-1 day");
+      const again = await customerOf("-1 day");
+
+      await sweep();
+      await enterContact(again);
+
+      try {
+        await hold("crm_leads.leads");
+        await sweep();
+        // What was erased before the hold stays erased.
+        expect(await erasedOf([untouched, again])).toEqual([untouched]);
+      } finally {
+        await releaseHolds();
+      }
+
+      expect(await erasedOf([untouched, again])).toEqual([untouched]);
+      await sweep();
+      expect(await erasedOf([untouched, again])).toHaveLength(2);
+    });
+
+    test("at most 1,000 ids in one question, and more is refused, not cut", async () => {
+      if (!workerReady()) return;
+
+      await settings({ identity: 12 });
+
+      const customer = await customerOf("-1 day");
+      const others = Array.from({ length: 999 }, () => crypto.randomUUID());
+
+      await sweep();
+      expect(await erasedOf([...others, customer])).toEqual([customer]);
+      expect(
+        await refusal(erasedOf([...others, crypto.randomUUID(), customer]))
+      ).toContain("at most 1000 lead ids");
+    });
+
     test("another tenant: refused by argument, without a tenant, and absent from the answer and from the floor", async () => {
       if (!workerReady()) return;
 
@@ -1757,6 +1849,34 @@ suite("leads nearing erasure (Issue #2378)", () => {
 
         expect(seen.map((row) => row.id)).toEqual([mine]);
         expect(seen.map((row) => row.id)).not.toContain(kept);
+        expect(
+          await tx`SELECT lead_id FROM awcms_crm_lead_contact_points`
+        ).toEqual([]);
+      });
+
+      // Of a contact entered again it sees that it is there, and no value. A lead
+      // with a name again it does not see at all, so no name can be read.
+      const renamed = await customerOf("-1 day");
+
+      await sweep();
+      await change(renamed, "display_name = 'Entered Again'");
+      await enterContact(mine);
+      await enterContact(renamed);
+      await rolledBack(async (tx) => {
+        await tx.unsafe(`SET LOCAL ROLE ${ERASED_READER}`);
+        expect(await tx`SELECT id, display_name FROM awcms_crm_leads`).toEqual([
+          { id: mine, display_name: null }
+        ]);
+        expect(
+          await tx`SELECT lead_id FROM awcms_crm_lead_contact_points`
+        ).toEqual([{ lead_id: mine }]);
+        expect(
+          await refusal(
+            tx.savepoint(
+              (sp) => sp`SELECT value_masked FROM awcms_crm_lead_contact_points`
+            )
+          )
+        ).toContain("permission denied");
       });
     });
 
@@ -1801,11 +1921,17 @@ suite("leads nearing erasure (Issue #2378)", () => {
       )),
       ...(await checkCrmLeadNoticeReader(db)),
       await pinDefinerFunction(db, CRM_LEAD_IDENTITY_ERASED_FUNCTION),
-      await pinPolicyExpression(db, CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICY),
+      ...(await Promise.all(
+        CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICIES.map((pin) =>
+          pinPolicyExpression(db, pin)
+        )
+      )),
       ...(await checkCrmLeadIdentityErasedReader(db))
     ];
     const ERASED_FUNCTION = "awcms_crm_lead_identity_erased(uuid, uuid)";
     const ERASED_FLOOR = "awcms_crm_leads_identity_erased_reader_floor";
+    const ERASED_POINTS_FLOOR =
+      "awcms_crm_lead_contact_points_identity_erased_reader_floor";
 
     test("the migrated database has no finding", async () => {
       expect((await findings(getAdminSql())).filter(Boolean)).toEqual([]);
@@ -1923,11 +2049,35 @@ suite("leads nearing erasure (Issue #2378)", () => {
       ],
       [
         "who was erased, with a column more",
-        `GRANT SELECT (display_name) ON awcms_crm_leads TO ${ERASED_READER}`
+        `GRANT SELECT (external_customer_ref) ON awcms_crm_leads TO ${ERASED_READER}`
       ],
       [
         "who was erased, with a column less",
         `REVOKE SELECT (identity_erased_at) ON awcms_crm_leads FROM ${ERASED_READER}`
+      ],
+      [
+        "who was erased, with a floor that shows a name",
+        `ALTER POLICY ${ERASED_FLOOR} ON awcms_crm_leads USING (identity_erased_at IS NOT NULL)`
+      ],
+      [
+        "who was erased, without the contact floor",
+        `DROP POLICY ${ERASED_POINTS_FLOOR} ON ${POINTS}`
+      ],
+      [
+        "who was erased, with a wider contact floor",
+        `ALTER POLICY ${ERASED_POINTS_FLOOR} ON ${POINTS} USING (erased_at IS NULL)`
+      ],
+      [
+        "who was erased, with a contact floor that hides what is left",
+        `ALTER POLICY ${ERASED_POINTS_FLOOR} ON ${POINTS} USING (false)`
+      ],
+      [
+        "who was erased, with a contact value",
+        `GRANT SELECT (value_encrypted) ON ${POINTS} TO ${ERASED_READER}`
+      ],
+      [
+        "who was erased, blind to the name",
+        `REVOKE SELECT (display_name) ON awcms_crm_leads FROM ${ERASED_READER}`
       ],
       ["who was erased, with a login", `ALTER ROLE ${ERASED_READER} LOGIN`],
       [
