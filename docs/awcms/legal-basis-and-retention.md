@@ -611,13 +611,20 @@ This section gives the reasons. A legal hold always stops a purge.
 
 #### CRM-3. Notice before a lead is erased
 
-- **Law:** UU PDP Pasal 45. From 16 January 2027, PP 33/2026 Pasal 87(3) and (5): before
-  **and** after, at most 3 x 24 hours either side.
-- **Answer:** as decided earlier on 27 December 2026 for #2378: a window of 96 hours, and
-  the text of a converted lead is not part of the notice.
+- **Law:** UU PDP Pasal 45. From 16 January 2027, PP 33/2026 Pasal 87(3): "sebelum dan
+  setelah"; Pasal 87(5): "paling lambat 3 x 24 (tiga kali dua puluh empat) jam sebelum
+  atau setelah dilakukan penghapusan".
+- **Meaning:** the notice **before** is sent no later than 72 hours before the erasure;
+  earlier is fine. The notice **after** is sent no later than 72 hours after it.
+- **Content, at least** (Pasal 87(2)): (a) the person, (b) information about the erasure,
+  (c) the kind of data, (d) the reason, (e) the effective date, (f) the contact of the
+  controller.
+- **Answer:** the base tells which leads are due for erasure within **7 days** (#2378), and
+  which are erased (`listErasedLeadIds`). The module that sends must send **both** notices.
+  The text of a converted lead is not part of the notice.
 - **What remains:** that text can hold personal data (Inference), so leaving it out is a
-  small risk; a daily job has one spare run in 96 hours.
-- **Status:** decided by the owner.
+  small risk.
+- **Status:** decided by the owner. The 7-day answer is not built (#2378).
 
 #### CRM-4. The same duty for other automatic erasures
 

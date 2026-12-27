@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0189-leads-past-their-retention-window-are-anonymised-autonomously-by-a-definer-function-floored-in-the-database-and-a-converted-lead-only-loses-its-free-text.md)
 
-<!-- i18n-source-hash: sha256:d9cd931b7e9e30ec7e941418b2e361a89e53b55a840b8a2c81d259394746275d -->
+<!-- i18n-source-hash: sha256:7d55f782f5666cb8a5582b81767e4396137d0d3132376f491191b93b759234ba -->
 
 # ADR-0189 — Lead yang melewati jendela retensinya dianonimkan SECARA OTONOM oleh fungsi definer yang dilantai di basis data, dan lead terkonversi hanya kehilangan teks bebasnya
 
@@ -111,6 +111,9 @@ Lead yang terkonversi, dan karena itu tidak pernah dianonimkan, mempertahankan j
 - **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27 (ADR-0201).
 - Ini pembacaan proyek sendiri atas hukum, bukan nasihat hukum: [`legal-basis-and-retention.id.md`](../awcms/legal-basis-and-retention.id.md).
 
-- UU PDP Pasal 45 sudah meminta pengendali memberi tahu orangnya tentang penghapusan. Mulai 16 Januari 2027, PP 33/2026 Pasal 87(3) dan (5) meminta pemberitahuan sebelum **dan** sesudah penghapusan pada akhir masa retensi, masing-masing paling lama berjarak 3 x 24 jam.
-- **#2378 tetap seperti keputusan pemilik** lebih awal pada 27 Desember 2026: jendela 96 jam, dan teks lead terkonversi tidak masuk pemberitahuan. Teks itu dapat memuat data pribadi, jadi melewatkannya adalah risiko kecil yang diketahui. Jendela yang lebih panjang dan pengumuman teks itu adalah kemungkinan perubahan nanti, bukan keputusan.
+- UU PDP Pasal 45 sudah meminta pengendali memberi tahu orangnya tentang penghapusan. Mulai 16 Januari 2027, PP 33/2026 Pasal 87(3) dan (5) meminta dua pemberitahuan bila data dihapus pada akhir masa retensi. Yang **sebelum** dikirim paling lambat 72 jam sebelum penghapusan (lebih awal boleh). Yang **sesudah** dikirim paling lambat 72 jam setelahnya.
+- Pasal 87(2) menyebut isi minimum pemberitahuan: (a) Subjek Data Pribadi, (b) informasi penghapusan, (c) jenis datanya, (d) alasannya, (e) tanggal efektifnya, dan (f) informasi kontak pengendali.
+- **#2378 memakai jendela 7 hari** (pemilik, 27 Desember 2026, sekitar 11.20 WIB; menggantikan 96 jam): base menjawab lead mana yang akan dihapus dalam 7 hari. Belum dibangun.
+- **Siapa yang mengirim:** base menjawab "segera dihapus" (#2378) dan "sudah dihapus" (`listErasedLeadIds`, sudah ada di port). Modul aplikasi yang mengirim wajib mengirim **kedua** pemberitahuan.
+- Teks lead terkonversi tidak masuk pemberitahuan. Teks itu dapat memuat data pribadi, jadi melewatkannya adalah risiko kecil yang diketahui.
 - Masa retensi di ADR ini tidak berubah.

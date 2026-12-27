@@ -419,7 +419,7 @@ pioneered directly here after the ADR-0047 freeze.)
   review by counsel is optional. The gate in code still demands the counsel date and does
   not yet check the adoption of the DPIA (#1449). (2) Payroll records are kept until 10
   years after the end of the financial year in which the employment ended (#1447).
-  (3) Notices of #2378 stay at 96 hours. (4) Names, signatures, adoption of a DPIA,
+  (3) #2378 uses a window of 7 days. (4) Names, signatures, adoption of a DPIA,
   registrations and facts of a deployment stay with people. **Older entries in this
   section that wait for counsel (#976, #1142, #1150, ADR-0158 Q4, O5 of ADR-0153) are
   superseded on that point.** PP 33/2026 applies from 16 January 2027.

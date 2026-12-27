@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](PROJECT_STATE.md)
 
-<!-- i18n-source-hash: sha256:b849f52d3c843a226bc6cf3a7e192c6a56cd485ab0250b467e1013155b3327e1 -->
+<!-- i18n-source-hash: sha256:ecd39bc50792fc43e15169e8baff173156d3355597187948315c7505695901f6 -->
 
 # AWCMS — Project State & Continuation
 
@@ -422,8 +422,7 @@ knowledge:check` (`graph:artifacts:check` + dry run `--check` sync wrapper)
   menolak diaktifkan sebelum pengendali mengadopsi DPIA dan adendumnya, dan tinjauan
   penasihat hukum opsional. Gerbang di kode masih menuntut tanggal penasihat hukum dan belum
   memeriksa adopsi DPIA (#1449). (2) Catatan penggajian disimpan sampai 10 tahun setelah
-  akhir tahun buku saat hubungan kerja berakhir (#1447). (3) Pemberitahuan #2378 tetap 96
-  jam. (4) Nama, tanda tangan, adopsi DPIA, pendaftaran, dan fakta deployment tetap pada
+  akhir tahun buku saat hubungan kerja berakhir (#1447). (3) #2378 memakai jendela 7 hari. (4) Nama, tanda tangan, adopsi DPIA, pendaftaran, dan fakta deployment tetap pada
   orang. **Entri lama di bagian ini yang menunggu penasihat hukum (#976, #1142, #1150,
   ADR-0158 Q4, O5 ADR-0153) digantikan untuk hal itu.** PP 33/2026 berlaku mulai 16 Januari 2027.
 

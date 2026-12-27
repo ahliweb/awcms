@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md)
 
-<!-- i18n-source-hash: sha256:bb1c45a66c51cd4bdd536b9d91fb3f220676c4822aef719ca4c150a4538e012c -->
+<!-- i18n-source-hash: sha256:a68c4d965a3fbe8013953bd57ab69086a61852b715da17aa23f4438342079fa4 -->
 
 # ADR-0201 — Proyek membaca sendiri hukum yang berlaku, dan catatan penggajian disimpan sampai sepuluh tahun setelah hubungan kerja berakhir
 
@@ -54,8 +54,9 @@ atau pemilik. Beberapa butir butuh orang: nama, tanda tangan, pendaftaran, fakta
    hubungan kerja berakhir, lalu dimusnahkan dengan berita acara.
 3. **Setiap pilihan lain yang terbuka** memakai opsi yang lebih hati-hati: daftarnya di
    bagian 4 dan di dokumen rujukan, bertanda "diputuskan pemilik".
-4. **Pengecualian, #2378:** pemberitahuan sebelum lead dihapus tetap seperti keputusan
-   pemilik lebih awal pada hari yang sama: jendela 96 jam, dan teks lead terkonversi
+4. **#2378, diputuskan terpisah** (sekitar 11.20 WIB pada hari yang sama): lead yang akan
+   dihapus diketahui **7 hari** sebelumnya, supaya pemberitahuannya bisa dikirim tepat
+   waktu. Ini menggantikan 96 jam yang dipilih lebih awal hari itu. Teks lead terkonversi
    tidak masuk pemberitahuan.
 5. **Hanya orang:** nama petugas pelindungan data pribadi, setiap tanda tangan, adopsi
    DPIA, pendaftaran, dan fakta sebuah deployment. Tidak ada agent yang mengisinya.
@@ -101,7 +102,7 @@ ditulis. Batas atas sekarang, 3.650 hari di `hr_workforce`, `inventory`, dan
 | 0153 | O5 diputuskan: tenant = pengendali; impor menyebut dasarnya, `not_stated` ditolak di sana                                                       |
 | 0158 | Q4 hanya butuh pemilik; satu baris tentang data pribadi ditambahkan ke teksnya                                                                  |
 | 0188 | Orang yang dapat dihubungi mendapat pemberitahuan sebelum dan sesudah penghapusan; diputuskan, belum dibangun                                   |
-| 0189 | Kewajiban pemberitahuan dikonfirmasi; #2378 tetap 96 jam                                                                                        |
+| 0189 | Kewajiban pemberitahuan dikonfirmasi, sebelum dan sesudah; #2378 memakai jendela 7 hari                                                         |
 | 0197 | Tenggat dan masa menurut hukum bukan lagi "butuh penasihat hukum": jawabannya di dokumen rujukan                                                |
 
 ## Sumber

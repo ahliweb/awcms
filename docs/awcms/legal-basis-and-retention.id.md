@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](legal-basis-and-retention.md)
 
-<!-- i18n-source-hash: sha256:36a25c686445359e3a3f390a80bc2896c9436db7cf4476fb364b8bcf137ee252 -->
+<!-- i18n-source-hash: sha256:71aace74ca5dd90ab998ebb2a687a0851e6a42d7199ba51823ffcb2f7f14b667 -->
 
 # Dasar hukum dan retensi: pembacaan proyek atas hukum Indonesia
 
@@ -616,13 +616,20 @@ pemusnahan.
 
 #### CRM-3. Pemberitahuan sebelum lead dihapus
 
-- **Hukum:** UU PDP Pasal 45. Mulai 16 Januari 2027, PP 33/2026 Pasal 87(3) dan (5):
-  sebelum **dan** sesudah, paling lama 3 x 24 jam di tiap sisi.
-- **Jawaban:** seperti diputuskan lebih awal pada 27 Desember 2026 untuk #2378: jendela
-  96 jam, dan teks lead yang sudah dikonversi tidak masuk pemberitahuan.
+- **Hukum:** UU PDP Pasal 45. Mulai 16 Januari 2027, PP 33/2026 Pasal 87(3): "sebelum dan
+  setelah"; Pasal 87(5): "paling lambat 3 x 24 (tiga kali dua puluh empat) jam sebelum
+  atau setelah dilakukan penghapusan".
+- **Artinya:** pemberitahuan **sebelum** dikirim paling lambat 72 jam sebelum penghapusan;
+  lebih awal boleh. Pemberitahuan **sesudah** dikirim paling lambat 72 jam setelahnya.
+- **Isi minimum** (Pasal 87(2)): (a) Subjek Data Pribadi, (b) informasi penghapusan,
+  (c) jenis datanya, (d) alasannya, (e) tanggal efektifnya, (f) informasi kontak
+  pengendali.
+- **Jawaban:** base menjawab lead mana yang akan dihapus dalam **7 hari** (#2378), dan mana
+  yang sudah dihapus (`listErasedLeadIds`). Modul yang mengirim wajib mengirim **kedua**
+  pemberitahuan. Teks lead yang sudah dikonversi tidak masuk pemberitahuan.
 - **Yang tersisa:** teks itu dapat memuat data pribadi (Inferensi), jadi melewatkannya
-  adalah risiko kecil; job harian hanya punya satu putaran cadangan dalam 96 jam.
-- **Status:** diputuskan pemilik.
+  adalah risiko kecil.
+- **Status:** diputuskan pemilik. Jawaban 7 hari itu belum dibangun (#2378).
 
 #### CRM-4. Kewajiban yang sama untuk penghapusan otomatis lain
 

@@ -52,9 +52,10 @@ points need a person: a name, a signature, a registration, a fact.
    which the employment ended, then purged with a record of destruction.
 3. **Every other open choice** takes the more careful option: the list is in section 4
    and in the reference document, marked "decided by the owner".
-4. **Exception, #2378:** the notice before a lead is erased stays as the owner decided
-   earlier the same day: a window of 96 hours, and the text of a converted lead is not
-   in the notice.
+4. **#2378, decided separately** (about 11:20 WIB the same day): the leads due for
+   erasure are known **7 days** ahead, so that the notice can be sent in time. This
+   replaces the 96 hours chosen earlier that day. The text of a converted lead is not in
+   the notice.
 5. **Persons only:** the name of the data protection officer, every signature, the
    adoption of a DPIA, registrations and the facts of a deployment. No agent fills
    these in.
@@ -99,7 +100,7 @@ written. The present maximum of 3,650 days in `hr_workforce`, `inventory` and
 | 0153 | O5 is decided: tenant = controller; an import states its basis, `not_stated` is refused there                                                     |
 | 0158 | Q4 needs the owner only; one line about personal data is added to the text                                                                        |
 | 0188 | People who can be reached get a notice before and after the erasure; decided, not built                                                           |
-| 0189 | The notice duty is confirmed; #2378 stays at 96 hours                                                                                             |
+| 0189 | The notice duty is confirmed, before and after; #2378 uses a window of 7 days                                                                     |
 | 0197 | Statutory deadlines and periods are no longer "needs legal counsel": they are answered in the reference document                                  |
 
 ## Sources

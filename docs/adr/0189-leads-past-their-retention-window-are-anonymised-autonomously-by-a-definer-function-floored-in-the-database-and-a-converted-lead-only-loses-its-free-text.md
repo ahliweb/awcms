@@ -109,6 +109,9 @@ A lead that is converted, and so never anonymized, keeps the title of a live sta
 - **Decision maker:** the owner, in the choice dialogue of 2026-12-27 (ADR-0201).
 - This is the project's own reading of the law, not legal advice: [`legal-basis-and-retention.md`](../awcms/legal-basis-and-retention.md).
 
-- UU PDP Pasal 45 already asks the controller to tell the person about an erasure. From 16 January 2027, PP 33/2026 Pasal 87(3) and (5) ask for a notice before **and** after an erasure at the end of a retention period, each at most 3 x 24 hours away.
-- **#2378 stays as the owner decided** earlier on 27 December 2026: a window of 96 hours, and the text of a converted lead is not in the notice. That text can hold personal data, so leaving it out is a small known risk. A longer window and an announcement of that text are a possible later change, not a decision.
+- UU PDP Pasal 45 already asks the controller to tell the person about an erasure. From 16 January 2027, PP 33/2026 Pasal 87(3) and (5) ask for two notices when data is erased at the end of a retention period. The one **before** is sent no later than 72 hours before the erasure (earlier is fine). The one **after** is sent no later than 72 hours after it.
+- Pasal 87(2) lists what a notice contains at least: (a) the person, (b) information about the erasure, (c) the kind of data, (d) the reason, (e) the effective date, and (f) the contact of the controller.
+- **#2378 uses a window of 7 days** (the owner, 27 December 2026, about 11:20 WIB; it replaces 96 hours): the base answers which leads are due for erasure within 7 days. Not built.
+- **Who sends:** the base answers "due soon" (#2378) and "erased" (`listErasedLeadIds`, already in the port). The application module that sends must send **both** notices.
+- The text of a converted lead is not in the notice. That text can hold personal data, so leaving it out is a small known risk.
 - The retention periods of this ADR do not change.
