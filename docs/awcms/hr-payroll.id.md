@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:9d8ba28ec580be0303cf2187b3876813961cfad691fba0df6bf3d6d600f04027 -->
+<!-- i18n-source-hash: sha256:baf972d3dcd4cf87cfd1a3cecd979c44a9b4d98ce4c411e75c192e89ce49f669 -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -268,7 +268,9 @@ itu (#2402); sesudah itu butuh DPIA milik tenant itu sendiri (ADR-0138, amandeme
 - **Mati untuk setiap tenant**; mengaktifkan butuh
   `hr_workforce.geolocation_evidence.configure` (tidak di-seed ke peran bawaan),
   rujukan DPIA tercatat, versi pemberitahuan terbit, dan geofence; diaudit pada
-  `critical`. Mematikan selalu boleh.
+  `critical`. Mematikan selalu boleh. **Fitur ini belum bisa diaktifkan:** kodenya
+  menolak sampai permintaan penghapusan yang dikabulkan menjangkau buktinya
+  (#2401, #2402).
 - **Pengakuan pemberitahuan** per karyawan adalah bukti pemberitahuan, bukan
   persetujuan sebagai dasar hukum; menolak mencatat `not_provided` dan tidak
   pernah memblokir clock.
