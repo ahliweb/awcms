@@ -1,4 +1,5 @@
 import { defineModule } from "../_shared/module-contract";
+import { FINANCIAL_RECORD_RETENTION_DAYS } from "../_shared/financial-record-retention";
 import {
   TAX_RULE_VERSION_PUBLISHED_EVENT_TYPE,
   TAX_SNAPSHOT_FINALISED_EVENT_TYPE,
@@ -150,12 +151,18 @@ export const taxModule = defineModule({
       scope: "tenant",
       cursorColumn: "created_at",
       retentionClass: "financial_tax",
-      // 1826 days is also the floor `sql/172`'s immutability trigger enforces: a
-      // row younger than that cannot be deleted by anyone. The two numbers are
-      // the same on purpose, so editing one without the other is visible.
-      retentionMinDays: 1826,
-      retentionMaxDays: 3650,
-      defaultRetentionDays: 2555,
+      // 10 years after the financial year (Issue #1447). The minimum is also the
+      // floor `sql/1130`'s immutability trigger enforces: a younger row cannot be
+      // deleted by anyone. The two numbers are the same on purpose, so editing
+      // one without the other is visible. The purge takes the default. The trigger also counts
+      // from `tax_date`, which the generic purge does not filter on: see the
+      // module README.
+      retentionMinDays: FINANCIAL_RECORD_RETENTION_DAYS,
+      retentionMaxDays: 4383,
+      // Two days past the floor: the job takes its cutoff from the application
+      // clock, the trigger reads the database clock, and one refused row rolls
+      // its whole batch back.
+      defaultRetentionDays: FINANCIAL_RECORD_RETENTION_DAYS + 2,
       partition: {
         eligible: true,
         granularity: "monthly",
@@ -172,7 +179,7 @@ export const taxModule = defineModule({
       deletion: {
         mode: "hard_delete",
         rationale:
-          "Only after the retention floor, and only because `sql/172`'s trigger refuses to delete anything younger than 1826 days regardless of the policy. Rows are never edited — a correction is a reversal — so there is no anonymise path: the row names no person, only an opaque document reference."
+          "Only after the retention floor, and only because `sql/1130`'s trigger refuses to delete anything younger than 4018 days regardless of the policy. Rows are never edited — a correction is a reversal — so there is no anonymise path: the row names no person, only an opaque document reference."
       },
       legalHold: { applicable: true, precedence: "overrides_retention" },
       requiredIndexes: [

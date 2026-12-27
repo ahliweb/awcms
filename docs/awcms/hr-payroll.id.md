@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:baf972d3dcd4cf87cfd1a3cecd979c44a9b4d98ce4c411e75c192e89ce49f669 -->
+<!-- i18n-source-hash: sha256:878ce75c01fb39f5603fc4626c1d6040d49d519633714e16cfdb432f21c3d86f -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -1195,9 +1195,9 @@ deployment mencatat apa yang berbeda di sana.
 - **Retensi.** Catatan payroll, pajak, dan komisi disimpan sampai 10 tahun setelah akhir
   tahun buku saat hubungan kerja berakhir, lalu dimusnahkan dengan berita acara
   (ADR-0201). Jumlah yang dipakai sebuah run tersimpan di barisnya dan mengikutinya. Baris
-  kehadiran mentah disimpan 10 tahun setelah akhir tahun bukunya sendiri. **Diputuskan,
-  belum dibangun (#1447):** deskriptor fase 1 membolehkan paling lama 3.650 hari, lebih
-  pendek dari yang diminta hukum; belum ada pemusnahan. Masa tertulisnya harus ada sebelum
+  kehadiran mentah disimpan 10 tahun setelah akhir tahun bukunya sendiri. Deskriptor `financial_tax` membawa lantai 4.018 hari (#1447). **Diputuskan, belum
+  dibangun:** masa yang dihitung dari akhir hubungan kerja, pemusnahannya, dan berita
+  acaranya. Masa tertulisnya harus ada sebelum
   run nyata pertama; pemusnahannya boleh menyusul, karena belum ada baris yang jatuh tempo
   selama sekitar sepuluh tahun.
 - **Pengamanan.** Enkripsi in-transit; kontrol akses di atas; rekening pembayaran
