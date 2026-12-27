@@ -9,6 +9,7 @@ import {
   asUuid,
   auditWebsiteEngagement,
   badId,
+  noticeBasisRefused,
   notFound,
   personOnlyRefusal,
   readIdempotencyKey,
@@ -53,7 +54,11 @@ const PATCH_SCOPE = "website_engagement_source_downgrade_challenge";
  * Setting `challengeMode: "none"` (switching the third-party challenge OFF for a
  * source, audit L6) REQUIRES an `Idempotency-Key` (`400 IDEMPOTENCY_REQUIRED`
  * without it), and any change of the mode writes a warning audit row naming the
- * old and the new mode. No secret is involved.
+ * old and the new mode. No secret is involved. A change of `consentMode` (Issue
+ * #2379) is audited the same way and needs no key. It needs a new
+ * `consentCopyVersion`, and so does another lawful basis (`422
+ * CONSENT_COPY_VERSION_UNCHANGED`). `notice` needs a stated lawful basis (`422
+ * NOTICE_LAWFUL_BASIS_REQUIRED`).
  */
 export const PATCH = defineTenantRoute<PatchPrepared>({
   workClass: "interactive",
@@ -88,7 +93,6 @@ export const PATCH = defineTenantRoute<PatchPrepared>({
     const apply = async (): Promise<
       { status: number; body: Record<string, unknown> } | Response
     > => {
-      const before = await fetchSource(tx, tenantId, id);
       const result = await updateSource(
         tx,
         tenantId,
@@ -115,6 +119,28 @@ export const PATCH = defineTenantRoute<PatchPrepared>({
         );
       }
 
+      if (result.outcome === "copy_version_unchanged") {
+        return fail(
+          422,
+          "CONSENT_COPY_VERSION_UNCHANGED",
+          "Changing consentMode or noticeLawfulBasis requires a new consentCopyVersion.",
+          {},
+          [
+            {
+              field: "consentCopyVersion",
+              message:
+                "Give a new version when consentMode or noticeLawfulBasis changes."
+            }
+          ]
+        );
+      }
+
+      if (result.outcome === "notice_basis_refused") {
+        return noticeBasisRefused(result);
+      }
+
+      const { source, previous } = result;
+
       await auditWebsiteEngagement(context, {
         action: "website_engagement.source.update",
         resourceType: "website_engagement_source",
@@ -122,13 +148,31 @@ export const PATCH = defineTenantRoute<PatchPrepared>({
         severity: "warning",
         message: "Website source changed.",
         attributes: {
-          // Which fields changed, never their values (the two challenge modes
-          // are fixed codes, not secrets).
+          // Which fields changed, never their values. The exceptions are the
+          // two modes, which are fixed codes, and the stated lawful basis with
+          // its reference, which the controller must be able to account for.
           fields: Object.keys(prepared.input).sort(),
-          ...(prepared.input.challengeMode !== undefined && before
+          ...(prepared.input.challengeMode !== undefined
             ? {
-                challengeModeFrom: before.challengeMode,
+                challengeModeFrom: previous.challengeMode,
                 challengeModeTo: prepared.input.challengeMode
+              }
+            : {}),
+          ...(prepared.input.consentMode !== undefined
+            ? {
+                consentModeFrom: previous.consentMode,
+                consentModeTo: prepared.input.consentMode
+              }
+            : {}),
+          ...(previous.noticeLawfulBasis !== source.noticeLawfulBasis ||
+          previous.noticeLawfulBasisReference !==
+            source.noticeLawfulBasisReference
+            ? {
+                noticeLawfulBasisFrom: previous.noticeLawfulBasis,
+                noticeLawfulBasisTo: source.noticeLawfulBasis,
+                noticeLawfulBasisReferenceFrom:
+                  previous.noticeLawfulBasisReference,
+                noticeLawfulBasisReferenceTo: source.noticeLawfulBasisReference
               }
             : {})
         }
@@ -136,7 +180,7 @@ export const PATCH = defineTenantRoute<PatchPrepared>({
 
       return {
         status: 200,
-        body: { ...withEffectiveChallenge(result.source) }
+        body: { ...withEffectiveChallenge(source) }
       };
     };
 

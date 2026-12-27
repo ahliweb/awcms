@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](privacy-analysis-template.md)
 
-<!-- i18n-source-hash: sha256:287fa23c3d5cdc920ad2ced702e58e7a2eb234c1a1cc8cd8d11574d4294493f8 -->
+<!-- i18n-source-hash: sha256:bf161ac5ed2446cceb273bff37f1fce578288cb8564c0ebbf66b0f7bf84efd8f -->
 
 # Analisis privasi — <nama fitur/modul>
 
@@ -11,6 +11,10 @@
 > adalah "tidak ada data pribadi baru", satu paragraf sudah cukup dan itu hasil
 > yang normal — daftar ini ada supaya jawabannya **ditulis**, bukan supaya
 > panjang.
+
+> Jawaban hukum per topik ada di
+> [`../legal-basis-and-retention.id.md`](../legal-basis-and-retention.id.md). Itu
+> pembacaan proyek atas hukum, bukan nasihat hukum.
 
 ## 1. Data pribadi apa yang baru?
 
@@ -44,6 +48,12 @@ apa pun **tidak** ter-redaksi.
 ## 5. Hak subjek data
 
 Apakah perubahan ini membuat data yang harus bisa diekspor atau dihapus atas
-permintaan? Bila ya, catat bahwa basis ini **belum** punya alur per-subjek
-([`../privacy-analysis.md`](../privacy-analysis.md) §4) dan bagaimana operator
-menanganinya sementara ini.
+permintaan? Bila ya, beri tabel barunya deskriptor `subjectData`; alur ekspor dan
+penghapusan lalu mencakupnya ([`../privacy-analysis.md`](../privacy-analysis.id.md) §4).
+Sebutkan data yang harus tetap ada karena wajib disimpan menurut hukum.
+
+## 6. Apakah DPIA diperlukan?
+
+Ya bila risikonya tinggi (UU PDP Pasal 34(2)): misalnya data spesifik (kesehatan, biometrik,
+keuangan, anak), evaluasi atau pemantauan orang secara sistematis, skala besar, atau
+keputusan otomatis dengan akibat hukum. Pengendali mengadopsinya sebelum data nyata diproses.

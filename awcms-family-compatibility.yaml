@@ -346,7 +346,9 @@ contracts:
     # `listErasedLeadIds`.
     # 1.5.0 (#2338, ADR-0189 amendment of 26 December 2026) adds
     # `recordRelationshipEnd` and `identityErasedAt` in the lead state.
-    crm_lead: "1.5.0"
+    # 1.6.0 (#2378, ADR-0153 addendum of 27 December 2026) adds
+    # `listLeadsNearingErasure`, which carries a contact value too.
+    crm_lead: "1.6.0"
     # lead_consent_reference is owned (provided) by the base `crm_leads` module
     # (#1676, ADR-0153 N3), port `_shared/ports/lead-consent-reference-port.ts`:
     # the consent authority (downstream, ADR-0148 section 2.5) stores an OPAQUE

@@ -31,13 +31,12 @@
  * may have arrived), and so is a row whose lease expired mid-send (a crash
  * between claim and finalise). Text is cleared at every terminal state.
  *
- * ## Why it runs as `awcms_app`
+ * ## It runs as its own role, `awcms_telegram_engagement_dispatch` (`sql/353`)
  *
  * See the module README. In short: `awcms_worker` is deliberately unable to see
- * a bot token (`sql/328` limits it to WhatsApp sender credentials), widening that
- * policy would let `whatsapp:dispatch` decrypt Telegram tokens, and
- * `channel-accounts:secrets:rekey` already runs as `awcms_app` with the same
- * ring. The job is scoped one tenant at a time through the ordinary RLS context.
+ * a bot token (`sql/328` limits it to WhatsApp sender credentials), and widening
+ * that policy would let `whatsapp:dispatch` decrypt Telegram tokens. The job is
+ * scoped one tenant at a time through the ordinary RLS context.
  */
 import type { KeyRing } from "../../../lib/security/field-encryption";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";

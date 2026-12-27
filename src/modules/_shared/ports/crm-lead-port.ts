@@ -8,13 +8,14 @@
  * a downstream product, and an adapter depends on THIS type, never on
  * `crm_leads`' `application/` or `domain/` code.
  *
- * ## Opaque ids only, with ONE exception (ADR-0153 L6)
+ * ## Opaque ids only, with TWO exceptions (ADR-0153 L6)
  *
  * The port carries ids, stage categories, source kinds and opaque references.
  * It returns no name and no note: a caller that needs them reads the lead
- * through the HTTP surface under its own permission. The one method that
- * answers a contact value is `resolveContactDestination` (1.3.0, Issue #2336);
- * its text says what the caller owes for it.
+ * through the HTTP surface under its own permission. Two methods answer a
+ * contact value: `resolveContactDestination` (1.3.0, Issue #2336), inside a
+ * request, and `listLeadsNearingErasure` (1.6.0, Issue #2378), for one job.
+ * Their text says what the caller owes for it.
  *
  * `externalCustomerRef` and `evidenceRef` are stored in clear and carried in
  * events and audit rows: they MUST be opaque ids (a customer number, an invoice
@@ -163,6 +164,50 @@ export type CrmLeadContactDestination =
         | "undecryptable";
     };
 
+/**
+ * Where a page of {@link CrmLeadPort.listLeadsNearingErasure} ended. Pass it
+ * back UNCHANGED: `dueAt` is text with the database's microseconds, which a
+ * `Date` cannot hold.
+ */
+export type CrmLeadErasureCursor = { dueAt: string; leadId: string };
+
+export type CrmLeadNearingErasure = {
+  leadId: string;
+  /**
+   * What the sweep will do. `anonymize` and `anonymize_merged`: everything that
+   * identifies the person goes. `erase_identity`: the name and the contact
+   * points of a former customer go (Issue #2338).
+   */
+  action: "anonymize" | "anonymize_merged" | "erase_identity";
+  /**
+   * The sweep does not erase the data before this time, while its session is in
+   * UTC (elsewhere it can be up to three days earlier at the end of a month). At
+   * the end of a month a daily sweep can come up to four days later. Not a
+   * promise: the lead drops out when it moves stage, or when a legal hold covers
+   * the leads.
+   */
+  dueAt: Date;
+  /** `dueAt` has passed and the sweep has not run yet: the notice is late. */
+  overdue: boolean;
+  /**
+   * The newest live phone number, in clear. PERSONAL DATA: see the method's
+   * text. `null`: tell the person another way (`noDestinationReason` says why).
+   */
+  destination: { contactPointId: string; kind: "phone"; value: string } | null;
+  noDestinationReason: "no_live_phone" | "undecryptable" | null;
+  /** More than one: the newest was chosen for you. */
+  livePhoneCount: number;
+};
+
+export type CrmLeadsNearingErasure =
+  | {
+      ok: true;
+      leads: CrmLeadNearingErasure[];
+      /** `null` at the end. */
+      next: CrmLeadErasureCursor | null;
+    }
+  | { ok: false; reason: "keys_unavailable" | "input_invalid" };
+
 export interface CrmLeadPort {
   readLeadState(
     tx: Bun.SQL,
@@ -285,6 +330,49 @@ export interface CrmLeadPort {
     tenantId: string,
     request: CrmLeadContactDestinationRequest
   ): Promise<CrmLeadContactDestination>;
+
+  /**
+   * One page of the leads whose personal data the retention sweep erases within
+   * 7 days, with one phone destination each (Issue #2378, ADR-0153 and
+   * ADR-0189 addenda of 27 December 2026, port 1.6.0). For the ONE job of a
+   * product module that tells people before their data is erased.
+   *
+   * Only `crm-lead-erasure-notice-adapter.ts` answers; any other adapter says
+   * `keys_unavailable`. That adapter needs `CRM_LEADS_ENCRYPTION_KEYS`, and the
+   * files that may import it are a reviewed list. It works for the background
+   * role only, one tenant per transaction, and also while the module is switched
+   * off, because the sweep does.
+   *
+   * The database decides who is answered: the leads for which the sweep's own
+   * condition is first met within 7 days, or was met before. A lead further
+   * away, under a legal hold or of another tenant cannot be asked for. The
+   * erasure of free text on a converted lead is not announced.
+   *
+   * Ordered by due time; at most 100 a page (`limit` is capped). Start from
+   * `null` in every run: a lead stays in the answer until the sweep has taken
+   * it, so keep your own record of whom you told. One audit row with counts is
+   * written for each page that is not empty.
+   *
+   * ## What the caller owes
+   *
+   * - **Commit before you send.** Never hold the transaction over network I/O.
+   * - **Never** put the value in an event, an audit row, a log or a URL.
+   * - **If you STORE it** (for the notice after the erasure, when the number is
+   *   gone here): encrypted under your own keys, with your own retention and
+   *   subject-data descriptors.
+   * - **The notice after** the erasure (PP 33/2026, Pasal 87(3) and (5): no
+   *   later than 72 hours after it): ask `listErasedLeadIds` for an anonymised
+   *   lead. NOT POSSIBLE YET for a former customer (`erase_identity`): only
+   *   `readLeadState().identityErasedAt` tells, and a background job cannot read
+   *   it (request role only).
+   * - A lead whose `dueAt` is closer than your notice period, or past, is told
+   *   late. The sweep does not wait for you.
+   */
+  listLeadsNearingErasure(
+    tx: Bun.SQL,
+    tenantId: string,
+    request: { after: CrmLeadErasureCursor | null; limit: number }
+  ): Promise<CrmLeadsNearingErasure>;
 
   confirmConversion(
     tx: Bun.SQL,

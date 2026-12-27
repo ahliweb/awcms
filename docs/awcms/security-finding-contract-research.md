@@ -66,7 +66,7 @@ Owner (proposed): host-module owner (to be named) and the security reviewer for 
 
 **Retention.** Findings and evidence follow the lifecycle registry with a floor; legal hold overrides purge; purge only by the worker role.
 
-**Incident and GRC links.** Findings can be linked to an incident record and a control reference by identifier only; the legal notification triggers and deadlines are **not** encoded (not verified, section 8).
+**Incident and GRC links.** Findings can be linked to an incident record and a control reference by identifier only; the legal notification deadline (3 x 24 hours, section 8) is **not** encoded here.
 
 ## 5. Ticket export contract (GitHub, deferred)
 
@@ -103,7 +103,7 @@ Real PostgreSQL, RLS and mutation tests are planned after Gate 9; none ran here.
 
 ## 8. Items not verified in this session
 
-- Indonesian PDP law article numbers and notification deadlines (the issue cites UU PDP art. 46 and a "PP 33/2026"): neither was opened; the issue itself says the latter is not authenticated. Not encoded anywhere; legal review needed.
+- Indonesian PDP law article numbers and notification deadlines (the issue cites UU PDP art. 46 and a "PP 33/2026"): not opened in that session. **Read since, on 27 December 2026:** written notice by the controller to the people concerned and the authority within 3 x 24 hours (UU 27/2022 Pasal 46); PP 33/2026 applies from 16 January 2027. This is the project's reading of the law, not legal advice: [`legal-basis-and-retention.md`](legal-basis-and-retention.md) section 5.3. Not encoded in the contract.
 - ISO/IEC 27035-1/-2:2023, 27036-3:2023, 27037:2012 and OWASP ASVS 5.0.0 details: not re-opened here; the prior document records its own checks.
 - Licence dispositions of ZAP, Nuclei, testssl.sh, Wazuh and MVT: carried over from the prior document, not re-verified.
 

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](alur-pengembangan.md)
 
-<!-- i18n-source-hash: sha256:6a5c62a0b8d7d7be77e86ed243ab3e7b4c92f9137344062ffe68d8f7f0a52978 -->
+<!-- i18n-source-hash: sha256:e93db418baf875435d2b70acb8ae79022d0bd314cc6f352cddb444224982e3af -->
 
 # Alur pengembangan AWCMS
 
@@ -11,7 +11,7 @@
 > nyata di repo ini, dan bila artefaknya **belum ada**, langkah itu mengatakannya
 > — celah yang ditulis lebih berguna daripada celah yang disamarkan.
 
-- **Versi alur: v2.1.2**, diamendemen oleh [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) (21 Desember 2026): v2.0.0 ditambah butir keamanan, arsitektur, performa, dan kualitas keluaran AI dari standar internal, dalam dua pull request. **Dokumen ini memuat keduanya**: PR 1 (langkah 1 sampai 4, 9, 10 sampai 12, 15, dan 17) dan PR 2 (berita acara gerbang, tabel bukti gerbang 15, dan jalur darurat). Versi mengikuti apa yang berubah di sini, bukan nomor hulu. Angka kebijakan ditetapkan oleh [ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md) (RTO sementara); hanya level ASVS dan tenggat hukum yang tetap "belum ditetapkan pemilik". Lihat §Changelog.
+- **Versi alur: v2.1.2**, diamendemen oleh [ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) (21 Desember 2026): v2.0.0 ditambah butir keamanan, arsitektur, performa, dan kualitas keluaran AI dari standar internal, dalam dua pull request. **Dokumen ini memuat keduanya**: PR 1 (langkah 1 sampai 4, 9, 10 sampai 12, 15, dan 17) dan PR 2 (berita acara gerbang, tabel bukti gerbang 15, dan jalur darurat). Versi mengikuti apa yang berubah di sini, bukan nomor hulu. Angka kebijakan ditetapkan oleh [ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md) (RTO sementara); hanya level ASVS yang tetap "belum ditetapkan pemilik"; tenggat menurut hukum ada di [`legal-basis-and-retention.id.md`](legal-basis-and-retention.id.md) (ADR-0201; pembacaan proyek atas hukum, bukan nasihat hukum). Lihat §Changelog.
 - **Versi dasar v2.0.0**, diadopsi oleh
   [ADR-0156](../adr/0156-adopt-development-flow-v2-validated-ux-before-data-model-frontend-backend-integration-per-slice.id.md)
   (30 Oktober 2026; sumber generik: standar lintas-portofolio internal pemilik, DL-033). v2
@@ -381,7 +381,7 @@ per slice; labelnya dibuat pemilik). Empat aturan:
 2. **Pemeriksa bukan penulis.** Pemilik tunggal menandai berita acara `self-review`
    dan tidak menyetujuinya di sesi yang sama dengan penulisan artefak. **Sesi** adalah satu percakapan agent beserta setiap sub-agent yang dimulainya; persetujuan adalah tindakan manusia pemilik sendiri di GitHub pada sesi yang berbeda, dan untuk **gerbang 15** tidak lebih awal dari hari kalender berikutnya setelah commit terakhir SHA artefak (jalur darurat dikecualikan dari jeda itu; [ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md)).
 3. **Agent boleh mengisi checklist dan mengumpulkan bukti, tetapi tidak menjadi pemutus tunggal gerbang 9, dan tidak memutuskan gerbang 15 atau rilis produksi** ([ADR-0195](../adr/0195-adopt-development-flow-v2-1-security-architecture-performance-and-ai-output-quality-items-in-two-pull-requests.id.md) §5, [ADR-0196](../adr/0196-awcms-is-declared-a-high-approval-area-closing-the-open-item-of-adr-0195-section-5.id.md)); ia tidak menyetujui PR-nya sendiri.
-4. **Retensi** berita acara gerbang paling sedikit **24 bulan** sejak rilis ([ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md)); nilai operasional, **bukan klaim hukum** (retensi menurut undang-undang menunggu penasihat hukum).
+4. **Retensi** berita acara gerbang paling sedikit **24 bulan** sejak rilis ([ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md)); nilai operasional, **bukan klaim hukum**: tidak ada teks yang dibaca yang menetapkan masa untuk berita acara gerbang ([ADR-0201](../adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md)).
 
 Definition of **Done** di `CONTRIBUTING.md` diperiksa di ujung; daftar di atas
 diperiksa di pangkal, dan itu seluruh perbedaannya.
@@ -794,7 +794,7 @@ Perubahan tanpa insiden semacam itu memakai jalur biasa.
    manusia; ia tidak mengurangi check.
 4. **Tinjauan manusia setelah-fakta** atas diff yang sudah di-merge dan hasil
    rollback atau perbaikan dicatat di issue insiden (siapa, kapan, hasil).
-   Pemilik tunggal menandainya `self-review`. Jatuh tempo **2 hari kerja** setelah merge ([ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md)). 5. **Postmortem** menyusul. Tenggatnya **5 hari kerja** setelah insiden berakhir untuk SEV-1 dan **10 hari kerja** untuk SEV-2; SEV-3 tanpa tenggat ([ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md)). Tenggat hukum pelanggaran data pribadi **tidak ditetapkan di sini** (butuh penasihat hukum).
+   Pemilik tunggal menandainya `self-review`. Jatuh tempo **2 hari kerja** setelah merge ([ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md)). 5. **Postmortem** menyusul. Tenggatnya **5 hari kerja** setelah insiden berakhir untuk SEV-1 dan **10 hari kerja** untuk SEV-2; SEV-3 tanpa tenggat ([ADR-0197](../adr/0197-propose-policy-numbers-for-gates-incidents-and-recovery-from-repo-data.id.md)). Kegagalan pelindungan data pribadi juga punya tenggat menurut hukum: pemberitahuan tertulis oleh pengendali kepada orang yang terdampak dan otoritas dalam **3 x 24 jam** (UU 27/2022 Pasal 46). Tenggat di atas tidak menggantikannya.
 5. **Perubahan spesifikasi** akibat insiden kembali ke langkah asalnya dan lewat
    gerbang 9 lagi setelah insiden reda; tambalan darurat tidak menggantikan
    spesifikasi.
@@ -859,7 +859,7 @@ butir terbuka**, bukan yang sudah ditutup.
 | 3       | Register pemrosesan dan runbook subjek data **terisi** (templatnya ada; dasar hukum, DPO, dan penerima ditetapkan operator)                                                                                           | **celah**; masukan operator                                               |
 | 12      | Delivery record adalah disiplin review, bukan check CI                                                                                                                                                                | **keputusan**; ADR-0195                                                   |
 | 9/15    | Berita acara gerbang, bukti gerbang 15 (rantai pasok, rollback, uji restore), dan jalur darurat dengan standar insiden (PR 2): **berlaku**; label `gerbang:9`, `gerbang:15`, dan `insiden` masih harus dibuat pemilik | **selesai di teks**; label adalah tindakan di luar repo                   |
-| 15      | Angka yang masih terbuka: tenggat menurut undang-undang (pemberitahuan pelanggaran data pribadi, retensi hukum); RTO **sementara** sampai drill restore produksi pertama mengukurnya                                  | **belum ditetapkan** (penasihat hukum); RTO **sementara**, ADR-0197       |
+| 15      | Angka menurut hukum sudah ada (ADR-0201): pemberitahuan kegagalan data 3 x 24 jam, daftar retensi. RTO **sementara** sampai drill restore produksi pertama mengukurnya                                                | RTO **sementara**, ADR-0197                                               |
 | 15      | Apakah jumlah review wajib dinaikkan di atas 0 dan bypass Admin dipersempit (aturan Area Approval Tinggi adalah aturan proses, ADR-0196)                                                                              | **terbuka**; keputusan pemilik, `branch-protection.md`                    |
 
 **Tidak diadopsi dari alur hulu, dengan alasan satu kalimat masing-masing**
@@ -872,11 +872,15 @@ terkait alur); standar Claude Design penuh (hanya aturan satu kalimat di langkah
 yang dipertahankan).
 
 Celah yang tersisa setelah itu **ada di dalam** dokumen yang menutupnya, bukan
-di tabel ini — terutama ketiadaan alur ekspor/penghapusan per subjek data
-([`privacy-analysis.md`](privacy-analysis.md) §4). Ia dicatat di sana karena di
+di tabel ini — misalnya saklar yang membatasi pemrosesan satu orang
+([`privacy-analysis.md`](privacy-analysis.id.md) §4). Ia dicatat di sana karena di
 sanalah orang yang membutuhkannya akan mencari.
 
 ## Changelog
+
+### 2026-12-27 - hanya teks, versi tidak berubah
+
+- [ADR-0201](../adr/0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.id.md): tenggat menurut hukum untuk kegagalan data pribadi dan retensi berita acara gerbang tidak lagi menunggu penasihat hukum; teks langkah 9 dan 15, jalur darurat, dan tabel celah menyebut isi hukumnya.
 
 ### 2026-12-21 - v2.1.2
 

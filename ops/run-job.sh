@@ -413,7 +413,7 @@ fi
 # Source: appConnectionTargets() in scripts/jobs-env-allowlist.ts, derived from each
 # target's import closure. Do not edit between the markers; regenerate.
 case "$JOB" in
-  blog:legacy:article-paths | blog:legacy:cutover:verify | blog:legacy:import | blog:legacy:redirects:import | blog:portable-text:backfill | changesets:policy:check | channel-accounts:oauth-state:sweep | channel-accounts:secrets:rekey | check:astro-frontmatter:check | check:astro-scripts:check | check:docs | check:docs:translation | ci:local | crm-follow-up:scope-impact:report | crm-leads:scope-impact:report | data-lifecycle:registry:check | db:migrate | deps:audit:check | deps:freshness | deps:issues:sync | deps:license:check | deps:provider-changelog:check | docs:i18n:stamp | docs:i18n:stamp:check | email:templates:seed-defaults | entitlements:backfill | family:conformance:check | graph:artifacts:check | harness:hooks:check | hr-commission:intents:post | identity-access:permissions:backfill | identity-access:sso-jit-display-name:backfill | identity:mfa-collisions:preflight | identity:principals:preflight | modules:table-writes:check | omnichannel-inbox:sla | ops:restore-drill | payroll:catalog-boundary:check | payroll:sql-boundary:check | release:verify | telegram:chat:rekey | version:check)
+  blog:legacy:article-paths | blog:legacy:cutover:verify | blog:legacy:import | blog:legacy:redirects:import | blog:portable-text:backfill | changesets:policy:check | channel-accounts:oauth-state:sweep | check:astro-frontmatter:check | check:astro-scripts:check | check:docs | check:docs:translation | ci:local | crm-follow-up:scope-impact:report | crm-leads:scope-impact:report | data-lifecycle:registry:check | db:migrate | deps:audit:check | deps:freshness | deps:issues:sync | deps:license:check | deps:provider-changelog:check | docs:i18n:stamp | docs:i18n:stamp:check | email:templates:seed-defaults | entitlements:backfill | family:conformance:check | graph:artifacts:check | harness:hooks:check | hr-commission:intents:post | identity-access:permissions:backfill | identity-access:sso-jit-display-name:backfill | identity:mfa-collisions:preflight | identity:principals:preflight | modules:table-writes:check | omnichannel-inbox:sla | ops:restore-drill | payroll:catalog-boundary:check | payroll:sql-boundary:check | release:verify | telegram:chat:rekey | version:check)
     WITHHOLD_DATABASE_URL=0
     ;;
   *)
@@ -430,7 +430,7 @@ esac
 # Source: dedicatedRoleTargets() in scripts/jobs-env-allowlist.ts, derived from each
 # target's import closure. Do not edit between the markers; regenerate.
 case "$JOB" in
-  crm-leads:contacts:rekey | email:senders:verify | payroll:catalog-boundary:job | social-publishing:dispatch | social-publishing:token-exchange | social-publishing:token-refresh | telegram-engagement:dispatch | workflow:purge)
+  channel-accounts:secrets:rekey | crm-leads:contacts:rekey | email:senders:verify | payroll:catalog-boundary:job | social-publishing:dispatch | social-publishing:token-exchange | social-publishing:token-refresh | telegram-engagement:dispatch | workflow:purge)
     WITHHOLD_ALL_DATABASE_URLS=1
     ;;
   *)
@@ -463,6 +463,10 @@ esac
 # Source: JOB_SECRET_FILE in scripts/jobs-env-allowlist.ts. Do not edit between the
 # markers; regenerate.
 case "$JOB" in
+  channel-accounts:secrets:rekey)
+    JOB_SECRET_REQUIRED="CHANNEL_SECRETS_REKEY_DATABASE_URL"
+    JOB_SECRET_OPTIONAL=""
+    ;;
   social-publishing:token-exchange)
     JOB_SECRET_REQUIRED="SOCIAL_TOKEN_DATABASE_URL"
     JOB_SECRET_OPTIONAL="SOCIAL_META_APP_SECRET SOCIAL_META_APP_SECRET_NEXT SOCIAL_META_APP_SECRET_INSTAGRAM"
