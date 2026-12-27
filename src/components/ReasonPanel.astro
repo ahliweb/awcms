@@ -63,7 +63,7 @@
  * | `reasonLabel`           | `string` | yes      | Label above the textarea (e.g. `t("Reason")`).                 |
  * | `reasonHint`            | `string` | no       | Hint under the textarea.                                        |
  * | `defaultSubmitLabel`    | `string` | yes      | Fallback submit label when an opener omits `data-reason-label`.|
- * | `defaultBusyLabel`      | `string` | no       | Fallback busy label. Default `"Please wait…"`.                 |
+ * | `defaultBusyLabel`      | `string` | yes      | Fallback busy label. No default: a default would be English.   |
  * | `defaultFailureMessage` | `string` | yes      | Fallback error text when an opener omits `data-reason-failure`.|
  *
  * ## Demo
@@ -95,7 +95,7 @@ interface Props {
   reasonLabel: string;
   reasonHint?: string;
   defaultSubmitLabel: string;
-  defaultBusyLabel?: string;
+  defaultBusyLabel: string;
   defaultFailureMessage: string;
 }
 
@@ -105,7 +105,7 @@ const {
   reasonLabel,
   reasonHint,
   defaultSubmitLabel,
-  defaultBusyLabel = "Please wait…",
+  defaultBusyLabel,
   defaultFailureMessage
 } = Astro.props;
 ---

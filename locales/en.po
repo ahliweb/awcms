@@ -14323,6 +14323,405 @@ msgstr ""
 msgid "Add task"
 msgstr ""
 
+msgid "Active (profile: {profile})"
+msgstr ""
+
+msgid "Advertorial"
+msgstr ""
+
+msgid "After the content"
+msgstr ""
+
+msgid "Anyone holding a non-read permission must have a factor to sign in."
+msgstr ""
+
+msgid "Available to users"
+msgstr ""
+
+msgid "Before the content"
+msgstr ""
+
+msgid "By priority"
+msgstr ""
+
+msgid "Canonical"
+msgstr ""
+
+msgid "Closed — an existing factor is still honoured at sign-in"
+msgstr ""
+
+msgid "Converged"
+msgstr ""
+
+msgid "Create the redirect"
+msgstr ""
+
+msgid "Custom domain"
+msgstr ""
+
+msgid "Do nothing"
+msgstr ""
+
+msgid "Drifted"
+msgstr ""
+
+msgid "Editor's picks"
+msgstr ""
+
+msgid "Enforced on login, setup and password recovery"
+msgstr ""
+
+msgid "Every user in this tenant must have a factor to sign in."
+msgstr ""
+
+msgid "Fair use"
+msgstr ""
+
+msgid "Featured posts"
+msgstr ""
+
+msgid "Footer"
+msgstr ""
+
+msgid "Header"
+msgstr ""
+
+msgid "Heading {level}"
+msgstr ""
+
+msgid "Hide section {section}"
+msgstr ""
+
+msgid "Hide {path}"
+msgstr ""
+
+msgid "Human"
+msgstr ""
+
+msgid "Inactive (profile: {profile})"
+msgstr ""
+
+msgid "Label override for section {section}"
+msgstr ""
+
+msgid "Label override for {path}"
+msgstr ""
+
+msgid "Last 12 months"
+msgstr ""
+
+msgid "Last 24 hours"
+msgstr ""
+
+msgid "Latest first"
+msgstr ""
+
+msgid "Latest posts"
+msgstr ""
+
+msgid "Legacy blog"
+msgstr ""
+
+msgid "Legal"
+msgstr ""
+
+msgid "Licensed"
+msgstr ""
+
+msgid "MFA enrolment"
+msgstr ""
+
+msgid "Media summary"
+msgstr ""
+
+msgid "Normal text"
+msgstr ""
+
+msgid "Not deleted"
+msgstr ""
+
+msgid "OIDC / SSO sign-in"
+msgstr ""
+
+msgid "OMES backup summary"
+msgstr ""
+
+msgid "OMES deployment summary"
+msgstr ""
+
+msgid "OMES fleet summary"
+msgstr ""
+
+msgid "OMES health history"
+msgstr ""
+
+msgid "OMES health summary"
+msgstr ""
+
+msgid "OMES job summary"
+msgstr ""
+
+msgid "OMES screens"
+msgstr ""
+
+msgid "OMES server summary"
+msgstr ""
+
+msgid "Off — provider configuration is still reachable"
+msgstr ""
+
+msgid "Office name for {code}"
+msgstr ""
+
+msgid "Online security gate"
+msgstr ""
+
+msgid "Optional"
+msgstr ""
+
+msgid "Owned"
+msgstr ""
+
+msgid "Path on this site"
+msgstr ""
+
+msgid "Permission granted"
+msgstr ""
+
+msgid "Position for section {section}"
+msgstr ""
+
+msgid "Position for {path}"
+msgstr ""
+
+msgid "Presentation sections"
+msgstr ""
+
+msgid "Preserve query for {path}"
+msgstr ""
+
+msgid "Propose a redirect"
+msgstr ""
+
+msgid "Public domain"
+msgstr ""
+
+msgid "Quote"
+msgstr ""
+
+msgid "Random"
+msgstr ""
+
+msgid "Read-only"
+msgstr ""
+
+msgid "Required for everyone"
+msgstr ""
+
+msgid "Required for privileged users"
+msgstr ""
+
+msgid "Role to grant on approval (optional)"
+msgstr ""
+
+msgid "Section for {path}"
+msgstr ""
+
+msgid "Side"
+msgstr ""
+
+msgid "Sponsored"
+msgstr ""
+
+msgid "Standard"
+msgstr ""
+
+msgid "Status code for {path}"
+msgstr ""
+
+msgid "Status for {code}"
+msgstr ""
+
+msgid "Subdomain"
+msgstr ""
+
+msgid "Subscriber summary"
+msgstr ""
+
+msgid "Suggested redirect rule id for {path}"
+msgstr ""
+
+msgid "Switched on, but inert — the online security gate is not active"
+msgstr ""
+
+msgid "Sync summary"
+msgstr ""
+
+msgid "Target for {path}"
+msgstr ""
+
+msgid "Top"
+msgstr ""
+
+msgid "Turnstile bot protection"
+msgstr ""
+
+msgid "Users may enrol a factor. Nothing is required."
+msgstr ""
+
+msgid "Verified external address"
+msgstr ""
+
+msgid "Weighted"
+msgstr ""
+
+msgid "Whole site"
+msgstr ""
+
+msgid "Widget"
+msgstr ""
+
+msgid "Write: {actions}"
+msgstr ""
+
+msgid "empty payload"
+msgstr ""
+
+msgid "tenant-wide"
+msgstr ""
+
+msgid "{count} field"
+msgid_plural "{count} fields"
+msgstr[0] ""
+msgstr[1] ""
+
+msgctxt "assignee"
+msgid "Person"
+msgstr ""
+
+msgctxt "invitation"
+msgid "Accept invitation"
+msgstr ""
+
+msgctxt "invitation"
+msgid "Accept your invitation"
+msgstr ""
+
+msgctxt "invitation"
+msgid "Accepting creates your account and grants exactly the roles the person who invited you chose."
+msgstr ""
+
+msgctxt "invitation"
+msgid "Account access"
+msgstr ""
+
+msgctxt "invitation"
+msgid "At least {count} characters."
+msgstr ""
+
+msgctxt "invitation"
+msgid "Choose a password to finish setting up your account."
+msgstr ""
+
+msgctxt "invitation"
+msgid "Confirm password"
+msgstr ""
+
+msgctxt "invitation"
+msgid "Optional. Leave it blank to keep the name you were invited under."
+msgstr ""
+
+msgctxt "invitation"
+msgid "Password"
+msgstr ""
+
+msgctxt "invitation"
+msgid "Sign in to your new account"
+msgstr ""
+
+msgctxt "invitation"
+msgid "Tenant ID"
+msgstr ""
+
+msgctxt "invitation"
+msgid "This invitation link is invalid or has expired."
+msgstr ""
+
+msgctxt "invitation"
+msgid "You have been invited to a workspace."
+msgstr ""
+
+msgctxt "invitation"
+msgid "Your name"
+msgstr ""
+
+msgctxt "omnichannel"
+msgid "Tags"
+msgstr ""
+
+msgctxt "register"
+msgid "A dot may only stand between other characters, and the part after the @ must contain one, as in name@example.com."
+msgstr ""
+
+msgctxt "register"
+msgid "Account"
+msgstr ""
+
+msgctxt "register"
+msgid "Choose your organization"
+msgstr ""
+
+msgctxt "register"
+msgid "Create your account on a governed workspace."
+msgstr ""
+
+msgctxt "register"
+msgid "Email address"
+msgstr ""
+
+msgctxt "register"
+msgid "Organization"
+msgstr ""
+
+msgctxt "register"
+msgid "Registration requests are reviewed by a tenant administrator before access is granted."
+msgstr ""
+
+msgctxt "register"
+msgid "Request access"
+msgstr ""
+
+msgctxt "register"
+msgid "Requesting for"
+msgstr ""
+
+msgctxt "register"
+msgid "Secured workspace access"
+msgstr ""
+
+msgctxt "register"
+msgid "Self-registration is not available on this site."
+msgstr ""
+
+msgctxt "register"
+msgid "Send request"
+msgstr ""
+
+msgctxt "register"
+msgid "Tell us who you are. An administrator reviews every request; you'll get an email to set your password once you're approved."
+msgstr ""
+
+msgctxt "register"
+msgid "Tenant ID"
+msgstr ""
+
+msgctxt "register"
+msgid "This becomes your sign-in identifier, and where the approval email goes."
+msgstr ""
+
+msgctxt "register"
+msgid "Your name"
+
 msgid "Remove social profile {number}"
 msgstr ""
 

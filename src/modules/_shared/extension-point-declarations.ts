@@ -256,6 +256,19 @@ export function validateWhatsappTemplateDeclarations(
           message: `${label} is a security template and must declare at least one secret variable.`
         });
       }
+
+      // Issue #2254. Not refused at start-up: the same template may go out
+      // through a provider that sends its text.
+      if (
+        template.purpose === "security" &&
+        template.providerTemplate &&
+        new Set(template.secretVariables ?? []).size > 1
+      ) {
+        issues.push({
+          moduleKey: module.key,
+          message: `${label} is a security template with a provider template: Meta sends the code only, so it must declare exactly one secret variable.`
+        });
+      }
     }
   }
 

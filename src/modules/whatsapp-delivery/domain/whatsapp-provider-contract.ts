@@ -26,6 +26,12 @@ export type WhatsappSendRequest = {
   providerTemplate?: { name: string; language: string };
   /** The allow-listed variables in the template's declared order, for template parameters. */
   parameters: readonly string[];
+  /**
+   * Issue #2254. The one-time code of a `security` message, for a provider whose
+   * template for codes takes the code and nothing else (Meta). `parameters` is
+   * then not used. Never logged.
+   */
+  authenticationCode?: string;
   /** Propagated to provider requests and logs. Never a dedupe key. */
   correlationId?: string;
   /**

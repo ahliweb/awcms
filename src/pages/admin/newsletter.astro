@@ -168,7 +168,10 @@ const columnCount = canConfigure ? 6 : 5;
   )}
 
   {canRead && !loadError && (
-    <section class="admin-section fade-in-up" aria-label="Subscriber summary">
+    <section
+      class="admin-section fade-in-up"
+      aria-label={t("Subscriber summary")}
+    >
       <div class="admin-stat-card-grid stagger-children">
         {NEWSLETTER_SUBSCRIBER_STATUSES.map((status) => (
           <div class="admin-stat-card">
@@ -202,7 +205,7 @@ const columnCount = canConfigure ? 6 : 5;
             <option value="">{t("All")}</option>
             {NEWSLETTER_SUBSCRIBER_STATUSES.map((status) => (
               <option value={status} selected={status === statusFilter}>
-                {status}
+                {subscriberStatusLabel(status)}
               </option>
             ))}
           </select>
@@ -347,6 +350,7 @@ const columnCount = canConfigure ? 6 : 5;
     reasonLabel={t("Reason")}
     reasonHint={t("Recorded on the subscriber's audit row.")}
     defaultSubmitLabel={t("Confirm")}
+    defaultBusyLabel={t("Please wait…")}
     defaultFailureMessage={t(
       "Could not suppress the subscriber. Please try again."
     )}

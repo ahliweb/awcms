@@ -43,6 +43,8 @@ import { NEW_ACCOUNT_ADDRESS_PATTERN } from "../modules/identity-access/domain/n
 import { loadTenantPickerModel } from "../modules/tenant-admin/application/tenant-picker-directory";
 import AuthBrandPanel from "../components/AuthBrandPanel.astro";
 import { resolveProductIdentity } from "../lib/product-identity";
+import { getTranslatorFor } from "../lib/i18n";
+import { resolveAuthPageLocale } from "../lib/i18n/auth-page-locale";
 
 const enabled = isSelfRegistrationEnabled();
 
@@ -57,21 +59,37 @@ const singleTenant = tenantPickerMode === "single" ? tenantOptions[0]! : null;
 
 // Issue #1352: deployment product identity (default = "AWCMS").
 const identity = resolveProductIdentity(process.env);
+
+// Cookie, then the single tenant's default, then `Accept-Language`, as on
+// `/login` (`src/lib/i18n/auth-page-locale.ts`). Never a selected tenant.
+const locale = await resolveAuthPageLocale({
+  cookies: Astro.cookies,
+  request: Astro.request,
+  tenantId: singleTenant?.id ?? null
+});
+const { tx } = getTranslatorFor(locale);
 ---
 
 <!doctype html>
-<html lang="en">
+<html lang={locale}>
   <head>
     <meta charset="utf-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="robots" content="noindex, nofollow" />
-    <title>Request access · {identity.productName}</title>
+    <title>{tx("register", "Request access")} · {identity.productName}</title>
   </head>
   <body class="auth-body">
     <main class="auth">
       <AuthBrandPanel
-        headline="Create your account on a governed workspace."
-        subline="Registration requests are reviewed by a tenant administrator before access is granted."
+        locale={locale}
+        headline={tx(
+          "register",
+          "Create your account on a governed workspace."
+        )}
+        subline={tx(
+          "register",
+          "Registration requests are reviewed by a tenant administrator before access is granted."
+        )}
       />
       <div class="auth-form-panel">
         <div class="auth-card">
@@ -82,11 +100,17 @@ const identity = resolveProductIdentity(process.env);
               </span>
               <span class="auth-wordmark">{identity.wordmark}</span>
             </div>
-            <h1 class="auth-title">Request access</h1>
+            <h1 class="auth-title">{tx("register", "Request access")}</h1>
             <p class="auth-subtitle">
               {enabled
-                ? "Tell us who you are. An administrator reviews every request; you'll get an email to set your password once you're approved."
-                : "Self-registration is not available on this site."}
+                ? tx(
+                    "register",
+                    "Tell us who you are. An administrator reviews every request; you'll get an email to set your password once you're approved."
+                  )
+                : tx(
+                    "register",
+                    "Self-registration is not available on this site."
+                  )}
             </p>
           </div>
 
@@ -98,7 +122,7 @@ const identity = resolveProductIdentity(process.env);
                 {singleTenant && (
                   <div class="auth-tenant-context">
                     <span class="auth-tenant-context-label">
-                      Requesting for
+                      {tx("register", "Requesting for")}
                     </span>
                     <span class="auth-tenant-context-name">
                       {singleTenant.name}
@@ -114,7 +138,9 @@ const identity = resolveProductIdentity(process.env);
 
                 {tenantPickerMode === "select" && (
                   <div class="auth-field">
-                    <label for="tenant-id">Organization</label>
+                    <label for="tenant-id">
+                      {tx("register", "Organization")}
+                    </label>
                     <div class="auth-select">
                       <select
                         id="tenant-id"
@@ -123,7 +149,7 @@ const identity = resolveProductIdentity(process.env);
                         autocomplete="organization"
                       >
                         <option value="" disabled selected>
-                          Choose your organization
+                          {tx("register", "Choose your organization")}
                         </option>
                         {tenantOptions.map((tenant) => (
                           <option value={tenant.id}>{tenant.name}</option>
@@ -135,7 +161,7 @@ const identity = resolveProductIdentity(process.env);
 
                 {tenantPickerMode === "manual" && (
                   <div class="auth-field">
-                    <label for="tenant-id">Tenant ID</label>
+                    <label for="tenant-id">{tx("register", "Tenant ID")}</label>
                     <input
                       id="tenant-id"
                       name="tenantId"
@@ -148,7 +174,9 @@ const identity = resolveProductIdentity(process.env);
                 )}
 
                 <div class="auth-field">
-                  <label for="display-name">Your name</label>
+                  <label for="display-name">
+                    {tx("register", "Your name")}
+                  </label>
                   <input
                     id="display-name"
                     name="displayName"
@@ -160,21 +188,28 @@ const identity = resolveProductIdentity(process.env);
                 </div>
 
                 <div class="auth-field">
-                  <label for="login-identifier">Email address</label>
+                  <label for="login-identifier">
+                    {tx("register", "Email address")}
+                  </label>
                   <input
                     id="login-identifier"
                     name="loginIdentifier"
                     type="email"
                     required
                     pattern={NEW_ACCOUNT_ADDRESS_PATTERN}
-                    title="A dot may only stand between other characters, and the part after the @ must contain one, as in name@example.com."
+                    title={tx(
+                      "register",
+                      "A dot may only stand between other characters, and the part after the @ must contain one, as in name@example.com."
+                    )}
                     autocomplete="email"
                     spellcheck={false}
                     maxlength="320"
                   />
                   <p class="auth-hint">
-                    This becomes your sign-in identifier, and where the approval
-                    email goes.
+                    {tx(
+                      "register",
+                      "This becomes your sign-in identifier, and where the approval email goes."
+                    )}
                   </p>
                 </div>
 
@@ -184,7 +219,7 @@ const identity = resolveProductIdentity(process.env);
                 />
 
                 <button type="submit" id="register-submit" class="auth-submit">
-                  Send request
+                  {tx("register", "Send request")}
                 </button>
               </form>
 
@@ -197,12 +232,13 @@ const identity = resolveProductIdentity(process.env);
             </>
           )}
 
-          <nav class="auth-links" aria-label="Account">
-            <a href="/login">Back to sign in</a>
+          <nav class="auth-links" aria-label={tx("register", "Account")}>
+            <a href="/login">{tx("login", "Back to sign in")}</a>
           </nav>
 
           <p class="auth-foot">
-            Secured workspace access · {identity.productName}
+            {tx("register", "Secured workspace access")} ·{" "}
+            {identity.productName}
           </p>
         </div>
       </div>

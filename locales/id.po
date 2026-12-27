@@ -4294,7 +4294,7 @@ msgid "Loading vocabularies…"
 msgstr "Memuat kosakata…"
 
 msgid "Loading institutions…"
-msgstr "Memuat institusi…"
+msgstr "Memuat lembaga…"
 
 msgid "None defined yet."
 msgstr "Belum ada yang dibuat."
@@ -14247,6 +14247,405 @@ msgstr "Waktu setempat Anda. Harus di masa depan dan paling lama satu tahun lagi
 
 msgid "Add task"
 msgstr "Tambah tugas"
+
+msgid "Active (profile: {profile})"
+msgstr "Aktif (profil: {profile})"
+
+msgid "Advertorial"
+msgstr "Advertorial"
+
+msgid "After the content"
+msgstr "Sesudah konten"
+
+msgid "Anyone holding a non-read permission must have a factor to sign in."
+msgstr "Siapa pun yang memegang izin selain baca wajib punya faktor untuk masuk."
+
+msgid "Available to users"
+msgstr "Tersedia bagi pengguna"
+
+msgid "Before the content"
+msgstr "Sebelum konten"
+
+msgid "By priority"
+msgstr "Menurut prioritas"
+
+msgid "Canonical"
+msgstr "Kanonis"
+
+msgid "Closed — an existing factor is still honoured at sign-in"
+msgstr "Ditutup — faktor yang sudah ada tetap diperiksa saat masuk"
+
+msgid "Converged"
+msgstr "Selaras"
+
+msgid "Create the redirect"
+msgstr "Buat pengalihan"
+
+msgid "Custom domain"
+msgstr "Domain kustom"
+
+msgid "Do nothing"
+msgstr "Tidak melakukan apa pun"
+
+msgid "Drifted"
+msgstr "Menyimpang"
+
+msgid "Editor's picks"
+msgstr "Pilihan redaksi"
+
+msgid "Enforced on login, setup and password recovery"
+msgstr "Ditegakkan saat masuk, penyiapan awal, dan pemulihan kata sandi"
+
+msgid "Every user in this tenant must have a factor to sign in."
+msgstr "Setiap pengguna di tenant ini wajib punya faktor untuk masuk."
+
+msgid "Fair use"
+msgstr "Penggunaan wajar"
+
+msgid "Featured posts"
+msgstr "Artikel unggulan"
+
+msgid "Footer"
+msgstr "Kaki halaman"
+
+msgid "Header"
+msgstr "Kepala halaman"
+
+msgid "Heading {level}"
+msgstr "Judul {level}"
+
+msgid "Hide section {section}"
+msgstr "Sembunyikan bagian {section}"
+
+msgid "Hide {path}"
+msgstr "Sembunyikan {path}"
+
+msgid "Human"
+msgstr "Manusia"
+
+msgid "Inactive (profile: {profile})"
+msgstr "Tidak aktif (profil: {profile})"
+
+msgid "Label override for section {section}"
+msgstr "Label pengganti untuk bagian {section}"
+
+msgid "Label override for {path}"
+msgstr "Label pengganti untuk {path}"
+
+msgid "Last 12 months"
+msgstr "12 bulan terakhir"
+
+msgid "Last 24 hours"
+msgstr "24 jam terakhir"
+
+msgid "Latest first"
+msgstr "Terbaru dulu"
+
+msgid "Latest posts"
+msgstr "Artikel terbaru"
+
+msgid "Legacy blog"
+msgstr "Blog lama"
+
+msgid "Legal"
+msgstr "Hukum"
+
+msgid "Licensed"
+msgstr "Berlisensi"
+
+msgid "MFA enrolment"
+msgstr "Pendaftaran MFA"
+
+msgid "Media summary"
+msgstr "Ringkasan media"
+
+msgid "Normal text"
+msgstr "Teks biasa"
+
+msgid "Not deleted"
+msgstr "Tidak dihapus"
+
+msgid "OIDC / SSO sign-in"
+msgstr "Masuk dengan OIDC / SSO"
+
+msgid "OMES backup summary"
+msgstr "Ringkasan cadangan OMES"
+
+msgid "OMES deployment summary"
+msgstr "Ringkasan deployment OMES"
+
+msgid "OMES fleet summary"
+msgstr "Ringkasan armada OMES"
+
+msgid "OMES health history"
+msgstr "Riwayat kesehatan OMES"
+
+msgid "OMES health summary"
+msgstr "Ringkasan kesehatan OMES"
+
+msgid "OMES job summary"
+msgstr "Ringkasan job OMES"
+
+msgid "OMES screens"
+msgstr "Layar OMES"
+
+msgid "OMES server summary"
+msgstr "Ringkasan server OMES"
+
+msgid "Off — provider configuration is still reachable"
+msgstr "Mati — konfigurasi penyedia tetap bisa dibuka"
+
+msgid "Office name for {code}"
+msgstr "Nama kantor untuk {code}"
+
+msgid "Online security gate"
+msgstr "Gerbang keamanan daring"
+
+msgid "Optional"
+msgstr "Opsional"
+
+msgid "Owned"
+msgstr "Milik sendiri"
+
+msgid "Path on this site"
+msgstr "Jalur di situs ini"
+
+msgid "Permission granted"
+msgstr "Sudah diizinkan"
+
+msgid "Position for section {section}"
+msgstr "Posisi untuk bagian {section}"
+
+msgid "Position for {path}"
+msgstr "Posisi untuk {path}"
+
+msgid "Presentation sections"
+msgstr "Bagian presentasi"
+
+msgid "Preserve query for {path}"
+msgstr "Pertahankan kueri untuk {path}"
+
+msgid "Propose a redirect"
+msgstr "Usulkan pengalihan"
+
+msgid "Public domain"
+msgstr "Domain publik"
+
+msgid "Quote"
+msgstr "Kutipan"
+
+msgid "Random"
+msgstr "Acak"
+
+msgid "Read-only"
+msgstr "Hanya baca"
+
+msgid "Required for everyone"
+msgstr "Wajib bagi semua"
+
+msgid "Required for privileged users"
+msgstr "Wajib bagi pengguna berhak istimewa"
+
+msgid "Role to grant on approval (optional)"
+msgstr "Peran yang diberikan saat disetujui (opsional)"
+
+msgid "Section for {path}"
+msgstr "Bagian untuk {path}"
+
+msgid "Side"
+msgstr "Samping"
+
+msgid "Sponsored"
+msgstr "Bersponsor"
+
+msgid "Standard"
+msgstr "Standar"
+
+msgid "Status code for {path}"
+msgstr "Kode status untuk {path}"
+
+msgid "Status for {code}"
+msgstr "Status untuk {code}"
+
+msgid "Subdomain"
+msgstr "Subdomain"
+
+msgid "Subscriber summary"
+msgstr "Ringkasan pelanggan buletin"
+
+msgid "Suggested redirect rule id for {path}"
+msgstr "ID aturan pengalihan yang disarankan untuk {path}"
+
+msgid "Switched on, but inert — the online security gate is not active"
+msgstr "Dinyalakan, tetapi belum berlaku — gerbang keamanan daring tidak aktif"
+
+msgid "Sync summary"
+msgstr "Ringkasan sinkronisasi"
+
+msgid "Target for {path}"
+msgstr "Tujuan untuk {path}"
+
+msgid "Top"
+msgstr "Atas"
+
+msgid "Turnstile bot protection"
+msgstr "Perlindungan bot Turnstile"
+
+msgid "Users may enrol a factor. Nothing is required."
+msgstr "Pengguna boleh mendaftarkan faktor. Tidak ada yang diwajibkan."
+
+msgid "Verified external address"
+msgstr "Alamat eksternal terverifikasi"
+
+msgid "Weighted"
+msgstr "Berbobot"
+
+msgid "Whole site"
+msgstr "Seluruh situs"
+
+msgid "Widget"
+msgstr "Widget"
+
+msgid "Write: {actions}"
+msgstr "Tulis: {actions}"
+
+msgid "empty payload"
+msgstr "muatan kosong"
+
+msgid "tenant-wide"
+msgstr "selingkup tenant"
+
+msgid "{count} field"
+msgid_plural "{count} fields"
+msgstr[0] "{count} bidang"
+
+msgctxt "assignee"
+msgid "Person"
+msgstr "Orang"
+
+msgctxt "invitation"
+msgid "Accept invitation"
+msgstr "Terima undangan"
+
+msgctxt "invitation"
+msgid "Accept your invitation"
+msgstr "Terima undangan Anda"
+
+msgctxt "invitation"
+msgid "Accepting creates your account and grants exactly the roles the person who invited you chose."
+msgstr "Menerima undangan membuat akun Anda dan memberikan tepat peran yang dipilih pengundang."
+
+msgctxt "invitation"
+msgid "Account access"
+msgstr "Akses akun"
+
+msgctxt "invitation"
+msgid "At least {count} characters."
+msgstr "Minimal {count} karakter."
+
+msgctxt "invitation"
+msgid "Choose a password to finish setting up your account."
+msgstr "Buat kata sandi untuk menyelesaikan penyiapan akun Anda."
+
+msgctxt "invitation"
+msgid "Confirm password"
+msgstr "Konfirmasi kata sandi"
+
+msgctxt "invitation"
+msgid "Optional. Leave it blank to keep the name you were invited under."
+msgstr "Opsional. Kosongkan untuk memakai nama yang tertulis pada undangan."
+
+msgctxt "invitation"
+msgid "Password"
+msgstr "Kata sandi"
+
+msgctxt "invitation"
+msgid "Sign in to your new account"
+msgstr "Masuk ke akun baru Anda"
+
+msgctxt "invitation"
+msgid "Tenant ID"
+msgstr "ID tenant"
+
+msgctxt "invitation"
+msgid "This invitation link is invalid or has expired."
+msgstr "Tautan undangan ini tidak valid atau sudah kedaluwarsa."
+
+msgctxt "invitation"
+msgid "You have been invited to a workspace."
+msgstr "Anda diundang ke sebuah ruang kerja."
+
+msgctxt "invitation"
+msgid "Your name"
+msgstr "Nama Anda"
+
+msgctxt "omnichannel"
+msgid "Tags"
+msgstr "Label"
+
+msgctxt "register"
+msgid "A dot may only stand between other characters, and the part after the @ must contain one, as in name@example.com."
+msgstr "Titik hanya boleh berada di antara karakter lain, dan bagian setelah @ harus memuat titik, seperti nama@contoh.com."
+
+msgctxt "register"
+msgid "Account"
+msgstr "Akun"
+
+msgctxt "register"
+msgid "Choose your organization"
+msgstr "Pilih organisasi Anda"
+
+msgctxt "register"
+msgid "Create your account on a governed workspace."
+msgstr "Buat akun Anda di ruang kerja yang terkelola."
+
+msgctxt "register"
+msgid "Email address"
+msgstr "Alamat email"
+
+msgctxt "register"
+msgid "Organization"
+msgstr "Organisasi"
+
+msgctxt "register"
+msgid "Registration requests are reviewed by a tenant administrator before access is granted."
+msgstr "Permintaan pendaftaran ditinjau administrator tenant sebelum akses diberikan."
+
+msgctxt "register"
+msgid "Request access"
+msgstr "Minta akses"
+
+msgctxt "register"
+msgid "Requesting for"
+msgstr "Meminta akses ke"
+
+msgctxt "register"
+msgid "Secured workspace access"
+msgstr "Akses ruang kerja yang aman"
+
+msgctxt "register"
+msgid "Self-registration is not available on this site."
+msgstr "Pendaftaran mandiri tidak tersedia di situs ini."
+
+msgctxt "register"
+msgid "Send request"
+msgstr "Kirim permintaan"
+
+msgctxt "register"
+msgid "Tell us who you are. An administrator reviews every request; you'll get an email to set your password once you're approved."
+msgstr "Beri tahu kami siapa Anda. Administrator meninjau setiap permintaan; setelah disetujui, Anda akan menerima email untuk membuat kata sandi."
+
+msgctxt "register"
+msgid "Tenant ID"
+msgstr "ID tenant"
+
+msgctxt "register"
+msgid "This becomes your sign-in identifier, and where the approval email goes."
+msgstr "Alamat ini menjadi pengenal masuk Anda, dan tujuan email persetujuan."
+
+msgctxt "register"
+msgid "Your name"
+msgstr "Nama Anda"
 
 msgid "Remove social profile {number}"
 msgstr "Hapus profil sosial {number}"
