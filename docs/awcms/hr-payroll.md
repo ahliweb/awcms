@@ -721,7 +721,9 @@ is the **default**: calculate ≠ approve ≠ pay. A tenant may **relax** it to
 slice): the setting, where no row means `strict` in the database as well as in the
 handlers, the permission S, and every role-level rule below. The second slice adds the
 checks on a run in the database. They compare persons, not only logins, and count whoever
-wrote or removed a line of the run as a preparer too. The routes that use them are #958 and #960.
+wrote or removed a line of the run as a preparer too, for the life of the run: removing the
+line does not undo it. If nobody is left to approve, cancel the run and make a new one. The
+routes that use these checks are #958 and #960.
 
 - **Modes.** A per-tenant setting `payroll_sod_mode` ∈ {`strict` (default),
   `relaxed`} in the module's settings. In `relaxed` mode the _preparer_ duties —
@@ -1719,6 +1721,10 @@ restore-class decision. After any restore, run the workforce reconciliation and,
 for phase 3, the payroll reconciliation (lines sum to run totals, payslips sum to
 lines, no payslip without a finalized run), together: attendance, commission and
 payroll must come back from the same point in time.
+
+**Do not disable the triggers of `awcms_hr_payroll_runs`.** A step taken while
+`awcms_hr_payroll_runs_log` is disabled has no event, and the run stays stuck: the next step
+is refused until the missing event is inserted by hand, exactly as the run records it.
 
 ## 15. Known limits and follow-ups
 

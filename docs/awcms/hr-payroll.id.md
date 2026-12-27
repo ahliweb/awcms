@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](hr-payroll.md)
 
-<!-- i18n-source-hash: sha256:0b61ff1a7bc6c67b72754f881d8228773e2e700d571d690074a75d5bcd48c354 -->
+<!-- i18n-source-hash: sha256:d58bb04ce62687bc3613caf733cb5b469d8f1eae6f6abb9deac3219ab94ecabf -->
 
 # HR dan payroll — workforce, komisi, payroll (paket desain)
 
@@ -756,7 +756,9 @@ menjadi **siapkan ≠ setujui**, dan **pelonggaran itu diaudit**. Yang sudah dib
 (#957, irisan pertama): pengaturannya, dengan tanpa baris berarti `strict` di database
 maupun di handler, izin S, dan setiap aturan tingkat peran di bawah. Irisan kedua menambah
 pemeriksaan pada run di database. Pemeriksaan itu membandingkan orang, bukan hanya login, dan
-menghitung penulis dan penghapus baris run sebagai penyiap juga. Route yang memakainya adalah #958 dan #960.
+menghitung penulis dan penghapus baris run sebagai penyiap juga, selama run itu ada: menghapus
+barisnya tidak membatalkannya. Bila tidak ada lagi yang dapat menyetujui, batalkan run itu dan
+buat run baru. Route yang memakai pemeriksaan ini adalah #958 dan #960.
 
 - **Mode.** Pengaturan per tenant `payroll_sod_mode` ∈ {`strict` (default),
   `relaxed`} pada pengaturan modul. Pada mode `relaxed` tugas _penyiap_ — C, F,
@@ -1786,6 +1788,10 @@ keputusan kelas-restore. Setelah restore apa pun, jalankan rekonsiliasi workforc
 untuk fase 3, rekonsiliasi payroll (baris berjumlah total run, slip berjumlah baris,
 tidak ada slip tanpa run finalized), bersama-sama: kehadiran, komisi, dan payroll
 harus kembali dari titik waktu yang sama.
+
+**Jangan menonaktifkan trigger pada `awcms_hr_payroll_runs`.** Langkah yang diambil saat
+`awcms_hr_payroll_runs_log` nonaktif tidak punya event, dan run itu macet: langkah berikutnya
+ditolak sampai event yang hilang disisipkan dengan tangan, persis seperti yang dicatat run.
 
 ## 15. Batas yang diketahui dan tindak lanjut
 

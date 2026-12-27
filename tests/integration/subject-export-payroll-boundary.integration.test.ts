@@ -968,6 +968,21 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
         expect(
           [await payAudits(), await lineAudits()].map((rows) => rows.length)
         ).toEqual(recorded);
+        // The refusal is in the decision log, like that of a payroll route: once for
+        // each table of the replay and of the new request.
+        const denied = (await admin()`
+          SELECT activity_code, matched_policy, count(*)::int AS times
+          FROM awcms_abac_decision_logs
+          WHERE tenant_id = ${tenantId} AND tenant_user_id = ${caller.tenantUserId}
+            AND module_key = 'hr_payroll' AND decision = 'deny'
+          GROUP BY 1, 2 ORDER BY 1`) as unknown[];
+        expect(denied).toEqual(
+          ["compensation", "run_lines"].map((activity) => ({
+            activity_code: activity,
+            matched_policy: "business_scope_unresolved",
+            times: 2
+          }))
+        );
       });
     }
 
@@ -1060,6 +1075,33 @@ suite("subject export vs the payroll boundary (Issue #1018)", () => {
       expect(lineTable(await exportAs(caller.token, key))!.rows).toHaveLength(
         1
       );
+    });
+
+    test("a removed run line is exported and says when it was removed, also on a replay", async () => {
+      if (!handlerReady) return;
+      const [own] = await seedLines();
+      await admin().begin(async (tx) => {
+        await tx`SET LOCAL session_replication_role = replica`;
+        await tx`
+          UPDATE awcms_hr_payroll_run_lines
+          SET removed_at = '2027-01-02T03:04:05Z', removed_by = ${subjectUserId}
+          WHERE tenant_id = ${tenantId} AND id = ${own!}`;
+      });
+      const caller = await seedCaller("removed", [EXPORT, LINES_READ]);
+      const key = nextKey();
+
+      for (const result of [
+        await exportAs(caller.token, key),
+        await exportAs(caller.token, key)
+      ]) {
+        const [row, ...others] = lineTable(result)!.rows;
+
+        expect(others).toEqual([]);
+        expect(row!.id).toBe(own!);
+        expect(new Date(String(row!.removed_at)).toISOString()).toBe(
+          "2027-01-02T03:04:05.000Z"
+        );
+      }
     });
 
     test("no other table of a run is part of an export", async () => {

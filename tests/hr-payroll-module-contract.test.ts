@@ -184,7 +184,7 @@ describe("permissions", () => {
       }
     }
 
-    expect(handlers).toBeGreaterThanOrEqual(15);
+    expect(handlers).toBeGreaterThanOrEqual(17);
   });
 
   test("every guard of the module refuses a support session", () => {
