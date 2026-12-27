@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:8e44112775a321018574f9f0a43d115eca2ac06631f47b0e986ce232dad01e64 -->
+<!-- i18n-source-hash: sha256:5e12a6cf5d4367776b5476196dad1757c6c3de231f12e44577654ca3dbb01d12 -->
 
 # `whatsapp_delivery`
 
@@ -462,21 +462,33 @@ await whatsapp.requestInboundMedia(tx, {
 
 Apa yang wajib dan dilarang bagi penerima tertulis pada tipenya, [`whatsapp-media-contract.ts`](../_shared/whatsapp-media-contract.ts). Ringkasnya: simpan byte-nya, jangan buka apa pun, terima `requestId` yang sama dua kali, pindai malware sendiri, hapus berkasnya ketika orangnya dihapus.
 
-| Jawaban                 | Artinya                                                                                                   |
-| ----------------------- | --------------------------------------------------------------------------------------------------------- |
-| `requested`             | berkasnya datang belakangan                                                                               |
-| `duplicate`             | sudah pernah diminta dengan rujukan ini; `getInboundMediaStatus` menyebut hasilnya                        |
-| `DISABLED`              | `WHATSAPP_ENABLED` atau `WHATSAPP_MEDIA_FETCH_ENABLED` tidak menyala                                      |
-| `INPUT_INVALID`         | nilai dalam bentuk lain, atau kunci yang tidak dikenal                                                    |
-| `RECEIVER_UNKNOWN`      | tidak ada modul yang mendeklarasikannya                                                                   |
-| `ACCOUNT_NOT_SUPPORTED` | bukan nomor Meta aktif milik tenant ini                                                                   |
-| `EXPIRED`               | lebih dari tujuh hari; Meta sudah menghapusnya                                                            |
-| `RATE_LIMITED`          | sudah 1.000 berkas milik tenant yang menunggu                                                             |
-| `MISCONFIGURED`         | `WHATSAPP_RECIPIENT_HASH_KEYS` tidak ada: penghapusan tidak akan menemukan permintaannya                  |
+| Jawaban                 | Artinya                                                                                  |
+| ----------------------- | ---------------------------------------------------------------------------------------- |
+| `requested`             | berkasnya datang belakangan                                                              |
+| `duplicate`             | sudah pernah diminta dengan rujukan ini; `getInboundMediaStatus` menyebut hasilnya       |
+| `DISABLED`              | `WHATSAPP_ENABLED` atau `WHATSAPP_MEDIA_FETCH_ENABLED` tidak menyala                     |
+| `INPUT_INVALID`         | nilai dalam bentuk lain, atau kunci yang tidak dikenal                                   |
+| `RECEIVER_UNKNOWN`      | tidak ada modul yang mendeklarasikannya                                                  |
+| `ACCOUNT_NOT_SUPPORTED` | bukan nomor Meta aktif milik tenant ini                                                  |
+| `EXPIRED`               | lebih dari tujuh hari; Meta sudah menghapusnya                                           |
+| `RATE_LIMITED`          | sudah 1.000 berkas milik tenant yang menunggu                                            |
+| `MISCONFIGURED`         | `WHATSAPP_RECIPIENT_HASH_KEYS` tidak ada: penghapusan tidak akan menemukan permintaannya |
 
 - **Jangan meminta dari penangan pesan masuk**: ia hanya boleh menulis tabelnya sendiri, dan cara itu akan mengambil semua yang dikirim orang asing.
 - **Yang disimpan** ada di `sql/1070`: id, hash yang diumumkan, rujukan Anda, dan hash berkunci dari pengirim. Tidak pernah berkasnya, namanya, atau alamatnya.
-- **Job yang mengambil berkasnya belum ada di versi ini.** Biarkan `WHATSAPP_MEDIA_FETCH_ENABLED` mati: permintaan hanya akan menunggu sampai dihapus.
+
+`bun run whatsapp:media:fetch` mengambil berkasnya, setiap dua menit, satu per satu, terpisah dari `whatsapp:dispatch` supaya berkas yang lambat tidak pernah menahan pesan:
+
+| Yang terjadi                                                                                    | Permintaannya                                                                                        |
+| ----------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------- |
+| berkasnya datang, sama dengan yang diumumkan webhook, dan jenisnya dikenal                      | `delivered`; penerima mendapat byte-nya, jenis yang ditemukan di dalamnya, dan hash-nya              |
+| `expired`, `too_large`, `account_unavailable`, `type_not_supported`, `hash_mismatch`, `refused` | `failed`, dan penerima diberi tahu. `refused`: Meta menyebut alamat yang bukan host berkasnya        |
+| Meta tidak menjawab, atau penerima melempar galat atau memakan lebih dari satu menit            | lima percobaan, setelah 2, 20, 180, dan 720 menit; lalu `failed` dengan `not_fetched`                |
+| nomornya sedang tidak bisa dipakai, Meta menolak tokennya, atau ring kunci tidak ada            | semua berkas nomor itu menunggu 15 menit, tanpa menghabiskan percobaan, sampai tujuh hari Meta habis |
+| modul penerima tidak ada lagi atau dimatikan untuk tenant itu                                   | `cancelled` (`receiver_unavailable`); tidak ada yang diambil                                         |
+| orangnya dihapus sementara itu                                                                  | `cancelled` (`sender_erased`); tidak ada yang diserahkan                                             |
+
+Untuk menyalakannya: jadwalkan job-nya, izinkan akses keluar ke `lookaside.fbsbx.com`, setel `WHATSAPP_MEDIA_FETCH_ENABLED=true` untuk proses web dan job, lalu kirim satu berkas dari ponsel Anda sendiri. Halaman Meta menyebut host itu hanya dalam sebuah contoh; bila berubah, setiap berkas berakhir sebagai `refused` dan log menyebut `whatsapp.media.address_refused`. Mematikannya menghentikan permintaan dan job; pesan tidak terpengaruh.
 
 ### Belum dikerjakan di sini (langkah manusia dan tindak lanjut)
 

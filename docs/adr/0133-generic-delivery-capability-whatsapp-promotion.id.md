@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0133-generic-delivery-capability-whatsapp-promotion.md)
 
-<!-- i18n-source-hash: sha256:13ef866fddabedd9d3281872427ba0a3c03a067e42d3cd0d4941e0f47c3db212 -->
+<!-- i18n-source-hash: sha256:94fec961f53e730f1fd2d468419d2f898842eda573b82feeb3024c84449db33b -->
 
 # ADR-0133 — Pengiriman WhatsApp dipromosikan menjadi kapabilitas upstream generik (`whatsapp_delivery`); Telegram dan orkestrasi ditunda
 
@@ -339,7 +339,7 @@ Penangan pesan masuk menerima id berkas, bukan berkasnya. Meta hanya memberikan 
 3. **Job tersendiri yang mengambilnya, dengan peran basis data milik dispatcher.** Peran itu sudah bisa membaca token ini, jadi tidak ada yang mendapat akses lebih dari sebelumnya, dan kode sekali pakai tidak pernah menunggu sebuah berkas. Modul tidak pernah melihat token atau alamatnya.
 4. **Token hanya dikirim ke dua host**: host Graph milik Meta dan host berkasnya, dibandingkan sebagai nama utuh sebelum token dipasang. Keduanya tidak bisa dikonfigurasi, dan pengalihan tidak diikuti.
 5. **Isi berkas tidak dibuka di sini.** Berkas dihitung ukurannya, di-hash, dan dibandingkan dengan hash yang diumumkan. Byte pertamanya harus milik berkas PDF, JPEG, PNG, WebP, audio, atau video. Penerima mendapat jenis yang ditemukan di situ, tidak pernah jenis yang diklaim. Batasnya 16 MB.
-6. **Diserahkan satu kali, atau sekali lagi di bawah id permintaan yang sama.** Ada satu permintaan per penerima dan rujukan, serta sebuah sewa. Bila job berhenti tepat setelah penyerahan, penyerahan terjadi lagi; tanpa satu transaksi di atas kedua penyimpanan hal itu tidak bisa dicegah, jadi kontrak penerima menyebutkannya.
+6. **Diserahkan satu kali, atau sekali lagi di bawah id permintaan yang sama.** Ada satu permintaan per penerima dan rujukan, serta sebuah sewa. Bila job berhenti tepat setelah penyerahan, penyerahan terjadi lagi; tanpa satu transaksi di atas kedua penyimpanan hal itu tidak bisa dicegah, jadi kontrak penerima menyebutkannya. Ada lima percobaan dalam sekitar 15 jam; setelah itu penerima diberi tahu. Nomor yang menunggu tindakan seseorang membuat berkasnya ikut menunggu dan tidak menghabiskan percobaan.
 7. **Penghapusan membatalkan yang menunggu dan melepas tautan sisanya**, menurut nomor atau user id. Berkas yang sudah diserahkan harus dihapus oleh modulnya. Penahanan hukum atas permintaan menghentikan penghapusan, seperti penahanan atas antrean.
 
 Batas: dokumen di atas 16 MB dan jenis lain (berkas Office, stiker bergerak, arsip) berakhir sebagai `too_large` atau `type_not_supported`. Modul ini tidak memindai malware; modul yang menyimpan berkas wajib melakukannya. Bawaan mati (`WHATSAPP_MEDIA_FETCH_ENABLED`).

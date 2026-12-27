@@ -22,6 +22,7 @@ export type WhatsappMediaMimeType =
   | "audio/mp4"
   | "audio/ogg"
   | "video/3gpp"
+  /** Also a sound file that names itself only as MP4. */
   | "video/mp4";
 
 /** Why there is no file. None of them is tried again. */

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](whatsapp-meta-enable-runbook.md)
 
-<!-- i18n-source-hash: sha256:4fce351a8a0becc1de8ad76eeaa4af437dc9fc98fb6ad85ebab7acf725a53234 -->
+<!-- i18n-source-hash: sha256:202c2ec9728e005199e9492b4a91a2c32fb08da0b0025c97ec701bf0acc6af22 -->
 
 # Pengirim WhatsApp Meta — runbook pengaktifan (Issue #1298)
 
@@ -40,6 +40,7 @@ Backfill persetujuan **sengaja tidak diotomatiskan**. Persetujuan adalah fakta M
 4. Untuk tiap nomor Meta buat webhook subscription-nya (`POST /api/v1/channel-accounts/accounts/{id}/webhook-subscription`) dan atur callback URL di Meta (bagian 3).
 5. Bisnis yang memakai nama templatenya sendiri: catat dulu setiap persetujuan, lalu tetapkan namanya per WABA (`PUT /api/v1/whatsapp/meta-template-identities`). Sejak itu hanya nama itu yang berlaku di sana. Sebelum pelanggan masuk dengan kode, kirim satu kode ke nomor Anda sendiri.
 6. Setel `WHATSAPP_ENABLED=true` untuk proses web dan job `whatsapp:dispatch`. Jalankan preflight sekali lagi (murah) dan awasi pass pertama.
+7. Hanya bila sebuah modul aplikasi menginginkan berkas yang dikirim orang: lihat "Berkas yang dikirim seseorang" di [README modul](../../src/modules/whatsapp-delivery/README.id.md#berkas-yang-dikirim-seseorang-issue-2359).
 
 ## 3. Setelah dinyalakan
 

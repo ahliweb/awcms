@@ -65,9 +65,9 @@ const RECIPIENT_INVALID_CODES = new Set([131026, 131021]);
 /** This message cannot go to a business-scoped user id (Issue #2347). Says nothing about the person: no ban. */
 const RECIPIENT_NOT_SUPPORTED_CODE = 131062;
 /** Throughput and pair rate limits: transient. */
-const RATE_LIMIT_CODES = new Set([4, 80007, 130429, 131056]);
+export const RATE_LIMIT_CODES = new Set([4, 80007, 130429, 131056]);
 /** Token expired/invalid, permission or account problems: configuration, not retryable per message. */
-const AUTH_CODES = new Set([0, 190, 10, 200]);
+export const AUTH_CODES = new Set([0, 190, 10, 200]);
 
 /**
  * What a template request carries besides its name. A one-time code goes in

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:f57e10ba3803308dc27f18007a7fb11daabaaf99d3f4a40beff12c0138ec6a44 -->
+<!-- i18n-source-hash: sha256:e0435b1bcdb6a27568f63c468dfb680a5f3ed083d8df87a4ec5d2372483f492f -->
 
 # Scripts AWCMS
 
@@ -232,6 +232,7 @@ terjadwal, atau oleh workflow CI tertentu.
 | `ui:single-flight:audit`                            | `ui-single-flight-audit.ts`                         | —    |
 | `version:check`                                     | `version-check.ts`                                  | ✅   |
 | `whatsapp:dispatch`                                 | `whatsapp-dispatch.ts`                              | —    |
+| `whatsapp:media:fetch`                              | `whatsapp-media-fetch.ts`                           | —    |
 | `whatsapp:meta:preflight`                           | `whatsapp-meta-preflight.ts`                        | —    |
 | `whatsapp:queue:purge`                              | `whatsapp-queue-purge.ts`                           | —    |
 | `workflow:escalations:dispatch`                     | `workflow-escalations-dispatch.ts`                  | —    |

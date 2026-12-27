@@ -945,6 +945,11 @@ export const CENTRAL_JOB_SCOPED: readonly JobScopedSecret[] = [
           "decrypts a tenant-owned WhatsApp sender's credential in memory, per lane, for the claimed row's tenant (#1141, the residual risk ADR-0148 section 5 accepts). The job that only ENQUEUES (booking:reminders:dispatch) never reaches the secret store"
       },
       {
+        target: "whatsapp:media:fetch",
+        reason:
+          "decrypts the token of the Meta number a file was sent to, in memory, per requested file, for that row's tenant (#2359). The same login and the same tokens as whatsapp:dispatch, by owner decision of 27 December 2026: no role sees more than before"
+      },
+      {
         target: "email:dispatch",
         reason:
           "decrypts the Mailketing token a tenant-owned email sender borrows from its account, in memory, per lane, for the claimed rows' tenant (#1160, ADR-0151 section 2 applying ADR-0148 section 5 to email)"

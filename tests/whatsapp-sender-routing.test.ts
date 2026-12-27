@@ -1379,12 +1379,14 @@ describe("static contracts", () => {
     // runs ONLY as its own role `awcms_social_dispatch` (a dedicated-role job,
     // with no worker or app login in its environment) and composes only the
     // PUBLISH method. Issue #1160 (ADR-0151 section 2) adds exactly the two
-    // EMAIL jobs that resolve a tenant's Mailketing token.
+    // EMAIL jobs that resolve a tenant's Mailketing token, and Issue #2359 the
+    // job that fetches files people sent.
     expect(importers.sort()).toEqual([
       "scripts/email-dispatch.ts",
       "scripts/email-senders-verify.ts",
       "scripts/social-publishing-dispatch.ts",
-      "scripts/whatsapp-dispatch.ts"
+      "scripts/whatsapp-dispatch.ts",
+      "scripts/whatsapp-media-fetch.ts"
     ]);
 
     const social = read("scripts/social-publishing-dispatch.ts");

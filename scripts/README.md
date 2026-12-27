@@ -230,6 +230,7 @@ scheduled, or by a specific CI workflow.
 | `ui:single-flight:audit`                            | `ui-single-flight-audit.ts`                         | —    |
 | `version:check`                                     | `version-check.ts`                                  | ✅   |
 | `whatsapp:dispatch`                                 | `whatsapp-dispatch.ts`                              | —    |
+| `whatsapp:media:fetch`                              | `whatsapp-media-fetch.ts`                           | —    |
 | `whatsapp:meta:preflight`                           | `whatsapp-meta-preflight.ts`                        | —    |
 | `whatsapp:queue:purge`                              | `whatsapp-queue-purge.ts`                           | —    |
 | `workflow:escalations:dispatch`                     | `workflow-escalations-dispatch.ts`                  | —    |

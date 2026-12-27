@@ -38,6 +38,7 @@ An approval backfill is **deliberately not automated**. An approval is Meta's fa
 4. For each Meta number create its webhook subscription (`POST /api/v1/channel-accounts/accounts/{id}/webhook-subscription`) and configure the callback URL at Meta (section 3).
 5. A business that uses its own template names: record each approval first, then set the name per WABA (`PUT /api/v1/whatsapp/meta-template-identities`). From then on only that name counts there. Before customers sign in with codes, send one code to a number of your own.
 6. Set `WHATSAPP_ENABLED=true` for the web process and the `whatsapp:dispatch` job. Run the preflight once more (it is cheap) and watch the first pass.
+7. Only when a module of the app wants the files people send: see "A file somebody sent" in the [module README](../../src/modules/whatsapp-delivery/README.md#a-file-somebody-sent-issue-2359).
 
 ## 3. After enabling
 

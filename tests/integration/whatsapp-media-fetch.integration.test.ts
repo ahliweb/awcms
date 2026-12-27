@@ -492,7 +492,7 @@ suite("whatsapp:media:fetch (#2359)", () => {
         waits.push(Math.round(Number(stored.wait) / 60));
         await due();
       }
-      expect(waits).toEqual([2, 10, 60, 360, 720]);
+      expect(waits).toEqual([2, 20, 180, 720, 2]);
       expect(received).toEqual([]);
 
       await run();
