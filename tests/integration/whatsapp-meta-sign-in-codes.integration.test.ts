@@ -17,6 +17,7 @@ import { registerWhatsappTemplate } from "../../src/modules/whatsapp-delivery/do
 import { createMetaCloudWhatsappProvider } from "../../src/modules/whatsapp-delivery/infrastructure/meta-cloud-provider";
 import {
   getWorkerRoleSql,
+  getAdminSql,
   integrationEnabled,
   resetDatabase,
   setupIntegrationDatabase,
@@ -62,6 +63,17 @@ registerWhatsappTemplate({
   key: "itcode.two_secrets",
   secretVariables: ["code", "minutes"],
   providerTemplate: { name: "it2254_code", language: "id" }
+});
+
+// Not a one-time code: a secret of another kind, with its name in the text.
+registerWhatsappTemplate({
+  key: "itcode.voucher",
+  version: 1,
+  purpose: "transactional",
+  body: "Hello {{name}}, your voucher is {{voucher}}",
+  variables: ["name", "voucher"],
+  secretVariables: ["voucher"],
+  providerTemplate: { name: "it2254_voucher", language: "id" }
 });
 
 const CODE = "493817";
@@ -164,6 +176,83 @@ suite("one-time codes through a tenant-owned Meta number (#2254)", () => {
       reason: "TEMPLATE_NOT_APPROVED"
     });
     expect(await countRows("awcms_whatsapp_messages")).toBe(0);
+  });
+
+  test("a waiting code whose template lost its name at Meta is not sent as free text, also inside the window", async () => {
+    const token = await subscribe(TENANT_A, world.actorA, world.a1);
+    const queued = messageId(await enqueueCode());
+    const meta = fakeMeta();
+
+    await deliverMetaWebhook(
+      token,
+      world.a1,
+      inboundText({ from: PHONE_DIGITS })
+    );
+    // As after a release that took the name out of the template.
+    await getAdminSql()`
+      UPDATE awcms_whatsapp_messages
+      SET template_key = 'itcode.code_without_identity' WHERE id = ${queued}
+    `;
+    await dispatch(TENANT_A, meta.http);
+
+    expect(meta.calls).toHaveLength(0);
+    expect(await messageRow(queued)).toMatchObject({
+      status: "failed",
+      failure_code: "template_not_approved",
+      body: ""
+    });
+  });
+
+  test("an empty code is queued and ends without a call", async () => {
+    const queued = messageId(
+      await enqueueCode("itcode.code", { code: "", minutes: "5" })
+    );
+    const meta = fakeMeta();
+
+    await dispatch(TENANT_A, meta.http);
+
+    expect(meta.calls).toHaveLength(0);
+    expect(await messageRow(queued)).toMatchObject({
+      status: "failed",
+      failure_code: "authentication_code_invalid"
+    });
+  });
+
+  test("a secret of another kind keeps all its parameters, its length and no button", async () => {
+    const voucher = "V".repeat(20);
+
+    await recordApproval(TENANT_A, world.a1.wabaId, {
+      name: "it2254_voucher",
+      category: "UTILITY"
+    });
+    const queued = messageId(
+      await enqueueCode("itcode.voucher", { name: "Sari", voucher })
+    );
+    const meta = fakeMeta();
+
+    await dispatch(TENANT_A, meta.http);
+
+    expect(meta.calls.map(({ body }) => body)).toEqual([
+      {
+        messaging_product: "whatsapp",
+        to: PHONE_DIGITS,
+        type: "template",
+        template: {
+          name: "it2254_voucher",
+          language: { code: "id" },
+          components: [
+            {
+              type: "body",
+              parameters: [
+                { type: "text", text: "Sari" },
+                { type: "text", text: voucher }
+              ]
+            }
+          ]
+        }
+      }
+    ]);
+    expect((await messageRow(queued)).status).toBe("sent");
   });
 
   test("no usable approval: refused at enqueue, and terminal without a call when it is lost afterwards", async () => {

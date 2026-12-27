@@ -1024,6 +1024,27 @@ describe("Meta Cloud adapter", () => {
     ).toMatchObject({ ok: true });
   });
 
+  test("a one-time code without a template is never free text, whatever the window says (#2254)", async () => {
+    const { http, calls } = fakeHttp(async () => ({
+      ok: true,
+      status: 200,
+      body: "{}"
+    }));
+
+    expect(
+      await build(http).send({
+        ...REQUEST,
+        authenticationCode: "493817",
+        serviceWindowOpen: true
+      })
+    ).toMatchObject({
+      ok: false,
+      retryable: false,
+      failureCode: "template_not_approved"
+    });
+    expect(calls).toHaveLength(0);
+  });
+
   test("a refused parameter (131009) says nothing about the recipient (#2254)", async () => {
     const { http } = fakeHttp(async () => ({
       ok: true,
