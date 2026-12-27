@@ -16,7 +16,9 @@
  * policies in the database.
  *
  * It tells people too (Issue #2405): somebody who was not told yet gets the notice
- * before and waits 72 hours; the notice after goes out with the erasure itself.
+ * before and waits 72 hours; the notice after goes out with the erasure itself. It also
+ * cancels a mail to an erased person that still waits, and removes the address from the
+ * others.
  *
  * `--dry-run`: counts what a real run would reach, per tenant, and mutates
  * nothing.
@@ -72,7 +74,8 @@ async function main() {
           console.log(
             `data-lifecycle:retained-profile-anonymization:run complete — correlationId=${ctx.correlationId} ` +
               `tenants=${sweep.tenantsChecked} profiles=${sweep.profilesAnonymized} identifiers=${sweep.identifiersAnonymized} ` +
-              `noticesBefore=${formatNoticeCounts(sweep.noticesBefore)} noticesAfter=${formatNoticeCounts(sweep.noticesAfter)}` +
+              `noticesBefore=${formatNoticeCounts(sweep.noticesBefore)} noticesAfter=${formatNoticeCounts(sweep.noticesAfter)} ` +
+              `mailsCancelled=${sweep.mailsCancelled} mailsCleared=${sweep.mailsCleared}` +
               (ctx.dryRun
                 ? ` profilesNotTold=${sweep.profilesNotTold} (dry-run: nothing was written; a profile that was not told yet gets its notice first` +
                   (sweep.tenantsCountCapped.length > 0
@@ -104,6 +107,8 @@ async function main() {
               identifiersAnonymized: sweep.identifiersAnonymized,
               noticesBefore: totalNoticeCount(sweep.noticesBefore),
               noticesAfter: totalNoticeCount(sweep.noticesAfter),
+              mailsCancelled: sweep.mailsCancelled,
+              mailsCleared: sweep.mailsCleared,
               tenantsHitPassLimit: sweep.tenantsHitPassLimit.length,
               failedTenants: sweep.failedTenants.length
             },

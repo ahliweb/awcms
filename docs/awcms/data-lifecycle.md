@@ -206,10 +206,19 @@ days. No code deletes one like that today, so there is no notice for it.
 - The texts are fixed in the code, in English and Indonesian, and use the language of the
   organization. They name the contact of the site profile. Without one they name only the
   organization, and `security:readiness` warns. They do not name the person.
-- **The address leaves the mail queue.** Once a profile is erased and an e-mail was sent or
-  has failed for good, the daily job overwrites its address and its variables with
-  `[erased]`: on the next day, and `security:readiness` warns after 7 days. A legal hold on
-  `email.messages` or on the whole organization keeps them until it ends. What stays: the
+- **No first e-mail after the erasure.** If the first e-mail still waits when the profile
+  is erased, it is cancelled in the same transaction. This happens when e-mail was
+  switched off after the e-mail was queued, or when the provider refused it again and
+  again. The erasure is then on time, but the person was not told before it. The second
+  e-mail is cancelled when it still waits 7 days after the erasure. An e-mail that is
+  being sent at that moment is left to the next run. The runs count both, and
+  `security:readiness` counts what still waits after 7 days.
+- **The address leaves the mail queue.** Once a profile is erased and an e-mail was sent,
+  was cancelled or has failed for good, address and variables are overwritten with
+  `[erased]`. The sweep and the job that tells people both do it, so one of them is
+  enough: at the latest one day after the e-mail was sent, on the daily schedule.
+  `security:readiness` warns after 7 days. A legal hold on `email.messages` or on the whole
+  organization keeps address and variables until it ends. What stays: the
   keyed hash of the address, with the row, until the queue is purged (90 days), and the
   notice record without name and address (2,555 days). A bounce that arrives after the
   address was removed is not matched to the e-mail any more.

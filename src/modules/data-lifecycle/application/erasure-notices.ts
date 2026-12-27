@@ -21,6 +21,9 @@ export type ErasureNoticeOutcome =
   /** The profile is an organization, so there is nobody to tell. */
   | "not_a_person";
 
+/** `already_queued`: the mail of an earlier call stands, and this one queued none. */
+export type RecordedErasureNotice = ErasureNoticeOutcome | "already_queued";
+
 export type ErasureNoticeDependencies = { mail: ErasureNoticeMailPort };
 
 export type ErasureNoticeCandidate = {
@@ -69,7 +72,7 @@ export async function recordProfileErasureNotice(
   phase: ErasureNoticePhase,
   candidate: ErasureNoticeCandidate,
   { mail }: ErasureNoticeDependencies
-): Promise<ErasureNoticeOutcome | null> {
+): Promise<RecordedErasureNotice | null> {
   let outcome: ErasureNoticeOutcome;
   let addressHash: string | null = null;
 
@@ -88,47 +91,60 @@ export async function recordProfileErasureNotice(
       ${tenantId}, ${candidate.profileId}, ${phase}, ${outcome},
       ${candidate.identifierId}, ${addressHash}
     ) AS outcome
-  `) as { outcome: ErasureNoticeOutcome | null }[];
+  `) as { outcome: RecordedErasureNotice | null }[];
 
   return rows[0]?.outcome ?? null;
 }
 
+export type ErasureNoticeMailCleanup = {
+  /** Still waiting to be sent, and no longer to be sent. */
+  cancelled: number;
+  /** Lost their address and variables. */
+  cleared: number;
+};
+
 /**
- * Overwrites the address and the variables in the notice mails of people who are erased,
- * once a mail was sent or has failed for good. Returns how many. A legal hold on the mail
- * wins: {@link listProfileErasureNoticeCandidates} took its lock in this transaction.
+ * Cleans up the notice mails of people who are erased: cancels a notice before that still
+ * waits and any notice that still waits 7 days after the erasure, then overwrites address
+ * and variables of every mail with its final state. Both jobs call it, the sweep in the
+ * transaction that erases. A mail in the hands of a dispatcher is left for the next run.
+ * A legal hold on the mail keeps the text: {@link listProfileErasureNoticeCandidates} took
+ * its lock in this transaction.
  */
 export async function clearErasureNoticeMail(
   tx: Bun.SQL,
   tenantId: string,
   limit: number
-): Promise<number> {
+): Promise<ErasureNoticeMailCleanup> {
   const rows = (await tx`
-    SELECT awcms_clear_erasure_notice_mail(${tenantId}, ${limit}) AS cleared
-  `) as { cleared: number }[];
-  const cleared = rows[0]?.cleared ?? 0;
+    SELECT cancelled, cleared
+    FROM awcms_clear_erasure_notice_mail(${tenantId}, ${limit})
+  `) as ErasureNoticeMailCleanup[];
+  const { cancelled, cleared } = rows[0]!;
 
-  if (cleared > 0) {
+  if (cancelled + cleared > 0) {
     await recordAuditEvent(tx, {
       tenantId,
       moduleKey: "data_lifecycle",
       action: "erasure_notice_mail.cleared",
       resourceType: "email_message",
       severity: "info",
-      message: `The address was removed from ${cleared} notice mail(s) of erased profiles.`,
-      attributes: { messages: cleared }
+      message: `Notice mails of erased profiles: ${cancelled} cancelled before they were sent, ${cleared} without their address now.`,
+      attributes: { cancelled, cleared }
     });
   }
 
-  return cleared;
+  return { cancelled, cleared };
 }
 
 /** How many people got a notice and how many could not be told, by reason. Counts only. */
-export type ErasureNoticeCounts = Partial<Record<ErasureNoticeOutcome, number>>;
+export type ErasureNoticeCounts = Partial<
+  Record<RecordedErasureNotice, number>
+>;
 
 export function addNoticeCount(
   counts: ErasureNoticeCounts,
-  outcome: ErasureNoticeOutcome
+  outcome: RecordedErasureNotice
 ): void {
   counts[outcome] = (counts[outcome] ?? 0) + 1;
 }
@@ -138,7 +154,7 @@ export function mergeNoticeCounts(
   from: ErasureNoticeCounts
 ): void {
   for (const [outcome, count] of Object.entries(from)) {
-    const key = outcome as ErasureNoticeOutcome;
+    const key = outcome as RecordedErasureNotice;
     into[key] = (into[key] ?? 0) + count;
   }
 }

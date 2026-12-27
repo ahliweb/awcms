@@ -215,9 +215,12 @@ perubahan pada surel yang sudah mengantre. Adapter
 `application/erasure-notice-mail-adapter.ts` hanya menjawab apakah sebuah alamat boleh
 dipakai, beserta hash berkuncinya. Kedua surel tidak menyebut nama orangnya. Administrator
 tidak dapat membatalkannya (`409 ERASURE_NOTICE_NOT_CANCELLABLE`), karena masa tunggu sebelum
-penghapusan akan berjalan untuk orang yang tidak diberi tahu. Setelah orangnya dihapus dan
-surelnya mencapai status akhir, `awcms_clear_erasure_notice_mail` menimpa alamat dan
-variabelnya dengan `[erased]`; hash berkuncinya tetap sampai antrean dibersihkan.
+penghapusan akan berjalan untuk orang yang tidak diberi tahu. Setelah orangnya dihapus,
+`awcms_clear_erasure_notice_mail` membatalkan pemberitahuan pertama yang masih menunggu (dan
+pemberitahuan mana pun yang masih menunggu setelah 7 hari), kecuali yang sedang dipegang
+dispatcher dengan lease yang masih berlaku. Setelah sebuah surel mencapai status akhir,
+fungsi yang sama menimpa alamat dan variabelnya dengan `[erased]`; hash berkuncinya tetap
+sampai antrean dibersihkan.
 
 ## Observabilitas & operasional
 

@@ -168,7 +168,7 @@ export const dataLifecycleModule = defineModule({
       recommendedSchedule:
         "Daily via cron/systemd timer, before data-lifecycle:retained-profile-anonymization:run.",
       environmentNotes:
-        "Database-only operation; email:dispatch sends the mail. With EMAIL_ENABLED=true it needs EMAIL_RECIPIENT_HASH_KEYS and stops without it. Three SECURITY DEFINER functions of sql/1190 (owner awcms_erasure_notifier, NOLOGIN) list the people, queue the mail and later remove the address from it: awcms_worker has EXECUTE and cannot write a notice or such a mail itself.",
+        "Database-only operation; email:dispatch sends the mail. With EMAIL_ENABLED=true it needs EMAIL_RECIPIENT_HASH_KEYS and stops without it. Three SECURITY DEFINER functions of sql/1190 (owner awcms_erasure_notifier, NOLOGIN) list the people, queue the mail, and after the erasure cancel what still waits and remove the address from the rest: awcms_worker has EXECUTE and cannot write a notice or such a mail itself.",
       safeInOfflineLan: true
     },
     {
@@ -181,7 +181,7 @@ export const dataLifecycleModule = defineModule({
           "The clock is deleted_at, a fact a person set long ago, so a profile or identifier soft-deleted more than 90 days before the release is due on the first pass and is overwritten irreversibly. Owner decision of 2026-12-08 (ADR-0188): the operator reviews `--dry-run` per production tenant first, then enables the crontab line. Since Issue #2405 somebody with an address is told on that first pass and erased 72 hours later; somebody without one is still erased at once."
       },
       purpose:
-        "Anonymises, 90 days after a soft delete, the names of a profile and the five value columns of an identifier that no account owns (class 'Identitas & akun', Issue #1843, epic #1397). AUTONOMOUS by the owner's decision of 7 December 2026: the permissioned, audited soft delete is the human act and there is no checker. A profile an account refers to is never touched (the account's approved erasure of ADR-0184 covers it), and a legal hold reaching the profile_identity class pauses the whole run. Each person with an address is told at least 72 hours before and once after (Issue #2405); the database refuses an erasure without it.",
+        "Anonymises, 90 days after a soft delete, the names of a profile and the five value columns of an identifier that no account owns (class 'Identitas & akun', Issue #1843, epic #1397). AUTONOMOUS by the owner's decision of 7 December 2026: the permissioned, audited soft delete is the human act and there is no checker. A profile an account refers to is never touched (the account's approved erasure of ADR-0184 covers it), and a legal hold reaching the profile_identity class pauses the whole run. Each person with an address is told at least 72 hours before and once after (Issue #2405); the database refuses an erasure without it. The same transaction cancels a notice before that still waits and removes the address from the mails that are done.",
       recommendedSchedule:
         "Daily via cron/systemd timer, after the account-proposal pass. Run with --dry-run first to see how many rows are due per tenant.",
       environmentNotes:

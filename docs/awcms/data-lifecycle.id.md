@@ -210,11 +210,19 @@ pemberitahuannya.
 - Teksnya tetap di dalam kode, dalam bahasa Inggris dan Indonesia, dan mengikuti bahasa
   organisasi. Teks menyebut kontak dari profil situs. Tanpa kontak, hanya nama organisasi
   yang disebut, dan `security:readiness` memberi peringatan. Nama orangnya tidak disebut.
+- **Tidak ada email pertama setelah penghapusan.** Bila email pertama masih menunggu saat
+  profil dihapus, email itu dibatalkan dalam transaksi yang sama. Ini terjadi bila email
+  dimatikan setelah email itu masuk antrean, atau bila penyedia menolaknya berulang kali.
+  Penghapusannya tetap tepat waktu, tetapi orangnya tidak diberi tahu sebelumnya. Email
+  kedua dibatalkan bila masih menunggu 7 hari setelah penghapusan. Email yang sedang
+  dikirim pada saat itu ditinggalkan untuk run berikutnya. Setiap run menghitung keduanya,
+  dan `security:readiness` menghitung yang masih menunggu setelah 7 hari.
 - **Alamatnya keluar dari antrean email.** Setelah profil dihapus dan sebuah email sudah
-  terkirim atau gagal permanen, job harian menimpa alamat dan variabelnya dengan
-  `[erased]`: pada hari berikutnya, dan `security:readiness` memberi peringatan setelah 7
-  hari. Legal hold pada `email.messages` atau pada seluruh organisasi menahannya sampai
-  hold berakhir. Yang tersisa: hash berkunci alamatnya, bersama barisnya, sampai antrean
+  terkirim, dibatalkan, atau gagal permanen, alamat dan variabelnya ditimpa dengan
+  `[erased]`. Sapuan dan job pemberitahuan sama-sama melakukannya, jadi salah satu saja
+  cukup: paling lambat satu hari setelah email terkirim, pada jadwal harian.
+  `security:readiness` memberi peringatan setelah 7 hari. Legal hold pada `email.messages`
+  atau pada seluruh organisasi menahan alamat dan variabelnya sampai hold berakhir. Yang tersisa: hash berkunci alamatnya, bersama barisnya, sampai antrean
   dibersihkan (90 hari), dan catatan pemberitahuan tanpa nama dan alamat (2.555 hari).
   Pentalan yang datang setelah alamat dihapus tidak lagi dicocokkan dengan emailnya.
 - Orang yang dipulihkan setelah email pertama tidak mendapat email kedua, dan tidak ada

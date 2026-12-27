@@ -1604,10 +1604,19 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
         SET status = 'released', released_at = now(), release_reason = 'over',
             released_by = requested_by
       `;
+      expect(await attempt(set("to_address = 'else@example.test'"))).toBe(
+        "42501"
+      );
       // A mail that was sent stays "sent" on record.
       expect(await attempt(set("status = 'cancelled'"))).toBe("42501");
       expect(await attempt(set(`status = 'cancelled', ${text}`))).toBe("42501");
       expect(await attempt(set(text))).toBe(1);
+
+      // Also a cancelled mail can only lose its text.
+      await waiting(BEFORE, "cancelled", null);
+      expect(await attempt(set("to_address = 'else@example.test'"))).toBe(
+        "42501"
+      );
     });
 
     test("mail of other people and other mail of the same address stay", async () => {
@@ -1702,11 +1711,16 @@ suite("notices about the automatic erasure of a profile (#2405)", () => {
         await address(tenant, due, `text-${tenant[1]}@example.test`);
         await notify();
         await toldHoursAgo(due, 80);
+        // The sweep clears this one.
+        const queued = await mails(BEFORE);
         await sweep();
+        queued.push(...(await mails(AFTER)));
 
         for (const category of [BEFORE, AFTER]) {
-          const mail = (await mails(category)).find(
-            (row) => row.to_address === `text-${tenant[1]}@example.test`
+          const mail = queued.find(
+            (row) =>
+              row.category === category &&
+              row.to_address === `text-${tenant[1]}@example.test`
           )!;
           const rendered = renderEmailTemplate(
             erasureNoticeTemplate(category)!,

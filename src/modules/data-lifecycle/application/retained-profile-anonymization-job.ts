@@ -12,7 +12,9 @@
  *
  * Issue #2405: a pass is one transaction that asks again everybody who was not told
  * yet, records the notice after, and then erases. A person who gets the notice before
- * only now waits for their 72 hours. `sql/1191` refuses an erasure that skips this.
+ * only now waits for their 72 hours. `sql/1191` refuses an erasure that skips this. The
+ * same transaction cancels a notice before that still waits, and removes the address from
+ * the mails of erased people, so that the sweep does not depend on the other job.
  */
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { withTenantOrThrow } from "../../../lib/database/tenant-context";
@@ -26,6 +28,7 @@ import type { JobContext } from "../../../lib/jobs/job-runner";
 import {
   addNoticeCount,
   auditNoticeCounts,
+  clearErasureNoticeMail,
   listProfileErasureNoticeCandidates,
   mergeNoticeCounts,
   recordProfileErasureNotice,
@@ -54,6 +57,9 @@ export type RetainedProfileAnonymizationResult = {
   /** Notices recorded by this run, before and after the erasure, by outcome. */
   noticesBefore: ErasureNoticeCounts;
   noticesAfter: ErasureNoticeCounts;
+  /** Mails of erased people that lost their address, and that were cancelled unsent. */
+  mailsCleared: number;
+  mailsCancelled: number;
   tenantsHitPassLimit: string[];
   failedTenants: TenantBatchFailure[];
   aborted: boolean;
@@ -70,6 +76,8 @@ async function anonymizationPass(
     identifiers: number;
     before: ErasureNoticeCounts;
     after: ErasureNoticeCounts;
+    mailsCleared: number;
+    mailsCancelled: number;
   },
   batchLimit: number
 ): Promise<BatchPassResult> {
@@ -123,6 +131,8 @@ async function anonymizationPass(
         );
       }
 
+      const mail = await clearErasureNoticeMail(tx, tenantId, batchLimit);
+
       await auditNoticeCounts(tx, tenantId, before, after);
 
       if (done.profiles + done.identifiers > 0) {
@@ -142,9 +152,15 @@ async function anonymizationPass(
 
       return {
         // A notice queued here is progress too: the next pass sees other people.
-        count: done.profiles + done.identifiers + (before.queued ?? 0),
+        count:
+          done.profiles +
+          done.identifiers +
+          (before.queued ?? 0) +
+          mail.cancelled +
+          mail.cleared,
         before,
         after,
+        mail,
         ...done
       };
     },
@@ -155,6 +171,8 @@ async function anonymizationPass(
     totals.identifiers += result.identifiers;
     mergeNoticeCounts(totals.before, result.before);
     mergeNoticeCounts(totals.after, result.after);
+    totals.mailsCleared += result.mail.cleared;
+    totals.mailsCancelled += result.mail.cancelled;
 
     return { count: result.count };
   });
@@ -220,6 +238,8 @@ export async function runRetainedProfileAnonymization(
       profilesNotTold,
       noticesBefore: {},
       noticesAfter: {},
+      mailsCleared: 0,
+      mailsCancelled: 0,
       tenantsHitPassLimit: [],
       failedTenants: [],
       aborted,
@@ -227,7 +247,14 @@ export async function runRetainedProfileAnonymization(
     };
   }
 
-  const totals = { profiles: 0, identifiers: 0, before: {}, after: {} };
+  const totals = {
+    profiles: 0,
+    identifiers: 0,
+    before: {},
+    after: {},
+    mailsCleared: 0,
+    mailsCancelled: 0
+  };
   const outcome = await iterateTenantsInBatches(
     sql,
     (tenantId) =>
@@ -252,6 +279,8 @@ export async function runRetainedProfileAnonymization(
     profilesNotTold: 0,
     noticesBefore: totals.before,
     noticesAfter: totals.after,
+    mailsCleared: totals.mailsCleared,
+    mailsCancelled: totals.mailsCancelled,
     tenantsHitPassLimit: [...outcome.perTenant.entries()]
       .filter(([, value]) => value.hitPassLimit)
       .map(([tenantId]) => tenantId),

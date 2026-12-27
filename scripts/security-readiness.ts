@@ -13516,8 +13516,8 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // sql/306 (Issue #970): owns the operator-run erasure of one employment's
   // location-evidence verdicts; DELETE and a two-column SELECT on that table.
   "awcms_hr_geo_evidence_eraser",
-  // sql/1190 (Issue #2405): owns the two functions of the notices about an automatic
-  // erasure; column privileges only, bounded by three RESTRICTIVE policies.
+  // sql/1190 (Issue #2405): owns the three functions of the notices about an automatic
+  // erasure; column privileges only, bounded by five RESTRICTIVE policies.
   "awcms_erasure_notifier",
   // sql/1160 (Issue #2402): owns the erasure of one person's verdicts after a
   // granted request; column SELECT on five tables and EXECUTE of the function
@@ -17889,7 +17889,7 @@ export async function findProfileErasureNoticeFindings(
 
 /**
  * sql/1190 (Issue #2405): the notices about the automatic erasure of a profile. The
- * two functions, their owner role with its column privileges and three floors, and the
+ * three functions, their owner role with its column privileges and five floors, and the
  * trigger that keeps the two mail categories for that role.
  */
 export async function checkProfileErasureNotices(): Promise<SecurityCheckResult> {
@@ -17910,7 +17910,7 @@ export async function checkProfileErasureNotices(): Promise<SecurityCheckResult>
           name,
           severity,
           status: "pass",
-          evidence: `Both functions match their pins and are executable by ${WORKER_ROLE} alone; ${ERASURE_NOTIFIER_ROLE} holds exactly its reviewed column privileges, is bounded by its RESTRICTIVE floors, and is the only role that can queue mail of the two notice categories (sql/1190).`
+          evidence: `The ${ERASURE_NOTICE_FUNCTIONS.length} functions match their pins and are executable by ${WORKER_ROLE} alone; ${ERASURE_NOTIFIER_ROLE} holds exactly its reviewed column privileges, is bounded by its RESTRICTIVE floors, and is the only role that can queue mail of the two notice categories (sql/1190).`
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {
@@ -17958,13 +17958,19 @@ export async function checkProfileErasureNoticeState(): Promise<SecurityCheckRes
       );
     }
 
+    if (state.mailsWaiting > 0) {
+      findings.push(
+        `${state.mailsWaiting} mail(s) to erased people were neither sent nor cancelled 7 days after the erasure; schedule data-lifecycle:erasure-notices:queue or data-lifecycle:retained-profile-anonymization:run, which cancel them`
+      );
+    }
+
     return findings.length === 0
       ? {
           name,
           severity,
           status: "pass",
           evidence:
-            "No profile is overdue, every organization with a deleted person gives a contact, and no mail of an erased person holds the address for more than 7 days."
+            "No profile is overdue, every organization with a deleted person gives a contact, and no mail of an erased person waits or holds the address for more than 7 days."
         }
       : { name, severity, status: "fail", evidence: findings.join("; ") };
   } catch (error) {

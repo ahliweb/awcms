@@ -212,9 +212,11 @@ from anybody else, also as a change of a queued message. The adapter
 `application/erasure-notice-mail-adapter.ts` only answers whether an address may be used,
 with its keyed hash. The messages do not name the person. An administrator cannot cancel
 one (`409 ERASURE_NOTICE_NOT_CANCELLABLE`), because the wait before the erasure would run for
-somebody who was not told. Once the person is erased and the message has its final state,
-`awcms_clear_erasure_notice_mail` overwrites address and variables with `[erased]`; the
-keyed hash stays until the queue is purged.
+somebody who was not told. Once the person is erased, `awcms_clear_erasure_notice_mail`
+cancels a notice before that still waits (and any notice that still waits after 7 days),
+but none that a dispatcher holds under a live lease. When a message has its final state,
+the same function overwrites address and variables with `[erased]`; the keyed hash stays
+until the queue is purged.
 
 ## Observability & ops
 

@@ -6,9 +6,10 @@
  * `runProfileErasureNotices`, built on the shared worker runner. Not exposed over HTTP.
  *
  * It queues mail through one narrow SECURITY DEFINER function (`sql/1190`) and erases
- * nothing. When somebody is erased, it removes the address from the two mails (within a day
- * after a mail was sent, on a daily schedule). Somebody who cannot be told (no address, a blocked address, e-mail off, the
- * tenant suspended) is recorded and asked again on the next run.
+ * nothing. For somebody who is erased, it cancels a mail that still waits and removes the
+ * address from the others (within a day after a mail was sent, on a daily schedule).
+ * Somebody who cannot be told (no address, a blocked address, e-mail off, the tenant
+ * suspended) is recorded and asked again on the next run.
  *
  * `--dry-run`: counts who a real run would tell, per tenant, and writes nothing.
  */
@@ -63,7 +64,7 @@ async function main() {
                     ? `; ${run.tenantsCountCapped.length} tenant(s) hit the per-tenant counting cap, so the count is a lower bound`
                     : "") +
                   ")"
-                : `notices=${formatNoticeCounts(run.notices)} mailsCleared=${run.mailsCleared}`)
+                : `notices=${formatNoticeCounts(run.notices)} mailsCancelled=${run.mailsCancelled} mailsCleared=${run.mailsCleared}`)
           );
 
           const warning = emailOffWarning(JOB_NAME, [run.notices]);
@@ -81,6 +82,7 @@ async function main() {
               notTold:
                 totalNoticeCount(run.notices) - (run.notices.queued ?? 0),
               due: run.due,
+              mailsCancelled: run.mailsCancelled,
               mailsCleared: run.mailsCleared,
               tenantsHitPassLimit: run.tenantsHitPassLimit.length,
               failedTenants: run.failedTenants.length
