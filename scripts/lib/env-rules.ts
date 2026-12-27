@@ -574,6 +574,12 @@ export const RULES: readonly Rule[] = [
   { name: "WHATSAPP_ENABLED", required: false, type: "bool" },
   // Issue #2342: files with a reply. Off by default.
   { name: "WHATSAPP_ATTACHMENTS_ENABLED", required: false, type: "bool" },
+  // Issue #2347: messages to a business-scoped user id. Off by default.
+  {
+    name: "WHATSAPP_USER_ID_RECIPIENTS_ENABLED",
+    required: false,
+    type: "bool"
+  },
   {
     name: "WHATSAPP_PROVIDER",
     required: false,

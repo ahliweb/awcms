@@ -107,11 +107,16 @@ import type { LegalHoldGuardPort } from "./legal-hold-guard-port";
  * ADDITIVE: the recipient `{ kind: "user_id" }` and the refusal
  * `RECIPIENT_NOT_SUPPORTED`; `eraseRecipient` takes a `userId` in place of a
  * `phone`. The user id is the one an inbound handler receives as its sender. It
- * works only through a tenant-owned Meta number, never for a one-time code, and
- * free text needs the 24-hour window that person opened. Name the sender they
- * wrote to (`senderAccountId`). Ban and erasure know the id or the number, never
- * one through the other: a consumer that knows both calls for both. New failure
- * code: `recipient_not_supported`.
+ * works only through a tenant-owned Meta number, only for a `transactional`
+ * template, and only when the deployment switched it on
+ * (`WHATSAPP_USER_ID_RECIPIENTS_ENABLED`). Free text needs the 24-hour window
+ * that person opened. Name the sender they wrote to (`senderAccountId`). New
+ * failure code: `recipient_not_supported`.
+ *
+ * Ban and erasure know the id or the number, never one through the other, and a
+ * data-subject request finds no message to an id. So a module that sends to an
+ * id MUST also erase by that id (`eraseRecipient({ userId })`) when it erases the
+ * person, and one that knows both calls for both.
  *
  * - The sender is `senderAccountId`, else the prospective default of the
  *   message's business scope, else the deployment sender, and is SNAPSHOTTED on

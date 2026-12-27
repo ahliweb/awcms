@@ -551,6 +551,14 @@ long-term retention/audit obligations.
 | `CRM_LEADS_HASH_KEYS`          | –        | unset   | Yes (secret) | `keyId:base64` ring that keys the per-tenant contact-point hash; same rules; job-scoped to `crm-leads:contacts:rekey` and the web                                                            |
 | `CRM_LEADS_REKEY_DATABASE_URL` | –        | unset   | Yes (secret) | Login of `crm-leads:contacts:rekey` as role `awcms_crm_lead_rekey` (`sql/954`, ships `NOLOGIN`); NO fallback and no shared login next to it; job-scoped (Issue #1683)                        |
 
+### WhatsApp: messages to a user id (ADR-0133, Issue #2347)
+
+The other `WHATSAPP_*` variables are in `.env.example` and the module README.
+
+| Var                                   | Required | Default | Sensitive | Purpose                                                                                                                                                                                                                   |
+| ------------------------------------- | -------- | ------- | --------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `WHATSAPP_USER_ID_RECIPIENTS_ENABLED` | –        | `false` | –         | Exactly `true` lets a module send to somebody Meta names only by a business-scoped user id. Read when a message is queued. Switch it on after `sql/1065` has run and the web app AND the jobs run a version that knows it |
+
 ### ERP & business integrations — placeholder
 
 There are no env vars specific to ERP modules (finance/accounting, inventory/

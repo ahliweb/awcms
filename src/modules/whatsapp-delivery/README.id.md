@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:458384dc86117446d3e2c5617224a98c747cd488c6bac9c5b0007b975323aa08 -->
+<!-- i18n-source-hash: sha256:9185cf4ee899b221792de565a9de77c6b86e40aba391872b47c0daa34b3db5ce -->
 
 # `whatsapp_delivery`
 
@@ -48,11 +48,12 @@ Dinormalisasi ke E.164 atau **ditolak, tidak pernah ditebak** (nomor nasional `0
 Orang yang memakai username bisa menulis tanpa nomornya; Meta lalu memberikan **business-scoped user id** seperti `US.13491208655302741918`. Konsumen membalas dengan penerima `{ kind: "user_id", userId }` dan menyebut pengirim yang dihubungi orang itu.
 
 - Id disimpan di kolom yang sama, dengan `recipient_kind = 'user_id'`. Di semua tempat lain terbaca `US.****1918`. Hash-nya berjenis sendiri dan tidak pernah sama dengan hash nomor.
-- **Hanya lewat nomor Meta milik tenant, dan tidak pernah untuk kode sekali pakai**: selain itu `RECIPIENT_NOT_SUPPORTED`, dan pengirim lain tidak dicoba. Parent id (`US.ENT.…`) atau bentuk lain adalah `RECIPIENT_INVALID`. Pemasaran adalah `CONSENT_REQUIRED`, karena opt-in tidak bisa dicatat di bawah id.
+- **Bawaan mati** (`WHATSAPP_USER_ID_RECIPIENTS_ENABLED`). Dibaca saat pesan diantrekan. Urutannya: `bun run db:migrate` (`sql/1065`), lalu aplikasi web dan job versi baru, lalu saklarnya. Dispatcher versi lama akan menganggap id itu nomor. Mematikannya menghentikan pesan baru; yang menunggu tetap dikirim. Larangan dan penghapusan tidak bergantung padanya.
+- **Hanya lewat nomor Meta milik tenant, dan hanya template `transactional`**: selain itu `RECIPIENT_NOT_SUPPORTED`, dan pengirim lain tidak dicoba. Meta tidak menerima kode sekali pakai untuk sebuah id, dan opt-in pemasaran tidak bisa dicatat di bawahnya. Parent id (`US.ENT.…`) atau bentuk lain adalah `RECIPIENT_INVALID`.
 - Larangan, jendela 24 jam, batas laju, utas, berkas, dan template yang disetujui bekerja seperti untuk nomor. `POST /api/v1/whatsapp/suppressions` menerima `userId` sebagai ganti `phone`. Formulir admin hanya menerima nomor, karena tidak ada yang bisa melihat id utuh di sini.
-- **Larangan tidak menjangkau dari nomor ke id atau sebaliknya**: nomor mana yang dimiliki sebuah id tidak dicatat di mana pun. Orang yang mengganti nomornya mendapat id baru, dan larangan lama tidak mengikutinya. Modul yang mengetahui keduanya melarang dan menghapus keduanya.
+- **Larangan tidak menjangkau dari nomor ke id atau sebaliknya**: nomor mana yang dimiliki sebuah id tidak dicatat di mana pun. Orang yang mengganti nomornya mendapat id baru, dan larangan lama tidak mengikutinya. Modul yang mengetahui keduanya melarang dan menghapus keduanya. Modul yang mengirim ke sebuah id wajib menghapus dengan id itu: permintaan subjek data tidak menemukan pesan ini.
 - Galat Meta `131062` mengakhiri pesan sebagai `recipient_not_supported` dan tidak melarang siapa pun.
-- **Sebelum dipakai pertama kali**, kirim satu balasan ke pengguna uji yang memakai username: ini belum pernah dijalankan terhadap Meta. Rilis aplikasi web dan dispatcher bersama-sama, karena dispatcher versi lama akan menganggap id itu nomor.
+- **Sebelum dipakai pertama kali**, kirim satu balasan ke pengguna uji yang memakai username: ini belum pernah dijalankan terhadap Meta.
 
 ## Provider
 

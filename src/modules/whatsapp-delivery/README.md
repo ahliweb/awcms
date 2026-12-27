@@ -46,11 +46,12 @@ E.164-normalised or **refused, never guessed** (a national `08…` number is rea
 People who adopted a username can write without their number; Meta then gives a **business-scoped user id** such as `US.13491208655302741918`. A consumer answers with the recipient `{ kind: "user_id", userId }` and names the sender the person wrote to.
 
 - The id is stored in the same column, with `recipient_kind = 'user_id'`. Everywhere else it reads `US.****1918`. Its hash is of its own kind and never equals that of a number.
-- **Only through a tenant-owned Meta number, and never for a one-time code**: otherwise `RECIPIENT_NOT_SUPPORTED`, and no other sender is tried. A parent id (`US.ENT.…`) or another form is `RECIPIENT_INVALID`. Marketing is `CONSENT_REQUIRED`, because no opt-in can be recorded under an id.
+- **Off by default** (`WHATSAPP_USER_ID_RECIPIENTS_ENABLED`). Read when a message is queued. Order: `bun run db:migrate` (`sql/1065`), then the new web app and jobs, then the switch. An older dispatcher would take the id for a number. Switching it off stops new messages; waiting ones are still sent. Ban and erasure do not depend on it.
+- **Only through a tenant-owned Meta number, and only a `transactional` template**: otherwise `RECIPIENT_NOT_SUPPORTED`, and no other sender is tried. Meta takes no one-time code for an id, and no marketing opt-in can be recorded under one. A parent id (`US.ENT.…`) or another form is `RECIPIENT_INVALID`.
 - Ban, 24-hour window, rate limit, thread, files and approved templates work as for a number. `POST /api/v1/whatsapp/suppressions` takes `userId` in place of `phone`. The admin form takes numbers only, because nobody can see a whole id here.
-- **A ban does not reach from the number to the id or back**: which number belongs to an id is kept nowhere. A person who changes their number gets a new id, and an old ban does not follow it. A module that knows both bans and erases both.
+- **A ban does not reach from the number to the id or back**: which number belongs to an id is kept nowhere. A person who changes their number gets a new id, and an old ban does not follow it. A module that knows both bans and erases both. A module that sends to an id must erase by that id: a data-subject request does not find these messages.
 - Meta's error `131062` ends the message as `recipient_not_supported` and bans nobody.
-- **Before first use**, send one reply to a test user with a username: this has not run against Meta. Deploy the web app and the dispatcher together, because an older dispatcher would take the id for a number.
+- **Before first use**, send one reply to a test user with a username: this has not run against Meta.
 
 ## Providers
 

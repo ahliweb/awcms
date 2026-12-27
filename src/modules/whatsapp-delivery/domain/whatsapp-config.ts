@@ -97,6 +97,19 @@ export function isWhatsappAttachmentsEnabled(
   return env.WHATSAPP_ATTACHMENTS_ENABLED === "true";
 }
 
+/**
+ * Messages to a business-scoped user id (Issue #2347), off by default. Read when
+ * a message is QUEUED, so switching it off stops new ones while waiting ones are
+ * still sent. An older dispatcher would take the id for a number: switch it on
+ * after the web process AND the jobs run this version. Ban and erasure do not
+ * depend on it.
+ */
+export function isWhatsappUserIdRecipientsEnabled(
+  env: NodeJS.ProcessEnv = process.env
+): boolean {
+  return env.WHATSAPP_USER_ID_RECIPIENTS_ENABLED === "true";
+}
+
 function positiveNumber(
   raw: string | undefined,
   fallback: number,
