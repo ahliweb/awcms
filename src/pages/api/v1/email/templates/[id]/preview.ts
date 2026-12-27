@@ -6,7 +6,11 @@ import {
 } from "../../../../../../lib/security/request-body-limit";
 import { fetchActiveEmailTemplate } from "../../../../../../modules/email/application/email-template-directory";
 import { buildSyntheticSampleVariables } from "../../../../../../modules/email/domain/email-template-preview";
-import { renderEmailTemplate } from "../../../../../../modules/email/domain/email-template-render";
+import { toMailLocale } from "../../../../../../modules/email/application/tenant-mail-locale";
+import {
+  renderEmailTemplate,
+  resolveTemplateLocale
+} from "../../../../../../modules/email/domain/email-template-render";
 
 const READ_GUARD = {
   moduleKey: "email",
@@ -55,7 +59,7 @@ export const POST = defineTenantRoute<PreviewPrepared>({
       return fail(400, "VALIDATION_ERROR", "Template id is required.");
     }
 
-    const locale =
+    const requestedLocale =
       typeof body?.locale === "string" && body.locale.trim().length > 0
         ? body.locale.trim()
         : "en";
@@ -81,6 +85,11 @@ export const POST = defineTenantRoute<PreviewPrepared>({
       )
     };
 
+    // The language a mail from this template would have, not only the one asked for.
+    const locale = resolveTemplateLocale(
+      template,
+      toMailLocale(requestedLocale)
+    );
     const rendered = renderEmailTemplate(
       {
         subjectTemplate: template.subjectTemplate,

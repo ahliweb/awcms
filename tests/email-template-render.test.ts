@@ -77,22 +77,57 @@ describe("renderEmailTemplate", () => {
     expect(result.subject).toBe("Atur ulang kata sandi Anda, Alice");
   });
 
-  test("falls back to en when the requested locale variant is missing (text body has no id variant for the html-body slot in this fixture, but subject does — verifying fallback on a body missing a locale)", () => {
-    const templateMissingIdBody = {
-      subjectTemplate: { en: "Subject", id: "Subjek" },
-      textBodyTemplate: { en: "Body only in English" },
-      htmlBodyTemplate: null
+  test("one mail has one language: en for every field when the subject or an authored body lacks the requested one (Issue #2315)", () => {
+    const both = (field: string) => ({ en: `${field} en`, id: `${field} id` });
+    const english = (field: string) => ({ en: `${field} en` });
+    const render = (
+      subjectTemplate: Record<string, string>,
+      textBodyTemplate: Record<string, string> | null,
+      htmlBodyTemplate: Record<string, string> | null
+    ) =>
+      renderEmailTemplate(
+        { subjectTemplate, textBodyTemplate, htmlBodyTemplate },
+        {},
+        "auth.password_reset",
+        "id"
+      );
+    const allEnglish = {
+      subject: "subject en",
+      textBody: "text en",
+      htmlBody: "html en"
     };
 
+    expect(render(english("subject"), both("text"), both("html"))).toEqual(
+      allEnglish
+    );
+    expect(render(both("subject"), english("text"), both("html"))).toEqual(
+      allEnglish
+    );
+    expect(render(both("subject"), both("text"), english("html"))).toEqual(
+      allEnglish
+    );
+    expect(render(both("subject"), both("text"), both("html"))).toEqual({
+      subject: "subject id",
+      textBody: "text id",
+      htmlBody: "html id"
+    });
+    // A body that was not authored has no say.
+    expect(render(both("subject"), both("text"), null)).toEqual({
+      subject: "subject id",
+      textBody: "text id",
+      htmlBody: undefined
+    });
+  });
+
+  test("a requested language that is the name of an object method is not taken for a variant", () => {
     const result = renderEmailTemplate(
-      templateMissingIdBody,
-      {},
+      PASSWORD_RESET_TEMPLATE,
+      { userName: "Alice" },
       "auth.password_reset",
-      "id"
+      "constructor"
     );
 
-    expect(result.subject).toBe("Subjek");
-    expect(result.textBody).toBe("Body only in English");
+    expect(result.subject).toBe("Reset your password, Alice");
   });
 
   test("HTML-escapes values substituted into the HTML body only", () => {

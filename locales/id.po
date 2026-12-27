@@ -47,6 +47,12 @@ msgstr "Memberi akses lebih banyak daripada yang Anda pegang; akan ditolak setel
 msgid "Gives more access than you hold; not enforced"
 msgstr "Memberi akses lebih banyak daripada yang Anda pegang; tidak diberlakukan"
 
+msgid "That role gives more access than you hold. Choose a narrower role, or ask someone who holds more."
+msgstr "Peran itu memberi akses lebih banyak daripada yang Anda pegang. Pilih peran yang lebih sempit, atau minta orang yang memegang lebih banyak."
+
+msgid "You can only assign a scope you hold yourself, or one under it. Ask someone who holds that scope."
+msgstr "Anda hanya dapat menetapkan cakupan yang Anda pegang sendiri, atau yang ada di bawahnya. Minta orang yang memegang cakupan itu."
+
 msgid "Notifications are blocked for this site. This page cannot ask again — allow them in the browser or iOS Settings for this site or app, then reload. No notification will be sent until you do."
 msgstr "Notifikasi diblokir untuk situs ini. Halaman ini tidak dapat meminta lagi — izinkan di pengaturan peramban atau Pengaturan iOS untuk situs atau aplikasi ini, lalu muat ulang. Tidak ada notifikasi yang dikirim sampai Anda melakukannya."
 
@@ -14238,3 +14244,12 @@ msgstr "Waktu setempat Anda. Harus di masa depan dan paling lama satu tahun lagi
 
 msgid "Add task"
 msgstr "Tambah tugas"
+
+msgid "Remove social profile {number}"
+msgstr "Hapus profil sosial {number}"
+
+msgid "Social profile {number}"
+msgstr "Profil sosial {number}"
+
+msgid "Link (URL)"
+msgstr "Tautan (URL)"

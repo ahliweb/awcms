@@ -2141,7 +2141,7 @@ components:
           type: string
           nullable: true
           pattern: ^[a-z]{2}(-[A-Z]{2})?$
-          description: Language for the confirmation mail. Falls back to `en`.
+          description: Language for the title and the body of the confirmation mail. Default is the tenant's default language.
         challengeId:
           type: string
           maxLength: 4096
