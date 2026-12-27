@@ -130,7 +130,10 @@ describe("the registered descriptors say something real", () => {
         // ADR-0142: reached through a parent row instead, and then the table's
         // own columns are deliberately empty (the registry gate enforces it).
         expect(descriptor.subjectColumns).toHaveLength(0);
-        expect(descriptor.erasure).toBe("retain_under_obligation");
+        // Deleted only by an eraser of the module itself (#2402).
+        expect(descriptor.erasure).toBe(
+          descriptor.eraser ? "hard_delete" : "retain_under_obligation"
+        );
       } else {
         expect(descriptor.subjectColumns.length).toBeGreaterThan(0);
       }
@@ -453,6 +456,7 @@ describe("the contract version records the addition", () => {
     // 4.28.0 (Issue #2342) adds `ModuleDescriptor.whatsappAttachmentSources`; likewise nothing here.
     // 4.29.0 (Issue #2359) adds `ModuleDescriptor.whatsappMediaReceivers`; likewise nothing here.
     // 4.30.0 (Issue #2434) adds `HighVolumeTableDescriptor.purgeableRows`; likewise nothing here.
-    expect(MODULE_CONTRACT_VERSION).toBe("4.30.0");
+    // 4.31.0 (Issue #2402): with `subjectVia`, `hard_delete` plus an `eraser` is allowed, and the eraser is the deletion.
+    expect(MODULE_CONTRACT_VERSION).toBe("4.31.0");
   });
 });

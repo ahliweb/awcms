@@ -330,6 +330,8 @@ describe("who may consult the legal hold guard", () => {
     "src/modules/domain-event-runtime/application/event-retention-purge.ts",
     "src/modules/email/application/email-queue-purge.ts",
     "src/modules/form-drafts/application/form-draft-purge.ts",
+    // Not a sweep: an erasure asks, and deletes in the same transaction (#2402).
+    "src/modules/hr-workforce/application/hr-location-evidence-erasure.ts",
     "src/modules/logging/application/audit-purge.ts",
     "src/modules/media-library/application/media-registry-purge.ts",
     "src/modules/push-delivery/application/push-queue-purge.ts",

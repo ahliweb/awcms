@@ -1,13 +1,13 @@
 {
   "packVersion": 2,
   "contractVersion": "0.1.0",
-  "contractSha256": "30f9b07a9b9b5616debc92ecf5ed71c4c6bac1f6ab8fe1961a07c01ae0ebf3d9",
-  "contentSha256": "92e9647968514ab96a6b8225d1615fe1d23cf6444bd03c4ee27ac5c3d6dea94f",
+  "contractSha256": "8a3dbc35bd855ddc7bde0c8b577b0ce9f6335f25c3aeb070e68501a431c8af3c",
+  "contentSha256": "ad7bd38a9e96f7eefec876149823f24d111c06fec41d59949b707017a771509d",
   "summary": {
     "operations": 813,
-    "fixtures": 2054,
+    "fixtures": 2057,
     "declared": 106,
-    "generated": 1948,
+    "generated": 1951,
     "skipped": 9
   },
   "sharedResponses": {
@@ -14019,6 +14019,9 @@
             }
           }
         },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
         "401": {
           "$ref": "#/sharedResponses/Unauthorized"
         },
@@ -14044,7 +14047,14 @@
           }
         }
       },
-      "operationId": "archiveComment"
+      "operationId": "archiveComment",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "note": "example"
+        }
+      }
     },
     "POST /api/v1/comments/admin/{id}/delete": {
       "responses": {
@@ -14058,6 +14068,9 @@
               "status": "pending"
             }
           }
+        },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
         },
         "401": {
           "$ref": "#/sharedResponses/Unauthorized"
@@ -14087,7 +14100,14 @@
           "$ref": "#/sharedResponses/RateLimited"
         }
       },
-      "operationId": "deleteCommentAsModerator"
+      "operationId": "deleteCommentAsModerator",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "note": "example"
+        }
+      }
     },
     "POST /api/v1/comments/admin/{id}/moderate": {
       "responses": {
@@ -14154,6 +14174,9 @@
             }
           }
         },
+        "400": {
+          "$ref": "#/sharedResponses/BadRequest"
+        },
         "401": {
           "$ref": "#/sharedResponses/Unauthorized"
         },
@@ -14179,7 +14202,14 @@
           }
         }
       },
-      "operationId": "restoreComment"
+      "operationId": "restoreComment",
+      "request": {
+        "contentType": "application/json",
+        "source": "generated",
+        "value": {
+          "note": "example"
+        }
+      }
     },
     "PATCH /api/v1/comments/{id}": {
       "responses": {

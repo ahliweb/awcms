@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0201-the-project-reads-the-applicable-law-itself-and-payroll-records-are-kept-until-ten-years-after-the-employment-ends.md)
 
-<!-- i18n-source-hash: sha256:9f97014f2aa9a13e438d794edcfb06ef55bbe7b8143ba91e9156bbc7320b0c44 -->
+<!-- i18n-source-hash: sha256:e6ca526c45fa5dcfab66333ae8da128b1ae1c045679400f68116fa1f0ba53dff -->
 
 # ADR-0201 — Proyek membaca sendiri hukum yang berlaku, dan catatan penggajian disimpan sampai sepuluh tahun setelah hubungan kerja berakhir
 
@@ -93,19 +93,19 @@ ditulis. Batas atas sekarang, 3.650 hari di `hr_workforce`, `inventory`, dan
 
 ### 4. Yang berubah di ADR sebelumnya
 
-| ADR  | Perubahan                                                                                                                                                                                                                   |
-| ---- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
-| 0128 | Retensi dokumen pembelian punya minimum 10 tahun menurut hukum; diputuskan, belum dibangun                                                                                                                                  |
-| 0132 | Kode penggajian tidak lagi menunggu tinjauan penasihat hukum; gerbang go-live dan tanda tangan pengendali tetap                                                                                                             |
-| 0136 | Sisi hukum Amandemen A1 terjawab: pemotongan boleh, paling banyak 50 persen dari tiap pembayaran. A1 tetap Usulan sampai pemelihara menerimanya                                                                             |
-| 0138 | Lokasi bukan data "spesifik"; dasarnya kepentingan yang sah dengan uji keseimbangan yang dicatat; 90 hari tetap. Pengaktifan tetap diblokir sampai executor untuk permintaan penghapusan yang dikabulkan tersambung (#2402) |
-| 0142 | Seseorang boleh menerima data komisinya sendiri; alasan koreksi dibuka setelah diperiksa terhadap data orang lain                                                                                                           |
-| 0148 | Perjanjian provider dan teks StarSender butuh pemilik; tinjauan penasihat hukum opsional                                                                                                                                    |
-| 0153 | O5 diputuskan: tenant = pengendali; impor menyebut dasarnya, `not_stated` ditolak di sana                                                                                                                                   |
-| 0158 | Q4 hanya butuh pemilik; satu baris tentang data pribadi ditambahkan ke teksnya                                                                                                                                              |
-| 0188 | Orang yang dapat dihubungi mendapat pemberitahuan sebelum dan sesudah penghapusan; diputuskan, belum dibangun                                                                                                               |
-| 0189 | Kewajiban pemberitahuan dikonfirmasi, sebelum dan sesudah; #2378 memakai jendela 7 hari                                                                                                                                     |
-| 0197 | Tenggat dan masa menurut hukum bukan lagi "butuh penasihat hukum": jawabannya di dokumen rujukan                                                                                                                            |
+| ADR  | Perubahan                                                                                                                                                                                                                  |
+| ---- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 0128 | Retensi dokumen pembelian punya minimum 10 tahun menurut hukum; diputuskan, belum dibangun                                                                                                                                 |
+| 0132 | Kode penggajian tidak lagi menunggu tinjauan penasihat hukum; gerbang go-live dan tanda tangan pengendali tetap                                                                                                            |
+| 0136 | Sisi hukum Amandemen A1 terjawab: pemotongan boleh, paling banyak 50 persen dari tiap pembayaran. A1 tetap Usulan sampai pemelihara menerimanya                                                                            |
+| 0138 | Lokasi bukan data "spesifik"; dasarnya kepentingan yang sah dengan uji keseimbangan yang dicatat; 90 hari tetap. Permintaan penghapusan yang dikabulkan menghapus putusannya, jadi pengaktifan tidak diblokir lagi (#2402) |
+| 0142 | Seseorang boleh menerima data komisinya sendiri; alasan koreksi dibuka setelah diperiksa terhadap data orang lain                                                                                                          |
+| 0148 | Perjanjian provider dan teks StarSender butuh pemilik; tinjauan penasihat hukum opsional                                                                                                                                   |
+| 0153 | O5 diputuskan: tenant = pengendali; impor menyebut dasarnya, `not_stated` ditolak di sana                                                                                                                                  |
+| 0158 | Q4 hanya butuh pemilik; satu baris tentang data pribadi ditambahkan ke teksnya                                                                                                                                             |
+| 0188 | Orang yang dapat dihubungi mendapat pemberitahuan sebelum dan sesudah penghapusan; diputuskan, belum dibangun                                                                                                              |
+| 0189 | Kewajiban pemberitahuan dikonfirmasi, sebelum dan sesudah; #2378 memakai jendela 7 hari                                                                                                                                    |
+| 0197 | Tenggat dan masa menurut hukum bukan lagi "butuh penasihat hukum": jawabannya di dokumen rujukan                                                                                                                           |
 
 ## Sumber
 

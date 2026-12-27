@@ -268,7 +268,7 @@ suite("recordSensitiveRead", () => {
 
     expect(rows).toHaveLength(3);
     expect(new Set(rows.map((row) => row.action))).toEqual(
-      new Set(["sensitive_read.compensation", "sensitive_read.run_lines"])
+      new Set(["sensitive_read.compensation", "sensitive_read.payroll_run"])
     );
   });
 

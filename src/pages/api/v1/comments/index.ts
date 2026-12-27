@@ -19,6 +19,7 @@ import {
   PUBLIC_FORM_NAMES
 } from "../../../../lib/security/public-form-challenge";
 import { fail, ok } from "../../../../modules/_shared/api-response";
+import { textFieldProblem } from "../../../../modules/_shared/body-fields";
 import {
   isKeysetCursorId,
   isKeysetCursorTimestamp
@@ -193,6 +194,23 @@ export const POST: APIRoute = async ({
       !isKeysetCursorId(body.parentId))
   ) {
     return fail(400, "VALIDATION_ERROR", "Invalid resource or parent id.");
+  }
+
+  const fieldProblem = textFieldProblem(
+    body,
+    ["body", "resourceType", "locale"],
+    ["parentId", "authorDisplayName", "authorEmail", "timingToken"]
+  );
+  if (fieldProblem) return fail(400, "VALIDATION_ERROR", fieldProblem);
+  if (
+    body.subscribeToReplies !== undefined &&
+    typeof body.subscribeToReplies !== "boolean"
+  ) {
+    return fail(
+      400,
+      "VALIDATION_ERROR",
+      "subscribeToReplies must be a boolean."
+    );
   }
 
   const sql = getDatabaseClient();
