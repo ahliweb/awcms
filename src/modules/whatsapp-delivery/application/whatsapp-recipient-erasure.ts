@@ -390,9 +390,16 @@ export async function replayWhatsappRecipientErasure(
     return found!.any ? "held" : "nothing";
   }
 
+  // A message of the same number can be stored under a key that has left the
+  // ring. The number on the rows the hashes match reaches it.
+  const addressed = (await tx`
+    SELECT DISTINCT recipient FROM awcms_whatsapp_messages
+    WHERE tenant_id = ${tenantId} AND recipient <> ${ERASED_RECIPIENT}
+      AND recipient_hash = ANY(string_to_array(${hashes}, ','))
+  `) as { recipient: string }[];
   const counts = await eraseTarget(tx, tenantId, {
     profileId: null,
-    numbers: "",
+    numbers: addressed.map((row) => row.recipient).join(","),
     hashes,
     ownHashes: hashes
   });

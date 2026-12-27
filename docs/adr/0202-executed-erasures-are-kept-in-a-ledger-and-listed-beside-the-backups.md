@@ -42,14 +42,19 @@ and the restored database no longer says that it was erased.
 7. `bun run erasures:replay` repeats the list on a restored database before it
    serves anybody. It is a dry run unless `--apply` is given, prints counts and
    list line numbers only, and reads nothing from a list whose checksum,
-   manifest or trailer does not verify, or that is older than the backup. Every
+   manifest or trailer does not verify, that is older than the backup, or that
+   was read from another database than the backup. Every
    entry goes through the same eraser as the first time, one transaction each, so
    a legal hold in the restored database wins and is reported as `held`. A
    request made after the backup is executed by its subject, with an audit entry
-   of its own. A WhatsApp entry is repeated only when it is later than the
-   backup, by its keyed hashes. The command ends with a failure code while
+   of its own; a request in the restored database that does not match its entry
+   fails. A WhatsApp entry is repeated only when it is later than the backup, by
+   its keyed hashes and the number on the messages they match; an earlier one is
+   done when the restored ledger names it and stays open otherwise. An entry of
+   an unknown tenant stays open. The command ends with a failure code while
    anything stays open. The scheduled export stays stopped until it has ended
-   without one.
+   without a failure, or with open entries whose list and dump were copied out of
+   retention.
 8. The operator names one actor per tenant (`--actor`), who has to be an active
    user of that tenant; a tenant without one stays open. Rejected: one actor for
    all tenants (a person of one tenant would act in another); the original

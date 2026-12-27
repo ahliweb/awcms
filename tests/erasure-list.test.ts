@@ -50,6 +50,10 @@ describe("parseErasureList", () => {
   test.each([
     ["no trailer", list(header, lead)],
     ["a short count", list(header, trailer)],
+    [
+      "no source database",
+      list({ ...header, source_database: "" }, lead, trailer)
+    ],
     ["an unknown format", list({ ...header, format: "x" }, lead, trailer)],
     ["an extra field", list(header, { ...lead, name: "x" }, trailer)],
     ["an unknown kind", list(header, { ...lead, kind: "tenant" }, trailer)],

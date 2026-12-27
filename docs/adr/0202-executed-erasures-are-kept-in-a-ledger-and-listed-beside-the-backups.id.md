@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0202-executed-erasures-are-kept-in-a-ledger-and-listed-beside-the-backups.md)
 
-<!-- i18n-source-hash: sha256:41b5e95721c099435cac3cee1c08e341e2d334b603391e8aa75cf4bf74ab261c -->
+<!-- i18n-source-hash: sha256:e641ad218568df554e48439436f144627b38f3db7853815c020005bf0141df1e -->
 
 # ADR-0202 — Penghapusan yang sudah dijalankan dicatat di buku catatan dan didaftar di samping cadangan
 
@@ -45,15 +45,20 @@ data itu pernah dihapus.
 7. `bun run erasures:replay` mengulang daftar itu pada basis data hasil
    pemulihan sebelum melayani siapa pun. Tanpa `--apply` hanya uji coba (dry
    run), mencetak jumlah dan nomor baris daftar saja, dan tidak membaca apa pun
-   dari daftar yang checksum, manifest, atau baris penutupnya tidak cocok, atau
-   yang lebih tua daripada cadangannya. Setiap entri melewati penghapus yang sama
-   seperti pertama kali, satu transaksi masing-masing, sehingga penahanan hukum
-   di basis data hasil pemulihan tetap menang dan dilaporkan sebagai `held`.
-   Permintaan yang dibuat sesudah cadangan dijalankan menurut subjeknya, dengan
-   entri auditnya sendiri. Entri WhatsApp diulang hanya bila waktunya sesudah
-   cadangan, menurut hash berkuncinya. Perintah berakhir dengan kode gagal selama
-   masih ada yang terbuka. Ekspor terjadwal tetap dihentikan sampai perintah
-   berakhir tanpa kode gagal.
+   dari daftar yang checksum, manifest, atau baris penutupnya tidak cocok, yang
+   lebih tua daripada cadangannya, atau yang dibaca dari basis data lain
+   daripada cadangannya. Setiap entri melewati penghapus yang sama seperti
+   pertama kali, satu transaksi masing-masing, sehingga penahanan hukum di basis
+   data hasil pemulihan tetap menang dan dilaporkan sebagai `held`. Permintaan
+   yang dibuat sesudah cadangan dijalankan menurut subjeknya, dengan entri
+   auditnya sendiri; permintaan di basis data hasil pemulihan yang tidak cocok
+   dengan entrinya dianggap gagal. Entri WhatsApp diulang hanya bila waktunya
+   sesudah cadangan, menurut hash berkuncinya dan nomor pada pesan yang cocok;
+   yang lebih awal dianggap selesai bila buku catatan hasil pemulihan memuatnya,
+   dan tetap terbuka bila tidak. Entri tenant yang tidak dikenal tetap terbuka.
+   Perintah berakhir dengan kode gagal selama masih ada yang terbuka. Ekspor
+   terjadwal tetap dihentikan sampai perintah berakhir tanpa kegagalan, atau
+   dengan entri terbuka yang daftar dan dump-nya sudah disalin ke luar retensi.
 8. Operator menyebut satu pelaku per tenant (`--actor`), yang harus pengguna
    aktif tenant itu; tenant tanpa pelaku tetap terbuka. Ditolak: satu pelaku
    untuk semua tenant (orang satu tenant akan bertindak di tenant lain); pemutus

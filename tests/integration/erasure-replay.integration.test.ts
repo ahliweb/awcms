@@ -63,7 +63,8 @@ const ids = {
   subjectLater: "",
   subjectPending: "",
   pendingRequest: "",
-  hash: ""
+  hash: "",
+  oldHash: `k1:${"e".repeat(64)}`
 };
 
 const liveUrl = () =>
@@ -315,8 +316,31 @@ suite("erasures:replay after a restore (Issue #2404)", () => {
               'operator')
     `;
 
+    // Two messages to the erased number: one under the listed key, one under a
+    // key that has left the ring.
+    for (const [key, hash] of [
+      ["listed-key", ids.hash],
+      ["retired-key", `gone:${"f".repeat(64)}`]
+    ]) {
+      await admin()`
+        INSERT INTO awcms_whatsapp_messages
+          (tenant_id, idempotency_key, template_key, template_version, purpose,
+           recipient, recipient_hash, recipient_masked, body, status)
+        VALUES (${world.tenantId}, ${key!}, 'replay.notice', 1,
+                'transactional', '+628120000001', ${hash!}, '***0001',
+                'a message', 'sent')
+      `;
+    }
+    // An erasure by number that the backup already holds.
+    await admin()`
+      INSERT INTO awcms_executed_erasures (tenant_id, kind, recipient_hashes)
+      VALUES (${world.tenantId}, 'whatsapp_recipient', ${ids.oldHash})
+    `;
+
     await seedChannelRecords();
 
+    // The name of a backup holds whole seconds.
+    await Bun.sleep(1100);
     script("backup-postgres.sh");
     await Bun.sleep(1100);
 
@@ -401,7 +425,11 @@ suite("erasures:replay after a restore (Issue #2404)", () => {
     expect(run.output).toContain("subject_request: would_erase=2");
     expect(run.output).toContain("form_submission: would_erase=1");
     expect(run.output).toContain("telegram_contact: would_erase=1");
-    expect(run.output).toContain("whatsapp_recipient: would_erase=1");
+    expect(run.output).toContain(
+      "whatsapp_recipient: would_erase=1 in_backup=1"
+    );
+    expect(run.output).toContain("active legal holds in the listed tenants: 0");
+    expect(run.output).toContain("WARNING: the list is not encrypted");
     expect(run.exitCode).toBe(0);
     expect(await snapshot()).toEqual(before);
     for (const id of [ids.lead, ids.subjectLater, ids.hash, world.tenantId]) {
@@ -439,14 +467,66 @@ suite("erasures:replay after a restore (Issue #2404)", () => {
     expect(run.output).toContain("form_submission: would_erase=1 missing=1");
     expect(run.output).toContain("telegram_contact: would_erase=1 missing=1");
     expect(run.output).toContain("crm_lead_note: would_erase=1 missing=1");
-    expect(run.output).toMatch(/crm_lead: would_erase=1 missing=2/);
+    expect(run.output).toMatch(
+      /crm_lead: would_erase=1 missing=1 unknown_tenant=1/
+    );
     expect(run.output).toMatch(/subject_request: would_erase=2 missing=1/);
     expect(run.output).toMatch(
-      /whatsapp_recipient: would_erase=1 already=1 in_backup=1 manual=1/
+      /whatsapp_recipient: would_erase=1 already=1 in_backup=1 unconfirmed=1 manual=1/
     );
+    expect(run.output).toContain("not in the restored ledger");
     expect(run.output).toContain("is not in WHATSAPP_RECIPIENT_HASH_KEYS");
     expect(run.exitCode).toBe(2);
     expect(run.output).not.toContain("a".repeat(64));
+  });
+
+  test("an unknown tenant alone leaves the run open", () => {
+    if (!world) return;
+    const list = withEntries([
+      entry("crm_lead", {
+        tenant_id: crypto.randomUUID(),
+        id: crypto.randomUUID()
+      })
+    ]);
+    const run = replay([actorArg()], {}, list);
+
+    expect(run.output).toContain("open: 1");
+    expect(run.exitCode).toBe(2);
+  });
+
+  test("a request that does not match its entry fails", () => {
+    if (!world) return;
+    const list = withEntries([
+      entry("subject_request", {
+        id: ids.pendingRequest,
+        scope: "account_class",
+        subject_tenant_user_id: ids.subjectLater
+      })
+    ]);
+    const run = replay([actorArg()], {}, list);
+
+    expect(run.output).toContain("does not match the entry");
+    expect(run.output).toMatch(/subject_request: would_erase=2 failed=1/);
+    expect(run.exitCode).toBe(1);
+  });
+
+  test("a list of another database is refused", () => {
+    if (!world) return;
+    const other = path.join(directory, "other.erasures.jsonl");
+    const text = readFileSync(
+      file(/^awcms_.*\.erasures\.jsonl$/),
+      "utf8"
+    ).replace(/("source_database" : ")[^"]*/, "$1another_database");
+
+    writeFileSync(other, text);
+    writeFileSync(
+      `${other}.sha256`,
+      `${new Bun.CryptoHasher("sha256").update(text).digest("hex")}  other\n`
+    );
+    const run = replay([actorArg()], {}, other);
+
+    expect(run.output).toContain("another database");
+    expect(run.exitCode).toBe(1);
   });
 
   test("an actor who is not an active user of the tenant is refused", async () => {
@@ -486,12 +566,15 @@ suite("erasures:replay after a restore (Issue #2404)", () => {
               ${ids.actor})
       RETURNING id
     `) as { id: string }[];
+    expect(replay([actorArg()]).output).toContain(
+      "active legal holds in the listed tenants: 1"
+    );
     const before = await snapshot();
     const run = replay(["--apply", actorArg()]);
 
     expect(run.output).toContain("crm_lead: held=1");
     expect(run.output).toContain("subject_request: held=2");
-    expect(run.output).toContain("whatsapp_recipient: held=1");
+    expect(run.output).toContain("whatsapp_recipient: in_backup=1 held=1");
     expect(run.exitCode).toBe(2);
     // The Telegram contact eraser has no hold check, on its route either
     // (ADR-0202, consequences).
@@ -563,6 +646,7 @@ suite("erasures:replay after a restore (Issue #2404)", () => {
     await live.unsafe("DROP FUNCTION planted_refusal() CASCADE");
 
     expect(unlisted.output).toContain("could NOT be written back");
+    expect(unlisted.output).toContain("SQLSTATE P0001");
     expect(unlisted.exitCode).toBe(1);
 
     const first = replay(["--apply", actorArg()], {}, list);
@@ -580,6 +664,11 @@ suite("erasures:replay after a restore (Issue #2404)", () => {
     });
     expect(after.names).not.toContain("later");
     expect(after.names).not.toContain("pending");
+    const [messages] = (await live`
+      SELECT count(*)::int AS kept FROM awcms_whatsapp_messages
+      WHERE recipient = '+628120000001'
+    `) as { kept: number }[];
+    expect(messages!.kept).toBe(0);
 
     // The restored ledger names everything again, with the original times of
     // the entries the command wrote itself.

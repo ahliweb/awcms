@@ -36,7 +36,14 @@ export async function relist(
         ON CONFLICT DO NOTHING
       `;
     });
-  } catch {
+  } catch (error) {
+    // The erasure is committed already, so this entry is counted as unlisted
+    // and the run goes on. Only the code is printed: a message can hold values.
+    const code = (error as { errno?: unknown }).errno;
+
+    console.log(
+      `ledger write-back failed${typeof code === "string" ? ` (SQLSTATE ${code})` : ""}`
+    );
     return false;
   }
 

@@ -45,7 +45,9 @@ export const REPLAY_OUTCOMES = [
   "erased",
   "already",
   "in_backup",
+  "unconfirmed",
   "missing",
+  "unknown_tenant",
   "held",
   "no_actor",
   "actor_not_allowed",
@@ -60,7 +62,9 @@ export const OPEN_OUTCOMES: readonly ReplayOutcome[] = [
   "held",
   "no_actor",
   "actor_not_allowed",
-  "manual"
+  "manual",
+  "unconfirmed",
+  "unknown_tenant"
 ];
 
 export type ReplayOptions = {
@@ -94,6 +98,8 @@ type Replay = {
   correlationId: string;
 };
 
+class RequestMismatch extends Error {}
+
 async function replaySubject({
   tx,
   entry,
@@ -102,17 +108,34 @@ async function replaySubject({
 }: Replay): Promise<ReplayOutcome> {
   const tenantId = entry.tenantId;
   const subjectId = entry.subjectTenantUserId!;
+  const [request] = (await tx`
+    SELECT status, request_type, scope, subject_tenant_user_id
+    FROM awcms_subject_requests
+    WHERE tenant_id = ${tenantId} AND id = ${entry.id}
+    FOR UPDATE
+  `) as {
+    status: string;
+    request_type: string;
+    scope: string;
+    subject_tenant_user_id: string;
+  }[];
+
+  // The request of the restored database has to be the one the entry names.
+  if (
+    request &&
+    (request.request_type !== "erasure" ||
+      request.scope !== entry.scope ||
+      request.subject_tenant_user_id !== subjectId ||
+      (request.status !== "pending_approval" && request.status !== "completed"))
+  ) {
+    throw new RequestMismatch();
+  }
+
   const resolution = await resolveSubject(tx, tenantId, subjectId);
 
   if (!resolution.resolved) return "missing";
   // The actor revokes what the person holds, so it cannot be that person.
   if (actor === subjectId) return "actor_not_allowed";
-
-  const [request] = (await tx`
-    SELECT status, requested_by FROM awcms_subject_requests
-    WHERE tenant_id = ${tenantId} AND id = ${entry.id}
-    FOR UPDATE
-  `) as { status: string; requested_by: string | null }[];
 
   if (request?.status === "completed") return "already";
 
@@ -313,7 +336,7 @@ async function isListed(tx: Bun.SQL, entry: ErasureEntry): Promise<boolean> {
     WHERE tenant_id = ${entry.tenantId} AND kind = ${entry.kind}
       AND (target_id = ${entry.id}::uuid
            OR (${entry.id}::uuid IS NULL
-               AND recipient_hashes = ${entry.recipientHashes}
+               AND recipient_hashes IS NOT DISTINCT FROM ${entry.recipientHashes}
                AND executed_at = ${entry.executedAt}::timestamptz))
   `) as { ok: number }[];
 
@@ -331,6 +354,10 @@ class Undo extends Error {
 }
 
 function failure(entry: ErasureEntry, error: unknown): string {
+  if (error instanceof RequestMismatch) {
+    return `line ${entry.line}: failed, the request in the restored database does not match the entry`;
+  }
+
   const code = (error as { errno?: unknown }).errno;
 
   return `line ${entry.line}: failed${typeof code === "string" ? ` (SQLSTATE ${code})` : ""}`;
@@ -369,19 +396,32 @@ export async function replayErasures(
   for (const entry of options.entries) {
     const byNumber = entry.kind === "whatsapp_recipient";
 
-    // A restored backup made after the erasure holds it already. Rows keyed by
-    // a number can also be newer contact with the same number.
+    if (!tenants.has(entry.tenantId)) {
+      count(entry, "unknown_tenant");
+      report.notes.push(
+        `line ${entry.line}: the tenant is not in the restored database`
+      );
+      continue;
+    }
+    // Rows keyed by a number can also be newer contact with that number, so an
+    // erasure dated before the backup is not repeated. The restored ledger has
+    // to confirm that the backup holds it.
     if (byNumber && new Date(entry.executedAt) <= options.backupTakenAt) {
-      count(entry, "in_backup");
+      const listed = await withTenantOrThrow(sql, entry.tenantId, (tx) =>
+        isListed(tx, entry)
+      );
+
+      count(entry, listed ? "in_backup" : "unconfirmed");
+      if (!listed) {
+        report.notes.push(
+          `line ${entry.line}: dated before the backup but not in the restored ledger, check by hand`
+        );
+      }
       continue;
     }
     if (byNumber && entry.recipientHashes === null) {
       count(entry, "manual");
       report.notes.push(`line ${entry.line}: no hash, repeat by hand`);
-      continue;
-    }
-    if (!tenants.has(entry.tenantId)) {
-      count(entry, "missing");
       continue;
     }
     if (

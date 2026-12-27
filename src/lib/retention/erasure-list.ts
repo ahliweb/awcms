@@ -28,6 +28,8 @@ export type ErasureEntry = {
 };
 
 export type ErasureList = {
+  /** The database the list was read from. */
+  sourceDatabase: string;
   generatedAt: Date;
   coversFrom: Date;
   entries: ErasureEntry[];
@@ -140,6 +142,13 @@ export function parseErasureList(text: string): ErasureList {
     throw new ErasureListError("the list has an unknown format");
   }
 
+  if (
+    typeof header.source_database !== "string" ||
+    header.source_database === ""
+  ) {
+    throw new ErasureListError("the list names no source database");
+  }
+
   const trailer = object(lines.at(-1)!, lines.length, TRAILER_KEYS);
   const entries = lines
     .slice(1, -1)
@@ -153,6 +162,7 @@ export function parseErasureList(text: string): ErasureList {
   }
 
   return {
+    sourceDatabase: header.source_database,
     generatedAt: new Date(instant(header.generated_at, 1)),
     coversFrom: new Date(instant(header.covers_from, 1)),
     entries

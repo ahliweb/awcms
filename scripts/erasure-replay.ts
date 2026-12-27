@@ -15,15 +15,16 @@
  *   BACKUP_HMAC_KEY_FILE, RESTORE_AGE_IDENTITY_FILE, BACKUP_ALLOW_PLAINTEXT
  *                                    as for restore-postgres.sh
  *
- * Exit code 0: nothing is left open. 2: entries are held, have no usable actor
- * or have to be repeated by hand. 1: refused, or an entry or a ledger write
- * failed.
+ * Exit code 0: nothing is left open. 2: entries are held, have no usable actor,
+ * name a tenant the restore does not have, or have to be checked or repeated by
+ * hand. 1: refused, or an entry or a ledger write failed.
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
 
 import { getDatabaseClient } from "../src/lib/database/client";
+import { withTenantOrThrow } from "../src/lib/database/tenant-context";
 import { safeErrorDetail } from "../src/lib/logging/error-sanitizer";
 import {
   ERASURE_KINDS,
@@ -106,8 +107,12 @@ function verifyManifest(file: string): string {
   return result.stdout.toString();
 }
 
-/** When the restored backup was begun: the earlier of its name and manifest. */
-function backupTime(backup: string): Date {
+/**
+ * When the restored backup was begun (the earlier of its name and manifest),
+ * and whether it is a backup of the database the list was read from. The
+ * manifest names that database exactly; an unencrypted dump only by its name.
+ */
+function backupTime(backup: string, sourceDatabase: string): Date {
   const named = /_(\d{4})(\d\d)(\d\d)_(\d\d)(\d\d)(\d\d)Z\.dump(\.age)?$/.exec(
     backup
   );
@@ -118,14 +123,24 @@ function backupTime(backup: string): Date {
 
   const [, year, month, day, hour, minute, second, encrypted] = named;
   let time = Date.parse(`${year}-${month}-${day}T${hour}:${minute}:${second}Z`);
+  let same = path
+    .basename(backup.slice(0, named.index))
+    .endsWith(`_${sourceDatabase}`);
 
   if (encrypted) {
-    const made = /^CREATED_AT=(.+)$/m.exec(verifyManifest(backup));
+    const manifest = verifyManifest(backup);
+    const made = /^CREATED_AT=(.+)$/m.exec(manifest);
+
+    same = /^SOURCE_DATABASE=(.*)$/m.exec(manifest)?.[1] === sourceDatabase;
 
     time = Math.min(time, Date.parse(made?.[1] ?? ""));
   }
 
   if (Number.isNaN(time)) throw new Refusal("the backup has no readable time.");
+
+  if (!same) {
+    throw new Refusal("the list is of another database than the backup.");
+  }
 
   return new Date(time);
 }
@@ -148,6 +163,9 @@ function readVerifiedList(file: string): string {
         "the list is not encrypted, so its origin cannot be checked. Set BACKUP_ALLOW_PLAINTEXT=1 to accept it on purpose."
       );
     }
+    console.log(
+      "WARNING: the list is not encrypted, so its origin is not checked."
+    );
     return bytes.toString("utf8");
   }
 
@@ -177,9 +195,10 @@ async function connect(apply: boolean) {
 
   const sql = getDatabaseClient();
   const [role] = (await sql`
-    SELECT rolsuper OR rolbypassrls AS unconfined, current_database() AS name
+    SELECT rolsuper OR rolbypassrls AS unconfined, current_database() AS name,
+           pg_postmaster_start_time()::text AS started
     FROM pg_roles WHERE rolname = current_user
-  `) as { unconfined: boolean; name: string }[];
+  `) as { unconfined: boolean; name: string; started: string }[];
 
   // The erasers rely on row-level security to stay inside one tenant.
   if (role!.unconfined) {
@@ -197,10 +216,16 @@ async function connect(apply: boolean) {
   const ownerSql = new Bun.SQL(ownerUrl, { max: 1 });
   const [owner] = (await ownerSql`
     SELECT current_database() AS name,
+           pg_postmaster_start_time()::text AS started,
            has_table_privilege('awcms_executed_erasures', 'INSERT') AS writes
-  `) as { name: string; writes: boolean }[];
+  `) as { name: string; started: string; writes: boolean }[];
 
-  if (owner!.name !== role!.name || !owner!.writes) {
+  // The start time tells two clusters with a database of one name apart.
+  if (
+    owner!.name !== role!.name ||
+    owner!.started !== role!.started ||
+    !owner!.writes
+  ) {
     throw new Refusal(
       "ERASURE_REPLAY_OWNER_DATABASE_URL must be the owner of the same database."
     );
@@ -209,10 +234,33 @@ async function connect(apply: boolean) {
   return { sql, ownerSql };
 }
 
+/** Holds of the restored database: one placed after the backup is missing. */
+async function countHolds(
+  sql: Bun.SQL,
+  tenantIds: ReadonlySet<string>
+): Promise<number> {
+  const known = (await sql`SELECT id FROM awcms_tenants`) as { id: string }[];
+  let total = 0;
+
+  for (const { id } of known) {
+    if (!tenantIds.has(id)) continue;
+    total += await withTenantOrThrow(sql, id, async (tx) => {
+      const [row] = (await tx`
+        SELECT count(*)::int AS n FROM awcms_data_lifecycle_legal_holds
+        WHERE tenant_id = ${id} AND status = 'active'
+      `) as { n: number }[];
+
+      return row!.n;
+    });
+  }
+
+  return total;
+}
+
 async function main(): Promise<number> {
   const args = parseArgs(process.argv.slice(2));
-  const backupTakenAt = backupTime(args.backup);
   const list = parseErasureList(readVerifiedList(args.list));
+  const backupTakenAt = backupTime(args.backup, list.sourceDatabase);
 
   if (list.generatedAt < backupTakenAt) {
     throw new Refusal("the list is older than the backup.");
@@ -239,6 +287,14 @@ async function main(): Promise<number> {
   console.log(
     `erasures:replay ${args.apply ? "APPLY" : "DRY RUN (nothing is changed; add --apply)"}: ${list.entries.length} entries, backup of ${backupTakenAt.toISOString()}`
   );
+
+  if (!args.apply) {
+    const tenantIds = new Set(list.entries.map((entry) => entry.tenantId));
+
+    console.log(
+      `active legal holds in the listed tenants: ${await countHolds(sql, tenantIds)}`
+    );
+  }
 
   const report = await replayErasures({
     sql,
