@@ -6,6 +6,8 @@
 import AxeBuilder from "@axe-core/playwright";
 import { test, expect, type Locator, type Page } from "@playwright/test";
 
+import { actAndAwaitReload } from "./support/e2e-reload";
+
 const seeded = Boolean(
   process.env.E2E_TENANT_ID &&
   process.env.E2E_LOGIN_IDENTIFIER &&
@@ -99,7 +101,9 @@ async function send(
 
 /** Saves the edit form, reloads the screen and answers the stored page. */
 async function save(page: Page, id: string): Promise<StoredPage> {
-  expect(await send(page, "PATCH", "#page-edit-submit")).toBe(200);
+  await actAndAwaitReload(page, async () => {
+    expect(await send(page, "PATCH", "#page-edit-submit")).toBe(200);
+  });
   await page.goto(`/admin/blog-pages?edit=${id}`);
 
   return api<StoredPage>(page, "GET", `${PAGES}/${id}`);
@@ -296,16 +300,21 @@ test.describe("the body of a page", () => {
     await blocks(page).first().click();
     await expect(blocks(page).first()).not.toHaveCSS("outline-style", "none");
 
-    for (const width of [320, 375, 768, 1024, 1440]) {
+    for (const width of [320, 375, 768, 1024, 1280, 1440]) {
       await page.setViewportSize({ width, height: 800 });
-      const { right, overflow } = await page
+      const { top, right, overflow } = await page
         .locator("#edit-body-editor")
         .evaluate((element) => ({
+          top: element.getBoundingClientRect().top,
           right: element.getBoundingClientRect().right,
           overflow: element.scrollWidth - element.clientWidth
         }));
       expect(right, `right edge at ${width}px`).toBeLessThanOrEqual(width);
       expect(overflow, `overflow at ${width}px`).toBeLessThanOrEqual(0);
+      const excerptEnds = await page
+        .locator("#edit-excerpt")
+        .evaluate((element) => element.getBoundingClientRect().bottom);
+      expect(top, `own row at ${width}px`).toBeGreaterThanOrEqual(excerptEnds);
     }
   });
 });
