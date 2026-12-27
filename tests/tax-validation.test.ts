@@ -383,10 +383,10 @@ describe("module descriptor", () => {
     expect(taxModule.status).toBe("active");
   });
 
-  test("its retention floor matches the database's immutability floor (sql/172)", () => {
+  test("its retention floor matches the database's immutability floor (sql/1130)", () => {
     const descriptor = taxModule.dataLifecycle![0]!;
 
-    expect(descriptor.retentionMinDays).toBe(1826);
+    expect(descriptor.retentionMinDays).toBe(4018);
   });
 });
 

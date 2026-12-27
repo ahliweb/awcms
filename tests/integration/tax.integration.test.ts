@@ -2047,7 +2047,7 @@ dbSuite("tax — what the database itself enforces (ADR-0127)", () => {
       expect(del.message).toMatch(/append-only/);
     });
 
-    test("a snapshot past the 1826-day floor may be purged — and one a day short of it may not", async () => {
+    test("a snapshot past the 4018-day floor may be purged — and one a day short of it may not", async () => {
       const version = await insertVersion(T1, {
         versionNo: 1,
         from: "2026-01-01"
@@ -2056,13 +2056,13 @@ dbSuite("tax — what the database itself enforces (ADR-0127)", () => {
         documentId: "OLD",
         net: "10.00",
         tax: "1.00",
-        createdAt: new Date(Date.now() - 1827 * 86_400_000).toISOString()
+        createdAt: new Date(Date.now() - 4019 * 86_400_000).toISOString()
       });
       const nearly = await insertSnapshot(T1, version, {
         documentId: "NEARLY",
         net: "10.00",
         tax: "1.00",
-        createdAt: new Date(Date.now() - 1825 * 86_400_000).toISOString()
+        createdAt: new Date(Date.now() - 4017 * 86_400_000).toISOString()
       });
       await asOwner(
         T1,
