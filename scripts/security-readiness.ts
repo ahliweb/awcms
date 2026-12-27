@@ -13721,6 +13721,7 @@ export async function checkPayrollAddendumOnRecord(
   options: {
     root?: string;
     listEnabledRows?: () => Promise<number>;
+    client?: Bun.SQL;
   } = {}
 ): Promise<SecurityCheckResult> {
   const name = "Payroll DPIA addendum is on record before payroll is enabled";
@@ -13751,7 +13752,7 @@ export async function checkPayrollAddendumOnRecord(
 
     const enabled = options.listEnabledRows
       ? await options.listEnabledRows()
-      : await countEnabledGatedModuleRows();
+      : await countEnabledGatedModuleRows(options.client);
 
     return enabled > 0
       ? {
@@ -13772,29 +13773,67 @@ export async function checkPayrollAddendumOnRecord(
       name,
       severity,
       status: "fail",
-      evidence: `Could not verify the payroll DPIA addendum gate: ${errorMessage(error)}.`
+      evidence: `Not checked: the payroll DPIA addendum gate could not be verified (${errorMessage(error)}).`
     };
   }
 }
 
-async function countEnabledGatedModuleRows(): Promise<number> {
-  if (!process.env.DATABASE_URL) {
+async function countEnabledGatedModuleRows(client?: Bun.SQL): Promise<number> {
+  return sumOverTenants(
+    client,
+    // One query per key, not `= ANY(${array})`: a Bun.SQL array parameter
+    // arrives as comma-joined text, not as an array.
+    async (tx, tenantId) => {
+      let total = 0;
+
+      for (const moduleKey of PAYROLL_ADDENDUM_GATED_MODULE_KEYS) {
+        const rows = (await tx`
+          SELECT count(*)::int AS n
+          FROM awcms_tenant_modules
+          WHERE tenant_id = ${tenantId} AND enabled AND module_key = ${moduleKey}
+        `) as { n: number }[];
+
+        total += rows[0]!.n;
+      }
+
+      return total;
+    }
+  );
+}
+
+/**
+ * Sums a count over every tenant. The counted tables are FORCE RLS, so each
+ * tenant is read in its own context: one query without it would read as zero.
+ * Throws when a tenant cannot be read, so the caller reports "not checked".
+ */
+async function sumOverTenants(
+  client: Bun.SQL | undefined,
+  countTenant: (tx: Bun.TransactionSQL, tenantId: string) => Promise<number>
+): Promise<number> {
+  if (!client && !process.env.DATABASE_URL) {
     throw new Error("DATABASE_URL is not set.");
   }
 
-  // One query per key, not `= ANY(${array})`: a Bun.SQL array parameter arrives
-  // as comma-joined text, not as an array.
-  const sql = getDatabaseClient();
+  const sql = client ?? getDatabaseClient();
+  const tenants = (await sql`
+    SELECT id FROM awcms_tenants ORDER BY id
+  `) as { id: string }[];
   let total = 0;
 
-  for (const moduleKey of PAYROLL_ADDENDUM_GATED_MODULE_KEYS) {
-    const rows = (await sql`
-      SELECT count(*)::int AS n
-      FROM awcms_tenant_modules
-      WHERE enabled AND module_key = ${moduleKey}
-    `) as { n: number }[];
+  for (const tenant of tenants) {
+    const count = await withTenantOrThrow(
+      sql,
+      tenant.id,
+      (tx) => countTenant(tx, tenant.id),
+      { workClass: "maintenance" }
+    );
 
-    total += rows[0]?.n ?? 0;
+    // An open circuit breaker answers with a `Response`, not with a number.
+    if (typeof count !== "number") {
+      throw new Error("a tenant could not be read");
+    }
+
+    total += count;
   }
 
   return total;
@@ -13852,39 +13891,15 @@ export async function checkGeolocationSwitchedOn(
   }
 }
 
-/** The settings table is FORCE RLS, so each tenant is read in its own context. */
 async function countGeolocationSwitchedOn(client?: Bun.SQL): Promise<number> {
-  if (!client && !process.env.DATABASE_URL) {
-    throw new Error("DATABASE_URL is not set.");
-  }
+  return sumOverTenants(client, async (tx, tenantId) => {
+    const rows = (await tx`
+      SELECT count(*)::int AS n FROM awcms_hr_geolocation_settings
+      WHERE tenant_id = ${tenantId} AND enabled
+    `) as { n: number }[];
 
-  const sql = client ?? getDatabaseClient();
-  const tenants = (await sql`
-    SELECT id FROM awcms_tenants ORDER BY id
-  `) as { id: string }[];
-  let switchedOn = 0;
-
-  for (const tenant of tenants) {
-    const rows = await withTenantOrThrow(
-      sql,
-      tenant.id,
-      async (tx) =>
-        (await tx`
-          SELECT count(*)::int AS n FROM awcms_hr_geolocation_settings
-          WHERE tenant_id = ${tenant.id} AND enabled
-        `) as { n: number }[],
-      { workClass: "maintenance" }
-    );
-
-    // An open circuit breaker answers with a `Response`, not with rows.
-    if (typeof rows[0]?.n !== "number") {
-      throw new Error("a tenant could not be read");
-    }
-
-    switchedOn += rows[0].n;
-  }
-
-  return switchedOn;
+    return rows[0]!.n;
+  });
 }
 
 // ---------------------------------------------------------------------------

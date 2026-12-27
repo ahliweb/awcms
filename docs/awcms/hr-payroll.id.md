@@ -245,7 +245,7 @@ Issue #970 (`sql/306`): tabel, dua permission (`attendance_evidence.read`,
 `geolocation_evidence.configure`), evaluator geofence, dan route di bawah
 `/api/v1/hr-workforce/geolocation/*` sudah ada, dan saklar mati untuk setiap tenant
 sampai seseorang yang memegang permission khusus mengaktifkannya dengan rujukan
-DPIA, pemberitahuan, dan geofence.** **Fitur ini belum bisa diaktifkan:** kodenya menolak sampai permintaan penghapusan yang dikabulkan menjangkau buktinya (#2401, #2402).
+DPIA, pemberitahuan, dan geofence.**
 Posisi yang dilaporkan klien dapat dipalsukan: putusan adalah indikator
 pendukung untuk ditinjau manusia, bukan bukti, dan tidak memutuskan apa pun
 sendiri. `attendance_evidence.read` berlaku seluruh tenant dan khusus HR (belum
@@ -268,7 +268,9 @@ itu (#2402); sesudah itu butuh DPIA milik tenant itu sendiri (ADR-0138, amandeme
 - **Mati untuk setiap tenant**; mengaktifkan butuh
   `hr_workforce.geolocation_evidence.configure` (tidak di-seed ke peran bawaan),
   rujukan DPIA tercatat, versi pemberitahuan terbit, dan geofence; diaudit pada
-  `critical`. Mematikan selalu boleh.
+  `critical`. Mematikan selalu boleh. **Fitur ini belum bisa diaktifkan:** kodenya
+  menolak sampai permintaan penghapusan yang dikabulkan menjangkau buktinya
+  (#2401, #2402).
 - **Pengakuan pemberitahuan** per karyawan adalah bukti pemberitahuan, bukan
   persetujuan sebagai dasar hukum; menolak mencatat `not_provided` dan tidak
   pernah memblokir clock.

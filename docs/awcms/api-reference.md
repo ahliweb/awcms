@@ -13339,7 +13339,7 @@ Gated by `hr_workforce.geolocation_evidence.configure` (high-risk). Undoes a sof
 - **operationId**: `hrWorkforceGeolocationNoticeStatus`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_workforce.clock.create` and an employment linked to the caller's login (anything else is 403). What the clock client needs BEFORE it offers a position: whether the tenant has the feature on, the accuracy ceiling, the current notice and whether this employee acknowledged it. While the feature is off, `enabled` is false and no notice is returned: the client must not ask for a position. `no-store`.
+Gated by `hr_workforce.clock.create` and an employment linked to the caller's login (anything else is 403). What the clock client needs BEFORE it offers a position: whether the tenant has the feature on, the accuracy ceiling, the current notice and whether this employee acknowledged it. While the feature is off, `enabled` is false and no notice is returned: the client must not ask for a position. `enabled` is the EFFECTIVE value: it is `false` while the feature is blocked (#2401), even where the stored switch is on. `no-store`.
 
 **Parameters**
 
@@ -13439,7 +13439,7 @@ Gated by `hr_workforce.geolocation_evidence.configure` (high-risk). Append-only,
 - **operationId**: `hrWorkforceGeolocationSettingsGet`
 - **Security**: bearerAuth + tenantHeader
 
-Gated by `hr_workforce.geolocation_evidence.configure` (not granted to the tenant owner by default, ADR-0138 section 3). The switch is FALSE for every tenant until an authorised person enables it. Responses are `no-store`.
+Gated by `hr_workforce.geolocation_evidence.configure` (not granted to the tenant owner by default, ADR-0138 section 3). The switch is FALSE for every tenant until an authorised person enables it. `enabled` is the STORED value: a switch stored as on before the block of #2401 reads `true` here, although it has no effect. Responses are `no-store`.
 
 **Parameters**
 

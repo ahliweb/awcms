@@ -9,3 +9,5 @@ Location attendance evidence cannot run until a granted erasure request reaches 
 - `security:readiness` warns with the number of such tenants, or says "Not checked" when it cannot read them.
 
 #2402 lifts the block.
+
+The payroll line of `security:readiness` counts per tenant, and says "Not checked" when a tenant cannot be read.
