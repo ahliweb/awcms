@@ -19,7 +19,10 @@ import {
 } from "../../_shared/idempotency";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import { resolveWebsiteEngagementRings } from "../domain/engagement-config";
-import type { Validated } from "../domain/source-validation";
+import type {
+  NoticeBasisRefusal,
+  Validated
+} from "../domain/source-validation";
 import { isUuid } from "../domain/source-validation";
 import {
   WEBSITE_ENGAGEMENT_MODULE_KEY,
@@ -256,4 +259,22 @@ export async function runIdempotent(
       ...(produced.reveal ? { headers: { "cache-control": "no-store" } } : {})
     }
   );
+}
+
+const NOTICE_BASIS_MESSAGES: Record<NoticeBasisRefusal["code"], string> = {
+  NOTICE_LAWFUL_BASIS_REQUIRED:
+    "A source that shows a notice must state its lawful basis.",
+  NOTICE_LAWFUL_BASIS_REFERENCE_REQUIRED:
+    "A legitimate interest needs a reference to the analysis behind it.",
+  NOTICE_LAWFUL_BASIS_NOT_APPLICABLE:
+    "This field does not apply to the mode or the lawful basis of the source."
+};
+
+/** `422` for a notice whose lawful basis is missing or does not fit (Issue #2379). */
+export function noticeBasisRefused(refusal: NoticeBasisRefusal): Response {
+  const message = NOTICE_BASIS_MESSAGES[refusal.code];
+
+  return fail(422, refusal.code, message, {}, [
+    { field: refusal.field, message }
+  ]);
 }

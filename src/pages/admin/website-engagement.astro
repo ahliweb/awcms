@@ -218,7 +218,7 @@ const summary = filtered
       </h2>
       <p class="admin-card-hint">
         {t(
-          "Newest first. Contact details are masked here: reading them in full is a separate, audited permission that this screen does not offer. A submission is evidence of what a visitor consented to, so it cannot be edited."
+          "Newest first. Contact details are masked here: reading them in full is a separate, audited permission that this screen does not offer. A submission is evidence of what a visitor agreed to or was told, so it cannot be edited."
         )}
         {data.canSeeSources && (
           <>
@@ -336,7 +336,7 @@ const summary = filtered
               <th scope="col">{t("Source")}</th>
               <SortableHeader label={t("Kind")} {...sortState("kind")} />
               <th scope="col">{t("Contact (masked)")}</th>
-              <th scope="col">{t("Consent")}</th>
+              <th scope="col">{t("Consent or notice")}</th>
               <SortableHeader label={t("Status")} {...sortState("status")} />
             </tr>
           </thead>
@@ -367,12 +367,15 @@ const summary = filtered
                   <td data-label={t("Contact (masked)")}>
                     {contactText(submission)}
                   </td>
-                  <td data-label={t("Consent")}>
-                    {submission.consent.purposes.length === 0
-                      ? "—"
-                      : submission.consent.purposes
-                          .map((purpose) => consentPurposeLabel(t, purpose))
-                          .join(", ")}
+                  <td data-label={t("Consent or notice")}>
+                    {[
+                      ...(submission.consent.mode === "notice"
+                        ? [t("Notice")]
+                        : []),
+                      ...submission.consent.purposes.map((purpose) =>
+                        consentPurposeLabel(t, purpose)
+                      )
+                    ].join(", ") || "—"}
                   </td>
                   <td data-label={t("Status")} data-status={submission.status}>
                     <span
