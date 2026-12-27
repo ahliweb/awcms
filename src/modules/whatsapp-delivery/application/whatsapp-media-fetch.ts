@@ -42,7 +42,7 @@ import { callExtension, isModuleSwitchedOff } from "./whatsapp-extension-call";
 import {
   declaredWhatsappMediaReceivers,
   type DeclaredWhatsappMediaReceiver
-} from "./whatsapp-media-requests";
+} from "./whatsapp-media-receivers";
 
 /** No new file is started after this; one that has begun is finished. */
 export const WHATSAPP_MEDIA_RUN_BUDGET_MS = 60_000;

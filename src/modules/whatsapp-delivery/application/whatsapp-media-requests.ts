@@ -6,14 +6,12 @@
  * Refusals are RETURNED, as for a message, so that the caller's own work is not
  * rolled back because a file could not be asked for.
  */
-import { requireExtensionPointModules } from "../../_shared/extension-point-source";
 import type {
   RequestWhatsappInboundMediaInput,
   RequestWhatsappInboundMediaResult,
   WhatsappInboundMediaStatus,
   WhatsappTenantTx
 } from "../../_shared/ports/whatsapp-delivery-port";
-import type { ModuleWhatsappMediaReceiver } from "../../_shared/whatsapp-media-contract";
 import {
   isWhatsappEnabled,
   isWhatsappMediaFetchEnabled
@@ -27,21 +25,10 @@ import {
   parseRecipientHashKeys,
   recipientHashes
 } from "../domain/whatsapp-recipient";
-
-export type DeclaredWhatsappMediaReceiver = {
-  moduleKey: string;
-  receiver: ModuleWhatsappMediaReceiver;
-};
-
-export function declaredWhatsappMediaReceivers(): DeclaredWhatsappMediaReceiver[] {
-  return requireExtensionPointModules("WhatsApp media receivers").flatMap(
-    (module) =>
-      (module.whatsappMediaReceivers ?? []).map((receiver) => ({
-        moduleKey: module.key,
-        receiver
-      }))
-  );
-}
+import {
+  declaredWhatsappMediaReceivers,
+  type DeclaredWhatsappMediaReceiver
+} from "./whatsapp-media-receivers";
 
 export type RequestInboundMediaOptions = {
   env?: NodeJS.ProcessEnv;

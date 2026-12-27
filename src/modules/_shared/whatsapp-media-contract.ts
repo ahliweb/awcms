@@ -82,6 +82,8 @@ export type ModuleWhatsappMediaReceiver = {
    * - Throw when the file cannot be stored right now. It is fetched and handed
    *   over again later, a few times. Only the NAME of the error is logged.
    * - Stop when `signal` fires; what is returned after that is ignored.
+   * - Do not write to the person from here: this job has no key for recipients.
+   *   Publish a domain event in `runInTenant` and answer from its consumer.
    * - Erase the file yourself when the person is erased: this module forgets
    *   the link to the sender and cannot find it any more.
    *
