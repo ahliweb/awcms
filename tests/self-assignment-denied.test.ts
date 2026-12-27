@@ -48,6 +48,27 @@ describe("assignRole: a role is never assigned to the acting tenant user", () =>
     });
   });
 
+  test("ids are compared in normalized form", async () => {
+    for (const target of [ACTOR.toUpperCase(), ACTOR.replaceAll("-", "")]) {
+      const audits: Array<Record<string, unknown>> = [];
+      const tx = ((
+        strings: TemplateStringsArray,
+        ...values: unknown[]
+      ): Promise<unknown[]> => {
+        if (strings.join("?").includes("INSERT INTO awcms_audit_events")) {
+          audits.push(auditRow(values[0]));
+        }
+        return Promise.resolve([]);
+      }) as unknown as Bun.TransactionSQL;
+
+      await expect(assignRole(tx, TENANT, ACTOR, target, ROLE)).rejects.toThrow(
+        SelfAssignmentError
+      );
+      expect(audits).toHaveLength(1);
+      expect(audits[0]).toMatchObject({ resource_id: ACTOR });
+    }
+  });
+
   test("another target is not refused for this reason", async () => {
     let queries = 0;
     const tx = ((): Promise<unknown[]> => {

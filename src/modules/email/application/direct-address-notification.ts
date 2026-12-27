@@ -59,13 +59,17 @@ import {
   requireEmailRecipientRing
 } from "../domain/email-recipient-hash";
 import { purposeForEmailCategory } from "../domain/email-sender";
-import { renderEmailTemplate } from "../domain/email-template-render";
+import {
+  renderEmailTemplate,
+  resolveTemplateLocale
+} from "../domain/email-template-render";
 import { fetchActiveEmailTemplateByKey } from "./email-template-directory";
 import { fetchSuppressedRecipientHashes } from "./suppression-directory";
 import {
   assertSecurityMailPermitted,
   type SecurityMailGrant
 } from "./security-mail-grant";
+import { fetchTenantMailLocale, toMailLocale } from "./tenant-mail-locale";
 
 export type EnqueueDirectAddressResult = {
   /** `false` when the tenant has no ACTIVE template for the key, or the address is suppressed. */
@@ -79,7 +83,8 @@ export async function enqueueDirectAddressEmail(
   toAddress: string,
   variables: Record<string, string>,
   correlationId: string,
-  locale = "en",
+  /** Issue #2315: the language of the title and the body. Left out: the tenant's default language. */
+  locale?: string,
   /** Issue #1161 audit H-1: required for a security category (see `security-mail-grant.ts`). */
   securityMail?: SecurityMailGrant
 ): Promise<EnqueueDirectAddressResult> {
@@ -117,11 +122,19 @@ export async function enqueueDirectAddressEmail(
     return { enqueued: false };
   }
 
+  // The language the template can give, so that a template that gets another
+  // language while the mail waits does not change the language of its body.
+  const mailLocale = resolveTemplateLocale(
+    template,
+    locale === undefined
+      ? await fetchTenantMailLocale(tx, tenantId)
+      : toMailLocale(locale)
+  );
   const rendered = renderEmailTemplate(
     template,
     variables,
     templateKey,
-    locale
+    mailLocale
   );
 
   // Issue #1160: the purpose is recorded (an invitation is `security`), and the
@@ -131,12 +144,12 @@ export async function enqueueDirectAddressEmail(
     INSERT INTO awcms_email_messages
       (tenant_id, correlation_id, category, template_key, to_address,
        to_address_hash, to_address_masked, subject, variables, priority,
-       purpose)
+       purpose, locale)
     VALUES
       (${tenantId}, ${correlationId}, ${templateKey}, ${templateKey},
        ${normalized}, ${hashes.primary}, ${maskIdentifierValue(normalized)},
        ${rendered.subject}, ${variables}::jsonb, 'high',
-       ${purposeForEmailCategory(templateKey)})
+       ${purposeForEmailCategory(templateKey)}, ${mailLocale})
   `;
 
   return { enqueued: true };

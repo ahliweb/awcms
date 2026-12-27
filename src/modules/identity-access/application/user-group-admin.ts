@@ -20,6 +20,7 @@
  * Every mutation runs inside `withTenant` (RLS FORCE is the real boundary), is
  * additionally tenant-filtered as defence in depth, and audits.
  */
+import { sameUuid } from "../../_shared/uuid-text";
 import { recordAuditEvent } from "../../logging/application/audit-log";
 import {
   assertRolesWithinGranterBounds,
@@ -499,7 +500,9 @@ export async function addUserGroupMember(
   // ADR-0191 section 2: adding yourself to a group that already holds a role
   // grant is a self-grant through the group. Refused before the INSERT. Adding
   // yourself to an empty group, and adding other people, stay allowed.
-  if (input.tenantUserId === actorTenantUserId) {
+  const isSelf = sameUuid(input.tenantUserId, actorTenantUserId);
+
+  if (isSelf) {
     // Lock the group row first, the same lock `assignRoleToGroup` takes before
     // its membership check, so "grant R to G" and "add me to G" cannot both
     // pass their checks in parallel (READ COMMITTED would let them). Waiting
@@ -546,10 +549,7 @@ export async function addUserGroupMember(
     }
   }
 
-  if (
-    input.tenantUserId !== actorTenantUserId &&
-    resolveGranterBoundMode() !== "off"
-  ) {
+  if (!isSelf && resolveGranterBoundMode() !== "off") {
     // ADR-0191 section 1(c): adding ANOTHER person confers every live role the
     // group holds, so those roles are bounded by the granter's holdings. Behind
     // the report/enforce switch; runs before the INSERT. The group row is

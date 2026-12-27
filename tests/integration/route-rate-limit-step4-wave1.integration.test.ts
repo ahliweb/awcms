@@ -440,6 +440,17 @@ suite(
       expect(self.status).toBe(403);
       expect(self.body.error?.code).toBe("MFA_SELF_RESET_FORBIDDEN");
 
+      // Ids are compared in normalized form.
+      for (const identityId of [
+        ownerIdentityId.toUpperCase(),
+        ownerIdentityId.replaceAll("-", "")
+      ]) {
+        const spelled = await resetMfaCall(ownerToken, { ...body, identityId });
+
+        expect(spelled.status).toBe(403);
+        expect(spelled.body.error?.code).toBe("MFA_SELF_RESET_FORBIDDEN");
+      }
+
       // An oversize body from a caller with no permission is the permission
       // answer, not a 413 that reveals the body limit was read first.
       const oversize = await resetMfaCall(noRoleToken, {

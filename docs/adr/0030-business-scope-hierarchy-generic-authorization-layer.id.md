@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0030-business-scope-hierarchy-generic-authorization-layer.md)
 
-<!-- i18n-source-hash: sha256:4246e18b72353c6ff95dcc32a69449049db0f37c8b3093f6ec1230d867de0d50 -->
+<!-- i18n-source-hash: sha256:491e8f67f08ce59a5f2eb958db0b69b6468c7c1205fd72cb3752b279a41cc6a9 -->
 
 # ADR-0030 — Business-scope hierarchy sebagai lapis authorization generik untuk ERP multi-entity
 
@@ -52,3 +52,7 @@ Mem-port **hanya fondasi business-scope generik** dari mini dan meninggalkan sea
 - **Mem-port SoD sekaligus** — mengunci base pada satu model SoD sebelum #181 memutuskannya; scope #180 hanya fondasi.
 - **Resolver default membaca `awcms_offices`** (seperti mini) — membuat base "office" sebagai satu-satunya scope hidup, mencampur konsumen konkret ke lapis generik; base memilih no-op murni + seam turunan.
 - **Menaruh resolusi hierarki di dalam `evaluateAccess`** — akan menjadikan fungsi keputusan ABAC melakukan I/O; fakta di-resolve di luar, evaluator tetap murni.
+
+## Adendum (2026-12-27): penetapan dibatasi oleh apa yang dipegang pemberinya
+
+Selain penolakan pemberian ke diri sendiri, pembuatan penetapan dibatasi oleh kunci permission dan scope milik pemberinya, di balik `IDENTITY_ACCESS_GRANTER_BOUND_MODE` (bawaan `report`, yang tidak menolak siapa pun): [ADR-0191 Amandemen 4](0191-a-role-grant-is-bounded-by-what-the-granter-holds-and-no-grant-reaches-the-granter-directly-or-through-a-group-the-granter-belongs-to.id.md), issue #2176.

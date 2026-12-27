@@ -50,3 +50,7 @@ Port **only the generic business-scope foundation** from mini and leave a clean 
 - **Porting SoD at the same time** — locks the base into one SoD model before #181 decides it; the scope of #180 is the foundation only.
 - **A default resolver that reads `awcms_offices`** (like mini) — would make the base "office" the only live scope, mixing a concrete consumer into the generic layer; the base chooses a pure no-op + a derived seam.
 - **Putting hierarchy resolution inside `evaluateAccess`** — would make the ABAC decision function do I/O; facts are resolved outside, the evaluator stays pure.
+
+## Addendum (2026-12-27): an assignment is bounded by what the granter holds
+
+Besides the self-grant refusal, creating an assignment is bounded by the granter's own permission keys and scopes, behind `IDENTITY_ACCESS_GRANTER_BOUND_MODE` (default `report`, which refuses nobody): [ADR-0191 Amendment 4](0191-a-role-grant-is-bounded-by-what-the-granter-holds-and-no-grant-reaches-the-granter-directly-or-through-a-group-the-granter-belongs-to.md), issue #2176.

@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:3f1e093682ea93e5754de80817d218ccd54c9875a1ff4611b733924c02fe5366 -->
+<!-- i18n-source-hash: sha256:dfac489e3e9cf3ae23b1874255ae2a0b73029e81cd06729305a71bff25e6a2ef -->
 
 # Data Lifecycle
 
