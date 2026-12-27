@@ -4,8 +4,8 @@
  * addendum of 27 December 2026).
  *
  * One file at a time, claimed with a lease. A request never ends without its
- * module being told, except when nobody is left to tell: the module is gone or
- * switched off, or the person was erased. So the end is written AFTER the module
+ * module being told, except when nobody is left to tell: the module is gone, it
+ * or WhatsApp is switched off for the tenant, or the person was erased. So the end is written AFTER the module
  * took the answer, a failure too: an ended row cannot be opened again, and a job
  * that stops in between tells the module twice rather than never.
  *
@@ -32,6 +32,7 @@ import {
   whatsappMediaBreakerKey,
   whatsappSenderBreakerKey
 } from "../domain/whatsapp-config";
+import { WHATSAPP_MODULE_KEY } from "../domain/whatsapp-events";
 import { detectWhatsappMediaType } from "../domain/whatsapp-media-type";
 import { classifySenderUnavailable } from "../domain/whatsapp-sender";
 import {
@@ -39,7 +40,10 @@ import {
   fetchMetaMedia
 } from "../infrastructure/meta-media-client";
 import type { WhatsappDownloadClient } from "../infrastructure/whatsapp-http-client";
-import { resolveWhatsappMetaApiVersion } from "../infrastructure/whatsapp-sender-providers";
+import {
+  isMetaPhoneNumberId,
+  resolveWhatsappMetaApiVersion
+} from "../infrastructure/whatsapp-sender-providers";
 import { callExtension, isModuleSwitchedOff } from "./whatsapp-extension-call";
 import {
   declaredWhatsappMediaReceivers,
@@ -327,7 +331,10 @@ function createFetcher(
         });
 
         if (!verdict.usable) return verdict;
-        if (verdict.sender.provider !== "whatsapp_cloud") {
+        if (
+          verdict.sender.provider !== "whatsapp_cloud" ||
+          !isMetaPhoneNumberId(verdict.sender.externalId)
+        ) {
           return { usable: false, reason: "NOT_A_WHATSAPP_SENDER" } as const;
         }
 
@@ -433,7 +440,9 @@ function createFetcher(
 
     if (
       !declared ||
-      (await isModuleSwitchedOff(sql, tenantId, declared.moduleKey))
+      (await isModuleSwitchedOff(sql, tenantId, declared.moduleKey)) ||
+      // A module that only consumes the capability stays on without this one.
+      (await isModuleSwitchedOff(sql, tenantId, WHATSAPP_MODULE_KEY))
     ) {
       await end(tenantId, request, "cancelled", "receiver_unavailable");
 

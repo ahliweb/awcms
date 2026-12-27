@@ -717,7 +717,7 @@ export const whatsappDeliveryModule = defineModule({
         purgeFunctionRef:
           "src/modules/whatsapp-delivery/application/whatsapp-queue-purge.ts#purgeWhatsappQueue",
         description:
-          "Deletes requests older than eight days, in bounded batches. Skips the step when a legal hold covers whatsapp_delivery.media_requests."
+          "Deletes requests older than eight days, in bounded batches. Skips the step when a legal hold covers whatsapp_delivery.media_requests. The hold also refuses the erasure of a recipient. It does not stop the job that ends a request, which empties the id and hash of the file, as with the message queue."
       }
     },
     retainedDecision({

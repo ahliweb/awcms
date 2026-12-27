@@ -73,8 +73,8 @@ export type ModuleWhatsappMediaReceiver = {
   description: string;
   /**
    * Called by the job that fetches the file, outside any transaction, once a
-   * request has ended with a file or without one. Only for a tenant that has not
-   * switched the module off.
+   * request has ended with a file or without one. Only for a tenant that has
+   * switched off neither the module nor `whatsapp_delivery`.
    *
    * - Record the file in `runInTenant`, after the bytes are stored. When that
    *   throws `WhatsappMediaWithdrawnError`, remove the bytes and stop: the person
@@ -91,6 +91,9 @@ export type ModuleWhatsappMediaReceiver = {
    *   comes from a stranger. Scan it in your own job before anybody opens it.
    * - It may be called AGAIN with the same `requestId`, when the job stopped
    *   just after it returned. Store under that id, so that twice is once.
+   * - The second call may even say `failed` after you recorded the file: by then
+   *   Meta may have deleted it. KEEP the file you recorded and ignore the
+   *   failure. `getInboundMediaStatus` then says `failed`; your record counts.
    * - Throw when the file cannot be stored right now. It is fetched and handed
    *   over again later, a few times. Only the NAME of the error is logged.
    * - Stop when `signal` fires; what is returned after that is ignored.
@@ -101,8 +104,20 @@ export type ModuleWhatsappMediaReceiver = {
    *   FIRST, then erase your files in the same transaction: it waits for a file
    *   that is being recorded, and only then do you see that record.
    *
+   * An approved data-subject request does not keep that order. All erasers run
+   * before the generic erasure, sorted by descriptor key: that of `helpdesk.files`
+   * comes BEFORE this module's. And this module cancels a request only by a number
+   * known for the person and for nobody else, never by a user id. What holds in
+   * every order: record the file by UPDATING your own row that `reference` names,
+   * in `runInTenant`. When that row is gone or erased, do as for a withdrawal:
+   * remove the bytes. The lock on that row then decides which of the two comes
+   * first. In a rare deadlock PostgreSQL ends one of them; nothing of it is kept
+   * and it can be run again. Do not call `eraseRecipient` for a number two people
+   * share: it erases everything about the number.
+   *
    * `runInTenant` is the agreed way to the database, not a sandbox. A module
-   * that declares a receiver needs a security review.
+   * that declares a receiver needs a security review, and the review checks
+   * what an erasure finds in either order.
    */
   receive: (input: WhatsappMediaReceiveInput) => Promise<void>;
 };
