@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:6809980d0e5f31758936dbaa943d1b1dc87e017478c1526fde262f2ede895a30 -->
+<!-- i18n-source-hash: sha256:a83f566e6834a375a2b1537f73f6f2335a6eaf44a76b6a34c0aefafd22fec622 -->
 
 # `channel_accounts`
 
@@ -154,7 +154,7 @@ ADR-0174 (keputusan pemilik Q1 (a)): job yang kelak menukar kode otorisasi menja
 
 [ADR-0148](../../../docs/adr/0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.id.md) bagian 7: StarSender adalah gateway WhatsApp **tidak resmi**, sehingga pemakaiannya butuh **pernyataan risiko** tercatat dari orang yang bertanggung jawab. Tabel `awcms_channel_provider_risk_acknowledgements` (`sql/340`, RLS `FORCE`): penyedia, orang, waktu, **versi teks dan SHA-256 dari kata-kata persis yang ditampilkan**, dicabut dengan stempel. Ia hanya-tambah selain stempel itu (trigger), tidak pernah dihapus, tidak pernah dipurge menurut umur, dan satu baris **aktif** per orang, penyedia, dan versi membuat kirim ganda tidak berdampak.
 
-- **Teksnya keputusan manusia, jadi dikirim belum disetujui.** `domain/risk-acknowledgements.ts` memuat redaksi StarSender (Inggris dan Indonesia) dengan `approval: null`: sampai pemilik bisnis menyetujuinya lewat perubahan yang ditinjau, `POST` menjawab `409 RISK_TEXT_NOT_APPROVED`, tidak ada yang dapat dinyatakan dan tidak ada perangkat yang dapat dihubungkan. `textVersion` baru membatalkan semua pernyataan sebelumnya.
+- **Teksnya keputusan manusia.** `domain/risk-acknowledgements.ts` memuat redaksi StarSender (Inggris dan Indonesia) yang disetujui pemilik pada 27 Desember 2026. Entri dengan `approval: null` tetap tidak bisa dipakai (`409 RISK_TEXT_NOT_APPROVED`). `textVersion` baru butuh persetujuan baru dan membatalkan semua pernyataan sebelumnya. Selama `WHATSAPP_STARSENDER_ENABLED` bukan `true`, `POST` menjawab `503 PROVIDER_ADAPTER_DISABLED` dan tidak mencatat apa pun.
 - **Seseorang menyatakan untuk dirinya sendiri.** Badan menyebut penyedia dan versi teks yang ditampilkan dan tidak punya field untuk menyebut orang lain; versi usang adalah `409 RISK_TEXT_VERSION_STALE`. Kredensial mesin ditolak.
 - **Database adalah jaring di bawah aplikasi.** Akun `starsender` tidak dapat disisipkan sebagai, atau dipindah ke, `connected` selama tenant tidak punya pernyataan aktif (`awcms_channel_accounts_risk_ack_guard`). Aplikasi juga memeriksa **versi terkini yang disetujui** di `ChannelAccountPort` (sebelum status akun, sehingga pencabutan bersifat terminal, bukan ditahan) dan lagi di `ChannelSenderCredentialPort` sebelum mendekripsi key perangkat.
 - **Pencabutan** menstempel baris; mencabut pernyataan aktif **terakhir** milik tenant mendegradasi perangkat `connected` penyedia itu dalam transaksi yang sama (`RISK_ACK_REVOKED`), dan perangkat terdegradasi tidak dapat kembali tanpa pernyataan baru.

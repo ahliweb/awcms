@@ -732,7 +732,7 @@ These are contracts of the providers. A law does not answer them.
 - **LI-3:** LinkedIn data is not a bookkeeping record, so the short period of the contract
   can be followed (Inference).
 - **SS-1, StarSender text:** one line is added about personal data passing to the gateway.
-  Decided by the owner, not built (#1142). **Approval of the final text needs the owner.**
+  Built: the owner approved the text with that line on 27 December 2026 (#1142, ADR-0158).
 - **OM-2 and LI-4:** accepting each provider's terms, Google's answer on use by several
   tenants, and the LinkedIn application **need a person**. Until then the strict reading
   applies: delete within 24 hours, cache at most 30 days, no automated review replies.

@@ -424,20 +424,43 @@ describe("the factory: off by default, from the device's own record", () => {
   });
 });
 
-describe("the risk acknowledgement text is a human decision, so it ships unapproved", () => {
-  test("the shipped StarSender text has NO approval: nothing can be acknowledged until a reviewed change fills it", () => {
-    const resolved = resolveRiskAcknowledgement("starsender");
-
-    expect(resolved.approved).toBe(false);
-    expect(resolved.entry.approval).toBeNull();
-    expect(resolved.entry.textVersion).toBe(STARSENDER_RISK_TEXT_VERSION);
-    expect(describeRiskAcknowledgement("starsender")).toMatchObject({
-      approved: false,
+/** The catalogue as it is before a person approves a wording. */
+const unapprovedCatalogue = () =>
+  overrideRiskAcknowledgementCatalogueForTests({
+    starsender: {
+      ...resolveRiskAcknowledgement("starsender").entry,
       approval: null
-    });
+    }
   });
 
-  test("the draft claims no Meta authorisation, no ban-free sending and no delivery guarantee, in both languages", () => {
+describe("the risk acknowledgement text is a human decision", () => {
+  test("the shipped text is approved by a role, on a date, with a reference", () => {
+    const resolved = resolveRiskAcknowledgement("starsender");
+
+    expect(resolved.approved).toBe(true);
+    expect(resolved.entry.approval).toEqual({
+      approvedBy: "business owner",
+      approvedOn: "2026-12-27",
+      reference: "ADR-0158, amendment of 27 December 2026; Issue #1142"
+    });
+    expect(STARSENDER_RISK_TEXT_VERSION).toBe("starsender-2026-12-1");
+    expect(resolved.entry.textVersion).toBe(STARSENDER_RISK_TEXT_VERSION);
+  });
+
+  test("the approved text says, in both languages, that the content and its personal data are stored by StarSender", () => {
+    const { text } = describeRiskAcknowledgement("starsender");
+
+    expect(text.id.split("\n")).toContain(
+      "Isi pesan beserta data pribadi di dalamnya, termasuk nomor tujuan, melewati dan dapat disimpan oleh StarSender."
+    );
+    expect(text.en.split("\n")).toContain(
+      "The content of messages and the personal data in it, including the recipient number, passes through StarSender and may be stored by it."
+    );
+    expect(text.en.split("\n")).toHaveLength(6);
+    expect(text.id.split("\n")).toHaveLength(6);
+  });
+
+  test("the text claims no Meta authorisation, no ban-free sending and no delivery guarantee, in both languages", () => {
     const { text } = describeRiskAcknowledgement("starsender");
 
     expect(text.en).toMatch(/UNOFFICIAL/);
@@ -558,7 +581,9 @@ describe("the sender decision for a StarSender device (scripted transaction)", (
       }
     });
 
-  test("with the shipped (unapproved) text no device is usable, and the database is not even asked", async () => {
+  test("with an unapproved text no device is usable, and the database is not even asked", async () => {
+    unapprovedCatalogue();
+
     const port = createChannelAccountPortAdapter({ env: ENABLED });
     const { sql, statements } = tx({ acknowledged: true });
 

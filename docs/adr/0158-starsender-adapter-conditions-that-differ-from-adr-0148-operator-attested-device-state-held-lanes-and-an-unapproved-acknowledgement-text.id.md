@@ -1,10 +1,10 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0158-starsender-adapter-conditions-that-differ-from-adr-0148-operator-attested-device-state-held-lanes-and-an-unapproved-acknowledgement-text.md)
 
-<!-- i18n-source-hash: sha256:f0996ef8063c017a66a2b43befb4497573686cc54f7fe827992eb547ff9ad6c3 -->
+<!-- i18n-source-hash: sha256:0965d669e2d9d62ff1cf84d2afe1718a2b3e0875da6c8acab4beb8a531c4baab -->
 
 # ADR-0158 — Adapter StarSender: kondisi yang berbeda dari ADR-0148 (status perangkat diatestasi operator, lane ditahan, hasil tak diketahui, teks pernyataan belum disetujui)
 
-- **Status:** Diterima sebagai syarat (22 November 2026): Q1 sampai Q3 dijawab di bawah; Q4 TETAP TERBUKA untuk pemilik (ahli hukum tidak diwajibkan, 27 Desember 2026). Adapter tetap OFF.
+- **Status:** Diterima sebagai syarat (22 November 2026): Q1 sampai Q3 dijawab di bawah; Q4 diputuskan pemilik pada 27 Desember 2026, lihat amandemen terakhir. Adapter tetap OFF kecuali sebuah deployment menyalakannya.
 - **Tanggal:** 2026-11-03
 - **Pengambil keputusan:** ahliweb (pemilik). **Q1 sampai Q3 diputuskan 22 November 2026 lewat delegasi ke orchestrator (lihat Keputusan); Q4 belum diputuskan.** ADR ini mencatat apa yang harus dilakukan implementasi Issue #1142 secara berbeda dari, atau melampaui, isi [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.id.md) yang berstatus Diterima, agar pemilik dapat menerima, mengubah, atau menolak tiap butir. Agen tidak dapat mengubah keputusan pemilik di dalam pull request, sehingga ADR-0148 **tidak diubah**.
 - **Memperluas (bila diterima):** [ADR-0148](0148-omnichannel-foundation-is-five-gated-capabilities-with-fail-closed-per-account-capability.id.md) bagian 4 (semantik multi-pengirim, "`success` penyedia adalah diterima, tidak pernah terkirim"), bagian 7 (aturan penyedia tidak resmi), dan invarian I9 (masuk terverifikasi atau ditunda).
@@ -104,3 +104,12 @@ Adapter tetap OFF. Penggunaan produksi hanya setelah Q4 disetujui dan checklist 
 - Tidak ada hukum yang dibaca meminta ahli hukum menyetujui teks pernyataannya. **Q4 tetap terbuka untuk pemilik saja.** Adapter tetap mati dan teksnya tetap `approval: null`.
 - Pemilik memutuskan menambah satu baris tentang data pribadi: "Nomor penerima dan isi pesan dikirim ke StarSender. Anda menyatakan punya dasar hukum, penerima sudah diberi tahu, dan Anda menyetujui StarSender sebagai prosesor." Bagian terakhir mengikuti UU PDP Pasal 51(5).
 - Diputuskan, belum dibangun (#1142): baris itu dan `textVersion` baru butuh perubahan kode. Pemilik menyetujui teksnya setelah itu.
+
+## Amandemen 2026-12-27, kedua — Q4 disetujui
+
+- **Pengambil keputusan:** pemilik, lewat dialog pilihan 2026-12-27, sekitar 13.30 WIB ("setujui dengan baris itu").
+- **Disetujui:** lima baris draf dan satu baris lagi, sebagai `textVersion` `starsender-2026-12-1`: "Isi pesan beserta data pribadi di dalamnya, termasuk nomor tujuan, melewati dan dapat disimpan oleh StarSender." Baris bahasa Indonesia itu yang dibaca pemilik; baris bahasa Inggris menerjemahkannya. Kode mencatat persetujuan sebagai peran, bukan nama (syarat 4).
+- **Ini menggantikan redaksi baris pada amandemen di atas.** Pernyataan ada dasar hukum, penerima sudah diberi tahu, dan persetujuan atas StarSender sebagai prosesor (UU PDP Pasal 51(5)) **tidak** ada di teks yang disetujui. Itu tetap kewajiban pengendali dan tidak dicatat oleh pernyataan mana pun.
+- **Kalimat di atas bahwa teks dikirim dengan `approval: null`**, atau bahwa tidak ada yang bisa dinyatakan, menggambarkan waktu sebelum catatan ini.
+- **Adapter tetap mati.** Tanpa `WHATSAPP_STARSENDER_ENABLED`, pernyataan ditolak (`503 PROVIDER_ADAPTER_DISABLED`), jadi persetujuan ini tidak mengubah pengiriman, perangkat, atau catatan apa pun di deployment seperti itu. Route baca kini melaporkan teksnya sebagai disetujui.
+- Pemakaian produksi tetap butuh checklist di `docs/awcms/starsender-adapter-runbook.md` bagian 6.
