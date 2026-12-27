@@ -145,14 +145,14 @@ describe.each([false, true])("with a challenge provider: %p", (provider) => {
         "challengeToken",
         "turnstileToken"
       ]) {
-        for (const wrong of [7, true, null, ["a"], { a: "b" }]) {
+        for (const wrong of [7, true, ["a"], { a: "b" }]) {
           const { status, text } = await send(
             handler,
             { ...body, [field]: wrong },
             headers
           );
 
-          expect(text).toContain(`${field} must be a string.`);
+          expect(text).toContain(`${field} must be a string or null.`);
           expect(text).toContain("VALIDATION_ERROR");
           expect(status).toBe(400);
         }
@@ -161,6 +161,29 @@ describe.each([false, true])("with a challenge provider: %p", (provider) => {
     }
   );
 });
+
+const NOT_SENT = {
+  challengeId: null,
+  challengeAnswer: null,
+  challengeToken: null,
+  turnstileToken: null
+};
+
+test.each(FORMS)(
+  "%s with a challenge provider still asks for the challenge when its fields are null",
+  async (_name, handler, body, headers) => {
+    Object.assign(process.env, TURNSTILE);
+
+    const { status, text } = await send(
+      handler,
+      { ...body, ...NOT_SENT },
+      headers
+    );
+
+    expect(text).toContain("TURNSTILE_REQUIRED");
+    expect(status).toBe(400);
+  }
+);
 
 test("every challenge field that is wrong is named", async () => {
   const { text } = await send(
@@ -175,7 +198,7 @@ test("every challenge field that is wrong is named", async () => {
   );
 
   expect(text).toContain(
-    "challengeId must be a string. challengeToken must be a string."
+    "challengeId must be a string or null. challengeToken must be a string or null."
   );
 });
 

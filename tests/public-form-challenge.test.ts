@@ -427,10 +427,35 @@ describe("fail-closed", () => {
     expect((await body(response)) as object).toMatchObject({
       error: {
         code: "VALIDATION_ERROR",
-        message: "challengeToken must be a string."
+        message: "challengeToken must be a string or null."
       }
     });
     expect(fixture.verifyCalls).toBe(0);
+  });
+
+  test("a field that is null counts as not sent", async () => {
+    const none = {
+      challengeId: null,
+      challengeAnswer: null,
+      challengeToken: null
+    };
+
+    const asked = await enforcePublicFormCaptcha(request(), "f", none);
+    expect((await body(asked)) as object).toMatchObject({
+      error: { code: "CHALLENGE_REQUIRED" }
+    });
+    expect(fixture.verifyCalls).toBe(0);
+
+    fixture.verify = async () => ({ ok: true });
+    expect(
+      await enforcePublicFormCaptcha(request(), "f", {
+        ...none,
+        challengeToken: "beside_null"
+      })
+    ).toBeNull();
+
+    fixture.mode.enabled = false;
+    expect(await enforcePublicFormCaptcha(request(), "f", none)).toBeNull();
   });
 
   test("the burn memory is bounded", async () => {

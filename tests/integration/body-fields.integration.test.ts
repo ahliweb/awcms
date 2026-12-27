@@ -481,9 +481,11 @@ suite("the fields of a body", () => {
     [{ resourceType: { a: "b" } }, "resourceType must be a string."],
     [{ resourceType: "a\0b" }, "resourceType must not contain U+0000."],
     [{ resourceId: 7 }, "resourceId must be a UUID."],
+    [{ resourceId: null }, "resourceId must be a UUID."],
     [{ resourceId: "invoice-7" }, "resourceId must be a UUID."],
     [{ resourceAttributes: "all" }, "resourceAttributes must be an object."],
-    [{ resourceAttributes: ["all"] }, "resourceAttributes must be an object."]
+    [{ resourceAttributes: ["all"] }, "resourceAttributes must be an object."],
+    [{ resourceAttributes: null }, "resourceAttributes must be an object."]
   ])("an evaluation refuses %j", async (fields, message) => {
     const before = await evaluations();
     const response = await evaluate(fields);
@@ -618,25 +620,30 @@ suite("the fields of a body", () => {
     }
   );
 
+  const identify = async (isPrimary: unknown, caller = owner) => {
+    const [profile] = await getHandlerAdminSql()`
+      SELECT id FROM awcms_profiles WHERE display_name = 'Colleague'
+    `;
+    const response = await invoke(addIdentifier, {
+      method: "POST",
+      path: `/api/v1/profiles/${profile.id}/identifiers`,
+      params: { id: profile.id },
+      headers: caller,
+      body: {
+        identifierType: "email",
+        value: "second@example.com",
+        isPrimary
+      },
+      locals: { correlationId: crypto.randomUUID() }
+    });
+
+    return { profile, response };
+  };
+
   test.each(["true", 1, null])(
     "an identifier is not added with isPrimary %j",
     async (isPrimary) => {
-      const [profile] = await getHandlerAdminSql()`
-        SELECT id FROM awcms_profiles WHERE display_name = 'Colleague'
-      `;
-      const path = "/api/v1/profiles";
-      const response = await invoke(addIdentifier, {
-        method: "POST",
-        path: `${path}/${profile.id}/identifiers`,
-        params: { id: profile.id },
-        headers: owner,
-        body: {
-          identifierType: "email",
-          value: "second@example.com",
-          isPrimary
-        },
-        locals: { correlationId: crypto.randomUUID() }
-      });
+      const { profile, response } = await identify(isPrimary);
       const [row] = await getHandlerAdminSql()`
         SELECT count(*)::int AS rows FROM awcms_profile_identifiers
         WHERE profile_id = ${profile.id}
@@ -651,12 +658,12 @@ suite("the fields of a body", () => {
   );
 
   const sidebar = "/api/v1/tenant/navigation/sidebar";
-  const arrange = (body: object) =>
+  const arrange = (body: object, caller = owner) =>
     invoke(saveSidebar as APIRoute, {
       method: "PUT",
       path: sidebar,
       routePattern: sidebar,
-      headers: owner,
+      headers: caller,
       body,
       locals: { correlationId: crypto.randomUUID() }
     });
@@ -708,6 +715,18 @@ suite("the fields of a body", () => {
     expect(text).toContain(message);
     expect(text).toContain(`"field":"${list}[0]`);
     expect(await arrangement()).toEqual(before);
+  });
+
+  test("a caller without the permission does not learn which field of an identifier or a sidebar row is wrong", async () => {
+    const wrong = { typeKey: "content", position: 1, hidden: "true" };
+
+    for (const [response, field] of [
+      [(await identify("true", colleague)).response, "isPrimary"],
+      [await arrange({ types: [wrong], items: [] }, colleague), "hidden"]
+    ] as const) {
+      expect(response.status).toBe(403);
+      expect(JSON.stringify(response.body)).not.toContain(field);
+    }
   });
 
   test("a sidebar row keeps the defaults of the fields that it leaves out", async () => {
