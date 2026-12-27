@@ -1,8 +1,7 @@
 import { LEGAL_HOLD_ACTIVE_CODE } from "../../../../../../lib/retention/manual-purge-legal-hold";
+import { withdrawSubmissionAsPerson } from "../../../../../../lib/retention/website-submission-person-withdrawal";
 import { fail } from "../../../../../../modules/_shared/api-response";
 import { defineTenantRoute } from "../../../../../../modules/_shared/tenant-route";
-import { legalHoldGuardPortAdapter } from "../../../../../../modules/data-lifecycle/application/legal-hold-guard-port-adapter";
-import { withdrawSubmission } from "../../../../../../modules/website-engagement/application/submission-directory";
 import {
   asUuid,
   auditWebsiteEngagement,
@@ -68,14 +67,13 @@ export const POST = defineTenantRoute<Prepared>({
       actor,
       { id, ...prepared.input },
       async () => {
-        const result = await withdrawSubmission(
+        const result = await withdrawSubmissionAsPerson(
           tx,
           tenantId,
           actor,
           id,
           prepared.input.reason,
-          context.locals.correlationId,
-          legalHoldGuardPortAdapter
+          context.locals.correlationId
         );
 
         if (result.outcome === "not_found") return notFound("Submission");
