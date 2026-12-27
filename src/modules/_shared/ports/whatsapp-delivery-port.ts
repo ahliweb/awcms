@@ -93,6 +93,15 @@ import type { LegalHoldGuardPort } from "./legal-hold-guard-port";
  * `attachment_unsupported`, `attachment_source_error`. Without `expiresAt` such a
  * message expires 24 hours after it is due.
  *
+ * ## Still 1.6.0: one-time codes through Meta (Issue #2254)
+ *
+ * No field and no reason is new, but two existing reasons now also answer a
+ * `security` message through a tenant-owned Meta number: `TEMPLATE_NOT_APPROVED`
+ * when its template has no usable name at Meta, also inside an open 24-hour
+ * window (it used to go out as free text), and `TEXT_TOO_LONG` for a code over 15
+ * characters. New failure code: `authentication_code_invalid`, for a code that is
+ * empty or too long when it is sent.
+ *
  * - The sender is `senderAccountId`, else the prospective default of the
  *   message's business scope, else the deployment sender, and is SNAPSHOTTED on
  *   the queue row. It is never a token, a phone number id or a device id: the

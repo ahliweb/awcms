@@ -179,7 +179,6 @@ function milestoneCellFor(
           method="post"
           id="repo-progress-config-form"
           class="admin-create-form"
-          novalidate
         >
           <p class="form-legend">{t("Repository")}</p>
           <label for="repo-progress-owner">
@@ -190,7 +189,7 @@ function milestoneCellFor(
               type="text"
               required
               maxlength="100"
-              pattern="[A-Za-z0-9._-]{1,100}"
+              pattern="[A-Za-z0-9._\-]{1,100}"
               value={currentConfig?.owner ?? ""}
             />
           </label>
@@ -202,7 +201,7 @@ function milestoneCellFor(
               type="text"
               required
               maxlength="100"
-              pattern="[A-Za-z0-9._-]{1,100}"
+              pattern="[A-Za-z0-9._\-]{1,100}"
               value={currentConfig?.name ?? ""}
             />
           </label>

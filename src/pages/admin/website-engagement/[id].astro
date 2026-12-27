@@ -384,6 +384,9 @@ const text = (value: string | null) => (value === null ? dash : value);
             data-rate-limited={t(
               "Too many requests. Wait a moment and try again."
             )}
+            data-legal-hold={t(
+              "A legal hold covers this submission. Nothing was erased. Withdraw it again after the hold is released."
+            )}
             data-person-only={t(
               "Withdrawing needs a signed-in person; a machine credential cannot do it."
             )}
@@ -549,9 +552,11 @@ const text = (value: string | null) => (value === null ? dash : value);
               ? say("conflict")
               : code === "RATE_LIMITED"
                 ? say("rateLimited")
-                : code === "INTERACTIVE_SESSION_REQUIRED"
-                  ? say("personOnly")
-                  : say("failed"),
+                : code === "LEGAL_HOLD_ACTIVE"
+                  ? say("legalHold")
+                  : code === "INTERACTIVE_SESSION_REQUIRED"
+                    ? say("personOnly")
+                    : say("failed"),
       say("busy")
     );
   });

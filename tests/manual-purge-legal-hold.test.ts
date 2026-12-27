@@ -243,6 +243,11 @@ describe("every manual purge route runs the guard before its delete", () => {
       [
         "/api/v1/media/objects/{id}/purge:",
         "/api/v1/media/objects/{id}/download"
+      ],
+      // Not a purge, but it erases by hand too (Issue #2355).
+      [
+        "/api/v1/website-engagement/submissions/{id}/withdraw:",
+        "/api/v1/whatsapp/consents:"
       ]
     ] as const) {
       const start = spec.indexOf(`\n  ${path}`);
