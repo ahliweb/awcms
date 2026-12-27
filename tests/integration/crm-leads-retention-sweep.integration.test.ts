@@ -77,6 +77,7 @@ import {
   countDueLeadRetention,
   sweepLeadRetention
 } from "../../src/modules/crm-leads/application/lead-retention";
+import { legalHoldGuardPortAdapter } from "../../src/modules/data-lifecycle/application/legal-hold-guard-port-adapter";
 import { anonymizeLead } from "../../src/modules/crm-leads/application/lead-directory";
 import { refreshLeadFunnel } from "../../src/modules/crm-leads/application/lead-funnel";
 import { updateSettings } from "../../src/modules/crm-leads/application/settings-directory";
@@ -1544,8 +1545,11 @@ suite("crm_leads autonomous retention sweep (#1682)", () => {
 
       expect((await runAsWorkerFull(T1)).convertedIdentitiesErased).toBe(1);
       expect(
-        (await asAdmin((tx) => anonymizeLead(tx, T1, users[T1]!, due.id)))
-          .outcome
+        (
+          await asAdmin((tx) =>
+            anonymizeLead(tx, T1, users[T1]!, due.id, legalHoldGuardPortAdapter)
+          )
+        ).outcome
       ).toBe("anonymized");
 
       const [row] = (await getAdminSql()`
