@@ -278,3 +278,17 @@ This addendum extends sections 4 and 5 and the port of section 8 (now 1.6.0). Ow
 What it does not do: scan for malware (`scannedClean: true` is the caller's word); send a template with a file in its header; take files from Fonnte, StarSender or the deployment sender. The limit of 16 MB for a PDF is ours, because the dispatcher holds the file in memory; Meta allows 100 MB. Meta keeps an uploaded file for up to 30 days; one whose message was not sent is deleted there on a best-effort basis. A source that needs storage credentials in the jobs needs its own security decision.
 
 Rejected: a link for Meta to download (it would make a private file reachable without a login); storing the file in the queue (a second copy of a customer's document, in every backup); storing Meta's media id for the next attempt (it is worth nothing after the message, and one more thing to erase).
+
+## Addendum 2026-12-27: a one-time code through Meta is a template with a button, never free text (Issue #2254)
+
+This addendum extends sections 4 and 5 and answers question 4 of section 10 for `security`. Owner decision, standard dialog, 27 December 2026: "Setujui arah di issue (Disarankan)" for the amendments of Issues #2254, #2347 and #2359.
+
+1. **The code goes into the request twice**, in the body and in the button that copies it, as Meta's page for copy-code templates asks (read on 27 December 2026). Meta writes the rest of the text, so no other variable is sent. This holds for tenant-owned numbers and for the deployment's own Meta number.
+2. **The code is the template's only secret variable.** With several, nothing says which one it is: the message is treated as one without a template identity, and `extension-points:check` reports the template. It is no error at start-up, because the same template may work through a provider that sends its text.
+3. **A `security` message is never free text through Meta**, also not inside an open 24-hour window. Until now a template without an identity was sent as a chat message there. A missing identity must stop a code, not change what it looks like.
+4. **A code over 15 characters is refused, never cut**: `TEXT_TOO_LONG` at enqueue for a tenant-owned number, `authentication_code_invalid` without a call for the deployment's number.
+5. **Meta's error 131009 bans nobody any more.** It says that a parameter of our request is invalid. Read as "this number cannot receive WhatsApp", it wrote a lasting ban that `security` messages obey too, so one badly formed code would have locked a person out. The message still fails for good. 131026 and 131021 keep their meaning.
+
+Not proven: a request against a real Meta account. The form comes from Meta's documentation.
+
+Rejected: a field in the template that names the code (the secret variable already does); refusing such a template at start-up (it would stop deployments on another provider).
