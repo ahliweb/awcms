@@ -1,7 +1,7 @@
 /**
  * A module asks for a file somebody sent over WhatsApp (Issue #2359, ADR-0133
  * addendum of 27 December 2026). One row in the CALLER's transaction and no
- * network: `bun run whatsapp:media:fetch` fetches the file and hands it over.
+ * network: a job of its own fetches the file and hands it over.
  *
  * Refusals are RETURNED, as for a message, so that the caller's own work is not
  * rolled back because a file could not be asked for.

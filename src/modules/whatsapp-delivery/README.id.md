@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:fa6f6b2bd9d17771bcbb6164f6cc8b2fd2c58d2fbd2d2e24740af276b0107b08 -->
+<!-- i18n-source-hash: sha256:df4062114d40a9984771fc5b51197d5e944f234cc0ff6cf4c47443c35e5e7cee -->
 
 # `whatsapp_delivery`
 
@@ -464,17 +464,17 @@ await whatsapp.requestInboundMedia(tx, {
 
 Apa yang wajib dan dilarang bagi penerima tertulis pada tipenya, [`whatsapp-media-contract.ts`](../_shared/whatsapp-media-contract.ts). Ringkasnya: simpan byte-nya, jangan buka apa pun, terima `requestId` yang sama dua kali, pindai malware sendiri, hapus berkasnya ketika orangnya dihapus.
 
-| Jawaban                 | Artinya                                                                                                   |
-| ----------------------- | --------------------------------------------------------------------------------------------------------- |
-| `requested`             | berkasnya datang belakangan                                                                               |
-| `duplicate`             | sudah pernah diminta dengan rujukan ini; `getInboundMediaStatus` menyebut hasilnya                        |
-| `DISABLED`              | `WHATSAPP_ENABLED` atau `WHATSAPP_MEDIA_FETCH_ENABLED` tidak menyala                                      |
-| `INPUT_INVALID`         | nilai dalam bentuk lain, atau kunci yang tidak dikenal                                                    |
-| `RECEIVER_UNKNOWN`      | tidak ada modul yang mendeklarasikannya                                                                   |
-| `ACCOUNT_NOT_SUPPORTED` | bukan nomor Meta aktif milik tenant ini                                                                   |
-| `EXPIRED`               | lebih dari tujuh hari; Meta sudah menghapusnya                                                            |
-| `RATE_LIMITED`          | sudah 1.000 berkas milik tenant yang menunggu                                                             |
-| `MISCONFIGURED`         | `WHATSAPP_RECIPIENT_HASH_KEYS` tidak ada: penghapusan tidak akan menemukan permintaannya                  |
+| Jawaban                 | Artinya                                                                                  |
+| ----------------------- | ---------------------------------------------------------------------------------------- |
+| `requested`             | berkasnya datang belakangan                                                              |
+| `duplicate`             | sudah pernah diminta dengan rujukan ini; `getInboundMediaStatus` menyebut hasilnya       |
+| `DISABLED`              | `WHATSAPP_ENABLED` atau `WHATSAPP_MEDIA_FETCH_ENABLED` tidak menyala                     |
+| `INPUT_INVALID`         | nilai dalam bentuk lain, atau kunci yang tidak dikenal                                   |
+| `RECEIVER_UNKNOWN`      | tidak ada modul yang mendeklarasikannya                                                  |
+| `ACCOUNT_NOT_SUPPORTED` | bukan nomor Meta aktif milik tenant ini                                                  |
+| `EXPIRED`               | lebih dari tujuh hari; Meta sudah menghapusnya                                           |
+| `RATE_LIMITED`          | sudah 1.000 berkas milik tenant yang menunggu                                            |
+| `MISCONFIGURED`         | `WHATSAPP_RECIPIENT_HASH_KEYS` tidak ada: penghapusan tidak akan menemukan permintaannya |
 
 - **Jangan meminta dari penangan pesan masuk**: ia hanya boleh menulis tabelnya sendiri, dan cara itu akan mengambil semua yang dikirim orang asing.
 - **Yang disimpan** ada di `sql/1070`: id, hash yang diumumkan, rujukan Anda, dan hash berkunci dari pengirim. Tidak pernah berkasnya, namanya, atau alamatnya.

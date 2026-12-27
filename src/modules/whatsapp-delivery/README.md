@@ -462,17 +462,17 @@ await whatsapp.requestInboundMedia(tx, {
 
 What a receiver must and must not do is written at the type, [`whatsapp-media-contract.ts`](../_shared/whatsapp-media-contract.ts). In short: store the bytes, open nothing, accept the same `requestId` twice, scan for malware yourself, erase the file when the person is erased.
 
-| Answer                  | Meaning                                                                                                   |
-| ----------------------- | --------------------------------------------------------------------------------------------------------- |
-| `requested`             | the file comes later                                                                                      |
-| `duplicate`             | asked for before under this reference; `getInboundMediaStatus` says how it went                           |
-| `DISABLED`              | `WHATSAPP_ENABLED` or `WHATSAPP_MEDIA_FETCH_ENABLED` is not on                                            |
-| `INPUT_INVALID`         | a value in another form, or a key that is not known                                                       |
-| `RECEIVER_UNKNOWN`      | no module declares it                                                                                     |
-| `ACCOUNT_NOT_SUPPORTED` | not a live Meta number of this tenant                                                                     |
-| `EXPIRED`               | older than seven days; Meta has deleted it                                                                |
-| `RATE_LIMITED`          | 1,000 files of the tenant wait already                                                                    |
-| `MISCONFIGURED`         | `WHATSAPP_RECIPIENT_HASH_KEYS` is missing: an erasure would not find the request                          |
+| Answer                  | Meaning                                                                          |
+| ----------------------- | -------------------------------------------------------------------------------- |
+| `requested`             | the file comes later                                                             |
+| `duplicate`             | asked for before under this reference; `getInboundMediaStatus` says how it went  |
+| `DISABLED`              | `WHATSAPP_ENABLED` or `WHATSAPP_MEDIA_FETCH_ENABLED` is not on                   |
+| `INPUT_INVALID`         | a value in another form, or a key that is not known                              |
+| `RECEIVER_UNKNOWN`      | no module declares it                                                            |
+| `ACCOUNT_NOT_SUPPORTED` | not a live Meta number of this tenant                                            |
+| `EXPIRED`               | older than seven days; Meta has deleted it                                       |
+| `RATE_LIMITED`          | 1,000 files of the tenant wait already                                           |
+| `MISCONFIGURED`         | `WHATSAPP_RECIPIENT_HASH_KEYS` is missing: an erasure would not find the request |
 
 - **Do not ask from an inbound handler**: it may write only its own tables, and this would fetch everything strangers send.
 - **What is kept** is in `sql/1070`: ids, the announced hash, your reference and a keyed hash of the sender. Never the file, its name or its address.
