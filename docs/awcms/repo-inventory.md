@@ -12,7 +12,7 @@
 | `awcms_*` tables                    | 303   |
 | Tables with `FORCE` RLS             | 281   |
 | RLS-free tables (global, by design) | 22    |
-| Test files                          | 1426  |
+| Test files                          | 1431  |
 | Route files                         | 754   |
 | ADR                                 | 400   |
 
@@ -509,8 +509,8 @@
 | 442 | `sql/1024_awcms_crm_follow_up_task_create_permission.sql`              |
 | 443 | `sql/1025_awcms_website_engagement_system_withdrawal.sql`              |
 | 444 | `sql/1040_awcms_tenant_domains_verified_hostname_unique.sql`           |
-| 445 | `sql/1060_awcms_whatsapp_meta_template_identities.sql`                 |
-| 446 | `sql/1065_awcms_whatsapp_recipient_kind.sql`                           |
+| 445 | `sql/1055_awcms_email_message_locale.sql`                              |
+| 446 | `sql/1060_awcms_whatsapp_meta_template_identities.sql`                 |
 
 ### Tables & Row-Level Security
 
@@ -824,9 +824,9 @@
 
 | Directory     | Test files |
 | ------------- | ---------- |
-| `(root)`      | 977        |
-| `e2e`         | 50         |
-| `integration` | 397        |
+| `(root)`      | 978        |
+| `e2e`         | 52         |
+| `integration` | 399        |
 | `unit`        | 2          |
 
 ### Routes
