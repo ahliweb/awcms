@@ -4,13 +4,17 @@
  * answer, the failed sign-in is still audited, and a request that already did
  * part of its work does not invite a repeat.
  */
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeAll, describe, expect, spyOn, test } from "bun:test";
 import { randomBytes } from "node:crypto";
 import { mkdtemp, rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { resolveStatementTimeoutMs } from "../../src/lib/database/client";
+import {
+  getDatabaseCircuitBreaker,
+  resetDatabaseCircuitBreakerForTests
+} from "../../src/lib/database/circuit-breaker";
 import { resetRateLimitForTests } from "../../src/lib/security/rate-limit";
 import { POST as login } from "../../src/pages/api/v1/auth/login";
 import { POST as logout } from "../../src/pages/api/v1/auth/logout";
@@ -59,6 +63,67 @@ async function failing<T>(
     return await run();
   } finally {
     await sql.unsafe(`DROP TRIGGER rollback_probe ON ${target.table}`);
+  }
+}
+
+function exportRequest(token: string, key: string) {
+  return invoke<{ data?: unknown }>(triggerExport, {
+    method: "POST",
+    path: "/api/v1/reports/exports/trigger",
+    routePattern: "/api/v1/reports/exports/trigger",
+    headers: {
+      "content-type": "application/json",
+      "x-awcms-tenant-id": tenantId,
+      authorization: `Bearer ${token}`,
+      "idempotency-key": key
+    },
+    body: {
+      projectionKey: "reporting.access_audit_summary",
+      format: "csv"
+    },
+    locals: { correlationId: crypto.randomUUID() }
+  });
+}
+
+/**
+ * Holds every export run at its insert, the step before the route's last
+ * transaction, until `count` of them wait there.
+ */
+async function whileExportRunsWait<T>(
+  count: number,
+  run: () => Promise<T>,
+  meanwhile: () => void = () => {}
+): Promise<T> {
+  const sql = admin();
+  await sql.unsafe(`
+    CREATE OR REPLACE FUNCTION export_gate() RETURNS trigger LANGUAGE plpgsql AS
+    $$ BEGIN PERFORM pg_advisory_xact_lock_shared(4242); RETURN NEW; END $$;
+    CREATE TRIGGER export_gate BEFORE INSERT ON awcms_reporting_export_runs
+      FOR EACH ROW EXECUTE FUNCTION export_gate();
+  `);
+  const holder = await sql.reserve();
+
+  try {
+    await holder`SELECT pg_advisory_lock(4242)`;
+    const pending = run();
+
+    for (let waiting = 0; waiting < count;) {
+      await Bun.sleep(20);
+      const rows = await sql`
+        SELECT count(*)::int AS n FROM pg_locks
+        WHERE locktype = 'advisory' AND objid = 4242 AND NOT granted
+      `;
+      waiting = (rows[0] as { n: number }).n;
+    }
+
+    meanwhile();
+    await holder`SELECT pg_advisory_unlock(4242)`;
+
+    return await pending;
+  } finally {
+    await holder`SELECT pg_advisory_unlock_all()`;
+    holder.release();
+    await sql`DROP TRIGGER export_gate ON awcms_reporting_export_runs`;
   }
 }
 
@@ -149,32 +214,35 @@ suite("a request whose transaction is rolled back", () => {
     ).toBeGreaterThanOrEqual(Math.ceil(resolveStatementTimeoutMs() / 1000));
   });
 
-  test("sign-out answers 503 and keeps the cookies", async () => {
-    const cookies = createCookieJar();
-    const session = await signIn(cookies);
+  for (const [sqlstate, status] of [
+    ["40001", 503],
+    ["P0001", 500]
+  ] as const) {
+    test(`sign-out that fails with ${sqlstate} answers ${status} and still clears the cookies`, async () => {
+      const cookies = createCookieJar();
+      expect((await signIn(cookies)).status).toBe(200);
 
-    expect(session.status).toBe(200);
+      const result = await failing(
+        {
+          table: "awcms_sessions",
+          event: "UPDATE",
+          when: "NEW.revoked_at IS NOT NULL"
+        },
+        sqlstate,
+        () =>
+          invoke(logout, {
+            method: "POST",
+            path: "/api/v1/auth/logout",
+            headers: { "x-awcms-tenant-id": tenantId },
+            cookies
+          })
+      );
 
-    const result = await failing(
-      {
-        table: "awcms_sessions",
-        event: "UPDATE",
-        when: "NEW.revoked_at IS NOT NULL"
-      },
-      "40001",
-      () =>
-        invoke(logout, {
-          method: "POST",
-          path: "/api/v1/auth/logout",
-          headers: { "x-awcms-tenant-id": tenantId },
-          cookies
-        })
-    );
-
-    expect(result.status).toBe(503);
-    expect(cookies.has("awcms_session")).toBe(true);
-    expect(cookies.has("awcms_tenant_id")).toBe(true);
-  });
+      expect(result.status).toBe(status);
+      expect(cookies.has("awcms_session")).toBe(false);
+      expect(cookies.has("awcms_tenant_id")).toBe(false);
+    });
+  }
 
   test("an export whose file is already written does not ask for a repeat", async () => {
     const session = await signIn();
@@ -213,5 +281,45 @@ suite("a request whose transaction is rolled back", () => {
     `;
 
     expect((runs[0] as { n: number }).n).toBe(1);
+  });
+
+  test("two requests with one key get one answer", async () => {
+    const token = (await signIn()).body.data!.token;
+    const both = await whileExportRunsWait(2, () =>
+      Promise.all([
+        exportRequest(token, "rollback-export-race"),
+        exportRequest(token, "rollback-export-race")
+      ])
+    );
+
+    expect(both.map((answer) => answer.status)).toEqual([200, 200]);
+    expect(both[0]!.body).toEqual(both[1]!.body);
+  });
+
+  test("a refusal after the file is written does not say to try again", async () => {
+    const token = (await signIn()).body.data!.token;
+
+    try {
+      const answer = await whileExportRunsWait(
+        1,
+        () => exportRequest(token, "rollback-export-refused"),
+        () => {
+          // Opens once the export run has committed, before the transaction
+          // that follows it.
+          const breaker = getDatabaseCircuitBreaker();
+          spyOn(breaker, "recordSuccess").mockImplementationOnce(() => {
+            for (let failure = 0; failure < 20; failure += 1) {
+              breaker.recordFailure(new Date());
+            }
+          });
+        }
+      );
+
+      expect(answer.status).toBe(500);
+      expect(answer.response.headers.get("retry-after")).toBeNull();
+      expect(JSON.stringify(answer.body)).not.toMatch(/try again/i);
+    } finally {
+      resetDatabaseCircuitBreakerForTests();
+    }
   });
 });
