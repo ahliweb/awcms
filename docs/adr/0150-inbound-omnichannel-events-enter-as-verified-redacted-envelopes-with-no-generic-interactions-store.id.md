@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](0150-inbound-omnichannel-events-enter-as-verified-redacted-envelopes-with-no-generic-interactions-store.md)
 
-<!-- i18n-source-hash: sha256:ffac1f07dfe5aca3126d96afb506d0e9e56cfbf1998e42e7153cee12f7cd9de8 -->
+<!-- i18n-source-hash: sha256:e765f6e9a2b17a6dbfefb1080f080c9b99421701937bc39653d9aabdb7b1399d -->
 
 # ADR-0150 — Event masuk omnichannel masuk sebagai envelope terverifikasi dan teredaksi; tidak ada store interaksi generik yang diadmisi
 
@@ -225,3 +225,14 @@ Meta mengirim semua Page atau akun Instagram dari satu app ke satu URL callback,
 - **Tidak berubah.** N5: sel TikTok, Facebook, dan Instagram di tabel ini tidak menerima apa pun sampai ada penghubungnya. Q4 tetap terbuka untuk kanal-kanal ini.
 
 Ditolak: langganan untuk semua akun tenant, karena pendaftar secret lalu bisa menandatangani event untuk akun yang tidak boleh ia konfigurasi. Satu langganan per akun, karena Meta hanya punya satu URL callback per app dan objek.
+
+## Adendum 2026-12-27 — berkas hanya diambil ketika sebuah modul memintanya, dan diserahkan kepada modul itu (Issue #2359, membaca bagian 9)
+
+Bagian 9 menyatakan bahwa media diambil belakangan, dari host yang diizinkan, dengan batas, dan "disimpan (bila perlu) lewat media library". Disetujui pemilik pada 27 Desember 2026 ("Setujui arah di issue (Disarankan)"), hanya untuk WhatsApp:
+
+- **Diminta satu per satu.** Webhook tidak pernah memulai pengambilan. Sebuah modul meminta satu berkas, dan sebuah job mengambilnya.
+- **Disimpan oleh modul yang meminta**, bukan lewat media library: pustaka itu untuk berkas yang diterbitkan tenant, sedangkan foto dari pelanggan punya tujuan, retensi, dan cara penghapusan yang lain.
+- **Lebih ketat daripada bagian 9 di perjalanannya.** Host-nya satu nama yang persis, dan pengalihan tidak diikuti. Ukuran, hash yang diumumkan webhook, dan byte pertama diperiksa sebelum apa pun diserahkan.
+- **Tidak berubah.** Tidak ada isi yang disimpan di sini (N6), dan tidak ada event yang menyebut bahwa sebuah berkas datang atau diambil (N4). Pengirim disimpan sebagai hash berkunci sampai permintaannya dihapus, setelah delapan hari. Tautan antara nomor dan user id tidak disimpan (N7, I7).
+
+Aturan permintaan dan job-nya ada di [ADR-0133](0133-generic-delivery-capability-whatsapp-promotion.id.md), adendum pada hari yang sama.

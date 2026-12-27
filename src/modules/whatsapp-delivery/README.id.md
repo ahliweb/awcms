@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:7bf04f38de768d576b6c8adf3dfdbd369224f26a7d98995645c67e5ed2245008 -->
+<!-- i18n-source-hash: sha256:8e44112775a321018574f9f0a43d115eca2ac06631f47b0e986ce232dad01e64 -->
 
 # `whatsapp_delivery`
 
@@ -70,7 +70,7 @@ Tanpa `WHATSAPP_ENABLED=true`, `enqueue` menjawab `refused: DISABLED` dan tidak 
 
 ## Retensi: `delegated`
 
-Purge lebih dulu mengedaluwarsakan baris non-terminal yang basi (mengosongkan OTP), lalu hanya menghapus baris terminal. DELETE-nya menyebut status akhir (`sent`, `failed`, `cancelled`, `expired`) dan memakai `updated_at` sebagai kursor, sehingga pesan yang menunggu gangguan provider berlalu — atau pengingat yang dijadwalkan berhari-hari ke depan — tidak pernah dihapus. Percobaan dihapus sebelum pesan (urutan FK). Persetujuan dan penekanan tidak pernah dipurge: keduanya adalah keputusan privasi, dan menghapus penekanan akan melanjutkan pengiriman ke orang yang meminta berhenti.
+Purge lebih dulu mengedaluwarsakan baris non-terminal yang basi (mengosongkan OTP), lalu hanya menghapus baris terminal. DELETE-nya menyebut status akhir (`sent`, `failed`, `cancelled`, `expired`) dan memakai `updated_at` sebagai kursor, sehingga pesan yang menunggu gangguan provider berlalu — atau pengingat yang dijadwalkan berhari-hari ke depan — tidak pernah dihapus. Percobaan dihapus sebelum pesan (urutan FK). Persetujuan dan penekanan tidak pernah dipurge: keduanya adalah keputusan privasi, dan menghapus penekanan akan melanjutkan pengiriman ke orang yang meminta berhenti. Permintaan berkas yang dikirim orang ([di bawah](#berkas-yang-dikirim-seseorang-issue-2359)) juga dihapus setelah delapan hari, apa pun statusnya.
 
 ## Permukaan admin
 
@@ -98,9 +98,10 @@ Purge lebih dulu mengedaluwarsakan baris non-terminal yang basi (mengosongkan OT
 
 - **Dikosongkan:** nomor, hash, bentuk tersamar, isi, variabel, teks penyedia, dan id pesan penyedia. Status, waktu, template, dan pengirim tetap.
 - **Dihentikan:** pesan yang menunggu menjadi `cancelled` dengan `recipient_erased`. Pesan yang sedang dikirim menjadi `failed` dengan `outcome_unknown`.
+- **Berkas yang dikirim orang itu:** permintaan yang menunggu dibatalkan (`sender_erased`), yang lain dilepas tautannya. Berkas yang sudah diserahkan harus dihapus oleh modulnya.
 - **Disimpan:** hash berkunci dari supresi atau persetujuan yang ditarik, sehingga nomor itu tetap ditolak. Daftar admin menampilkan baris seperti itu sebagai `[erased]`. Menghapus barisnya mencabut larangan, dan tidak ada lagi yang dapat melihat milik siapa baris itu.
 - **Dilepas tautannya:** persetujuan yang masih berlaku. Pemasaran butuh persetujuan baru.
-- **Ditolak:** saat ada penahanan hukum atas pesan, percobaan kirim, atau jendela balasan (`held`, atau `409 ERASURE_BLOCKED`), dan oleh port bila `WHATSAPP_RECIPIENT_HASH_KEYS` tidak dapat dipakai (`misconfigured`). Pada keduanya tidak ada yang ditulis.
+- **Ditolak:** saat ada penahanan hukum atas pesan, percobaan kirim, jendela balasan, atau permintaan media (`held`, atau `409 ERASURE_BLOCKED`), dan oleh port bila `WHATSAPP_RECIPIENT_HASH_KEYS` tidak dapat dipakai (`misconfigured`). Pada keduanya tidak ada yang ditulis.
 - **Jangan mencabut kunci dari ring** selama larangan yang dibuat dengannya harus berlaku: setelah penghapusan, hash-nya tidak dapat dihitung ulang.
 
 Port hanya berjalan sebagai `awcms_app`, tidak memeriksa akses, dan menulis satu baris audit berisi hitungan. Panggil sebelum Anda melupakan nomornya, di transaksi yang sama, dan hentikan dulu pengantrean untuk orang itu. Yang tidak terjangkau (salinan di penyedia, cadangan, log dengan nomor tersamar) tercantum di [ADR-0133](../../../docs/adr/0133-generic-delivery-capability-whatsapp-promotion.id.md).
@@ -435,6 +436,47 @@ Apa yang diterima handler, yang wajib dilakukan, dan yang dilarang tertulis di t
 - Tenant yang menonaktifkan modul itu tidak memberinya apa pun, dan pesan-pesan itu tidak dikirim lagi kemudian. `handlersSkipped` di `whatsapp.meta_webhook.accepted` menghitungnya.
 
 `bun run extension-points:check` memeriksa deklarasinya.
+
+### Berkas yang dikirim seseorang (Issue #2359)
+
+Penangan menerima id berkas, bukan berkasnya. Modul yang menginginkan berkasnya mendeklarasikan penerima dan memintanya satu per satu (ADR-0133 dan ADR-0150, adendum 27 Desember 2026):
+
+```ts
+// module.ts of the module that wants the file
+dependencies: ["whatsapp_delivery"],
+whatsappMediaReceivers: [
+  {
+    key: "helpdesk.files",
+    description: "Stores files customers send to the helpdesk.",
+    receive: storeCustomerFile // (input) => Promise<void>
+  }
+]
+
+// in its own job, or when a member of staff opens the message
+await whatsapp.requestInboundMedia(tx, {
+  tenantId, receiver: "helpdesk.files", reference: attachment.id,
+  accountId, mediaId, sha256, // of the inbound message
+  sender, sentAt // `sender` and `at` of the inbound message
+});
+```
+
+Apa yang wajib dan dilarang bagi penerima tertulis pada tipenya, [`whatsapp-media-contract.ts`](../_shared/whatsapp-media-contract.ts). Ringkasnya: simpan byte-nya, jangan buka apa pun, terima `requestId` yang sama dua kali, pindai malware sendiri, hapus berkasnya ketika orangnya dihapus.
+
+| Jawaban                 | Artinya                                                                                                   |
+| ----------------------- | --------------------------------------------------------------------------------------------------------- |
+| `requested`             | berkasnya datang belakangan                                                                               |
+| `duplicate`             | sudah pernah diminta dengan rujukan ini; `getInboundMediaStatus` menyebut hasilnya                        |
+| `DISABLED`              | `WHATSAPP_ENABLED` atau `WHATSAPP_MEDIA_FETCH_ENABLED` tidak menyala                                      |
+| `INPUT_INVALID`         | nilai dalam bentuk lain, atau kunci yang tidak dikenal                                                    |
+| `RECEIVER_UNKNOWN`      | tidak ada modul yang mendeklarasikannya                                                                   |
+| `ACCOUNT_NOT_SUPPORTED` | bukan nomor Meta aktif milik tenant ini                                                                   |
+| `EXPIRED`               | lebih dari tujuh hari; Meta sudah menghapusnya                                                            |
+| `RATE_LIMITED`          | sudah 1.000 berkas milik tenant yang menunggu                                                             |
+| `MISCONFIGURED`         | `WHATSAPP_RECIPIENT_HASH_KEYS` tidak ada: penghapusan tidak akan menemukan permintaannya                  |
+
+- **Jangan meminta dari penangan pesan masuk**: ia hanya boleh menulis tabelnya sendiri, dan cara itu akan mengambil semua yang dikirim orang asing.
+- **Yang disimpan** ada di `sql/1070`: id, hash yang diumumkan, rujukan Anda, dan hash berkunci dari pengirim. Tidak pernah berkasnya, namanya, atau alamatnya.
+- **Job yang mengambil berkasnya belum ada di versi ini.** Biarkan `WHATSAPP_MEDIA_FETCH_ENABLED` mati: permintaan hanya akan menunggu sampai dihapus.
 
 ### Belum dikerjakan di sini (langkah manusia dan tindak lanjut)
 

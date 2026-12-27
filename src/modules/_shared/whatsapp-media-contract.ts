@@ -1,0 +1,91 @@
+/**
+ * A file somebody sent over WhatsApp, handed to a module of the app (Issue
+ * #2359, ADR-0133 and ADR-0150 addenda of 27 December 2026).
+ *
+ * Pure types, in `_shared`, like every descriptor-declared extension point
+ * (ADR-0164). `whatsapp_delivery` keeps no file. A module that wants one
+ * declares a receiver in its OWN `module.ts`
+ * (`ModuleDescriptor.whatsappMediaReceivers`) and asks for each file with
+ * `WhatsappDeliveryPort.requestInboundMedia`. Nothing is fetched by itself, and
+ * the platform declares no receiver.
+ */
+
+/** Found in the first bytes of the file, never Meta's or the sender's claim. */
+export type WhatsappMediaMimeType =
+  | "application/pdf"
+  | "image/jpeg"
+  | "image/png"
+  | "image/webp"
+  | "audio/aac"
+  | "audio/amr"
+  | "audio/mpeg"
+  | "audio/mp4"
+  | "audio/ogg"
+  | "video/3gpp"
+  | "video/mp4";
+
+/** Why there is no file. None of them is tried again. */
+export type WhatsappMediaFailureReason =
+  /** Meta keeps a file for seven days. */
+  | "expired"
+  | "too_large"
+  /** The number was disconnected, or its access was withdrawn. */
+  | "account_unavailable"
+  | "type_not_supported"
+  /** Not the file the webhook announced. */
+  | "hash_mismatch"
+  /** Meta named an address that is not its own file host. */
+  | "refused"
+  /** Every attempt failed. */
+  | "not_fetched";
+
+export type WhatsappMediaResult =
+  | {
+      kind: "file";
+      bytes: Uint8Array;
+      mimeType: WhatsappMediaMimeType;
+      /** 64 lower-case hex characters, computed from `bytes`. */
+      sha256: string;
+    }
+  | { kind: "failed"; reason: WhatsappMediaFailureReason };
+
+export type WhatsappMediaReceiveInput = {
+  tenantId: string;
+  requestId: string;
+  /** What the module gave when it asked. */
+  reference: string;
+  result: WhatsappMediaResult;
+  /** Fires when the time for this hand-over is over. */
+  signal: AbortSignal;
+  /**
+   * Runs `fn` in one short transaction of this tenant, as `awcms_worker`: no
+   * storage call inside.
+   */
+  runInTenant<T>(fn: (tx: Bun.SQL) => Promise<T>): Promise<T>;
+};
+
+export type ModuleWhatsappMediaReceiver = {
+  /** `<moduleKey>.<name>`, lower-case snake case. */
+  key: string;
+  description: string;
+  /**
+   * Called by `bun run whatsapp:media:fetch`, outside any transaction, once a
+   * request has ended with a file or without one. Only for a tenant that has not
+   * switched the module off.
+   *
+   * - Store the bytes and leave. Do NOT open, unpack or convert them here: this
+   *   job holds the key ring of every tenant's sender credentials, and the file
+   *   comes from a stranger. Scan it in your own job before anybody opens it.
+   * - It may be called AGAIN with the same `requestId`, when the job stopped
+   *   just after it returned. Store under that id, so that twice is once.
+   * - Throw when the file cannot be stored right now. It is fetched and handed
+   *   over again later, a few times. Only the NAME of the error is logged.
+   * - Stop when `signal` fires; what is returned after that is ignored.
+   * - Erase the file yourself when the person is erased: this module forgets
+   *   the link to the sender and cannot find it any more.
+   *
+   * `runInTenant` is the agreed way to the database, not a sandbox. A module
+   * that declares a receiver needs a security review.
+   */
+  receive: (input: WhatsappMediaReceiveInput) => Promise<void>;
+};

@@ -304,7 +304,8 @@ suite("a request for a file somebody sent (#2359)", () => {
         accountId: crypto.randomUUID()
       });
       await getAdminSql()`
-        UPDATE awcms_channel_accounts SET deleted_at = now()
+        UPDATE awcms_channel_accounts
+        SET deleted_at = now(), deleted_by = ${world.actorA}, status = 'deleted'
         WHERE id = ${world.a1.id}
       `;
       await refusedWith("ACCOUNT_NOT_SUPPORTED");

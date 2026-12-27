@@ -89,6 +89,10 @@ import { readEligibilityFacts } from "./whatsapp-consent-directory";
 import { decideMetaSendForMessage } from "./whatsapp-meta-directory";
 import { emitWhatsappMessageEvent } from "./whatsapp-event-emit";
 import {
+  getInboundMediaStatus,
+  requestInboundMedia
+} from "./whatsapp-media-requests";
+import {
   logSenderRefusal,
   resolveEnqueueSender
 } from "./whatsapp-sender-directory";
@@ -628,5 +632,7 @@ export const whatsappDeliveryPortAdapter: WhatsappDeliveryPort = {
   enqueue: (tx, input) => enqueueWhatsappMessage(tx, input),
   getStatusByCorrelation: getWhatsappStatusByCorrelation,
   cancelByCorrelation: cancelWhatsappByCorrelation,
-  eraseRecipient: (tx, input) => eraseWhatsappRecipient(tx, input)
+  eraseRecipient: (tx, input) => eraseWhatsappRecipient(tx, input),
+  requestInboundMedia: (tx, input) => requestInboundMedia(tx, input),
+  getInboundMediaStatus
 };

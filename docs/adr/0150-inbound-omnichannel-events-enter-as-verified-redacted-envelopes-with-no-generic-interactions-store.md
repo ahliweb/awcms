@@ -223,3 +223,14 @@ Meta sends every Page or Instagram account of an app to one callback URL, and Ti
 - **Unchanged.** N5: this table's TikTok, Facebook and Instagram cells accept nothing until a connector exists. Q4 stays open for these channels.
 
 Rejected: a subscription for every account of the tenant, because whoever registers the secret could then sign events for accounts they may not configure. One subscription per account, because Meta has a single callback URL per app and object.
+
+## Addendum 2026-12-27 — a file is fetched only when a module asks, and handed to that module (Issue #2359, reads section 9)
+
+Section 9 says that media is fetched later, from allowed hosts, with limits, "stored (if at all) through the media library". Approved by the owner on 27 December 2026 ("Setujui arah di issue (Disarankan)"), for WhatsApp only:
+
+- **Asked for one by one.** A webhook never starts a fetch. A module asks for one file, and a job fetches it.
+- **Stored by the module that asked**, not through the media library: that library is for files a tenant publishes, and a customer's photo has another purpose, another retention and another way to be erased.
+- **Stricter than section 9 on the way there.** The host is one exact name, and no redirect is followed. Size, the hash the webhook announced and the first bytes are checked before anything is handed over.
+- **Unchanged.** No content is stored here (N6), and no event says that a file came or was fetched (N4). The sender is kept as a keyed hash until the request is deleted, after eight days. No link between a number and a user id is stored (N7, I7).
+
+The rules of the request and the job are in [ADR-0133](0133-generic-delivery-capability-whatsapp-promotion.md), addendum of the same day.

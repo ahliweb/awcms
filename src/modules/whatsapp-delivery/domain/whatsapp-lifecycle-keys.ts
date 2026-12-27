@@ -15,3 +15,6 @@ export const WHATSAPP_SERVICE_WINDOWS_LIFECYCLE_KEY =
   "whatsapp_delivery.service_windows";
 export const WHATSAPP_WEBHOOK_RECEIPTS_LIFECYCLE_KEY =
   "whatsapp_delivery.webhook_receipts";
+/** Issue #2359. */
+export const WHATSAPP_MEDIA_REQUESTS_LIFECYCLE_KEY =
+  "whatsapp_delivery.media_requests";

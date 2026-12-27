@@ -574,6 +574,8 @@ export const RULES: readonly Rule[] = [
   { name: "WHATSAPP_ENABLED", required: false, type: "bool" },
   // Issue #2342: files with a reply. Off by default.
   { name: "WHATSAPP_ATTACHMENTS_ENABLED", required: false, type: "bool" },
+  // Issue #2359: files people sent, for a module that asks. Off by default.
+  { name: "WHATSAPP_MEDIA_FETCH_ENABLED", required: false, type: "bool" },
   {
     name: "WHATSAPP_PROVIDER",
     required: false,
