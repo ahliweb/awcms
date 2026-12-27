@@ -13243,8 +13243,9 @@ export const DEFINER_OWNER_ROLES: readonly string[] = [
   // policies to those leads, nothing else.
   "awcms_crm_lead_notice_reader",
   // sql/1081 (Issue #2378): owns the yes or no on whether the sweep erased the
-  // identity of one former customer; column SELECT of three lead columns, bounded
-  // by one RESTRICTIVE policy to the leads where it did, nothing else.
+  // identity of one former customer and nothing was entered again; column SELECT
+  // of four lead columns and three contact-point columns (no value), bounded by
+  // two RESTRICTIVE policies, nothing else.
   "awcms_crm_lead_identity_erased_reader",
   // sql/720 (Issue #1674, option A): owns the website-form intake function, the
   // ONLY way the event dispatcher makes a lead; column SELECT on what it reads,

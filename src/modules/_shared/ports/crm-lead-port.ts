@@ -289,12 +289,21 @@ export interface CrmLeadPort {
    * Such a lead stays `open`, so `listErasedLeadIds` does not name it. An
    * anonymised one is named there and not here: ask both.
    *
+   * An id is answered only while nothing is left to erase. When staff enter a
+   * name or a contact again, it drops out until the sweep has erased that too.
+   *
    * No date is answered. Ask at least daily about the leads you told before the
-   * erasure: a new id was then erased since your last question. A lead drops out
-   * again when the relationship is reported active or the conversion is
-   * reversed, so do not wait: that person is then missed. A deleted lead is
-   * answered too. An id that is not a UUID is ignored. Order is not
-   * promised.
+   * erasure: a new id was then erased since your last question.
+   *
+   * Even a punctual daily job MISSES a person when, between the erasure and the
+   * next question, the relationship is reported active, the conversion is
+   * reversed, or a name or contact is entered again. In the first two cases
+   * nobody tells them, although the erasure cannot be undone. In the third they
+   * are told only after a next erasure, if there is one. Closing that needs a
+   * mark that survives, which is not decided.
+   *
+   * At most 1,000 ids in one question; more throws a `RangeError`. A deleted lead
+   * is answered too. An id that is not a UUID is ignored. Order is not promised.
    */
   listIdentityErasedLeadIds(
     tx: Bun.SQL,

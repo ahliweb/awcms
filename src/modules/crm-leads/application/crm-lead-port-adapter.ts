@@ -30,6 +30,9 @@ import { readLead } from "./lead-directory";
 import { recordConversion, reverseConversion } from "./lead-lifecycle";
 import { recordRelationshipEnd } from "./relationship-end-directory";
 
+/** Each id costs one call of a database function (sql/1081). */
+const MAX_IDENTITY_ERASED_IDS = 1000;
+
 /**
  * `ring` is an ARGUMENT and never read here: jobs import this file, and no job
  * is given the contact keys. Without it `resolveContactDestination` answers
@@ -139,6 +142,13 @@ export function createCrmLeadPortAdapter(ring?: KeyRing): CrmLeadPort {
     },
 
     async listIdentityErasedLeadIds(tx, tenantId, leadIds): Promise<string[]> {
+      // Refused, not cut: an id left out would read as "not erased".
+      if (leadIds.length > MAX_IDENTITY_ERASED_IDS) {
+        throw new RangeError(
+          `listIdentityErasedLeadIds takes at most ${MAX_IDENTITY_ERASED_IDS} lead ids`
+        );
+      }
+
       const asked = [
         ...new Set(leadIds.filter(isUuid).map((id) => id.toLowerCase()))
       ];

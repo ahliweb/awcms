@@ -17,15 +17,28 @@
 -- question. A column grant on `identity_erased_at` would have given the time of
 -- every erasure to every job.
 --
--- The answer is no again when the relationship is reported active, when the
+-- ## Yes means that nothing is left
+--
+-- The marker alone is not enough: staff can enter a name or a contact again after
+-- the erasure, and the marker stays. The person would then be told "erased" while
+-- the data is there. So the answer is yes only when the sweep would find nothing
+-- to erase: no display name and no contact point with `erased_at IS NULL`, revoked
+-- ones included, as in `awcms_crm_lead_retention_due` (sql/1008). Change them
+-- together. Once the sweep has erased the new data too, the answer is yes again.
+--
+-- The answer is no as well when the relationship is reported active, when the
 -- conversion is reversed, or when the lead is anonymised (its `status` says so
--- then): the trigger of sql/1008 empties the marker.
+-- then): the trigger of sql/1008 empties the marker. A person for whom that
+-- happens before the next question is then told by nobody. Closing that needs a
+-- mark that survives, which is not decided.
 --
 -- ## Two bounds
 --
 -- As in sql/1080: the function answers for the transaction's tenant alone, and
--- its owner, a role that cannot log in, reads three columns and sees ONLY leads
--- whose identity was erased. `security:readiness` pins both.
+-- its owner is a role that cannot log in. It sees ONLY leads whose identity was
+-- erased and that have no name, so its right on `display_name` never shows one,
+-- and of the contact points of those leads only THAT an unerased one exists: it
+-- has no right on any value. `security:readiness` pins all of it.
 --
 -- Additive: no table or row is changed.
 
@@ -43,14 +56,21 @@ END
 $$;
 
 GRANT USAGE ON SCHEMA public TO awcms_crm_lead_identity_erased_reader;
-GRANT SELECT (id, tenant_id, identity_erased_at)
+GRANT SELECT (id, tenant_id, identity_erased_at, display_name)
   ON awcms_crm_leads TO awcms_crm_lead_identity_erased_reader;
+GRANT SELECT (tenant_id, lead_id, erased_at)
+  ON awcms_crm_lead_contact_points TO awcms_crm_lead_identity_erased_reader;
 
--- 2. The floor. RESTRICTIVE: it narrows what the tenant isolation allows.
+-- 2. The floors. RESTRICTIVE: they narrow what the tenant isolation allows.
 CREATE POLICY awcms_crm_leads_identity_erased_reader_floor
   ON awcms_crm_leads AS RESTRICTIVE FOR SELECT
   TO awcms_crm_lead_identity_erased_reader
-  USING (identity_erased_at IS NOT NULL);
+  USING (identity_erased_at IS NOT NULL AND display_name IS NULL);
+
+CREATE POLICY awcms_crm_lead_contact_points_identity_erased_reader_floor
+  ON awcms_crm_lead_contact_points AS RESTRICTIVE FOR SELECT
+  TO awcms_crm_lead_identity_erased_reader
+  USING (erased_at IS NULL AND EXISTS (SELECT 1 FROM awcms_crm_leads l WHERE l.tenant_id = awcms_crm_lead_contact_points.tenant_id AND l.id = awcms_crm_lead_contact_points.lead_id));
 
 -- 3. The one way in. READ ONLY.
 CREATE FUNCTION awcms_crm_lead_identity_erased(
@@ -79,12 +99,18 @@ BEGIN
     WHERE l.tenant_id = p_tenant_id
       AND l.id = p_lead_id
       AND l.identity_erased_at IS NOT NULL
+      AND l.display_name IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM awcms_crm_lead_contact_points c
+        WHERE c.tenant_id = l.tenant_id AND c.lead_id = l.id
+          AND c.erased_at IS NULL
+      )
   );
 END;
 $function$;
 
 COMMENT ON FUNCTION awcms_crm_lead_identity_erased(uuid, uuid) IS
-  'Issue #2378. True when the retention sweep erased the display name and the contact points of this converted lead of the transaction tenant (identity_erased_at is set). No date and no value. False for an unknown lead, an anonymised one, and one whose relationship is active again or whose conversion was reversed. Refuses any other tenant. READ ONLY. SECURITY DEFINER owned by awcms_crm_lead_identity_erased_reader; EXECUTE for awcms_worker.';
+  'Issue #2378. True when the retention sweep erased the display name and the contact points of this converted lead of the transaction tenant (identity_erased_at is set) and neither is there again: no display name and no contact point with erased_at NULL, the condition of awcms_crm_lead_retention_due; change them together. No date and no value. False for an unknown lead, an anonymised one, and one whose relationship is active again or whose conversion was reversed. Refuses any other tenant. READ ONLY. SECURITY DEFINER owned by awcms_crm_lead_identity_erased_reader; EXECUTE for awcms_worker.';
 
 REVOKE ALL ON FUNCTION awcms_crm_lead_identity_erased(uuid, uuid) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION awcms_crm_lead_identity_erased(uuid, uuid)

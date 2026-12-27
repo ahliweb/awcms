@@ -249,8 +249,9 @@ export const checkCrmLeadNoticeReader = (db: Bun.SQL): Promise<string[]> =>
 
 /**
  * sql/1081: whether the sweep erased the identity of ONE former customer, yes or
- * no, for the notice after the erasure. The floor shows its owner role only leads
- * where that happened.
+ * no, for the notice after the erasure, and no while a name or a contact is there
+ * again. The floors show its owner role only nameless leads where the erasure
+ * happened, and that an unerased contact point of theirs exists.
  */
 export const CRM_LEAD_IDENTITY_ERASED_READER_ROLE =
   "awcms_crm_lead_identity_erased_reader";
@@ -260,7 +261,7 @@ export const CRM_LEAD_IDENTITY_ERASED_FUNCTION: PinnedDefinerFunction = {
   owner: CRM_LEAD_IDENTITY_ERASED_READER_ROLE,
   executors: ["awcms_worker"],
   returns: "boolean",
-  body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not a \"no\" -- that reads as \"nothing was erased\". IF v_context IS NULL OR p_tenant_id IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'an erased identity is read only for the transaction tenant' USING ERRCODE = '42501'; END IF; RETURN EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.id = p_lead_id AND l.identity_erased_at IS NOT NULL ); END;"
+  body: "DECLARE v_context text := nullif(current_setting('app.current_tenant_id', true), ''); BEGIN -- Only the transaction's own tenant: a wrong argument is an error, not a \"no\" -- that reads as \"nothing was erased\". IF v_context IS NULL OR p_tenant_id IS NULL OR v_context::uuid IS DISTINCT FROM p_tenant_id THEN RAISE EXCEPTION 'an erased identity is read only for the transaction tenant' USING ERRCODE = '42501'; END IF; RETURN EXISTS ( SELECT 1 FROM awcms_crm_leads l WHERE l.tenant_id = p_tenant_id AND l.id = p_lead_id AND l.identity_erased_at IS NOT NULL AND l.display_name IS NULL AND NOT EXISTS ( SELECT 1 FROM awcms_crm_lead_contact_points c WHERE c.tenant_id = l.tenant_id AND c.lead_id = l.id AND c.erased_at IS NULL ) ); END;"
 };
 
 export const CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICIES: readonly PinnedPolicy[] =
@@ -270,15 +271,32 @@ export const CRM_LEAD_IDENTITY_ERASED_FLOOR_POLICIES: readonly PinnedPolicy[] =
       policy: "awcms_crm_leads_identity_erased_reader_floor",
       role: CRM_LEAD_IDENTITY_ERASED_READER_ROLE,
       command: "r",
-      expression: "(identity_erased_at IS NOT NULL)"
+      expression:
+        "((identity_erased_at IS NOT NULL) AND (display_name IS NULL))"
+    },
+    {
+      table: "awcms_crm_lead_contact_points",
+      policy: "awcms_crm_lead_contact_points_identity_erased_reader_floor",
+      role: CRM_LEAD_IDENTITY_ERASED_READER_ROLE,
+      command: "r",
+      expression:
+        "((erased_at IS NULL) AND (EXISTS ( SELECT 1\n   FROM awcms_crm_leads l\n  WHERE ((l.tenant_id = awcms_crm_lead_contact_points.tenant_id) AND (l.id = awcms_crm_lead_contact_points.lead_id)))))"
     }
   ];
 
-/** EVERY privilege that role holds: three columns, all of them reads. */
+/**
+ * EVERY privilege that role holds: reads only. `display_name` is only tested for
+ * NULL, and the floor hides every lead that has one. No value of a contact point.
+ */
 export const CRM_LEAD_IDENTITY_ERASED_READER_COLUMN_GRANTS: Readonly<
   Record<string, Readonly<Record<"SELECT", readonly string[]>>>
 > = {
-  awcms_crm_leads: { SELECT: ["id", "identity_erased_at", "tenant_id"] }
+  awcms_crm_leads: {
+    SELECT: ["display_name", "id", "identity_erased_at", "tenant_id"]
+  },
+  awcms_crm_lead_contact_points: {
+    SELECT: ["erased_at", "lead_id", "tenant_id"]
+  }
 };
 
 export const checkCrmLeadIdentityErasedReader = (
