@@ -248,7 +248,9 @@ person:
 - a table without one is kept by a hold on any descriptor of its module, so a
   hold on an `identity_access.*` descriptor also keeps the accounts, identities,
   external identities, machine credentials and authentication policies, and a
-  hold on a `crm_leads.*` descriptor the contact reveal budgets;
+  hold on a `crm_leads.*` descriptor the contact reveal budgets. Everybody has an
+  account, so a hold on any `identity_access.*` descriptor refuses every full
+  erasure request in the tenant until it is released;
 - a tenant-wide hold keeps every table.
 
 Nothing is erased, the refusal is audited with the holds that caused it, and

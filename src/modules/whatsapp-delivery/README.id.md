@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](README.md)
 
-<!-- i18n-source-hash: sha256:5b4c8a4d5472a2aabad12026dd22f3e3024138e5ee4a17b1b55f89a75a35f03f -->
+<!-- i18n-source-hash: sha256:03fbdee9fcb5bb49b39b9a8eb56041f0892938e08ee5c4b44147198f030607ee -->
 
 # `whatsapp_delivery`
 
@@ -102,7 +102,7 @@ Purge lebih dulu mengedaluwarsakan baris non-terminal yang basi (mengosongkan OT
 - **Dikosongkan:** nomor, hash, bentuk tersamar, isi, variabel, teks penyedia, dan id pesan penyedia. Status, waktu, template, dan pengirim tetap.
 - **Dihentikan:** pesan yang menunggu menjadi `cancelled` dengan `recipient_erased`. Pesan yang sedang dikirim menjadi `failed` dengan `outcome_unknown`.
 - **Berkas yang dikirim orang itu:** permintaan yang menunggu dibatalkan (`sender_erased`), yang lain dilepas tautannya. Berkas yang sudah diserahkan harus dihapus oleh modulnya. Modul memanggil `eraseRecipient` dulu dan menghapus berkasnya sendiri sesudahnya, dalam transaksi yang sama: panggilan itu menunggu berkas yang sedang dicatat saat itu. Permintaan subjek data yang disetujui tidak menjaga urutan itu; lihat "Berkas yang dikirim seseorang".
-- **Disimpan:** hash berkunci dari supresi atau persetujuan yang ditarik, sehingga nomor itu tetap ditolak. Daftar admin menampilkan baris seperti itu sebagai `[erased]`. Menghapus barisnya mencabut larangan, dan tidak ada lagi yang dapat melihat milik siapa baris itu.
+- **Disimpan:** hash berkunci dari supresi atau persetujuan yang ditarik, sehingga nomor itu tetap ditolak. Daftar admin menampilkan baris seperti itu sebagai `[erased]`. Menghapus barisnya mencabut larangan, dan tidak ada lagi yang dapat melihat milik siapa baris itu. Penahanan hukum atas daftar itu atau atas seluruh tenant menolak penghapusannya (`409 LEGAL_HOLD_ACTIVE`).
 - **Dilepas tautannya:** persetujuan yang masih berlaku. Pemasaran butuh persetujuan baru.
 - **Ditolak:** saat ada penahanan hukum atas pesan, percobaan kirim, jendela balasan, permintaan media, persetujuan, atau supresi (`held`, atau `409 ERASURE_BLOCKED`), dan oleh port bila `WHATSAPP_RECIPIENT_HASH_KEYS` tidak dapat dipakai (`misconfigured`). Pada keduanya tidak ada yang dihapus.
 - **Jangan mencabut kunci dari ring** selama larangan yang dibuat dengannya harus berlaku: setelah penghapusan, hash-nya tidak dapat dihitung ulang.

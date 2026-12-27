@@ -263,6 +263,7 @@ export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
         tenantId,
         {
           featuredMediaId: input.featuredMediaId,
+          bodyPortableText: input.bodyPortableText,
           contentJson: input.contentJson
         },
         mediaLibraryPortAdapter
@@ -283,7 +284,10 @@ export const PATCH: APIRoute = async ({ request, params, cookies, locals }) => {
       await validateVideoNewsThumbnailReferencesForFullOnlineR2Mode(
         tx,
         tenantId,
-        input.contentJson,
+        {
+          bodyPortableText: input.bodyPortableText,
+          contentJson: input.contentJson
+        },
         mediaLibraryPortAdapter
       );
 

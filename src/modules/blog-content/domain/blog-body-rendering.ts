@@ -4,6 +4,7 @@ import {
   collectRenderableVideoNewsThumbnailMediaObjectIds,
   renderContentJsonToHtml
 } from "./content-block-rendering";
+import { portableTextMediaProjection } from "./content-block-media-references";
 import {
   renderPortableTextToHtml,
   type PortableTextRenderOptions
@@ -106,56 +107,6 @@ export function renderBlogBodyHtml(
         options
       )
     : renderContentJsonToHtml(body.contentJson, resolvedMediaUrls);
-}
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-/**
- * Projects a Portable Text document into the `{ blocks: [...] }` shape the
- * existing reference collectors read.
- *
- * Deliberately a shape adapter rather than a second extractor: "which gallery
- * item references a media object" is a rule with a write-time half
- * (`collectGalleryImageReferences` decides what must be verified before a post is
- * stored) and a render-time half. Re-implementing the UUID check, the
- * image-only filter and the missing-vs-malformed distinction here would give the
- * two halves two chances to drift, and the symptom of that drift is an image an
- * editor placed that silently renders nothing.
- *
- * Only the two media-bearing node types are projected — prose blocks reference
- * no media, and `portableTextToContentBlocks` cannot be reused for this because
- * it assumes a well-formed document and this input comes straight from jsonb.
- */
-function portableTextMediaProjection(
-  document: unknown
-): Record<string, unknown> {
-  if (!Array.isArray(document)) {
-    return {};
-  }
-
-  const blocks: Record<string, unknown>[] = [];
-
-  for (const node of document) {
-    if (!isRecord(node)) {
-      continue;
-    }
-
-    if (node._type === "gallery") {
-      blocks.push({ type: "gallery", items: node.items });
-      continue;
-    }
-
-    if (node._type === "videoNews") {
-      blocks.push({
-        type: "video_news",
-        thumbnailMediaObjectId: node.thumbnailMediaObjectId
-      });
-    }
-  }
-
-  return { blocks };
 }
 
 function unionInOrder(...lists: readonly string[][]): string[] {

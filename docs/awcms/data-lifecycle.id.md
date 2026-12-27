@@ -1,6 +1,6 @@
 🇮🇩 Bahasa Indonesia · 🇬🇧 [English (source)](data-lifecycle.md)
 
-<!-- i18n-source-hash: sha256:083b73705b5a9c1c47e8f0a3a3626da0bf208b8bc30eea222b4e05c34e53c046 -->
+<!-- i18n-source-hash: sha256:21d86725ab3dd789c59796bf99639978978e62c8189493e02bc5d70d20dffef0 -->
 
 # Data Lifecycle — panduan operasional dan kepatuhan
 
@@ -252,7 +252,9 @@ oleh penghapusan:
   modulnya, sehingga penahanan atas deskriptor `identity_access.*` juga menjaga
   akun, identitas, identitas eksternal, kredensial mesin, dan kebijakan
   autentikasi, dan penahanan atas deskriptor `crm_leads.*` menjaga anggaran
-  pengungkapan kontak;
+  pengungkapan kontak. Setiap orang punya akun, sehingga penahanan atas
+  deskriptor `identity_access.*` mana pun menolak semua permintaan penghapusan
+  penuh di tenant itu sampai dilepas;
 - penahanan seluruh tenant menjaga semua tabel.
 
 Tidak ada yang dihapus, penolakannya dicatat di audit beserta penahanan

@@ -100,7 +100,7 @@ The purge first expires stale non-terminal rows (clearing an OTP), then deletes 
 - **Emptied:** number, hash, masked form, body, variables, provider text and provider message id. Status, times, template and sender stay.
 - **Stopped:** a waiting message becomes `cancelled` with `recipient_erased`. One that is being sent becomes `failed` with `outcome_unknown`.
 - **Files the person sent:** a waiting request is cancelled (`sender_erased`), the others are unlinked. A file already handed over is the module's to erase. The module calls `eraseRecipient` first and erases its own files after it, in the same transaction: the call waits for a file that is being recorded at that moment. An approved data-subject request does not keep that order; see "A file somebody sent".
-- **Kept:** the keyed hash of a suppression or a withdrawn consent, so the number stays refused. The admin list shows such a row as `[erased]`. Deleting it lifts the ban, and nobody can see any more whose it was.
+- **Kept:** the keyed hash of a suppression or a withdrawn consent, so the number stays refused. The admin list shows such a row as `[erased]`. Deleting it lifts the ban, and nobody can see any more whose it was. A legal hold on the list or on the tenant refuses the deletion (`409 LEGAL_HOLD_ACTIVE`).
 - **Unlinked:** a granted consent. Marketing needs a new one.
 - **Refused:** under a legal hold on the messages, attempts, reply windows, media requests, consents or suppressions (`held`, or `409 ERASURE_BLOCKED`), and by the port without a usable `WHATSAPP_RECIPIENT_HASH_KEYS` (`misconfigured`). In both cases nothing is erased.
 - **Do not remove a key from the ring** while a ban made under it must hold: after an erasure its hash cannot be computed again.

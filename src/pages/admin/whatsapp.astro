@@ -739,6 +739,9 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
                             "Allow WhatsApp messages to this number again? Delivery to it was stopped on purpose."
                           )}
                           data-suppression-id={entry.id}
+                          data-msg-held={t(
+                            "A legal hold applies to this list, so the entry cannot be removed. Release the hold first."
+                          )}
                         >
                           {t("Allow again")}
                         </button>
@@ -880,7 +883,9 @@ const provider = isKnownWhatsappProvider(process.env.WHATSAPP_PROVIDER)
       (errorCode) =>
         errorCode === "RESOURCE_NOT_FOUND"
           ? "That entry was already removed."
-          : "Could not remove that entry. Please try again."
+          : errorCode === "LEGAL_HOLD_ACTIVE" && button.dataset.msgHeld
+            ? button.dataset.msgHeld
+            : "Could not remove that entry. Please try again."
     );
   });
 

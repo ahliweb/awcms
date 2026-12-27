@@ -351,6 +351,17 @@ function validateVideoNewsNode(
   if (typeof node.videoId !== "string" || node.videoId.length === 0) {
     pushError(errors, `${path}.videoId`, "videoId is required.");
   }
+
+  if (
+    node.thumbnailMediaObjectId !== undefined &&
+    typeof node.thumbnailMediaObjectId !== "string"
+  ) {
+    pushError(
+      errors,
+      `${path}.thumbnailMediaObjectId`,
+      "thumbnailMediaObjectId must be a string."
+    );
+  }
 }
 
 export type PortableTextValidationResult =

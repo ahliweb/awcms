@@ -15518,7 +15518,7 @@ Records a `manual` or `stop_reply` suppression; waiting transactional and market
 - **operationId**: `deleteWhatsappSuppression`
 - **Security**: bearerAuth + tenantHeader
 
-A hard delete: a suppression is a live operational flag, not master data with a restore workflow. High-risk because it RESUMES sending to a number that was stopped, so it is audited at warning severity with the original reason. Not idempotency-keyed: a second call finds nothing and answers 404. Requires `whatsapp_delivery.suppressions.delete`.
+A hard delete: a suppression is a live operational flag, not master data with a restore workflow. High-risk because it RESUMES sending to a number that was stopped, so it is audited at warning severity with the original reason. Not idempotency-keyed: a second call finds nothing and answers 404. Refused with 409 `LEGAL_HOLD_ACTIVE` while a legal hold on the tenant or on this list applies; the entry stays and the refusal is audited. Requires `whatsapp_delivery.suppressions.delete`.
 
 **Parameters**
 
@@ -15535,6 +15535,7 @@ A hard delete: a suppression is a live operational flag, not master data with a 
 | 401    | Missing or invalid session.                                                                                    | [`ApiError`](#standard-error-envelope) |
 | 403    | Access denied by RBAC/ABAC.                                                                                    | [`ApiError`](#standard-error-envelope) |
 | 404    | Resource not found.                                                                                            | [`ApiError`](#standard-error-envelope) |
+| 409    | `LEGAL_HOLD_ACTIVE`: a legal hold on the tenant or on this list applies, and the entry stays.                  | [`ApiError`](#standard-error-envelope) |
 | 429    | RATE_LIMITED. The caller exceeded this operation's budget; retry after the number of seconds in `Retry-After`. | [`ApiError`](#standard-error-envelope) |
 
 ### `GET /api/v1/whatsapp/templates` — The registered WhatsApp templates.
