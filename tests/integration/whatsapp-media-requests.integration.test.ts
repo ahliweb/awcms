@@ -350,6 +350,19 @@ suite("a request for a file somebody sent (#2359)", () => {
   describe("the rules of the table", () => {
     test("another tenant sees nothing", async () => {
       expect(await status(await requestId(), TENANT_B)).toBeNull();
+
+      // Also when a query forgets the tenant.
+      const count = (tenantId: string) =>
+        inTenant(tenantId, async (tx) => {
+          const [seen] = (await tx.unsafe(
+            `SELECT count(*)::int AS n FROM ${TABLE}`
+          )) as { n: number }[];
+
+          return seen!.n;
+        });
+
+      expect(await count(TENANT_A)).toBe(1);
+      expect(await count(TENANT_B)).toBe(0);
     });
 
     test("an ended request keeps no id and no hash of the file, and stays ended", async () => {
@@ -370,7 +383,11 @@ suite("a request for a file somebody sent (#2359)", () => {
           expected_sha256: null
         });
         await assertRejected(
-          set(id, "status = 'waiting', reason = NULL, next_attempt_at = now()"),
+          set(
+            id,
+            `status = 'waiting', reason = NULL, next_attempt_at = now(),
+             media_id = '1', expected_sha256 = '${HASH}'`
+          ),
           `reopening a ${end} request`
         );
       }
