@@ -58,6 +58,21 @@ test.describe("saving only the title", () => {
       expect(created.status(), await created.text()).toBe(200);
       const { id } = ((await created.json()) as { data: { id: string } }).data;
 
+      // A block without a key gets one when it is read, not a new one each time.
+      await page.route(
+        /\?edit=/,
+        async (route) => {
+          const response = await route.fetch();
+          const html = await response.text();
+          expect(html).toContain('data-key="p1"');
+          await route.fulfill({
+            response,
+            body: html.replace('data-key="p1"', "")
+          });
+        },
+        // The reload after the save is left alone.
+        { times: 1 }
+      );
       await page.goto(`${screen}?edit=${id}`);
       await expect(page.locator(".pt-row--opaque")).toHaveCount(1);
       await page.locator("#edit-title-field").fill("Judul baru");

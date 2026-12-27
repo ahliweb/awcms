@@ -110,6 +110,9 @@ test.describe("editing a post with a legacy body", () => {
     expect(edited.bodyPortableText.map((node) => node.children)).toMatchObject([
       [{ text: `${text} Tetap.` }]
     ]);
+    expect(edited.contentJson.blocks).toEqual([
+      { type: "paragraph", text: `${text} Tetap.` }
+    ]);
   });
 
   test("shows a notice when the body cannot be converted, and renaming leaves it untouched", async ({
