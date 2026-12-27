@@ -43,6 +43,7 @@ import type { SsrfGuardResult } from "../../src/lib/auth/ssrf-guard";
 import { resetProviderCircuitBreakersForTests } from "../../src/lib/database/circuit-breaker";
 import { assertConnectedAsSocialDispatchRole } from "../../src/lib/database/social-publishing-dispatch-client";
 import { withTenantOrThrow } from "../../src/lib/database/tenant-context";
+import { setAccountConnection } from "../../src/modules/channel-accounts/application/account-connection-directory";
 import { createChannelAccountPortAdapter } from "../../src/modules/channel-accounts/application/channel-account-port-adapter";
 import { createChannelSenderCredentialAdapter } from "../../src/modules/channel-accounts/application/channel-sender-credential-adapter";
 import { createKeyRingSecretStore } from "../../src/modules/channel-accounts/application/secret-store";
@@ -787,6 +788,50 @@ suite("the Instagram Professional connector against PostgreSQL", () => {
 
     expect(result.published).toBe(0);
     expect(calls).toHaveLength(0);
+  });
+
+  test("#2358: nothing can be queued for a pending account, so connecting it sends nothing by itself", async () => {
+    const account = await seedAccount(TENANT_A, { status: "pending" });
+    const input = await imageInput(TENANT_A, [account.id]);
+    const refused = await enqueue(TENANT_A, input);
+
+    expect(refused.jobsCreated).toBe(0);
+    expect(refused.accounts).toEqual([
+      {
+        accountId: account.id,
+        outcome: "refused",
+        reason: "ACCOUNT_PENDING"
+      }
+    ]);
+
+    // The person connects it: the token's own subject is the account.
+    await getAdminSql()`
+      UPDATE awcms_channel_provider_connections
+      SET external_subject_id = ${account.igId}
+      WHERE id = ${account.connectionId}
+    `;
+
+    const bound = await inTenant(TENANT_A, (tx) =>
+      setAccountConnection(
+        tx,
+        store,
+        TENANT_A,
+        FIXTURE_ACTOR,
+        account.id,
+        account.connectionId
+      )
+    );
+
+    expect(bound).toMatchObject({
+      outcome: "set",
+      account: { status: "connected" }
+    });
+    expect((await dispatch(TENANT_A)).published).toBe(0);
+    expect(calls).toHaveLength(0);
+
+    // From here on it works, for what is queued AFTER the act.
+    expect((await enqueue(TENANT_A, input)).jobsCreated).toBe(1);
+    expect((await dispatch(TENANT_A)).published).toBe(1);
   });
 
   test("a disconnect erases the ciphertext, and the role can no longer read the token", async () => {
