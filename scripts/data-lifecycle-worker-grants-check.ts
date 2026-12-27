@@ -42,8 +42,10 @@ import { listModules } from "../src/modules";
 import {
   COUNT_FUNCTION_PATTERN,
   DELEGATED_COUNT_FUNCTIONS,
-  KNOWN_UNREADABLE_DELEGATED_TABLES
+  KNOWN_UNREADABLE_DELEGATED_TABLES,
+  PAYROLL_NOT_COUNTED_DELEGATED_TABLES
 } from "../src/modules/data-lifecycle/domain/known-unreadable-delegated";
+import { isPayrollTable } from "../src/modules/_shared/payroll-data-boundary";
 import { loadMigrations } from "./lib/migrations";
 import { grantsPrivilegeToRole } from "./sql-grants";
 
@@ -273,6 +275,38 @@ export function compareDelegatedBaseline(
 }
 
 /**
+ * Problems of the payroll list (Issue #957). `unreadable` is the live set of
+ * `findUnreadableDelegatedTables`: an entry outside it is no longer needed.
+ */
+export function checkNotCountedPayrollTables(
+  unreadable: readonly string[],
+  notCounted: Readonly<Record<string, { issue: string; reason: string }>>
+): string[] {
+  const problems: string[] = [];
+
+  for (const [table, entry] of Object.entries(notCounted)) {
+    if (!isPayrollTable(table)) {
+      problems.push(
+        `${table} - is not a payroll table: this list is for payroll`
+      );
+    }
+    if (!/^#\d+$/.test(entry.issue)) {
+      problems.push(`${table} - name the issue, "#NNN"`);
+    }
+    if (entry.reason.trim().length < 20) {
+      problems.push(`${table} - the reason is missing or too short`);
+    }
+    if (!unreadable.includes(table)) {
+      problems.push(
+        `${table} - no longer needed: the worker can read or count it, or no delegated descriptor names it`
+      );
+    }
+  }
+
+  return problems;
+}
+
+/**
  * Does any migration grant `privilege` on `table` to the worker?
  *
  * The parse itself lives in `sql-grants.ts` — one scanner, because
@@ -323,8 +357,24 @@ if (import.meta.main) {
     process.exit(1);
   }
 
+  const unreadable = findUnreadableDelegatedTables(listModules(), sql);
+  const payrollProblems = checkNotCountedPayrollTables(
+    unreadable,
+    PAYROLL_NOT_COUNTED_DELEGATED_TABLES
+  );
+
+  if (payrollProblems.length > 0) {
+    console.error(
+      "data-lifecycle:worker-grants:check FAILED — PAYROLL_NOT_COUNTED_DELEGATED_TABLES (Issue #957):"
+    );
+    for (const problem of payrollProblems) console.error(`  - ${problem}`);
+    process.exit(1);
+  }
+
   const delegated = compareDelegatedBaseline(
-    findUnreadableDelegatedTables(listModules(), sql),
+    unreadable.filter(
+      (table) => !Object.hasOwn(PAYROLL_NOT_COUNTED_DELEGATED_TABLES, table)
+    ),
     KNOWN_UNREADABLE_DELEGATED_TABLES
   );
 
@@ -346,6 +396,6 @@ if (import.meta.main) {
   }
 
   console.log(
-    `data-lifecycle:worker-grants:check OK — ${required.length} lifecycle table(s), every required ${WORKER_ROLE} privilege granted in sql/; ${KNOWN_UNREADABLE_DELEGATED_TABLES.length} known unreadable delegated snapshot(s) (baseline, shrink-only); delegated tables with a worker count function are counted, not skipped.`
+    `data-lifecycle:worker-grants:check OK — ${required.length} lifecycle table(s), every required ${WORKER_ROLE} privilege granted in sql/; ${KNOWN_UNREADABLE_DELEGATED_TABLES.length} known unreadable delegated snapshot(s) (baseline, shrink-only); ${Object.keys(PAYROLL_NOT_COUNTED_DELEGATED_TABLES).length} payroll table(s) not counted by design; delegated tables with a worker count function are counted, not skipped.`
   );
 }

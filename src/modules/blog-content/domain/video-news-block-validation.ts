@@ -129,13 +129,10 @@ export type NormalizedVideoNewsBlock = {
   title?: string;
   caption?: string;
   /**
-   * Deliberately NOT format/existence-validated here — see this file's
-   * header comment. A non-string value is simply dropped (never persisted,
-   * never crashes the renderer, which independently type-checks it again
-   * anyway) rather than rejected outright, mirroring how gallery items'
-   * `mediaObjectId` is likewise untouched by any pure validator (Issue
-   * #636): outside full-online R2-only mode a malformed reference here is
-   * harmless — it just never resolves to anything at render time.
+   * A value that is not a string is refused. Its format and whether the
+   * object exists are deliberately NOT checked here — see this file's header
+   * comment: outside full-online R2-only mode a malformed reference is
+   * harmless, it just never resolves to anything at render time.
    */
   thumbnailMediaObjectId?: string;
   durationSeconds?: number;
@@ -247,11 +244,17 @@ function validateVideoNewsBlock(
     }
   }
 
-  const thumbnailMediaObjectId =
-    typeof block.thumbnailMediaObjectId === "string" &&
-    block.thumbnailMediaObjectId.trim().length > 0
-      ? block.thumbnailMediaObjectId.trim()
-      : undefined;
+  let thumbnailMediaObjectId: string | undefined;
+  if (block.thumbnailMediaObjectId !== undefined) {
+    if (typeof block.thumbnailMediaObjectId !== "string") {
+      errors.push({
+        field: `${path}.thumbnailMediaObjectId`,
+        message: "thumbnailMediaObjectId must be a string."
+      });
+    } else {
+      thumbnailMediaObjectId = block.thumbnailMediaObjectId.trim() || undefined;
+    }
+  }
 
   if (errors.length > 0 || !providerValid || videoId === null) {
     return { errors, value: null };

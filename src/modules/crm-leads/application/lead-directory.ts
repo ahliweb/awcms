@@ -24,6 +24,9 @@
  */
 import { randomUUID } from "node:crypto";
 
+import type { LegalHoldGuardPort } from "../../_shared/ports/legal-hold-guard-port";
+import { isLeadErasureHeld } from "./lead-legal-hold";
+
 import { severContactLinksOfLead } from "./contact-link-evidence-directory";
 import { unlinkLeadFromProfile } from "./profile-link-directory";
 import {
@@ -1525,6 +1528,7 @@ export async function restoreLead(
 }
 
 export type AnonymizeResult =
+  | { outcome: "held" }
   | {
       outcome: "anonymized";
       erasedContactPoints: number;
@@ -1553,12 +1557,16 @@ export async function anonymizeLead(
   tx: Sql,
   tenantId: string,
   actor: string,
-  leadId: string
+  leadId: string,
+  legalHoldGuard: LegalHoldGuardPort
 ): Promise<AnonymizeResult> {
   const lead = await lockLead(tx, tenantId, leadId);
 
   if (!lead) return { outcome: "not_found" };
   if (lead.status === "anonymized") return { outcome: "already_anonymized" };
+  if (await isLeadErasureHeld(tx, tenantId, legalHoldGuard)) {
+    return { outcome: "held" };
+  }
 
   const erased = (await tx`
     UPDATE awcms_crm_lead_contact_points

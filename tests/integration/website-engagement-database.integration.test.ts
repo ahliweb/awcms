@@ -948,6 +948,12 @@ suite("website_engagement against PostgreSQL (Issue #1153)", () => {
         );
 
         expect(result.outcome).toBe("withdrawn");
+        // Issue #2404: listed for a repeat after a restore.
+        expect(
+          await getAdminSql()`
+            SELECT kind FROM awcms_executed_erasures WHERE target_id = ${id}
+          `
+        ).toEqual([{ kind: "form_submission" }] as never);
         expect(
           await inTenant(T1, (tx) => fetchSubmission(tx, T1, id))
         ).toMatchObject({

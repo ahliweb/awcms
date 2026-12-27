@@ -129,6 +129,7 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
     "awcms_data_lifecycle_cursors",
     "awcms_data_lifecycle_legal_holds",
     "awcms_data_lifecycle_runs",
+    "awcms_executed_erasures",
     "awcms_subject_requests"
   ],
   domain_event_runtime: [
@@ -160,6 +161,11 @@ export const TABLE_OWNERSHIP_REGISTRY: Readonly<
     "awcms_hr_commission_rules",
     // state-transition log of the commission accrual ledger (sql/188), written by the hr_commission accrual ledger code
     "awcms_hr_commission_transitions"
+  ],
+  hr_payroll: [
+    "awcms_hr_compensation",
+    "awcms_hr_payroll_periods",
+    "awcms_hr_payroll_settings"
   ],
   hr_workforce: [
     "awcms_hr_attendance_corrections",
